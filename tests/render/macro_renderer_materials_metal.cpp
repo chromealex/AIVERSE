@@ -657,6 +657,114 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         nearer,local.surfaceRayStats.replayBinds);
 }
 
+// Matched native batch routes. Graph source, chart and physical shader
+// footprint are identical; only submission machinery changes.
+void surfaceRayBatchCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const std::filesystem::path& folder,bool icb){
+    const auto make=[&](unsigned side){
+        auto model=makeReliefScene();
+        model->path=side==1?"surface-ray-batch-single":"surface-ray-batch-grid";
+        model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        model->images.clear();auto& material=model->materials[0];
+        material.normalTex=-1;material.doubleSided=false;
+        model->vertices.clear();model->indices.clear();model->meshes[0].primitives.clear();
+        constexpr float cell=.006f;const float lo=-cell*side*.5f;
+        for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x)
+            macro_fixture::addQuad(*model,model->meshes[0],lo+x*cell,lo+(x+1)*cell,
+                lo+y*cell,lo+(y+1)*cell,0,0);
+        const auto graph=Json::parse(R"({"version":1,"size":8,"nodes":[
+          {"id":"g","op":"macroGrains","inputs":[],"properties":{"tileMetresU":0.006,"tileMetresV":0.006,"featureMetresU":0.003,"featureMetresV":0.003,"jitter":0}},
+          {"id":"h","op":"macroHeight","inputs":["g"],"properties":{"amplitudeMetres":0.0004,"reliefBoundMetres":0.001}},
+          {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.006,"tileMetresV":0.006,"reliefBoundMetres":0.001}}
+        ],"outputs":{"height":"h","normal":"n"}})");
+        Json profile;std::string error;macro::MaterialProfile p;
+        require(macro::surfaceGraphProfile(texture_graph::compile(graph),profile,&error)&&
+            macro::parseMaterialProfile(profile,0,p,&error)&&
+            macro::prepareMacroSurfaceGraph(*model,material,graph,p,&error),"prepare shared analytic batch material");
+        model->finalize();
+        require(uploadModel(dev,*model)&&macro::residentSurfaceRayBinding(dev,*model,model->materials[0]),
+            "actual immutable batch chart upload");
+        return model;
+    };
+    const auto savedLimit=renderer.instanceLimit();
+    const auto savedAdaptive=renderer.cpuMdiAdaptiveMode();
+    renderer.setInstanceLimit(32);renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
+    auto single=make(1);
+    const auto left=mat4::translate({-.0035f,0,0}),right=mat4::translate({.0035f,0,0});
+    const auto camera=cameraAt(0,0,.008f);
+    const auto staticDraw=[](ModelDraw& d){d.flags|=kDrawStatic;};
+    auto noGraph=single->materials;noGraph[0].macroSurfaceRay.reset();
+    const auto pair=[&](const char* name,bool graph,bool local,uint64_t sites=macro::defaultSurfaceRayRasterSites,
+                        const std::vector<Material>* second=nullptr){
+        return captureView(dev,renderer,prisma,*single,nullptr,camera,96,96,730,local,local?2u:0u,
+            name,folder,false,false,left,false,true,&right,second,{},0,staticDraw,graph,sites);
+    };
+    renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);renderer.setGpuAuthoredDrawEnabled(false);
+    const auto direct=pair("surface_ray_batch_direct",true,false);
+    const auto baked=pair("surface_ray_batch_baked",false,false);
+    require(direct.surfaceRayStats.directDraws==2&&changedHdr(direct,baked)>32,"two checked graph source draws");
+    renderer.setModelInstancingEnabled(true);
+    const auto instanced=pair("surface_ray_batch_instanced",true,false);
+    require(instanced.surfaceRayStats.instancedDraws==1&&instanced.surfaceRayStats.batchMembers==2&&
+        instanced.surfaceRayStats.attempts==2&&instanced.drawnInstances==2,"shared graph instancing counts both members");
+    (void)compareZoomReference(direct,instanced);
+    const auto instancedLocal=pair("surface_ray_batch_instanced_local",true,true);
+    require(instancedLocal.surfaceRayStats.replayBinds>=4,"exact instance member graph replay");
+    compareLocal(instanced,instancedLocal,"surface graph instanced local",false);
+    const auto mixed=pair("surface_ray_batch_mixed",true,false,macro::defaultSurfaceRayRasterSites,&noGraph);
+    require(!mixed.surfaceRayStats.instancedDraws&&mixed.surfaceRayStats.incompatibleBatches,
+        "baked-equivalent but graph-incompatible batch refused");
+    (void)compareZoomReference(baked,mixed);
+    const auto limited=pair("surface_ray_batch_budget",true,false,96ull*96*2);
+    require(!limited.surfaceRayStats.instancedDraws&&limited.surfaceRayStats.budgetRejected,
+        "budget for one member cannot admit two");
+    (void)compareZoomReference(baked,limited);
+    if(icb){
+        require(dev.info().backend==gfx::Backend::Metal&&dev.supportsGpuEncodedIcb(),"physical graph GPU ICB capability");
+        renderer.setModelMultiDrawEnabled(true);renderer.setGpuAuthoredDrawEnabled(true);
+        const auto gpu=pair("surface_ray_batch_icb",true,false);
+        require(gpu.gpuIcbSubmissions==1&&gpu.gpuIcbCommands==2&&!gpu.gpuIcbExecuteFailed&&
+            gpu.surfaceRayStats.gpuIcbDraws==1&&gpu.surfaceRayStats.batchMembers==2&&
+            !gpu.surfaceRayStats.indirectFallbacks,"actual homogeneous graph Metal GPU ICB");
+        (void)compareZoomReference(direct,gpu);
+        const auto gpuLocal=pair("surface_ray_batch_icb_local",true,true);
+        require(gpuLocal.surfaceRayStats.gpuIcbDraws==1&&gpuLocal.surfaceRayStats.replayBinds>=4,
+            "original GPU argument graph replay");
+        compareLocal(gpu,gpuLocal,"surface graph GPU ICB local",false);
+        const auto gpuLimited=pair("surface_ray_batch_icb_budget",true,false,96ull*96*2);
+        require(gpuLimited.gpuIcbSubmissions==1&&!gpuLimited.surfaceRayStats.gpuIcbDraws&&
+            gpuLimited.surfaceRayStats.budgetRejected,"limited ICB stays on actual baked token");
+        (void)compareZoomReference(baked,gpuLimited);
+        renderer.setGpuAuthoredDrawEnabled(false);renderer.setModelMultiDrawEnabled(false);
+        std::puts("[macro-materials] PASS homogeneous surface graph Metal GPU ICB");
+    }else if(dev.supportsMultiDrawIndirect()&&renderer.instanceLimit()>=16){
+        auto grid=make(4);
+        const auto gridCamera=cameraAt(0,0,.014f);
+        const auto run=[&](const char* name,bool local){
+            return captureView(dev,renderer,prisma,*grid,nullptr,gridCamera,96,96,731,local,local?2u:0u,
+                name,folder,false,false,mat4::identity(),false,false,nullptr,nullptr,{},0,{},true);
+        };
+        renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);
+        const auto raw=run("surface_ray_mdi_direct",false);
+        renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
+        const auto mdi=run("surface_ray_mdi_native",false);
+        require(mdi.multiDrawSubmissions==1&&mdi.indirectCommands==16&&
+            mdi.surfaceRayStats.cpuMdiDraws==1&&mdi.surfaceRayStats.batchMembers==16&&
+            !mdi.surfaceRayStats.indirectFallbacks,"actual homogeneous 16-command CPU MDI graph PSO");
+        (void)compareZoomReference(raw,mdi);
+        const auto mdiLocal=run("surface_ray_mdi_local",true);
+        require(mdiLocal.surfaceRayStats.cpuMdiDraws==1&&mdiLocal.surfaceRayStats.replayBinds>=32,
+            "exact CPU MDI graph member replay");
+        compareLocal(mdi,mdiLocal,"surface graph CPU MDI local",false);
+        prisma.retireView(731);require(dev.waitForResourceIdle(),"surface graph MDI idle");releaseModel(dev,*grid);
+        std::puts("[macro-materials] PASS homogeneous surface graph CPU MDI");
+    }
+    renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);renderer.setGpuAuthoredDrawEnabled(false);
+    renderer.setInstanceLimit(savedLimit);renderer.setCpuMdiAdaptiveMode(savedAdaptive);
+    prisma.retireView(730);require(dev.waitForResourceIdle(),"surface graph batches idle");releaseModel(dev,*single);
+    std::puts("[macro-materials] PASS homogeneous surface graph instancing and batch fallback");
+}
+
 void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder,bool pooled){
     auto model=makeReliefScene();
@@ -2596,9 +2704,13 @@ int aiverseMain(int argc,char** argv){
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
-    else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
+    else if(icb){
+        surfaceRayBatchCases(dev,renderer,prisma,folder,true);
+        gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
+    }
     else{
         surfaceRayCases(dev,renderer,prisma,folder,pooled);
+        surfaceRayBatchCases(dev,renderer,prisma,folder,false);
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
         strataCases(dev,renderer,prisma,folder,pooled);
     }

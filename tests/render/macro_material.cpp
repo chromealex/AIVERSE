@@ -344,6 +344,13 @@ static void testSurfaceGraph(){
     invalid=command;invalid.kind=SelectedOpaqueKind::GpuIndirect;invalid.gpuDrawCount=1;
     assert(!validSelectedOpaqueCommand(invalid));
     invalid=command;invalid.gpuOffset=4;assert(!validSelectedOpaqueCommand(invalid));
+    auto mdi=command;mdi.kind=SelectedOpaqueKind::CpuMdi;mdi.surfaceRayIndexBound=0;
+    mdi.gpuArguments={};mdi.gpuDrawCount=mdi.gpuStride=0;mdi.cpu={6,2,0,0,0};mdi.instanceOrdinal=1;
+    assert(validSelectedOpaqueCommand(mdi));
+    mdi.instanceOrdinal=2;assert(!validSelectedOpaqueCommand(mdi));
+    auto icb=command;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=1;icb.gpuDrawCount=1;
+    icb.surfaceRayIndexBound=6;icb.icbSourceReplay=true;
+    assert(validSelectedOpaqueCommand(icb));icb.icbSourceReplay=false;assert(!validSelectedOpaqueCommand(icb));
     auto saved=m.images[0].sharedRgba;
     m.images[0].sharedRgba=std::make_shared<const std::vector<uint8_t>>(*saved);
     assert(!surfaceRayMaterialBinding(m,opaque)); // same bytes, different immutable generation
@@ -428,6 +435,14 @@ static void testSurfaceRayProgram(){
     budget.reset(maxSurfaceRayRasterSites*2);assert(budget.remainingSites()==maxSurfaceRayRasterSites);
     for(uint32_t i=0;i<maxSurfaceRayRasterDraws;++i)assert(budget.charge(1,1,3));
     assert(!budget.charge(1,1,3)&&budget.stats.attempts==maxSurfaceRayRasterDraws);
+    const std::array<gfx::DrawIndexedIndirectCommand,2> mdi{{{6,3,0,0,0},{9,2,6,0,3}}};
+    uint64_t indices=0;assert(surfaceRayMdiIndexCount(mdi,5,indices)&&indices==36);
+    budget.reset(1200);assert(budget.charge(10,10,indices,5)&&budget.stats.attempts==5&&budget.stats.chargedSites==1200);
+    auto malformed=mdi;malformed[1].firstInstance=2;
+    assert(!surfaceRayMdiIndexCount(malformed,5,indices)&&indices==36);
+    assert(!surfaceRayMdiIndexCount(mdi,4,indices)&&indices==36);
+    budget.reset(1200);assert(!budget.charge(10,10,36,65)&&budget.remainingSites()==1200);
+    assert(!budget.charge(UINT32_MAX,UINT32_MAX,UINT64_MAX)&&budget.remainingSites()==1200);
     cache.clear();assert(!cache.size()&&!cache.bytes()&&sourceVariant->key==p->specializationKey());
     const auto same=other->trace(query);
     assert(same.hit.x==actual.hit.x&&same.hit.y==actual.hit.y);

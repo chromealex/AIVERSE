@@ -586,9 +586,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(tilePhase==macro::TileModelPass::Base&&forcedMacroMode>=2)return {};
         macroAppearance=uint8_t(forcedMacroMode);
     }
-    if(surfaceRay&&(macroAppearance!=3||phase!=1||instanced||gpuInstances||instancePalette||twoSided||
-       warmingPipelines_||(tileReplay&&tilePhase!=macro::TileModelPass::NativeCentre&&
-                          tilePhase!=macro::TileModelPass::Candidate)))return {};
+    if(surfaceRay&&(macroAppearance!=3||phase!=1||instancePalette||twoSided||warmingPipelines_||
+       (gpuInstances&&(!instanced||dev_->info().backend!=gfx::Backend::Metal))||
+       (tileReplay&&(instanced||gpuInstances||(tilePhase!=macro::TileModelPass::NativeCentre&&
+                                              tilePhase!=macro::TileModelPass::Candidate)))))return {};
     if(macroApplied)*macroApplied=macroAppearance;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
@@ -2301,11 +2302,27 @@ bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& comma
     if(command.surfaceRay&&(!dev_||!it.model||!it.mat||
        command.surfaceRay!=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat)||
        command.surfaceRaySource->key!=command.surfaceRay->specialization))return false;
-    if(command.surfaceRayIndexBound){
-        const auto& packet=it.gpuIndexed;
-        if(!canSubmitStrataGpuPacket(it,packet,1)||command.gpuArguments!=packet.commands||
-           command.gpuDrawCount!=packet.commandCapacity||command.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand)||
-           macroStrataRayBound(it,packet)!=command.surfaceRayIndexBound)return false;
+    if(command.surfaceRay){
+        if(command.kind==macro::SelectedOpaqueKind::StrataIndirect){
+            const auto& packet=it.gpuIndexed;
+            if(!canSubmitStrataGpuPacket(it,packet,1)||command.gpuArguments!=packet.commands||
+               command.gpuDrawCount!=packet.commandCapacity||command.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand)||
+               macroStrataRayBound(it,packet)!=command.surfaceRayIndexBound)return false;
+        }else if(command.kind==macro::SelectedOpaqueKind::GpuIcb){
+            if(!dev_||gpuModelFrame_!=dev_->frameSerial()||command.sourceSlot>=gpuModelSlots_.size()||
+               command.gpuArguments!=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_))return false;
+            const uint32_t slot=gpuModelSlots_[command.sourceSlot];
+            if(slot>=gpuModelRecords_.size()||command.gpuOffset!=size_t(slot)*sizeof(gfx::DrawIndexedIndirectCommand))return false;
+            const auto& record=gpuModelRecords_[slot];
+            if(!record.enabled||record.lodEnabled||record.command.indexCount!=command.surfaceRayIndexBound)return false;
+            const auto group=std::find_if(gpuEncodedBatches_.begin(),gpuEncodedBatches_.end(),
+                [&](const auto& g){return g.token==command.icbToken;});
+            if(group==gpuEncodedBatches_.end()||command.instanceOrdinal>=group->items.size()||
+               group->items[command.instanceOrdinal]!=command.sourceSlot||
+               !macroIcbRayIndices(uint32_t(group-gpuEncodedBatches_.begin()),group->items))return false;
+        }else if(command.cpu.indexCount!=it.indexCount||
+                 command.cpu.firstIndex!=uint64_t(it.firstIndex)+it.model->gpuFirstIndex||
+                 command.cpu.baseVertex!=int32_t(it.model->gpuBaseVertex))return false;
     }
     // Initial production binder is deliberately limited to exact built-in
     // rigid model PBR state. A missing ordinary blocker rejects the tile.
@@ -2493,7 +2510,7 @@ bool Renderer3D::macroGpuIcbMaterialEligible(const ModelItem& it) const {
 // The original group, token, resource snapshot and source records agree;
 // native receiver admission also requires the bounded exact owner mask.
 bool Renderer3D::canSubmitHomogeneousGpuIcbGroup(uint32_t ordinal,
-        std::span<const uint32_t> members,bool requireReceiverOwners){
+        std::span<const uint32_t> members,bool requireReceiverOwners)const{
     if(!dev_||dev_->info().backend!=gfx::Backend::Metal||!dev_->gpuHealthy()||
        !dev_->supportsGpuEncodedIcb()||!gpuModelCommandsReady_||
        gpuModelFrame_!=dev_->frameSerial()||ordinal>=gpuEncodedBatches_.size()||
@@ -2550,6 +2567,30 @@ bool Renderer3D::canSubmitHomogeneousGpuIcbGroup(uint32_t ordinal,
            !macro::validIcbSourceCommand(record.command,ib.logicalBytes,vb.logicalBytes,sizeof(ModelVertex)))return false;
     }
     return !requireReceiverOwners||mask==group.macroReceiverOwnerMask;
+}
+
+// The pre-existing homogeneous GPU ICB contract proves fixed source
+// commands and no LOD alternative. The optional graph route must also
+// match the frozen leader source and bound every potentially visible member.
+uint64_t Renderer3D::macroIcbRayIndices(uint32_t ordinal,std::span<const uint32_t> members)const{
+    if(ordinal>=gpuEncodedBatches_.size()||members.size()>macro::maxSurfaceRayRasterDraws)return 0;
+    const auto& group=gpuEncodedBatches_[ordinal];
+    // Avoid re-running the homogeneous GPU contract for ordinary groups.
+    if(!group.fusedMacro||!group.pbrPipelineSnapshot.macroSurfaceRay||
+       !canSubmitHomogeneousGpuIcbGroup(ordinal,members,false))return 0;
+    const auto& leader=modelItems_[members.front()];
+    const auto first=macro::residentSurfaceRayBinding(*dev_,*leader.model,*leader.mat);
+    if(!first||first!=group.pbrPipelineSnapshot.macroSurfaceRay)return 0;
+    uint64_t total=0;
+    for(uint32_t member:members){
+        const auto& item=modelItems_[member];
+        const auto binding=macro::residentSurfaceRayBinding(*dev_,*item.model,*item.mat);
+        const auto& record=gpuModelRecords_[gpuModelSlots_[member]];
+        if(!binding||binding->specialization!=first->specialization||
+           !record.command.indexCount||record.command.indexCount%3u)return 0;
+        total+=record.command.indexCount;
+    }
+    return total;
 }
 
 bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
@@ -3128,12 +3169,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode,
                                 uint8_t* appliedScreenDetail,
                                 std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay,
-                                uint32_t selectedRayIndexBound,macro::SelectedOpaqueCommand* boundGraph) {
+                                uint32_t selectedRayIndexBound,macro::SelectedOpaqueCommand* boundGraph,
+                                macro::SurfaceRayBatchReceipt* batchGraph) {
     if(appliedMacro)*appliedMacro=0;
     if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
     const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
     if(forcedSurfaceRay&&(!tilePass||nativeReceiver||submit||count!=1||forcedMacroMode!=3))return false;
     if(boundGraph){boundGraph->surfaceRay.reset();boundGraph->surfaceRaySource.reset();boundGraph->surfaceRayIndexBound=0;}
+    if(batchGraph){batchGraph->clearBound();if(boundGraph||tilePass||submit||count<2||phase!=1||instancePalette)return false;}
     if(selectedRayIndexBound&&(!boundGraph||tilePass||submit||count!=1||phase!=1||gpuInstances||instancePalette))return false;
     if(tilePass&&(!tileUniforms||submit||!count||(!nativeReceiver&&count!=1)||
        (nativeReceiver&&(count>macro::maxTemporalReceiverSources||
@@ -3217,36 +3260,77 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     bool surfaceRayBound=false;
     const bool strataGraphBind=boundGraph&&selectedRayIndexBound&&!submit&&
         canSubmitStrataGpuPacket(it,it.gpuIndexed,1)&&macroStrataRayBound(it,it.gpuIndexed)==selectedRayIndexBound;
-    if(!tilePass&&(submit||strataGraphBind)&&count==1&&phase==1&&!gpuInstances&&!instancePalette&&
+    const bool icbGraphBind=batchGraph&&gpuInstances&&batchGraph->requestedIndices&&
+        batchGraph->requestedIndices==macroIcbRayIndices(batchGraph->icbGroup,{items,count});
+    const bool mdiGraphBind=batchGraph&&!gpuInstances&&batchGraph->icbGroup==UINT32_MAX&&batchGraph->requestedIndices;
+    std::vector<std::shared_ptr<const macro::SurfaceRayBinding>> graphMembers;
+    const bool graphRoute=!tilePass&&(submit||strataGraphBind||mdiGraphBind||icbGraphBind)&&
+        macroSurfaceRayMainPass_&&phase==1&&!instancePalette&&count&&count<=macro::maxSurfaceRayRasterDraws;
+    bool graphCandidate=it.mat&&bool(it.mat->macroSurfaceRay);
+    if(graphRoute&&!graphCandidate&&count>1){
+        // Baked-equivalent sorting can place the non-graph member first.
+        // Refuse the mixed batch symmetrically, independent of order.
+        for(uint32_t n=1;n<count;++n){
+            const auto* material=modelItems_[items[n]].mat;
+            if(material&&material->macroSurfaceRay){graphCandidate=true;break;}
+        }
+    }
+    if(graphRoute&&
+       count&&count<=instanceLimit_&&count<=macro::maxSurfaceRayRasterDraws&&phase==1&&
+       (!gpuInstances||icbGraphBind)&&!instancePalette&&
        macroSurfaceRayMainPass_&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_&&
        ph.valid()&&analyticBatch&&macroDepthReady&&
        (macroApplied==3||(macroAutoDetail_&&macroApplied<2&&!(screenDetail&macro::screenDetailHeight)))&&
-       it.model&&it.mat&&it.prim&&it.rigid&&
-       (strataGraphBind||!it.gpuIndexed.valid())&&!it.gpuLodAvailable&&!it.displacedVertexSource&&
-       it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
-       it.mat->macroSurfaceRay){
+       it.model&&it.mat&&it.prim&&it.rigid&&graphCandidate){
         surfaceRayBinding=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat);
-        // Unlike the baked chart pitch, direct detail is bounded by the
-        // authored feature scale and is filtered at the actual footprint.
-        if(surfaceRayBinding){
-            const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,it.world,it.prim->boundsMin,
-                it.prim->boundsMax,int(macroSurfaceRayWidth_),int(macroSurfaceRayHeight_));
+        uint64_t actualIndices=0;bool visible=false,compatible=bool(surfaceRayBinding);
+        if(compatible){
+            graphMembers.reserve(count);
+            for(uint32_t n=0;n<count&&compatible;++n){
+                const auto& member=modelItems_[items[n]];
+                // This first batch route is same-Model, shared PBR state.
+                // Baked-equivalent materials can still contain DISTINCT
+                // graphs: never specialize a mixed batch from its leader.
+                compatible=member.model==it.model&&member.mat&&member.prim&&member.rigid&&
+                    (strataGraphBind||!member.gpuIndexed.valid())&&!member.gpuLodAvailable&&
+                    !member.displacedVertexSource&&!member.vertexOverride.valid()&&
+                    !member.materialRole&&!member.shadowRole&&!member.paletteMaterials&&
+                    member.inView&&member.tint.w>=.99f&&
+                    !(member.flags&(kDrawTransparent|kDrawFadeDepth|kDrawActorReveal))&&
+                    member.firstIndex==member.prim->firstIndex&&member.indexCount==member.prim->indexCount&&
+                    member.indexCount&&member.indexCount%3u==0&&
+                    (!submit||(member.firstIndex==it.firstIndex&&member.indexCount==it.indexCount))&&
+                    equivalentGpuMaterial(*it.model,*it.mat,*member.model,*member.mat);
+                if(!compatible)break;
+                auto pin=macro::residentSurfaceRayBinding(*dev_,*member.model,*member.mat);
+                if(!pin||pin->specialization!=surfaceRayBinding->specialization){compatible=false;break;}
+                const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,member.world,
+                    member.prim->boundsMin,member.prim->boundsMax,int(macroSurfaceRayWidth_),int(macroSurfaceRayHeight_));
+                visible|=pin->program.potentiallyVisible(ppm);
+                actualIndices+=member.indexCount;
+                graphMembers.push_back(std::move(pin));
+            }
+        }
+        if((mdiGraphBind||icbGraphBind)&&actualIndices!=batchGraph->requestedIndices)compatible=false;
+        if(!compatible&&count>1)++macroSurfaceRayBudget_.stats.incompatibleBatches;
+        if(compatible&&visible){
             macro::AnalyticGpuParams directParams{};
             const auto cameraView=cam_.view();
             const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
             const auto directHeight=macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat);
-            if(surfaceRayBinding->program.potentiallyVisible(ppm)&&
-               directHeight.valid()&&macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,
+            if(directHeight.valid()&&macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,
                    clipDepthZeroToOne(),directParams)){
-                const uint32_t indices=strataGraphBind?selectedRayIndexBound:it.indexCount;
-                if(macroSurfaceRayBudget_.charge(macroSurfaceRayWidth_,macroSurfaceRayHeight_,indices)){
+                const uint64_t indices=strataGraphBind?selectedRayIndexBound:actualIndices;
+                // Charge all member triangles even when the GPU may cull
+                // instances. One batch does not get one member's budget.
+                if(macroSurfaceRayBudget_.charge(macroSurfaceRayWidth_,macroSurfaceRayHeight_,indices,count)){
                     const auto previousError=modelError_;
                     if(!macroSurfaceRaySources_)macroSurfaceRaySources_=std::make_shared<macro::SurfaceRaySourceCache>();
                     auto source=macroSurfaceRaySources_->acquire(surfaceRayBinding->program);
                     if(source){
                         uint8_t directMode=0;
                         const uint8_t directScreen=screenDetail|macro::screenDetailHeight;
-                        const auto direct=modelPipeline(it,phase,false,false,false,true,&directMode,true,0,-1,directScreen,source);
+                        const auto direct=modelPipeline(it,phase,instanced,gpuInstances,false,true,&directMode,true,0,-1,directScreen,source);
                         if(direct.valid()&&directMode==3&&dev_->setPipelineChecked(direct)){
                             ph=direct;surfaceRaySource=std::move(source);surfaceRayBound=true;
                             macroApplied=directMode;macroHeightTexture=directHeight;macroDepthParams=directParams;
@@ -3261,7 +3345,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 }
             }
         }
-        if(!surfaceRayBound)surfaceRayBinding.reset();
+        if(!surfaceRayBound){surfaceRayBinding.reset();graphMembers.clear();}
     }
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
@@ -3504,6 +3588,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             boundGraph->surfaceRay=surfaceRayBinding;boundGraph->surfaceRaySource=surfaceRaySource;
             boundGraph->surfaceRayIndexBound=selectedRayIndexBound;
         }
+        if(surfaceRayBound&&(mdiGraphBind||icbGraphBind)){
+            batchGraph->source=surfaceRaySource;batchGraph->members=std::move(graphMembers);
+        }
         if(appliedMacro)*appliedMacro=macroApplied;
         return true; // Bind shared state for one indirect multi-draw.
     }
@@ -3522,6 +3609,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             currentPipe_={};lastItem_=nullptr;return false;
         }
         ++macroSurfaceRayBudget_.stats.directDraws;
+        if(count>1){++macroSurfaceRayBudget_.stats.instancedDraws;macroSurfaceRayBudget_.stats.batchMembers+=count;}
         if(it.model->hasPortableImageAlias())++macroSurfaceRayBudget_.stats.portableDraws;
     }else if (canonicalVulkan)
         dev_->drawIndexedCanonical(it.indexCount,
@@ -3539,7 +3627,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             cmd.pipeline=ph;cmd.vertex=it.vertexOverride.valid()?it.vertexOverride:it.model->vb;cmd.index=it.model->ib;
             cmd.cpu={it.indexCount,count,it.firstIndex+it.model->gpuFirstIndex,int32_t(it.model->gpuBaseVertex),0};
             cmd.instanceOrdinal=n;cmd.macroMode=macroApplied;cmd.instancePalette=instancePalette;
-            cmd.surfaceRay=surfaceRayBinding;cmd.surfaceRaySource=surfaceRaySource;
+            if(surfaceRayBound){cmd.surfaceRay=graphMembers[n];cmd.surfaceRaySource=surfaceRaySource;}
             recordMacroSelectedModel(items[n],phase,cmd);
         }
         noteMacroTileDemand(submittedItem,phase,macroApplied);
@@ -3748,8 +3836,26 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         cpuStages->commandPackingMs += std::chrono::duration<double, std::milli>(
             afterGrouping - packStart).count();
     }
+    macro::SurfaceRayBatchReceipt graphBatch;
+    if(macroSurfaceRayMainPass_&&phase==1&&!instancePalette&&count<=macro::maxSurfaceRayRasterDraws&&
+       std::any_of(items,items+count,[&](uint32_t slot){
+           const auto* material=modelItems_[slot].mat;return material&&bool(material->macroSurfaceRay);
+       })){
+        uint64_t indices=0;
+        bool exact=macro::surfaceRayMdiIndexCount(commands,count,indices);
+        for(const auto& c:commands){
+            if(!exact)break;
+            for(uint32_t n=0;n<c.instanceCount;++n){
+                const auto& item=modelItems_[items[c.firstInstance+n]];
+                if(c.indexCount!=item.indexCount||c.firstIndex!=uint64_t(item.firstIndex)+item.model->gpuFirstIndex||
+                   c.baseVertex!=int32_t(item.model->gpuBaseVertex)){exact=false;break;}
+            }
+        }
+        if(exact)graphBatch.requestedIndices=indices;
+    }
     uint8_t appliedMacro=0;
-    if (!drawModelBatch(items, count, phase, false, false, instancePalette,&appliedMacro)) {
+    if (!drawModelBatch(items, count, phase, false, false, instancePalette,&appliedMacro,
+            nullptr,0,-1,nullptr,{},0,nullptr,graphBatch.requestedIndices?&graphBatch:nullptr)) {
         if (cpuStages) {
             cpuStages->pipelineSetupMs += std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - afterGrouping).count();
@@ -3782,9 +3888,21 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         cpuStages->bufferUploadMs += std::chrono::duration<double, std::milli>(
             afterUpload - afterPipeline).count();
     }
-    const bool indirectSubmitted = indirectCommands_.valid() &&
+    bool indirectSubmitted = indirectCommands_.valid() &&
         dev_->drawIndexedIndirect(indirectCommands_, 0, uint32_t(commands.size()));
+    if(!indirectSubmitted&&graphBatch.source&&dev_->gpuHealthy()){
+        // The RHI rejected this optional indirect permutation before an
+        // encoded submission. Retry the identical ordinary MDI once, not
+        // a graph/geometry re-selection or an expanded duplicate draw.
+        ++macroSurfaceRayBudget_.stats.indirectFallbacks;graphBatch.clearBound();
+        currentPipe_={};lastItem_=nullptr;
+        indirectSubmitted=indirectCommands_.valid()&&
+            drawModelBatch(items,count,phase,false,false,instancePalette,&appliedMacro)&&
+            dev_->drawIndexedIndirect(indirectCommands_,0,uint32_t(commands.size()));
+    }
     if (!indirectSubmitted) {
+        if(graphBatch.source){++macroSurfaceRayBudget_.stats.drawFailures;graphBatch.clearBound();}
+        if(!dev_->gpuHealthy()){macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);return true;}
         if (cpuStages) {
             cpuStages->backendSubmitMs += std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - afterUpload).count();
@@ -3794,6 +3912,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
             drawModelBatch(items + n, 1, phase);
         return true;
     }
+    if(graphBatch.source){++macroSurfaceRayBudget_.stats.cpuMdiDraws;macroSurfaceRayBudget_.stats.batchMembers+=count;}
     if(macroSelectedCommands_.active()&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_){
         // Consume the ACTUAL packed command vector (including a cache hit),
         // not each item's guessed range. Every command preserves firstInstance.
@@ -3809,6 +3928,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
                 cmd.kind=macro::SelectedOpaqueKind::CpuMdi;cmd.pipeline=currentPipe_;
                 cmd.vertex=bound.vertexOverride.valid()?bound.vertexOverride:bound.model->vb;cmd.index=bound.model->ib;
                 cmd.cpu=actual;cmd.instanceOrdinal=member;cmd.macroMode=appliedMacro;cmd.instancePalette=instancePalette;
+                if(graphBatch.source){cmd.surfaceRay=graphBatch.members[actual.firstInstance+member];cmd.surfaceRaySource=graphBatch.source;}
                 recordMacroSelectedModel(items[actual.firstInstance+member],phase,cmd);
             }
             nextInstance+=actual.instanceCount;
@@ -5491,21 +5611,38 @@ void Renderer3D::renderModels(int phase) {
             lastItem_ = nullptr;
             dev_->setGpuIcbUniformBinding(true);
             gpuIcbPerCommandMaterialSubmit_ = group.perCommandVt;
+            macro::SurfaceRayBatchReceipt graphBatch;graphBatch.icbGroup=ordinal;
+            if(macroSurfaceRayMainPass_)graphBatch.requestedIndices=macroIcbRayIndices(ordinal,group.items);
             uint8_t appliedMacro=0,screenDetail=macro::screenDetailAll;
-            const bool submitted = drawModelBatch(
+            bool submitted = drawModelBatch(
                 group.items.data(), uint32_t(group.items.size()), phase,
-                false,true,false,&appliedMacro,nullptr,0,-1,&screenDetail);
+                false,true,false,&appliedMacro,nullptr,0,-1,&screenDetail,{},0,nullptr,
+                graphBatch.requestedIndices?&graphBatch:nullptr);
             gpuIcbPerCommandMaterialSubmit_ = false;
             // Base is a valid fused ICB permutation ONLY for deliberate
             // screen-scale retreat, not after a detail shader failure.
-            const bool executed = submitted&&macro::gpuIcbScreenModeAllowed(
+            bool executed = submitted&&macro::gpuIcbScreenModeAllowed(
                 group.fusedMacro,macroAutoDetail_,screenDetail,appliedMacro)&&
                 dev_->executeGpuEncodedIndexedIcb(group.token);
+            if(!executed&&graphBatch.source&&dev_->gpuHealthy()){
+                // Metal's checked execute returns false before encoding the
+                // token. The original, unconsumed homogeneous ICB may be
+                // retried with its existing baked PBR argument permutation.
+                ++macroSurfaceRayBudget_.stats.indirectFallbacks;graphBatch.clearBound();
+                currentPipe_={};lastItem_=nullptr;
+                submitted=drawModelBatch(group.items.data(),uint32_t(group.items.size()),phase,
+                    false,true,false,&appliedMacro,nullptr,0,-1,&screenDetail);
+                executed=submitted&&macro::gpuIcbScreenModeAllowed(group.fusedMacro,macroAutoDetail_,screenDetail,appliedMacro)&&
+                    dev_->executeGpuEncodedIndexedIcb(group.token);
+            }
             dev_->setGpuIcbUniformBinding(false);
             if (!executed) {
-                ++gpuIcbExecuteFailed_;
+                if(graphBatch.source)++macroSurfaceRayBudget_.stats.drawFailures;
+                ++gpuIcbExecuteFailed_;currentPipe_={};lastItem_=nullptr;
+                if(!dev_->gpuHealthy()){macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);return;}
                 continue;
             }
+            if(graphBatch.source){++macroSurfaceRayBudget_.stats.gpuIcbDraws;macroSurfaceRayBudget_.stats.batchMembers+=uint32_t(group.items.size());}
             for(size_t member=0;member<group.items.size();++member){
                 const uint32_t idx=group.items[member];
                 if(macroSelectedCommands_.active()){
@@ -5539,6 +5676,14 @@ void Renderer3D::renderModels(int phase) {
                                     source,std::span<const gfx::DrawIndexedIndirectCommand>(
                                         alternatives.data(),record.lodEnabled?2u:1u),sizeof(ModelVertex),group.fusedMacro);
                         }
+                    }
+                    if(graphBatch.source){
+                        // attachIcbSourceReplay must validate the original
+                        // argument BEFORE graph pins are published.
+                        if(cmd.icbSourceReplay){
+                            cmd.surfaceRay=graphBatch.members[member];cmd.surfaceRaySource=graphBatch.source;
+                            cmd.surfaceRayIndexBound=gpuModelRecords_[gpuModelSlots_[idx]].command.indexCount;
+                        }else macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
                     }
                     recordMacroSelectedModel(idx,phase,cmd);
                 }

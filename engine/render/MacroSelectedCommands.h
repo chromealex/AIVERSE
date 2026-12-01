@@ -56,7 +56,7 @@ struct SelectedOpaqueCommand {
     // aggregate index bound from the exact selected command buffer.
     std::shared_ptr<const SurfaceRayBinding> surfaceRay;
     std::shared_ptr<const SurfaceRayShaderSource> surfaceRaySource;
-    uint32_t surfaceRayIndexBound=0; // GPU STRATA only; CPU uses recorded cpu.indexCount
+    uint32_t surfaceRayIndexBound=0; // guarded GPU STRATA / fixed-range GPU ICB; CPU uses actual command count
     bool gpuSelected()const noexcept {
         return kind==SelectedOpaqueKind::GpuIndirect||
                kind==SelectedOpaqueKind::StrataIndirect||kind==SelectedOpaqueKind::GpuIcb;
@@ -74,8 +74,13 @@ inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept 
             // GPU arguments are authoritative. cpu.instanceCount defaults
             // to one even for an unused CPU record; never interpret it.
             if(!c.surfaceRayIndexBound||c.surfaceRayIndexBound%3u||c.gpuOffset||c.cpu.indexCount)return false;
-        }else if(c.surfaceRayIndexBound||c.cpu.instanceCount!=1||
-                 (c.kind!=SelectedOpaqueKind::ModelDirect&&c.kind!=SelectedOpaqueKind::ModelCanonical))return false;
+        }else if(c.kind==SelectedOpaqueKind::GpuIcb){
+            // No token-only graph receipt; replay borrows the certified
+            // original single-instance, fixed-range GPU argument.
+            if(!c.icbSourceReplay||!c.surfaceRayIndexBound||c.surfaceRayIndexBound%3u||c.cpu.indexCount)return false;
+        }else if(c.surfaceRayIndexBound||
+                 (c.kind!=SelectedOpaqueKind::ModelDirect&&c.kind!=SelectedOpaqueKind::ModelCanonical&&
+                  c.kind!=SelectedOpaqueKind::CpuMdi))return false;
     }
     switch(c.kind){
     case SelectedOpaqueKind::Mesh:
@@ -99,6 +104,35 @@ inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept 
     }
     return false;
 }
+
+// Exact packed CPU MDI work (including all instances) before choosing an
+// optional graph PSO. Preserve output on malformed coverage or overflow.
+inline bool surfaceRayMdiIndexCount(std::span<const gfx::DrawIndexedIndirectCommand> commands,
+        uint32_t members,uint64_t& indices)noexcept{
+    if(!members||commands.empty()||commands.size()>members)return false;
+    uint32_t next=0;uint64_t total=0;
+    for(const auto& c:commands){
+        if(c.firstInstance!=next||!c.instanceCount||c.instanceCount>members-next||
+           !c.indexCount||c.indexCount%3u||c.baseVertex<0)return false;
+        const uint64_t n=uint64_t(c.indexCount)*c.instanceCount;
+        if(n>UINT64_MAX-total)return false;
+        total+=n;next+=c.instanceCount;
+    }
+    if(next!=members)return false;
+    indices=total;return true;
+}
+
+// A short-lived request/receipt for a shared graph PSO. The actual source
+// members are pinned individually, not inferred from the first material.
+// A nonempty source is only a successful BIND; the caller must encode the
+// exact original commands before publishing a selected receipt.
+struct SurfaceRayBatchReceipt {
+    uint64_t requestedIndices=0;
+    uint32_t icbGroup=UINT32_MAX; // UINT32_MAX means CPU MDI
+    std::shared_ptr<const SurfaceRayShaderSource> source;
+    std::vector<std::shared_ptr<const SurfaceRayBinding>> members;
+    void clearBound()noexcept{source.reset();members.clear();}
+};
 
 // Validate both possible authored near/far commands, before borrowing
 // the actual GPU-selected argument. The GPU generator only switches

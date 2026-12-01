@@ -2111,7 +2111,8 @@ private:
     uint8_t macroBatchScreenDetail(const uint32_t* items,uint32_t count,int phase) const;
     bool macroGpuIcbMaterialEligible(const ModelItem& item) const;
     bool canSubmitHomogeneousGpuIcbGroup(uint32_t group,std::span<const uint32_t> members,
-            bool requireReceiverOwners);
+            bool requireReceiverOwners)const;
+    uint64_t macroIcbRayIndices(uint32_t group,std::span<const uint32_t> members)const;
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
@@ -2122,7 +2123,8 @@ private:
                         const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
                         uint8_t* appliedScreenDetail=nullptr,
                         std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={},
-                        uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr);
+                        uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr,
+                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
