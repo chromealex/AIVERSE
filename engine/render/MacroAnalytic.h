@@ -63,8 +63,8 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.keys[2]=p.maxDetail;
     }
     // The existing U6 reserved word carries the opt-in geometry algorithm.
-    // Appearance-only and height-only permutations retain zero in this word.
-    q.appearance.keys[3]=p.grain.layoutVersion>=2?p.grain.layoutVersion:0u;
+    // Low byte is the geometry layout; preserve independent coating bytes.
+    q.appearance.keys[3]=(q.appearance.keys[3]&0xffffff00u)|(p.grain.layoutVersion>=2?p.grain.layoutVersion:0u);
     q.grain[0]=p.grain.cellMetres;q.grain[1]=p.grain.minDiameter;
     q.grain[2]=p.grain.maxDiameter;
     q.grain[3]=std::min(p.grain.maxHeight,p.maxDisplacementMetres);

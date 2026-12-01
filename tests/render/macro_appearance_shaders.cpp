@@ -97,6 +97,18 @@ int main(){
     a.macro.transmission.strength=0.f;b.macro={};
     assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==legacy);
 
+    a.macro=p;a.macro.appearance.strength=0.f;
+    a.macro.coating={CoatingKind::Rust,.7f,.002f,.01f};b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.coating.coverage=.2f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.coating.thicknessMetres=.001f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.coating.scaleMetres=.02f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    a.macro.coating.coverage=0.f;b.macro={};
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==legacy);
+
     const std::string source=shaders::kModelFS,metal=shaders::kModelMSL;
     std::string fs=source,msl=metal;
     assert(injectAppearanceShaders(fs,msl));
@@ -109,6 +121,8 @@ int main(){
         assert(body->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
         assert(body->find("rough=macroRefineRoughness(rough,macroFacet.x)")!=std::string::npos);
         assert(body->find("macroOpticsF0(macroOptics)")!=std::string::npos);
+        assert(body->find("macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
+        assert(body->find("macroApplyCoating(layerBase,rough,metallic,")!=std::string::npos);
         assert(body->find("F=macroOpticsFresnel(F,macroOptics")!=std::string::npos);
         assert(body->find("direct*=macroOpticsDiffuse(macroOptics,ndl,ndv)")!=std::string::npos);
         assert(body->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy")!=std::string::npos);

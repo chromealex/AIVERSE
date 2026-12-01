@@ -709,6 +709,35 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         renderer.lighting=savedLighting;
         std::puts("[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback");
     }
+    // Coating-only route, including exact fallback to mean when the
+    // independent patch scale is smaller than the native pixel footprint.
+    {
+        auto plain=macro1;plain[0].macro.appearance={};plain[0].macro.coating={};
+        auto wet=plain;wet[0].macro.coating={macro::CoatingKind::Wet,.8f,.0002f,.001f};
+        auto dust=plain;dust[0].macro.coating={macro::CoatingKind::Dust,.8f,.002f,.001f};
+        auto snow=plain;snow[0].macro.coating={macro::CoatingKind::Snow,.8f,.005f,.001f};
+        auto rust=plain;rust[0].macro.coating={macro::CoatingKind::Rust,.8f,.002f,.001f};
+        const auto original=run(plain,false,0,"coating_base");
+        const auto a=run(wet,false,0,"coating_wet");
+        const auto b=run(dust,false,0,"coating_dust");
+        const auto c=run(snow,false,0,"coating_snow");
+        const auto d=run(rust,false,0,"coating_rust");
+        for(const auto* coating:{&a,&b,&c,&d})
+            require(coating->detailDraws[1]&&coating->depth==original.depth&&changedHdr(original,*coating)>100,
+                "actual coating-only HDR with unchanged D32");
+        require(changedHdr(a,b)>100&&changedHdr(b,c)>100&&changedHdr(b,d)>100,"distinct coating materials");
+        equalCapture(c,run(snow,false,0,"coating_snow_repeat"),"deterministic coating repeat");
+        auto thin=snow;thin[0].macro.coating.thicknessMetres=.00002f;
+        require(changedHdr(c,run(thin,false,0,"coating_thin"))>100,"coating thickness affects optical hiding");
+        auto zero=snow;zero[0].macro.coating.coverage=0.f;
+        equalCapture(original,run(zero,false,0,"coating_zero"),"zero coverage is exact disabled fallback");
+        auto mean=snow;mean[0].macro.coating.scaleMetres=macro::coatingMinScale;
+        const auto meanManual=run(mean,false,0,"coating_unresolved_manual");
+        const auto meanAuto=captureView(dev,renderer,prisma,*model,&mean,cam,96,96,17,false,0,
+            "coating_unresolved_auto",folder,true);
+        require(meanAuto.detailDraws[1]&&changedHdr(original,meanAuto)>100,"unresolved coating retains mean optical coverage");
+        equalCapture(meanManual,meanAuto,"automatic detail retains nominal coating");
+    }
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");
@@ -732,6 +761,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(dielectricNative.depth==dielectricBase.depth&&changedHdr(dielectricBase,dielectricNative)>32,
         "dielectric optics on analytical geometry preserve D32");
     compareLocal(dielectricNative,run(dielectricComposite,true,4,"microoptics_composite_local"),"dielectric composite local",true);
+    auto coatedComposite=macro3;
+    coatedComposite[0].macro.coating={macro::CoatingKind::Snow,.65f,.003f,.001f};
+    const auto coatedNative=run(coatedComposite,false,0,"coating_composite_native");
+    require(coatedNative.detailDraws[3]&&coatedNative.depth==three.depth&&changedHdr(three,coatedNative)>32,
+        "coating does not corrupt packed geometry layout or native depth");
+    compareLocal(coatedNative,run(coatedComposite,true,4,"coating_composite_local"),"coating composite local",true);
     equalCapture(one,run(macro1,true,0,"tier1_return"),"tier downgrade restores exact colour and depth");
     equalCapture(three,run(macro3,false,0,"tier3_return"),"tier promotion restores exact native result");
     equalCapture(run(noChart,false,0,"no_chart_reference"),run(stale,true,0,"stale_chart_fallback"),
@@ -2063,6 +2098,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto dielectricAlias=captureView(dev,renderer,prisma,*alias,&dielectricComposite,cam,96,96,17,false,0,
             fine?"microoptics_leaves":"microoptics_parent",folder);
         equalCapture(dielectricNative,dielectricAlias,"dielectric microstructure native frontier parity");
+        const auto coatedAlias=captureView(dev,renderer,prisma,*alias,&coatedComposite,cam,96,96,17,false,0,
+            fine?"coating_leaves":"coating_parent",folder);
+        equalCapture(coatedNative,coatedAlias,"coating native frontier parity");
         const auto variedAlias=captureView(dev,renderer,prisma,*alias,&varied,cam,96,96,17,false,0,
             fine?"layout2_leaves":"layout2_parent",folder);
         equalCapture(variedNative,variedAlias,"varied layout native frontier parity");
@@ -2140,6 +2178,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity");
     std::puts("[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity");
     std::puts("[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity");
+    std::puts("[macro-materials] PASS layered coating coverage thickness unresolved mean depth and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");

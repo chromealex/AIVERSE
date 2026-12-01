@@ -5,6 +5,7 @@
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/MacroMicrofacet.h"
 #include "engine/render/MacroMicroOptics.h"
+#include "engine/render/MacroCoating.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -171,7 +172,64 @@ static void testSlabOptics(){
     assert(!validMaterialProfile(profile)&&!transmissionEnabled(profile));
 }
 
+static void testCoatings(){
+    const CoatingSurface base{{.24f,.32f,.18f},.6f,.8f};
+    MaterialProfile p;p.mode=MaterialMode::Normal;p.maxDetail=1;p.grain.seed=99;
+    assert(!coatingEnabled(p)&&!appearanceEnabled(p));
+    AppearanceGpuParams packed{};
+    for(unsigned k=1;k<=4;++k){
+        p.coating={static_cast<CoatingKind>(k),.5f,.002f,.01f};
+        assert(validMaterialProfile(p)&&coatingEnabled(p)&&appearanceEnabled(p));
+        CoatingKind parsed=CoatingKind::None;
+        assert(parseCoatingKind(coatingKindName(p.coating.kind),parsed)&&parsed==p.coating.kind);
+        assert(packAppearanceGpu(p,0,packed)&&sizeof(packed)==48);
+        assert((packed.keys[2]&255u)==1u&&(packed.keys[2]>>24u)==k&&(packed.keys[3]&255u)==0u);
+        assert(((packed.keys[3]>>8u)&255u)==128u&&((packed.keys[3]>>16u)&255u)==coatingThicknessByte(.002f));
+        const auto far=evaluateCoatingField(packed,{0,0},10.f);
+        assert(far.kind==p.coating.kind&&std::abs(far.coverage-128.f/255.f)<1e-6f&&far.weight>0.f&&far.weight<=far.coverage);
+        const auto invalid=evaluateCoatingField(packed,{std::numeric_limits<float>::infinity(),0},0.f);
+        assert(invalid.coverage==far.coverage&&invalid.weight==far.weight);
+        bool different=false;
+        for(unsigned y=0;y<16;++y)for(unsigned x=0;x<16;++x){
+            const float2 pos{float(x)*.01371f,float(y)*.01913f};
+            const auto field=evaluateCoatingField(packed,pos,1e-7f);
+            const auto again=evaluateCoatingField(packed,pos,1e-7f);
+            assert(field.coverage==again.coverage&&field.weight==again.weight&&field.coverage>=0.f&&field.coverage<=1.f&&field.weight<=field.coverage);
+            different|=std::abs(field.coverage-far.coverage)>.05f;
+        }
+        assert(different);
+        const auto surface=applyCoating(base,far);
+        assert(surface.roughness>=.045f&&surface.roughness<=1.f&&surface.metallic>=0.f&&surface.metallic<=1.f);
+        if(k==1u)assert(surface.roughness<base.roughness&&surface.metallic==base.metallic&&surface.baseLinear.x<base.baseLinear.x);
+        else assert(surface.metallic<base.metallic);
+        auto thinner=p;thinner.coating.thicknessMetres=.00002f;
+        AppearanceGpuParams thin{};
+        assert(packAppearanceGpu(thinner,0,thin));
+        assert(evaluateCoatingField(thin,{0,0},10.f).weight<far.weight);
+        auto hidden=p;hidden.coating.coverage=0.f;
+        assert(!coatingEnabled(hidden)&&!packAppearanceGpu(hidden,0,thin));
+        hidden=p;hidden.coating.thicknessMetres=0.f;
+        assert(!coatingEnabled(hidden));
+        auto full=p;full.coating.coverage=1.f;full.coating.thicknessMetres=coatingMaxThickness;
+        assert(packAppearanceGpu(full,0,thin));
+        const auto all=evaluateCoatingField(thin,{0,0},0.f);
+        assert(all.coverage==1.f&&all.weight>.99f);
+    }
+    const auto identity=applyCoating(base,{});
+    assert(same(identity.baseLinear,base.baseLinear)&&identity.roughness==base.roughness&&identity.metallic==base.metallic);
+    assert(coatingScaleByte(coatingMinScale)==0u&&coatingScaleByte(1.f)==255u);
+    assert(coatingThicknessByte(0.f)==0u&&coatingThicknessByte(coatingMaxThickness)==255u);
+    // Geometry and coating payloads coexist in the same fixed-size packet.
+    auto wood=microstructurePreset(MicrostructurePreset::Wood);
+    wood.coating={CoatingKind::Snow,.75f,.003f,.01f};
+    AnalyticGpuParams geom{};
+    assert(packAnalyticGpu(wood,{0,0,1},true,true,geom)&&sizeof(geom)==112);
+    assert((geom.appearance.keys[3]&255u)==5u&&geom.appearance.keys[2]>>24u==4u);
+    assert(((geom.appearance.keys[3]>>8u)&255u)==microfacetStrengthByte(.75f));
+}
+
 int main(){
+    testCoatings();
     testMicrofacets();
     testMicroOptics();
     testSlabOptics();

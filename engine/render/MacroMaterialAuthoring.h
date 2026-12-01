@@ -39,7 +39,7 @@ inline bool macroLibraryKeys(const Json& block,std::initializer_list<std::string
 inline bool validateLibraryMacroProfile(const Json& source,MaterialProfile& out,
                                         std::string* error=nullptr){
     if(!macroLibraryKeys(source,{"version","mode","tileMetres","maxDisplacementMetres",
-            "maxDetail","density","grain","appearance","heightTexture","preset","transmission"},error))return false;
+            "maxDetail","density","grain","appearance","heightTexture","preset","transmission","coating"},error))return false;
     if(source.has("grain")&&!macroLibraryKeys(source["grain"],{"seed","cellMetres",
             "minDiameter","maxDiameter","maxHeight","minAspect","layoutVersion","microShadowStrength"},error))return false;
     if(source.has("appearance")&&!macroLibraryKeys(source["appearance"],{"strength",
@@ -47,6 +47,8 @@ inline bool validateLibraryMacroProfile(const Json& source,MaterialProfile& out,
             "grainMix","grainTint","pattern","roughnessVariation","anisotropy","dielectricIor","diffuseCoupling"},error))return false;
     if(source.has("transmission")&&!macroLibraryKeys(source["transmission"],
             {"strength","ior","thicknessMetres","absorptionR","absorptionG","absorptionB"},error))return false;
+    if(source.has("coating")&&!macroLibraryKeys(source["coating"],
+            {"kind","coverage","thicknessMetres","scaleMetres"},error))return false;
     if(source.has("heightTexture")&&(!source["heightTexture"].isString()||
        !validMacroLibraryTexturePath(source["heightTexture"].str()))){
         if(error)*error="MACRO heightTexture requires a project-relative image path";

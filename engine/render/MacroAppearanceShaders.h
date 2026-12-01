@@ -68,6 +68,46 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     return base + min(base,vec3(1.0)-base)*delta;
 }
 
+// Single effective surface coating. Physical thickness changes hiding
+// power, not geometry; unresolved patch detail keeps nominal coverage.
+float macroCoatingWeight(vec2 uv,vec2 du,vec2 dv,vec4 metric,uvec4 keys){
+    uint kind=keys.z>>24u,cov=(keys.w>>8u)&255u,thickness=(keys.w>>16u)&255u;
+    if((keys.z&255u)==0u||kind==0u||kind>4u||cov==0u||thickness==0u)return 0.0;
+    float mean=float(cov)/255.0,t=float(thickness)/255.0;
+    float scale=exp2(-16.0+16.0*float(keys.w>>24u)/255.0);
+    float coverage=mean;
+    if(mean<1.0&&macroFinite2(uv)&&macroFinite2(du)&&macroFinite2(dv)){
+        vec2 p=uv*metric.xy;
+        float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+            max(abs(p.x),abs(p.y))*0.0000002384185791015625);
+        float fade=1.0-smoothstep(0.125,0.5,fp/scale);
+        vec2 lattice=p/scale;
+        if(fade>0.0&&macroFinite2(lattice)&&max(abs(lattice.x),abs(lattice.y))<1048576.0){
+            vec2 cell=floor(lattice),frac=lattice-cell;
+            frac=frac*frac*(3.0-2.0*frac);
+            float n=macroNoise(macroMix32(keys.x^0x636f6174u),ivec2(cell),frac,0u);
+            coverage=clamp(mean+min(mean,1.0-mean)*n*fade,0.0,1.0);
+        }
+    }
+    float extinction=kind==1u?20000.0:kind==2u?3000.0:kind==3u?1800.0:900.0;
+    return coverage*(1.0-exp(-0.05*t*t*extinction));
+}
+void macroApplyCoating(inout vec3 base,inout float rough,inout float metallic,uint kind,float w){
+    if(!(w>0.0))return;
+    if(kind==1u){
+        base*=(1.0-0.35*w*(1.0-clamp(metallic,0.0,1.0)));
+        rough=mix(rough,0.12,w);
+        return;
+    }
+    vec3 tint;
+    float target;
+    if(kind==2u){tint=vec3(0.48,0.40,0.30);target=0.88;}
+    else if(kind==3u){tint=vec3(0.32,0.11,0.045);target=0.83;}
+    else if(kind==4u){tint=vec3(0.86,0.90,0.94);target=0.75;}
+    else return;
+    base=mix(base,tint,w);rough=mix(rough,target,w);metallic=mix(metallic,0.0,w);
+}
+
 // Resolved dielectric micro-optics; no background sampling or extra light.
 vec3 macroOpticsField(vec2 uv,vec2 du,vec2 dv,vec4 metric,uvec4 keys){
     uint iorCode=(keys.z>>8u)&255u,coupling=(keys.z>>16u)&255u;
@@ -244,6 +284,46 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     return base + min(base,float3(1.0f)-base)*delta;
 }
 
+// Single effective surface coating. Physical thickness changes hiding
+// power, not geometry; unresolved patch detail keeps nominal coverage.
+float macroCoatingWeight(float2 uv,float2 du,float2 dv,float4 metric,uint4 keys){
+    uint kind=keys.z>>24u,cov=(keys.w>>8u)&255u,thickness=(keys.w>>16u)&255u;
+    if((keys.z&255u)==0u||kind==0u||kind>4u||cov==0u||thickness==0u)return 0.0f;
+    float mean=float(cov)/255.0f,t=float(thickness)/255.0f;
+    float scale=exp2(-16.0f+16.0f*float(keys.w>>24u)/255.0f);
+    float coverage=mean;
+    if(mean<1.0f&&macroFinite2(uv)&&macroFinite2(du)&&macroFinite2(dv)){
+        float2 p=uv*metric.xy;
+        float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+            max(abs(p.x),abs(p.y))*0.0000002384185791015625f);
+        float fade=1.0f-smoothstep(0.125f,0.5f,fp/scale);
+        float2 lattice=p/scale;
+        if(fade>0.0f&&macroFinite2(lattice)&&max(abs(lattice.x),abs(lattice.y))<1048576.0f){
+            float2 cell=floor(lattice),frac=lattice-cell;
+            frac=frac*frac*(3.0f-2.0f*frac);
+            float n=macroNoise(macroMix32(keys.x^0x636f6174u),int2(cell),frac,0u);
+            coverage=clamp(mean+min(mean,1.0f-mean)*n*fade,0.0f,1.0f);
+        }
+    }
+    float extinction=kind==1u?20000.0f:kind==2u?3000.0f:kind==3u?1800.0f:900.0f;
+    return coverage*(1.0f-exp(-0.05f*t*t*extinction));
+}
+void macroApplyCoating(thread float3& base,thread float& rough,thread float& metallic,uint kind,float w){
+    if(!(w>0.0f))return;
+    if(kind==1u){
+        base*=(1.0f-0.35f*w*(1.0f-clamp(metallic,0.0f,1.0f)));
+        rough=mix(rough,0.12f,w);
+        return;
+    }
+    float3 tint;
+    float target;
+    if(kind==2u){tint=float3(0.48f,0.40f,0.30f);target=0.88f;}
+    else if(kind==3u){tint=float3(0.32f,0.11f,0.045f);target=0.83f;}
+    else if(kind==4u){tint=float3(0.86f,0.90f,0.94f);target=0.75f;}
+    else return;
+    base=mix(base,tint,w);rough=mix(rough,target,w);metallic=mix(metallic,0.0f,w);
+}
+
 // Resolved dielectric micro-optics; no background sampling or extra light.
 float3 macroOpticsField(float2 uv,float2 du,float2 dv,float4 metric,uint4 keys){
     uint iorCode=(keys.z>>8u)&255u,coupling=(keys.z>>16u)&255u;
@@ -386,15 +466,15 @@ inline bool injectAppearanceShaders(std::string& fs,std::string& msl) {
     // Source derivatives precede analytic ray substitution. Optical fields
     // are injected atomically alongside the existing appearance shader.
     if(!replaceAppearanceAnchor(g,"    vec2 opticalUv = v_uv;",
-           "    vec2 macroFacetUvDx=dFdx(v_uv),macroFacetUvDy=dFdy(v_uv);\n    vec3 macroFacetPosDx=dFdx(v_wpos),macroFacetPosDy=dFdy(v_wpos);\n    vec2 opticalUv = v_uv;")||
+           "    vec2 macroFacetUvDx=dFdx(v_uv),macroFacetUvDy=dFdy(v_uv);\n    vec3 macroFacetPosDx=dFdx(v_wpos),macroFacetPosDy=dFdy(v_wpos);\n    vec2 macroCoatingUv=v_uv;\n    vec2 opticalUv = v_uv;")||
        !replaceAppearanceAnchor(g,"    rough = clamp(rough, 0.045, 1.0);",
-           "    rough = clamp(rough, 0.045, 1.0);\n    vec2 macroFacet=macroMicrofacetField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    vec3 macroOptics=macroOpticsField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);")||
+           "    rough = clamp(rough, 0.045, 1.0);\n    vec2 macroFacet=macroMicrofacetField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    vec3 macroOptics=macroOpticsField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    float macroCoating=macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    if(macroCoating>0.0){\n        vec3 layerBase=base.rgb;\n        macroApplyCoating(layerBase,rough,metallic,macro_keys.z>>24u,macroCoating);\n        base.rgb=layerBase;macroFacet.y*=1.0-macroCoating;macroOptics.yz*=1.0-macroCoating;\n    }")||
        !replaceAppearanceAnchor(g,"    vec3 spec = D * vis * F * ndl * 3.14159265;",
            "    vec3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macro_keys)*F*ndl*3.14159265;")||
        !replaceAppearanceAnchor(m,"    float2 opticalUv = in.uv;",
-           "    float2 macroFacetUvDx=dfdx(in.uv),macroFacetUvDy=dfdy(in.uv);\n    float3 macroFacetPosDx=dfdx(in.wpos),macroFacetPosDy=dfdy(in.wpos);\n    float2 opticalUv = in.uv;")||
+           "    float2 macroFacetUvDx=dfdx(in.uv),macroFacetUvDy=dfdy(in.uv);\n    float3 macroFacetPosDx=dfdx(in.wpos),macroFacetPosDy=dfdy(in.wpos);\n    float2 macroCoatingUv=in.uv;\n    float2 opticalUv = in.uv;")||
        !replaceAppearanceAnchor(m,"    rough = clamp(rough, 0.045, 1.0);",
-           "    rough = clamp(rough, 0.045, 1.0);\n    float2 macroFacet=macroMicrofacetField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    float3 macroOptics=macroOpticsField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);")||
+           "    rough = clamp(rough, 0.045, 1.0);\n    float2 macroFacet=macroMicrofacetField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    float3 macroOptics=macroOpticsField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    float macroCoating=macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    if(macroCoating>0.0f){\n        float3 layerBase=base.rgb;\n        macroApplyCoating(layerBase,rough,metallic,macroAppearance.keys.z>>24u,macroCoating);\n        base.rgb=layerBase;macroFacet.y*=1.0f-macroCoating;macroOptics.yz*=1.0f-macroCoating;\n    }")||
        !replaceAppearanceAnchor(m,"    float3 spec = D * vis * F * ndl * 3.14159265;",
            "    float3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0f)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macroAppearance.keys)*F*ndl*3.14159265f;"))return false;
     // The existing metal workflow, shadowing and direct diffuse remain

@@ -416,6 +416,20 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"absorptionB":-1}})"),-1,slab));
     assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"unknown":1}})"),slab));
     assert(slab.transmission.ior==1.31f);
+    MaterialProfile coated;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"coating":{"kind":"snow","coverage":0.65,"thicknessMetres":0.005,"scaleMetres":0.01}})"),-1,coated));
+    assert(coated.mode==MaterialMode::Granular&&coated.grain.layoutVersion==5&&
+        coatingEnabled(coated)&&coated.coating.kind==CoatingKind::Snow&&coated.coating.coverage==.65f);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"coating":{"kind":"wet","coverage":0.8,"thicknessMetres":0.0001}})"),coated));
+    assert(appearanceEnabled(coated)&&coatingEnabled(coated)&&coated.appearance.strength==0.f);
+    assert(projectedDetailMask(coated,1.,64,64)&screenDetailColour);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"unknown","coverage":1}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"dust","coverage":1.1}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"snow","thicknessMetres":0.06}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"dust","scaleMetres":0.000001}})"),-1,coated));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","coating":{"kind":"rust","coverage":"0.5"}})"),coated));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"coating":{"kind":"dust","coverage":1}})"),coated));
+    assert(coated.coating.kind==CoatingKind::Wet);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);

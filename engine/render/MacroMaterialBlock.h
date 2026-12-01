@@ -144,6 +144,44 @@ inline bool validTransmissionProfile(const TransmissionProfile& p) noexcept {
         coefficient(p.absorptionR)&&coefficient(p.absorptionG)&&coefficient(p.absorptionB);
 }
 
+// One independent surface coating, not a second geometry owner or a
+// volumetric layer. Thickness controls optical hiding power only.
+enum class CoatingKind : uint8_t { None=0,Wet=1,Dust=2,Rust=3,Snow=4 };
+constexpr std::string_view coatingKindName(CoatingKind kind) noexcept {
+    switch(kind){
+        case CoatingKind::None:return "none";
+        case CoatingKind::Wet:return "wet";
+        case CoatingKind::Dust:return "dust";
+        case CoatingKind::Rust:return "rust";
+        case CoatingKind::Snow:return "snow";
+    }
+    return "invalid";
+}
+constexpr bool parseCoatingKind(std::string_view name,CoatingKind& out) noexcept {
+    for(unsigned i=0;i<=uint8_t(CoatingKind::Snow);++i){
+        const auto kind=static_cast<CoatingKind>(i);
+        if(coatingKindName(kind)==name){out=kind;return true;}
+    }
+    return false;
+}
+struct CoatingProfile {
+    CoatingKind kind=CoatingKind::None;
+    float coverage=0.f; // nominal coverage, not measured covered area
+    float thicknessMetres=.001f;
+    float scaleMetres=.01f; // independent metric coverage-patch scale
+    bool operator==(const CoatingProfile&) const = default;
+};
+constexpr float coatingMaxThickness=.05f,coatingMinScale=1.f/65536.f,coatingMaxScale=1.f;
+inline bool validCoatingProfile(const CoatingProfile& p) noexcept {
+    return uint8_t(p.kind)<=uint8_t(CoatingKind::Snow)&&
+        std::isfinite(p.coverage)&&p.coverage>=0.f&&p.coverage<=1.f&&
+        std::isfinite(p.thicknessMetres)&&p.thicknessMetres>=0.f&&p.thicknessMetres<=coatingMaxThickness&&
+        std::isfinite(p.scaleMetres)&&p.scaleMetres>=coatingMinScale&&p.scaleMetres<=coatingMaxScale;
+}
+inline bool coatingAuthored(const CoatingProfile& p) noexcept {
+    return p.kind!=CoatingKind::None&&p.coverage>0.f&&p.thicknessMetres>0.f;
+}
+
 struct MaterialProfile {
     MaterialMode mode = MaterialMode::Off; // unchanged rendering by default
     uint8_t maxDetail = 3;                  // macro1..macro3
@@ -156,6 +194,7 @@ struct MaterialProfile {
     float density = 1.f; // granular coverage, not authoritative mass
     AppearanceProfile appearance{};
     TransmissionProfile transmission{};
+    CoatingProfile coating{};
 };
 
 // Authoring defaults, not automatic classification or measured material
@@ -325,7 +364,8 @@ inline bool validMaterialProfile(const MaterialProfile& p) noexcept {
         p.maxDisplacementMetres<=10.f &&
         (p.mode==MaterialMode::NormalHeight ? p.heightTex>=0 : p.heightTex==-1) &&
         validGrainProfile(p.grain) && validAppearanceProfile(p.appearance) &&
-        validTransmissionProfile(p.transmission)&&
+        validTransmissionProfile(p.transmission)&&validCoatingProfile(p.coating)&&
+        !(p.transmission.strength>0.f&&coatingAuthored(p.coating))&&
         (p.transmission.strength==0.f||(p.mode==MaterialMode::Normal&&p.maxDetail==1))&&std::isfinite(p.density) && p.density>=0 && p.density<=1;
 }
 

@@ -4,7 +4,7 @@ export type MaterialData=Record<string,unknown>;
 export interface MaterialPublicationAsset {path:string;present:boolean;metadataPresent:boolean;guidMatches:boolean;hashMatches?:boolean;recoverable?:boolean}
 export interface MaterialPublication {name:string;status:string;finalizable?:boolean;quarantinable?:boolean;retryable?:boolean;assets:MaterialPublicationAsset[]}
 export interface MaterialLibrary {library:Record<string,MaterialData>;files?:Record<string,string>;pendingPublications?:MaterialPublication[];quarantinedPublications?:{id:string;name?:string;restorable:boolean;reason?:string}[];publicationInspectionError?:string}
-export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.grain.microShadowStrength','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint','aiverseMacro.appearance.pattern','aiverseMacro.appearance.roughnessVariation','aiverseMacro.appearance.anisotropy','aiverseMacro.appearance.dielectricIor','aiverseMacro.appearance.diffuseCoupling','aiverseMacro.transmission.strength','aiverseMacro.transmission.ior','aiverseMacro.transmission.thicknessMetres','aiverseMacro.transmission.absorptionR','aiverseMacro.transmission.absorptionG','aiverseMacro.transmission.absorptionB'] as const;
+export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.grain.microShadowStrength','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint','aiverseMacro.appearance.pattern','aiverseMacro.appearance.roughnessVariation','aiverseMacro.appearance.anisotropy','aiverseMacro.appearance.dielectricIor','aiverseMacro.appearance.diffuseCoupling','aiverseMacro.transmission.strength','aiverseMacro.transmission.ior','aiverseMacro.transmission.thicknessMetres','aiverseMacro.transmission.absorptionR','aiverseMacro.transmission.absorptionG','aiverseMacro.transmission.absorptionB','aiverseMacro.coating.kind','aiverseMacro.coating.coverage','aiverseMacro.coating.thicknessMetres','aiverseMacro.coating.scaleMetres'] as const;
 export const MATERIAL_EDIT_KEYS=[
   'metallic','roughness','thinTransmission','shadowDiffusion','sssStrength','sssScale','sssThickness','sssColor','cutoff','teamStrength','occlusionStrength',
   'emissiveStrength','normalScale','uvScale','uvOffset','doubleSided','unlit','castShadow',
@@ -118,7 +118,11 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.transmission.thicknessMetres',label:'Slab thickness (m)',type:'number',min:0,max:1,step:0.0001},
  {key:'aiverseMacro.transmission.absorptionR',label:'Red absorption (1/m)',type:'number',min:0,max:10000,step:0.1},
  {key:'aiverseMacro.transmission.absorptionG',label:'Green absorption (1/m)',type:'number',min:0,max:10000,step:0.1},
- {key:'aiverseMacro.transmission.absorptionB',label:'Blue absorption (1/m)',type:'number',min:0,max:10000,step:0.1}
+ {key:'aiverseMacro.transmission.absorptionB',label:'Blue absorption (1/m)',type:'number',min:0,max:10000,step:0.1},
+ {key:'aiverseMacro.coating.kind',label:'Surface coating',type:'text',options:[{label:'None',value:'none'},{label:'Wet',value:'wet'},{label:'Dust',value:'dust'},{label:'Rust',value:'rust'},{label:'Snow',value:'snow'}],description:'One effective opaque coating over the substrate. Does not add physical geometry or combine with slab transmission.'},
+ {key:'aiverseMacro.coating.coverage',label:'Nominal coating coverage',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.coating.thicknessMetres',label:'Optical coating thickness (m)',type:'number',min:0,max:0.05,step:0.00001},
+ {key:'aiverseMacro.coating.scaleMetres',label:'Coverage patch scale (m)',type:'number',min:1/65536,max:1,step:0.00001}
 ];
 const defaults:Record<MaterialKey,FieldValue>={
  metallic:0,roughness:1,thinTransmission:0,shadowDiffusion:0,sssStrength:0,sssScale:.5,sssThickness:0,sssColor:'1,1,1',cutoff:.5,teamStrength:1,occlusionStrength:1,
@@ -161,7 +165,11 @@ const defaults:Record<MaterialKey,FieldValue>={
  'aiverseMacro.transmission.thicknessMetres':0.005,
  'aiverseMacro.transmission.absorptionR':0,
  'aiverseMacro.transmission.absorptionG':0,
- 'aiverseMacro.transmission.absorptionB':0
+ 'aiverseMacro.transmission.absorptionB':0,
+ 'aiverseMacro.coating.kind':'none',
+ 'aiverseMacro.coating.coverage':0,
+ 'aiverseMacro.coating.thicknessMetres':0.001,
+ 'aiverseMacro.coating.scaleMetres':0.01
 };
 // "subsurface.<field>" reads the nested block (a bare preset name means {preset}).
 function subsurfaceValue(material:MaterialData,key:string):unknown{

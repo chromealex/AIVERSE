@@ -46,8 +46,21 @@ inline bool microOpticsEnabled(const MaterialProfile& p) noexcept {
     return p.mode!=MaterialMode::Off&&validMaterialProfile(p)&&
         (microOpticsIorByte(p.appearance.dielectricIor)!=0u||microfacetStrengthByte(p.appearance.diffuseCoupling)!=0u);
 }
+// Compact coating payload: kind in keys.z high byte, coverage/thickness/
+// log-scale in keys.w high bytes. Layout stays in keys.w low byte.
+inline uint32_t coatingThicknessByte(float metres) noexcept {
+    return std::isfinite(metres)?microfacetStrengthByte(std::sqrt(std::clamp(metres/coatingMaxThickness,0.f,1.f))):0u;
+}
+inline uint32_t coatingScaleByte(float metres) noexcept {
+    if(!std::isfinite(metres)||metres<=0.f)return 0u;
+    return microfacetStrengthByte((std::log2(std::clamp(metres,coatingMinScale,coatingMaxScale))+16.f)/16.f);
+}
+inline bool coatingEnabled(const MaterialProfile& p) noexcept {
+    return p.mode!=MaterialMode::Off&&validMaterialProfile(p)&&coatingAuthored(p.coating)&&
+        microfacetStrengthByte(p.coating.coverage)!=0u&&coatingThicknessByte(p.coating.thicknessMetres)!=0u;
+}
 inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
-    return (p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p))||microfacetEnabled(p)||microOpticsEnabled(p);
+    return (p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p))||microfacetEnabled(p)||microOpticsEnabled(p)||coatingEnabled(p);
 }
 
 // Slot U6 (MSL buffer(7)), in a distinct opt-in PBR fragment permutation.
@@ -55,7 +68,7 @@ inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AppearanceGpuParams {
     float metric[4]{}; // metres/repeat U,V; first scale, minimum scale
     float detail[4]{}; // strength, chroma, persistence, full-band normalizer
-    uint32_t keys[4]{}; // seed, bands/pattern/roughness/anisotropy, tier/IOR/diffuse coupling/reserved, analytic layout
+    uint32_t keys[4]{}; // seed, bands/pattern/roughness/anisotropy, tier/IOR/diffuse coupling/coating kind, layout/coverage/thickness/log-scale
 };
 static_assert(sizeof(AppearanceGpuParams)==48&&alignof(AppearanceGpuParams)==16);
 
@@ -78,6 +91,12 @@ inline bool packAppearanceGpu(const MaterialProfile& profile,uint64_t domainKey,
         (microfacetStrengthByte(p.roughnessVariation)<<16u)|(microfacetStrengthByte(p.anisotropy)<<24u);
     next.keys[2]=uint32_t(profile.maxDetail)|(microOpticsIorByte(p.dielectricIor)<<8u)|
         (microfacetStrengthByte(p.diffuseCoupling)<<16u);
+    if(coatingEnabled(profile)){
+        const auto& c=profile.coating;
+        next.keys[2]|=uint32_t(c.kind)<<24u;
+        next.keys[3]=(microfacetStrengthByte(c.coverage)<<8u)|
+            (coatingThicknessByte(c.thicknessMetres)<<16u)|(coatingScaleByte(c.scaleMetres)<<24u);
+    }
     out=next;return true;
 }
 
@@ -86,6 +105,8 @@ inline bool packAppearanceGpu(const MaterialProfile& profile,uint64_t domainKey,
 inline bool equivalentAppearance(const MaterialProfile& a,const MaterialProfile& b) noexcept {
     const bool x=appearanceEnabled(a),y=appearanceEnabled(b);
     if(x!=y)return false;
+    const bool ca=coatingEnabled(a),cb=coatingEnabled(b);
+    if(ca!=cb||(ca&&a.coating!=b.coating))return false;
     return !x||(a.appearance==b.appearance&&a.grain.seed==b.grain.seed&&
         a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&a.maxDetail==b.maxDetail);
 }

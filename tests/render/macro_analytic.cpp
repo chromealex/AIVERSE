@@ -695,10 +695,14 @@ int main(){
     for(const auto* source:{&fs,&msl}){
         assert(source->find("macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
         assert(source->find("macroOpticsField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
+        assert(source->find("macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
+        assert(source->find("keys.w&=255u;")!=std::string::npos);
         assert(source->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
         assert(source->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
     }
     assert(fs.find("macroFacetPosDx=dFdx(v_wpos)")<fs.find("MacroRayHit macroHit = macroTraceGrains("));
+    assert(fs.find("macroCoatingUv=v_uv")<fs.find("MacroRayHit macroHit = macroTraceGrains("));
+    assert(msl.find("macroCoatingUv=in.uv")<msl.find("MacroRayHit macroHit = macroTraceGrains("));
     assert(msl.find("macroFacetPosDx=dfdx(in.wpos)")<msl.find("MacroRayHit macroHit = macroTraceGrains("));
     assert(msl.find("float4 grain,shape,view,pigment;")!=std::string::npos);
     assert(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);

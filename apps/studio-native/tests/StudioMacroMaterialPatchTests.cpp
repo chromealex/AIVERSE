@@ -74,6 +74,14 @@ int main(){
     rejects(slab,R"({"transmission.thicknessMetres":1.1})");
     rejects(slab,R"({"transmission.absorptionR":-1})");
     rejects(slab,R"({"maxDetail":3})");
+    const auto coated=edit(fibreV,R"({"coating.kind":"snow","coating.coverage":0.65,"coating.thicknessMetres":0.005,"coating.scaleMetres":0.01})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(coated,profile,&error)&&coatingEnabled(profile)&&
+        profile.coating.kind==CoatingKind::Snow&&profile.coating.coverage==.65f&&profile.grain.layoutVersion==6);
+    rejects(coated,R"({"coating.kind":"unknown"})");
+    rejects(coated,R"({"coating.coverage":1.1})");
+    rejects(coated,R"({"coating.thicknessMetres":0.06})");
+    rejects(coated,R"({"coating.scaleMetres":0})");
+    rejects(slab,R"({"coating.kind":"dust","coating.coverage":1})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

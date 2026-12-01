@@ -99,6 +99,10 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
             u(0x4d4143524f4f5054ULL);f(p.dielectricIor);f(p.diffuseCoupling);
         }
     }
+    if(macro::coatingEnabled(m.macro)){
+        const auto& c=m.macro.coating;
+        u(0x4d4143524f434f41ULL);u(uint8_t(c.kind));f(c.coverage);f(c.thicknessMetres);f(c.scaleMetres);
+    }
     if(macro::transmissionEnabled(m.macro)){
         const auto& p=m.macro.transmission;
         u(0x4d4143524f534c42ULL);f(p.strength);f(p.ior);f(p.thicknessMetres);

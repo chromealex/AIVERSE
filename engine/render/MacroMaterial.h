@@ -112,6 +112,21 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
            !field("absorptionG",optical.absorptionG)||!field("absorptionB",optical.absorptionB))
             return fail("invalid MACRO transmission parameters");
     }
+    if(j.has("coating")){
+        const auto& c=j["coating"];
+        if(!c.isObject())return fail("MACRO coating must be an object");
+        for(const auto& [key,value]:c.members()){
+            (void)value;
+            if(key!="kind"&&key!="coverage"&&key!="thicknessMetres"&&key!="scaleMetres")
+                return fail("unknown MACRO coating parameter");
+        }
+        auto& layer=p.coating;
+        if(c.has("kind")&&(!c["kind"].isString()||!parseCoatingKind(c["kind"].str(),layer.kind)))
+            return fail("unknown MACRO coating kind");
+        const auto field=[&](const char* name,float& dst){return !c.has(name)||readFloat(c[name],dst);};
+        if(!field("coverage",layer.coverage)||!field("thicknessMetres",layer.thicknessMetres)||
+           !field("scaleMetres",layer.scaleMetres))return fail("invalid MACRO coating parameters");
+    }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
     else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");
     if(!validMaterialProfile(p))return fail("MACRO profile outside physical bounds or missing height texture");

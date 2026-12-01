@@ -241,6 +241,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         ,highp sampler2D heightTex,ivec2 heightSize,float heightFade,float total
 #endif
         ){
+    keys.w&=255u; // local geometry layout; coating lives in upper bytes
     if(strength<=0.0||!macroFinite3(light))return 1.0;
     float lightLen=length(light);
     if(!(!isnan(lightLen)&&!isinf(lightLen))||lightLen<=1e-6)return 1.0;
@@ -314,6 +315,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     ,highp sampler2D heightTex,MacroRayHit substrate
 #endif
     ) {
+    keys.w&=255u; // local geometry layout, not the full material word
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
@@ -782,6 +784,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         ,texture2d<float> heightTex,int2 heightSize,float heightFade,float total
 #endif
         ){
+    keys.w&=255u; // local geometry layout; coating lives in upper bytes
     if(strength<=0.0f||!macroFinite3(light))return 1.0f;
     float lightLen=length(light);
     if(!isfinite(lightLen)||lightLen<=1e-6f)return 1.0f;
@@ -855,6 +858,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     ,texture2d<float> heightTex,MacroRayHit substrate
 #endif
     ) {
+    keys.w&=255u; // local geometry layout, not the full material word
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
