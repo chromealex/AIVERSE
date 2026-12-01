@@ -14,6 +14,7 @@
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/PrismaMacroPlanarResolveShaders.h"
 #include "engine/render/PrismaMacroTriangleResolveShaders.h"
+#include "engine/render/PrismaMacroTriangleLargeResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
@@ -663,6 +664,54 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     const std::array<TemporalReceiverSource,1> largeCurrent{{lc}},largePrevious{{lp}};
     assert(sameSurfaceRayTriangleSource(lp,lc));
     assert(!makeSurfaceRayTriangleResolvePlan(largeCurrent,largePrevious,foldedRows,96,96,rejectedTriangle));
+    // Stage 20P3: certify a real sixteen-face metric grid, not a
+    // truncated patch, and pack the whole chart into the compact ABI.
+    Model grid;grid.meshes.emplace_back();
+    macro_fixture::makeMetricBentGrid(grid,metric.tileU,metric.tileV,std::min(metric.tileU,metric.tileV)*.4f);
+    SurfaceRayTrianglePatch gridPatch;
+    assert(certifySurfaceRayTrianglePatch(grid,0,0,gridPatch)&&gridPatch.faces.size()==16&&
+        validSurfaceRayTrianglePatch(gridPatch));
+    const auto gridProof=std::make_shared<const SurfaceRayTrianglePatch>(gridPatch);
+    auto gc=fc,gp=fp;
+    for(auto* s:{&gc,&gp}){s->key.indexCount=48;s->graphHistory.indexCount=48;s->graphHistory.trianglePatch=gridProof;}
+    const std::array<TemporalReceiverSource,1> gridCurrent{{gc}},gridPrevious{{gp}};
+    assert(!makeSurfaceRayTriangleResolvePlan(gridCurrent,gridPrevious,foldedRows,96,96,rejectedTriangle));
+    SurfaceRayTriangleResolvePlan largePlan;
+    assert(makeSurfaceRayTriangleResolvePlan(gridCurrent,gridPrevious,foldedRows,96,96,largePlan,
+        maxSurfaceRayTriangleLargeFaces)&&largePlan.patch==gridProof.get());
+    SurfaceRayTriangleLargeExtra packed;
+    assert(packSurfaceRayTriangleLargePatch(largePlan,packed)&&packed.count.x==16.f&&
+        packed.faces[15].origin.w==1.f&&packed.faces[15].u.w==gridPatch.faces[15].chart.originUv.x);
+    assert(!packSurfaceRayTriangleLargePatch(trianglePlan,packed));
+    auto sparseRows=foldedRows;
+    sparseRows[6].owners[0]=12.f;sparseRows[6].owners[2]=13.f;
+    sparseRows[9].owners[0]=14.f;sparseRows[9].owners[2]=-15.f;sparseRows[9].previousProjection[3]=1.f;
+    SurfaceRayTriangleLargeMappings compact{};
+    assert(compactSurfaceRayTriangleMappings(sparseRows,compact)&&compact[0].owners[0]==7.f&&
+        compact[1].previousProjection[0]==foldedRows[1].previousProjection[0]&&
+        compact[2].owners[0]==12.f&&compact[3].owners[0]==14.f);
+    auto tooMany=sparseRows;
+    for(uint32_t i=10;i<15;++i){tooMany[i].owners[0]=float(i+6);tooMany[i].owners[2]=float(i+7);}
+    assert(!compactSurfaceRayTriangleMappings(tooMany,compact)&&compact[0].owners[0]==0.f);
+    assert(surfaceRayTriangleLargeSiteCap(8192,16)==1024&&surfaceRayTriangleLargeSiteCap(2048,16)==1024&&
+        surfaceRayTriangleLargeSiteCap(512,16)==512&&!surfaceRayTriangleLargeSiteCap(8192,17));
+    for(uint32_t faces=3;faces<=16;++faces)for(auto cap:{512u,1024u,2048u,4096u,8192u}){
+        const auto bounded=surfaceRayTriangleLargeSiteCap(cap,faces);
+        assert(bounded<=cap&&18u*faces*bounded<=maxSurfaceRayTriangleCompetitorTests);
+    }
+    std::vector<std::string> largeFields;
+    prisma::appendMacroReceiverFields(largeFields,uint32_t(maxSurfaceRayTriangleLargeMappingRows));
+    appendSurfaceRayPlanarResolveFields(largeFields);appendSurfaceRayTriangleLargeFields(largeFields);
+    assert((largeFields.size()+13u)*16u==3856u&&largeFields[39]=="receiverP7_3"&&
+        largeFields[67]=="triLargeCount"&&largeFields.back()=="triLarge15_N2");
+    const auto largeBody=prisma::macroTriangleLargeReceiverResolveBody();
+    const std::string largeHelpers=prisma::kMacroTriangleLargeResolveHelpers;
+    assert(!largeBody.empty()&&largeBody.find("receiverKey7")!=std::string::npos&&
+        largeBody.find("receiverKey8")==std::string::npos&&largeBody.find("triFaces[15]=")!=std::string::npos&&
+        largeBody.find("keep=srTriangleLargeReintersection(")!=std::string::npos&&
+        largeHelpers.find("for(int i=0;i<16;++i)")!=std::string::npos&&
+        largeHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
+        largeHelpers.find("srPlanarQuery(")==std::string::npos);
     std::vector<std::string> triangleFields;appendSurfaceRayPlanarResolveFields(triangleFields);
     appendSurfaceRayTriangleResolveFields(triangleFields);
     assert(triangleFields.size()==40&&triangleFields[27]=="triFirstN0"&&triangleFields.back()=="triSecondN2");

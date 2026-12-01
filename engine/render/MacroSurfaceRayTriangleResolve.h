@@ -16,6 +16,7 @@ static_assert(sizeof(SurfaceRayTriangleResolveExtra)==13u*16u&&alignof(SurfaceRa
 struct SurfaceRayTriangleResolvePlan {
     SurfaceRayPlanarResolvePlan base{};
     SurfaceRayTriangleResolveExtra extra{};
+    const SurfaceRayTrianglePatch* patch=nullptr; // borrowed synchronously from receiver proof
 };
 inline void surfaceRayTriangleResolveNormals(std::array<float4,3>& dst,
         const SurfaceRayTriangleFacet& face)noexcept{
@@ -23,9 +24,11 @@ inline void surfaceRayTriangleResolveNormals(std::array<float4,3>& dst,
 }
 inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSource> current,
         std::span<const TemporalReceiverSource> previous,const ReceiverMotionMappings& mappings,
-        uint32_t w,uint32_t h,SurfaceRayTriangleResolvePlan& out)noexcept{
+        uint32_t w,uint32_t h,SurfaceRayTriangleResolvePlan& out,
+        uint32_t faceLimit=maxSurfaceRayTriangleResolveFaces)noexcept{
     out={};const auto schedule=makeSurfaceRayPlanarSchedule(w,h,maxSurfaceRayPlanarResolveSites);
-    if(!schedule.stride||!validCompactReceiverTable(current)||!validCompactReceiverTable(previous))return false;
+    if(!faceLimit||faceLimit>maxSurfaceRayTrianglePatchFaces||!schedule.stride||
+       !validCompactReceiverTable(current)||!validCompactReceiverTable(previous))return false;
     for(size_t rowIndex=0;rowIndex+1<mappings.size();++rowIndex){
         const auto& row=mappings[rowIndex];const auto& aux=mappings[rowIndex+1];
         if(!(row.owners[0]>=1.f&&row.owners[0]<=float(maxTemporalReceiverSources)&&
@@ -37,7 +40,7 @@ inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSo
         if(!c||!p||!sameSurfaceRayTriangleSource(*p,*c)||c->graphHistory.width!=w||c->graphHistory.height!=h)continue;
         SurfaceRayTriangleReplayView a,b;
         if(!makeSurfaceRayTriangleReplayView(*c,a)||!makeSurfaceRayTriangleReplayView(*p,b)||
-           a.patch->faces.size()>maxSurfaceRayTriangleResolveFaces)continue;
+           a.patch->faces.size()>faceLimit)continue;
         mat4 mapped,inverse;float tolerance=0.f;
         if(!surfaceRayHistoryPointProjection(p->graphHistory,c->graphHistory,p->world,c->world,
              mapped,inverse,tolerance)||row.owners[3]!=-tolerance)continue;
@@ -72,7 +75,7 @@ inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSo
         surfaceRayPlanarResolveMatrix(u.currentInverse,a.raster.inverse);
         surfaceRayPlanarResolveMatrix(u.previousProjection,b.raster.projection);
         surfaceRayPlanarResolveMatrix(u.previousInverse,b.raster.inverse);
-        out.base.program=a.raster.program;out.base.sites=schedule.sites;
+        out.base.program=a.raster.program;out.base.sites=schedule.sites;out.patch=a.patch;
         for(const auto& face:a.patch->faces){
             auto v=a.raster;v.chart=&face.chart;
             out.base.estimatedPixels=std::min(w*h,out.base.estimatedPixels+surfaceRayPlanarProjectedPixels(v));

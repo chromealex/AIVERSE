@@ -173,8 +173,8 @@ inline std::string macroPlanarSecondGraph(const macro::SurfaceRayProgram& p){
     if(shared.empty()||source.compare(0,shared.size(),shared)!=0)return {};
     return macroPlanarSecondSymbols(std::string_view(source).substr(shared.size()));
 }
-inline std::string macroPlanarReceiverResolveBody(bool dual=false){
-    auto body=macroReceiverResolveBody();
+inline std::string macroPlanarReceiverResolveBody(bool dual=false,uint32_t rowCount=macro::maxTemporalReceiverSources){
+    auto body=macroReceiverResolveBody(rowCount);
     if(body.empty())return {};
     const std::string begin="                    float keep=graphRayHistory?(graphPointHistory?";
     const std::string anchor="                    float wx=x==0?1.0-fraction.x:fraction.x;";

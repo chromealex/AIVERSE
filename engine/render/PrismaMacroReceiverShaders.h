@@ -165,8 +165,9 @@ inline std::string macroReceiverStoreBody(){
 // fixed set of fields and a bounded unrolled lookup; no dynamic buffer or
 // texture indexing. Each row is current owner, prior owner, previous clip
 // projection columns, in exactly the CPU ReceiverMotionMapping order.
-inline void appendMacroReceiverFields(std::vector<std::string>& names){
-    for(uint32_t i=0;i<macro::maxTemporalReceiverSources;++i){
+inline void appendMacroReceiverFields(std::vector<std::string>& names,uint32_t rowCount=macro::maxTemporalReceiverSources){
+    if(!rowCount||rowCount>macro::maxTemporalReceiverSources)return;
+    for(uint32_t i=0;i<rowCount;++i){
         const auto n=std::to_string(i);
         names.push_back("receiverKey"+n);
         for(unsigned c=0;c<4;++c)names.push_back("receiverP"+n+"_"+std::to_string(c));
@@ -177,7 +178,8 @@ inline bool replaceMacroReceiverAnchor(std::string& body,const std::string& oldT
     if(at==std::string::npos||body.find(oldText,at+oldText.size())!=std::string::npos)return false;
     body.replace(at,oldText.size(),newText);return true;
 }
-inline std::string macroReceiverResolveBody(){
+inline std::string macroReceiverResolveBody(uint32_t rowCount=macro::maxTemporalReceiverSources){
+    if(!rowCount||rowCount>macro::maxTemporalReceiverSources)return {};
     std::string body=kTemporalResolve;
     if(!replaceMacroReceiverAnchor(body,"    float depth=TEX3(uv).r;",
             std::string("    float depth=TEX3(uv).r;\n")+kMacroReceiverCurrent+
@@ -200,7 +202,7 @@ inline std::string macroReceiverResolveBody(){
         float pointLimit=0.0;
         vec4 pointInv0=vec4(0.0),pointInv1=vec4(0.0),pointInv2=vec4(0.0),pointInv3=vec4(0.0);
 )";
-    for(uint32_t i=0;i<macro::maxTemporalReceiverSources;++i){
+    for(uint32_t i=0;i<rowCount;++i){
         const auto n=std::to_string(i),key="receiverKey"+n,p="receiverP"+n+"_";
         mapping+=(i?"        else if(":"        if(")+key+".x==receiver.y&&"+key+".y==receiver.z&&"+
             "abs("+key+".z)+abs("+key+".w)>0.0){\n            graphRayHistory="+key+".z<0.0;\n"+
@@ -208,7 +210,7 @@ inline std::string macroReceiverResolveBody(){
             "            priorOwner=vec2(abs("+key+".z),max("+key+".w,0.0));\n"+
             "            prev=(graphRayHistory&&!graphPointHistory)?"+p+"0:("+p+"0*world.x+"+
             p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w);\n";
-        if(i+1<macro::maxTemporalReceiverSources){
+        if(i+1<rowCount){
             const auto aux="receiverP"+std::to_string(i+1)+"_";
             mapping+="            if(graphPointHistory){pointLimit=-"+key+".w;pointInv0="+aux+"0;pointInv1="+aux+
                 "1;pointInv2="+aux+"2;pointInv3="+aux+"3;}\n";

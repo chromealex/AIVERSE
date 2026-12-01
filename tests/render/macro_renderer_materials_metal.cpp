@@ -71,7 +71,7 @@ struct Capture {
     uint32_t graphReintersectionMappedSources=0,graphReintersectionSites=0;
     uint32_t graphReintersectionCap=0,graphReintersectionStride=0,graphReintersectionPhaseCode=0;
     bool graphReintersectionAdaptive=false,graphReintersectionTimingUsed=false,graphReintersectionMulti=false;
-    uint32_t graphReintersectionTriangleFaces=0;
+    uint32_t graphReintersectionTriangleFaces=0,graphReintersectionTriangleTestLimit=0;
     std::array<uint32_t,2> graphReintersectionOwners{},graphReintersectionProjectedPixels{};
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
@@ -219,6 +219,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.graphReintersectionTimingUsed=prisma.stats().macroSurfaceRayReintersectionTimingUsed;
     c.graphReintersectionMulti=prisma.stats().macroSurfaceRayReintersectionMulti;
     c.graphReintersectionTriangleFaces=prisma.stats().macroSurfaceRayReintersectionTriangleFaces;
+    c.graphReintersectionTriangleTestLimit=prisma.stats().macroSurfaceRayReintersectionTriangleTestLimit;
     c.graphReintersectionOwners=prisma.stats().macroSurfaceRayReintersectionOwners;
     c.graphReintersectionProjectedPixels=prisma.stats().macroSurfaceRayReintersectionProjectedPixels;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
@@ -659,7 +660,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
@@ -670,6 +671,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1293,6 +1295,82 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::printf("[macro-materials] PASS production triangle graph history sites=%u blended=%u,%u\n",
             foldedResolved.graphReintersectionSites,foldedBlended[0],foldedBlended[1]);
         prisma.retireView(foldedView);require(dev.waitForResourceIdle(),"folded graph reference idle");releaseModel(dev,*folded);
+        // Stage 20P3: the complete sixteen-face mesh must be admitted,
+        // never a subset of its competitors. Use actual native HDR/D32.
+        auto bentGrid=makeReliefScene();bentGrid->path="macro-bent-sixteen-face-grid";
+        if(!pooled)bentGrid->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        macro_fixture::makeMetricBentGrid(*bentGrid,.04f,.04f,.004f);bentGrid->finalize();
+        bentGrid->images.clear();auto& gm=bentGrid->materials[0];gm.normalTex=-1;gm.doubleSided=false;
+        require(macro::prepareMacroSurfaceGraph(*bentGrid,gm,graph,p,&error)&&uploadModel(dev,*bentGrid,true)&&
+            bentGrid->macroSurfaceRayPlanarCatalog&&bentGrid->macroSurfaceRayPlanarCatalog->trianglePatches.size()==1&&
+            bentGrid->macroSurfaceRayPlanarCatalog->trianglePatches[0].faces.size()==16,
+            "actual complete uploaded sixteen-face patch");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        constexpr uint64_t gridView=753,gridCold=754;
+        const auto gridCapture=[&](uint64_t id,const char* label,const Camera& cam){
+            return captureView(dev,renderer,prisma,*bentGrid,nullptr,cam,96,96,id,false,0,label,folder,
+                false,true,mat4::identity(),true,false,nullptr,nullptr,{},0,{},true);
+        };
+        renderer.lighting.sunIntensity=oldSun;
+        const auto gridSeed=gridCapture(gridView,"surface_ray_grid_seed",foldedCamera);
+        const auto gridDisabled=gridCapture(gridView,"surface_ray_grid_small_only",foldedMoved);
+        require(gridSeed.receiverHistoryStored&&gridDisabled.receiverHistoryStored&&
+            !gridDisabled.graphReintersectionMappedSources&&!gridDisabled.graphPointHistoryMappedSources,
+            "legacy two-face route rejects the complete sixteen-face patch");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","1");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto gridWarm=gridCapture(gridView,"surface_ray_grid_warm",foldedCamera);
+        const auto gridFresh=gridCapture(gridCold,"surface_ray_grid_cold",foldedCamera);
+        require(gridWarm.graphReintersectionMappedSources==1&&gridWarm.graphReintersectionTriangleFaces==16&&
+            gridWarm.graphPointHistoryMappedSources==1&&gridWarm.receiverHistoryUsed&&gridWarm.receiverSources.size()==1&&
+            gridDisabled.receiverSources.size()==1&&!gridFresh.graphReintersectionMappedSources,
+            "actual large triangle specialization encoded");
+        equalCapture(gridWarm,gridFresh,"large triangle native HDR/D32 preserved");
+        const auto gridCap=macro::surfaceRayTriangleLargeSiteCap(macro::maxSurfaceRayPlanarResolveSites,16);
+        const auto gridSchedule=macro::makeSurfaceRayPlanarSchedule(96,96,gridCap);
+        require(gridWarm.graphReintersectionCap==gridCap&&gridWarm.graphReintersectionSites==gridSchedule.sites&&
+            gridWarm.graphReintersectionTriangleTestLimit==18u*16u*gridSchedule.sites&&
+            gridWarm.graphReintersectionTriangleTestLimit<=macro::maxSurfaceRayTriangleCompetitorTests&&
+            gridWarm.receiverColor.success()&&gridFresh.receiverColor.success()&&
+            gridWarm.receiverColor.pixels.size()==8*gridWarm.pixels()&&gridFresh.receiverColor.pixels.size()==8*gridFresh.pixels()&&
+            gridDisabled.receiverHistory.success()&&gridDisabled.receiverHistory.pixels.size()==8*gridDisabled.pixels(),
+            "large triangle bounded competitor and history inventory");
+        const auto& gridNow=gridWarm.receiverSources[0];const auto& gridOld=gridDisabled.receiverSources[0];
+        std::array<uint32_t,16> gridBlended{};uint32_t gridChanged=0;
+        for(size_t pixel=0;pixel<gridWarm.pixels();++pixel){
+            if(std::memcmp(gridWarm.receiverColor.pixels.data()+8*pixel,gridFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(pixel%96);a.y=uint32_t(foldedFlip?95u-pixel/96:pixel/96);
+            require(graphPixel(gridWarm,pixel)&&macro::surfaceRayPlanarScheduledSite(a.x,a.y,96,96,
+                gridSchedule.stride,gridSchedule.phaseCode),"large patch changes only scheduled graph hits");
+            a.nativeDepth=gridWarm.depthAt(pixel);
+            std::memcpy(&a.metadata,gridWarm.receivers.pixels.data()+16*pixel,16);
+            macro::SurfaceRayPointCandidate cp;
+            require(macro::surfaceRayTrianglePreviousCandidate(gridNow,gridOld,a,cp),"large patch actual prior candidate");
+            const size_t oldP=size_t(foldedFlip?95u-cp.y:cp.y)*96+cp.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=cp.x;b.y=cp.y;b.nativeDepth=gridDisabled.depthAt(oldP);
+            const auto* bytes=gridDisabled.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;uint32_t face=0;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayTriangleReintersection(gridNow,gridOld,a,b,proof,&face)&&face<16,
+                "every large patch blended pixel agrees with complete CPU face and root oracle");
+            ++gridBlended[face];++gridChanged;
+        }
+        const auto touched=std::count_if(gridBlended.begin(),gridBlended.end(),[](uint32_t n){return n>0;});
+        require(touched>=2&&std::any_of(gridBlended.begin()+2,gridBlended.end(),[](uint32_t n){return n>0;})&&
+            gridChanged<=gridSchedule.sites,"positive multi-face history beyond two-face path");
+        prisma.retireView(gridCold);prisma.resetMotionHistory(gridView);
+        const auto gridCut=gridCapture(gridView,"surface_ray_grid_cut",foldedCamera);
+        require(!gridCut.graphReintersectionMappedSources&&!gridCut.receiverHistoryUsed,"large patch cut rejection");
+        prisma.retireView(gridView);require(dev.waitForResourceIdle(),"large triangle fixture idle");releaseModel(dev,*bentGrid);
+        std::printf("[macro-materials] PASS production large triangle graph history faces=16 touched=%zu sites=%u blended=%u competitorLimit=%u\n",
+            size_t(touched),gridSchedule.sites,gridChanged,gridWarm.graphReintersectionTriangleTestLimit);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
         std::printf("[macro-materials] PASS folded triangle graph reference attempted=%u matched=%u,%u\n",
             foldedAttempted,foldedMatched[0],foldedMatched[1]);

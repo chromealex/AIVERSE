@@ -76,6 +76,7 @@ struct PrismaStats {
     bool macroSurfaceRayReintersectionAdaptive=false,macroSurfaceRayReintersectionTimingUsed=false;
     bool macroSurfaceRayReintersectionMulti=false;
     uint32_t macroSurfaceRayReintersectionTriangleFaces=0; // encoded complete patch, not GPU hits
+    uint32_t macroSurfaceRayReintersectionTriangleTestLimit=0; // conservative competitor tests, not measured GPU work
     std::array<uint32_t,2> macroSurfaceRayReintersectionOwners{},macroSurfaceRayReintersectionProjectedPixels{};
     double macroSurfaceRayReintersectionGpuMs=0.; // consumed completed whole-view sample, NOT resolve-only cost
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
@@ -738,7 +739,7 @@ private:
     void collectCompletedSizes(uint64_t completedGpuFence);
     gfx::PipelineHandle program(Prog p);
     gfx::PipelineHandle macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p,
-        const macro::SurfaceRayProgram* second=nullptr,bool triangle=false);
+        const macro::SurfaceRayProgram* second=nullptr,bool triangle=false,bool largeTriangle=false);
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
