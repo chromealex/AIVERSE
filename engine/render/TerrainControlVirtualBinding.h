@@ -193,6 +193,26 @@ inline TerrainControlFeedbackSelection terrainControlFeedbackSelection(uint64_t 
     return {static_cast<TerrainControlVirtualChannel>(i%3),uint8_t((i/3)%2),
             uint8_t((i/6)%4),uint8_t(i/24),scaleX,scaleY};
 }
+// Keep the canonical 48-entry cycle (channel, overlay, tap, mip), but
+// skip channels with no virtual layer in this immutable publication.
+// Inactive height is not a request for the fallback/parent pages.
+inline uint32_t terrainControlVirtualActiveChannels(const TerrainControlVirtualUniforms& u) noexcept {
+    uint32_t mask=0;
+    for(const auto& row:u.layers)for(uint32_t c=0;c<3;++c)
+        if(row[c]>=0)mask|=uint32_t(1)<<c;
+    return mask;
+}
+inline std::optional<uint32_t> terrainControlFeedbackNextActiveSequence(
+        uint32_t sequence,uint32_t activeChannels) noexcept {
+    activeChannels&=7u;
+    if(!activeChannels)return std::nullopt;
+    for(uint32_t i=0;i<3;++i){
+        const uint32_t next=(sequence%48u+i)%48u;
+        if(activeChannels&(uint32_t(1)<<(next%3u)))return next;
+    }
+    return std::nullopt;
+}
+
 inline std::optional<TerrainControlVirtualUniforms> terrainControlFeedbackUniforms(
         const TerrainControlVirtualLease& view,TerrainControlFeedbackSelection s) {
     if(!terrainControlVirtualCurrent(view)||uint32_t(s.channel)>=3||s.overlay>1||s.anchor>3||s.upperMip>1||
