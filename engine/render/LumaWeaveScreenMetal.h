@@ -16,6 +16,7 @@
 #include "LumaWeaveVulkanShaders.h"
 #include "GiGpuBvh.h"
 #include "GiGpuBvhValidator.h"
+#include "LumaWeavePagedGeometryUpload.h"
 #include "LumaWeaveTextureRetirement.h"
 #include "../gfx/Gfx.h"
 #include <algorithm>
@@ -140,6 +141,7 @@ public:
         if(pending_ || retiredTextures_.pendingCount() ||
            !graphicsReaders_.canRelease(dev_?lumaWeaveCompletedFence(*dev_):0))
             return false;
+        if(!pagedGeometry_.shutdown())return false;
         if(dev_) {
             for(auto b:{marker_,lightBuffer_,clusterBuffer_,indexBuffer_,triangleBuffer_,nodeBuffer_})
                 if(b.valid())dev_->destroyBuffer(b);
@@ -155,7 +157,7 @@ public:
         triangleBuffer_={};nodeBuffer_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
-        sourcesReady_=geometryReady_=historyValid_=false;
+        sourcesReady_=geometryReady_=historyValid_=false;pagedGeometryActive_=false;
         confirmedShaded_=pendingShaded_=false;
         sourceRevision_=geometryRevision_=serial_=pendingSerial_=0;
         pendingProducesHistory_=false;
@@ -180,7 +182,7 @@ public:
         if(pending_)return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        graphicsReaders_.afterGpuIdle();
+        graphicsReaders_.afterGpuIdle();pagedGeometry_.afterGpuIdle();
         return true;
     }
 
@@ -196,6 +198,8 @@ public:
     uint64_t sourceRevision() const{return sourceRevision_;}
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
+    bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
+    const LumaWeavePagedGeometryUpload::Stats& pagedGeometryUploadStats()const noexcept{return pagedGeometry_.stats();}
     size_t sourceCount() const{return sourcePacket_.lights.size();}
     // Most candidates / shadow casters one receiver can evaluate: the worst
     // cluster when the grid is bounded (encloses every source), else all.
@@ -270,9 +274,18 @@ public:
     bool setGeometry(const GiGpuBvh& bvh,uint64_t revision,
                      size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
         if(!revision || !giValidateGpuBvh(bvh,maxTriangles).valid ||
-           !ready()||busy()||!dev_->canUpdateSharedBuffers())
+           !ready()||busy()||!dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers())
             return false;
         if(geometryReady_ && revision==geometryRevision_)return true;
+        // Only the explicitly expanded packet takes the sparse path.
+        // Legacy standalone callers retain the original flat upload API.
+        if(maxTriangles>GiGpuBvh::kMaxTriangles){
+            if(!pagedGeometry_.publish(*dev_,bvh))return false;
+            pagedGeometryActive_=true;
+            nodeCount_=uint32_t(bvh.nodes.size());
+            geometryRevision_=revision;geometryReady_=true;historyValid_=false;
+            return true;
+        }
         auto tri=allocate(std::max<size_t>(1,bvh.triangles.size())*
                           sizeof(GiGpuBvhTri),
                           bvh.triangles.empty()?nullptr:bvh.triangles.data());
@@ -282,7 +295,7 @@ public:
                             bvh.nodes.empty()?nullptr:bvh.nodes.data());
         if(!nodes.valid()){dev_->destroyBuffer(tri);return false;}
         dev_->destroyBuffer(triangleBuffer_);dev_->destroyBuffer(nodeBuffer_);
-        triangleBuffer_=tri;nodeBuffer_=nodes;
+        triangleBuffer_=tri;nodeBuffer_=nodes;pagedGeometryActive_=false;
         nodeCount_=uint32_t(bvh.nodes.size());
         geometryRevision_=revision;geometryReady_=true;historyValid_=false;
         return true;
@@ -340,7 +353,8 @@ public:
                         gfx::TextureHandle objectVelocity={}) {
         Submission result;
         if(surface.any() && !surface.complete())return result;
-        if(!ready()||busy()||!sourcesReady_||!geometryReady_||
+        if(!ready()||busy()||!dev_->gpuHealthy()||!sourcesReady_||!geometryReady_||
+           (pagedGeometryActive_&&(!pagedGeometry_.ready()||!dev_->gpuSubmissionFence()))||
            !raw_.valid()||!sceneDepth.valid()||!sceneWidth||!sceneHeight||
            !finite3(eye)||(samples<1&&!settings_.exact)||samples>settings_.maxSamples||
            !dev_->canUpdateSharedBuffers())return result;
@@ -368,14 +382,17 @@ public:
         // GGX output, nor vice versa. Never reproject across mode switches.
         if(historyValid_ && confirmedShaded_!=shaded)historyValid_=false;
         if(!dev_->beginCompute(shaded?pbr_:direct_))return result;
+        const auto triangles=pagedGeometryActive_?pagedGeometry_.triangles():triangleBuffer_;
+        const auto nodes=pagedGeometryActive_?pagedGeometry_.nodes():nodeBuffer_;
+        if(pagedGeometryActive_)pagedGeometry_.markRead(*dev_);
         bool directEncoded=false;
         dev_->setComputeUniforms(&p,sizeof(p));
         if(vulkan_) {
             // Storage image 0; sampled 0.. = bindings 4..; buffers 0..3 = 12..15.
             dev_->setComputeBuffer(0,lightBuffer_);
             dev_->setComputeBuffer(1,clusterBuffer_);
-            dev_->setComputeBuffer(2,triangleBuffer_);
-            dev_->setComputeBuffer(3,nodeBuffer_);
+            dev_->setComputeBuffer(2,triangles);
+            dev_->setComputeBuffer(3,nodes);
             dev_->setComputeTexture(0,sceneDepth);
             if(shaded) {
                 dev_->setComputeTexture(1,surface.material);
@@ -388,8 +405,8 @@ public:
             dev_->setComputeBuffer(0,lightBuffer_);
             dev_->setComputeBuffer(1,clusterBuffer_);
             dev_->setComputeBuffer(2,indexBuffer_);
-            dev_->setComputeBuffer(3,triangleBuffer_);
-            dev_->setComputeBuffer(4,nodeBuffer_);
+            dev_->setComputeBuffer(3,triangles);
+            dev_->setComputeBuffer(4,nodes);
             dev_->setComputeTexture(0,raw_);
             dev_->setComputeTexture(1,sceneDepth);
             if(shaded) {
@@ -592,6 +609,8 @@ private:
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
                       indexBuffer_{},triangleBuffer_{},nodeBuffer_{};
+    LumaWeavePagedGeometryUpload pagedGeometry_;
+    bool pagedGeometryActive_=false;
     LumaGpuInputPacket sourcePacket_;
     LumaScreenSettings settings_{};
     uint32_t width_=0,height_=0,confirmedWidth_=0,confirmedHeight_=0;

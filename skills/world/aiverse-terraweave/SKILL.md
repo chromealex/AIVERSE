@@ -2102,3 +2102,19 @@ charge the same bounded budget. Unsupported skin/morph/alpha/graph/MACRO depth,
 missing CPU geometry, mismatched origin or owner selection refuse publication.
 Opt-in only; CPU retention and collection cost must be measured, native GPU
 acceptance not run. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h2.md.
+
+## Stage 6c7i1 — transactional sparse GPU caster upload
+
+The explicit expanded paged Luma route now uses LumaWeavePagedGeometryUpload:
+two grow-only, bounded storage-buffer pairs owned by the existing producer,
+per-slot real submission fences, exact byte comparisons, and the canonical
+GiGpuSparsePatch planner. An identical active packet writes zero bytes. A
+changed packet writes only differing ranges relative to the fenced inactive
+slot; cold/growing/dirty slots or fragmented deltas use full active-range
+copies. Checked storage uploads must all succeed before switching the active
+pair; a failed prefix dirties/quarantines only the inactive slot. Both compute
+bindings use the accepted pair. No shader ABI change. Legacy flat uploads are
+unchanged. This trades an additional bounded replica (up to approximately
+20.4 MiB total expanded buffer capacity, plus the small legacy pair) for
+transactional safety; the CPU comparison and slot warmup cost remain. See
+`docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i1.md`.

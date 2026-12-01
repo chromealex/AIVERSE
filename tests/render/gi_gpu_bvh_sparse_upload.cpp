@@ -1,5 +1,6 @@
 #include "engine/render/GiGpuChunkBvhCache.h"
 #include "engine/render/GiGpuSmallScene.h"
+#include "engine/render/LumaWeavePagedGeometryUpload.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cstddef>
@@ -24,7 +25,59 @@ static std::vector<StaticShadowGeometry::Triangle> wall(float x,float height) {
             {{x-1,-1,height},{x+1,1,height},{x-1,1,height},0}};
 }
 
+struct LumaUploadDevice : UploadDevice {
+    uint64_t submitted=1,completed=0;
+    int failAfter=-1;
+    uint64_t gpuSubmissionFence()const override{return submitted;}
+    uint64_t gpuCompletedFence()const override{return completed;}
+    bool updateStorageBufferChecked(gfx::BufferHandle h,const void* p,size_t bytes,size_t offset)override{
+        if(failAfter==0)return false;
+        if(failAfter>0)--failAfter;
+        updateBuffer(h,p,bytes,offset);return true;
+    }
+};
+static void lumaPagedPublication(){
+    GiChunkedGeometryBuilder source;
+    for(uint64_t i=0;i<64;++i)source.replace(i,wall(float(i)*12.f,2),{{.5f,.5f,.5f}});
+    GiGpuChunkBvhCache cache;cache.refresh(source.publish());
+    auto first=cache.pack(),second=first,third=first;
+    second.triangles[4].albedo.x=.25f;
+    third.triangles[4].albedo.x=.75f;
+    LumaUploadDevice dev;dev.info_.backend=gfx::Backend::Metal;
+    LumaWeavePagedGeometryUpload gpu;
+    AIVERSE_TEST_CHECK(gpu.publish(dev,first)&&gpu.stats().full);
+    const auto fullBytes=gpu.stats().bytes;
+    const auto original=gpu.triangles();
+    gpu.markRead(dev);
+    dev.writes.clear();
+    AIVERSE_TEST_CHECK(gpu.publish(dev,first)&&gpu.stats().reusedActive&&dev.writes.empty());
+    ++dev.submitted;
+    AIVERSE_TEST_CHECK(gpu.publish(dev,second)&&gpu.triangles()!=original);
+    const auto secondHandle=gpu.triangles();
+    gpu.markRead(dev);
+    // The first slot is still in flight, despite having another free CPU view.
+    dev.writes.clear();
+    AIVERSE_TEST_CHECK(!gpu.publish(dev,third)&&dev.writes.empty()&&gpu.triangles()==secondHandle);
+    dev.completed=1;++dev.submitted;
+    // Force a failure on the second stream, after an actual triangle write.
+    third.nodes[0].lo.x-=1.f;
+    dev.failAfter=1;
+    const auto acceptedBytes=dev.buffers.at(secondHandle.id);
+    AIVERSE_TEST_CHECK(!gpu.publish(dev,third)&&dev.writes.size()==1);
+    AIVERSE_TEST_CHECK(gpu.triangles()==secondHandle&&dev.buffers.at(secondHandle.id)==acceptedBytes);
+    dev.failAfter=-1;dev.completed=3;++dev.submitted;dev.writes.clear();
+    AIVERSE_TEST_CHECK(gpu.publish(dev,third)&&gpu.triangles()==original&&gpu.stats().full);
+    // After both slots are warm, a one-record change is a genuine partial upload.
+    auto fourth=second;fourth.triangles[5].albedo.y=.125f;
+    dev.completed=4;++dev.submitted;dev.writes.clear();
+    AIVERSE_TEST_CHECK(gpu.publish(dev,fourth)&&gpu.triangles()==secondHandle);
+    AIVERSE_TEST_CHECK(!gpu.stats().full&&gpu.stats().bytes==sizeof(GiGpuBvhTri)&&gpu.stats().bytes<fullBytes);
+    AIVERSE_TEST_CHECK(dev.writes.size()==1&&dev.buffers.size()==4);
+    AIVERSE_TEST_CHECK(!gpu.shutdown());
+    dev.completed=5;AIVERSE_TEST_CHECK(gpu.shutdown()&&dev.buffers.empty());
+}
 int main() {
+    lumaPagedPublication();
     GiChunkedGeometryBuilder source;
     for(uint64_t i=0;i<64;++i)
         source.replace(i,wall(float(i)*12.f,2),{{.5f,.5f,.5f}});
