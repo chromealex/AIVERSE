@@ -516,3 +516,30 @@ steps. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k7a.md; nativ
 ### Stage 6c7k7c — WorldScene and mask-bound terrain owner
 
 Call `drawTerraWeaveWorldWithLumaMixedCasters(world, terrain, renderer, originCell, originCellSize, roster, otherOwnersComplete, allowCertifiedSurfaceGroup)` instead of ordinary `WorldScene::draw` for this explicit route. Actual authored chunk ModelDraws enter the roster during their normal submission; no duplicate world enumeration. The world replacement cells must exactly match the runtime residents. A single named, borrowed masked CPU owner is registered before `seal(true)`; the host separately certifies all vegetation/Horizon, grass, water, Caverns, buildings, and other custom/dynamic providers. Do not wrap the same world draw in the generic tap or mix legacy `additionalCasters` with a sealed mixed roster. Bind the roster to the existing masked Luma request; after actual mask certification, only unsuppressed current visual patch triangles are collected through the same filter as fallback rendering, with tags only for replaceable regular heightfields. Both the original roster remaining budget and the actual mask residual budget apply; sealed spans remain immutable. Current scene/renderer, rebase, soil/surface epoch and visual publication identity (including adaptive same-soil changes), authored residency/replacement generation and exact cell roster are rechecked. Refusal preserves ordinary raster submission and blocks incomplete Luma publication. No new scene/BVH owner, no production activation; full host integration and native verification remain pending.
+
+### Stage 6c7k7d1 — explicit mixed scene host transaction
+
+`engine/world/TerraWeaveMixedLumaScene.h` exposes
+`drawTerraWeaveMixedLumaScene` as a synchronous opt-in replacement for the
+normal world, GeometryScene, external owner and runtime terrain submissions.
+Pass the existing active renderer/post, prepared sparse clipmap view, pages,
+exact world cell origin, scene/revision, one triangle budget and immutable
+named owners. Each owner selects ModelDraw capture, an explicit receipt
+append, or certified non-caster. `makeEcsStaticModelLumaOwner` borrows the
+existing universal ECS presentation traversal and uses the transaction
+rebase. The named plan is bounded (64 owners including world/terrain/
+optional GeometryScene) and rejects malformed/duplicate identities before
+any draw; submitted=false means the caller may use its normal route.
+Valid plans submit each ordinary owner once even on diagnostic refusal.
+The mandatory pure host certificate covers embedded/absent providers,
+GeometryScene lifetime and complete disjoint source coverage; each named
+owner also supplies a current-generation proof. The roster rechecks it at
+seal, bind and publication (including after mask collection). The same
+existing sparse masked bridge alone publishes/registers/suppresses terrain.
+False rosterBound or terrain Fallback is not a GPU execution result;
+rosterBound only reports CPU binding. No extra scene, traversal, mesh, BVH
+or implicit production activation. Other vegetation/Horizon, Caverns,
+grass, water, building and custom casters still need real disjoint receipts
+or valid non-caster proof; no automatic whole-world parity. Real combined
+portable/GPU GeometryScene, ECS/WorldScene/terrain and cross-view selector
+acceptance remains pending. Build, CTest, catalog and native QA NOT RUN.

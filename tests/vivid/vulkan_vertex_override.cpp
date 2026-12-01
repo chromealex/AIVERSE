@@ -130,7 +130,8 @@ int main(int argc,char** argv){
                        !masked.appendMaskedCpuOwner(mask,{},lateOut,3)&&lateOut.size()==2);
     size_t tapped=0,submitted=0;
     auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw&){++tapped;});
-    AIVERSE_TEST_CHECK(roster.captureModelDraws(renderer,[&]{
+    int actualDynamicOwner=0;
+    AIVERSE_TEST_CHECK(roster.captureNamedModelDraws(&actualDynamicOwner,renderer,{},[&]{
         ++submitted;renderer.drawModel(da);renderer.drawModel(db);
     }));
     renderer.exchangeModelPacketTap(std::move(previous));

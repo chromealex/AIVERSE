@@ -5,6 +5,7 @@
 #include "engine/render/LumaRtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/GeometryClipmapLumaPublication.h"
+#include "engine/render/LumaMixedSceneOwners.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -193,11 +194,42 @@ static void testAutomaticMixedRoster(bool vulkan){
     LumaMixedCasterRoster refusedCapture(dev,{},42,8,1,false,8,&owner);
     Renderer3D uninitialized;int submitted=0;
     AIVERSE_TEST_CHECK(!refusedCapture.captureModelDraws(uninitialized,[&]{++submitted;})&&submitted==1);
+    // Owner plan and proof are independent of GPU capability. Invalid
+    // ownership shape is rejected before any raster submission.
+    int worldIdentity=0,terrainIdentity=0,geometryIdentity=0,dynamicIdentity=0;
+    bool proofCurrent=true;
+    LumaMixedSceneOwner named;
+    named.identity=&dynamicIdentity;
+    named.submit=[](Renderer3D&,GeometryClipmapRenderOriginCm){};
+    named.current=[&]{return proofCurrent;};
+    std::vector<LumaMixedSceneOwner> plan{named};
+    const auto validPlan=[&]{return lumaMixedSceneOwnerPlanValid(&worldIdentity,&terrainIdentity,&geometryIdentity,plan);};
+    AIVERSE_TEST_CHECK(validPlan()&&lumaMixedSceneOwnersCurrent(plan,[]{return true;}));
+    plan.push_back(named);AIVERSE_TEST_CHECK(!validPlan());plan.pop_back();
+    plan[0].identity=&terrainIdentity;AIVERSE_TEST_CHECK(!validPlan());plan[0]=named;
+    plan[0].route=LumaMixedSceneOwnerRoute::Explicit;AIVERSE_TEST_CHECK(!validPlan());
+    plan[0].append=[](LumaMixedCasterRoster&){return true;};AIVERSE_TEST_CHECK(validPlan());
+    plan[0].route=LumaMixedSceneOwnerRoute::NonCaster;AIVERSE_TEST_CHECK(!validPlan());plan[0]=named;
+    AIVERSE_TEST_CHECK(!lumaMixedSceneOwnersCurrent(plan,{}));
+    LumaMixedCasterRoster proofRoster(dev,{},42,8,1,false,8,&owner);
+    AIVERSE_TEST_CHECK(proofRoster.setHostCurrent([&]{return lumaMixedSceneOwnersCurrent(plan,[]{return true;});}));
+    AIVERSE_TEST_CHECK(proofRoster.appendDraw(d)&&proofRoster.seal(true));
+    proofCurrent=false;
+    AIVERSE_TEST_CHECK(!proofRoster.hostOwnersCurrent()&&!proofRoster.seal(true));
+    proofCurrent=true;
+    LumaMixedCasterRoster namedRefusal(dev,{},42,8,1,false,8,&owner);
+    int namedDraws=0;
+    AIVERSE_TEST_CHECK(!namedRefusal.captureNamedModelDraws(&dynamicIdentity,uninitialized,{},[&]{++namedDraws;})&&namedDraws==1);
     // Publication uses the same immutable spans; no extra GPU mesh or
     // vertex readback. The existing screen owns both BVH slots.
     LumaWeavePostProcess post;AIVERSE_TEST_CHECK(post.initialize(dev));post.beginView(42);
     GeometryClipmapLumaPublicationRequest request;request.post=&post;request.sceneToken=42;request.maxTriangles=8;
     AIVERSE_TEST_CHECK(request.bindMixedRoster(roster)&&request.mixedRosterCurrent(7));
+    GeometryClipmapLumaPublicationRequest guarded;guarded.post=&post;guarded.sceneToken=42;guarded.maxTriangles=8;
+    AIVERSE_TEST_CHECK(guarded.bindMixedRoster(proofRoster)&&guarded.mixedRosterCurrent(8));
+    proofCurrent=false;
+    AIVERSE_TEST_CHECK(!guarded.mixedRosterCurrent(8));
+    proofCurrent=true;
     AIVERSE_TEST_CHECK(!request.bindMixedRoster(roster)&&!request.mixedRosterCurrent(8));
     auto tampered=request;tampered.gpuCasters={};AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));
     tampered=request;tampered.casters.origin.x=1;AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));

@@ -63,6 +63,20 @@ public:
             return true;
         }catch(const std::exception&){return rejectOwner();}
     }
+    // Optional view-wide source certificate. It must be pure and remain
+    // valid until synchronous checked publication. Legacy callers unchanged.
+    bool setHostCurrent(std::function<bool()> proof){
+        if(sealed_||capturing_||hostCurrent_||!proof||
+           !current(stamp_.scene,stamp_.revision))return rejectOwner();
+        try{
+            if(!proof())return refuse();
+            hostCurrent_=std::move(proof);return true;
+        }catch(...){return refuse();}
+    }
+    bool hostOwnersCurrent()const noexcept{
+        try{return !hostCurrent_||hostCurrent_();}
+        catch(...){return false;}
+    }
     bool hasMaskedCpuOwner()const noexcept{return bool(maskedCpuSource_);}
     bool maskedCpuOwnerCurrent()const noexcept{
         if(!maskedCpuSource_)return true;
@@ -296,12 +310,22 @@ public:
         if(!policyMatches(renderer)||!current(stamp_.scene,stamp_.revision))return refuse();
         return true;
     }
+    // Name the actual ModelDraw owner BEFORE installing the tap. A refused
+    // owner still submits the ordinary raster exactly once.
+    template<class Submit>
+    bool captureNamedModelDraws(const void* owner,Renderer3D& renderer,
+            GeometryClipmapRenderOriginCm origin,Submit&& submit){
+        if(!beginDisjointOwner(owner,renderer,origin)){
+            std::forward<Submit>(submit)();return false;
+        }
+        return captureModelDraws(renderer,std::forward<Submit>(submit));
+    }
     // Host explicitly certifies ALL remaining owners (terrain handled by
     // mask route, other disjoint sources included or known non-casters).
     // No implicit production switch or inference of completeness.
     bool seal(bool hostComplete){
-        if(sealed_)return hostComplete&&current(stamp_.scene,stamp_.revision)&&maskedCpuOwnerCurrent();
-        if(capturing_||!hostComplete||!current(stamp_.scene,stamp_.revision)||!maskedCpuOwnerCurrent())return refuse();
+        if(sealed_)return hostComplete&&current(stamp_.scene,stamp_.revision)&&maskedCpuOwnerCurrent()&&hostOwnersCurrent();
+        if(capturing_||!hostComplete||!current(stamp_.scene,stamp_.revision)||!maskedCpuOwnerCurrent()||!hostOwnersCurrent())return refuse();
         try{
             size_t used=0;
             if(!giGpuCasterTriangleCount(cpu_.size(),overrides_,clusters_,limit_,used,deformed_)||
@@ -323,6 +347,7 @@ private:
     std::vector<const void*> owners_; // borrowed identity only, never dereferenced
     GeometryClipmapLumaCasterSource maskedCpuSource_;
     std::function<bool()> maskedCpuCurrent_;
+    std::function<bool()> hostCurrent_;
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;

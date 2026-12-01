@@ -1,0 +1,123 @@
+// Opt-in synchronous host transaction for one checked Luma terrain view.
+// Actual world/geometry/ECS submissions, not another scene traversal.
+#pragma once
+#include "engine/render/GeometryScene.h"
+#include "engine/render/LumaMixedSceneOwners.h"
+#include "engine/world/TerraWeaveClipmapHybrid.h"
+#include "engine/world/TerraWeaveLumaWorldCasters.h"
+
+namespace aiverse::terraweave {
+struct TerraWeaveMixedLumaSceneResult {
+    bool submitted=false; // false: invalid plan, no scene draw attempted
+    bool rosterBound=false; // CPU admission, NOT GPU execution/status
+    TerraWeaveClipmapDiagnosticResult terrain=TerraWeaveClipmapDiagnosticResult::Fallback;
+    render::LumaMixedCasterRosterStats casterStats{};
+};
+
+// Call once AFTER beginScene/beginView and committed world/terrain/STRATA
+// preparation, BEFORE render(), instead of all ordinary scene draw calls.
+// The host provides the exact diagnostic scope and current owner proof;
+// no mode or receiver is enabled implicitly. The proof covers all embedded
+// or absent providers and the immutable GeometryScene generation, and
+// explicitly certifies that no other caster owners are omitted/duplicated.
+// Any external caster not represented by the ModelDraw tap needs an exact
+// Explicit receipt. A NonCaster route is a host assertion, not a heuristic.
+// The owner list, callbacks and source resources remain immutable/alive
+// through the synchronous barrier; actual GPU resources through completion.
+inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
+        const gfx::Device& device,world::WorldScene& worldScene,
+        TerrainMutationCoordinator& terrain,const SparseTerrainAuthoring& authoring,
+        render::Renderer3D& renderer,render::GeometryScene* geometry,
+        std::span<const render::LumaMixedSceneOwner> owners,
+        const std::function<bool()>& remainingOwnersCurrent,
+        world::Cell originCell,int originCellSize,
+        const std::shared_ptr<render::GeometryClipmapGpuRenderer>& gpu,
+        const render::GeometryClipmapGpuLease& view,
+        render::GeometryClipmapHeightStamp stamp,uint64_t coverageVersion,
+        TerraWeaveClipmapDiagnosticScope scope,
+        render::LumaWeavePostProcess& post,render::GeometryClipmapHeightPages& pages,
+        uint64_t sceneToken,size_t maxTriangles=render::GiGpuBvh::kMaxTriangles,
+        render::GiGpuPagedCasterPacket* paged=nullptr,render::RtDeform* deform=nullptr,
+        render::GeometryClipmapMaskedSettings settings={},
+        const render::TerrainControlPbrLease& material={},
+        render::TerrainControlFeedbackCapture feedback={}){
+    TerraWeaveMixedLumaSceneResult result;
+    if(originCellSize<=0||originCellSize>4096||scope.automaticLuma||
+       !render::lumaMixedSceneOwnerPlanValid(&worldScene,&terrain,geometry,owners))
+        return result;
+    const int64_t factor=int64_t(originCellSize)*100;
+    const render::GeometryClipmapRenderOriginCm origin{
+        int64_t(originCell.x)*factor,int64_t(originCell.y)*factor,int64_t(originCell.z)*factor};
+    const TerrainPatchRenderOriginCm terrainOrigin{origin.x,origin.y,origin.z};
+    const auto proof=[&]{
+        return render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
+    };
+    render::LumaMixedCasterRoster roster(device,origin,sceneToken,scope.lumaOccluderRevision,
+        renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
+    // Fail closed on missing view/certificate; still draw the complete
+    // ordinary scene. The masked bridge remains the sole suppression owner.
+    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
+       !scope.sparseOccupancyComplete||!scope.opaqueSunAndLumaReceiversOnly||
+       scope.receiverPost!=&post||!gpu||!gpu->owns(view)||
+       !gpu->ownsHeightSource(pages)||!roster.ownerAppendReady(renderer,origin))
+        roster.rejectOwner();
+    else {
+        // The small type-erased proof allocation is optional diagnostic work.
+        // On refusal, ordinary submissions still happen.
+        try{roster.setHostCurrent(proof);}
+        catch(...){roster.rejectOwner();}
+    }
+
+    // Ordinary scene registration order: world, geometry, explicit owners,
+    // then the one terrain suppression/publication barrier. No short circuit
+    // may skip a later ordinary draw after an earlier roster refusal.
+    if(roster.failed())worldScene.draw(renderer,originCell,originCellSize);
+    else if(!drawTerraWeaveWorldWithLumaMixedCasters(worldScene,terrain,renderer,
+                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup))
+        roster.rejectOwner();
+    if(geometry){
+        if(roster.failed())geometry->draw(renderer);
+        else if(!geometry->drawWithLumaMixedCasters(renderer,roster,origin))
+            roster.rejectOwner();
+    }
+    for(const auto& o:owners){
+        const auto submit=[&]{o.submit(renderer,origin);};
+        if(roster.failed()){submit();continue;}
+        if(o.route==render::LumaMixedSceneOwnerRoute::ModelDraw){
+            if(!roster.captureNamedModelDraws(o.identity,renderer,origin,submit))
+                roster.rejectOwner();
+        }else{
+            const bool admitted=roster.beginDisjointOwner(o.identity,renderer,origin);
+            submit(); // real exceptions propagate; never retry the raster
+            if(admitted&&o.route==render::LumaMixedSceneOwnerRoute::Explicit){
+                try{if(!o.append(roster))roster.rejectOwner();}
+                catch(...){roster.rejectOwner();}
+            }
+        }
+        if(!roster.ownerAppendReady(renderer,origin)||!roster.hostOwnersCurrent())
+            roster.rejectOwner();
+    }
+    result.casterStats=roster.stats();
+    if(roster.ownerAppendReady(renderer,origin)&&roster.hasMaskedCpuOwner()&&
+       roster.seal(true)){
+        render::GeometryClipmapLumaPublicationRequest request;
+        request.post=&post;request.pages=&pages;request.sceneToken=sceneToken;
+        request.maxTriangles=maxTriangles;request.paged=paged;
+        if(request.bindMixedRoster(roster)){
+            scope.automaticLuma=std::move(request);
+            result.rosterBound=true;
+        }
+    }
+    if(result.rosterBound){
+        // The exact sparse mask/receiver preflight, publish, registration and
+        // filtered fallback order stays in the existing hybrid bridge.
+        result.terrain=drawTerraWeaveSparseMaskedClipmapDiagnostic(terrain,authoring,
+            renderer,gpu,view,stamp,coverageVersion,std::move(scope),settings,
+            terrainOrigin,gfx::PixelFormat::RGBA16F,material,feedback);
+    }else{
+        terrain.draw(renderer,terrainOrigin);
+    }
+    result.submitted=true;
+    return result;
+}
+} // namespace aiverse::terraweave

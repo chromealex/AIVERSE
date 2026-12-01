@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/render/EcsStaticModelRender.h"
 #include "engine/render/LumaModelDrawCasterSource.h"
+#include "engine/render/LumaMixedSceneOwners.h"
 
 namespace aiverse::render {
 struct EcsLumaModelDrawResult {
@@ -24,5 +25,24 @@ EcsLumaModelDrawResult drawEcsStaticModelsWithLumaCasters(const aiverse::World& 
             std::forward<AssetResolver>(resolve),std::forward<StableKey>(stableKey),renderOrigin);
     },casters,limit);
     return result;
+}
+// Build a named owner for the mixed scene transaction. Borrow the existing
+// resolver/key callbacks and committed World; the supplied proof certifies
+// the same ECS presentation epoch. The transaction origin is in whole
+// metres (derived from the bounded integral WorldScene cell size).
+template<class AssetResolver,class StableKey>
+LumaMixedSceneOwner makeEcsStaticModelLumaOwner(const void* identity,
+        const aiverse::World& world,AssetResolver& resolve,StableKey& stableKey,
+        std::function<bool()> current){
+    LumaMixedSceneOwner owner;
+    owner.identity=identity;
+    owner.current=std::move(current);
+    owner.submit=[&world,&resolve,&stableKey](Renderer3D& renderer,
+            GeometryClipmapRenderOriginCm origin){
+        const aiverse::Vec3 rebase{Fixed::fromInt(origin.x/100),
+            Fixed::fromInt(origin.y/100),Fixed::fromInt(origin.z/100)};
+        drawEcsStaticModels(world,renderer,resolve,stableKey,rebase);
+    };
+    return owner;
 }
 } // namespace aiverse::render

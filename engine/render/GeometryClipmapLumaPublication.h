@@ -26,7 +26,7 @@ struct GeometryClipmapLumaPublicationRequest {
     bool bindMixedRoster(const LumaMixedCasterRoster& roster){
         if(mixedRoster||additionalCasters||casters.complete||!casters.triangles.empty()||!gpuCasters.empty()||
            !gpuClusters.empty()||!gpuDeformed.empty()||gpuCastersDisjoint||!post||
-           !roster.sealed()||!roster.current(sceneToken,roster.revision())||!roster.maskedCpuOwnerCurrent()||
+           !roster.sealed()||!roster.current(sceneToken,roster.revision())||!roster.maskedCpuOwnerCurrent()||!roster.hostOwnersCurrent()||
            !post->screen().ownsDevice(roster.device())||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
            roster.stats().triangles>=maxTriangles)return false;
         const bool gpu=!roster.overrides().empty()||!roster.clusters().empty()||!roster.deformed().empty();
@@ -37,7 +37,7 @@ struct GeometryClipmapLumaPublicationRequest {
     bool mixedRosterCurrent(uint64_t revision)const{
         if(!mixedRoster)return true; // legacy explicit contract unchanged
         const auto& r=*mixedRoster;
-        if(!post||additionalCasters||!r.sealed()||!r.current(sceneToken,revision)||!r.maskedCpuOwnerCurrent()||
+        if(!post||additionalCasters||!r.sealed()||!r.current(sceneToken,revision)||!r.maskedCpuOwnerCurrent()||!r.hostOwnersCurrent()||
            !post->screen().ownsDevice(r.device())||
            !r.sameOrigin(casters.origin)||!casters.complete)return false;
         const auto same=[](auto a,auto b){return a.data()==b.data()&&a.size()==b.size();};
