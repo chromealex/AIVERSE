@@ -146,8 +146,8 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
 
 // Exact selected-geometry producer. The renderer's sealed inventory must
 // include all opaque sources; the existing renderer callback supplies
-// that span. A complete inventory can still contain unsupported ICB
-// commands; preflight rejects them before opening any scratch passes.
+// that span. Ordinary ICB members can use validated original GPU source
+// arguments. Token-only or incompatible ICB commands still fail preflight.
 // Bind selects the phase-specific PBR/metadata pipeline and single-source
 // state; the helper submits the original selected geometry itself.
 template<class Bind>
