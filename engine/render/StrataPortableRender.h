@@ -96,11 +96,42 @@ private:
     std::vector<uint32_t> wide_;
     size_t size_ = 0;
 };
+class PortableSource;
+// Optional, bounded, synchronous copy of the exact selected index bytes.
+// Not a second hierarchy or geometry owner. Only a successful preparation
+// can populate it. Invalidated by subsequent prepare/residency operations.
+class PortableCpuIndexCapture {
+public:
+    static constexpr size_t kMaxIndices=65536u*3u;
+    explicit PortableCpuIndexCapture(size_t maxIndices=kMaxIndices):limit_(maxIndices){}
+    bool valid()const noexcept{return owner_!=nullptr;}
+    size_t indexCount()const noexcept{return count_;}
+private:
+    friend class PortableSource;
+    struct Range {
+        uint32_t first=0,count=0;
+        int material=-1;
+        std::vector<uint32_t> indices;
+    };
+    void reset(){owner_=nullptr;alias_=nullptr;count_=0;ranges_.clear();}
+    size_t limit_=kMaxIndices,count_=0;
+    const PortableSource* owner_=nullptr;
+    const Model* alias_=nullptr;
+    uint64_t epoch_=0;
+    gfx::BufferHandle vb_{},ib_{};
+    uint32_t baseVertex_=0,firstIndex_=0;
+    mat4 world_{};
+    std::vector<std::vector<Range>> ranges_;
+};
 struct PortableCompactBuffer {
     gfx::BufferHandle buffer;
     size_t capacityBytes=0;
     uint64_t signature=0;
     std::vector<uint32_t> scratch;
+    // Only the explicit exact CPU capture route keeps these bounded bytes.
+    // Never use a hash-only compacted-buffer reuse as a caster certificate.
+    std::vector<uint32_t> verifiedCpuIndices;
+    gfx::BufferHandle verifiedBuffer{};
     uint64_t uploads=0, reuses=0;
     // Immutable per selection: a new buffer only when the selection changes;
     // replaced buffers are destroyed after kRetireAfter further prepares,
@@ -117,6 +148,7 @@ struct PortableCompactBuffer {
         if(buffer.valid())dev.destroyBuffer(buffer);
         for(auto& r:retired)dev.destroyBuffer(r.first);
         retired.clear(); buffer={}; capacityBytes=0; signature=0;
+        std::vector<uint32_t>().swap(verifiedCpuIndices);verifiedBuffer={};
     }
 };
 class PortableSource final {
@@ -157,8 +189,13 @@ public:
                       Model& output, std::string* error = nullptr,
                       PortableLodHistory* temporalHistory = nullptr,
                       float hysteresisFraction = 0.f,
-                      PortableCompactBuffer* compact = nullptr);
+                      PortableCompactBuffer* compact = nullptr,
+                      PortableCpuIndexCapture* capture = nullptr);
     bool validFor(const Model& source) const;
+    std::span<const ModelVertex> capturedCpuVertices(const Model& alias,
+            const mat4& world,const PortableCpuIndexCapture& capture)const;
+    std::span<const uint32_t> capturedCpuIndices(const Model& alias,const mat4& world,
+            const PortableCpuIndexCapture& capture,size_t mesh,size_t primitive)const;
     // Read-only exact prepared alias ranges, not another frontier selection.
     // Fully resident, non-compacted, complete source only. The caller must
     // hold the source/asset/alias at the same immutable submission barrier.
@@ -233,6 +270,8 @@ private:
     bool debugCapture_ = false;
     bool mergeAdjacent_ = false;
     std::vector<SelectedCluster> debugSelection_;
+    uint64_t captureEpoch_=0;
+    void invalidateCpuCapture()noexcept{if(++captureEpoch_==0)++captureEpoch_;}
 };
 
 } // namespace aiverse::render::strata

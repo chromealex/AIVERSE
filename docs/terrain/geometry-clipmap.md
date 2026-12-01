@@ -1604,3 +1604,19 @@ LOD0 substitution. False means no new caster roster, but draw is already
 registered; do not draw a second time. Partial/streamed/compacted/GPU-only
 STRATA and missing retained source fail closed. No new GPU owner.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i2.md`.
+
+## Stage 6c7j1 — selected streamed/compacted STRATA caster capture
+
+An optional bounded PortableCpuIndexCapture on prepareModel copies the actual
+selected CPU index ranges at the same alias preparation barrier. It maps
+streamed GPU page spans back to the selected source cluster, supports merged
+ranges, and reads compacted bytes from the existing compressed index store.
+Compacted capture verifies reuse by exact gathered bytes, not only a hash;
+streamed archive reads are compared with retained CPU data when present.
+Disk-streamed capture still requires retained CPU indices; no blocking IO or
+readback. Receipts match alias, transform, buffer identities, source revision
+and preparation/residency epoch. GeometryScene uses the actual per-instance
+alias for capture (no hash-only shared-alias reuse) and keeps compacted STRATA
+available. Budget or missing source invalidates the capture, not the normal
+draw. GPU-only selection, partial sources, and arbitrary dynamic draws remain
+outside this route. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j1.md.

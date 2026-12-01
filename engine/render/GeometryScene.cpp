@@ -946,9 +946,9 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Scene-authored STRATA draws adjacent clusters as one primitive.
                 source->setMergeAdjacentClusters(strataMergeClusters_);
                 // One draw per material instead of one per cluster.
-                // The exact Luma diagnostic borrows the actual retained
-                // combined sidecar, not a hash-only compacted stream.
-                source->setCompactSelection(strataMergeClusters_&&!retainLumaCasterGeometry_);
+                // The explicit caster capture verifies compacted reuse by
+                // exact gathered bytes rather than the selection signature.
+                source->setCompactSelection(strataMergeClusters_);
                 if (!source->stage(dev, *model, *asset, &error,
                                    sourceBudget,
                                    strataIncrementalIndexStreamingEnabled_,
@@ -1673,6 +1673,9 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
     // annotates this single source draw for Renderer3D's own main pass.
     // An unsupported view/source retains the normal Legacy/portable path.
     const bool gpuStrataPrepared=i.strataRoute && tryStrataVulkanGpuDraw(r,i,d);
+    const bool captureStrata=lumaCasterCapture_&&lumaCasterComplete_;
+    strata::PortableCpuIndexCapture captured(captureStrata?
+        (lumaCasterLimit_-lumaCasterCapture_->size())*3u:0u);
     // No duplicate geometry: preview only; always execute the exact legacy
     // draw below. Source proxies and HLOD substitutes are intentionally
     // excluded from this diagnostic path. Source key is borrowed only for
@@ -1720,7 +1723,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             // (Debug views read the source's last frontier: always re-plan then.)
             const bool wantDepth=instanceFrameReport_ || r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels;
             if(wantDepth && !staged->second->debugCaptureEnabled())staged->second->setDebugCaptureEnabled(true);
-            if(auto last=strataLastPlans_.find(&i);last!=strataLastPlans_.end() && last->second.key==planKey &&
+            if(auto last=strataLastPlans_.find(&i);!captureStrata&&last!=strataLastPlans_.end() && last->second.key==planKey &&
                !staged->second->partial() && !strataDebugView_.enabled &&
                (!wantDepth || strataDepthSummaries_.count(&i))){
                 auto alias=strataSharedAliases_.find({i.model,last->second.signature});
@@ -1760,7 +1763,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             const uint64_t uploadsBefore=compactSlot->uploads, reusesBefore=compactSlot->reuses;
             if (staged->second->prepareModel(i.world, views, forceFinest,
                     *slot, &error,history,strataLodHysteresisFraction_,
-                    compactSlot.get())) {
+                    compactSlot.get(),captureStrata?&captured:nullptr)) {
                 stats_.strataCompactUploads+=compactSlot->uploads-uploadsBefore;
                 stats_.strataCompactReuses+=compactSlot->reuses-reusesBefore;
                 // Partial source (e.g. blended glass not staged): draw only
@@ -1781,6 +1784,13 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                         *staged->second->debugAsset(),staged->second->debugSelection());
                 // Copies that selected the same clusters draw ONE shared
                 // alias, so Renderer3D instances them (same Primitive*).
+                if(captureStrata){
+                    // Borrow this instance's exact prepared alias until the
+                    // normal render consumes it. No hash-only shared alias
+                    // substitution between the capture and actual draw.
+                    strataLastPlans_.erase(&i);
+                    d.model=slot.get();
+                }else{
                 const uint64_t signature=strataAliasSignature(*slot);
                 auto& shared=strataSharedAliases_[{i.model,signature}];
                 if(!shared.model)
@@ -1795,6 +1805,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 shared.lastFrame=strataDrawFrame_;
                 strataLastPlans_[&i]={planKey,signature,shared.model->ib};
                 d.model=shared.model.get();
+                }
                 d.flags |= kDrawStatic; // eligible rigid Strata, Vulkan MDI may batch it
                 d.staticCache=nullptr;
                 d.persistentId=0; // no stale original static-render packets
@@ -1879,7 +1890,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 const auto source=strataPortableSources_.find(i.model);
                 if(source!=strataPortableSources_.end()&&source->second)
                     ok=appendLumaPortableStrataCasters(*source->second,*d.model,d.world,
-                                            *lumaCasterCapture_,lumaCasterLimit_);
+                                            captured,*lumaCasterCapture_,lumaCasterLimit_);
             }else
 #endif
             if(d.model==i.model)
