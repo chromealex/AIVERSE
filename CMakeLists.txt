@@ -4504,6 +4504,16 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             aiverse_macro_gpu aiverse_client_runtime Threads::Threads)
         add_test(NAME macro_gpu_screen_metal COMMAND aiverse_macro_gpu_screen_metal)
         set_tests_properties(macro_gpu_screen_metal PROPERTIES LABELS "MACRO;GPU;Metal" TIMEOUT 90)
+        # Production selected-geometry replay, separate from the uploaded
+        # attachment compute fixture. Native scene pixels + depth are read
+        # only for acceptance, not by the runtime MACRO implementation.
+        add_executable(aiverse_macro_renderer_metal tests/render/macro_renderer_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_metal PRIVATE aiverse_client_runtime Threads::Threads)
+        add_test(NAME macro_renderer_metal COMMAND aiverse_macro_renderer_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-metal-captures")
+        set_tests_properties(macro_renderer_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 180
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0")
     endif()
     if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
         add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)

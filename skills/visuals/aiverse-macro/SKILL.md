@@ -477,6 +477,17 @@ Read report.json; focused PASS is not production raster/visual,
 physical Vulkan hardware, performance or merge acceptance.
 Do not enable default local replay on this evidence alone.
 
+### Stage 18B1 — production Metal raster acceptance
+
+Use macro_renderer_metal (AIVERSE_MACRO_GPU_TESTS=ON) separately from the
+uploaded-attachment compute fixture. Real Renderer3D/PRISMA, metric
+granular PBR normal map, opaque blocker, 96x96 direct LOD0 scene, local
+2x2/4x4 centre tile, 10x closer view, deterministic repeat and blocked
+fallback. Require encoded work AND actual HDR pixel changes; preserve
+native depth, blocker and all outside pixels. Save real output PNGs.
+Known owner bytes are not VRAM or GPU timings. Native execution and
+human visual review pending; no STRATA/ICB/GI/Vulkan coverage claimed.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

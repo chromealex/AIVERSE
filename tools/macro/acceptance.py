@@ -185,6 +185,10 @@ def main():
         name = "macro_gpu_screen_" + args.backend
         if run.compile("native_build", ["aiverse_" + name]):
             run.tests("native_ctest", (name,), jobs=1)
+    # Keep production raster acceptance separate from the compute fixture.
+    if args.backend == "metal":
+        if run.compile("scene_native_build", ["aiverse_macro_renderer_metal"]):
+            run.tests("scene_native_ctest", ("macro_renderer_metal",), jobs=1)
     if args.studio:
         if run.compile("studio_native_build", ["aiverse_studio", *filter(None, STUDIO.values())]):
             run.tests("studio_ctest", tuple(STUDIO))

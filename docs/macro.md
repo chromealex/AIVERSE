@@ -1468,6 +1468,32 @@ until independent production render/visual, measured timing/stability,
 platform and feature merge gates are completed. Do not merge on a
 focused runner PASS alone. TerraWeave remains delegated.
 
+### Stage 18B1 — production Renderer3D Metal scene fixture
+
+`macro_renderer_metal` is separate from the uploaded-attachment
+`macro_gpu_screen_metal` compute fixture. It uses the actual renderer,
+rigid PBR material, normal texture, metric granular chart, opaque
+foreground, PRISMA HDR storage target and automatic tile scheduler.
+Explicit direct-draw/LOD0 mode isolates the first production raster gate;
+no graph/VT/GI/STRATA/ICB acceptance is implied. Eight real 96x96 captures
+cover material off, native analytical, local 2x2 and 4x4, repeated 4x4,
+unsupported custom opaque fallback, and a 10x closer native/local pair.
+Require complete encoded replay at the requested rate, actual HDR
+changes, exact native depth preservation, unchanged pixels outside the
+one centre tile, ordinary blocker preservation, repeat and fallback
+parity. Save display PNGs and print known renderer/PRISMA memory counters.
+The memory counts are not physical VRAM or measured GPU timing.
+
+Run the new targeted test before relying on the updated focused runner.
+It is opt-in via AIVERSE_MACRO_GPU_TESTS on macOS and included in
+acceptance.py metal mode. PNGs are written to the build directory
+macro-renderer-metal-captures. The small deterministic view is a
+correctness fixture, not a representative performance benchmark or a
+complete human visual review. Stage 18B1 has not been run on hardware
+at authoring time. Stage 18B2 must cover camera transitions, additional
+materials/tier/LOD routes, multi-view and measured GPU performance;
+Vulkan production scene acceptance and merge audit remain pending.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
