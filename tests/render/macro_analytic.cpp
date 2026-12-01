@@ -165,6 +165,59 @@ static void testPackedLayout(){
     std::puts("MACRO cell-contained packed grain layout CPU PASS");
 }
 
+static void testFibreLayout(){
+    MaterialProfile p=microstructurePreset(MicrostructurePreset::Wood);
+    p.grain.seed=0x9a78be31u;p.density=1.f;
+    p.grain.minDiameter=p.grain.maxDiameter=.90f*p.grain.cellMetres;
+    p.grain.maxHeight=.2f*p.grain.cellMetres;p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    for(uint8_t layout:{uint8_t(5),uint8_t(6)}){
+        p.grain.layoutVersion=layout;
+        assert(analyticSurfaceEnabled(p)&&fibreLayout(layout)&&!facetedLayout(layout));
+        for(int v=-4;v<4;++v)for(int u=-4;u<4;++u){
+            const auto g=analyticMaterialGrain(p.grain,seed,u,v);
+            assert(g.site.axis.x==(layout==5?1.f:0.f)&&g.site.axis.y==(layout==6?1.f:0.f));
+            assert(g.minorRadius/g.radius>=p.grain.minAspect-1e-6f&&
+                   g.minorRadius/g.radius<=fibreAspectUpper(p.grain.minAspect)+1e-6f);
+            const float ex=layout==5?g.radius:g.minorRadius,ey=layout==5?g.minorRadius:g.radius;
+            assert(g.site.jitter.x-ex>=-1e-6f&&g.site.jitter.x+ex<=1.f+1e-6f);
+            assert(g.site.jitter.y-ey>=-1e-6f&&g.site.jitter.y+ey<=1.f+1e-6f);
+            const float2 centre{float(u)+g.site.jitter.x,float(v)+g.site.jitter.y};
+            AnalyticSample s;s.lattice=centre;s.footprintCells=.001f;
+            const auto hit=intersectAnalyticGrains(p,s);
+            assert(hit.hit&&hit.cellU==u&&hit.cellV==v&&near(hit.rayCells,.2f*g.site.heightScale,2e-5f));
+            assert(hit.normal.z>.999f);
+            const float2 axis=g.site.axis,perp{-axis.y,axis.x};
+            s.lattice={centre.x+axis.x*g.radius*.5f,centre.y+axis.y*g.radius*.5f};
+            const auto along=intersectAnalyticGrains(p,s);
+            assert(along.hit&&along.cellU==u&&along.cellV==v&&near(along.rayCells,hit.rayCells*std::sqrt(.75f),3e-5f));
+            s.lattice={centre.x+perp.x*g.minorRadius*.5f,centre.y+perp.y*g.minorRadius*.5f};
+            const auto across=intersectAnalyticGrains(p,s);
+            assert(across.hit&&across.cellU==u&&across.cellV==v&&near(across.rayCells,along.rayCells,3e-5f));
+            assert(across.normal.x*perp.x+across.normal.y*perp.y>along.normal.x*axis.x+along.normal.y*axis.y);
+            s.lattice=centre;s.footprintCells=g.minorRadius*1.1f;
+            assert(!intersectAnalyticGrains(p,s).hit);
+            s.footprintCells=.001f;
+            const auto repeat=intersectAnalyticGrains(p,s);
+            assert(repeat.hit&&repeat.rayCells==hit.rayCells&&repeat.visibility==hit.visibility);
+            bool complete=false;
+            const auto anchored=intersectAnalyticGrainsAnchored(p,s,true,0.f,1.f,
+                [](int32_t,int32_t,float,float,float& z){z=.05f;return true;},complete);
+            assert(complete&&anchored.hit&&near(anchored.rayCells,hit.rayCells+.05f,2e-5f));
+            const auto shadow=evaluateStandaloneMicroShadow(p,s,{hit.rayCells,true,u,v},{.96f,0.f,.28f});
+            assert(shadow.complete&&shadow.candidates<=maxMicroShadowCandidates&&shadow.visibility>=0.f&&shadow.visibility<=1.f);
+        }
+        float entry=0;
+        assert(microShadowGrainEntry({0,0,.97f},{0,0,1},.1f,seed,0,0,layout,entry));
+        AnalyticGpuParams params;
+        assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.appearance.keys[3]==layout);
+    }
+    Model model;Material a,b;a.macro=p;b.macro=p;b.macro.grain.layoutVersion=5;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    p.grain.minAspect=.3f;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    std::puts("MACRO aligned analytical fibre geometry CPU PASS");
+}
+
 static void testVariedLayout(){
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
     p.grain.layoutVersion=2;p.grain.minAspect=.35f;
@@ -202,7 +255,7 @@ static void testVariedLayout(){
     assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
     Model model;Material a,b;a.macro=p;b.macro=legacy;
     assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
-    p.grain.layoutVersion=5;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    p.grain.layoutVersion=7;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
     // Conservative window must include cells beyond the old fixed stencil.
     GrainCandidateWindow window;
     assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
@@ -345,6 +398,7 @@ static void testMicroShadows(){
 int main(){
     testVariedLayout();
     testPackedLayout();
+    testFibreLayout();
     testGrazingGrains();
     testGrainPrefilter();
     testFacetedLayout();
@@ -570,7 +624,11 @@ int main(){
         assert(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
         assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient,chord)")!=std::string::npos);
         assert(source->find("macroGrainRadii(keys.x,c,keys.w,grain,shape)")!=std::string::npos);
-        assert(source->find("if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
+        assert(source->find("if(keys.w>=4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
+        assert(source->find("if(keys.w==5u)axis=")!=std::string::npos);
+        assert(source->find("else if(keys.w==6u)axis=")!=std::string::npos);
+        assert(source->find("if(keys.w==3u||keys.w==4u){")!=std::string::npos);
+        assert(source->find("float transverse=grain.z*")!=std::string::npos);
         assert(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
         assert(source->find("macroBoundedHeightFade")!=std::string::npos);
         assert(source->find("shape.w,pitchInv,grain.x)")!=std::string::npos);

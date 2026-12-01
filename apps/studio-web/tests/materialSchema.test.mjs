@@ -98,9 +98,12 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,1);
  assert.equal(visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':2})).find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,2);
  const faceted=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':3})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
- assert.equal(faceted.value,3);assert.equal(faceted.max,4);
+ assert.equal(faceted.value,3);assert.equal(faceted.max,6);
  const packed=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':4})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
  assert.equal(packed.value,4);
+ const fibres=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':6,'aiverseMacro.appearance.pattern':'fibresV'}));
+ assert.equal(fibres.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,6);
+ assert.equal(fibres.find(f=>f.key==='aiverseMacro.appearance.pattern').value,'fibresV');
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.microShadowStrength').value,0);
  const shaded=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.microShadowStrength':.65})).find(f=>f.key==='aiverseMacro.grain.microShadowStrength');
  assert.equal(shaded.value,.65);assert.equal(shaded.max,1);
@@ -134,7 +137,7 @@ test('MACRO mode changes remove only incompatible pending height reference',()=>
  assert.deepEqual(next,{'aiverseMacro.mode':'granular','aiverseMacro.maxDetail':3});
  assert.equal(draft['aiverseMacro.heightTexture'],'asset-guid');
  assert.equal(editMaterialDraft(draft,'aiverseMacro.mode','off')['aiverseMacro.heightTexture'],'asset-guid');
- assert.equal(MACRO_EDIT_KEYS.length,22);
+ assert.equal(MACRO_EDIT_KEYS.length,23);
  const own={use:'other',base:'base'};
  const base={aiverseMacro:{version:1,mode:'normal',tileMetres:[1,1]}};
  const other={aiverseMacro:{version:1,mode:'off'}};

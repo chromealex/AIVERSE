@@ -100,8 +100,7 @@ bool validatePatch(const Patch& p) {
         g.maxDiameter <= 2.f*g.cellMetres &&
         finite(g.maxHeight) && g.maxHeight >= 0 && g.maxHeight <= 2.f*g.cellMetres &&
         finite(g.minAspect) && g.minAspect > 0 && g.minAspect <= 1 &&
-        (g.layoutVersion>=1&&g.layoutVersion<=4)&&
-        (g.layoutVersion!=4||g.maxDiameter<=g.cellMetres)&&
+        validGrainLayoutShape(g)&&
         finite(g.microShadowStrength)&&g.microShadowStrength>=0.f&&g.microShadowStrength<=1.f;
 }
 
@@ -120,6 +119,17 @@ bool sampleGrain(const Patch& p, uint32_t u, uint32_t v, Grain& out) {
     g.diameter = m.minDiameter+(m.maxDiameter-m.minDiameter)*random01(g.hash,4);
     g.aspect = m.minAspect+(1.f-m.minAspect)*random01(g.hash,5);
     g.rotationRadians = random01(g.hash,6)*6.28318530718f;
+    if(fibreLayout(m.layoutVersion)){
+        // The separate explicit-point reference retains its historical
+        // surfaceId/64-bit hash domain, but uses the same bounded morphology.
+        g.aspect=m.minAspect+(grainAspectUpper(m)-m.minAspect)*random01(g.hash,5);
+        const float r=.5f*g.diameter/m.cellMetres;
+        const float ex=m.layoutVersion==5?r:r*g.aspect;
+        const float ey=m.layoutVersion==5?r*g.aspect:r;
+        g.localCentre.x=float((double(u)+ex+(1.f-2.f*ex)*random01(g.hash,1))*m.cellMetres);
+        g.localCentre.z=float((double(v)+ey+(1.f-2.f*ey)*random01(g.hash,3))*m.cellMetres);
+        g.rotationRadians=m.layoutVersion==5?0.f:1.57079632679f;
+    }
     g.variation = random01(g.hash,7);
     out = g;
     return true;
@@ -149,8 +159,8 @@ bool planView(const Patch& p, const ViewConfig& v, ViewPlan& out, std::string* e
         const uint64_t count=uint64_t(n.side)*n.side;
         const Bounds b=bounds(p,v,n);
         if (outside(v,b)) { plan.culledGrains+=count; continue; }
-        const auto nearMode=choose(v,pixels(v,p.profile.maxDiameter,b.depth-b.radius));
-        const auto farMode=choose(v,pixels(v,p.profile.maxDiameter,b.depth+b.radius));
+        const auto nearMode=choose(v,pixels(v,grainMaximumTransverseMetres(p.profile),b.depth-b.radius));
+        const auto farMode=choose(v,pixels(v,grainMaximumTransverseMetres(p.profile),b.depth+b.radius));
         if (nearMode==Representation::Aggregate) { emit(n,nearMode); continue; }
         const uint64_t remaining=v.maxExplicitGrains-plan.explicitGrains;
         const bool fits=count<=remaining;

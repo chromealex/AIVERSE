@@ -17,11 +17,30 @@ struct GrainProfile {
     // 2 uses expanded jitter, varying heights and in-plane orientation.
     // 3 keeps layout 2 sites but clips the ellipsoids into rounded facets.
     // 4 uses size-biased, cell-contained rotated faceted grains.
+    // 5/6 are cell-contained, rounded fibre segments aligned with U/V;
+    // diameter is their long axis and minAspect sets transverse width.
     uint8_t layoutVersion = 1;
     // Optional short-range directional visibility, not baked AO or albedo.
     float microShadowStrength = 0.f;
     bool operator==(const GrainProfile&) const = default;
 };
+
+constexpr bool fibreLayout(uint8_t layout) noexcept {return layout==5||layout==6;}
+constexpr bool facetedLayout(uint8_t layout) noexcept {return layout==3||layout==4;}
+constexpr float fibreAspectUpper(float minimum) noexcept {
+    return 2.f*minimum<.25f?2.f*minimum:.25f;
+}
+constexpr float grainAspectUpper(const GrainProfile& p) noexcept {
+    return fibreLayout(p.layoutVersion)?fibreAspectUpper(p.minAspect):1.f;
+}
+constexpr float grainMaximumTransverseMetres(const GrainProfile& p) noexcept {
+    return p.maxDiameter*grainAspectUpper(p);
+}
+inline bool validGrainLayoutShape(const GrainProfile& p) noexcept {
+    return p.layoutVersion>=1&&p.layoutVersion<=6&&
+        (p.layoutVersion<4||p.maxDiameter<=p.cellMetres)&&
+        (!fibreLayout(p.layoutVersion)||(p.minAspect>=.02f&&p.minAspect<=.25f));
+}
 
 enum class MaterialMode : uint8_t { Off, Normal, NormalHeight, Granular };
 
@@ -144,7 +163,9 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.0015f;
             a.strength=.48f;a.chroma=.18f;a.firstScaleMetres=.004f;break;
         case MicrostructurePreset::Wood:
-            p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.00035f;
+            p.mode=MaterialMode::Granular;p.maxDetail=3;p.maxDisplacementMetres=.00035f;
+            g.cellMetres=.0012f;g.minDiameter=.0008f;g.maxDiameter=.00114f;g.maxHeight=.00009f;
+            g.minAspect=.10f;g.layoutVersion=5;g.microShadowStrength=.25f;p.density=.96f;
             a.pattern=AppearancePattern::FibresU;a.strength=.48f;a.chroma=.12f;a.firstScaleMetres=.0007f;break;
         case MicrostructurePreset::BrushedMetal:
             p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
@@ -180,8 +201,7 @@ inline bool validGrainProfile(const GrainProfile& p) noexcept {
         p.maxDiameter <= 2.f*p.cellMetres &&
         std::isfinite(p.maxHeight) && p.maxHeight >= 0 && p.maxHeight <= 2.f*p.cellMetres &&
         std::isfinite(p.minAspect) && p.minAspect > 0 && p.minAspect <= 1 &&
-        (p.layoutVersion>=1&&p.layoutVersion<=4)&&
-        (p.layoutVersion!=4||p.maxDiameter<=p.cellMetres)&&
+        validGrainLayoutShape(p)&&
         std::isfinite(p.microShadowStrength)&&p.microShadowStrength>=0.f&&p.microShadowStrength<=1.f;
 }
 

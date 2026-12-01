@@ -348,7 +348,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","5","1.5","\"2\""}){
+    for(const char* invalid:{"0","7","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }
@@ -373,12 +373,12 @@ int main(){
         assert(validMaterialProfile(preset));
         MicrostructurePreset parsed{};
         assert(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
-        if(kind==MicrostructurePreset::Sand||kind==MicrostructurePreset::Concrete||kind==MicrostructurePreset::Rust)
+        if(kind==MicrostructurePreset::Sand||kind==MicrostructurePreset::Concrete||kind==MicrostructurePreset::Rust||kind==MicrostructurePreset::Wood)
             assert(analyticSurfaceEnabled(preset));
     }
     MaterialProfile wood,metal,glass,sand,legacy;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[0.3,0.2]})"),-1,wood));
-    assert(wood.mode==MaterialMode::Normal&&wood.maxDetail==2&&wood.appearance.pattern==AppearancePattern::FibresU);
+    assert(wood.mode==MaterialMode::Granular&&wood.maxDetail==3&&wood.grain.layoutVersion==5&&wood.appearance.pattern==AppearancePattern::FibresU);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"pattern":"brushedV","strength":0.2}})"),-1,metal));
     assert(metal.maxDetail==1&&metal.appearance.pattern==AppearancePattern::BrushedV&&metal.appearance.strength==.2f);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
@@ -393,6 +393,18 @@ int main(){
     assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":"fibresV"}})"),wood));
     assert(wood.appearance.pattern==AppearancePattern::FibresV);
     assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","preset":"wood","appearance":{"pattern":"bad"}})"),wood));
+
+    MaterialProfile fibre;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"layoutVersion":6}})"),-1,fibre));
+    assert(fibre.grain.layoutVersion==6&&analyticSurfaceEnabled(fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"minAspect":0.3}})"),-1,fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"maxDiameter":0.002}})"),-1,fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"minAspect":0.01}})"),-1,fibre));
+    assert(fibre.grain.layoutVersion==6);
+    auto colourless=fibre;colourless.appearance.strength=0;
+    const double ppm=3./fibre.grain.maxDiameter;
+    assert(!(projectedDetailMask(colourless,ppm,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(colourless,4./grainMaximumTransverseMetres(fibre.grain),64,64)&screenDetailGrains);
 
     // Derived RG16 chart: zero is exactly representable and all physical
     // values round trip within half a quantization step.

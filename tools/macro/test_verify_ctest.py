@@ -93,6 +93,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget",
             "[macro-materials] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation",
             "[macro-materials] PASS directional material microstructure U V brushed and native depth parity",
+            "[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",

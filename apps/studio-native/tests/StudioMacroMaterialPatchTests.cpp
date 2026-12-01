@@ -39,7 +39,13 @@ int main(){
     const auto packed=edit(granular,R"({"grain.layoutVersion":4})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(packed,profile,&error)&&profile.grain.layoutVersion==4);
     rejects(packed,R"({"grain.maxDiameter":0.0006})");
-    rejects(granular,R"({"grain.layoutVersion":5})");
+    rejects(granular,R"({"grain.layoutVersion":5})"); // default aspect is too wide
+    const auto fibre=edit(granular,R"({"grain.layoutVersion":5,"grain.minAspect":0.12,"appearance.pattern":"fibresU"})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibre,profile,&error)&&profile.grain.layoutVersion==5&&profile.appearance.pattern==AppearancePattern::FibresU);
+    const auto fibreV=edit(fibre,R"({"grain.layoutVersion":6,"appearance.pattern":"fibresV"})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibreV,profile,&error)&&profile.grain.layoutVersion==6&&profile.appearance.pattern==AppearancePattern::FibresV);
+    rejects(fibre,R"({"grain.layoutVersion":7})");
+    rejects(fibre,R"({"appearance.pattern":"unknown"})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

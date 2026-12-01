@@ -52,6 +52,7 @@ bool configureReliefPatch(const MaterialProfile& profile,const NormalHeightTile&
     next.profile.cellMetres=pitch;
     next.profile.minDiameter=next.profile.maxDiameter=pitch;
     next.profile.maxHeight=0;next.profile.minAspect=1;
+    if(fibreLayout(next.profile.layoutVersion))next.profile.layoutVersion=1; // continuous height cells are not fibres
     next.maxSurfaceDisplacementMetres=profile.maxDisplacementMetres;
     if(!validatePatch(next))return false;
     patch=next;return true;

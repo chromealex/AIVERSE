@@ -1889,3 +1889,16 @@ Stage 20A: material-family authoring defaults and real directional synthetic app
 | fabric | Colour only, cap 1 | FibresV |
 
 Explicit authored mode, metric scales, grain and appearance parameters override preset defaults. `tileMetres` remains required for enabled profiles. Preset dimensions are artistic starting values, not measured physical material constants. Orientation is along the existing canonical UV axes; arbitrary direction maps, geometry-specific fibres/pores/fractures, layered wetness/coating, and transmission/microfacet refinement are future work. MACRO1/2/3 remain common logical detail tiers, not material family names. No new mesh, persistent element, texture, UBO size or rendering pass.
+
+### Stage 20B — analytical fibre segments
+
+Stage 20B: bounded analytic fibre segments in existing MACRO3 geometry. Grain layoutVersion=5 aligns the major axis with metric chart U, 6 with V. Each is a seeded tapered upper-half ellipsoid with cell-contained footprint, authored length in min/maxDiameter, transverse aspect sampled [minAspect,min(.25,2*minAspect)] with valid minimum .02.. .25; max length <= cell, existing height envelope. New layouts skip facet clipping (3/4 only). Existing ray intersection yields actual depth/normal, standalone and normal-derived substrate composite, stable IDs/pigment, short-range directional visibility from the same shapes and existing 64/32 candidate caps. Coarse admission and footprint fade use transverse width, not length. Existing U6 keys.w and 48/112-byte ABI; no new geometry buffers, texture allocations, passes or ECS state. Wood preset now expands to Granular cap 3/layout 5 with normal-derived substrate; fabric remains colour-only pending weaving. Studio explicit layout 5/6 and appearance pattern editing exposed, typed native patch validation extended. Preset expansion/selection UI still pending. Reference explicit-point sampler retains its distinct historical surfaceId/64-bit namespace, adds aligned bounded morphology (not exact native point/depth parity). Authored CPU ray/shape/filter/anchor/secondary/ABI and native standalone/anchored U/V/repeat/local/portable STRATA evidence; Studio tests authored. This is finite fibre segments, not continuous curved fibres, bundles or woven topology. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"wood","tileMetres":[0.30,0.15],
+ "grain":{"layoutVersion":5,"cellMetres":0.0012,"minDiameter":0.0008,
+ "maxDiameter":0.00114,"minAspect":0.1,"maxHeight":0.00009},
+ "appearance":{"pattern":"fibresU"}}
+```
+
+In layouts 5/6, diameter fields mean **long-axis length**, not fibre width. Actual transverse width is length times the sampled aspect ratio. U/V are canonical authored metric chart directions. Switch both geometry layout and appearance pattern independently as needed. Continuous normal-derived substrate is retained with a compatible resident chart; legacy layouts 1–4 retain their original meaning. Existing source coverage and positive-ray depth bound remain; no new silhouettes outside the source triangle. No authored yarn crossings, bent or multi-cell fibres, directional BRDF, or new physics.

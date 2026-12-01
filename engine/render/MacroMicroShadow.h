@@ -32,7 +32,7 @@ inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
     float lo=std::max({microShadowBiasCells,(-b-root)/a,-q.z/d.z});
     float hi=std::min(limit,(-b+root)/a);
     if(!finite(lo)||!finite(hi)||lo>=hi)return false;
-    if(layout>=3)for(uint32_t plane=0;plane<analyticFacetCount;++plane){
+    if(facetedLayout(layout))for(uint32_t plane=0;plane<analyticFacetCount;++plane){
         const auto n=analyticFacetNormal(plane);
         const float distance=analyticFacetOffset(seed,u,v,plane)-dot(n,q),speed=dot(n,d);
         if(!finite(distance)||!finite(speed))return false;
@@ -75,7 +75,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
     const float cell=p.grain.cellMetres;
     const float fp=std::max({s.footprintCells,
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
-    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp)*reliefViewAngleFade(s.toward.z);
+    const float fade=analyticSmooth(2.f,8.f,grainMaximumTransverseMetres(p.grain)/cell/fp)*reliefViewAngleFade(s.toward.z);
     const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     if(baseH<=1e-6f)return result;
     const float total=p.maxDisplacementMetres/cell;

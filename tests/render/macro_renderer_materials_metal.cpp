@@ -684,6 +684,40 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(changedHdr(standalone3,standalone4)>32&&standalone3.depth!=standalone4.depth,
         "packed standalone changes actual grain hits");
     compareLocal(standalone4,run(packedStandalone,true,4,"layout4_standalone_local"),"layout4 standalone local",true);
+    // Actual elongated fibre solids on the same base chart. Use a closer
+    // pose so their transverse width, not just length, is resolved.
+    auto fibresU3=macro3;auto& fibreProfile=fibresU3[0].macro;
+    fibreProfile.grain.layoutVersion=5;fibreProfile.grain.minAspect=.12f;
+    fibreProfile.grain.maxHeight=.00015f;fibreProfile.grain.microShadowStrength=0.f;
+    fibreProfile.appearance.pattern=macro::AppearancePattern::Isotropic;
+    auto fibresV3=fibresU3;fibresV3[0].macro.grain.layoutVersion=6;
+    auto fibresStandaloneU=fibresU3;fibresStandaloneU[0].macroDerivedHeightTex=-1;
+    auto fibresStandaloneV=fibresV3;fibresStandaloneV[0].macroDerivedHeightTex=-1;
+    require(macro::analyticSurfaceEnabled(fibreProfile)&&
+        macro::residentHeightReliefTexture(dev,*model,fibresU3[0])==macro::residentHeightReliefTexture(dev,*model,macro3[0]),
+        "fibre geometry reuses the actual resident substrate");
+    const auto fibreCamera=cameraAt(cx,cy,.0015f);
+    const auto runFibre=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,fibreCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto fibreBase=runFibre(off,false,"fibre_base");
+    const auto fibreU=runFibre(fibresStandaloneU,false,"fibre_u_standalone");
+    const auto fibreV=runFibre(fibresStandaloneV,false,"fibre_v_standalone");
+    require(fibreU.detailDraws[3]&&fibreV.detailDraws[3],"actual standalone analytical fibre draws");
+    nearerDepth(fibreBase,fibreU,"fibre U");
+    nearerDepth(fibreBase,fibreV,"fibre V");
+    require(fibreU.depth!=fibreV.depth&&changedHdr(fibreU,fibreV)>32,"axis changes actual fibre geometry and shading");
+    equalCapture(fibreU,runFibre(fibresStandaloneU,false,"fibre_u_repeat"),"fibre standalone repeat");
+    compareLocal(fibreU,runFibre(fibresStandaloneU,true,"fibre_u_standalone_local"),"fibre standalone local",true);
+    const auto fibreSubstrate=runFibre(normal2,false,"fibre_substrate");
+    const auto fibreComposite=runFibre(fibresU3,false,"fibre_u_anchored");
+    const auto fibreCompositeV=runFibre(fibresV3,false,"fibre_v_anchored");
+    require(fibreComposite.detailDraws[3]&&fibreCompositeV.detailDraws[3],"actual anchored fibre draws");
+    nearerDepth(fibreSubstrate,fibreComposite,"anchored fibre U");
+    require(fibreComposite.depth!=fibreCompositeV.depth&&changedHdr(fibreComposite,fibreCompositeV)>32,
+        "anchored U/V differ with identical substrate");
+    compareLocal(fibreComposite,runFibre(fibresU3,true,"fibre_u_anchored_local"),"fibre anchored local",true);
+    equalCapture(fibreComposite,runFibre(fibresU3,false,"fibre_u_anchored_repeat"),"fibre anchored repeat");
     // Test a raking directional light independently of shadow maps.
     const auto savedLighting=renderer.lighting;
     renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
@@ -1816,6 +1850,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto packedAliasLocal=captureView(dev,renderer,prisma,*alias,&packed,cam,96,96,17,true,4,
             fine?"layout4_leaves_local":"layout4_parent_local",folder);
         compareLocal(packedAlias,packedAliasLocal,"layout4 STRATA local",true);
+        const auto fibreAlias=captureView(dev,renderer,prisma,*alias,&fibresU3,fibreCamera,96,96,17,false,0,
+            fine?"fibre_leaves":"fibre_parent",folder);
+        equalCapture(fibreComposite,fibreAlias,"fibre native frontier parity");
+        const auto fibreAliasLocal=captureView(dev,renderer,prisma,*alias,&fibresU3,fibreCamera,96,96,17,true,4,
+            fine?"fibre_leaves_local":"fibre_parent_local",folder);
+        compareLocal(fibreAlias,fibreAliasLocal,"fibre STRATA local",true);
         renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
         renderer.lighting.sunIntensity=1.1f;
         const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
@@ -1851,6 +1891,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity");
+    std::puts("[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
