@@ -86,6 +86,21 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
             p.appearance.maxOctaves=uint8_t(v);
         }
     }
+    if(j.has("fineRelief")){
+        const auto& f=j["fineRelief"];
+        if(!f.isObject()||p.mode!=MaterialMode::NormalHeight)return fail("fineRelief requires normalHeight");
+        const auto subdiv=[&](const char* key,uint8_t& dst){
+            if(!f.has(key))return true;
+            const auto v=f[key].toDouble(-1);
+            if(!f[key].isNumber()||(v!=1&&v!=2&&v!=4&&v!=8))return false;
+            dst=uint8_t(v);return true;
+        };
+        if(!subdiv("subdivisionsU",p.fineRelief.subdivisionsU)||
+           !subdiv("subdivisionsV",p.fineRelief.subdivisionsV)||
+           (f.has("amplitudeMetres")&&!readFloat(f["amplitudeMetres"],p.fineRelief.amplitudeMetres))||
+           (f.has("twoSided")&&!f["twoSided"].isBool()))return fail("invalid MACRO fineRelief");
+        p.fineRelief.twoSided=f.getBool("twoSided",false);
+    }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
     else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");
     if(!validMaterialProfile(p))return fail("MACRO profile outside physical bounds or missing height texture");
