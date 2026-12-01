@@ -63,8 +63,8 @@ inline bool surfaceRayTriangleNormal(const SurfaceRayTriangleFacet& face,float2 
 // the expanded uncertainty band vetoes the sample even if behind it or
 // back-facing. Do not select by nearest displaced depth or guess at a seam.
 inline bool surfaceRayTriangleLocate(const SurfaceRayTriangleReplayView& view,uint32_t x,uint32_t y,
-        uint32_t& faceIndex)noexcept{
-    faceIndex=0;
+        uint32_t& faceIndex,float* uncertainty=nullptr)noexcept{
+    faceIndex=0;if(uncertainty)*uncertainty=0.f;
     const auto& v=view.raster;
     if(!view.patch||!validSurfaceRayTrianglePatch(*view.patch)||!v.program||x>=v.width||y>=v.height)return false;
     const auto uv=surfaceRayPlanarRasterUv(x,y,v.width,v.height);
@@ -99,6 +99,7 @@ inline bool surfaceRayTriangleLocate(const SurfaceRayTriangleReplayView& view,ui
            !surfaceRayPlanarProject(v,base,projected,depth)||
            std::abs(projected.x-uv.x)*v.width>.002f||std::abs(projected.y-uv.y)*v.height>.002f)return false;
         found=true;faceIndex=i;
+        if(uncertainty)*uncertainty=reserve;
     }
     return found;
 }
@@ -107,15 +108,21 @@ inline bool surfaceRayTriangleRasterQuery(const SurfaceRayTriangleReplayView& vi
     out={};
     if(!view.patch||!x||!y||x>=view.raster.width||y>=view.raster.height||
        x+1u>=view.raster.width||y+1u>=view.raster.height)return false;
-    uint32_t centre=0;
-    if(!surfaceRayTriangleLocate(view,x,y,centre))return false;
+    uint32_t centre=0;float centreReserve=0.f,maxReserve=0.f;
+    if(!surfaceRayTriangleLocate(view,x,y,centre,&centreReserve))return false;
     for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
-        uint32_t face=0;
-        if(!surfaceRayTriangleLocate(view,uint32_t(int(x)+i),uint32_t(int(y)+j),face)||face!=centre)return false;
+        uint32_t face=0;float reserve=0.f;
+        if(!surfaceRayTriangleLocate(view,uint32_t(int(x)+i),uint32_t(int(y)+j),face,&reserve)||face!=centre)return false;
+        maxReserve=std::max(maxReserve,reserve);
     }
     auto local=view.raster;local.chart=&view.patch->faces[centre].chart;
     SurfaceRayPlanarRasterQuery query;
     if(!surfaceRayPlanarRasterQuery(local,x,y,query))return false;
+    // Carry the incidence-conditioned ownership reserve into both the
+    // graph footprint and the final two-root metric uncertainty.
+    query.reserve=std::max(query.reserve,centreReserve);
+    query.query.chart.z+=2.f*maxReserve;
+    if(!validSurfaceRayPairInput(*local.program,query.query)||!surfaceRayPairFullyResolved(*local.program,query.query))return false;
     out={centre,query};return true;
 }
 inline bool surfaceRayTriangleRootDepth(const SurfaceRayTriangleReplayView& view,
@@ -125,6 +132,15 @@ inline bool surfaceRayTriangleRootDepth(const SurfaceRayTriangleReplayView& view
     const auto& v=view.raster;
     if(!view.patch||query.face>=view.patch->faces.size()||!v.program||x>=v.width||y>=v.height||
        !certifiedSurfaceRayPairRoot(*v.program,hit))return false;
+    // The local graph uses the actual camera ray but can shift material UV
+    // beyond its base triangle. Reject those roots near/crossing an edge
+    // rather than accidentally treating adjacent facets as one chart.
+    const auto& chart=view.patch->faces[query.face].chart;
+    const auto& metric=v.program->metric();
+    const float2 hitUv{query.ray.query.chart.x+query.ray.query.toward.x*hit.hit.x/metric.tileU,
+                       query.ray.query.chart.y+query.ray.query.toward.y*hit.hit.x/metric.tileV};
+    if(!surfaceRayPlanarFinite(hitUv)||!surfaceRayPlanarInsideTriangle(chart,0,hitUv,
+        query.ray.reserve+hit.normal.w+1e-7f))return false;
     float2 uv{};const auto expected=surfaceRayPlanarRasterUv(x,y,v.width,v.height);
     return surfaceRayPlanarProject(v,query.ray.base+query.ray.toward*hit.hit.x,uv,depth)&&
         std::abs(uv.x-expected.x)*v.width<=.002f&&std::abs(uv.y-expected.y)*v.height<=.002f;

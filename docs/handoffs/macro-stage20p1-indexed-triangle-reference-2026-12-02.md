@@ -36,6 +36,8 @@ CPU assertions author a folded two-face metric quad with shared smoothed normals
 
 Source anchors and JSON documents parsed during authoring. CPU/native assertions authored, not executed. Run macro_material, macro_scene, macro_renderer_materials_metal, macro_renderer_materials_pooled_metal, macro_renderer_materials_vulkan, texture_graph_metal_gpu, texture_graph_vulkan_gpu, skill_catalog and skill_audit. Require nonzero `PASS folded triangle graph reference` for both faces. No main merge.
 
+Stage 20P1a: propagate incidence-conditioned ray/face reconstruction uncertainty into graph footprint and paired metric reserve; reject a displaced graph UV outside its own indexed face or within the edge uncertainty margin even if projected root depth matches. Added CPU negative root-edge assertion; not executed.
+
 ## Next
 
 Native verification, bounded GPU triangle selection and production paired resolve, broader tessellated chart and UV metric policy. Thin/masked/transmitting surfaces and LumaWeave remain open.

@@ -661,6 +661,19 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         assert(!verifySurfaceRayTriangleReintersection(fc,fp,as,invalid,match));
     }
     assert(hits[0]>0&&hits[1]>0&&rejectedSeam>0);
+    // Keep an otherwise certified hit but force the displaced graph UV
+    // outside the actual indexed face. It must not be replayed as a seam.
+    bool edgeRootChecked=false;
+    for(uint32_t y=8;y<88&&!edgeRootChecked;y+=8)for(uint32_t x=8;x<88&&!edgeRootChecked;x+=8){
+        SurfaceRayTriangleRasterQuery q;
+        if(!surfaceRayTriangleRasterQuery(fcv,x,y,q))continue;
+        const auto hit=program.trace(q.ray.query);float d=1.f;
+        if(!surfaceRayTriangleRootDepth(fcv,q,hit,x,y,d))continue;
+        q.ray.query.chart.x+=2.f;
+        assert(!surfaceRayTriangleRootDepth(fcv,q,hit,x,y,d));
+        edgeRootChecked=true;
+    }
+    assert(edgeRootChecked);
     auto stalePatch=fp;stalePatch.graphHistory.trianglePatch=std::make_shared<const SurfaceRayTrianglePatch>(patch);
     assert(!sameSurfaceRayTriangleSource(stalePatch,fc));
     auto overlapping=patch;overlapping.faces[1]=overlapping.faces[0];
