@@ -78,6 +78,8 @@ public:
                     canopyProofRenderer_->checkedTextureFreeVertexMotionAvailable()))&&
                    (packedWindReceipts_.empty()||(canopyProofRenderer_&&canopyProofRenderer_->checkedPackedWindRigAvailable()&&
                     std::all_of(packedWindReceipts_.begin(),packedWindReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
+                   (nearestCutoutReceipts_.empty()||(canopyProofRenderer_&&
+                    std::all_of(nearestCutoutReceipts_.begin(),nearestCutoutReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -230,13 +232,15 @@ public:
                 std::vector<GeometryClipmapLumaSceneCaster> next;
                 const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedTextureFreeVertexMotionAvailable();
                 const auto* packedDevice=canopyAvailable&&captureRenderer_->checkedPackedWindRigAvailable()?dev_:nullptr;
-                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_))
+                const auto* cutoutDevice=canopyAvailable?dev_:nullptr;
+                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_,cutoutDevice,&nearestCutoutReceipts_,&inspection_))
                     return refuse();
                 if(canopyAvailable){
                     if(canopyProofRenderer_&&canopyProofRenderer_!=captureRenderer_)return refuse();
                     canopyProofRenderer_=captureRenderer_;
                 }
                 cpu_.insert(cpu_.end(),next.begin(),next.end());
+                stats_.inspectionWork=inspection_.used();
                 stats_.triangles+=next.size();++stats_.cpuDraws;return true;
             }
             if(route==LumaCasterDrawRoute::VertexOverride){
@@ -372,6 +376,7 @@ private:
     std::function<bool()> hostCurrent_;
     const Renderer3D* captureRenderer_=nullptr;
     const Renderer3D* canopyProofRenderer_=nullptr; // borrowed through checked publication
+    std::vector<CheckedNearestCutout> nearestCutoutReceipts_; // actual retained alpha image generations
     std::vector<CheckedPackedWindRig> packedWindReceipts_; // bounded unique uploaded table/atlas generations
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;

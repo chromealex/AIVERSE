@@ -282,6 +282,43 @@ static void testAutomaticMixedRoster(bool vulkan){
         AIVERSE_TEST_CHECK(!receipts[0].current(dev));
         dev.destroyBuffer(rigged.vb);dev.destroyBuffer(rigged.ib);
     }
+    // Nearest cutout: a real ray through the transparent half must miss,
+    // a ray through the opaque half must hit. No alpha-blind fallback.
+    {
+        Model mask;
+        mask.vertices=rigid.vertices;mask.indices=rigid.indices;
+        mask.nodes=rigid.nodes;mask.order=rigid.order;
+        mask.bindWorld=rigid.bindWorld;mask.meshes=rigid.meshes;mask.materials=rigid.materials;
+        mask.vb=allocate(mask.vertices.size()*sizeof(ModelVertex),gfx::BufferType::Vertex);
+        mask.ib=allocate(mask.indices.size()*sizeof(uint32_t),gfx::BufferType::Index);
+        mask.vertices[0].uv={0,0};mask.vertices[1].uv={1,0};mask.vertices[2].uv={0,1};
+        auto& m=mask.materials[0];m.alpha=AlphaMode::Mask;m.baseTex=0;m.vertexColors=false;
+        mask.images.resize(1);auto& img=mask.images[0];
+        img.width=2;img.height=1;img.nearest=true;img.repeat=false;
+        img.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{255,255,255,0,255,255,255,255});
+        gfx::TextureDesc td{};td.width=2;td.height=1;td.format=gfx::PixelFormat::RGBA8;
+        td.filter=gfx::Filter::Nearest;td.repeat=false;td.data=img.sharedRgba->data();
+        img.tex=dev.createTexture(td);img.sourcePixelGeneration=img.sharedRgba;
+        ModelDraw draw;draw.model=&mask;
+        std::vector<GeometryClipmapLumaSceneCaster> triangles;
+        std::vector<CheckedNearestCutout> receipts;LumaCasterInspectionBudget work;
+        const auto collect=[&](size_t limit){return appendLumaModelDrawCasters(draw,false,1,triangles,limit,true,false,nullptr,nullptr,&dev,&receipts,&work);};
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(draw,false,1,triangles,8)&&triangles.empty());
+        AIVERSE_TEST_CHECK(collect(8)&&triangles.size()==1&&receipts.size()==1&&receipts[0].current(dev));
+        auto bvh=GiGpuBvh::fromPackedTriangles({triangles[0].triangle});
+        AIVERSE_TEST_CHECK(bvh.trace({.25f,.1f,0},{0,0,1},10).distance==10.f);
+        AIVERSE_TEST_CHECK(std::abs(bvh.trace({.75f,.1f,0},{0,0,1},10).distance-1.f)<.0001f);
+        const size_t count=triangles.size();
+        AIVERSE_TEST_CHECK(!collect(count)&&triangles.size()==count&&receipts.size()==1);
+        img.nearest=false;AIVERSE_TEST_CHECK(!collect(8)&&!receipts[0].current(dev)&&triangles.size()==count);
+        img.nearest=true;img.sourcePixelGeneration.reset();
+        AIVERSE_TEST_CHECK(!collect(8)&&!receipts[0].current(dev));
+        img.sourcePixelGeneration=img.sharedRgba;
+        LumaCasterInspectionBudget tiny(1);
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(draw,false,1,triangles,8,true,false,nullptr,nullptr,&dev,&receipts,&tiny)&&triangles.size()==count);
+        dev.destroyTexture(img.tex);AIVERSE_TEST_CHECK(!receipts[0].current(dev));
+        dev.destroyBuffer(mask.vb);dev.destroyBuffer(mask.ib);
+    }
     auto skipped=p;skipped.layers=2;
     AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
     const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};

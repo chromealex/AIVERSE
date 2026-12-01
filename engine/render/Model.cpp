@@ -1177,6 +1177,14 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
                !img.textureKey.empty())return false;
             ++imageIndex;continue;
         }
+        // Exact retained nearest-mask upload provenance. Move the private
+        // RGBA bytes into an immutable generation before any cache/upload.
+        // Never retroactively certify an already-resident GPU texture.
+        if(keepPickingGeometry&&pickAlpha[imageIndex]&&!img.tex.valid()&&img.nearest&&
+           !img.compressed&&!img.importedLinearRadiance&&!img.virtualFallbackMaxDimension&&
+           !img.sharedRgba&&!img.rgba.empty()&&img.width>0&&img.height>0&&
+           img.width<=4096&&img.height<=4096&&img.rgba.size()==size_t(img.width)*size_t(img.height)*4u)
+            img.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(img.rgba));
         const auto previousTexture = img.tex;
         // Reduced VT fallbacks are per-Image resources and must not borrow
         // the full-resolution shared texture cache entry. Speculative model

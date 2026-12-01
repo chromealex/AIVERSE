@@ -11,7 +11,9 @@ namespace aiverse::render {
 inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
         uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
         bool allowDeformation=true,bool checkedCanopyAvailable=false,
-        const gfx::Device* packedWindDevice=nullptr,std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr) {
+        const gfx::Device* packedWindDevice=nullptr,std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr,
+        const gfx::Device* nearestCutoutDevice=nullptr,std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr,
+        LumaCasterInspectionBudget* inspection=nullptr) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* model=d.model;
     // The existing Renderer3D does not register these draws as casters.
@@ -61,6 +63,9 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
     inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
     inputs.allowDeformation=allowDeformation;
+    // Material/node overrides must remain frozen by the checked host.
+    inputs.nearestCutoutDevice=nearestCutoutDevice;inputs.nearestCutoutReceipts=nearestCutoutReceipts;
+    inputs.inspection=inspection;
     if(canopyAllowed){
         inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
         inputs.packedWindDevice=packedWindDevice;inputs.packedWindReceipts=packedWindReceipts;

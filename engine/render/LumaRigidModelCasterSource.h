@@ -9,6 +9,7 @@
 #include "engine/render/ModelLodTransition.h"
 #include "engine/render/ModelCanonicalVertexMotion.h"
 #include "engine/render/ModelCheckedPackedWindRig.h"
+#include "engine/render/ModelCheckedNearestCutout.h"
 #include <optional>
 #include <cmath>
 #include <span>
@@ -30,6 +31,9 @@ struct LumaRigidCasterDrawInputs {
     std::optional<float4> checkedCanopyParams; // shared rigid I.anim proof
     const gfx::Device* packedWindDevice=nullptr;
     std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr;
+    const gfx::Device* nearestCutoutDevice=nullptr;
+    std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr;
+    LumaCasterInspectionBudget* inspection=nullptr;
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -55,6 +59,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
     // primitive cannot publish an apparently complete prefix.
     std::vector<GeometryClipmapLumaSceneCaster> staged;
     std::vector<CheckedPackedWindRig> packedReceipts;
+    std::vector<CheckedNearestCutout> cutoutReceipts;
     const auto position=[](float3 p){
         return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&
                std::abs(p.x)<=50000000.f&&std::abs(p.y)<=50000000.f&&std::abs(p.z)<=50000000.f;
@@ -91,11 +96,18 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                motion==CanonicalVertexMotionKind::None||
                node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()||
                prim.lightmapUv||!draw->pose.empty()))return false;
-            if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
+            if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||(mat.alpha!=AlphaMode::Opaque&&mat.alpha!=AlphaMode::Mask)||
                mat.transparent||macro::analyticSurfaceEnabled(mat.macro)||
                macro::heightReliefProfileEnabled(mat.macro))return false;
-            if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
+            if(prim.indexCount%3)return false;
             if(!prim.indexCount)continue;
+            std::optional<CheckedNearestCutout> cutout;
+            if(mat.alpha==AlphaMode::Mask){
+                if(!draw||!draw->nearestCutoutDevice||!draw->nearestCutoutReceipts||!draw->inspection||
+                   !draw->inspection->add(prim.indexCount/3u))return false;
+                cutout=checkedNearestCutout(*draw->nearestCutoutDevice,model,mat);
+                if(!cutout||!appendCheckedNearestCutoutReceipt(cutoutReceipts,*cutout))return false;
+            }else if(size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
             std::optional<CheckedPackedWindRig> packed;
             if(motion==CanonicalVertexMotionKind::PackedWindRig){
                 if(!draw||!draw->packedWindDevice||!draw->packedWindReceipts)return false;
@@ -107,10 +119,11 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             ModelCpuPosePrimitive deformation;
             if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;
             for(size_t i=0;i<indices.size();i+=3){
-                float4 p[3]{};
+                std::array<float4,3> p{};
+                std::array<float2,3> uv{};
                 for(size_t k=0;k<3;++k){
                     const auto idx=indices[i+k];
-                    if(idx>=vertices.size())return false;
+                    if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k])))return false;
                     float3 v;
                     if(packed){if(!packed->position(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
                     else if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
@@ -120,18 +133,28 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     p[k]={v.x,v.y,v.z,0.f};
                 }
                 // Direct visibility only. Do not invent indirect GI albedo.
-                staged.push_back({{p[0],p[1],p[2],{}},fallbackTile});
+                if(cutout){
+                    if(!appendNearestCutoutTriangles(*cutout,p,uv,staged,limit-out.size(),*draw->inspection,fallbackTile))return false;
+                }else staged.push_back({{p[0],p[1],p[2],{}},fallbackTile});
             }
         }
     }
+    // Prepare ALL source receipt additions before committing the triangles.
+    std::vector<CheckedPackedWindRig> nextPacked;
+    std::vector<CheckedNearestCutout> nextCutout;
     if(!packedReceipts.empty()){
-        // Stage both geometry AND source receipts atomically.
-        auto next=*draw->packedWindReceipts;
+        nextPacked=*draw->packedWindReceipts;
         for(const auto& receipt:packedReceipts)
-            if(!appendCheckedPackedWindRigReceipt(next,receipt))return false;
-        out.insert(out.end(),staged.begin(),staged.end());
-        draw->packedWindReceipts->swap(next);
-    }else out.insert(out.end(),staged.begin(),staged.end());
+            if(!appendCheckedPackedWindRigReceipt(nextPacked,receipt))return false;
+    }
+    if(!cutoutReceipts.empty()){
+        nextCutout=*draw->nearestCutoutReceipts;
+        for(const auto& receipt:cutoutReceipts)
+            if(!appendCheckedNearestCutoutReceipt(nextCutout,receipt))return false;
+    }
+    out.insert(out.end(),staged.begin(),staged.end());
+    if(!packedReceipts.empty())draw->packedWindReceipts->swap(nextPacked);
+    if(!cutoutReceipts.empty())draw->nearestCutoutReceipts->swap(nextCutout);
     return true;
 }
 inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
