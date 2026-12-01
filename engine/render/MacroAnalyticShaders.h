@@ -943,6 +943,13 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     float macroChartFp=max(length(macroUvDx*macro_metric.xy),length(macroUvDy*macro_metric.xy));
     float macroStretch=macroHit.hit?max(1.0,macroHit.localFootprint/max(macroChartFp,1e-20)):1.0;
     vec2 macroMapDx=macroUvDx*macroStretch,macroMapDy=macroUvDy*macroStretch;
+    // The distant base is a filtered mineral aggregate. On a resolved
+    // dense grain, use its averaged base pigment instead of magnifying
+    // the unrelated texel-scale proxy grains on its facets.
+    float macroColorStretch=macroStretch;
+    if(macro_keys.w==5u&&macroHit.grainHit)
+        macroColorStretch=max(macroStretch,mix(1.0,min(16384.0,1.5*macro_grain.z/max(macroChartFp,1e-12)),macroHit.visibility));
+    vec2 macroColorDx=macroUvDx*macroColorStretch,macroColorDy=macroUvDy*macroColorStretch;
 )GLSL");
     m.insert(mp,R"MSL(    float2 macroUvDx=dfdx(in.uv),macroUvDy=dfdy(in.uv);
     MacroRayHit macroHit = macroTraceGrains(in.wpos,normalize(in.nrm),in.uv,
@@ -953,6 +960,10 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     float macroChartFp=max(length(macroUvDx*macroAppearance.metric.xy),length(macroUvDy*macroAppearance.metric.xy));
     float macroStretch=macroHit.hit?max(1.0f,macroHit.localFootprint/max(macroChartFp,1e-20f)):1.0f;
     float2 macroMapDx=macroUvDx*macroStretch,macroMapDy=macroUvDy*macroStretch;
+    float macroColorStretch=macroStretch;
+    if(macroAppearance.keys.w==5u&&macroHit.grainHit)
+        macroColorStretch=max(macroStretch,mix(1.0f,min(16384.0f,1.5f*macroAppearance.grain.z/max(macroChartFp,1e-12f)),macroHit.visibility));
+    float2 macroColorDx=macroUvDx*macroColorStretch,macroColorDy=macroUvDy*macroColorStretch;
 )MSL");
     // The ordinary chart field remains the miss/far fallback; a valid
     // granular hit evaluates its independent material-space pigment.
@@ -981,8 +992,8 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // if the renderer changes an anchor, keep the original fallback route.
     if(!replaceAppearanceAnchor(g,"dFdx(macroHit.uv), dy = dFdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
        !replaceAppearanceAnchor(m,"dfdx(macroHit.uv), dy = dfdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
-       !replaceAppearanceAnchor(g,"texture(tex1, opticalUv)","textureGrad(tex1, opticalUv, macroMapDx, macroMapDy)")||
-       !replaceAppearanceAnchor(m,"tex1.sample(s1, opticalUv)","tex1.sample(s1, opticalUv, gradient2d(macroMapDx,macroMapDy))")||
+       !replaceAppearanceAnchor(g,"texture(tex1, opticalUv)","textureGrad(tex1, opticalUv, macroColorDx, macroColorDy)")||
+       !replaceAppearanceAnchor(m,"tex1.sample(s1, opticalUv)","tex1.sample(s1, opticalUv, gradient2d(macroColorDx,macroColorDy))")||
        !replaceAppearanceAnchor(g,"texture(tex2, macroHit.uv)","textureGrad(tex2, macroHit.uv, macroMapDx, macroMapDy)")||
        !replaceAppearanceAnchor(m,"tex2.sample(s2, macroHit.uv)","tex2.sample(s2, macroHit.uv, gradient2d(macroMapDx,macroMapDy))")||
        !replaceAppearanceAnchor(g,"texture(tex5,macroHit.uv)","textureGrad(tex5,macroHit.uv,macroMapDx,macroMapDy)")||
@@ -1001,9 +1012,9 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",
-        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
+        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    if(macro_keys.w==5u && macroHit.grainHit) n=normalize(mix(n,macroHit.normal,macroHit.visibility));\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
        !replaceAppearanceAnchor(m,"    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;",
-        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
+        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    if(macroAppearance.keys.w==5u && macroHit.grainHit) n=normalize(mix(n,macroHit.normal,macroHit.visibility));\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
        // Modulate direct-sun visibility after baked shadow selection.
        // Subtractive lightmaps already bake the direct light.
        !replaceAppearanceAnchor(g,"    vec3 diff = base.rgb * (1.0 - metallic);",
