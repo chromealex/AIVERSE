@@ -3,9 +3,11 @@
 // No mesh, point buffer, allocation, texture readback or per-frame bake.
 #include "MacroNormal.h"
 #include "MacroMaterialBlock.h"
+#include "MacroAppearanceShared.h"
 #include "MacroReliefVisibility.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace aiverse::render::macro {
 
@@ -86,7 +88,7 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
     ReliefRayHit result;
     const auto miss=[&](){out=result;return ReliefRayStatus::Miss;};
     if(p.maxDetail<2||ray.toward.z<=.2f)return miss();
-    const double sx=double(tile.width)/p.tileMetresU,sy=double(tile.height)/p.tileMetresV;
+    double sx=double(tile.width)/p.tileMetresU,sy=double(tile.height)/p.tileMetresV;
     const double uvPrecision=std::max(std::abs(ray.u)*p.tileMetresU,
                                       std::abs(ray.v)*p.tileMetresV)*4.440892098500626e-16;
     const double ratio=std::max(ray.footprintMetres,uvPrecision)*std::max(sx,sy);
@@ -94,9 +96,42 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
     const double fade=boundedReliefHeightFade(1-f*f*(3-2*f),double(ray.toward.x),
         double(ray.toward.y),double(ray.toward.z),double(p.maxDisplacementMetres),sx,sy,grainCell);
     if(fade<=0)return miss();
-    const double x0=wrap(ray.u)*tile.width-.5,y0=wrap(ray.v)*tile.height-.5;
-    const double dx=sx*ray.toward.x,dy=sy*ray.toward.y,z=ray.toward.z;
     const double bound=p.maxDisplacementMetres;
+    unsigned subU=1,subV=1;
+    double fineAmp=0.;
+    const auto& fine=p.fineRelief;
+    if(p.mode==MaterialMode::NormalHeight&&fine.amplitudeMetres>0.f){
+        const double fx=sx*fine.subdivisionsU,fy=sy*fine.subdivisionsV;
+        const double fineFp=std::max(ray.footprintMetres,uvPrecision)*std::max(fx,fy);
+        const double travel=bound*fade/ray.toward.z*
+            (std::abs(ray.toward.x)*fx+std::abs(ray.toward.y)*fy);
+        const auto smooth=[](double a,double b,double v){
+            const auto t=std::clamp((v-a)/(b-a),0.,1.);return t*t*(3.-2.*t);
+        };
+        fineAmp=fine.amplitudeMetres*(1.-smooth(.25,1.,fineFp))*(1.-smooth(44.,58.,travel));
+        if(fineAmp>0.){subU=fine.subdivisionsU;subV=fine.subdivisionsV;}
+    }
+    const double x0=(wrap(ray.u)*tile.width-.5)*subU,y0=(wrap(ray.v)*tile.height-.5)*subV;
+    sx*=subU;sy*=subV;
+    const double dx=sx*ray.toward.x,dy=sy*ray.toward.y,z=ray.toward.z;
+    const auto fineSeed=appearanceSeed(p.grain.seed,0);
+    const auto sourceHeight=[&](int64_t x,int64_t y){
+        return double(tile.heights[size_t(periodic(y,tile.height))*tile.width+periodic(x,tile.width)]);
+    };
+    const auto h=[&](int64_t x,int64_t y){
+        if(fineAmp<=0.)return sourceHeight(x,y);
+        const double px=double(x)/subU,py=double(y)/subV;
+        const int64_t bx=int64_t(std::floor(px)),by=int64_t(std::floor(py));
+        const double u=px-bx,v=py-by;
+        const double a=sourceHeight(bx,by),b=sourceHeight(bx+1,by),
+                     c=sourceHeight(bx,by+1),d=sourceHeight(bx+1,by+1);
+        for(double sample:{a,b,c,d})
+            if(!finite(sample)||std::abs(sample)>bound)return std::numeric_limits<double>::quiet_NaN();
+        const double base=(a+(b-a)*u)*(1.-v)+(c+(d-c)*u)*v;
+        const auto hash=appearanceLatticeHash(fineSeed,periodic(x,tile.width*subU),
+                                               periodic(y,tile.height*subV),19u);
+        return base*(1.-fineAmp/bound)+fineAmp*double(hash>>8)/16777215.;
+    };
     const double limit=std::min(bound*fade/z,ray.maxRayMetres);
     int64_t ix=firstCell(x0,dx),iy=firstCell(y0,dy);
     double start=0;
@@ -107,9 +142,6 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
         const double ty=dy==0?limit:(double(iy+(dy>0?1:0))-y0)/dy;
         const double end=std::min({limit,tx,ty});
         if(end<start)return ReliefRayStatus::Invalid;
-        const auto h=[&](int64_t x,int64_t y){
-            return double(tile.heights[size_t(periodic(y,tile.height))*tile.width+periodic(x,tile.width)]);
-        };
         const double h00=h(ix,iy),h10=h(ix+1,iy),h01=h(ix,iy+1),h11=h(ix+1,iy+1);
         for(double value:{h00,h10,h01,h11})
             if(!finite(value)||std::abs(value)>bound)return ReliefRayStatus::Invalid;
