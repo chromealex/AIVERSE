@@ -11,6 +11,7 @@
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroSurfaceGraph.h"
+#include "engine/render/MacroSurfaceRayPlanarReplay.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -523,6 +524,28 @@ void requireStrataStorage(const Model& source,const strata::PortableSource& port
 // them at a close metric view. No native test result is implied by source.
 void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const std::filesystem::path& folder,bool pooled){
+    // Chart certificates are captured at upload, before CPU geometry can
+    // be released. Scope the experimental flag to this native fixture.
+    struct ScopedPlanarProof {
+        bool had=false;std::string old;
+        ScopedPlanarProof(){
+            const char* v=std::getenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION");
+            had=v!=nullptr;if(v)old=v;
+#ifdef _WIN32
+            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION","1");
+#else
+            setenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION","1",1);
+#endif
+        }
+        ~ScopedPlanarProof(){
+#ifdef _WIN32
+            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION",had?old.c_str():"");
+#else
+            if(had)setenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION",old.c_str(),1);
+            else unsetenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION");
+#endif
+        }
+    } planarFlag;
     auto model=makeReliefScene();
     if(!pooled)model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
     model->images.clear();auto& material=model->materials[0];
@@ -539,6 +562,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     const auto asset=exactFrontiers(*model);
     require(uploadModel(dev,*model,true)&&macro::residentSurfaceRayBinding(dev,*model,model->materials[0]),
         "native baked fallback chart and immutable graph generation");
+    require(model->macroSurfaceRayPlanarCatalog&&model->macroSurfaceRayPlanarCatalog->charts.size()==1,
+        "actual uploaded affine chart certificate");
     auto off=model->materials;off[0].macro={};off[0].macroSurfaceRay.reset();
     const auto camera=cameraAt(.001f,.001f,.0015f);
     const auto run=[&](const std::vector<Material>* mats,bool direct,const char* name,
@@ -853,6 +878,47 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
                 }
             }
             require(fullHits>32,"native full graph hits, not a fallback-only fixture");
+            // Stage 20O1: reference consumer uses the actual selected
+            // chart, actual current and prior native texels, stored owner
+            // tags and both independent graph roots. No colour mapping
+            // or renderer history permission is implied by these counts.
+            if(expectBlend){
+                require(macro::sameSurfaceRayPlanarSource(before,after),
+                    "renderer published matching uploaded chart/program proofs");
+                require(seed.receiverHistory.success()&&seed.receiverHistory.pixels.size()==8*seed.pixels(),
+                    "prior packed native owner/depth readback");
+                const bool flipY=dev.info().renderTargetFlipY;
+                size_t attempted=0,matched=0;
+                for(size_t p=0;p<warm.pixels()&&attempted<macro::maxSurfaceRayPairBatch;++p){
+                    if(p%7u!=0u||!graphPixel(warm,p))continue;
+                    macro::SurfaceRayPlanarRasterSample a;
+                    a.x=uint32_t(p%96);a.y=uint32_t(flipY?95u-p/96:p/96);
+                    a.nativeDepth=warm.depthAt(p);
+                    std::memcpy(&a.metadata,warm.receivers.pixels.data()+16*p,16);
+                    macro::SurfaceRayPointCandidate candidate;
+                    if(!macro::surfaceRayPlanarPreviousCandidate(after,before,a,candidate))continue;
+                    const size_t oldP=size_t(flipY?95u-candidate.y:candidate.y)*96+candidate.x;
+                    macro::SurfaceRayPlanarRasterSample b;
+                    b.x=candidate.x;b.y=candidate.y;b.nativeDepth=seed.depthAt(oldP);
+                    const auto* bytes=seed.receiverHistory.pixels.data()+8*oldP;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(!macro::unpackTemporalReceiverHistory(encoded,b.metadata))continue;
+                    ++attempted;
+                    macro::SurfaceRayPairResult proof;
+                    if(macro::verifySurfaceRayPlanarReintersection(after,before,a,b,proof)){
+                        require(proof.status()==macro::SurfaceRayPairStatus::Match&&
+                            proof.match.y+proof.match.z<=proof.match.w,
+                            "both native roots inside physical tolerance");
+                        auto occluded=b;occluded.metadata.w=2.f;
+                        require(!macro::verifySurfaceRayPlanarReintersection(after,before,a,occluded,proof),
+                            "prior fallback or occluder cannot authorize paired replay");
+                        ++matched;
+                    }
+                }
+                require(attempted>0&&matched>0,"actual moving native graph chart and prior D32 reintersection");
+                std::printf("[macro-materials] PASS planar graph reintersection reference attempted=%zu matched=%zu\n",
+                    attempted,matched);
+            }
             if(expectBlend)require(eligible>0&&blended>0&&changedDepth>0,
                 "perspective point history actually accumulates despite changed native D32");
             else require(eligible==0&&blended==0,"wide orthographic D32/cancellation reserve vetoes accumulation");

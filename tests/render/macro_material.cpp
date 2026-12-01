@@ -10,6 +10,8 @@
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
+#include "engine/render/MacroSurfaceRayPlanarReplay.h"
+#include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
@@ -384,6 +386,80 @@ static void testSurfaceGraph(){
            model->materials[0].normalTex>=0&&model->materials[0].alpha==AlphaMode::Mask);
 }
 
+// CPU-only oracle. Native depths below are independently produced by
+// the two chart-ray traces, not evidence of physical GPU acceptance.
+static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
+    Model model;MeshDef mesh;
+    const auto& metric=program.metric();
+    macro_fixture::addQuad(model,mesh,-metric.tileU*.5f,metric.tileU*.5f,
+        -metric.tileV*.5f,metric.tileV*.5f,0.f,0);
+    model.meshes.push_back(std::move(mesh));
+    SurfaceRayPlanarChart chart;
+    assert(certifySurfaceRayPlanarChart(model,0,0,chart)&&chart.indexCount==6);
+    auto badChart=chart;
+    model.vertices[3].pos.z=.0001f;
+    assert(!certifySurfaceRayPlanarChart(model,0,0,badChart));
+    model.vertices[3].pos.z=0.f;
+    model.vertices[3].uv.x+=.1f;
+    assert(!certifySurfaceRayPlanarChart(model,0,0,badChart));
+    model.vertices[3].uv.x-=.1f;
+    model.vertices[3].nrm={0,1,0};
+    assert(!certifySurfaceRayPlanarChart(model,0,0,badChart));
+    model.vertices[3].nrm={0,0,1};
+    const auto sharedChart=std::make_shared<const SurfaceRayPlanarChart>(chart);
+    const auto sharedProgram=std::make_shared<const SurfaceRayProgram>(program);
+    auto makeSource=[&](const Camera& cam,uint32_t owner){
+        TemporalReceiverSource s;
+        s.key={71,1,0,0,0,0,6,false};s.revision=123;s.world=mat4::identity();
+        s.owner=owner;s.mode=3;s.historyEligible=false;s.graphCurrentOnly=true;
+        auto& p=s.graphHistory;
+        p.generation=sharedProgram;p.planarProgram=sharedProgram;p.planarChart=sharedChart;
+        p.projection=cam.proj(1.f,true)*cam.view();p.ray=cam.eye();p.featureMetres=program.minFeature();
+        p.vertex.id=1;p.index.id=2;p.geometryRevision=3;p.materialRevision=4;
+        p.indexCount=6;p.width=96;p.height=96;p.orthographic=false;p.zeroToOne=true;
+        return s;
+    };
+    Camera a;
+    a.target={.001f,.0005f,0};a.distance=.01f;a.pitch=0;a.yaw=0;a.ortho=false;
+    a.fovY=.3f;a.zNear=.004f;a.zFar=.04f;
+    auto b=a;b.target.x+=.000001f;b.target.z+=.0000002f;
+    const auto previous=makeSource(a,9),current=makeSource(b,7);
+    assert(sameSurfaceRayPlanarSource(previous,current));
+    SurfaceRayPlanarReplayView cv,pv;
+    assert(makeSurfaceRayPlanarReplayView(current,cv)&&makeSurfaceRayPlanarReplayView(previous,pv));
+    SurfaceRayPlanarRasterQuery cq,pq;
+    assert(surfaceRayPlanarRasterQuery(cv,45,48,cq));
+    assert(!surfaceRayPlanarRasterQuery(cv,0,48,pq));
+    const auto currentHit=program.trace(cq.query);
+    float currentDepth=1.f,previousDepth=1.f;
+    assert(surfaceRayPlanarRootDepth(cv,cq,currentHit,currentDepth));
+    SurfaceRayPlanarRasterSample c{45,48,{currentDepth,7,0,3},currentDepth};
+    SurfaceRayPointCandidate candidate;
+    assert(surfaceRayPlanarPreviousCandidate(current,previous,c,candidate));
+    assert(surfaceRayPlanarRasterQuery(pv,candidate.x,candidate.y,pq));
+    assert(surfaceRayPlanarRootDepth(pv,pq,program.trace(pq.query),previousDepth));
+    SurfaceRayPlanarRasterSample old{candidate.x,candidate.y,{previousDepth,9,0,3},previousDepth};
+    SurfaceRayPairResult result;
+    assert(verifySurfaceRayPlanarReintersection(current,previous,c,old,result));
+    assert(result.status()==SurfaceRayPairStatus::Match&&result.match.y+result.match.z<=result.match.w);
+    auto wrong=old;wrong.metadata.y=7.f;
+    assert(!verifySurfaceRayPlanarReintersection(current,previous,c,wrong,result));
+    wrong=old;++wrong.x;
+    assert(!verifySurfaceRayPlanarReintersection(current,previous,c,wrong,result));
+    wrong=old;wrong.metadata.w=2.f;
+    assert(!verifySurfaceRayPlanarReintersection(current,previous,c,wrong,result));
+    wrong=old;
+    for(int i=0;i<8;++i)wrong.nativeDepth=std::nextafter(wrong.nativeDepth,1.f);
+    wrong.metadata.x=wrong.nativeDepth;
+    assert(!verifySurfaceRayPlanarReintersection(current,previous,c,wrong,result));
+    auto stale=previous;++stale.graphHistory.geometryRevision;
+    assert(!verifySurfaceRayPlanarReintersection(current,stale,c,old,result));
+    stale=previous;stale.graphHistory.planarChart=std::make_shared<const SurfaceRayPlanarChart>(chart);
+    assert(!verifySurfaceRayPlanarReintersection(current,stale,c,old,result));
+    Material material;
+    assert(surfaceRayIdentityUv(material));material.uvOffset.x=.01f;
+    assert(!surfaceRayIdentityUv(material));
+}
 static void testSurfaceRayProgram(){
     namespace tg=aiverse::render::texture_graph;
     const auto graph=Json::parse(R"({"version":1,"size":64,"nodes":[
@@ -614,6 +690,7 @@ static void testSurfaceRayProgram(){
     namespace pairFixture=aiverse::tests::macro_pair_fixture;
     const auto pairProgram=SurfaceRayProgram::compile(tg::compile(pairFixture::constantGraph(graph)));
     assert(pairProgram);
+    testSurfaceRayPlanarReplay(*pairProgram);
     const auto pairQueries=pairFixture::constantQueries(*pairProgram);
     for(size_t i=0;i<pairQueries.size();++i){
         const auto result=reintersectSurfaceRayPair(*pairProgram,pairQueries[i]);

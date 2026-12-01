@@ -4,6 +4,7 @@
 #include "AlphaCoverageMips.h"
 #include <filesystem>
 #include "Model.h"
+#include "MacroSurfaceRayPlanarModel.h"
 #include "ExrTexture.h"
 #include "DdsTexture.h"
 #include "HdrTexture.h"
@@ -1109,6 +1110,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
                primitive.morphDeltas.size()!=vertices*channels*6u)
                 return false;
         }
+    const bool newGraphGeometryUpload=hasCpuVertices&&!m.vb.valid();
     if (hasCpuVertices && !m.vb.valid()) {
         if (!uploadModelToGeometryPool(dev, m)) {
             gfx::BufferDesc vb; vb.type = gfx::BufferType::Vertex; vb.size = m.vertices.size() * sizeof(ModelVertex); vb.data = m.vertices.data(); vb.label = m.path.c_str();
@@ -1127,6 +1129,11 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
     if(hasCpuVertices && !m.geometryPoolPage &&
        (!m.vb.valid() || !m.ib.valid()))
         return false;
+    if(newGraphGeometryUpload){
+        // The CPU arrays still describe the exact newly uploaded VB/IB.
+        // An optional certificate failure never fails the ordinary upload.
+        m.macroSurfaceRayPlanarCatalog=macro::captureSurfaceRayPlanarCatalog(m);
+    }
     // A single Image cannot have conflicting alpha-test policies or also be
     // linear data/blended alpha. Keep those cases and authored compressed/VT
     // mips unchanged instead of silently changing another material's content.

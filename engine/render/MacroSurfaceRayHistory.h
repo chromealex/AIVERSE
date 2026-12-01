@@ -10,11 +10,17 @@
 #include <bit>
 
 namespace aiverse::render::macro {
+struct SurfaceRayPlanarChart;
+class SurfaceRayProgram;
 struct SurfaceRayHistoryProof {
     // Opaque exact immutable SurfaceRayBinding owner, not a graph hash
     // or a borrowed Model pointer. Keeps only CPU program/provenance
     // alive; the existing Model/RHI still owns all texture resources.
     std::shared_ptr<const void> generation;
+    // Stage 20O1: optional exact selected planar chart and aliased CPU
+    // program. Neither participates in the existing Stage 20N mappings.
+    std::shared_ptr<const SurfaceRayPlanarChart> planarChart;
+    std::shared_ptr<const SurfaceRayProgram> planarProgram;
     mat4 projection{};
     float3 ray{}; // actual ortho toward vector / perspective eye
     float featureMetres=0.f; // immutable program minimum morphology scale

@@ -14,6 +14,7 @@
 #include "MacroProjectedDetail.h"
 #include "MacroTileModelShaders.h"
 #include "MacroSurfaceRayBinding.h"
+#include "MacroSurfaceRayPlanarModel.h"
 #include "MacroSurfaceRayModelShaders.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
@@ -2654,7 +2655,14 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
         proof.firstIndex=cmd.cpu.firstIndex;proof.indexCount=cmd.cpu.indexCount;proof.baseVertex=cmd.cpu.baseVertex;
         proof.width=macroSurfaceRayWidth_;proof.height=macroSurfaceRayHeight_;
         proof.orthographic=cam_.ortho;proof.zeroToOne=clipDepthZeroToOne();
-        if(macro::validSurfaceRayHistoryProof(proof))source.graphHistory=std::move(proof);
+        if(macro::validSurfaceRayHistoryProof(proof)){
+            proof.planarChart=macro::selectedSurfaceRayPlanarChart(*it.model,*it.mat,
+                it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
+                cmd.cpu.firstIndex,cmd.cpu.baseVertex);
+            if(proof.planarChart)proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(
+                cmd.surfaceRay,&cmd.surfaceRay->program);
+            source.graphHistory=std::move(proof);
+        }
     }
     macro::TemporalMemberHash revision;
     if(source.graphCurrentOnly)revision.add(0x5355524647524159ull);
