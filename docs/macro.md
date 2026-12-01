@@ -1151,3 +1151,22 @@ and supported metric slopes only; baked granular slot uses substrate
 alone. Mixed/detiled fields require a complete combined-field solver,
 not averaged separate depths. Importer/host scratch registration and
 real native GPU acceptance remain open. See stage 6c3a handoff.
+
+### TerraWeave stage 6c3b — certified combined height ray
+
+Combined detile and height-contrast fields are not bilinear charts.
+Reuse canonical signed RG16 relief, terrainVirtualTap and
+terrainControlHeightBlend; actual combined height is evaluated along
+the ray, never average two independently intersected depths. Retain
+asset-time periodic derivative bounds in existing U6 relief grain.yz;
+shape.w certifies normalized height extent. Both mixed slots require
+published relief. Height contrast requires certified normalized direct
+sampling; VT contrast remains excluded. Paint-only VT blend, detiling,
+rotation and scale are supported when the near/metric/boundary guards
+and monotonicity certificate hold. Bracket unique positive root and
+refine in 18 iterations, retain farther endpoint; preserve ordinary
+surface if nonmonotone/incomplete. Same field and gradients for
+main/native/candidate; base remains original. No new resource or mesh.
+MacroCombinedReliefRay.h is the reusable standalone CPU oracle.
+Nonmonotone and VT height continuity, composite and residual relief,
+native pass parity and real GPU acceptance remain open. See 6c3b handoff.
