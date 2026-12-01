@@ -42,7 +42,7 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
     if(result.substrateStatus==ReliefRayStatus::Hit){
         result.surface=CompositeSurface::Substrate;result.rayMetres=result.substrate.rayMetres;
     }
-    if(!grains||ray.toward.z<=.2f)return result;
+    if(!grains||ray.toward.z<=grainViewCutoff(p.grain.layoutVersion))return result;
     const double cell=p.grain.cellMetres;
     const double lu=ray.u*p.tileMetresU/cell,lv=ray.v*p.tileMetresV/cell;
     if(!std::isfinite(lu)||!std::isfinite(lv)||
