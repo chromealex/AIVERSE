@@ -180,6 +180,11 @@ void run(gfx::Device& dev,bool gpuRoute){
     geometry.setRuntimeOptions(false,false,false,false);
     CHECK(geometry.stats().instances==2&&geometry.stats().strataPortableSources==1);
     if(gpuRoute)CHECK(geometry.stats().strataGpuIndexedSources==1);
+    // Keep an exact height generation for the later retained ECS
+    // ModelDraw diagnostic, without changing its ordinary initial material.
+    dynamic->images.resize(2);
+    for(auto& image:dynamic->images){image.width=image.height=2;image.rgba.assign(16,255);}
+    dynamic->images[1].retainMacroHeightVisibility=true;
     CHECK(uploadModel(dev,*dynamic,true));
     CHECK(buildingOwner->initializePresentation(dev,renderer,deviceLifetime.lease(),
         [&](const building::BuildingRenderer3DScene::ModelVisitor& visit){return visit(*leaf);},
@@ -214,7 +219,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
-            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={}){
+            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -256,9 +261,12 @@ void run(gfx::Device& dev,bool gpuRoute){
             }
         });
         const auto previousRevision=post.screen().geometryRevision();
+        TerraWeaveMixedLumaEmbeddedOwners embedded;
+        embedded.buildings=embedded.grass=true;
+        embedded.alphaVisibility=embedded.macroReliefVisibility=relief;
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
-            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{}, {true,true});
+            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
@@ -271,6 +279,9 @@ void run(gfx::Device& dev,bool gpuRoute){
             if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
             else CHECK(result.casterStats.externalClusterBatches==0&&result.casterStats.externalCpuTriangles==4);
             CHECK(post.screen().geometryRevision()==revision&&post.screen().geometryCurrentForScene(token));
+            CHECK(post.screen().reliefGeometryActive()==relief);
+            if(relief)CHECK(result.macroReliefVisibilityBound&&result.casterStats.reliefTriangles==2&&
+                result.casterStats.reliefSources==1&&result.casterStats.reliefHeightBytes==4);
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
             CHECK(post.stats().checkedReceiversRequested&&post.stats().checkedReceiversComplete);
             CHECK((clip->stats().bakedMorphDraws>beforeBakedDraws)==bool(bakeBudget));
@@ -316,6 +327,19 @@ void run(gfx::Device& dev,bool gpuRoute){
     frame(0,true,false,8192,true,false,true,size_t(1));
     frame(0,true,false,8192,true,true,false,kGeometryClipmapMaxHeightTexels);
     frame(0,true,false,8192,true,true,false,size_t(0));
+
+    // Actual off-camera ECS retained ModelDraw with explicit ALR2 policy.
+    // The same mask/checked receiver transaction publishes sorted or fixed
+    // GPU-refit ALR2 according to the real STRATA selection, no second draw.
+    const auto originalMaterial=dynamic->materials[0];
+    auto& macroMaterial=dynamic->materials[0];
+    macroMaterial.doubleSided=false;macroMaterial.normalTex=0;
+    macroMaterial.macro.mode=macro::MaterialMode::NormalHeight;
+    macroMaterial.macro.heightTex=1;macroMaterial.macro.maxDisplacementMetres=.04f;
+    dynamic->markMaterialChanged();
+    frame(0,true,false,8192,false,false,true); // no relief opt-in, no silent opaque substitution
+    frame(0,true,false,8192,true,true,false,{},true);
+    dynamic->materials[0]=originalMaterial;dynamic->markMaterialChanged();
 
     // The same live GeometryScene selector is shared by every subsequent view.
     // Its 64 per-frame slots include raster and complete-caster selections.

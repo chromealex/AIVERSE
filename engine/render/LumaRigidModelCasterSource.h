@@ -36,6 +36,7 @@ struct LumaRigidCasterDrawInputs {
     std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr;
     LumaCasterInspectionBudget* inspection=nullptr;
     detail::CheckedAlphaDrawSidecars* cpuAlpha=nullptr; // only private diagnostic staging
+    bool macroReliefDrawEligible=false; // actual retained ModelDraw policy, never a generic owner
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -92,6 +93,8 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(size_t(material)>=materials.size())return false;
             const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
+            if(prim.indexCount%3)return false;
+            if(!prim.indexCount)continue;
             const auto motion=canonicalVertexMotionKind(mat);
             const bool graphMotion=bool(mat.shaderGraph);
             if(graphMotion&&(!draw||!draw->checkedCanopyParams||motion==CanonicalVertexMotionKind::Unsupported||
@@ -100,20 +103,25 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                prim.lightmapUv||!draw->pose.empty()))return false;
             const bool relief=macro::analyticSurfaceEnabled(mat.macro)||macro::heightReliefProfileEnabled(mat.macro);
             std::optional<detail::CheckedGrainMaterial> rayGrain;
+            std::optional<detail::CheckedReliefMaterial> rayRelief;
             if(relief){
-                // Only an explicitly retained, rigid, planar MACRO3 source.
-                // No substitute for an active continuous height/composite,
-                // alternate LOD, skin, graph motion or alpha cutout.
+                // Only an explicitly retained, rigid, planar chart.
+                // No substitute for an active height/composite, alternate
+                // LOD, skin, graph motion or alpha cutout.
                 if(!draw||!draw->cpuAlpha||!draw->inspection||meshIndex!=node.mesh||
                    graphMotion||node.skin>=0||mesh.deformable||prim.morphTargets||
                    !prim.jointPalette.empty()||prim.lightmapUv||!draw->pose.empty()||fallbackTile)return false;
-                rayGrain=draw->cpuAlpha->grainMaterial(model,mat,*draw->inspection);
-                if(!rayGrain)return false;
+                if(macro::heightReliefMaterialEnabled(mat)){
+                    if(!draw->macroReliefDrawEligible)return false;
+                    rayRelief=draw->cpuAlpha->reliefMaterial(model,mat,*draw->inspection);
+                    if(!rayRelief)return false;
+                }else{
+                    rayGrain=draw->cpuAlpha->grainMaterial(model,mat,*draw->inspection);
+                    if(!rayGrain)return false;
+                }
             }
             if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||
                (mat.alpha!=AlphaMode::Opaque&&mat.alpha!=AlphaMode::Mask)||mat.transparent)return false;
-            if(prim.indexCount%3)return false;
-            if(!prim.indexCount)continue;
             std::optional<CheckedNearestCutout> cutout;
             std::optional<detail::CheckedAlphaMaterial> rayAlpha;
             if(draw&&draw->cpuAlpha){
@@ -139,7 +147,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(indices.size()!=prim.indexCount)return false;
             ModelCpuPosePrimitive deformation;
             if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;
-            const auto normals=rayGrain?transform.normalMatrix():mat4::identity();
+            const auto normals=(rayGrain||rayRelief)?transform.normalMatrix():mat4::identity();
             for(size_t i=0;i<indices.size();i+=3){
                 std::array<float4,3> p{};
                 std::array<float2,3> uv{};
@@ -148,8 +156,9 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k]))||
                        (rayAlpha&&!rayAlpha->vertex(vertices[idx],uv[k]))||
-                       (rayGrain&&!rayGrain->vertex(vertices[idx],uv[k])))return false;
-                    if(rayGrain){
+                       (rayGrain&&!rayGrain->vertex(vertices[idx],uv[k]))||
+                       (rayRelief&&!rayRelief->vertex(vertices[idx],uv[k])))return false;
+                    if(rayGrain||rayRelief){
                         const auto n=normals.transformDir(vertices[idx].nrm);
                         if(!macro::rayGrainFinite(n)||dot(n,n)<=1e-12f)return false;
                         nrm[k]=normalize(n);
@@ -172,7 +181,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                         if(rayAlpha){cov.image=rayAlpha->image;cov.uv=uv;cov.baseAlpha=rayAlpha->baseAlpha;cov.cutoff=rayAlpha->cutoff;}
                         if(rayGrain){
                             const auto& tri=staged.back().triangle;
-                            if(draw->cpuAlpha->grainTriangles>=GiCpuAlphaVisibility::kMaxGrainTriangles||
+                            if(draw->cpuAlpha->grainTriangles+draw->cpuAlpha->reliefTriangles>=GiCpuAlphaVisibility::kMaxGrainTriangles||
                                !macro::rayGrainChartValid(tri,uv,rayGrain->profile))return false;
                             const float3 a{p[0].x,p[0].y,p[0].z},b{p[1].x,p[1].y,p[1].z},c{p[2].x,p[2].y,p[2].z};
                             macro::RayGrainAxes axes;
@@ -180,6 +189,16 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                             for(auto n:nrm)if(dot(n,axes.n)<.999f)return false;
                             cov.image=GiCpuAlphaTriangle::Grain;cov.uv=uv;cov.grain=rayGrain->profile;
                             ++draw->cpuAlpha->grainTriangles;
+                        }else if(rayRelief){
+                            auto& sidecars=*draw->cpuAlpha;
+                            if(sidecars.grainTriangles+sidecars.reliefTriangles>=GiCpuAlphaVisibility::kMaxGrainTriangles||
+                               rayRelief->source>=sidecars.reliefReceipts.size())return false;
+                            const auto& src=sidecars.reliefReceipts[rayRelief->source].receipt.source;
+                            macro::RayGrainAxes axes;
+                            if(!macro::rayReliefAxes(staged.back().triangle,uv,src,axes))return false;
+                            for(auto n:nrm)if(dot(n,axes.n)<.999f)return false;
+                            cov.image=GiCpuAlphaTriangle::Relief;cov.uv=uv;cov.reliefSource=rayRelief->source;
+                            ++sidecars.reliefTriangles;
                         }
                         draw->cpuAlpha->coverage.push_back(cov);
                     }

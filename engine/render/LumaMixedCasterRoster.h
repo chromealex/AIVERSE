@@ -16,6 +16,7 @@ struct LumaMixedCasterRosterStats {
     size_t modelDraws=0,skipped=0,cpuDraws=0,overrideDraws=0,deformedDraws=0;
     size_t triangles=0,posedVertices=0,inspectionWork=0;
     size_t externalCpuTriangles=0,externalClusterBatches=0;
+    size_t reliefTriangles=0,reliefSources=0,reliefHeightBytes=0;
 };
 class LumaMixedCasterRoster final {
 public:
@@ -45,6 +46,13 @@ public:
         alphaSource_.macroVisibility=true;return true;
     }
     bool macroVisibilityEnabled()const noexcept{return alphaEnabled_&&alphaSource_.macroVisibility;}
+    bool enableMacroReliefVisibility(){
+        if(!alphaEnabled_||sealed_||capturing_||alphaSource_.reliefVisibility||
+           !current(stamp_.scene,stamp_.revision)||stats_.modelDraws||stats_.triangles||!owners_.empty()||maskedCpuSource_)
+            return rejectOwner();
+        alphaSource_.macroVisibility=true;alphaSource_.reliefVisibility=true;return true;
+    }
+    bool macroReliefVisibilityEnabled()const noexcept{return alphaEnabled_&&alphaSource_.reliefVisibility;}
     bool sealed()const noexcept{return sealed_&&!failed_;}
     const gfx::Device& device()const noexcept{return *dev_;}
     size_t limit()const noexcept{return limit_;}
@@ -95,7 +103,9 @@ public:
                     std::all_of(nearestCutoutReceipts_.begin(),nearestCutoutReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!alphaEnabled_||(hostCurrent_&&alphaCoverage_.size()==cpu_.size()&&
                     std::all_of(alphaSource_.receipts.begin(),alphaSource_.receipts.end(),[&](const auto& source){return source.current(*dev_);})&&
-                    std::all_of(alphaSource_.grainReceipts.begin(),alphaSource_.grainReceipts.end(),[&](const auto& source){return source.current(*dev_);})))&&
+                    std::all_of(alphaSource_.grainReceipts.begin(),alphaSource_.grainReceipts.end(),[&](const auto& source){return source.current(*dev_);})&&
+                    alphaSource_.reliefCurrent()&&(!reliefProofRenderer_||
+                        (policyMatches(*reliefProofRenderer_)&&reliefProofRenderer_->checkedMacroReliefVisibilityAvailable()))))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -255,7 +265,8 @@ public:
                 const auto* cutoutDevice=canopyAvailable?dev_:nullptr;
                 detail::CheckedAlphaDrawSidecars alphaNext;
                 if(alphaEnabled_){
-                    if(!inspection_.add(alphaSource_.receipts.size())||!inspection_.add(alphaSource_.images.size())||!inspection_.add(alphaSource_.grainReceipts.size()))return refuse();
+                    if(!inspection_.add(alphaSource_.receipts.size())||!inspection_.add(alphaSource_.images.size())||
+                       !inspection_.add(alphaSource_.grainReceipts.size())||!inspection_.add(alphaSource_.reliefReceipts.size()))return refuse();
                     alphaNext=alphaSource_;
                     if(!detail::appendLumaModelDrawCastersImpl(d,modelLodEnabled_,visibilityMask_,next,remaining,
                        true,canopyAvailable,packedDevice,&packedWindReceipts_,nullptr,nullptr,&inspection_,&alphaNext)||
@@ -264,8 +275,16 @@ public:
                     // sampler/fragment policy, as with the nearest route.
                     if(captureRenderer_&&!canopyAvailable&&std::any_of(alphaNext.coverage.begin(),alphaNext.coverage.end(),
                        [](const auto& c){return c.image!=GiCpuAlphaTriangle::Opaque;}))return refuse();
+                    if(captureRenderer_&&alphaNext.reliefTriangles>alphaSource_.reliefTriangles){
+                        if(!captureRenderer_->checkedMacroReliefVisibilityAvailable()||
+                           (reliefProofRenderer_&&reliefProofRenderer_!=captureRenderer_))return refuse();
+                        reliefProofRenderer_=captureRenderer_;
+                    }
                     alphaCoverage_.insert(alphaCoverage_.end(),alphaNext.coverage.begin(),alphaNext.coverage.end());
                     alphaNext.coverage.clear();alphaSource_=std::move(alphaNext);
+                    stats_.reliefTriangles=alphaSource_.reliefTriangles;
+                    stats_.reliefSources=alphaSource_.reliefReceipts.size();
+                    stats_.reliefHeightBytes=alphaSource_.heightBytes;
                 }else if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_,cutoutDevice,&nearestCutoutReceipts_,&inspection_))
                     return refuse();
                 if(canopyAvailable){
@@ -414,6 +433,7 @@ private:
     std::function<bool()> hostCurrent_;
     const Renderer3D* captureRenderer_=nullptr;
     const Renderer3D* canopyProofRenderer_=nullptr; // borrowed through checked publication
+    const Renderer3D* reliefProofRenderer_=nullptr; // same view policy, not raster displacement proof
     std::vector<CheckedNearestCutout> nearestCutoutReceipts_; // actual retained alpha image generations
     std::vector<CheckedPackedWindRig> packedWindReceipts_; // bounded unique uploaded table/atlas generations
     detail::CheckedAlphaDrawSidecars alphaSource_;

@@ -668,6 +668,14 @@ public:
             !rtScene_&&windDebugView_==wind::WindDebugView::Off;
     }
     bool checkedCanopyVertexMotionAvailable()const noexcept{return checkedTextureFreeVertexMotionAvailable();}
+    // Prepass policy for checked ray-only MACRO relief on retained rigid
+    // ModelDraws. Does not certify displaced colour/depth/receiver parity
+    // or a future optional shader permutation's successful compilation.
+    bool checkedMacroReliefVisibilityAvailable()const noexcept{
+        return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=14&&
+            matQuality_!=MaterialQuality::Low&&!surfaceGBufferRequested_&&!reflectionProbesBound()&&
+            !drawCallDebug_&&studioDebugMode_==0&&!rtReflectionsFrame_;
+    }
     // Two actual vertex graph texture sources, on the same live device.
     bool checkedPackedWindRigAvailable()const noexcept{
         return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=15;

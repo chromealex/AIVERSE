@@ -2627,3 +2627,10 @@ Use the explicit sorted checked ALR2 route on Metal/Vulkan only with current exa
 Stage 6c7k12f: status-gated mixed ALR2 fixed GPU refit publication on Metal/Vulkan, exact full CPU prefix and device/frame/fence/scene/revision admission; GPU-only suffix remains opaque; automatic ModelDraw/terrain relief provenance pending.
 
 Use explicit mixed ALR2 host publication with complete retained CPU prefix, exact uploaded-height receipts and ordinary GPU-only suffix. Rebuild the stamped fixed tail within the synchronous barrier; never encode diagnostic/unstamped tails or combine ALPH and ALR2. Preserve logical node count and the Vulkan status service-node offset, inactive slot/fence semantics and exact accepted status before tracing. Native and recording fixtures authored; build/CTest/catalog/native GPU NOT RUN. Automatic host relief capture and production remain disabled.
+
+
+### Stage 6c7k12g — retained ModelDraw ALR2 integration
+
+Stage 6c7k12g: explicit retained ModelDraw ALR2 relief capture, shared current material receipts and automatic checked sorted/mixed-refit publication through the real TerraWeave mixed host; terrain palette and displaced receiver parity remain separate.
+
+Use the explicit mixed roster relief opt-in and actual retained ModelDraw selections only. Preserve normalized transformed UV, metric chart/planar normal admission, copied selected material and immutable uploaded height identity; the host certifies complete frozen owner state. Choose sorted ALR2 or fixed GPU-refit ALR2 at the existing masked publication barrier, never alpha-blind fallback. Keep terrain/other opaque owners unchanged pending exact palette provenance. Ray-only admission is not displaced receiver parity. Build/CTest/catalog/native GPU NOT RUN.

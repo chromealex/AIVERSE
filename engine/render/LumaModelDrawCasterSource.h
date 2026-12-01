@@ -67,6 +67,10 @@ inline bool appendLumaModelDrawCastersImpl(const ModelDraw& d,bool modelLodEnabl
     // Material/node overrides must remain frozen by the checked host.
     inputs.nearestCutoutDevice=nearestCutoutDevice;inputs.nearestCutoutReceipts=nearestCutoutReceipts;
     inputs.inspection=inspection;inputs.cpuAlpha=cpuAlpha;
+    // Ray-only relief shares the ordinary rigid draw, not the independent
+    // terrain/STRATA, GPU override, animated or unlit surface paths.
+    inputs.macroReliefDrawEligible=cpuAlpha&&cpuAlpha->reliefVisibility&&
+        !(d.flags&kDrawUnlit)&&!d.useVertexParameters&&d.maxVertexOffsetMetres==0.f&&d.tint.w==1.f;
     if(canopyAllowed){
         inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
         inputs.packedWindDevice=packedWindDevice;inputs.packedWindReceipts=packedWindReceipts;

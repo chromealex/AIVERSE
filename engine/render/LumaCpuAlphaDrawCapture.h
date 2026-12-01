@@ -23,6 +23,11 @@ public:
         if(!current()||capturing_||work_.used()||source_.macroVisibility)return refuse();
         source_.macroVisibility=true;return true;
     }
+    bool enableMacroReliefVisibility(){
+        if(!current()||capturing_||work_.used()||source_.reliefVisibility)return refuse();
+        source_.macroVisibility=true;source_.reliefVisibility=true;return true;
+    }
+    size_t reliefTriangleCount()const noexcept{return source_.reliefTriangles;}
     // Direct diagnostic packets are allowed without wind graph proof.
     // Host keeps models/device alive and freezes submitted state until seal.
     bool appendDraw(const ModelDraw& d){
@@ -52,7 +57,8 @@ public:
                 }
             }
             if(!work_.add(models_.size())||!work_.add(packed_.size())||
-               !work_.add(source_.receipts.size())||!work_.add(source_.images.size())||!work_.add(source_.grainReceipts.size()))return refuse();
+               !work_.add(source_.receipts.size())||!work_.add(source_.images.size())||
+               !work_.add(source_.grainReceipts.size())||!work_.add(source_.reliefReceipts.size()))return refuse();
             bool known=false;
             for(const auto& old:models_)if(old.model==m){if(!old.current())return refuse();known=true;break;}
             if(!known&&models_.size()>=GiGpuBvh::kMaxPagedTriangles)return refuse();
@@ -63,7 +69,8 @@ public:
             const auto* packedDevice=canopy&&renderer_->checkedPackedWindRigAvailable()?dev_:nullptr;
             if(!detail::appendLumaModelDrawCastersImpl(d,lodEnabled_,mask_,staged,limit_-triangles_.size(),
                     true,canopy,packedDevice,&packed,nullptr,nullptr,&work_,&next)||
-               staged.size()!=next.coverage.size()||!current())return refuse();
+               staged.size()!=next.coverage.size()||!current()||
+               (renderer_&&next.reliefTriangles&&!renderer_->checkedMacroReliefVisibilityAvailable()))return refuse();
             // Reserve every destination before exposing any prefix.
             reserveBounded(triangles_,triangles_.size()+staged.size(),limit_);
             reserveBounded(coverage_,coverage_.size()+staged.size(),limit_);
@@ -109,7 +116,8 @@ public:
         if(capturing_||!hostCurrent||!current()){refuse();return {};}
         try{
             if(!hostCurrent()||!sourcesCurrent()){refuse();return {};}
-            auto snapshot=GiCpuAlphaVisibility::buildShared(std::move(triangles_),std::move(coverage_),source_.images);
+            auto snapshot=GiCpuAlphaVisibility::buildShared(std::move(triangles_),std::move(coverage_),source_.images,
+                                                            source_.reliefSources());
             if(!snapshot||!hostCurrent()||!sourcesCurrent()){refuse();return {};}
             sealed_=true;
             return snapshot;
@@ -139,6 +147,7 @@ private:
             std::all_of(models_.begin(),models_.end(),[](const auto& m){return m.current();})&&
             std::all_of(source_.receipts.begin(),source_.receipts.end(),[&](const auto& r){return r.current(*dev_);})&&
             std::all_of(source_.grainReceipts.begin(),source_.grainReceipts.end(),[&](const auto& r){return r.current(*dev_);})&&
+            source_.reliefCurrent()&&(!source_.reliefTriangles||!renderer_||renderer_->checkedMacroReliefVisibilityAvailable())&&
             std::all_of(packed_.begin(),packed_.end(),[&](const auto& r){return r.current(*dev_);});
     }
     bool refuse()noexcept{failed_=true;return false;}

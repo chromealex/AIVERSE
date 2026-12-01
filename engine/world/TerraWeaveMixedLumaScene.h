@@ -17,6 +17,7 @@ struct TerraWeaveMixedLumaEmbeddedOwners {
     bool alphaVisibility=false; // opt-in UV-aware checked publication; not legacy paged cache
     bool horizon=false; // actual embedded Horizon owner, when configured before streaming
     bool macroVisibility=false; // explicit standalone grain ray-only diagnostic
+    bool macroReliefVisibility=false; // explicit ALR2 ModelDraw ray-only diagnostic
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
@@ -25,6 +26,7 @@ struct TerraWeaveMixedLumaSceneResult {
     render::LumaMixedCasterRosterStats casterStats{};
     bool alphaVisibilityBound=false; // checked host binding only; no GPU completion claim
     bool macroVisibilityBound=false;
+    bool macroReliefVisibilityBound=false;
 };
 
 // Call once AFTER beginScene/beginView and committed world/terrain/STRATA
@@ -79,6 +81,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     const auto surfaceEpoch=terrain.surfaceEpoch(),soilRevision=terrain.soilRevision();
     const auto proof=[&]{
         return (!embedded.alphaVisibility||renderer.checkedTextureFreeVertexMotionAvailable())&&
+               (!embedded.macroReliefVisibility||renderer.checkedMacroReliefVisibilityAvailable())&&
                (!embedded.grass||terrain.grassRenderer().lumaPresentationRevision()==grassRevision)&&
                terrain.surfaceEpoch()==surfaceEpoch&&terrain.soilRevision()==soilRevision&&
                render::lumaMixedSceneSurfaceGroupCurrent(owners,surfaceEpoch,soilRevision)&&
@@ -88,10 +91,12 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
     // Fail closed on missing view/certificate; still draw the complete
     // ordinary scene. The masked bridge remains the sole suppression owner.
-    if(((embedded.horizon||embedded.macroVisibility)&&!embedded.alphaVisibility)||
+    if(((embedded.horizon||embedded.macroVisibility||embedded.macroReliefVisibility)&&!embedded.alphaVisibility)||
        (embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
                                    !roster.enableAlphaVisibility()))||
        (embedded.macroVisibility&&!roster.enableMacroVisibility())||
+       (embedded.macroReliefVisibility&&(!renderer.checkedMacroReliefVisibilityAvailable()||
+                                         !roster.enableMacroReliefVisibility()))||
        !checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
        !scope.sparseOccupancyComplete||!gpu||!gpu->owns(view)||
        !gpu->ownsHeightSource(pages)||gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
@@ -166,6 +171,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
             result.rosterBound=true;
             result.alphaVisibilityBound=roster.alphaVisibilityEnabled();
             result.macroVisibilityBound=roster.macroVisibilityEnabled();
+            result.macroReliefVisibilityBound=roster.macroReliefVisibilityEnabled();
         }
     }
     if(result.rosterBound){

@@ -124,8 +124,25 @@ struct GeometryClipmapLumaPublicationRequest {
             // exact masked CPU owner and terrain. Both latter sources have
             // already certified opaque/clipped geometry.
             coverage.resize(prefix->size());
-            const auto& images=mixedRoster->alphaSource_.images;
-            if(gpuCount){
+            const auto& source=mixedRoster->alphaSource_;
+            const auto& images=source.images;
+            if(source.reliefTriangles){
+                // The exact ModelDraw material receipts stay in the sealed
+                // roster. Terrain/other opaque owner additions keep their
+                // original default coverage. No relief row is inferred
+                // from the terrain palette or GPU-only suffix.
+                const auto bindings=source.reliefBindings();
+                if(bindings.empty()||!mixedRosterCurrent(revision))return false;
+                if(gpuCount){
+                    if(!post->publishFreshCheckedGpuReliefCasterGeometry(*prefix,coverage,images,bindings,
+                        gpuCasters,revision,sceneToken,maxTriangles,gpuClusters,gpuDeformed))return false;
+                }else{
+                    auto snapshot=GiCpuAlphaVisibility::buildShared(std::move(*prefix),std::move(coverage),
+                                                                   images,source.reliefSources());
+                    if(!snapshot||!mixedRosterCurrent(revision)||
+                       !post->publishFreshCheckedReliefGeometry(*snapshot,bindings,revision,sceneToken))return false;
+                }
+            }else if(gpuCount){
                 auto tail=LumaGpuAlphaPacket::buildFixed(coverage,images,prefix->size()+gpuCount,*prefix);
                 if(!tail||!mixedRosterCurrent(revision)||
                    !post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,

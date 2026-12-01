@@ -1291,7 +1291,93 @@ static void testFixedMacroReliefRefit(bool vulkan){
     AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
 }
 
+static void testModelDrawMacroReliefCapture(){
+    using namespace aiverse::render::macro;
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
+    Model model;model.vertices.resize(3);model.indices={0,1,2};
+    for(size_t i=0;i<3;++i){
+        auto& v=model.vertices[i];v.uv={float(i==1),float(i==2)};
+        v.pos={v.uv.x,v.uv.y,0};v.nrm={0,0,1};
+    }
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.order={0};model.bindWorld={mat4::identity()};
+    model.meshes.resize(1);Primitive p;p.indexCount=p.vertexCount=3;model.meshes[0].primitives.push_back(p);
+    model.materials.resize(1);auto& mat=model.materials[0];mat.normalTex=0;
+    mat.macro.mode=MaterialMode::NormalHeight;mat.macro.heightTex=1;mat.macro.maxDisplacementMetres=.04f;
+    model.images.resize(2);
+    for(auto& image:model.images){image.width=image.height=2;image.rgba.assign(16,255);}
+    model.images[1].retainMacroHeightVisibility=true;
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,model.images[0])&&uploadStandaloneImage(dev,model.images[1]));
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);bd.data=model.vertices.data();
+    model.vb=dev.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=3*sizeof(uint32_t);bd.data=model.indices.data();
+    model.ib=dev.createBuffer(bd);
+    ModelDraw draw;draw.model=&model;
+    LumaCpuAlphaDrawCapture legacy(dev,false,1,8);
+    AIVERSE_TEST_CHECK(legacy.enableMacroVisibility()&&!legacy.appendDraw(draw));
+    // An empty primitive must not reserve a source descriptor.
+    auto empty=p;empty.indexCount=0;model.meshes[0].primitives.insert(model.meshes[0].primitives.begin(),empty);
+    LumaCpuAlphaDrawCapture cpu(dev,false,1,8);
+    AIVERSE_TEST_CHECK(cpu.enableMacroReliefVisibility()&&cpu.appendDraw(draw)&&cpu.appendDraw(draw)&&
+        cpu.reliefTriangleCount()==2);
+    const auto snapshot=cpu.seal([]{return true;});
+    AIVERSE_TEST_CHECK(snapshot&&snapshot->reliefTriangleCount()==2&&
+        snapshot->reliefBytes()==4*(sizeof(float)+sizeof(float3))&&
+        std::abs(snapshot->trace({.2f,.2f,1},{0,0,-1},.98f,0)->distance-.96f)<1e-5f);
+    // Exact per-instance selected override. Copy it at the tap, never
+    // borrow a pointer into this temporary material vector.
+    LumaMixedCasterRoster roster(dev,{},42,7,1,false,8);
+    AIVERSE_TEST_CHECK(roster.enableAlphaVisibility()&&roster.enableMacroReliefVisibility()&&
+        roster.setHostCurrent([]{return true;}));
+    AIVERSE_TEST_CHECK(roster.appendDraw(draw)&&roster.appendDraw(draw));
+    {
+        auto overrides=model.materials;overrides[0].uvOffset={-1.f,1.f};
+        auto selected=draw;selected.materials=&overrides;
+        AIVERSE_TEST_CHECK(roster.appendDraw(selected));
+    }
+    AIVERSE_TEST_CHECK(roster.seal(true)&&roster.macroReliefVisibilityEnabled()&&
+        roster.stats().reliefTriangles==3&&roster.stats().reliefSources==2&&
+        roster.stats().reliefHeightBytes==8&&!roster.cpu().complete&&roster.cpu().triangles.empty());
+    const auto generation=model.images[1].uploadedMacroHeightVisibility;
+    model.images[1].uploadedMacroHeightVisibility.reset();
+    AIVERSE_TEST_CHECK(!roster.hostOwnersCurrent()&&!roster.seal(true));
+    LumaCpuAlphaDrawCapture missing(dev,false,1,8);
+    AIVERSE_TEST_CHECK(missing.enableMacroReliefVisibility()&&!missing.appendDraw(draw));
+    model.images[1].uploadedMacroHeightVisibility=generation;
+    auto scaled=draw;scaled.world=mat4::scale({2,1,1});
+    LumaCpuAlphaDrawCapture unmetric(dev,false,1,8);
+    AIVERSE_TEST_CHECK(unmetric.enableMacroReliefVisibility()&&!unmetric.appendDraw(scaled));
+    model.vertices[0].nrm={0,1,0};
+    LumaCpuAlphaDrawCapture curved(dev,false,1,8);
+    AIVERSE_TEST_CHECK(curved.enableMacroReliefVisibility()&&!curved.appendDraw(draw));
+    model.vertices[0].nrm={0,0,1};model.markGeometryChanged();
+    AIVERSE_TEST_CHECK(!roster.hostOwnersCurrent());
+    // Exercise derived composite via the same retained draw adapter.
+    model.images.reserve(3);
+    auto& normal=model.images[0];dev.destroyTexture(normal.tex);normal.tex={};
+    normal.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>(16,255));
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,normal));
+    mat.macro.mode=MaterialMode::Granular;mat.macro.heightTex=-1;mat.macroDerivedHeightTex=2;
+    mat.macro.maxDisplacementMetres=.05f;mat.macro.grain={71,.1f,.08f,.08f,.04f,1.f};
+    Image derived;derived.width=derived.height=2;derived.nearest=true;derived.preserveAlphaCoverage=false;
+    derived.retainMacroHeightVisibility=true;
+    derived.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        normal.sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,mat.macro.tileMetresV,
+        mat.macro.maxDisplacementMetres});
+    derived.rgba={179,51,0,255,179,51,0,255,179,51,0,255,179,51,0,255};
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,derived));model.images.push_back(std::move(derived));
+    model.markMaterialChanged();
+    LumaCpuAlphaDrawCapture composite(dev,false,1,8);
+    AIVERSE_TEST_CHECK(composite.enableMacroReliefVisibility()&&composite.appendDraw(draw));
+    const auto cs=composite.seal([]{return true;});
+    const auto seed=appearanceSeed(mat.macro.grain.seed,0);
+    const float x=(.35f+.3f*analyticRandom(seed,0,0,1))*.1f;
+    const float y=(.35f+.3f*analyticRandom(seed,0,0,2))*.1f;
+    AIVERSE_TEST_CHECK(cs&&cs->reliefTriangleCount()==1&&
+        std::abs(cs->trace({x,y,1},{0,0,-1},.99f,0)->distance-.95f)<1e-5f);
+    releaseModel(dev,model);AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
+}
+
 int main(){
+    testModelDrawMacroReliefCapture();
     testFixedMacroReliefRefit(false);
     testFixedMacroReliefRefit(true);
     testUploadedMacroHeightGeneration();
