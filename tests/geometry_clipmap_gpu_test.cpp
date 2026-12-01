@@ -368,6 +368,34 @@ struct PbrFixture {
         (void)atlas->shutdown(d);(void)phase->shutdown(d);(void)far->shutdown(d);
     }
 };
+void testStableHeightFeedbackSchedule(){
+    // Every nonempty domain subset retains every active original
+    // overlay / detile / mip selection exactly once per cycle.
+    for(uint32_t mask=0;mask<8;++mask){
+        TerrainControlVirtualUniforms u;
+        for(auto& row:u.layers)row={-1,-1,-1,0};
+        for(uint32_t c=0;c<3;++c)if(mask&(1u<<c))u.layers[31][c]=15;
+        require(terrainControlVirtualActiveChannels(u)==mask,"active channel mask uses all 32 slots");
+        for(uint32_t start=0;start<48;++start){
+            const auto next=terrainControlFeedbackNextActiveSequence(start,mask);
+            if(!mask){require(!next,"no capture when all channels direct");continue;}
+            uint32_t expected=start;
+            while(!(mask&(1u<<(expected%3))))expected=(expected+1)%48;
+            require(next&&*next==expected,"nearest active feedback selection");
+        }
+        if(!mask)continue;
+        std::set<uint32_t> seen;
+        uint32_t cursor=0,count=0;
+        for(uint32_t c=0;c<3;++c)if(mask&(1u<<c))count+=16;
+        for(uint32_t i=0;i<count;++i){
+            const auto next=terrainControlFeedbackNextActiveSequence(cursor,mask);
+            require(next&&seen.insert(*next).second,"active feedback selection exactly once");
+            cursor=(*next+1)%48;
+        }
+        require(seen.size()==count&&terrainControlFeedbackNextActiveSequence(cursor,mask)==
+                terrainControlFeedbackNextActiveSequence(0,mask),"canonical active cycle wraps");
+    }
+}
 void testPbrOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -550,8 +578,24 @@ void testPbrOwner(){
                 "stable material height route independent of per-view MACRO cap");
         auto feedbackHeight=terrainControlFeedbackUniforms(stable->virtualTexture,
             {TerrainControlVirtualChannel::Height,1,2,1,1.f,1.f});
-        require(feedbackHeight&&feedbackHeight->layers[0][2]==-1&&feedbackHeight->layers[17][2]==-1,
-                "feedback uses the identical no-page-request height sentinel");
+        require(feedbackHeight&&feedbackHeight->layers[0][2]==-1&&feedbackHeight->layers[17][2]==-1&&
+                terrainControlVirtualActiveChannels(stable->virtualTexture->uniforms)==3u&&
+                terrainControlFeedbackNextActiveSequence(2,3u)==3u&&
+                terrainControlFeedbackNextActiveSequence(47,3u)==0u,
+                "feedback skips inactive height and retains active overlay/tap/mip cycle");
+        auto heightOnly=std::make_shared<TerrainControlVirtualAssets>(*va);
+        for(auto& resolved:heightOnly->resolved){resolved.layers[0]=-1;resolved.layers[1]=-1;}
+        auto noVirtualRequests=prepareTerrainControlVirtual(d,control.palette(),heightOnly,
+            d.textureResources(),stableMask);
+        require(noVirtualRequests&&terrainControlVirtualActiveChannels(noVirtualRequests->uniforms)==0u&&
+                !terrainControlFeedbackNextActiveSequence(0,0u),
+                "validated originally virtual domain may intentionally route all height layers to direct");
+        auto natural=std::make_shared<TerrainControlVirtualAssets>(*va);
+        for(auto& resolved:natural->resolved)resolved.layers[2]=-1;
+        auto naturalDirect=prepareTerrainControlVirtual(d,control.palette(),natural,d.textureResources());
+        require(naturalDirect&&naturalDirect->stableDirectHeightMask==0&&
+                terrainControlVirtualHeightDirect(naturalDirect->uniforms,0,17),
+                "naturally direct height channels also admit certified combined ray");
         require(r.preparePbr(view,stable,origin,true),"stable height VT PBR preflight");
         d.beginPass({});
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
@@ -618,6 +662,7 @@ void testPbrOwner(){
         require(d.boundTextures[7]==d.boundTextures[13],"Auto fallback keeps far control lookup");
         d.endPass();
         d.fence=0;d.completed=3;
+        naturalDirect.reset();natural.reset();noVirtualRequests.reset();heightOnly.reset();
         noMacro.reset();partial.reset();partialAssets.reset();refusedPolicy.reset();uncertified.reset();
         stable.reset();stableAssets.reset();vtMaterial.reset();vtAssets.reset();va.reset();
     }
@@ -1849,6 +1894,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
