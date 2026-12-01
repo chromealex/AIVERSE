@@ -101,9 +101,18 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
     if(!packAppearanceGpu(p,0,q.appearance)){
         q.appearance.metric[0]=p.tileMetresU;q.appearance.metric[1]=p.tileMetresV;
         q.appearance.keys[2]=p.maxDetail;
+        q.appearance.keys[0]=appearanceSeed(p.grain.seed,0);
     }
     q.grain[0]=p.mode==MaterialMode::NormalHeight?0.f:1.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
+    // Explicit height-only path reuses its reserved rows; composite and
+    // granular ABI remain unchanged. Zero preserves old material behavior.
+    if(p.mode==MaterialMode::NormalHeight&&p.fineRelief!=FineReliefProfile{}){
+        q.grain[1]=float(p.fineRelief.subdivisionsU);
+        q.grain[2]=p.fineRelief.amplitudeMetres;
+        q.shape[0]=float(p.fineRelief.subdivisionsV);
+        q.shape[1]=p.fineRelief.twoSided?1.f:0.f;
+    }
     q.shape[2]=depthZeroToOne?1.f:0.f;
     q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
     q.view[3]=orthographic?1.f:0.f;
