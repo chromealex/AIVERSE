@@ -58,6 +58,9 @@ struct Capture {
     gfx::TextureReadbackResult macroFocusRead;
     uint8_t macroFocusTier=0,macroFocusBokehMode=0,macroFocusBokehTapLimit=0,macroFocusBokehBudget=0;
     bool macroFocusBokehCompact=false;
+    uint8_t macroFocusBokehCeiling=0;
+    bool macroFocusBokehTimingAdaptive=false,macroFocusBokehTimingUsed=false,macroFocusBokehTimingLimited=false;
+    double macroFocusBokehGpuMs=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
@@ -195,6 +198,11 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroFocusBokehTapLimit=prisma.stats().macroFocusBokehTapLimit;
     c.macroFocusBokehBudget=prisma.stats().macroFocusBokehBudget;
     c.macroFocusBokehCompact=prisma.stats().macroFocusBokehCompact;
+    c.macroFocusBokehCeiling=prisma.stats().macroFocusBokehCeiling;
+    c.macroFocusBokehTimingAdaptive=prisma.stats().macroFocusBokehTimingAdaptive;
+    c.macroFocusBokehTimingUsed=prisma.stats().macroFocusBokehTimingUsed;
+    c.macroFocusBokehTimingLimited=prisma.stats().macroFocusBokehTimingLimited;
+    c.macroFocusBokehGpuMs=prisma.stats().macroFocusBokehGpuMs;
     dev.endPass();
     if(c.macroFocusMeterEncoded){
         require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -1200,6 +1208,42 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     }
                 }
                 std::puts("[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget");
+                // Inject deterministic timing values through the actual host
+                // scoped timing API, with real completed fence stamps. This
+                // proves policy integration, NOT measured GPU milliseconds.
+                constexpr uint64_t gv=1025,iv=1026;
+                auto governed=optics;governed.bokehTargetGpuMs=16.f;
+                const auto govFrame=[&](uint64_t id,Prisma::MacroFocusSettings policy,double injected,
+                        const char* label,uint8_t cap,bool timingUsed){
+                    prisma.setViewMacroFocus(id,policy);
+                    if(injected>0.){
+                        require(dev.gpuCompletedFence()!=0,"actual completed fence for injected timing");
+                        prisma.acceptViewGpuTiming(id,injected);
+                    }
+                    const auto c=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,label,folder,false,true,nearWorld,false,false,nullptr,nullptr,extras,0);
+                    require(c.macroFocusEncoded&&c.macroFocusBokehCeiling==48&&
+                        c.macroFocusBokehTapLimit==cap&&c.macroFocusBokehTimingUsed==timingUsed&&
+                        c.macroFocusBokehTimingLimited==(cap<48),"actual renderer bokeh governor cap");
+                    require(c.macroFocusBokehGpuMs==(timingUsed?injected:0.),"only newly consumed scoped timing reported");
+                    require(c.hdr.pixels==raw.hdr.pixels&&c.depth==raw.depth,"governor must preserve native HDR/D32");
+                    return c;
+                };
+                require(govFrame(gv,governed,30.,"macro_bokeh_governor_seed",48,false).macroFocusBokehTimingAdaptive,
+                    "cold automatic governor baselines prior timing");
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow1",48,true);
+                govFrame(gv,governed,0.,"macro_bokeh_governor_duplicate",48,false);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow2",48,true);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow3",24,true);
+                govFrame(iv,governed,0.,"macro_bokeh_governor_independent",48,false);
+                govFrame(gv,governed,8.,"macro_bokeh_governor_cooldown",24,true);
+                require(!govFrame(gv,maxPolicy,30.,"macro_bokeh_governor_override",48,false).macroFocusBokehTimingAdaptive,
+                    "MaximumQuality bypasses timing pressure");
+                govFrame(gv,governed,30.,"macro_bokeh_governor_resume",48,false);
+                prisma.resetMotionHistory(gv);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_cut",48,false);
+                prisma.retireView(gv);prisma.retireView(iv);
+                std::puts("[macro-materials] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation");
             }
             // Read actual GPU focus between metric planes, not only host counters.
             if(dev.supports(gfx::PixelFormat::RGBA32F)){

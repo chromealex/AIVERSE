@@ -341,6 +341,7 @@ void Prisma::retireView(uint64_t id) {
     viewManualExposure_.erase(id);
     viewDepthOfField_.erase(id);
     viewMacroFocus_.erase(id);
+    macroBokehViews_.erase(id);
     if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end()){
         for(auto& h:it->second.history)retireTarget(h);
         macroFocusViews_.erase(it);
@@ -395,6 +396,7 @@ size_t Prisma::retireUnregisteredViews(
     append(macroTileHistories_);
     append(viewMacroFocus_);
     append(macroFocusViews_);
+    append(macroBokehViews_);
     append(viewDimensions_);
     append(requestedOutputSizes_);
     size_t count=0;
@@ -699,6 +701,7 @@ void Prisma::shutdown() {
     viewMacroFocus_.clear();
     for(auto& [id,focus]:macroFocusViews_)for(auto& h:focus.history)release(h);
     macroFocusViews_.clear();
+    macroBokehViews_.clear();
     for (auto& [id, view] : temporalViews_){
         for (auto& h : view.history) release(h);
         release(view.receiverHistory);
@@ -1390,6 +1393,7 @@ macro::ScreenTileHistory* Prisma::macroTileHistory() {
 
 void Prisma::resetMotionHistory(uint64_t id) {
     macroTileHistories_.erase(id);
+    macroBokehViews_.erase(id);
     if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end())it->second.valid=false;
     // Epoch is created even if the camera has not rendered before; this
     // prevents a renderer's prior transform history from surviving a cut.
@@ -1407,6 +1411,7 @@ void Prisma::resetMotionHistory(uint64_t id) {
 }
 void Prisma::resetMotionHistory() {
     macroTileHistories_.clear();
+    macroBokehViews_.clear();
     for(auto& [id,focus]:macroFocusViews_)focus.valid=false;
     for (auto& [id, view] : motionViews_) {
         view.valid = false;
@@ -2327,6 +2332,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool rasterSceneReady=macroRasterSceneReady_&&macroRasterView_==viewId_;
     macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
+    // Only successful consecutive lens resolves may carry a governor.
+    // The local candidate below commits after the checked gather.
+    bool previousBokehValid=false;
+    if(auto it=macroBokehViews_.find(viewId_);it!=macroBokehViews_.end()){
+        previousBokehValid=it->second.valid;it->second.valid=false;
+    }
     // Skipped or failed resolve must never seed the next autofocus frame.
     bool previousMacroFocusValid=false;
     if(auto it=macroFocusViews_.find(viewId_);it!=macroFocusViews_.end()){
@@ -3587,7 +3598,33 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                scratch.valid()&&scratch!=sceneDepth&&
                dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
                depthInfo.format==gfx::PixelFormat::Depth){
-                const auto bokeh=macro::planMacroBokeh(focusSettings,w,h,quality_==PrismaQuality::High);
+                auto bokeh=macro::planMacroBokeh(focusSettings,w,h,quality_==PrismaQuality::High);
+                const uint8_t bokehCeiling=bokeh.tapLimit;
+                const bool adaptBokeh=macro::macroBokehTimingAdaptive(focusSettings,bokeh);
+                macro::MacroBokehGovernor bokehGovernor{};
+                bool bokehTimingUsed=false;
+                double bokehGpuMs=0.;
+                if(adaptBokeh){
+                    const auto timing=scopedGpuTimings_.find(viewId_);
+                    const bool hasTiming=timing!=scopedGpuTimings_.end();
+                    const uint64_t seq=hasTiming?timing->second.sampleSequence:0;
+                    const auto prior=macroBokehViews_.find(viewId_);
+                    if(previousBokehValid&&previousValid&&prior!=macroBokehViews_.end()&&
+                       prior->second.governor.ceiling==bokehCeiling&&
+                       prior->second.governor.targetGpuMs==focusSettings.bokehTargetGpuMs){
+                        bokehGovernor=prior->second.governor;
+                        const bool fresh=hasTiming&&macro::macroBokehTimingFresh(seq,
+                            timing->second.gpuFenceAtRead,dev.gpuCompletedFence());
+                        const double ms=hasTiming?timing->second.lastGpuMs:0.;
+                        bokehTimingUsed=bokehGovernor.observe(seq,ms,fresh);
+                        if(bokehTimingUsed)bokehGpuMs=ms;
+                    }else{
+                        // Baseline the current sequence: timings from before
+                        // this lens policy/cut/extent may not steer it.
+                        bokehGovernor.reset(bokehCeiling,focusSettings.bokehTargetGpuMs,seq);
+                    }
+                    bokeh.tapLimit=bokehGovernor.cap;
+                }
                 MacroFocusU u{};
                 put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
                 put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
@@ -3673,6 +3710,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         stats_.macroFocusBokehTapLimit=bokeh.tapLimit;
                         stats_.macroFocusBokehBudget=uint8_t(focusSettings.bokehBudget);
                         stats_.macroFocusBokehCompact=bokeh.compactSmallRadius;
+                        stats_.macroFocusBokehCeiling=bokehCeiling;
+                        stats_.macroFocusBokehTimingAdaptive=adaptBokeh;
+                        stats_.macroFocusBokehTimingUsed=bokehTimingUsed;
+                        stats_.macroFocusBokehTimingLimited=bokeh.tapLimit<bokehCeiling;
+                        stats_.macroFocusBokehGpuMs=bokehGpuMs;
+                        if(adaptBokeh)macroBokehViews_[viewId_]={bokehGovernor,true};
+                        else macroBokehViews_.erase(viewId_);
                         stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
                         stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
                         stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;

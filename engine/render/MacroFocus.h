@@ -26,6 +26,7 @@ struct MacroFocusSettings {
     float autofocusSpotPixels=3.f; // native pixel spacing of 3x3 meter; zero = centre only
     MacroBokehMode bokehMode=MacroBokehMode::AdaptiveDisk; // bounded deterministic disk gather
     MacroBokehBudget bokehBudget=MacroBokehBudget::Automatic;
+    float bokehTargetGpuMs=16.67f; // completed scoped whole-view GPU time; 0 disables timing adaptation
 };
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
@@ -41,6 +42,8 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     s.autofocusSpotPixels=std::round(safe(s.autofocusSpotPixels,0.f,8.f,3.f));
     if(uint8_t(s.bokehMode)>uint8_t(MacroBokehMode::AdaptiveDisk))s.bokehMode=MacroBokehMode::AdaptiveDisk;
     if(uint8_t(s.bokehBudget)>uint8_t(MacroBokehBudget::Economy))s.bokehBudget=MacroBokehBudget::Automatic;
+    s.bokehTargetGpuMs=std::isfinite(s.bokehTargetGpuMs)?
+        (s.bokehTargetGpuMs<=0.f?0.f:std::clamp(s.bokehTargetGpuMs,4.f,50.f)):16.67f;
     return s;
 }
 struct MacroFocusPlan {
@@ -150,8 +153,8 @@ struct MacroBokehPlan {
     uint8_t tapLimit=0;
     bool compactSmallRadius=false;
 };
-// Automatic is a deterministic native pixel-area/quality budget, not
-// measured GPU timing. Explicit legacy/uniform modes retain 24 taps.
+// Deterministic native pixel-area/quality ceiling; a separate per-view
+// governor may reduce Automatic below this ceiling. Legacy/uniform retain 24.
 inline MacroBokehPlan planMacroBokeh(MacroFocusSettings settings,int width,int height,bool highQuality) noexcept {
     if(width<=0||height<=0)return {};
     settings=sanitizeMacroFocusSettings(settings);
@@ -163,6 +166,57 @@ inline MacroBokehPlan planMacroBokeh(MacroFocusSettings settings,int width,int h
     if(area>uhd||(!highQuality&&area>fhd))return {12,true};
     if(area>fhd||!highQuality)return {24,true};
     return {48,true};
+}
+// Only accept fresh completed per-view timing samples, never CPU/FPS or
+// a whole-frame fallback. The host fence is the fence at sample readout,
+// not an assertion that the underlying query was submitted at that fence.
+inline bool macroBokehTimingFresh(uint64_t sequence,uint64_t readFence,uint64_t completedFence) noexcept {
+    return sequence&&readFence&&completedFence>=readFence&&completedFence-readFence<=8;
+}
+struct MacroBokehGovernor {
+    uint8_t cap=0,ceiling=0;
+    float targetGpuMs=0.f;
+    uint64_t lastSequence=0;
+    unsigned slowSamples=0,fastSamples=0,cooldown=0;
+    void reset(uint8_t allowed,float target,uint64_t sequence) noexcept {
+        cap=ceiling=allowed;targetGpuMs=target;lastSequence=sequence;
+        slowSamples=fastSamples=cooldown=0;
+    }
+    // Returns whether a distinct fresh timing was consumed, not whether
+    // the cap changed. On missing/stale input keep the last proven cap.
+    bool observe(uint64_t sequence,double gpuMs,bool fresh) noexcept {
+        if(!fresh||!std::isfinite(gpuMs)||gpuMs<=0.||gpuMs>250.){
+            lastSequence=std::max(lastSequence,sequence);
+            slowSamples=fastSamples=0;
+            return false;
+        }
+        if(!sequence||sequence<=lastSequence||!std::isfinite(targetGpuMs)||
+           targetGpuMs<4.f||targetGpuMs>50.f||
+           (ceiling!=12&&ceiling!=24&&ceiling!=48))return false;
+        // A missing query interval cannot supply consecutive evidence.
+        if(sequence-lastSequence>1)slowSamples=fastSamples=0;
+        lastSequence=sequence;
+        if(cooldown){--cooldown;return true;}
+        if(gpuMs>double(targetGpuMs)*1.15){
+            fastSamples=0;
+            if(++slowSamples>=3){
+                slowSamples=0;
+                if(cap>12){cap=uint8_t(cap/2);cooldown=4;}
+            }
+        }else if(gpuMs<double(targetGpuMs)*.80){
+            slowSamples=0;
+            if(++fastSamples>=12){
+                fastSamples=0;
+                if(cap<ceiling){cap=std::min(ceiling,uint8_t(cap*2));cooldown=4;}
+            }
+        }else slowSamples=fastSamples=0;
+        return true;
+    }
+};
+inline bool macroBokehTimingAdaptive(const MacroFocusSettings& settings,MacroBokehPlan plan) noexcept {
+    return settings.bokehMode==MacroBokehMode::AdaptiveDisk&&
+        settings.bokehBudget==MacroBokehBudget::Automatic&&
+        settings.bokehTargetGpuMs>0.f&&plan.tapLimit>12;
 }
 // Even/odd sites individually cover all radii. The odd group blends
 // in gradually at 3..6 px; the 48-tap group retains its 8..16 px ramp.
