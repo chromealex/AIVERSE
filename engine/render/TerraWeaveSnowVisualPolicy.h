@@ -2,7 +2,10 @@
 // Derived snow appearance, independent of the authoritative mass/physics.
 // Six bounded terrain material buckets (0..5 centimetres); the optical
 // conversion caps thickness at 5 cm. Never change substrate height here.
-#include "MacroSnowDepthCoating.h"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <utility>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -25,14 +28,6 @@ inline bool snowTerrainBuckets(std::span<const uint16_t> depth,uint32_t resoluti
         next.push_back(snowTriangleBucket(depth[a],depth[d],depth[c]));
     }
     out=std::move(next);return true;
-}
-inline float snowFallbackWeight(uint8_t bucket)noexcept{
-    if(bucket>snowTerrainMaxBucket)return 0.f;
-    render::macro::CoatingProfile coat;
-    if(!render::macro::snowCoatingFromDepth(float(bucket)*.01f,{},coat))return 0.f;
-    // Untextured ordinary PBR fallback uses the same illustrative extinction
-    // and tint target as the MACRO Snow optical shader.
-    return coat.coverage*(1.f-std::exp(-900.f*coat.thicknessMetres));
 }
 inline bool snowBuriesGrass(float maximumVerticalMetres,int32_t depthCm,bool windSway)noexcept{
     if(!std::isfinite(maximumVerticalMetres)||maximumVerticalMetres<=0.f||depthCm<=0)return false;
