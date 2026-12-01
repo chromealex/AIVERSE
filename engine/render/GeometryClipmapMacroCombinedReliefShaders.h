@@ -214,8 +214,8 @@ static float2 terrainMacroCombinedUV(TerrainMacroCombinedSlot q,float2 p) {
 static bool terrainMacroPrepareCombinedSlot(constant U2& u,texture2d<float,access::read> tex6,uint slot,TerrainControlDecoded c,
         float2 p,float2 dx,float2 dy,float footprint,float precision,
         TerrainMacroGrainSlot mp,thread TerrainMacroCombinedSlot& q) {
-    if(mp.keys.w==0u||mp.keys.z<2u||!(mp.grain.w>0.0)||
-       !(mp.grain.y>0.0&&mp.grain.z>0.0))return false;
+    if(mp.keys.w==0u||mp.keys.z<2u||!(mp.grain.w>0.0f)||
+       !(mp.grain.y>0.0f&&mp.grain.z>0.0f))return false;
     q.size=int2(mp.shape.xy);
     if(any(q.size<int2(2))||any(q.size>=int2(513)))return false;
     int x=int(c.rotation*8u+c.scaleCode)*3;
@@ -225,29 +225,29 @@ static bool terrainMacroPrepareCombinedSlot(constant U2& u,texture2d<float,acces
     q.anchor=int2(parts.xy)*65536+int2(parts.zw);
     if(!macroFinite2(q.rows.xy)||!macroFinite2(q.rows.zw)||!macroFinite2(q.phase))return false;
     q.frequency=max(length(q.rows.xy),length(q.rows.zw));
-    if(!(q.frequency>0.0)||!terrainMacroCombinedFinite(q.frequency))return false;
+    if(!(q.frequency>0.0f)||!terrainMacroCombinedFinite(q.frequency))return false;
     q.gx=float2(dot(q.rows.xy,dx),dot(q.rows.zw,dx));
     q.gy=float2(dot(q.rows.xy,dy),dot(q.rows.zw,dy));
     float2 uv=terrainMacroCombinedUV(q,p);
     if(!macroFinite2(uv)||!macroFinite2(q.gx)||!macroFinite2(q.gy)||
-       max(abs(uv.x),abs(uv.y))>=1024.0||max(length(q.gx),length(q.gy))>1.0)return false;
-    float scale=exp2((3.0-float(c.scaleCode))*0.5);
+       max(abs(uv.x),abs(uv.y))>=1024.0f||max(length(q.gx),length(q.gy))>1.0f)return false;
+    float scale=exp2((3.0f-float(c.scaleCode))*0.5f);
     float pitch=min(mp.metric.x/float(q.size.x),mp.metric.y/float(q.size.y))*scale;
     // UV multiplication precision and local world precision both matter.
-    float uvPrecision=max(abs(uv.x),abs(uv.y))*0.0000002384185791015625;
-    if(!(pitch>0.0)||precision>=pitch*0.125||
-       uvPrecision*float(max(q.size.x,q.size.y))>=0.125)return false;
-    float fade=1.0-smoothstep(0.25,1.0,max(footprint,precision)/pitch);
+    float uvPrecision=max(abs(uv.x),abs(uv.y))*0.0000002384185791015625f;
+    if(!(pitch>0.0f)||precision>=pitch*0.125f||
+       uvPrecision*float(max(q.size.x,q.size.y))>=0.125f)return false;
+    float fade=1.0f-smoothstep(0.25f,1.0f,max(footprint,precision)/pitch);
     q.rawBound=mp.grain.w;
     q.amplitude=scale*fade;
-    q.bound=q.rawBound*min(1.0,q.amplitude);
+    q.bound=q.rawBound*min(1.0f,q.amplitude);
     // A quarter-turn can exchange U and V; the L1 sum is conservative
     // under arbitrary ray direction. Each detile smoothstep contributes
     // at most .375 * (2 * bound) in each UV component.
     q.slope=((mp.grain.y+mp.grain.z)*q.amplitude+
-        (c.noDetile?0.0:1.5*q.bound))*q.frequency*1.0001;
-    q.blendSlope=mp.shape.w>0.0?
-        (2.0*mp.shape.w+(c.noDetile?0.0:0.75))*q.frequency*1.0001:-1.0;
+        (c.noDetile?0.0f:1.5f*q.bound))*q.frequency*1.0001f;
+    q.blendSlope=mp.shape.w>0.0f?
+        (2.0f*mp.shape.w+(c.noDetile?0.0f:0.75f))*q.frequency*1.0001f:-1.0f;
     q.layer=int(mp.keys.w)-1;
     q.pbrLayer=int(u.palette[slot].z);
     return terrainMacroCombinedFinite(q.bound)&&terrainMacroCombinedFinite(q.slope)&&
@@ -256,40 +256,40 @@ static bool terrainMacroPrepareCombinedSlot(constant U2& u,texture2d<float,acces
 static bool terrainMacroPrepareCombined(constant U2& u,texture2d<float,access::read> tex6,TerrainControlDecoded c,int2 cell,
         float3 position,float3 n,float3 px,float3 py,float3 eye,
         TerrainMacroGrainSlot ma,TerrainMacroGrainSlot mb,thread TerrainMacroCombinedRay& r) {
-    if(n.y<=0.99||u.control.w<=0||!macroFinite3(position)||!macroFinite3(n)||
+    if(n.y<=0.99f||u.control.w<=0||!macroFinite3(position)||!macroFinite3(n)||
        !macroFinite3(px)||!macroFinite3(py))return false;
     int2 rel=cell-u.control.xy;
     if(any(rel<int2(0))||any(rel>=int2(u.control.z)))return false;
     float2 p=position.xz,dx=px.xz,dy=py.xz;
     float footprint=max(length(px),length(py));
-    float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625;
-    r.slotA=c.weight>=1.0?c.overlaySlot:c.baseSlot;r.slotB=c.overlaySlot;
-    r.mixed=c.weight>0.0&&c.weight<1.0&&c.baseSlot!=c.overlaySlot;
-    r.noDetile=c.noDetile;r.weight=r.mixed?c.weight:0.0;
-    r.strength=r.mixed?u.materialParams.x:0.0;
-    if(!(r.strength>=0.0&&r.strength<=8.0))return false;
+    float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625f;
+    r.slotA=c.weight>=1.0f?c.overlaySlot:c.baseSlot;r.slotB=c.overlaySlot;
+    r.mixed=c.weight>0.0f&&c.weight<1.0f&&c.baseSlot!=c.overlaySlot;
+    r.noDetile=c.noDetile;r.weight=r.mixed?c.weight:0.0f;
+    r.strength=r.mixed?u.materialParams.x:0.0f;
+    if(!(r.strength>=0.0f&&r.strength<=8.0f))return false;
     if(!terrainMacroPrepareCombinedSlot(u,tex6,r.slotA,c,p,dx,dy,footprint,precision,ma,r.a))return false;
     r.b=r.a;
     if(r.mixed&&!terrainMacroPrepareCombinedSlot(u,tex6,r.slotB,c,p,dx,dy,footprint,precision,mb,r.b))return false;
     // Virtual-page transitions are not yet certified Lipschitz. Pure
     // paint blending is independent of that height channel and is safe.
-    if(r.strength>0.0&&(terrainMacroCombinedVirtual||r.a.blendSlope<0.0||r.b.blendSlope<0.0))return false;
+    if(r.strength>0.0f&&(terrainMacroCombinedVirtual||r.a.blendSlope<0.0f||r.b.blendSlope<0.0f))return false;
     float slope=max(r.a.slope,r.b.slope);
-    if(r.strength>0.0)
-        slope+=(r.a.bound+r.b.bound)*0.174*r.strength*(r.a.blendSlope+r.b.blendSlope);
+    if(r.strength>0.0f)
+        slope+=(r.a.bound+r.b.bound)*0.174f*r.strength*(r.a.blendSlope+r.b.blendSlope);
     r.bound=max(r.a.bound,r.b.bound);
-    if(!(r.bound>0.0)||!terrainMacroCombinedFinite(slope))return false;
+    if(!(r.bound>0.0f)||!terrainMacroCombinedFinite(slope))return false;
     r.toward=ma.view.xyz;
-    float maxRay=1e6;
-    if(ma.view.w<=0.5) {
+    float maxRay=1e6f;
+    if(ma.view.w<=0.5f) {
         float3 toEye=eye-position;
         maxRay=length(toEye);
-        if(!(maxRay>0.0&&maxRay<1e20))return false;
+        if(!(maxRay>0.0f&&maxRay<1e20f))return false;
         r.toward=toEye/maxRay;
     }
-    if(!macroFinite3(r.toward)||abs(dot(r.toward,r.toward)-1.0)>0.001)return false;
+    if(!macroFinite3(r.toward)||abs(dot(r.toward,r.toward)-1.0f)>0.001f)return false;
     float normalRay=dot(r.toward,n);
-    if(!(normalRay>=0.6))return false;
+    if(!(normalRay>=0.6f))return false;
     // Height is world-Y relief over the local selected terrain plane.
     // The projected ray's rise is dot(ray,N)/N.y, not simply ray.y.
     r.rise=normalRay/n.y;
@@ -297,47 +297,47 @@ static bool terrainMacroPrepareCombined(constant U2& u,texture2d<float,access::r
     // Strict monotonicity certificate: H(ray(t))-rise*t decreases
     // throughout the entire bounded interval. A steep/nonmonotone case
     // MUST remain ordinary, rather than guess a nearest intersection.
-    if(!(r.rise>1.1*slope*travelRate))return false;
-    r.limit=min(r.bound*1.0001/r.rise,maxRay*0.99999);
-    if(!(r.limit>0.0)||!terrainMacroCombinedFinite(r.limit))return false;
+    if(!(r.rise>1.1f*slope*travelRate))return false;
+    r.limit=min(r.bound*1.0001f/r.rise,maxRay*0.99999f);
+    if(!(r.limit>0.0f)||!terrainMacroCombinedFinite(r.limit))return false;
     float travel=travelRate*r.limit;
-    float2 local=(p*100.0+float2(u.origin.zw))/float(u.control.w);
+    float2 local=(p*100.0f+float2(u.origin.zw))/float(u.control.w);
     if(!macroFinite2(local))return false;
-    float margin=(travel+footprint+precision)/ (float(u.control.w)*0.01);
+    float margin=(travel+footprint+precision)/ (float(u.control.w)*0.01f);
     float2 frac=fract(local);
-    if(!(margin<0.5)||!all(frac>float2(margin))||
-       !all(frac<float2(1.0-margin)))return false;
+    if(!(margin<0.5f)||!all(frac>float2(margin))||
+       !all(frac<float2(1.0f-margin)))return false;
     float2 ua=terrainMacroCombinedUV(r.a,p),ub=terrainMacroCombinedUV(r.b,p);
     // Keep every possible hit inside the same detailed PBR branch.
-    if(max(abs(ua.x),abs(ua.y))+travel*r.a.frequency>=1024.0||
-       max(abs(ub.x),abs(ub.y))+travel*r.b.frequency>=1024.0)return false;
+    if(max(abs(ua.x),abs(ua.y))+travel*r.a.frequency>=1024.0f||
+       max(abs(ub.x),abs(ub.y))+travel*r.b.frequency>=1024.0f)return false;
     return true;
 }
 static float terrainMacroCombinedBilinear(texture2d_array<float,access::read> tex14,TerrainMacroCombinedSlot q,float2 uv) {
-    float2 lattice=fract(uv)*float2(q.size)-0.5;
+    float2 lattice=fract(uv)*float2(q.size)-0.5f;
     int2 cell=int2(floor(lattice));
     float2 f=fract(lattice);
-    float h00=macroHeightTexel(tex14,uint(q.layer),cell,q.size,q.rawBound,1.0);
-    float h10=macroHeightTexel(tex14,uint(q.layer),cell+int2(1,0),q.size,q.rawBound,1.0);
-    float h01=macroHeightTexel(tex14,uint(q.layer),cell+int2(0,1),q.size,q.rawBound,1.0);
-    float h11=macroHeightTexel(tex14,uint(q.layer),cell+int2(1,1),q.size,q.rawBound,1.0);
+    float h00=macroHeightTexel(tex14,uint(q.layer),cell,q.size,q.rawBound,1.0f);
+    float h10=macroHeightTexel(tex14,uint(q.layer),cell+int2(1,0),q.size,q.rawBound,1.0f);
+    float h01=macroHeightTexel(tex14,uint(q.layer),cell+int2(0,1),q.size,q.rawBound,1.0f);
+    float h11=macroHeightTexel(tex14,uint(q.layer),cell+int2(1,1),q.size,q.rawBound,1.0f);
     return mix(mix(h00,h10,f.x),mix(h01,h11,f.x),f.y);
 }
 static float2 terrainMacroCombinedSlotHeight(texture2d_array<float,access::read> tex14,texture2d_array<float> tex5,sampler repeatSampler,TerrainMacroCombinedSlot q,
         uint slot,bool noDetile,bool needBlend,float2 p) {
     float2 uv=terrainMacroCombinedUV(q,p);
-    float h=0.0,blend=0.0;
+    float h=0.0f,blend=0.0f;
     for(int i=0;i<4;++i){
         TerrainVirtualTap t=terrainVirtualTap(q.anchor,uv,q.gx,q.gy,slot,noDetile,i);
-        if(t.weight<=0.0)continue;
+        if(t.weight<=0.0f)continue;
         float tapHeight=terrainMacroCombinedBilinear(tex14,q,t.uv);
         h+=t.weight*clamp(tapHeight*q.amplitude,-q.bound,q.bound);
         if(needBlend)blend+=t.weight*tex5.sample(repeatSampler,t.uv,uint(q.pbrLayer),gradient2d(t.dx,t.dy)).r;
     }
-    return float2(clamp(h,-q.bound,q.bound),clamp(blend,0.0,1.0));
+    return float2(clamp(h,-q.bound,q.bound),clamp(blend,0.0f,1.0f));
 }
 static float terrainMacroCombinedField(texture2d_array<float,access::read> tex14,texture2d_array<float> tex5,sampler repeatSampler,TerrainMacroCombinedRay r,float2 p) {
-    bool needBlend=r.strength>0.0;
+    bool needBlend=r.strength>0.0f;
     float2 a=terrainMacroCombinedSlotHeight(tex14,tex5,repeatSampler,r.a,r.slotA,r.noDetile,needBlend,p);
     if(!r.mixed)return a.x;
     float2 b=terrainMacroCombinedSlotHeight(tex14,tex5,repeatSampler,r.b,r.slotB,r.noDetile,needBlend,p);
@@ -348,33 +348,33 @@ static MacroRayHit terrainMacroTraceCombined(texture2d_array<float,access::read>
         float3 position,float3 normal,float baseDepth,float4x4 viewProj,float depthZeroToOne) {
     MacroRayHit hit;
     hit.position=position;hit.normal=normal;hit.uv=position.xz;hit.depth=baseDepth;
-    hit.hit=false;hit.grainHit=false;hit.traceComplete=true;hit.rayMetres=0.0;
-    hit.grainCell=int2(0);hit.localMetric=float2(0.0);hit.localFootprint=0.0;hit.visibility=0.0;
+    hit.hit=false;hit.grainHit=false;hit.traceComplete=true;hit.rayMetres=0.0f;
+    hit.grainCell=int2(0);hit.localMetric=float2(0.0f);hit.localFootprint=0.0f;hit.visibility=0.0f;
     float f0=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,position.xz);
     if(!terrainMacroCombinedFinite(f0)){hit.traceComplete=false;return hit;}
-    if(f0<=0.0)return hit; // strictly decreasing => no positive root
-    float lo=0.0,hi=r.limit;
+    if(f0<=0.0f)return hit; // strictly decreasing => no positive root
+    float lo=0.0f,hi=r.limit;
     float fhi=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*hi).xz)-r.rise*hi;
-    if(!terrainMacroCombinedFinite(fhi)||fhi>0.0){hit.traceComplete=false;return hit;}
+    if(!terrainMacroCombinedFinite(fhi)||fhi>0.0f){hit.traceComplete=false;return hit;}
     // A unique root is bracketed. No step-size guess or skipped narrow
     // ridge can produce a false nearest hit. Keep the farther endpoint.
     for(int i=0;i<18;++i){
-        float mid=(lo+hi)*0.5;
+        float mid=(lo+hi)*0.5f;
         if(mid<=lo||mid>=hi)break;
         float f=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*mid).xz)-r.rise*mid;
         if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
-        if(f>0.0)lo=mid;else hi=mid;
+        if(f>0.0f)lo=mid;else hi=mid;
     }
-    if(!(lo>0.0)||hi-lo>r.limit*0.00001)return hit;
+    if(!(lo>0.0f)||hi-lo>r.limit*0.00001f)return hit;
     float3 hp=position+r.toward*lo;
-    if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0)return hit;
-    float4 clip=viewProj*float4(hp,1.0);
-    if(!macroFinite3(clip.xyz)||!terrainMacroCombinedFinite(clip.w)||!(clip.w>0.0))return hit;
+    if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0f)return hit;
+    float4 clip=viewProj*float4(hp,1.0f);
+    if(!macroFinite3(clip.xyz)||!terrainMacroCombinedFinite(clip.w)||!(clip.w>0.0f))return hit;
     float depth=clip.z/clip.w;
-    if(depthZeroToOne<0.5)depth=depth*0.5+0.5;
-    if(!(depth>=0.0&&depth<=baseDepth))return hit;
+    if(depthZeroToOne<0.5f)depth=depth*0.5f+0.5f;
+    if(!(depth>=0.0f&&depth<=baseDepth))return hit;
     hit.position=hp;hit.uv=hp.xz;hit.depth=depth;hit.hit=true;hit.rayMetres=lo;
-    hit.visibility=1.0;
+    hit.visibility=1.0f;
     return hit;
 }
 )MSL";
