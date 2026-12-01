@@ -164,7 +164,7 @@ float alphaMip(vec3 e1,vec3 e2,vec3 direction,vec2 du,vec2 dv,vec2 dim,
     float radius=mix(max(cone.x,0.0),max(cone.y,0.0),clamp(hit/max(limit,1e-6),0.0,1.0));
     float oblique=max(abs(dot(n,direction))/sqrt(n2),0.1);
     float rho=radius*2.0*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;
-    return log2(max(1.0,rho));
+    return isnan(rho)||isinf(rho)?32.0:log2(max(1.0,rho));
 }
 bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
                       vec3 e1,vec3 e2,vec3 direction) {

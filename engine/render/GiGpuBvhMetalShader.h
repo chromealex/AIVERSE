@@ -29,17 +29,17 @@
     "    y=alphaAddress(y,int(h),(flags&8u)!=0u);\n" \
     "    uint index=uint(y)*w+uint(x);\n" \
     "    uint bits=alphaWord(nodes,nodeCount,alphaWord(nodes,nodeCount,level+2u)+index/4u);\n" \
-    "    return float((bits>>(8u*(index%4u)))&255u)*(1.0/255.0);\n" \
+    "    return float((bits>>(8u*(index%4u)))&255u)*(1.0f/255.0f);\n" \
     "}\n" \
     "static float alphaLevel(device const Node* nodes,uint nodeCount,uint level,float2 uv,uint flags) {\n" \
-    "    uv.x=(flags&4u)!=0u?uv.x-floor(uv.x):clamp(uv.x,0.0,1.0);\n" \
-    "    uv.y=(flags&8u)!=0u?uv.y-floor(uv.y):clamp(uv.y,0.0,1.0);\n" \
+    "    uv.x=(flags&4u)!=0u?uv.x-floor(uv.x):clamp(uv.x,0.0f,1.0f);\n" \
+    "    uv.y=(flags&8u)!=0u?uv.y-floor(uv.y):clamp(uv.y,0.0f,1.0f);\n" \
     "    float2 dim=float2(float(alphaWord(nodes,nodeCount,level)),float(alphaWord(nodes,nodeCount,level+1u)));\n" \
     "    if((flags&3u)==0u) {\n" \
     "        int2 i=int2(floor(uv*dim));\n" \
     "        return alphaTexel(nodes,nodeCount,level,i.x,i.y,flags);\n" \
     "    }\n" \
-    "    float2 pos=uv*dim-0.5;\n" \
+    "    float2 pos=uv*dim-0.5f;\n" \
     "    int2 i=int2(floor(pos));float2 f=pos-float2(i);\n" \
     "    float a=mix(alphaTexel(nodes,nodeCount,level,i.x,i.y,flags),alphaTexel(nodes,nodeCount,level,i.x+1,i.y,flags),f.x);\n" \
     "    float b=mix(alphaTexel(nodes,nodeCount,level,i.x,i.y+1,flags),alphaTexel(nodes,nodeCount,level,i.x+1,i.y+1,flags),f.x);\n" \
@@ -50,13 +50,13 @@
     "static float alphaMip(float3 e1,float3 e2,float3 direction,float2 du,float2 dv,float2 dim,\n" \
     "                   float hit,float limit,float2 cone) {\n" \
     "    float3 n=cross(e1,e2);float n2=dot(n,n);\n" \
-    "    if(n2<=1e-20)return 0.0;\n" \
+    "    if(n2<=1e-20f)return 0.0f;\n" \
     "    float3 gu=(cross(e2,n)*du.x+cross(n,e1)*dv.x)/n2;\n" \
     "    float3 gv=(cross(e2,n)*du.y+cross(n,e1)*dv.y)/n2;\n" \
-    "    float radius=mix(max(cone.x,0.0),max(cone.y,0.0),clamp(hit/max(limit,1e-6),0.0,1.0));\n" \
-    "    float oblique=max(abs(dot(n,direction))/sqrt(n2),0.1);\n" \
-    "    float rho=radius*2.0*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;\n" \
-    "    return log2(max(1.0,rho));\n" \
+    "    float radius=mix(max(cone.x,0.0f),max(cone.y,0.0f),clamp(hit/max(limit,1e-6f),0.0f,1.0f));\n" \
+    "    float oblique=max(abs(dot(n,direction))/sqrt(n2),0.1f);\n" \
+    "    float rho=radius*2.0f*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;\n" \
+    "    return isfinite(rho)?log2(max(1.0f,rho)):32.0f;\n" \
     "}\n" \
     "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
     "                      float3 e1,float3 e2,float3 direction) {\n" \
@@ -71,13 +71,13 @@
     "    float2 a=float2(alphaFloat(nodes,nodeCount,at+1u),alphaFloat(nodes,nodeCount,at+2u));\n" \
     "    float2 b=float2(alphaFloat(nodes,nodeCount,at+3u),alphaFloat(nodes,nodeCount,at+4u));\n" \
     "    float2 c=float2(alphaFloat(nodes,nodeCount,at+5u),alphaFloat(nodes,nodeCount,at+6u));\n" \
-    "    float2 uv=a*(1.0-u-v)+b*u+c*v;\n" \
-    "    float va=clamp(alphaFloat(nodes,nodeCount,at+7u)*(1.0-u-v)+alphaFloat(nodes,nodeCount,at+8u)*u+\n" \
-    "                    alphaFloat(nodes,nodeCount,at+9u)*v,0.0,1.0);\n" \
-    "    float lod=0.0;\n" \
+    "    float2 uv=a*(1.0f-u-v)+b*u+c*v;\n" \
+    "    float va=clamp(alphaFloat(nodes,nodeCount,at+7u)*(1.0f-u-v)+alphaFloat(nodes,nodeCount,at+8u)*u+\n" \
+    "                    alphaFloat(nodes,nodeCount,at+9u)*v,0.0f,1.0f);\n" \
+    "    float lod=0.0f;\n" \
     "    if((flags&3u)==2u&&count>1u){\n" \
     "        float2 dim=float2(float(alphaWord(nodes,nodeCount,levels)),float(alphaWord(nodes,nodeCount,levels+1u)));\n" \
-    "        lod=clamp(alphaMip(e1,e2,direction,b-a,c-a,dim,hit,limit,cone),0.0,float(count-1u));\n" \
+    "        lod=clamp(alphaMip(e1,e2,direction,b-a,c-a,dim,hit,limit,cone),0.0f,float(count-1u));\n" \
     "    }\n" \
     "    uint low=uint(floor(lod)),high=min(low+1u,count-1u);\n" \
     "    float alpha=alphaLevel(nodes,nodeCount,levels+low*4u,uv,flags);\n" \

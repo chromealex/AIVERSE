@@ -372,13 +372,14 @@ public:
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
         try{
-            const auto packet=LumaGpuAlphaPacket::build(snapshot);
+            auto packet=LumaGpuAlphaPacket::build(snapshot);
             if(!packet)return false;
             if(!pbrAlpha_.valid())pbrAlpha_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA,
                 luma_vk::kDirectPbrAlpha,"Luma UV-aware checked direct GGX"});
-            if(!pbrAlpha_.valid()||!pagedGeometry_.publishAlpha(*dev_,*packet))return false;
+            const auto nodes=uint32_t(packet->logicalNodes());
+            if(!pbrAlpha_.valid()||!pagedGeometry_.publishAlpha(*dev_,std::move(*packet)))return false;
             alphaStamp_=stamp;gpuCasterStamp_={};pagedGeometryActive_=true;geometryReady_=true;
-            geometryRevision_=revision;nodeCount_=uint32_t(packet->logicalNodes());
+            geometryRevision_=revision;nodeCount_=nodes;
             invalidateHistory();return true;
         }catch(const std::exception&){return false;}
     }

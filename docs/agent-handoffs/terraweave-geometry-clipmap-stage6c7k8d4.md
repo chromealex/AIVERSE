@@ -28,3 +28,6 @@ Source-level recording regressions only, no executed full build, CTest, catalog 
 
 ## Next
 Integrate the alpha-aware sidecars with the actual mixed owner roster, terrain suppression/registration barrier and fixed-index GPU refit/status tail. Admit real foliage and impostor sources only after exact retention proof; Horizon, Caverns and MACRO remain separate.
+
+## Source review follow-up
+The native packet now owns its original BVH snapshot, moves that ownership into the existing physical publication transaction, rejects moved-from packets, and uses explicit MSL float literals and finite ray-footprint handling in both languages. Previous implementation commit: `d12ca6c3e2908185ceb75ca5e227217745ea2d82`. No native compile/test execution claimed.

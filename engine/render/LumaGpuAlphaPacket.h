@@ -10,6 +10,10 @@
 namespace aiverse::render {
 class LumaGpuAlphaPacket {
 public:
+    LumaGpuAlphaPacket(LumaGpuAlphaPacket&&)=default;
+    LumaGpuAlphaPacket& operator=(LumaGpuAlphaPacket&&)=default;
+    LumaGpuAlphaPacket(const LumaGpuAlphaPacket&)=delete;
+    LumaGpuAlphaPacket& operator=(const LumaGpuAlphaPacket&)=delete;
     static constexpr uint32_t kMagic=0x414c5048u; // ALPH
     static constexpr size_t kMaxAlphaBytes=16u*1024u*1024u;
     static constexpr size_t kMaxPhysicalNodes=2u*GiGpuBvh::kMaxPagedTriangles+4096u+
@@ -20,7 +24,7 @@ public:
            !giValidateGpuBvh(source.bvh_,GiGpuBvh::kMaxPagedTriangles).valid||
            source.coverage_.size()!=source.bvh_.triangles.size())return {};
         LumaGpuAlphaPacket result;
-        result.bvh_=&source.bvh_; // synchronous borrow; caller retains snapshot through publish
+        result.bvh_=source.bvh_; // owned snapshot; no dangling borrowed packet
         const auto n=source.coverage_.size(),images=source.images_.size();
         std::vector<uint32_t> words(n*12u+images*4u,0u);
         const auto bits=[](float f){return std::bit_cast<uint32_t>(f);};
@@ -55,13 +59,14 @@ public:
         for(size_t i=0;i<words.size();++i)result.tail_[1+i/4u].meta[i%4u]=words[i];
         return result;
     }
-    size_t logicalNodes()const noexcept{return bvh_->nodes.size();}
+    size_t logicalNodes()const noexcept{return bvh_.nodes.size();}
     size_t physicalNodes()const noexcept{return logicalNodes()+tail_.size();}
-    size_t triangleCount()const noexcept{return bvh_->triangles.size();}
-    uint32_t payloadWord(size_t index)const{return index<tail_[0].meta[3]?tail_[1+index/4].meta[index%4]:0u;}
+    size_t triangleCount()const noexcept{return bvh_.triangles.size();}
+    uint32_t payloadWord(size_t index)const{return !tail_.empty()&&index<tail_[0].meta[3]?tail_[1+index/4].meta[index%4]:0u;}
 private:
     friend class LumaWeavePagedGeometryUpload;
-    const GiGpuBvh* bvh_=nullptr;
+    LumaGpuAlphaPacket()=default;
+    GiGpuBvh bvh_;
     std::vector<GiGpuBvhNode> tail_;
 };
 } // namespace aiverse::render

@@ -43,9 +43,10 @@ public:
         if(!giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles).valid)return false;
         return publishPhysical(dev,bvh);
     }
-    bool publishAlpha(gfx::Device& dev,const LumaGpuAlphaPacket& alpha){
+    bool publishAlpha(gfx::Device& dev,LumaGpuAlphaPacket&& alpha){
+        if(alpha.tail_.empty()||alpha.bvh_.triangles.empty()||alpha.bvh_.nodes.empty())return false;
         try{
-            GiGpuBvh physical=*alpha.bvh_;
+            GiGpuBvh physical=std::move(alpha.bvh_);
             physical.nodes.insert(physical.nodes.end(),alpha.tail_.begin(),alpha.tail_.end());
             return publishPhysical(dev,physical);
         }catch(const std::exception&){return false;}
