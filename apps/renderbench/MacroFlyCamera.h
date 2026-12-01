@@ -32,7 +32,13 @@ struct MacroFlyCamera {
         if(size_t(k)<keys.size())keys[size_t(k)]=down;
     }
     void mouse(float dx,float dy){look.motion(dx,dy,held(platform::Key::LeftAlt)||held(platform::Key::RightAlt));}
-    render::Camera camera()const{return look.camera(eye);}
+    render::Camera camera()const{
+        auto c=look.camera(eye);
+        // Precision flight is allowed well below the previous 0.7 mm plane.
+        // Leave the authored larger plane at normal flight speed.
+        c.zNear=std::min(c.zNear,std::clamp(speed*.08f,.000025f,.0007f));
+        return c;
+    }
     void update(double dt){
         if(!initialized||!std::isfinite(dt)||dt<=0)return;
         using namespace render;using platform::Key;
