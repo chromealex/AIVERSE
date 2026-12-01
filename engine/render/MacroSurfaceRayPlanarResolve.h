@@ -44,6 +44,7 @@ inline void surfaceRayPlanarResolveMatrix(std::array<float4,4>& out,const mat4& 
 inline uint32_t surfaceRayPlanarProjectedPixels(const SurfaceRayPlanarReplayView& v)noexcept{
     if(!v.chart||!v.width||!v.height||uint64_t(v.width)*v.height>maxTemporalReceiverPixels)return 0;
     const auto& c=*v.chart;
+    if(c.indexCount!=3&&c.indexCount!=6)return 0;
     float2 lo{1.f,1.f},hi{0.f,0.f};
     for(uint32_t i=0;i<c.indexCount;++i){
         const auto uv=c.corners[i];
@@ -93,6 +94,7 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
             aux.previousProjection[i]==inverse.m[i];
         if(!same)continue;
         const auto& chart=*a.chart;
+        if(chart.indexCount!=3&&chart.indexCount!=6)continue;
         SurfaceRayPlanarResolvePlan candidate;
         auto& u=candidate.uniforms;
         u.gate={row.owners[0],-row.owners[2],float(stride),float(w)};

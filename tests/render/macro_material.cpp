@@ -546,8 +546,19 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     assert(firstPlan.uniforms.gate.x==7.f&&firstPlan.estimatedPixels>0);
     assert(makeSurfaceRayPlanarResolvePlan(multiCurrent,multiPrevious,multiRows,96,96,otherPlan,
         uint32_t(firstPlan.uniforms.gate.x),true)&&otherPlan.uniforms.gate.x==8.f);
+    // Ordinary and exact-grid rows never consume a paired slot or get
+    // removed by the point-only overflow policy.
+    multiRows[6].owners[0]=12.f;multiRows[6].owners[2]=13.f;
+    multiRows[7].owners[0]=14.f;multiRows[7].owners[2]=-15.f;
+    multiRows[7].previousProjection[3]=1.f;
     assert(restrictSurfaceRayPlanarPointRows(multiRows,firstPlan,otherPlan)==1);
-    assert(restrictSurfaceRayPlanarPointRows(multiRows,firstPlan,otherPlan)==0);
+    assert(restrictSurfaceRayPlanarPointRows(multiRows,firstPlan,otherPlan)==0&&
+        multiRows[6].owners[2]==13.f&&multiRows[7].owners[2]==-15.f);
+    auto malformedChart=*current.graphHistory.planarChart;malformedChart.indexCount=9;
+    SurfaceRayPlanarReplayView malformedView;
+    assert(makeSurfaceRayPlanarReplayView(current,malformedView));
+    malformedView.chart=&malformedChart;
+    assert(!surfaceRayPlanarProjectedPixels(malformedView));
     assert(applySurfaceRayPlanarResolveSchedule(firstPlan,96,96,8192,2,true)&&
         applySurfaceRayPlanarResolveSchedule(otherPlan,96,96,8192,2,true)&&
         firstPlan.sites==otherPlan.sites&&firstPlan.uniforms.n.w==otherPlan.uniforms.n.w);

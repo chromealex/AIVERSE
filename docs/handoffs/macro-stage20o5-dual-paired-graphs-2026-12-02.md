@@ -35,6 +35,10 @@ New CPU assertions cover rank/exclusion, shared schedules, excess-row veto, dual
 
 Source anchors and JSON parsed; CPU/native regression assertions authored. Native compilation, shader compilation, Metal/Vulkan, catalog, and real GPU timings NOT RUN. Run macro_material, macro_scene, macro_renderer_materials_metal, macro_renderer_materials_pooled_metal, macro_renderer_materials_vulkan, texture_graph_metal_gpu, texture_graph_vulkan_gpu, skill_catalog and skill_audit. Require nonzero `PASS dual planar graph history` for BOTH graph slots alongside 20O2/O3/O4. No main merge.
 
+Stage 20O5a hardening: validate 3/6-corner certificate bounds before projection/plan creation; multi-mode point-row veto also applies if the receiver permutation lacks native replay. CPU assertions additionally preserve ordinary/exact-grid rows and reject malformed chart corner counts.
+
+Isolated C++20 schedule verification on the Linux container during Stage 20O5: the copied committed scheduler header was checked against Git blob `06e04bfb0dd46aa5ac4b198f82dd9bc723a31d2b`. Compiled and ran a standalone harness with `c++ -std=c++20 -O2 -Wall -Wextra`; PASS 4554 small extent/cap combinations, 227778 rotation phases, five Full-HD disjoint-owner schedule cases, plus basic freshness and view-isolation checks. Harness emitted a harmless misleading-indentation warning in its counting line. Each synthetic pixel has one owner; the sum of two selected owner partitions never exceeds the single global cap. This does not compile or exercise the production dual shader, actual GPU raster ownership, the full engine, or the native fixture.
+
 ## Next
 
 Native verification, measured GPU timing, multi-source fairness and broader chart support. Thin/masked/transmitting surfaces and LumaWeave remain open.

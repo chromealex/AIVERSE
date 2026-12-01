@@ -3595,9 +3595,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             if(!adaptivePlanar)history.planarBudget={};
             bool planarTimingUsed=false;double planarGpuMs=0.;
             uint32_t planarCap=macro::maxSurfaceRayPlanarResolveSites;
-            if(receiverMode&&mappedGraphPoints&&stats_.macroReceiverReplayEncoded&&
-               !stats_.macroReceiverMrtEncoded&&pairedRequested){
-                macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
+            if(receiverMode&&mappedGraphPoints&&pairedRequested){
+                // If multi mode was explicitly requested, even a non-replay
+                // receiver permutation must not silently use approximate
+                // point rows without paired certificates.
+                const bool pairReplay=stats_.macroReceiverReplayEncoded&&!stats_.macroReceiverMrtEncoded;
+                if(pairReplay)macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
                     mappings,uint32_t(w),uint32_t(h),planarPlan,0,multiPlanar);
                 if(multiPlanar){
                     if(planarPlan.program&&dev.maxUniformBytes()>=sizeof(DualPlanarReceiverTemporalUniforms))
