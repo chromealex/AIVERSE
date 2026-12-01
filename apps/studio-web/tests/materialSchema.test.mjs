@@ -98,11 +98,14 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,1);
  assert.equal(visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':2})).find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,2);
  const faceted=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':3})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
- assert.equal(faceted.value,3);assert.equal(faceted.max,7);
+ assert.equal(faceted.value,3);assert.equal(faceted.max,9);
  const packed=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':4})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
  assert.equal(packed.value,4);
  const pore=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':7}));
  assert.equal(pore.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,7);
+ const flake=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':9,'aiverseMacro.grain.minAspect':1}));
+ assert.equal(flake.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,9);
+ assert.equal(flake.find(f=>f.key==='aiverseMacro.grain.minAspect').value,1);
  const fibres=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':6,'aiverseMacro.appearance.pattern':'fibresV'}));
  assert.equal(fibres.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,6);
  assert.equal(fibres.find(f=>f.key==='aiverseMacro.appearance.pattern').value,'fibresV');

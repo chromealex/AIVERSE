@@ -348,7 +348,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","8","1.5","\"2\""}){
+    for(const char* invalid:{"0","10","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }
@@ -367,7 +367,7 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
 
     // Presets expand to existing geometry/appearance routes, never PBR optics.
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Ice);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Snowflakes);++i){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         assert(validMaterialProfile(preset));
@@ -432,7 +432,24 @@ int main(){
     assert(analyticSurfaceEnabled(snow)&&analyticSurfaceEnabled(frost)&&snow.grain.cellMetres>frost.grain.cellMetres);
     assert(snow.appearance.chroma==0.f&&snow.grain.microShadowStrength<sand.grain.microShadowStrength);
     assert(packedSnow.mode==MaterialMode::Normal&&packedSnow.maxDetail==2&&!analyticSurfaceEnabled(packedSnow));
-    assert(ice.mode==MaterialMode::Off);
+    assert(ice.mode==MaterialMode::Off&&frost.grain.layoutVersion==8);
+    MaterialProfile crystals,flakes;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"iceCrystals","tileMetres":[0.1,0.1]})"),-1,crystals));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[0.1,0.1]})"),-1,flakes));
+    assert(crystals.grain.layoutVersion==8&&flakes.grain.layoutVersion==9&&
+        analyticSurfaceEnabled(crystals)&&analyticSurfaceEnabled(flakes));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1],"grain":{"minAspect":0.8}})"),-1,flakes));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1],"grain":{"maxDiameter":0.003}})"),-1,flakes));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1]})"),flakes));
+    const auto branchWidth=grainMaximumTransverseMetres(flakes.grain);
+    assert(near(branchWidth,flakes.grain.maxDiameter*snowflakeFeatureRatio));
+    assert(!(projectedDetailMask(flakes,3./flakes.grain.maxDiameter,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(flakes,4./branchWidth,64,64)&screenDetailGrains);
+    auto crystalPatch=porePatch;crystalPatch.profile=flakes.grain;
+    assert(validatePatch(crystalPatch)&&!sampleGrain(crystalPatch,0,0,solidProxy));
+    ViewPlan crystalPlan;
+    assert(planView(crystalPatch,poreView,crystalPlan)&&crystalPlan.aggregateGrains==64&&crystalPlan.explicitGrains==0);
+    assert(!configureGranularPatch(flakes,crystalPatch));
 
     // Derived RG16 chart: zero is exactly representable and all physical
     // values round trip within half a quantization step.

@@ -3,6 +3,7 @@
 // triangle's raster footprint. No new mesh, topology or persistent points.
 #include "MacroAppearanceShared.h"
 #include "MacroReliefVisibility.h"
+#include "MacroCrystal.h"
 #include "Math3D.h"
 #include <algorithm>
 #include <cmath>
@@ -258,7 +259,7 @@ inline bool intersectPoreUnitSphere(float3 q,float3 d,AnalyticFacetExit& out) no
     out={hi,gradient,false,(hi-lo)*std::sqrt(a)};return true;
 }
 inline float grainVisibilityRadius(uint8_t layout,float radius) noexcept {
-    return poreLayout(layout)?radius*poreRimWidthRatio:radius;
+    return radius*(poreLayout(layout)?poreRimWidthRatio:layout==9?snowflakeFeatureRatio:1.f);
 }
 
 // CPU numerical reference of the live shader's bounded local grain
@@ -368,6 +369,12 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         }else if(poreLayout(p.grain.layoutVersion)){
             if(!intersectPoreUnitSphere(q,d,clipped))continue;
             localT=clipped.ray;chord=clipped.chord;
+        }else if(crystalLayout(p.grain.layoutVersion)){
+            const auto variation=crystalVariation(analyticRandom(seed,x,y,12),analyticRandom(seed,x,y,13));
+            CrystalInterval hit;
+            if(!intersectCrystalShape(p.grain.layoutVersion,q,d,0.f,1e20f,variation,true,hit))continue;
+            clipped.gradient=hit.exitNormal;localT=hit.hi;
+            chord=(hit.hi-hit.lo)*length(d);
         }else{
             const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
             if(!finite(disc)||disc<0||a<=0)continue;
@@ -379,7 +386,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        const auto gradient=(facetedLayout(p.grain.layoutVersion)||poreLayout(p.grain.layoutVersion))?clipped.gradient:l;
+        const auto gradient=(facetedLayout(p.grain.layoutVersion)||analyticOnlyLayout(p.grain.layoutVersion))?clipped.gradient:l;
         float3 n=normalize(float3{gradient.x/radius,gradient.y/rv,gradient.z/h});
         if(p.grain.layoutVersion>=2){
             const auto axis=site.axis;

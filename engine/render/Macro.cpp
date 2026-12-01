@@ -105,7 +105,7 @@ bool validatePatch(const Patch& p) {
 }
 
 bool sampleGrain(const Patch& p, uint32_t u, uint32_t v, Grain& out) {
-    if (!validatePatch(p) || poreLayout(p.profile.layoutVersion) || u>=p.sideCells || v>=p.sideCells) return false;
+    if (!validatePatch(p) || analyticOnlyLayout(p.profile.layoutVersion) || u>=p.sideCells || v>=p.sideCells) return false;
     Grain g{};
     g.cellU = p.firstCellU+u;
     g.cellV = p.firstCellV+v;
@@ -142,7 +142,7 @@ bool planView(const Patch& p, const ViewConfig& v, ViewPlan& out, std::string* e
     }
     ViewPlan plan{};
     plan.virtualGrains = uint64_t(p.sideCells)*p.sideCells;
-    if(poreLayout(p.profile.layoutVersion)){
+    if(analyticOnlyLayout(p.profile.layoutVersion)){
         plan.regions.push_back({0,0,p.sideCells,Representation::Aggregate});
         plan.aggregateGrains=plan.virtualGrains;plan.visitedNodes=1;
         out=std::move(plan);if(error)error->clear();return true;

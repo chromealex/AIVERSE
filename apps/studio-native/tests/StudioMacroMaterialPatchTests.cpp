@@ -46,7 +46,13 @@ int main(){
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibreV,profile,&error)&&profile.grain.layoutVersion==6&&profile.appearance.pattern==AppearancePattern::FibresV);
     const auto pore=edit(packed,R"({"grain.layoutVersion":7})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(pore,profile,&error)&&profile.grain.layoutVersion==7);
-    rejects(fibre,R"({"grain.layoutVersion":8})");
+    rejects(fibre,R"({"grain.layoutVersion":8})"); // crystals require circular metric radius
+    const auto hex=edit(pore,R"({"grain.layoutVersion":8,"grain.minAspect":1})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(hex,profile,&error)&&profile.grain.layoutVersion==8);
+    const auto flake=edit(hex,R"({"grain.layoutVersion":9})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(flake,profile,&error)&&profile.grain.layoutVersion==9);
+    rejects(flake,R"({"grain.layoutVersion":10})");
+    rejects(flake,R"({"grain.minAspect":0.8})");
     rejects(pore,R"({"grain.maxDiameter":0.001})");
     rejects(fibre,R"({"appearance.pattern":"unknown"})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");

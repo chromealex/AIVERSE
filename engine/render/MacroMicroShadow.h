@@ -26,6 +26,12 @@ inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
         int32_t u,int32_t v,uint8_t layout,float& entry,float* chord=nullptr) noexcept {
     const auto finite=[](float x){return std::isfinite(x);};
     if(!finite(limit)||limit<=microShadowBiasCells||!finite(d.z)||d.z<=0.f)return false;
+    if(crystalLayout(layout)){
+        CrystalInterval hit;
+        const auto variation=crystalVariation(analyticRandom(seed,u,v,12),analyticRandom(seed,u,v,13));
+        if(!intersectCrystalShape(layout,q,d,microShadowBiasCells,limit,variation,false,hit))return false;
+        entry=hit.lo;if(chord)*chord=(hit.hi-hit.lo)*length(d);return true;
+    }
     const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
     if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f)return false;
     const float root=std::sqrt(disc);

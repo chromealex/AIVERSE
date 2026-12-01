@@ -98,7 +98,7 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.grain.maxDiameter',label:'Maximum diameter (m)',type:'number',min:1e-12,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.maxHeight',label:'Maximum grain height (m)',type:'number',min:0,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.minAspect',label:'Minimum grain aspect',type:'number',min:1e-12,max:1,step:0.01},
- {key:'aiverseMacro.grain.layoutVersion',label:'Shape layout (1–7)',type:'number',min:1,max:7,step:1,integer:true,description:'1: original. 2: varied. 3: facets. 4: packed facets. 5/6: rounded fibres U/V; aspect 0.02–0.25. 7: porous rim with a central cavity. For 4–7, maximum diameter/length must fit the cell.'},
+ {key:'aiverseMacro.grain.layoutVersion',label:'Shape layout (1–9)',type:'number',min:1,max:9,step:1,integer:true,description:'1: original. 2: varied. 3: facets. 4: packed facets. 5/6: fibres U/V (aspect 0.02–0.25). 7: porous rim. 8: hexagonal crystal. 9: sixfold branched snowflake. Layouts 8/9 require aspect 1. For 4–9, maximum diameter/length must fit the cell.'},
  {key:'aiverseMacro.grain.microShadowStrength',label:'Grain micro-shadow strength',type:'number',min:0,max:1,step:0.01,description:'Short-range analytical visibility of direct sunlight. 0 retains the original material; no baked AO or depth changes.'},
  {key:'aiverseMacro.appearance.strength',label:'Procedural color strength',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.chroma',label:'Color variation',type:'number',min:0,max:1,step:0.01},

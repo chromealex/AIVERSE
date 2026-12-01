@@ -768,6 +768,39 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     nearerDepth(snowBase,snowNative,"snow aggregate");
     equalCapture(snowNative,runPore(snow,false,"snow_aggregate_repeat"),"snow aggregate deterministic repeat");
 
+    // Same physical site, metric scale and seed for compact crystal and
+    // branched crystal; compare actual depth coverage rather than albedo.
+    auto hexCrystals=pores;hexCrystals[0].macro.grain.layoutVersion=8;
+    hexCrystals[0].macro.grain.minAspect=1.f;
+    auto snowflakeCrystals=hexCrystals;snowflakeCrystals[0].macro.grain.layoutVersion=9;
+    auto hexStandalone=hexCrystals;hexStandalone[0].macroDerivedHeightTex=-1;
+    auto flakeStandalone=snowflakeCrystals;flakeStandalone[0].macroDerivedHeightTex=-1;
+    auto crystalCamera=poreCamera;crystalCamera.orthoHalfHeightOverride=.00055f;
+    const auto runCrystal=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,crystalCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto crystalBase=runCrystal(off,false,"crystal_base");
+    const auto hexNative=runCrystal(hexStandalone,false,"crystal_hex_native");
+    const auto flakeNative=runCrystal(flakeStandalone,false,"crystal_snowflake_native");
+    require(hexNative.detailDraws[3]&&flakeNative.detailDraws[3],"actual crystal analytic draws");
+    const auto hexRaised=nearerDepth(crystalBase,hexNative,"hexagonal crystal");
+    const auto flakeRaised=nearerDepth(crystalBase,flakeNative,"branched snowflake");
+    require(hexRaised>flakeRaised&&changedHdr(hexNative,flakeNative)>32,"branched shape exposes real gaps");
+    size_t gaps=0;
+    for(size_t pixel=0;pixel<crystalBase.pixels();++pixel){
+        const float baseDepth=crystalBase.depthAt(pixel),h=hexNative.depthAt(pixel),f=flakeNative.depthAt(pixel);
+        if(h<std::nextafter(baseDepth,0.f)&&f>=std::nextafter(baseDepth,0.f))++gaps;
+    }
+    require(gaps>32,"snowflake gaps expose base depth, not just a painted mask");
+    equalCapture(hexNative,runCrystal(hexStandalone,false,"crystal_hex_repeat"),"hex crystal repeat");
+    equalCapture(flakeNative,runCrystal(flakeStandalone,false,"crystal_snowflake_repeat"),"snowflake repeat");
+    compareLocal(flakeNative,runCrystal(flakeStandalone,true,"crystal_snowflake_local"),"snowflake native/local",true);
+    const auto crystalSubstrate=runCrystal(normal2,false,"crystal_substrate");
+    const auto flakeComposite=runCrystal(snowflakeCrystals,false,"crystal_snowflake_anchored");
+    require(flakeComposite.detailDraws[3]&&flakeComposite.depth!=crystalSubstrate.depth,"actual anchored snowflake geometry");
+    compareLocal(flakeComposite,runCrystal(snowflakeCrystals,true,"crystal_snowflake_anchored_local"),"snowflake anchored/local",true);
+    equalCapture(flakeComposite,runCrystal(snowflakeCrystals,false,"crystal_snowflake_anchored_repeat"),"anchored snowflake repeat");
+
     // Test a raking directional light independently of shadow maps.
     const auto savedLighting=renderer.lighting;
     renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
@@ -1912,6 +1945,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto poreAliasLocal=captureView(dev,renderer,prisma,*alias,&pores,poreCamera,96,96,17,true,4,
             fine?"pore_leaves_local":"pore_parent_local",folder);
         compareLocal(poreAlias,poreAliasLocal,"pore STRATA local",true);
+        const auto flakeAlias=captureView(dev,renderer,prisma,*alias,&snowflakeCrystals,crystalCamera,96,96,17,false,0,
+            fine?"crystal_snowflake_leaves":"crystal_snowflake_parent",folder);
+        equalCapture(flakeComposite,flakeAlias,"snowflake native frontier parity");
+        const auto flakeAliasLocal=captureView(dev,renderer,prisma,*alias,&snowflakeCrystals,crystalCamera,96,96,17,true,4,
+            fine?"crystal_snowflake_leaves_local":"crystal_snowflake_parent_local",folder);
+        compareLocal(flakeAlias,flakeAliasLocal,"snowflake STRATA local",true);
         renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
         renderer.lighting.sunIntensity=1.1f;
         const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
@@ -1950,6 +1989,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity");
     std::puts("[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity");
     std::puts("[macro-materials] PASS snow granular aggregate native depth and deterministic repeat");
+    std::puts("[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");

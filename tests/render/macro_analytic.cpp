@@ -165,6 +165,66 @@ static void testPackedLayout(){
     std::puts("MACRO cell-contained packed grain layout CPU PASS");
 }
 
+static void testCrystalLayouts(){
+    CrystalInterval hit;
+    const auto variation=crystalVariation(.5f,.5f);
+    assert(crystalMaxPieces==19);
+    assert(intersectCrystalShape(8,{0,0,0},{0,0,1},0.f,2.f,variation,true,hit));
+    assert(hit.lo==0.f&&hit.hi==1.f&&hit.exitNormal.z==1.f);
+    assert(intersectCrystalShape(8,{-2,0,.5f},{1,0,0},0.f,4.f,variation,true,hit));
+    assert(near(hit.lo,1.2f)&&near(hit.hi,2.8f)&&hit.exitNormal.x==1.f);
+    assert(intersectCrystalShape(8,{0,0,2},{0,0,-1},0.f,4.f,variation,true,hit));
+    assert(near(hit.lo,1.f)&&near(hit.hi,2.f)&&hit.exitNormal.z==-1.f);
+    assert(!intersectCrystalShape(8,{.9f,0,0},{0,0,1},0.f,2.f,variation,true,hit));
+    assert(intersectCrystalShape(9,{0,0,0},{0,0,1},0.f,2.f,variation,true,hit)&&hit.hi==1.f);
+    assert(!intersectCrystalShape(9,{.87f,0,0},{0,0,1},0.f,2.f,crystalVariation(0,0),true,hit));
+    assert(intersectCrystalShape(9,{.87f,0,0},{0,0,1},0.f,2.f,crystalVariation(1,1),true,hit));
+    for(unsigned i=0;i<6;++i){
+        const auto axis=crystalAxis(i),branch=crystalAxis(i+1u);
+        const auto rotate=[&](float x,float y){return float3{axis.x*x-axis.y*y,axis.y*x+axis.x*y,0};};
+        assert(intersectCrystalShape(9,rotate(.75f,0),{0,0,1},0.f,2.f,variation,true,hit));
+        assert(intersectCrystalShape(9,{.4f*axis.x+.22f*branch.x,.4f*axis.y+.22f*branch.y,0},
+            {0,0,1},0.f,2.f,variation,true,hit)); // real side branch
+        assert(!intersectCrystalShape(9,rotate(.64951905f,.375f),{0,0,1},0.f,2.f,variation,true,hit));
+    }
+    // A broad phase hit alone is not enough; the open gap is transparent
+    // to both ray directions. First/last can choose different solid pieces.
+    assert(!intersectCrystalShape(9,{.64951905f,.375f,-1},{0,0,1},0.f,4.f,variation,false,hit));
+    CrystalInterval first,last;
+    assert(intersectCrystalShape(9,{-2,0,.5f},{1,0,0},0.f,4.f,variation,false,first));
+    assert(intersectCrystalShape(9,{-2,0,.5f},{1,0,0},0.f,4.f,variation,true,last));
+    assert(near(first.lo,2.f-variation.armLength)&&near(last.hi,2.f+variation.armLength));
+    assert(!intersectCrystalShape(9,{0,0,0},{0,0,0},0.f,2.f,variation,true,hit));
+    for(uint8_t layout:{uint8_t(8),uint8_t(9)}){
+        auto p=microstructurePreset(layout==8?MicrostructurePreset::IceCrystals:MicrostructurePreset::Snowflakes);
+        p.grain.seed=0x9a78be31u;p.density=1.f;
+        p.grain.minDiameter=p.grain.maxDiameter=.9f*p.grain.cellMetres;
+        p.grain.maxHeight=.2f*p.grain.cellMetres;p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+        assert(analyticSurfaceEnabled(p)&&crystalLayout(layout));
+        const auto seed=appearanceSeed(p.grain.seed,0);
+        const auto g=analyticMaterialGrain(p.grain,seed,0,0);
+        assert(g.radius==g.minorRadius);
+        AnalyticSample s;s.lattice=g.site.jitter;s.footprintCells=.0001f;
+        const auto actual=intersectAnalyticGrains(p,s);
+        assert(actual.hit&&actual.cellU==0&&actual.cellV==0&&near(actual.rayCells,.2f*g.site.heightScale)&&actual.normal.z>.999f);
+        const auto repeat=intersectAnalyticGrains(p,s);
+        assert(repeat.hit&&repeat.rayCells==actual.rayCells);
+        bool complete=false;
+        const auto anchored=intersectAnalyticGrainsAnchored(p,s,true,0.f,1.f,
+            [](int32_t,int32_t,float,float,float& z){z=.05f;return true;},complete);
+        assert(complete&&anchored.hit&&near(anchored.rayCells,actual.rayCells+.05f));
+        float entry=0.f,chord=0.f;
+        assert(microShadowGrainEntry({0,0,0},{0,0,1},1.1f,seed,0,0,layout,entry,&chord)&&chord>0.f);
+        if(layout==9){
+            assert(!microShadowGrainEntry({.64951905f,.375f,0},{0,0,1},1.1f,seed,0,0,layout,entry,&chord));
+            s.footprintCells=.1f;assert(!intersectAnalyticGrains(p,s).hit);
+        }
+        AnalyticGpuParams params;
+        assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.appearance.keys[3]==layout);
+    }
+    std::puts("MACRO hexagonal crystal and sixfold branched snowflake CPU PASS");
+}
+
 static void testPoreLayout(){
     AnalyticFacetExit exit;
     assert(!intersectPoreUnitSphere({0,0,0},{0,0,1},exit));
@@ -308,7 +368,7 @@ static void testVariedLayout(){
     assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
     Model model;Material a,b;a.macro=p;b.macro=legacy;
     assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
-    p.grain.layoutVersion=8;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    p.grain.layoutVersion=10;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
     // Conservative window must include cells beyond the old fixed stencil.
     GrainCandidateWindow window;
     assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
@@ -453,6 +513,7 @@ int main(){
     testPackedLayout();
     testFibreLayout();
     testPoreLayout();
+    testCrystalLayouts();
     testGrazingGrains();
     testGrainPrefilter();
     testFacetedLayout();
@@ -689,6 +750,9 @@ int main(){
         assert(source->find("shape,view,grain.x,heightTex)")!=std::string::npos);
         assert(source->find("macroGrainVisibility(visibleRadius,fp,dir.z)")!=std::string::npos);
         assert(source->find("macroPoreExit(q,d,localT,gradient,chord)")!=std::string::npos);
+        assert(source->find("macroCrystalHit(keys.w,q,d,")!=std::string::npos);
+        assert(source->find("macroCrystalHit(layout,q,d,")!=std::string::npos);
+        assert(source->find("macroClipCrystalArm")!=std::string::npos);
         assert(source->find("macroPoreSolidInterval(q,d,lo,hi,false,inner)")!=std::string::npos);
         assert(source->find("macroGrainEdgeWeight(chord,visibleRadius,fp)")!=std::string::npos);
         assert(source->find("occlusion=max(occlusion,weight)")!=std::string::npos);
