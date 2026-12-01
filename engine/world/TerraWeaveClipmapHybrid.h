@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapCoverage.h"
 #include "engine/render/GeometryClipmapRenderer3DBridge.h"
+#include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/world/TerraWeaveTerrainRuntime.h"
 
 namespace aiverse::terraweave {
@@ -41,6 +42,10 @@ struct TerraWeaveClipmapDiagnosticScope {
     // The revision is a real Luma geometry publication, not a coverage hash.
     bool opaqueSunAndLumaReceiversOnly=false;
     uint64_t lumaOccluderRevision=0;
+    // Optional source-built publication for the MASKED route only.
+    // The host still certifies the complete scene caster roster. This
+    // request is borrowed synchronously, never captured by render callbacks.
+    std::optional<render::GeometryClipmapLumaPublicationRequest> automaticLuma;
 };
 
 inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
@@ -49,6 +54,7 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
     const unsigned modes=unsigned(scope.opaqueAndSunOnly)+unsigned(scope.opaqueSunAndReceiversOnly)+
                          unsigned(scope.opaqueSunAndAuxiliaryOnly)+unsigned(scope.opaqueSunAndStaticTemporalOnly)+
                          unsigned(scope.opaqueSunAndLocalLightsOnly)+unsigned(scope.opaqueSunAndLumaReceiversOnly);
+    if(scope.automaticLuma&&!scope.opaqueSunAndLumaReceiversOnly)return {};
     if(modes!=1||scope.opaqueSunAndLumaReceiversOnly!=bool(scope.lumaOccluderRevision)||(!scope.opaqueSunAndLocalLightsOnly&&scope.opaqueSunAndAuxiliaryOnly!=scope.auxiliary.any())||
        renderer.surfaceGBufferRequested()||renderer.rayTracingSceneEnabled()||
        renderer.modelReflections()||renderer.dynamicGiOverlayEnabled()||
@@ -64,7 +70,10 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
     if(scope.opaqueSunAndLumaReceiversOnly){
         const auto* post=scope.receiverPost;
         if(!post||scope.auxiliary.any()||mainPassFormat!=gfx::PixelFormat::RGBA16F||
-           !post->active()||!post->planCheckedSurfaceReceivers(scope.lumaOccluderRevision).valid()||
+           !post->active()||
+           (scope.automaticLuma?
+                !scope.automaticLuma->readyFor(post,scope.lumaOccluderRevision):
+                !post->planCheckedSurfaceReceivers(scope.lumaOccluderRevision).valid())||
            post->wantsSurfaceGBuffer()||post->wantsRayTracedReflections()||
            post->wantsObjectMotionVectors()||post->temporalColorResolve()||
            post->temporalShadowResolve())return {};
@@ -156,7 +165,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!receivers||
        !gpu||!gpu->owns(view)||gpu->colourFormat()!=mainPassFormat||
        gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
-       terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||
+       terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||scope.automaticLuma||
        terrain.pendingTiles()!=0||!terrain.surfaceGroupReady())
         return fallback();
     if(view->displacement&&view->displacement->terrainTileSpanCm!=int64_t(terrain.terrainCellSizeMetres())*100)
@@ -269,6 +278,24 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
     if(!terrain.canSuppressClipmapPresentation(suppress,stamp.revision,scope.certifiedSurfaceGroup))
         return fallback();
     const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
+    if(scope.automaticLuma){
+        // Finish the real geometry/receiver preflight before replacing the
+        // lighting BVH. Both preparation calls are reused by the bridge.
+        // On any refusal before publication the prior BVH is untouched.
+        const render::GeometryClipmapRenderOriginCm presentation{origin.x,origin.y,origin.z};
+        if(!gpu->ownsHeightSource(*scope.automaticLuma->pages)||
+           !gpu->prepareMasked(view,mask)||
+           !gpu->prepareCheckedReceivers(view,material,presentation,!mask->transition.empty())||
+           !scope.automaticLuma->publish(*gpu,view,*mask,presentation,
+                                         scope.receiverPost,scope.lumaOccluderRevision))
+            return fallback();
+        // Re-run the ordinary exact published-revision admission, not
+        // provisional publication readiness. Any later registration refusal
+        // leaves the replacement BVH checked-only (no wrong fallback light).
+        scope.automaticLuma.reset();
+        const auto published=terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat);
+        if(!published||*published!=*receivers)return fallback();
+    }
     if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
             {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
             scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,mask->tileSpanCm,

@@ -177,3 +177,23 @@ receiver completion or departure suppress Luma composition; the host can
 restore fallback lighting by publishing a newer matching fallback BVH. No automatic host transaction, indirect albedo,
 whole-ring extraction, hardware RT or production activation yet.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7f.md; repository CTest/native QA NOT RUN.
+
+## Stage 6c7g — masked-route Luma BVH transaction
+
+For automatic BVH publication within the explicit diagnostic route, use
+`scope.opaqueSunAndLumaReceiversOnly`, the exact `scope.receiverPost`, a fresh
+`scope.lumaOccluderRevision` and `scope.automaticLuma` containing the typed
+Luma post, the actual prepared height pages, complete scene caster roster,
+explicit scene token and triangle cap. Begin the Luma view, publish sources
+and settle earlier GPU work first. The same sparse/masked/imported helper
+now plans coverage, checks terrain suppression, prewarms actual draw resources,
+builds/publishes the bounded caster BVH from that exact immutable mask, checks
+the published revision again, registers checked receiver draws, and only then
+suppresses fallback ground. No second plan, callback-owned roster or terrain
+owner. Failed publication keeps fallback; after publication any later refusal
+withholds Luma using the existing checked-only protection. Restore a fresh
+matching ordinary BVH before ordinary Luma lighting. Legacy manual publication
+remains unchanged; whole-ring automatic publication is refused. Host completeness,
+8192-triangle cap, nonzero undisplaced morph, native acceptance, analytic
+MACRO, indirect GI, paged BVH and production default routing remain unresolved.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7g.md`.

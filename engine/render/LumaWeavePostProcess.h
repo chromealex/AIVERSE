@@ -238,10 +238,14 @@ public:
     // A replacement packet is restricted to this checked view; if terrain
     // registration refuses, no direct Luma is composed until the host
     // successfully publishes a newer matching ordinary or checked BVH.
+    bool canPublishFreshCheckedGeometry(uint64_t revision,uint64_t sceneToken)const {
+        return sceneToken&&sceneToken_==sceneToken&&revision&&
+               checkedReceiverBaseInputs()&&!material_.valid()&&!surface_.valid()&&
+               checkedGeometry_.allowsOrdinaryPublication(revision)&&
+               (!geometryPublished_||revision>producer_.geometryRevision());
+    }
     bool publishFreshCheckedGeometry(const GiGpuBvh& bvh,uint64_t revision,uint64_t sceneToken) {
-        if(!sceneToken||sceneToken_!=sceneToken||!revision||bvh.triangles.empty()||
-           !checkedReceiverBaseInputs()||material_.valid()||surface_.valid()||
-           (geometryPublished_&&revision<=producer_.geometryRevision()))return false;
+        if(bvh.triangles.empty()||!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
         if(!publishGeometry(bvh,revision))return false;
         return checkedGeometry_.checkedPublished({sceneToken,revision});
     }
