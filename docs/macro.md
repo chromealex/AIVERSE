@@ -1786,3 +1786,40 @@ The local variant computes motion from the current actual depth and previous rig
 Stage 19B8a: lossless compact receiver temporal history and early/adaptive replay admission. Preserve raw current native RGBA32F receiver metadata; replace only verified previous receiver history with RGBA16F storing three exact numeric integer chunks (11+11+10 bits of native D32) and 2*bounded owner+routeBit, zero invalid. No depth quantization or reliance on half NaN/subnormal payloads. Validate compact source IDs 1..32 and decode prior taps before existing owner/route/depth checks. Private metadata 8 B/px instead of 16; total camera-private history quota 24 B/px instead of 32. Existing certified exclusive rigid route bypasses full native replay even with multi-source opt-in. Before replay, reject unsupported output scale, local tile/raster SSAA, motion blur/DoF, quotas, live-view cap, preflight failure, unsupported capabilities and known adaptive memory pressure. Scoped GPU hysteresis counts only distinct fresh completed view queries: two samples >=1.25*authored target suspend extra replay, four <=0.8*target recover; no synthetic timing and no default enablement. Existing canonical fallback and fence-retirement preserved. CPU bit-roundtrip and governor tests, native actual half readback exact D32 bits, isolated bypass and quota fixtures authored; source build, shader compile, native GPU, catalog and visual acceptance NOT RUN.
 
 At Full HD, private HDR ping-pong remains 31.64 MiB, compact previous receiver history is 15.82 MiB (previously 31.64), and the shared raw current receiver target remains 31.64 MiB. Combined known colour/receiver images for one mixed view: 79.10 MiB instead of 94.92; excludes scene depth, scratch, pending retired bytes and other resources. Metal currently rejects typed R/RG render targets; use existing RGBA16F without broadening the RHI or introducing depth approximation. GPU subnormal/FTZ and actual bit-exact target behavior must still be verified natively. Governor pauses only the optional receiver path, holds pressure state until fresh recovery samples, and reseeds metadata on resumption. It does not measure isolated MACRO GPU time, infer timing from CPU or guarantee speedups. No new resource owner, no current-frame raw compaction or elimination of replay in admitted mixed scenes. Scope remains explicit opt-in, rigid native 1:1, no arbitrary mixed/deformed/STRATA GPU-selected scene support.
+
+
+## Dense overlapping layout and optional fine height (demo integration)
+
+Grain layoutVersion 5 is opt-in. Unlike layout 4, a candidate's rotated
+footprint is not packed inside its own lattice cell. Diameter and height are
+bounded by twice the canonical cell pitch. The visible surface is the
+nearest positive-ray intersection of the overlapping analytical union
+inside original source coverage; this is not particle simulation or
+silhouette expansion. Layouts 1–4 retain their prior rules.
+
+Dense visibility uses a 0.45–3 projected-pixel diameter fade and a
+0.015–0.12 view-cosine fade. The swept interval is height-limited to
+eight lateral cells in L1 distance, and the complete candidate window
+remains capped at 64; the primary and micro-shadow paths share that
+envelope. A filtered aggregate base material remains necessary beyond
+the analytical distance.
+
+Explicit normalHeight materials can optionally author
+`fineRelief: {"subdivisionsU":4,"subdivisionsV":2,"amplitudeMetres":0.000005,"twoSided":true}`.
+Subdivision counts are 1, 2, 4 or 8, and amplitude is limited to half the
+authored displacement bound. Fine relief uses a seeded, periodic,
+procedural bilinear height lattice over the original texels, not a new
+texture or mesh. Fine amplitude fades before the 64-cell DDA budget is
+exhausted or the fine pitch becomes unresolved. The CPU reference uses
+an undeformed metric chart; the shader can handle moderate deformed
+chart metrics through the Gram inverse. Two-sided charts trace positive
+outward relief on each face, not a finite volumetric sheet. Unsupported
+metrics/routes continue to fall back.
+
+Dense and opt-in fine height receivers use a stable analytical light-space
+receiver-plane gradient rather than derivatives across discontinuous
+microgeometry hits. The demo additionally authors metric shadow-map
+padding, bias and an adaptive local projection. These options do not
+provide cascaded shadows or remove the finite raster coverage limit.
+See the dense/fine/shadow handoff for numerical checks and pending GPU
+acceptance.
