@@ -566,6 +566,22 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto base=run(off,false,0,"tier0_base");
     const auto one=run(macro1,true,0,"tier1_colour");
     require(base.depth==one.depth&&changedHdr(base,one)>100,"Macro1 real colour-only refinement");
+    // All patterns exercise the existing opaque U6 material permutation.
+    // Same physical chart and PBR inputs; only synthetic colour morphology changes.
+    auto fibresU=macro1,fibresV=macro1,brushedU=macro1;
+    fibresU[0].macro.appearance.pattern=macro::AppearancePattern::FibresU;
+    fibresV[0].macro.appearance.pattern=macro::AppearancePattern::FibresV;
+    brushedU[0].macro.appearance.pattern=macro::AppearancePattern::BrushedU;
+    const auto fu=run(fibresU,false,0,"microstructure_fibres_u");
+    const auto fv=run(fibresV,false,0,"microstructure_fibres_v");
+    const auto bu=run(brushedU,false,0,"microstructure_brushed_u");
+    require(fu.detailDraws[1]&&fv.detailDraws[1]&&bu.detailDraws[1],"actual directional appearance permutation");
+    require(fu.depth==one.depth&&fv.depth==one.depth&&bu.depth==one.depth,
+        "colour morphology cannot change native depth");
+    require(changedHdr(one,fu)>100&&changedHdr(fu,fv)>100&&changedHdr(fu,bu)>100,
+        "actual material directional patterns differ");
+    equalCapture(fu,run(fibresU,false,0,"microstructure_fibres_repeat"),"directional appearance stable on repeat");
+    std::puts("[macro-materials] PASS directional material microstructure U V brushed and native depth parity");
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");

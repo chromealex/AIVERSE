@@ -61,6 +61,7 @@ MATERIAL_MARKERS = {
     "macro_bokeh": (r"^\[macro-materials\] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground$",1),
     "macro_bokeh_budget": (r"^\[macro-materials\] PASS PRISMA macro bokeh economy and maximum native budget$",1),
     "macro_bokeh_governor": (r"^\[macro-materials\] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation$",1),
+    "microstructure_patterns": (r"^\[macro-materials\] PASS directional material microstructure U V brushed and native depth parity$",1),
     "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},

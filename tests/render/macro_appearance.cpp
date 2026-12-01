@@ -84,6 +84,29 @@ int main(){
         assert(evaluateAppearance(profile,s,b));sum+=b.baseLinear.x;
     }
     assert(std::abs(sum/4096.0-.5)<.025);
+    // Directional colour is a metric coordinate transform, not screen noise.
+    // One band isolates the correlation along/across the fibre direction.
+    auto fibre=profile;fibre.appearance.pattern=AppearancePattern::FibresU;
+    fibre.appearance.maxOctaves=1;fibre.appearance.chroma=0.f;
+    auto iso=fibre;iso.appearance.pattern=AppearancePattern::Isotropic;
+    AppearanceGpuParams packed{},legacyPacked{};
+    assert(packAppearanceGpu(fibre,0,packed)&&packAppearanceGpu(iso,0,legacyPacked));
+    assert(packed.keys[1]==(1u|(1u<<8))&&legacyPacked.keys[1]==1u&&packed.keys[2]==legacyPacked.keys[2]);
+    assert(!equivalentAppearance(fibre,iso));
+    auto sample=s;sample.footprintMetres=1e-8;sample.uMetres=.001234;sample.vMetres=-.003456;
+    auto refSample=sample;refSample.uMetres/=8.;
+    assert(evaluateAppearance(fibre,sample,a)&&evaluateAppearance(iso,refSample,b)&&same(a.baseLinear,b.baseLinear));
+    fibre.appearance.pattern=AppearancePattern::FibresV;
+    refSample=sample;refSample.vMetres/=8.;
+    assert(evaluateAppearance(fibre,sample,a)&&evaluateAppearance(iso,refSample,b)&&same(a.baseLinear,b.baseLinear));
+    fibre.appearance.pattern=AppearancePattern::BrushedU;
+    refSample=sample;refSample.uMetres/=32.;
+    assert(evaluateAppearance(fibre,sample,a)&&evaluateAppearance(iso,refSample,b)&&same(a.baseLinear,b.baseLinear));
+    assert(evaluateAppearance(fibre,sample,b)&&same(a.baseLinear,b.baseLinear));
+    sample.footprintMetres=.01;
+    assert(evaluateAppearance(fibre,sample,b)&&same(b.baseLinear,sample.baseLinear)&&b.evaluatedBands==0);
+    fibre.appearance.pattern=static_cast<AppearancePattern>(255);
+    assert(!validMaterialProfile(fibre));
     // The local grain domain must be independent of chart UV, projection
     // and screen sample. A grain's pigment is constant while its inner
     // structure becomes visible with a smaller physical footprint.

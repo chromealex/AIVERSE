@@ -37,7 +37,7 @@ inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AppearanceGpuParams {
     float metric[4]{}; // metres/repeat U,V; first scale, minimum scale
     float detail[4]{}; // strength, chroma, persistence, full-band normalizer
-    uint32_t keys[4]{}; // folded seed, authored bands, tier cap, analytic layout (0 legacy / 2 varied / 3 faceted)
+    uint32_t keys[4]{}; // seed, bands(low 8)/pattern(bits 8..15), tier cap, analytic layout
 };
 static_assert(sizeof(AppearanceGpuParams)==48&&alignof(AppearanceGpuParams)==16);
 
@@ -56,7 +56,7 @@ inline bool packAppearanceGpu(const MaterialProfile& profile,uint64_t domainKey,
     next.detail[0]=p.strength;next.detail[1]=p.chroma;
     next.detail[2]=p.persistence;next.detail[3]=float(normalizer);
     next.keys[0]=appearanceSeed(profile.grain.seed,domainKey);
-    next.keys[1]=bands;next.keys[2]=profile.maxDetail;
+    next.keys[1]=bands|(uint32_t(p.pattern)<<8u);next.keys[2]=profile.maxDetail;
     out=next;return true;
 }
 

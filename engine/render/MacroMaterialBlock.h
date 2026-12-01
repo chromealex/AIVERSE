@@ -35,6 +35,37 @@ constexpr std::string_view materialModeName(MaterialMode mode) noexcept {
     return "invalid";
 }
 
+// A morphology is independent of the geometric evaluator and the PBR
+// optical model. Direction follows canonical metric chart axes, never
+// screen axes or a transient triangle. These are colour fields, not BRDFs.
+enum class AppearancePattern : uint8_t { Isotropic=0,FibresU=1,FibresV=2,BrushedU=3,BrushedV=4 };
+constexpr std::string_view appearancePatternName(AppearancePattern p) noexcept {
+    switch(p){
+        case AppearancePattern::Isotropic:return "isotropic";
+        case AppearancePattern::FibresU:return "fibresU";
+        case AppearancePattern::FibresV:return "fibresV";
+        case AppearancePattern::BrushedU:return "brushedU";
+        case AppearancePattern::BrushedV:return "brushedV";
+    }
+    return "invalid";
+}
+constexpr bool parseAppearancePattern(std::string_view name,AppearancePattern& out) noexcept {
+    for(unsigned i=0;i<=uint8_t(AppearancePattern::BrushedV);++i){
+        const auto p=static_cast<AppearancePattern>(i);
+        if(appearancePatternName(p)==name){out=p;return true;}
+    }
+    return false;
+}
+struct AppearanceAxisScale {double u=1.,v=1.;};
+constexpr AppearanceAxisScale appearanceAxisScale(AppearancePattern p) noexcept {
+    switch(p){
+        case AppearancePattern::FibresU:return {1./8.,1.};
+        case AppearancePattern::FibresV:return {1.,1./8.};
+        case AppearancePattern::BrushedU:return {1./32.,1.};
+        case AppearancePattern::BrushedV:return {1.,1./32.};
+        default:return {};
+    }
+}
 // Optional synthetic high-frequency colour. BaseColor remains the material's
 // low-frequency reference; defaults preserve legacy appearance. All scales
 // are physical metres in canonical material/chart or grain-local space.
@@ -48,12 +79,14 @@ struct AppearanceProfile {
     // Granular hits only; strength remains the master opt-in.
     float grainMix=.65f;            // blend chart field toward grain-local colour
     float grainTint=.5f;            // blend local bands toward constant grain pigment
+    AppearancePattern pattern=AppearancePattern::Isotropic;
     bool operator==(const AppearanceProfile&) const = default;
 };
 
 inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
     const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
-    return unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
+    return uint8_t(p.pattern)<=uint8_t(AppearancePattern::BrushedV)&&
+        unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
         unit(p.grainMix)&&unit(p.grainTint)&&
         std::isfinite(p.firstScaleMetres)&&std::isfinite(p.minScaleMetres)&&
         p.minScaleMetres>=1e-12f&&p.firstScaleMetres>=p.minScaleMetres&&
@@ -72,6 +105,72 @@ struct MaterialProfile {
     float density = 1.f; // granular coverage, not authoritative mass
     AppearanceProfile appearance{};
 };
+
+// Authoring defaults, not automatic classification or measured material
+// constants. Preserve the existing geometry and PBR owners; presets only
+// choose a MACRO route and metric detail parameters. All are editable.
+enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust };
+constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noexcept {
+    switch(p){
+        case MicrostructurePreset::Sand:return "sand";
+        case MicrostructurePreset::Stone:return "stone";
+        case MicrostructurePreset::Wood:return "wood";
+        case MicrostructurePreset::BrushedMetal:return "brushedMetal";
+        case MicrostructurePreset::PolishedMetal:return "polishedMetal";
+        case MicrostructurePreset::Glass:return "glass";
+        case MicrostructurePreset::Concrete:return "concrete";
+        case MicrostructurePreset::Fabric:return "fabric";
+        case MicrostructurePreset::Rust:return "rust";
+    }
+    return "invalid";
+}
+constexpr bool parseMicrostructurePreset(std::string_view name,MicrostructurePreset& out) noexcept {
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Rust);++i){
+        const auto p=static_cast<MicrostructurePreset>(i);
+        if(microstructurePresetName(p)==name){out=p;return true;}
+    }
+    return false;
+}
+inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcept {
+    MaterialProfile p;
+    auto& a=p.appearance;auto& g=p.grain;
+    switch(preset){
+        case MicrostructurePreset::Sand:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.00025f;
+            g.cellMetres=.00045f;g.minDiameter=.00014f;g.maxDiameter=.00042f;g.maxHeight=.00018f;
+            g.minAspect=.5f;g.layoutVersion=4;g.microShadowStrength=.45f;p.density=.96f;
+            a.strength=.65f;a.chroma=.22f;a.firstScaleMetres=.0015f;a.grainMix=.8f;break;
+        case MicrostructurePreset::Stone:
+            p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.0015f;
+            a.strength=.48f;a.chroma=.18f;a.firstScaleMetres=.004f;break;
+        case MicrostructurePreset::Wood:
+            p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.00035f;
+            a.pattern=AppearancePattern::FibresU;a.strength=.48f;a.chroma=.12f;a.firstScaleMetres=.0007f;break;
+        case MicrostructurePreset::BrushedMetal:
+            p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
+            a.pattern=AppearancePattern::BrushedU;a.strength=.14f;a.chroma=0.f;a.firstScaleMetres=.00008f;break;
+        case MicrostructurePreset::PolishedMetal:
+        case MicrostructurePreset::Glass:
+            // No invented relief on a smooth or transmitting surface.
+            // Base PBR owns roughness/metalness/refraction/transmission.
+            break;
+        case MicrostructurePreset::Concrete:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0008f;
+            g.cellMetres=.0012f;g.minDiameter=.0003f;g.maxDiameter=.00105f;g.maxHeight=.00042f;
+            g.minAspect=.48f;g.layoutVersion=4;p.density=.72f;
+            a.strength=.5f;a.chroma=.12f;a.firstScaleMetres=.003f;break;
+        case MicrostructurePreset::Fabric:
+            // Appearance-only direction, not actual woven yarn geometry.
+            p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.0002f;
+            a.pattern=AppearancePattern::FibresV;a.strength=.36f;a.chroma=.12f;a.firstScaleMetres=.0003f;break;
+        case MicrostructurePreset::Rust:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0005f;
+            g.cellMetres=.00064f;g.minDiameter=.00018f;g.maxDiameter=.00059f;g.maxHeight=.00027f;
+            g.minAspect=.42f;g.layoutVersion=3;p.density=.67f;
+            a.strength=.72f;a.chroma=.42f;a.firstScaleMetres=.002f;break;
+    }
+    return p;
+}
 
 inline bool validGrainProfile(const GrainProfile& p) noexcept {
     return std::isfinite(p.cellMetres) && p.cellMetres >= 1e-6f &&

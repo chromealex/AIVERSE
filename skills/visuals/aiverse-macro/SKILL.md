@@ -757,3 +757,24 @@ Use `Prisma::MacroFocusSettings::bokehBudget = macro::MacroBokehBudget::Automati
 Stage 19B8b13: opt-in MACRO lens Automatic bokeh now consumes fresh distinct scoped whole-view GPU timings through existing Prisma::acceptViewGpuTiming, with authored bokehTargetGpuMs default 16.67 (0 disables, positive clamped 4..50). Native extent/quality ceiling remains authoritative. Lower one step 48->24->12 after three consecutive samples above 115% target; raise one step after twelve below 80%, four accepted-sample cooldown after either transition. Deadband clears streaks, duplicate tokens do not advance, gaps/stale/invalid samples clear streaks and hold current cap; cold seed baselines existing sequence, no timing initially retains extent budget. Explicit maximum/economy/legacy/uniform bypass; fixed-focus and autofocus share only the CPU policy, not history. Per-view state commits only on successful gather, invalidated on skip/cut/resize/policy change, retired with view. Freshness requires nonzero completed fence at host readout within 8 completed-fence increments; not actual query submission age. No CPU timing fallback, nested queries, new shader uniforms or GPU allocations. CPU hysteresis/guard tests and actual native renderer integration with injected synthetic timing values on real fences authored. Stats distinguish extent ceiling, effective cap, fresh consumed whole-view timing and pressure limitation, not measured bokeh cost. Native build, shader compilation, physical GPU and catalog NOT RUN.
 
 `Prisma::MacroFocusSettings::bokehTargetGpuMs = 16.67f` targets total scoped view GPU work, not the lens alone; `0.f` restores extent-only Automatic. Only already completed host-fed samples participate. After a successful pass, `macroFocusBokehCeiling`, `macroFocusBokehTapLimit`, `macroFocusBokehTimingAdaptive`, `macroFocusBokehTimingUsed`, `macroFocusBokehTimingLimited` and `macroFocusBokehGpuMs` describe actual encoded policy and the newly consumed sample, if any. Changes are discrete and hysteretic, not cross-faded between quality caps. Without fresh timing an existing reduction is held until valid recovery or reset.
+
+### Stage 20A — material-specific microstructure
+
+Stage 20A: material-family authoring defaults and real directional synthetic appearance. Nine explicit v1 presets (sand, stone, wood, brushedMetal, polishedMetal, glass, concrete, fabric, rust) expand into existing MaterialProfile geometry/appearance parameters, overridden by explicit authored fields. Smooth glass/polished metal default to Off; no transmission, metallic, roughness or other PBR override. Add Isotropic/FibresU/FibresV/BrushedU/BrushedV appearance patterns, 8x or 32x along the canonical metric chart axis, conservative shortest-axis footprint fade, stable seeds and unchanged legacy isotropic field. CPU, GLSL, MSL use identical power-of-two coordinate scaling; U6 keys.y low 8 bands, next 8 pattern, existing 48/112-byte ABI, analytic layout remains keys.w. Material equality/hash include pattern; receiver/temporal signatures consume the existing material hash. glTF extras and C++ material-library validators accept preset and appearance.pattern; actual normal/height/PBR admission remains. Wood gallery uses directed colour. This is colour morphology, not explicit fibres, pores, scratches, anisotropic BRDF, woven yarn geometry or glass micro-optics; Studio editor controls and those geometry/optical routes remain pending. CPU parser/preset/packing/coordinate/filter tests and native directional A/B/repeat/D32 oracle authored. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"wood","tileMetres":[0.30,0.15],
+ "appearance":{"pattern":"fibresU","strength":0.55}}
+```
+
+| Preset | Existing geometric route | Appearance morphology |
+|---|---|---|
+| sand | Granular, packed faceted grains | Isotropic grain-local pigments |
+| stone | Normal-derived height, cap 2 | Isotropic mineral-like colour field |
+| wood | Normal-derived height, cap 2 | FibresU |
+| brushedMetal | Colour only, cap 1 | BrushedU |
+| polishedMetal / glass | Off | Existing PBR only |
+| concrete / rust | Granular | Isotropic |
+| fabric | Colour only, cap 1 | FibresV |
+
+Explicit authored mode, metric scales, grain and appearance parameters override preset defaults. `tileMetres` remains required for enabled profiles. Preset dimensions are artistic starting values, not measured physical material constants. Orientation is along the existing canonical UV axes; arbitrary direction maps, geometry-specific fibres/pores/fractures, layered wetness/coating, and transmission/microfacet refinement are future work. MACRO1/2/3 remain common logical detail tiers, not material family names. No new mesh, persistent element, texture, UBO size or rendering pass.

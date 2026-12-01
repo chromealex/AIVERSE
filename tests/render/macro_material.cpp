@@ -7,6 +7,7 @@
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
 #include "engine/render/MacroFocus.h"
+#include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -364,6 +365,34 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"maxOctaves":25}})"),-1,appearance));
     assert(appearance.appearance.maxOctaves==20);
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
+
+    // Presets expand to existing geometry/appearance routes, never PBR optics.
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Rust);++i){
+        auto kind=static_cast<MicrostructurePreset>(i);
+        auto preset=microstructurePreset(kind);
+        assert(validMaterialProfile(preset));
+        MicrostructurePreset parsed{};
+        assert(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
+        if(kind==MicrostructurePreset::Sand||kind==MicrostructurePreset::Concrete||kind==MicrostructurePreset::Rust)
+            assert(analyticSurfaceEnabled(preset));
+    }
+    MaterialProfile wood,metal,glass,sand,legacy;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[0.3,0.2]})"),-1,wood));
+    assert(wood.mode==MaterialMode::Normal&&wood.maxDetail==2&&wood.appearance.pattern==AppearancePattern::FibresU);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"pattern":"brushedV","strength":0.2}})"),-1,metal));
+    assert(metal.maxDetail==1&&metal.appearance.pattern==AppearancePattern::BrushedV&&metal.appearance.strength==.2f);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"sand","tileMetres":[1,1]})"),-1,sand)&&analyticSurfaceEnabled(sand));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1]})"),-1,legacy)&&legacy.appearance.pattern==AppearancePattern::Isotropic);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"unknown","tileMetres":[1,1]})"),-1,wood));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":2}})"),-1,wood));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":"unknown"}})"),-1,wood));
+    assert(wood.appearance.pattern==AppearancePattern::FibresU);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":"fibresV"}})"),wood));
+    assert(wood.appearance.pattern==AppearancePattern::FibresV);
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","preset":"wood","appearance":{"pattern":"bad"}})"),wood));
 
     // Derived RG16 chart: zero is exactly representable and all physical
     // values round trip within half a quantization step.

@@ -36,10 +36,15 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     // chart coordinates. Deep grain-local coordinates are a later point path.
     float footprint = max(length(du * metric.xy),length(dv * metric.xy));
     footprint = max(footprint,max(abs(p.x),abs(p.y)) * 0.0000002384185791015625);
+    uint bands=keys.y&255u,pattern=(keys.y>>8u)&255u;
+    if(pattern==1u)p.x*=0.125;
+    else if(pattern==2u)p.y*=0.125;
+    else if(pattern==3u)p.x*=0.03125;
+    else if(pattern==4u)p.y*=0.03125;
     float scale = metric.z, amplitude = 1.0;
     vec3 sum = vec3(0.0);
     for (uint i = 0u; i < 24u; ++i) {
-        if (i >= keys.y || scale < metric.w || amplitude <= 0.0) break;
+        if (i >= bands || scale < metric.w || amplitude <= 0.0) break;
         float ratio = footprint / scale;
         if (ratio >= 0.5) break;
         vec2 lattice = p / scale;
@@ -93,10 +98,15 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     // chart coordinates. Deep grain-local coordinates are a later point path.
     float footprint = max(length(du * metric.xy),length(dv * metric.xy));
     footprint = max(footprint,max(abs(p.x),abs(p.y)) * 0.0000002384185791015625f);
+    uint bands=keys.y&255u,pattern=(keys.y>>8u)&255u;
+    if(pattern==1u)p.x*=0.125f;
+    else if(pattern==2u)p.y*=0.125f;
+    else if(pattern==3u)p.x*=0.03125f;
+    else if(pattern==4u)p.y*=0.03125f;
     float scale = metric.z, amplitude = 1.0f;
     float3 sum = float3(0.0f);
     for (uint i = 0u; i < 24u; ++i) {
-        if (i >= keys.y || scale < metric.w || amplitude <= 0.0f) break;
+        if (i >= bands || scale < metric.w || amplitude <= 0.0f) break;
         float ratio = footprint / scale;
         if (ratio >= 0.5f) break;
         float2 lattice = p / scale;

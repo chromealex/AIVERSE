@@ -136,6 +136,7 @@ inline std::unique_ptr<Model> makeGallerySwatch(const GalleryMaterial& p){
     profile.appearance.strength=p.colourStrength;profile.appearance.chroma=p.chroma;
     profile.appearance.firstScaleMetres=p.colourScale;profile.appearance.grainTint=.65f;
     profile.appearance.grainMix=.8f;
+    if(p.kind==GalleryKind::Wood)profile.appearance.pattern=macro::AppearancePattern::FibresV;
     if(!aiverse::render::macro::validMaterialProfile(profile))throw std::logic_error("gallery metric profile");
     model->materials.push_back(material);
     MeshDef mesh;mesh.name=std::string(p.name)+" metric swatch";

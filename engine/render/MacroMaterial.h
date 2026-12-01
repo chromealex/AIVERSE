@@ -20,9 +20,16 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
     const auto& version=j["version"];
     if(!version.isNumber()||version.toDouble()!=1.0)return fail("aiverseMacro version must be 1");
     MaterialProfile p;
+    p.mode=MaterialMode::Normal; // legacy v1 default
+    if(j.has("preset")){
+        MicrostructurePreset preset{};
+        if(!j["preset"].isString()||!parseMicrostructurePreset(j["preset"].str(),preset))
+            return fail("unknown MACRO microstructure preset");
+        p=microstructurePreset(preset);
+    }
     if(j.has("mode")&&!j["mode"].isString())return fail("MACRO mode must be a string");
-    const auto mode=j.getStr("mode","normal");
-    if(mode=="off"){out=p;if(error)error->clear();return true;}
+    const auto mode=j.getStr("mode",std::string(materialModeName(p.mode)));
+    if(mode=="off"){out=MaterialProfile{};if(error)error->clear();return true;}
     if(mode=="normal")p.mode=MaterialMode::Normal;
     else if(mode=="normalHeight")p.mode=MaterialMode::NormalHeight;
     else if(mode=="granular")p.mode=MaterialMode::Granular;
@@ -71,6 +78,8 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
     if(j.has("appearance")){
         const auto& a=j["appearance"];
         if(!a.isObject())return fail("MACRO appearance must be an object");
+        if(a.has("pattern")&&(!a["pattern"].isString()||!parseAppearancePattern(a["pattern"].str(),p.appearance.pattern)))
+            return fail("unknown MACRO appearance pattern");
         const auto field=[&](const char* name,float& dst){return !a.has(name)||readFloat(a[name],dst);};
         if(!field("strength",p.appearance.strength)||!field("chroma",p.appearance.chroma)||
            !field("firstScaleMetres",p.appearance.firstScaleMetres)||

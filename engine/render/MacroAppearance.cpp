@@ -55,6 +55,7 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
         normalizer+=amplitude;amplitude*=p.persistence;scale*=.5;
     }
     double sums[3]{};
+    const auto axes=appearanceAxisScale(p.pattern);
     scale=p.firstScaleMetres;amplitude=1;
     for(uint32_t i=0;i<p.maxOctaves&&scale>=p.minScaleMetres;++i){
         // Keep only frequencies the footprint can resolve. A smooth fade
@@ -63,7 +64,7 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
         if(ratio>=.5||amplitude==0)break;
         const double weight=amplitude*(1.0-smooth(std::clamp((ratio-.125)/.375,0.0,1.0)));
         Cell c;
-        if(!cell(s.uMetres,s.vMetres,scale,c)){next.precisionLimited=true;break;}
+        if(!cell(s.uMetres*axes.u,s.vMetres*axes.v,scale,c)){next.precisionLimited=true;break;}
         const uint32_t bandSeed=appearanceMix32(seed^appearanceMix32(i));
         const double mono=noise(c,bandSeed,0);
         for(unsigned ch=0;ch<3;++ch){

@@ -89,6 +89,9 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         f(m.macro.tileMetresU);f(m.macro.tileMetresV);
         f(p.strength);f(p.chroma);f(p.firstScaleMetres);f(p.minScaleMetres);
         f(p.persistence);u(p.maxOctaves);f(p.grainMix);f(p.grainTint);
+        if(p.pattern!=macro::AppearancePattern::Isotropic){
+            u(0x4d4143524f504154ULL);u(uint8_t(p.pattern));
+        }
     }
     if(macro::analyticSurfaceEnabled(m.macro)){
         const auto& p=m.macro;const auto& g=p.grain;
