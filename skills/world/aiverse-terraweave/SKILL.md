@@ -2561,3 +2561,13 @@ The actual native Caverns owner can opt into retained source geometry before ope
 ### Stage 6c7k11a — standalone MACRO3 direct ray grain visibility
 
 Opt-in ray-only diagnostic for actual retained opaque rigid base ModelDraw charts. Reuses the existing MACRO seed, cell jitter, density, ellipsoid dimensions, metric UV transform and bounded 3x3 intersection/fade. A grain-tagged sidecar in the existing alpha packet carries metric UV and compact parameters, not another mesh or persistent point cloud. Flat and mixed GPU-refit publications retain original triangle/node ABIs and four Vulkan storage bindings. The maximum positive ray correction is bounded by two grain heights and the 0.6 direction admission; traversal visits base intersections up to best+padding, then updates best only for an accepted closer positive hit. CPU oracle, MSL and GLSL implement the same projected-footprint policy. Grain chart/normal/precision and normal texture binding proof are checked; a fixed refit tail must match actual grain prefix triangles byte-for-byte, and GPU-only suffix remains strict. Shared global limits plus a maximum of 8192 grain triangles. Model capture, GeometryScene's actual retained base route and TerraWeave host explicitly opt in, sharing existing alpha publication lifetime and opaque fallback rules. Material/geometry revision or source changes refuse publication. This is not a continuous height-field or composite grain-on-height implementation, not a fully displaced receiver, and not a general solid (base footprint clipping, front-facing and steep-ray restrictions remain). Luma's existing 20 mm receiver bias and 1 mm hit cutoff remain unchanged; this does not prove micrometre self-shadowing. Checked terrain analytic palette/combined height, nonplanar or nonmetric charts, alpha+grain, GPU-only MACRO and displaced receiver parity remain excluded. No production activation. Authored recording/CPU regressions for positive hits beyond base segment, nearest ordering, footprint fade, chart refusal, exact fixed prefix matching, both backend publication and actual retained ModelDraw. Full build, CTest, catalog, shader compilation, real GPU rendering/performance NOT RUN.
+
+### Clipmap selected spatial morph reference
+
+Stage 6c7k11b shares the existing masked seam height math with the actual
+selected triangle source. Explicit allowReferenceMorph is CPU-reference
+only; heightReferenceOnly identifies non-invariant interpolation. Checked
+Luma BVH extraction allows nonzero spatial morph only when every selected
+height is independent of native interpolation rounding. Existing displaced
+atlas still forces zero morph; no mixed seam replacement or new geometry
+owner. General native parity, temporal snap continuity and QA remain open.

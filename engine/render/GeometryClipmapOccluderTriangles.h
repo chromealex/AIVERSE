@@ -24,7 +24,7 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
            mask.tileSpanCm<=0||mask.tileSpanCm>409600||
            !std::isfinite(mask.morphCells)||mask.morphCells<0||
            mask.morphCells>float(p.quarterCells-1)||
-           (displacement.empty()&&mask.morphCells!=0.f)||
+           (!mask.transition.empty()&&mask.morphCells!=0.f)||
            (!displacement.empty()&&!mask.transition.empty())||
            !mask.clipmapTriangles||mask.clipmapTriangles>maxTriangles||
            mask.suppressed.empty()||mask.suppressed.size()>maxTriangles||
@@ -38,9 +38,12 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         const uint32_t n=4*p.quarterCells+1;
         if(!displacement.empty()&&displacement.size()!=size_t(n)*n*p.count)return {};
         const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
-        // Check the same snapped topology and integer rebase as raster U0.
+        // Check the same snapped topology, effective morph and integer
+        // rebase as raster U0. Displaced draws always use morph zero.
+        const float effectiveMorph=displacement.empty()?mask.morphCells:0.f;
         for(uint32_t level=0;level<p.count;++level)
-            (void)makeGeometryClipmapDrawUniforms(p,level,identity,origin,0.f,{},mask.tileSpanCm);
+            (void)makeGeometryClipmapDrawUniforms(p,level,identity,origin,effectiveMorph,{},mask.tileSpanCm);
+        auto sample=[&](int64_t spacing,int64_t x,int64_t z){return pages.sampleCm(spacing,x,z);};
         std::vector<GeometryClipmapOccluderTriangle> out;
         out.reserve(size_t(mask.clipmapTriangles));
         std::map<GeometryClipmapTileKey,uint64_t> area;
@@ -90,9 +93,13 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
                 for(size_t k=0;k<3;++k) {
                     const auto v=mesh.vertex(idx[i+k]);
                     const int64_t x=l.originXcm+v.x*l.spacingCm,z=l.originZcm+v.z*l.spacingCm;
-                    const auto cm=pages.sampleCm(l.spacingCm,x,z);
-                    if(!clipmap_coverage_detail::validHeight(cm))return {};
-                    float h=float(cm)*0.01f;
+                    const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,draw.level,v,
+                        mask.tileSpanCm,effectiveMorph,sample);
+                    // Luma consumes a strict selected raster surface. Until
+                    // numerical native parity is established, refuse the
+                    // entire packet on any rounding-dependent morph vertex.
+                    if(!morphed.invariant)return {};
+                    float h=morphed.metres;
                     if(!displacement.empty()) {
                         const auto ax=geometryClipmapHeightTexel(x,l.spacingCm,n);
                         const auto az=geometryClipmapHeightTexel(z,l.spacingCm,n);

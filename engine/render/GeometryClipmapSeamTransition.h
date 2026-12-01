@@ -129,41 +129,73 @@ inline bool splitTriangle(const std::array<GeometryClipmapSeamPoint,3>& original
     return true;
 }
 
-// Masked geomorph: preserve canonical heights exactly at all terrain-cell
-// borders and shared parent lattice samples. Interior blend is spatial;
-// it does not promise temporal continuity when the entire ring snaps.
+// One CPU reference for the actual shared VS spatial morph. Sample receives
+// the atlas layer spacing explicitly so a parent tap is read from the same
+// canonical page domain used by the GPU upload. Zero span is a whole ring.
+// Invariant means the shader's output is independent of interpolation/FMA
+// rounding: no active blend, a shared parent vertex, a pinned tile edge,
+// or all parent heights exactly equal the fine height. A generic CPU
+// reference match is NOT an exact native raster parity certificate.
+struct MorphHeightSample {
+    float metres=0;
+    bool invariant=false;
+};
+template<class Sample>
+MorphHeightSample vertexMorphHeight(const GeometryClipmapPlan& p,uint32_t level,
+        GeometryClipmapVertex v,int64_t span,float morphCells,Sample& sample) {
+    if(!p.count||p.count>kGeometryClipmapMaxLevels||p.quarterCells<4||p.quarterCells>64||
+       level>=p.count||v.x>4*p.quarterCells||v.z>4*p.quarterCells||
+       span<0||span>409600||!std::isfinite(morphCells)||morphCells<0||
+       morphCells>float(p.quarterCells-1))
+        throw std::invalid_argument("GeometryClipmap morph input");
+    const auto& l=p.levels[level];
+    if(l.spacingCm<=0||l.spacingCm>kGeometryClipmapLimitCm)
+        throw std::invalid_argument("GeometryClipmap morph spacing");
+    const int64_t wx=l.originXcm+v.x*l.spacingCm,wz=l.originZcm+v.z*l.spacingCm;
+    const auto read=[&](int64_t spacing,int64_t a,int64_t b){
+        const int64_t h=sample(spacing,a,b);
+        if(!clipmap_coverage_detail::validHeight(h))throw std::out_of_range("GeometryClipmap morph height");
+        return heightMetres(int32_t(h));
+    };
+    const float fine=read(l.spacingCm,wx,wz);
+    if(morphCells<=0||level+1>=p.count)return {fine,true};
+    const uint32_t m=4*p.quarterCells;
+    const auto edge=std::min({uint32_t(v.x),uint32_t(v.z),m-v.x,m-v.z});
+    if(float(edge)>=morphCells)return {fine,true};
+    int64_t distance=0;
+    if(span){
+        const int64_t tx=geometryClipmapPositiveMod(wx,uint32_t(span));
+        const int64_t tz=geometryClipmapPositiveMod(wz,uint32_t(span));
+        distance=std::min({tx,tz,span-tx,span-tz});
+        if(!distance)return {fine,true};
+    }
+    const auto& parent=p.levels[level+1];
+    if(parent.spacingCm!=2*l.spacingCm||(wx-parent.originXcm)%l.spacingCm||
+       (wz-parent.originZcm)%l.spacingCm)
+        throw std::invalid_argument("GeometryClipmap morph parent alignment");
+    const int64_t dx=(wx-parent.originXcm)/l.spacingCm,dz=(wz-parent.originZcm)/l.spacingCm;
+    if(dx<0||dz<0||dx/2>=m||dz/2>=m)
+        throw std::out_of_range("GeometryClipmap morph parent coverage");
+    if(!(dx%2)&&!(dz%2))return {fine,true};
+    const int64_t x=parent.originXcm+(dx/2)*parent.spacingCm;
+    const int64_t z=parent.originZcm+(dz/2)*parent.spacingCm;
+    const float a=read(parent.spacingCm,x,z),b=read(parent.spacingCm,x+parent.spacingCm,z),
+                c=read(parent.spacingCm,x+parent.spacingCm,z+parent.spacingCm),
+                d=read(parent.spacingCm,x,z+parent.spacingCm);
+    if(a==fine&&b==fine&&c==fine&&d==fine)return {fine,true};
+    const float coarse=geometryClipmapCoarseHeight(a,b,c,d,float(dx%2)*0.5f,float(dz%2)*0.5f);
+    float weight=1.f-smoothWeight(float(edge)/morphCells);
+    if(span)weight*=smoothWeight(float(distance)/(float(l.spacingCm)*morphCells));
+    return {std::clamp(fine+(coarse-fine)*weight,std::min(fine,coarse),std::max(fine,coarse)),false};
+}
+
+// Preserve the existing coverage/transition planner API and arithmetic.
+// Its canonical sampler is independent of cache spacing.
 template<class Sample>
 float maskedVertexHeight(const GeometryClipmapPlan& p,uint32_t level,
         GeometryClipmapVertex v,int64_t span,float morphCells,Sample& sample) {
-    const auto& l=p.levels[level];
-    const int64_t wx=l.originXcm+v.x*l.spacingCm,wz=l.originZcm+v.z*l.spacingCm;
-    const int64_t raw=sample(wx,wz);
-    if(!clipmap_coverage_detail::validHeight(raw))throw std::out_of_range("GeometryClipmap height");
-    const float fine=heightMetres(int32_t(raw));
-    if(morphCells<=0||level+1>=p.count)return fine;
-    const uint32_t m=4*p.quarterCells;
-    const auto edge=std::min({uint32_t(v.x),uint32_t(v.z),m-v.x,m-v.z});
-    if(float(edge)>=morphCells)return fine;
-    const int64_t tx=geometryClipmapPositiveMod(wx,uint32_t(span));
-    const int64_t tz=geometryClipmapPositiveMod(wz,uint32_t(span));
-    const int64_t distance=std::min({tx,tz,span-tx,span-tz});
-    if(!distance)return fine;
-    const auto& parent=p.levels[level+1];
-    const int64_t dx=(wx-parent.originXcm)/l.spacingCm,dz=(wz-parent.originZcm)/l.spacingCm;
-    if(!(dx%2)&&!(dz%2))return fine;
-    const int64_t x=parent.originXcm+(dx/2)*parent.spacingCm;
-    const int64_t z=parent.originZcm+(dz/2)*parent.spacingCm;
-    const auto read=[&](int64_t a,int64_t b){
-        const int64_t h=sample(a,b);
-        if(!clipmap_coverage_detail::validHeight(h))throw std::out_of_range("GeometryClipmap parent height");
-        return heightMetres(int32_t(h));
-    };
-    const float a=read(x,z),b=read(x+parent.spacingCm,z),
-                c=read(x+parent.spacingCm,z+parent.spacingCm),d=read(x,z+parent.spacingCm);
-    const float coarse=geometryClipmapCoarseHeight(a,b,c,d,float(dx%2)*0.5f,float(dz%2)*0.5f);
-    const float weight=(1.f-smoothWeight(float(edge)/morphCells))*
-        smoothWeight(float(distance)/(float(l.spacingCm)*morphCells));
-    return std::clamp(fine+(coarse-fine)*weight,std::min(fine,coarse),std::max(fine,coarse));
+    auto read=[&](int64_t,int64_t x,int64_t z){return sample(x,z);};
+    return vertexMorphHeight(p,level,v,span,morphCells,read).metres;
 }
 } // namespace clipmap_transition_detail
 } // namespace aiverse::render

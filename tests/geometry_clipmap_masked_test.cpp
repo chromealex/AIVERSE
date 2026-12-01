@@ -196,6 +196,20 @@ void testSeamTransitions(){
     require(maskedVertexHeight(p,0,{8,1},span,2.f,nonlinear)==raw({8,1}),"tile border pinned");
     require(maskedVertexHeight(p,0,{0,2},span,2.f,nonlinear)==raw({0,2}),"parent lattice seam pinned");
     require(maskedVertexHeight(p,0,{1,3},span,2.f,nonlinear)!=raw({1,3}),"interior spatial morph is active");
+    auto read=[&](int64_t spacing,int64_t x,int64_t z){
+        require(spacing==100||spacing==200,"actual fine/parent atlas spacing");
+        return nonlinear(x,z);
+    };
+    const auto reference=vertexMorphHeight(p,0,{1,3},span,2.f,read);
+    require(!reference.invariant&&reference.metres==maskedVertexHeight(p,0,{1,3},span,2.f,nonlinear),
+            "coverage and selected-surface morph share one reference");
+    require(vertexMorphHeight(p,0,{8,1},span,2.f,read).invariant&&
+            vertexMorphHeight(p,0,{0,2},span,2.f,read).invariant,"pinned vertices exact");
+    const auto full=vertexMorphHeight(p,0,{8,1},0,2.f,read);
+    require(!full.invariant&&full.metres!=raw({8,1}),"unmasked ring uses no tile pin");
+    auto constant=[](int64_t,int64_t,int64_t){return 25;};
+    const auto flat=vertexMorphHeight(p,0,{1,3},span,2.f,constant);
+    require(flat.invariant&&flat.metres==heightMetres(25),"constant parent neighbourhood invariant");
 
     const std::array<GeometryClipmapSeamPoint,3> triangle{{{0,0,0},{0,100,0},{100,0,0}}};
     std::array<std::vector<GeometryClipmapSeamPoint>,3> knots;
@@ -255,8 +269,17 @@ void testOccluderExtraction(){
     require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"duplicate block refused");
     bad=mask;bad.suppressed.pop_back();
     require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"outside selected roster refused");
-    bad=mask;bad.morphCells=1.f;
-    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"uncertified morph refused");
+    settings.transition.morphCells=2.f;
+    auto morphMask=planGeometryClipmapMaskedCoverage(mesh,window,stamp,2,span,roster.tiles,sample,settings);
+    require(morphMask.selected()&&morphMask.transition.empty()&&morphMask.morphCells==2.f,"actual flat spatial morph plan");
+    auto invariant=extractGeometryClipmapMaskedOccluders(pages,mesh,window,morphMask,origin);
+    require(invariant&&invariant->size()==tris->size(),"invariant morph accepted by strict visibility extraction");
+    for(size_t i=0;i<invariant->size();++i)
+        require((*invariant)[i].vertices==(*tris)[i].vertices,"flat spatial morph retains identical vertices");
+    GeometryClipmapHeightPages nonflat([](int64_t x,int64_t z){return int32_t((x*x+z*z)/100000);});
+    nonflat.advance(stamp);
+    require(!extractGeometryClipmapMaskedOccluders(nonflat,mesh,window,morphMask,origin),
+            "rounding-dependent morph cannot be published as exact raster geometry");
     const uint32_t n=4*window.plan.quarterCells+1;
     std::vector<float> offsets(size_t(n)*n*window.plan.count,0.125f);
     auto displaced=extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin,
@@ -276,7 +299,9 @@ void testOccluderExtraction(){
     auto seamTris=extractGeometryClipmapMaskedOccluders(pages,mesh,window,seam,origin);
     require(seamTris&&seamTris->size()==2&&(*seamTris)[0].vertices[1][1]==-0.25f,
             "seam uses actual split vertex and replaces lattice");
-    seam.transition.indices[0]=99;
+    seam.morphCells=1.f;
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,seam,origin),"CPU replacement and morph cannot mix");
+    seam.morphCells=0.f;seam.transition.indices[0]=99;
     require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,seam,origin),"invalid seam index refused");
     pages.advance({stamp.epoch,stamp.revision+1});
     require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin),"stale source refused");

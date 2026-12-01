@@ -17,24 +17,32 @@ struct GeometryClipmapSurfaceTriangle {
 };
 struct GeometryClipmapSurfaceTriangleBudget {
     size_t maxTriangles=262144;
+    bool allowReferenceMorph=false; // opt-in CPU reference, not exact GPU proof
 };
 struct GeometryClipmapSurfaceVisitStats {
     size_t triangles=0;
     bool complete=false;
+    bool heightReferenceOnly=false; // at least one rounding-dependent spatial morph
 };
 
-// Exact read of an unmorphed lattice vertex, in the same R32F metres
-// representation as the published GPU atlas. No sample of unselected LOD.
+// Read the selected lattice vertex in the same R32F metres domain as
+// the published atlas. Optional morph is the common CPU reference; only
+// invariant heights are independent of native interpolation rounding.
 inline GeometryClipmapSurfaceVertex geometryClipmapSurfaceVertex(
         GeometryClipmapHeightPages& pages,const GeometryClipmapGpuView& view,
-        uint32_t level,GeometryClipmapVertex v) {
+        uint32_t level,GeometryClipmapVertex v,float effectiveMorphCells=0.f,
+        int64_t maskedTileSpanCm=0,bool* invariant=nullptr) {
     const auto& p=view.window.plan;
     if(level>=p.count||v.x>4*p.quarterCells||v.z>4*p.quarterCells||
        pages.stamp()!=view.window.stamp)
         throw std::invalid_argument("GeometryClipmap stale surface vertex");
     const auto& l=p.levels[level];
     const int64_t x=l.originXcm+v.x*l.spacingCm,z=l.originZcm+v.z*l.spacingCm;
-    float height=float(pages.sampleCm(l.spacingCm,x,z))*0.01f;
+    auto sample=[&](int64_t spacing,int64_t wx,int64_t wz){return pages.sampleCm(spacing,wx,wz);};
+    const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,level,v,maskedTileSpanCm,
+        view.displacement?0.f:effectiveMorphCells,sample);
+    if(invariant)*invariant=morphed.invariant;
+    float height=morphed.metres;
     if(view.displacement) {
         const uint32_t n=4*p.quarterCells+1;
         const auto tx=geometryClipmapHeightTexel(x,l.spacingCm,n);
@@ -131,8 +139,9 @@ bool geometryClipmapProjectedTriangle(const GeometryClipmapSurfaceTriangle& tria
     return true;
 }
 
-// The source's exact index set, not a second coverage planner. Refuse a
-// stale lease or morphing lattice (displaced leases always use morph zero).
+// The source's exact index set, not a second coverage planner. By default
+// retain the strict no-morph contract; explicitly allow the CPU spatial
+// morph reference for consumers that do not certify GPU visibility.
 // Corrected seam triangles are read from the actual replacement indices.
 // Count all selected triangles before invoking visitor: overbudget is
 // atomic refusal, not an apparently complete prefix. The visitor can
@@ -147,8 +156,9 @@ GeometryClipmapSurfaceVisitStats visitGeometryClipmapSurfaceTriangles(
     GeometryClipmapSurfaceVisitStats stats;
     if(!owner.owns(view)||!owner.ownsHeightSource(pages)||!owner.blockTemplates()||
        pages.stamp()!=view->window.stamp||!std::isfinite(effectiveMorphCells)||effectiveMorphCells<0||
-       (!view->displacement&&effectiveMorphCells!=0.f)||
-       (!view->displacement&&mask&&mask->morphCells!=0.f)||
+       effectiveMorphCells>float(view->window.plan.quarterCells-1)||
+       (!view->displacement&&effectiveMorphCells!=0.f&&!budget.allowReferenceMorph)||
+       (!view->displacement&&mask&&mask->morphCells!=effectiveMorphCells)||
        budget.maxTriangles>size_t(16)*257*257*2+262144||
        (mask&&!owner.ownsMasked(view,*mask)))return stats;
     const auto& p=view->window.plan;
@@ -177,8 +187,12 @@ GeometryClipmapSurfaceVisitStats visitGeometryClipmapSurfaceTriangles(
         for(size_t i=0;i<indices.size();i+=3){
             GeometryClipmapSurfaceTriangle t;
             t.level=level;t.firstIndex=first+uint32_t(i);
-            for(size_t v=0;v<3;++v)t.vertices[v]=geometryClipmapSurfaceVertex(pages,*view,level,
-                                                                               mesh.vertex(indices[i+v]));
+            for(size_t v=0;v<3;++v){
+                bool invariant=false;
+                t.vertices[v]=geometryClipmapSurfaceVertex(pages,*view,level,mesh.vertex(indices[i+v]),
+                    effectiveMorphCells,mask?mask->tileSpanCm:0,&invariant);
+                stats.heightReferenceOnly|=!invariant;
+            }
             ++stats.triangles;
             if(!visit(t))return false;
         }

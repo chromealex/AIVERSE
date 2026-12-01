@@ -2028,3 +2028,24 @@ The actual native Caverns owner can opt into retained source geometry before ope
 ### Stage 6c7k11a — standalone MACRO3 direct ray grain visibility
 
 Opt-in ray-only diagnostic for actual retained opaque rigid base ModelDraw charts. Reuses the existing MACRO seed, cell jitter, density, ellipsoid dimensions, metric UV transform and bounded 3x3 intersection/fade. A grain-tagged sidecar in the existing alpha packet carries metric UV and compact parameters, not another mesh or persistent point cloud. Flat and mixed GPU-refit publications retain original triangle/node ABIs and four Vulkan storage bindings. The maximum positive ray correction is bounded by two grain heights and the 0.6 direction admission; traversal visits base intersections up to best+padding, then updates best only for an accepted closer positive hit. CPU oracle, MSL and GLSL implement the same projected-footprint policy. Grain chart/normal/precision and normal texture binding proof are checked; a fixed refit tail must match actual grain prefix triangles byte-for-byte, and GPU-only suffix remains strict. Shared global limits plus a maximum of 8192 grain triangles. Model capture, GeometryScene's actual retained base route and TerraWeave host explicitly opt in, sharing existing alpha publication lifetime and opaque fallback rules. Material/geometry revision or source changes refuse publication. This is not a continuous height-field or composite grain-on-height implementation, not a fully displaced receiver, and not a general solid (base footprint clipping, front-facing and steep-ray restrictions remain). Luma's existing 20 mm receiver bias and 1 mm hit cutoff remain unchanged; this does not prove micrometre self-shadowing. Checked terrain analytic palette/combined height, nonplanar or nonmetric charts, alpha+grain, GPU-only MACRO and displaced receiver parity remain excluded. No production activation. Authored recording/CPU regressions for positive hits beyond base segment, nearest ordering, footprint fade, chart refusal, exact fixed prefix matching, both backend publication and actual retained ModelDraw. Full build, CTest, catalog, shader compilation, real GPU rendering/performance NOT RUN.
+
+## Stage 6c7k11b — common spatial morph height reference
+
+Stage 6c7k11b: shared selected-surface spatial morph CPU reference and strict invariant-height Luma extraction. Nonconstant, rounding-dependent morph remains excluded from checked Luma until native parity is proved; explicit CPU MACRO reference opt-in only.
+
+The existing seam planner and selected surface visitor now share one
+height evaluation using fine and parent atlas spacing, triangular coarse
+interpolation, edge smoothstep and optional pinned ownership-tile weight.
+A whole ring has no tile pin. Displacement still forces effective morph
+zero; a CPU seam replacement cannot mix with active spatial morph.
+The CPU reference explicitly distinguishes interpolation-independent
+heights (inactive blend, pinned edge, shared parent sample, constant
+parent neighbourhood) from rounding-dependent interpolation. Checked
+Luma extraction accepts a nonzero morph mask only when every referenced
+vertex is invariant. It refuses the whole candidate on the first
+rounding-dependent vertex. No new mesh, GPU cache or simulation owner.
+The ordinary selected-surface visitor still refuses morph unless its
+budget explicitly enables allowReferenceMorph; heightReferenceOnly
+marks a result containing rounding-dependent heights. This is NOT a
+native GPU visibility certificate or temporal snap/motion-vector proof.
+Authored CPU regression checks, native build and CTest NOT RUN.
