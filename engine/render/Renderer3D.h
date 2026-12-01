@@ -1536,8 +1536,9 @@ public:
     }
     bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out,
                         macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
-                        std::span<const macro::ScreenTilePreference> history={})const {
-        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history);
+                        std::span<const macro::ScreenTilePreference> history={},
+                        macro::ScreenTileQualityPolicy quality=macro::ScreenTileQualityPolicy::QualityFirst)const {
+        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history,quality);
     }
     // Experimental per-view replay hook. Registered after beginScene and
     // before render, consumed once after the final opaque draw (including
@@ -1582,6 +1583,9 @@ public:
         uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
         uint32_t retainedTiles=0,deferredPromotions=0,submissionJobLimit=0;
         uint64_t drawAttempts=0;
+        // Planned/encoded work counters, not GPU completion or refined-pixel coverage.
+        uint32_t replayJobLimit=0,drawLimitedJobs=0,uniqueDemands=0,skippedTiles=0,downgradedTiles=0;
+        uint64_t replayDrawsPerPass=0,plannedSamples=0,plannedPixels=0,encodedSamples=0,encodedPixels=0;
         bool unsupportedScene=false;
     };
     const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}

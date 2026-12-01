@@ -6,8 +6,7 @@ description: Author and integrate MACRO virtual material microgeometry for sand,
 # MACRO
 
 Read docs/macro.md, docs/features/macro-microgeometry.json and the latest
-docs/handoffs/macro-stage*.md. Current stages are CPU reference planning, normal-height reconstruction, material import and virtual points only; do not
-claim rendered grains, GPU parity or performance from virtual counts.
+docs/handoffs/macro-stage*.md. Current source includes opt-in renderer tile replay, material authoring and resident relief; full native build, GPU parity and measured performance remain pending. Do not claim rendered grains or GPU performance from virtual counts or encoded work.
 
 Use engine/render/Macro.h and the in-tree AIVERSE::macro target.
 Supply stable surface IDs, absolute lattice cell origins, immutable profiles
@@ -417,6 +416,20 @@ transaction. Missing provenance, incompatible or evicted source, or
 optional allocation failure leaves fallback. Later separate layer edits
 and unconnected hosts may still fall back; renderer generation checks
 remain mandatory. TerraWeave remains delegated.
+
+### Stage 17A — adaptive replay admission
+
+Automatic local tile replay uses CoverageFirst: admit complete 2x2 tiles
+before promoting to 4x4 with leftover samples, preserving material rank,
+centre retention and promotion delay. Explicit callbacks retain
+QualityFirst. Cache ranking per unique demand. Before ending the main
+opaque pass, clamp jobs by the existing fence-owned scratch capacity and
+the complete selected inventory's three-pass worst-case draw cost.
+Never omit occluders to meet the cap. Inspect replayJobLimit,
+drawLimitedJobs, replayDrawsPerPass, uniqueDemands, skippedTiles,
+downgradedTiles, plannedSamples/Pixels and encodedSamples/Pixels.
+These count admitted/encoded work, not GPU timing or proven coverage.
+Native throughput, adaptive timing and default enablement remain pending.
 
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native

@@ -2446,7 +2446,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
     for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
     macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
     macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
-    macro::SelectedOpaqueReplayBudget draws{65536,true};
+    macro::SelectedOpaqueReplayBudget draws{macro::maxSelectedOpaqueReplayDraws,true};
     for(const auto& tile:ctx.plan.tiles){
         if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
         macro::ScreenGrid grid;
@@ -2463,9 +2463,11 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
             },macro::defaultTileFeatherPixels);
         if(!ok){++macroLocalTileStats_.failed;break;}
         ++macroLocalTileStats_.encoded;
+        macroLocalTileStats_.encodedSamples+=tile.sampleCount();
+        macroLocalTileStats_.encodedPixels+=tile.pixelCount();
         if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
     }
-    macroLocalTileStats_.drawAttempts=65536-draws.remainingDraws;
+    macroLocalTileStats_.drawAttempts=macro::maxSelectedOpaqueReplayDraws-draws.remainingDraws;
 }
 
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
@@ -2725,12 +2727,37 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             macro::ScreenTileHistory* history;
             ~FinishMacroHistory(){if(history)history->finish();}
         } finishMacroHistory{history};
-        const uint32_t jobs=automaticMacro?
+        uint32_t jobs=automaticMacro?
             std::min(macroJobs,macroTileScratch_.availableStableJobs(*dev_)):macroJobs;
-        if(automaticMacro)macroLocalTileStats_.submissionJobLimit=jobs;
+        if(automaticMacro){
+            macroLocalTileStats_.submissionJobLimit=jobs;
+            // Do not close the native pass or allocate scratch when the
+            // exact three-pass replay cannot fit even one complete tile.
+            if(jobs){
+                uint64_t cost=0;
+                if(!macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)){
+                    macroLocalTileStats_.unsupportedScene=true;jobs=0;
+                }else{
+                    macroLocalTileStats_.replayDrawsPerPass=cost;
+                    const uint32_t limited=macro::limitScreenTileReplayJobs(jobs,cost,macro::maxSelectedOpaqueReplayDraws);
+                    macroLocalTileStats_.drawLimitedJobs=jobs-limited;jobs=limited;
+                }
+            }
+            macroLocalTileStats_.replayJobLimit=jobs;
+        }
         const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
-        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,jobs,plan,macroOrder,preferences)&&
-           plan.width==uint32_t(sw)&&plan.height==uint32_t(sh)&&!plan.tiles.empty()){
+        const auto quality=automaticMacro?macro::ScreenTileQualityPolicy::CoverageFirst:
+            macro::ScreenTileQualityPolicy::QualityFirst;
+        const bool validPlan=fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,jobs,plan,macroOrder,preferences,quality)&&
+            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh);
+        if(automaticMacro&&validPlan){
+            macroLocalTileStats_.uniqueDemands=plan.uniqueDemands;
+            macroLocalTileStats_.skippedTiles=plan.skippedTiles;
+            macroLocalTileStats_.downgradedTiles=plan.downgradedTiles;
+            macroLocalTileStats_.plannedSamples=plan.sampleCount;
+            for(const auto& tile:plan.tiles)macroLocalTileStats_.plannedPixels+=tile.pixelCount();
+        }
+        if(validPlan&&!plan.tiles.empty()){
             static std::atomic<uint64_t> nextMacroViewEpoch{1};
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
             if(epoch){

@@ -12,6 +12,7 @@
 namespace aiverse::render::macro {
 
 constexpr uint32_t maxSelectedOpaqueCommands=65536;
+constexpr uint64_t maxSelectedOpaqueReplayDraws=65536;
 enum class SelectedOpaqueKind : uint8_t {
     Mesh, ModelDirect, ModelCanonical, CpuMdi, GpuIndirect, StrataIndirect, GpuIcb
 };
@@ -150,7 +151,7 @@ private:
 // command count of GPU-selected clusters. Raster-site budgets alone do not
 // bound a scene with many overlapping primitives.
 struct SelectedOpaqueReplayBudget {
-    uint64_t remainingDraws=65536;
+    uint64_t remainingDraws=maxSelectedOpaqueReplayDraws;
     bool requireCheckedDraws=false; // production uses strict native RHI encode status
 };
 

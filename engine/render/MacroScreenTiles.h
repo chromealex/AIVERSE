@@ -82,6 +82,15 @@ struct ScreenTileDemand {
     uint32_t id=0,priority=0,samplesPerAxis=2;
 };
 enum class ScreenTileOrder : uint8_t { Scanline, CentreFirst };
+enum class ScreenTileQualityPolicy : uint8_t { QualityFirst, CoverageFirst };
+
+// A full tile always replays the exact opaque inventory three times.
+// Divide before multiplying: even untrusted UINT64_MAX costs are safe.
+// A zero cost is not a valid sealed opaque inventory.
+inline uint32_t limitScreenTileReplayJobs(uint32_t jobs,uint64_t drawsPerPass,
+                                          uint64_t drawBudget) noexcept {
+    return drawsPerPass?uint32_t(std::min<uint64_t>(jobs,drawBudget/3u/drawsPerPass)):0u;
+}
 
 // Squared distance in doubled native pixel coordinates (exact integer
 // arithmetic, including clipped right/bottom tiles). No time-varying
@@ -157,21 +166,31 @@ private:
     std::vector<ScreenTilePreference> previous_,staged_;
 };
 
-// Bounded sparse planning, O(D log D) without history and O(D log D log H)
-// with H bounded preferences; O(D) storage, no scan of the viewport. Merge duplicate demands with max priority and max rate;
-// schedule by descending priority then optional centre distance and tile ID. Admit whole
-// tiles at 4x4, downgrade to 2x2 if necessary, otherwise leave native.
+// Bounded sparse planning: O(D log D + D log H), O(D) storage, no
+// scan of the viewport. Cache centre/history ranking once per unique tile.
+// Merge duplicate demands with max priority and max rate; schedule by
+// descending priority, optional centre distance and tile ID.
+// QualityFirst retains the original greedy requested-rate policy.
+// CoverageFirst admits whole tiles at 2x2 before spending remaining
+// budget on 4x4 upgrades in the same ranked order, respecting history.
 // On malformed input preserve out. On budget exhaustion retain a valid
 // partial set of whole tiles, with no overlapping or partially sampled tile.
 inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDemand> demands,
         uint64_t budget,uint32_t maxJobs,ScreenTilePlan& out,
         ScreenTileOrder order=ScreenTileOrder::Scanline,
-        std::span<const ScreenTilePreference> history={}) {
-    if((order!=ScreenTileOrder::Scanline&&order!=ScreenTileOrder::CentreFirst)||
+        std::span<const ScreenTilePreference> history={},
+        ScreenTileQualityPolicy quality=ScreenTileQualityPolicy::QualityFirst) {
+    if((quality!=ScreenTileQualityPolicy::QualityFirst&&quality!=ScreenTileQualityPolicy::CoverageFirst)||
+       (order!=ScreenTileOrder::Scanline&&order!=ScreenTileOrder::CentreFirst)||
        !validScreenTileExtent(w,h)||demands.size()>maxScreenTileDemands||
        budget>maxScreenTileSampleBudget||maxJobs>maxScreenTileJobs)return false;
     if(history.size()>maxScreenTileJobs)return false;
-    std::vector<ScreenTileDemand> pending;
+    struct RankedDemand {
+        ScreenTileDemand demand;
+        const ScreenTilePreference* prior=nullptr;
+        uint64_t distance=0;
+    };
+    std::vector<RankedDemand> pending;
     pending.reserve(demands.size());
     const uint64_t tileCount=uint64_t(screenTileColumns(w))*screenTileColumns(h);
     uint32_t previousId=0;bool firstHistory=true;
@@ -187,49 +206,61 @@ inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDema
     };
     for(const auto& d:demands){
         if(d.id>=tileCount||(d.samplesPerAxis!=2&&d.samplesPerAxis!=4))return false;
-        pending.push_back(d);
+        pending.push_back({d});
     }
-    std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b){return a.demand.id<b.demand.id;});
     size_t unique=0;
-    for(const auto& d:pending){
-        if(unique&&pending[unique-1].id==d.id){
-            auto& current=pending[unique-1];
+    for(const auto& item:pending){
+        const auto& d=item.demand;
+        if(unique&&pending[unique-1].demand.id==d.id){
+            auto& current=pending[unique-1].demand;
             current.priority=std::max(current.priority,d.priority);
             current.samplesPerAxis=std::max(current.samplesPerAxis,d.samplesPerAxis);
-        }else pending[unique++]=d;
+        }else pending[unique++]=item;
     }
     pending.resize(unique);
-    std::sort(pending.begin(),pending.end(),[&](const auto& a,const auto& b){
-        if(a.priority!=b.priority)return a.priority>b.priority;
+    for(auto& c:pending){
+        c.prior=preference(c.demand.id);
         if(order==ScreenTileOrder::CentreFirst){
-            const auto distance=[&](uint32_t id){
-                const auto d=screenTileCentreDistance(w,h,id);
-                return preference(id)?d-std::min(d,screenTileRetentionBias):d;
-            };
-            const auto da=distance(a.id),db=distance(b.id);
-            if(da!=db)return da<db;
+            c.distance=screenTileCentreDistance(w,h,c.demand.id);
+            if(c.prior)c.distance-=std::min(c.distance,screenTileRetentionBias);
         }
-        return a.id<b.id;
+    }
+    std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b){
+        if(a.demand.priority!=b.demand.priority)return a.demand.priority>b.demand.priority;
+        if(a.distance!=b.distance)return a.distance<b.distance;
+        return a.demand.id<b.demand.id;
     });
     ScreenTilePlan p;
     p.width=w;p.height=h;p.uniqueDemands=uint32_t(unique);
     p.tiles.reserve(std::min<size_t>(unique,maxJobs));
-    for(const auto& d:pending){
+    const bool coverageFirst=quality==ScreenTileQualityPolicy::CoverageFirst;
+    std::vector<size_t> upgrades;
+    if(coverageFirst)upgrades.reserve(std::min<size_t>(unique,maxJobs));
+    for(const auto& c:pending){
+        const auto& d=c.demand;
         if(p.tiles.size()>=maxJobs){++p.skippedTiles;continue;}
         ScreenTile t;
         if(!makeScreenTile(w,h,d.id,d.samplesPerAxis,t))return false;
-        const auto* prior=preference(d.id);
+        const auto* prior=c.prior;
         // Only hold a previously encoded lower rate. A new demand keeps
         // the normal quality policy; higher material priority always wins.
         const bool defer=prior&&prior->rate==2&&d.samplesPerAxis==4&&
             prior->lowRateFrames<screenTilePromotionFrames;
-        if(defer)t.samplesPerAxis=2;
+        if(defer||coverageFirst)t.samplesPerAxis=2;
         if(t.sampleCount()>budget-p.sampleCount&&t.samplesPerAxis==4)t.samplesPerAxis=2;
         if(t.sampleCount()>budget-p.sampleCount){++p.skippedTiles;continue;}
         if(t.samplesPerAxis!=d.samplesPerAxis)++p.downgradedTiles;
         if(defer)++p.deferredPromotions;
         if(prior)++p.retainedTiles;
+        if(coverageFirst&&!defer&&d.samplesPerAxis==4)upgrades.push_back(p.tiles.size());
         p.sampleCount+=t.sampleCount();p.tiles.push_back(t);
+    }
+    for(const size_t index:upgrades){
+        auto& t=p.tiles[index];
+        const uint64_t extra=t.pixelCount()*12u; // 16 - 4 samples per pixel
+        if(extra>budget-p.sampleCount)continue;
+        t.samplesPerAxis=4;p.sampleCount+=extra;--p.downgradedTiles;
     }
     p.budgetLimited=p.skippedTiles||p.downgradedTiles;
     out=std::move(p);return true;

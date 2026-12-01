@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 15C2a/b renderer demand, raster crop and exact tile attachment GPU gather; live frontmost tile producer and scene composition/native acceptance pending.
+Status: Stage 17A coverage-first adaptive local replay source integration; opt-in only, full native build and visual/performance acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -1352,6 +1352,30 @@ including after shared-cache promotion.
 Studio preview and runtime source integration are not full Studio/engine
 build, real Metal/Vulkan visual validation or release readiness.
 TerraWeave remains delegated.
+
+### Stage 17A — coverage-first local replay admission
+
+Automatic local HDR tile replay chooses complete 2x2 tiles by current
+material priority, retained centre rank and stable ID, then spends any
+remaining sample budget on 4x4 promotions in that same order. Historical
+promotion delays still apply. Explicit callbacks and the public sparse
+planner default to QualityFirst (the original requested-rate greedy
+algorithm). Clip-edge tiles charge their actual pixel count. Ranking
+keys are cached once per unique demand, not recomputed inside sort.
+
+Before closing the main opaque encoder, cap automatic jobs by both real
+completed/free scratch availability and the worst-case exact selected
+opaque command count for all three raster passes. If no complete replay
+fits, preserve the native pass and colour. Keep the existing independent
+raster, compute, draw, fence and native-depth guards at execution. No
+visibility inference from AABBs and no skipping individual occluders.
+
+Renderer diagnostics expose unique demands, skipped and downgraded tiles,
+scratch submission limit, replay job limit, draw-limited jobs, estimated
+draws per pass, planned/encoded samples and native pixel footprints.
+Encoded work is not proof of GPU completion or refined-pixel coverage.
+No GPU timing-driven feedback, larger scratch throughput, or default
+enablement is claimed. Terrain remains delegated.
 
 ## Verification
 

@@ -161,13 +161,14 @@ public:
     }
     bool plan(uint64_t sampleBudget,uint32_t maxJobs,ScreenTilePlan& out,
               ScreenTileOrder order=ScreenTileOrder::Scanline,
-              std::span<const ScreenTilePreference> history={})const {
+              std::span<const ScreenTilePreference> history={},
+              ScreenTileQualityPolicy quality=ScreenTileQualityPolicy::QualityFirst)const {
         if(!active())return false;
         std::vector<ScreenTileDemand> demands;
         demands.reserve(demands_.size());
         for(const auto& [id,d]:demands_){(void)id;demands.push_back(d);}
         ScreenTilePlan p;
-        if(!planScreenTiles(width_,height_,demands,sampleBudget,maxJobs,p,order,history))return false;
+        if(!planScreenTiles(width_,height_,demands,sampleBudget,maxJobs,p,order,history,quality))return false;
         p.budgetLimited|=stats_.truncated;
         out=std::move(p);return true;
     }

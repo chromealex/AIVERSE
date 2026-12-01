@@ -241,6 +241,44 @@ int main(){
     assert(!planScreenTiles(160,160,full,16384,1,focus,static_cast<ScreenTileOrder>(255))&&
            focus.tiles[0].id==previous);
 
+    // Automatic coverage-first allocates complete 2x2 tiles before upgrading
+    // requested 4x4 quality. Explicit callers keep the old greedy behavior.
+    const std::array<ScreenTileDemand,3> coverageDemands{{{0,3,4},{1,2,4},{2,1,2}}};
+    ScreenTilePlan greedy,coverage;
+    assert(planScreenTiles(96,32,coverageDemands,16384,3,greedy));
+    assert(greedy.tiles.size()==1&&greedy.tiles[0].samplesPerAxis==4);
+    assert(planScreenTiles(96,32,coverageDemands,16384,3,coverage,ScreenTileOrder::Scanline,{},
+        ScreenTileQualityPolicy::CoverageFirst));
+    assert(coverage.tiles.size()==3&&coverage.sampleCount==12288&&coverage.downgradedTiles==2&&
+           coverage.skippedTiles==0&&coverage.budgetLimited);
+    assert(coverage.tiles[0].id==0&&coverage.tiles[1].id==1&&coverage.tiles[2].id==2);
+    assert(planScreenTiles(96,32,coverageDemands,24576,3,coverage,ScreenTileOrder::Scanline,{},
+        ScreenTileQualityPolicy::CoverageFirst));
+    assert(coverage.sampleCount==24576&&coverage.tiles[0].samplesPerAxis==4&&
+           coverage.tiles[1].samplesPerAxis==2&&coverage.tiles[2].samplesPerAxis==2&&coverage.downgradedTiles==1);
+    const std::array<ScreenTilePreference,1> held{{{0,2,1}}};
+    assert(planScreenTiles(96,32,coverageDemands,24576,3,coverage,ScreenTileOrder::Scanline,held,
+        ScreenTileQualityPolicy::CoverageFirst));
+    assert(coverage.tiles[0].samplesPerAxis==2&&coverage.tiles[1].samplesPerAxis==4&&
+           coverage.deferredPromotions==1&&coverage.retainedTiles==1&&coverage.sampleCount==24576);
+    auto permutedCoverage=coverageDemands;std::reverse(permutedCoverage.begin(),permutedCoverage.end());
+    assert(planScreenTiles(96,32,permutedCoverage,24576,3,greedy,ScreenTileOrder::Scanline,held,
+        ScreenTileQualityPolicy::CoverageFirst));
+    for(size_t i=0;i<coverage.tiles.size();++i)
+        assert(greedy.tiles[i].id==coverage.tiles[i].id&&greedy.tiles[i].samplesPerAxis==coverage.tiles[i].samplesPerAxis);
+    const std::array<ScreenTileDemand,2> clippedCoverage{{{0,10,4},{1,9,4}}};
+    assert(planScreenTiles(33,32,clippedCoverage,4224,2,coverage,ScreenTileOrder::Scanline,{},
+        ScreenTileQualityPolicy::CoverageFirst));
+    assert(coverage.tiles.size()==2&&coverage.sampleCount==4224&&coverage.tiles[1].width==1&&coverage.downgradedTiles==2);
+    assert(!planScreenTiles(33,32,clippedCoverage,4224,2,coverage,ScreenTileOrder::Scanline,{},
+        static_cast<ScreenTileQualityPolicy>(255))&&coverage.sampleCount==4224);
+    assert(limitScreenTileReplayJobs(8,1,65536)==8);
+    assert(limitScreenTileReplayJobs(8,10000,65536)==2);
+    assert(limitScreenTileReplayJobs(8,21845,65536)==1);
+    assert(limitScreenTileReplayJobs(8,21846,65536)==0);
+    assert(limitScreenTileReplayJobs(8,0,65536)==0&&limitScreenTileReplayJobs(8,UINT64_MAX,65536)==0);
+    assert(limitScreenTileReplayJobs(0,1,65536)==0);
+
     // Temporal selection consumes only actually encoded tiles from the
     // preceding matching view, never stale coverage or a planned failure.
     ScreenTileHistory history,anotherView;
