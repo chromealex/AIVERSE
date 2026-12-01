@@ -719,7 +719,7 @@ target_compile_features(aiverse_macro PUBLIC cxx_std_20)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on aiverse_models.
 target_link_libraries(aiverse_models PRIVATE aiverse_macro)
-# Optional meshless GPU evaluator. No live renderer visibility/resolve hook yet.
+# Meshless GPU evaluator shared by the opt-in renderer tile path and fixtures.
 add_library(aiverse_macro_gpu STATIC engine/render/MacroGpuScreen.cpp)
 add_library(AIVERSE::macro_gpu ALIAS aiverse_macro_gpu)
 target_link_libraries(aiverse_macro_gpu PUBLIC aiverse_macro)
@@ -1677,6 +1677,10 @@ if(AIVERSE_VULKAN)
 endif()
 target_link_libraries(aiverse_runtime PUBLIC aiverse_engine aiverse_models aiverse_imgui aiverse_pack aiverse_zstd_dec aiverse_plugins)
 target_link_libraries(aiverse_runtime PUBLIC aiverse_postfx_data aiverse_shader_graph)   # postfx agent
+# Renderer3D owns MACRO tile replay even when the optional path is off.
+# Keep the evaluator dependency on the runtime owner, not on individual
+# applications. The client archive forwards these PUBLIC link libraries.
+target_link_libraries(aiverse_runtime PUBLIC aiverse_macro_gpu)
 if(AIVERSE_WITH_DLSS)
     find_library(AIVERSE_NGX_LIBRARY NAMES nvsdk_ngx_d nvsdk_ngx_s
         PATHS "${AIVERSE_DLSS_SDK_DIR}/lib/Windows_x86_64/x64" "${AIVERSE_DLSS_SDK_DIR}/lib/Windows_x86_64/x86_64"
@@ -2292,6 +2296,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_tests tests/tests.cpp)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_i18n aiverse_pack_writer aiverse_models)
     target_link_libraries(aiverse_tests PRIVATE aiverse_postfx_data)   # postfx agent
+    # This recording-RHI target compiles Renderer3D directly rather than
+    # inheriting the runtime target's evaluator dependency.
+    target_link_libraries(aiverse_tests PRIVATE aiverse_macro_gpu)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_game_audio aiverse_audiopack)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game_fx)
     target_link_libraries(aiverse_tests PRIVATE aiverse_net_city aiverse_net_city_meta)   # the city server (agent-gta2)

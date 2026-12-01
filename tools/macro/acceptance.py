@@ -174,7 +174,12 @@ def main():
         return run.finish()
     if run.compile("core_build", CORE.values()):
         run.tests("core_ctest", tuple(CORE))
-    run.compile("runtime_build", ["aiverse_runtime", "aiverse_game_view", "aiversemcp"])
+    if run.compile("runtime_build", ["aiverse_runtime", "aiverse_game_view", "aiversemcp"]):
+        # An OBJECT library can compile with unresolved evaluator references.
+        # Require the actual game client link even when Studio is disabled.
+        run.compile("runtime_client_link", ["aiverse_client"])
+    else:
+        run.record("runtime_client_link", "BLOCKED", reason="runtime_build failed")
     run.tests("skills_ctest", SKILLS)
     if args.backend != "cpu":
         name = "macro_gpu_screen_" + args.backend

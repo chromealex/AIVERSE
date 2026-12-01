@@ -26,13 +26,13 @@ int main(){
     governor.observe(1,100,1.0,1,1);
     assert(!governor.limits().timingFresh&&governor.limits().tier==ReplayLoadTier::Balanced);
     uint64_t timingFrame=1,sequence=100;
-    const auto sample=[&](double ms){
+    const auto observeTimingSample=[&](double ms){
         ++timingFrame;++sequence;
         governor.observe(timingFrame,sequence,ms,timingFrame,timingFrame);
     };
-    for(uint32_t i=0;i<macroSlowSamples;++i)sample(30);
+    for(uint32_t i=0;i<macroSlowSamples;++i)observeTimingSample(30);
     assert(governor.limits().tier==ReplayLoadTier::Medium&&governor.limits().viewJobs==1);
-    for(uint32_t i=0;i<macroTimingCooldown+macroSlowSamples;++i)sample(30);
+    for(uint32_t i=0;i<macroTimingCooldown+macroSlowSamples;++i)observeTimingSample(30);
     assert(governor.limits().tier==ReplayLoadTier::Low&&governor.limits().samplesPerPixel==4);
     // Dropout keeps reduced quality, never promotes. Duplicates do not
     // advance the recovery streak; a missing fence cannot be evidence.
@@ -41,16 +41,17 @@ int main(){
         governor.observe(timingFrame,sequence,1.0,1,timingFrame);
     }
     assert(governor.limits().tier==ReplayLoadTier::Low&&!governor.limits().timingFresh);
-    for(uint32_t i=0;i<macroFastSamples;++i)sample(1);
+    for(uint32_t i=0;i<macroFastSamples;++i)observeTimingSample(1);
     assert(governor.limits().tier==ReplayLoadTier::Medium);
-    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)sample(1);
+    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)observeTimingSample(1);
     assert(governor.limits().tier==ReplayLoadTier::Balanced);
-    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)sample(1);
+    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)observeTimingSample(1);
     assert(governor.limits().tier==ReplayLoadTier::Burst&&governor.limits().submissionJobs==3);
     const auto accepted=governor.limits().sampleSequence;
     governor.observe(timingFrame,++sequence,100.0,timingFrame,timingFrame);
     assert(governor.limits().sampleSequence==accepted);
-    governor.observe(++timingFrame,sequence,1.0,0,timingFrame);
+    ++timingFrame;
+    governor.observe(timingFrame,sequence,1.0,0,timingFrame);
     assert(!governor.limits().timingFresh&&governor.limits().tier==ReplayLoadTier::Balanced);
     AdaptiveReplayGovernor independent;
     assert(independent.limits().tier==ReplayLoadTier::Balanced&&!independent.limits().timingFresh);
@@ -331,9 +332,9 @@ int main(){
     assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&focus.tiles[0].id==24);
     assert(screenTileCentreDistance(65,67,4)<screenTileCentreDistance(65,67,8));
     assert(screenTileCentreDistance(65,67,9)==UINT64_MAX);
-    const auto previous=focus.tiles[0].id;
+    const auto previousFocusTileId=focus.tiles[0].id;
     assert(!planScreenTiles(160,160,full,16384,1,focus,static_cast<ScreenTileOrder>(255))&&
-           focus.tiles[0].id==previous);
+           focus.tiles[0].id==previousFocusTileId);
 
     // Automatic coverage-first allocates complete 2x2 tiles before upgrading
     // requested 4x4 quality. Explicit callers keep the old greedy behavior.
