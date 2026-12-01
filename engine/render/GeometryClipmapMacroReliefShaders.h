@@ -103,10 +103,8 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
     // VT variants already declare the canonical four-tap helper. Direct
     // variants use the SAME helper rather than another detile hash/phase.
     const std::string combinedG=std::string(vt?"":kTerrainVirtualTapGLSL)+
-        "\nconst bool terrainMacroCombinedVirtual="+(vt?"true":"false")+";\n"+
         macro::kBoundedReliefSearchGlsl+kTerrainMacroCombinedReliefGLSL;
     const std::string combinedM=std::string(vt?"":kTerrainVirtualTapMSL)+
-        "\nconstant bool terrainMacroCombinedVirtual="+(vt?"true":"false")+";\n"+
         macro::kBoundedReliefSearchMsl+kTerrainMacroCombinedReliefMSL;
     terrainVirtualReplace(s.fragment,"void main() {",
         terrainMacroHeightGlsl()+kTerrainMacroReliefGuardGLSL+kTerrainMacroCompositeSlotsGLSL+
@@ -140,9 +138,10 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
         (c.weight>0.0&&c.weight<1.0&&c.baseSlot!=c.overlaySlot);
     TerrainMacroCombinedRay macroCombinedRay;
     bool macroCombinedEligible=false;
+    bool macroBlendHeightDirect=true;
     if(macroControlValid&&macroCombinedRequested)
         macroCombinedEligible=terrainMacroPrepareCombined(c,cell,v_position,macroGeom,px,py,u_camPos.xyz,
-            ms,terrainMacroSubstrateSlot(u_terrainGrains[int(c.overlaySlot)]),macroCombinedRay);
+            macroBlendHeightDirect,ms,terrainMacroSubstrateSlot(u_terrainGrains[int(c.overlaySlot)]),macroCombinedRay);
     bool macroTerrainEligible=macroControlValid&&(macroCombinedRequested?macroCombinedEligible:
         (mg.keys.w==0u?terrainMacroGrainEligible(c,cell,p,dx,dy,macroGeom,mg):
         terrainMacroReliefEligible(c,cell,p,dx,dy,macroGeom,ms,reliefUV,reliefDx,reliefDy)));)GLSL");
@@ -160,12 +159,25 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
         (c.weight>0.0f&&c.weight<1.0f&&c.baseSlot!=c.overlaySlot);
     TerrainMacroCombinedRay macroCombinedRay;
     bool macroCombinedEligible=false;
+    bool macroBlendHeightDirect=true;
     if(macroControlValid&&macroCombinedRequested)
         macroCombinedEligible=terrainMacroPrepareCombined(u,tex6,c,cell,in.world,macroGeom,px,py,f.camPos.xyz,
-            ms,terrainMacroSubstrateSlot(macroGrains.slots[c.overlaySlot]),macroCombinedRay);
+            macroBlendHeightDirect,ms,terrainMacroSubstrateSlot(macroGrains.slots[c.overlaySlot]),macroCombinedRay);
     bool macroTerrainEligible=macroControlValid&&(macroCombinedRequested?macroCombinedEligible:
         (mg.keys.w==0u?terrainMacroGrainEligible(u,c,cell,p,dx,dy,macroGeom,mg,macroTerrain.chartOffset.xy):
         terrainMacroReliefEligible(u,c,cell,p,dx,dy,macroGeom,ms,reliefUV,reliefDx,reliefDy)));)MSL");
+    // The PBR shader already uses the negative VT layer sentinel to
+    // sample the bound direct height array. Read that exact immutable
+    // U3 routing decision, rather than infer continuity from VT residency
+    // or from the availability of a direct fallback texture.
+    if(vt){
+        terrainVirtualReplace(s.fragment,"bool macroBlendHeightDirect=true;",
+            "bool macroBlendHeightDirect=u_virtualLayers[int(macroSlot)].z==-1&&"
+            "u_virtualLayers[int(c.overlaySlot)].z==-1;");
+        terrainVirtualReplace(s.metal,"bool macroBlendHeightDirect=true;",
+            "bool macroBlendHeightDirect=v.virtualLayers[macroSlot].z==-1&&"
+            "v.virtualLayers[c.overlaySlot].z==-1;");
+    }
     if(trace){
         terrainVirtualReplace(s.fragment,
             "MacroRayHit hit=macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,\n"
