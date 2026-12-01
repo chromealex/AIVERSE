@@ -434,7 +434,7 @@ namespace aiverse::render::shaders {
     "    vec2(-0.29853255, 0.78175370), vec2(-0.31085520, -0.78546678), vec2(0.76719649, 0.37279801), vec2(-0.82576636, 0.24579628),\n" \
     "    vec2(0.44750035, -0.74678107), vec2(0.17638381, 0.86228870), vec2(-0.72078458, -0.52266675), vec2(0.89551311, -0.10274371),\n" \
     "    vec2(-0.59891828, 0.68988219), vec2(-0.02475624, -0.92716389), vec2(0.65623978, 0.67904063), vec2(-0.96645424, -0.05887443));\n" \
-    "float shadowAtSurface(vec3 wpos, vec3 n, float diffusion) {\n" \
+    "float shadowAtSurfaceMetric(vec3 wpos, vec3 n, float diffusion, bool stablePlane) {\n" \
     "    if (u_quality.y < 0.5) return 1.0;\n" \
     "    vec3 L = normalize(u_sunDir.xyz);\n" \
     "    float k = 1.0 - clamp(dot(n, L), 0.0, 1.0);          // grazing surfaces need the most offset\n" \
@@ -459,6 +459,19 @@ namespace aiverse::render::shaders {
     "#if defined(SKINNED) || defined(BAKED)\n" \
     "    if (u_quality.y < 1.5) gradient = vec2(0.0);\n" \
     "#endif\n" \
+    "    // Analytical receiver plane for meshless displaced fragments. Screen\n" \
+    "    // derivatives across different micro-hits are not a surface slope.\n" \
+    "    if (stablePlane) {\n" \
+    "        vec3 ax = 0.5 * vec3(u_lightViewProj[0].x, u_lightViewProj[1].x, u_lightViewProj[2].x);\n" \
+    "        vec3 ay = 0.5 * vec3(u_lightViewProj[0].y, u_lightViewProj[1].y, u_lightViewProj[2].y);\n" \
+    "        if (u_shadow.x > 0.5) ay = -ay;\n" \
+    "        vec3 az = u_shadow.y * vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z);\n" \
+    "        float denominator = dot(n, az);\n" \
+    "        gradient = vec2(0.0);\n" \
+    "        if (abs(denominator) > 1e-8)\n" \
+    "            gradient = -vec2(dot(n,ax)/max(dot(ax,ax),1e-12),\n" \
+    "                              dot(n,ay)/max(dot(ay,ay),1e-12)) * dot(az,az)/denominator;\n" \
+    "    }\n" \
     "    // Receiver-plane depth: a surface almost parallel to the sun (a wall under a near-vertical sun) has an\n" \
     "    // unbounded light-space slope, and extrapolating that plane across the filter disk lifts taps above\n" \
     "    // real casters (sun leaking under a roof as blotchy, triangular bands). Bound the slope to 2 m of\n" \
@@ -528,6 +541,7 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return s / float(n_);\n" \
     "}\n" \
+    "float shadowAtSurface(vec3 wpos, vec3 n, float diffusion) { return shadowAtSurfaceMetric(wpos,n,diffusion,false); }\n" \
     "float shadowAt(vec3 wpos, vec3 n) { return shadowAtSurface(wpos, n, 0.0); }\n"
 
 #define AIVERSE_MSL_SHADOW \
@@ -574,7 +588,7 @@ namespace aiverse::render::shaders {
     "    float2(-0.29853255, 0.78175370), float2(-0.31085520, -0.78546678), float2(0.76719649, 0.37279801), float2(-0.82576636, 0.24579628),\n" \
     "    float2(0.44750035, -0.74678107), float2(0.17638381, 0.86228870), float2(-0.72078458, -0.52266675), float2(0.89551311, -0.10274371),\n" \
     "    float2(-0.59891828, 0.68988219), float2(-0.02475624, -0.92716389), float2(0.65623978, 0.67904063), float2(-0.96645424, -0.05887443)};\n" \
-    "static float shadowAtSurface(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion) {\n" \
+    "static float shadowAtSurfaceMetric(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, bool stablePlane) {\n" \
     "    if (f.quality.y < 0.5) return 1.0;\n" \
     "    float3 L = normalize(f.sunDir.xyz);\n" \
     "    float k = 1.0 - clamp(dot(n, L), 0.0, 1.0);\n" \
@@ -593,6 +607,19 @@ namespace aiverse::render::shaders {
     "#if defined(SKINNED) || defined(BAKED)\n" \
     "    if (f.quality.y < 1.5) gradient = float2(0.0);\n" \
     "#endif\n" \
+    "    // Analytical receiver plane for meshless displaced fragments. Screen\n" \
+    "    // derivatives across different micro-hits are not a surface slope.\n" \
+    "    if (stablePlane) {\n" \
+    "        float3 ax = 0.5f * float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x);\n" \
+    "        float3 ay = 0.5f * float3(f.lightViewProj[0].y, f.lightViewProj[1].y, f.lightViewProj[2].y);\n" \
+    "        if (f.shadow.x > 0.5f) ay = -ay;\n" \
+    "        float3 az = f.shadow.y * float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z);\n" \
+    "        float denominator = dot(n, az);\n" \
+    "        gradient = float2(0.0f);\n" \
+    "        if (abs(denominator) > 1e-8f)\n" \
+    "            gradient = -float2(dot(n,ax)/max(dot(ax,ax),1e-12f),\n" \
+    "                              dot(n,ay)/max(dot(ay,ay),1e-12f)) * dot(az,az)/denominator;\n" \
+    "    }\n" \
     "    {   // receiver-plane slope bound, as in the GLSL shadowAtSurface\n" \
     "        float slopeLimit = 2.0 * length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y\n" \
     "                         / max(0.5 * length(float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x)), 1e-6);\n" \
@@ -657,6 +684,7 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return s / float(cnt);\n" \
     "}\n" \
+    "static float shadowAtSurface(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion) { return shadowAtSurfaceMetric(f,wpos,n,fragCoord,sm,ss,diffusion,false); }\n" \
     "float shadowAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss) { return shadowAtSurface(f, wpos, n, fragCoord, sm, ss, 0.0); }\n"
 
 inline const char* kLitVS =
