@@ -42,6 +42,10 @@ struct TerrainMacroImportPlan {
     std::array<TerrainMacroImportSlotEvidence,32> evidence{};
     std::array<TerrainMacroImportSlotStatus,32> status{};
     uint32_t reliefMask=0;
+    // Imported MACRO normally uses the stable direct height blend for
+    // planned relief slots, if the original owner certifies that array.
+    // Opt out to preserve virtual height blending and its ray refusal.
+    bool stableHeightBlend=true;
 };
 using TerrainMacroImportLease=std::shared_ptr<const TerrainMacroImportPlan>;
 
@@ -72,7 +76,8 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
         const std::shared_ptr<const TerrainControlPbrAssets>& base,
         const terrain::TerrainMaterialPalette& palette,
         std::span<const TerrainMacroImportSource> sources,
-        int64_t chartXcm=0,int64_t chartZcm=0,uint32_t maxIterations=256) {
+        int64_t chartXcm=0,int64_t chartZcm=0,uint32_t maxIterations=256,
+        bool stableHeightBlend=true) {
     if(!base||!base->retain||!base->markUsed||!base->repeatSamplingCertified||
        base->macroPalette||base->macroRelief||base->resolved.size()>4096||sources.size()>4096||
        chartXcm< -kGeometryClipmapLimitCm||chartXcm>kGeometryClipmapLimitCm||
@@ -80,6 +85,7 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
        !maxIterations||maxIterations>2048)return {};
     terrain::validateTerrainMaterialPalette(palette);
     TerrainMacroImportPlan next;next.base=base;next.terrainPalette=palette;
+    next.stableHeightBlend=stableHeightBlend;
     auto profiles=std::make_shared<TerrainControlMacroPalette>();
     profiles->chartXcm=chartXcm;profiles->chartZcm=chartZcm;
     auto displacement=std::make_shared<TerrainDisplacementAssets>();
