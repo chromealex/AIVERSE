@@ -33,8 +33,31 @@ cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro-stage18 --config Release --
 ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro-stage18 -C Release -R '^macro_gpu_screen_metal$' -V --output-on-failure --no-tests=error
 ```
 
-Source fix authored; the new native executable has not been run by
-the agent. Earlier passing checks apply to parent 828877dc only.
-After targeted success rerun focused acceptance on the new revision.
-Production selected-geometry replay, visual and performance gates
-remain open. No terrain changes or main merge.
+## Targeted Mac rerun — user-reported PASS (2026-12-01)
+
+After the targeted rerun command for debf6637, the user supplied:
+```text
+352: [macro-gpu] full native fixture PASS
+1/1 Test #352: macro_gpu_screen_metal ... Passed 1.88 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) = 1.91 sec
+```
+
+The native fixture's final marker follows all required point, resolve,
+capture, HDR composition and feather assertions. This is actual native
+Metal fixture evidence reported by the user, not an agent-executed run
+or a complete saved JUnit/report.json. The pasted excerpt does not
+independently print the checkout SHA or all per-case markers; attribute
+it to the requested debf6637 rerun, not a later revision.
+
+Combined latest results: 19 focused CPU/skill/Studio tests passed on
+828877dc, and the repaired Metal fixture passed on the targeted rerun.
+These are not a single 20/20 run on one revision. Only the native test
+and its diagnostics changed between these two revisions (plus docs).
+Rerun the full acceptance runner on the current checkout to obtain
+one revision-stamped report and strict JUnit evidence.
+
+Production selected-geometry replay, visual and performance gates,
+Vulkan native acceptance, and merge audit remain open. The 1.88-second
+CTest duration is not a GPU frame timing. Local replay remains opt-in.
+No terrain changes or main merge.
