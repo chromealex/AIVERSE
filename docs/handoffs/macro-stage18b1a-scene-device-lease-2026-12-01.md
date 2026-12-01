@@ -41,3 +41,33 @@ fixture compilation and native execution NOT RUN in this continuation.
 Stage 18B1 real replay/occlusion/visual assertions still pending. Stage 18A
 focused PASS remains historical evidence on 67f022c8; release_ready=false.
 No main merge.
+
+## Targeted Mac rerun — user-reported PASS (2026-12-01)
+
+Following the targeted rerun for 5bb49354, the user supplied:
+```text
+[macro-scene] PASS local 2x2 changed=424 outsidePreserved=8192 blockerPreserved=64
+[macro-scene] PASS local 4x4 changed=455 outsidePreserved=8192 blockerPreserved=64
+[macro-scene] PASS 10x closer local 4x4 changed=60 outsidePreserved=8192 blockerPreserved=0
+[macro-scene] PASS repeat and blocked fallback
+[macro-scene] production Renderer3D Metal scene PASS
+1/1 macro_renderer_metal Passed 4.59 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) = 4.61 sec
+```
+The final marker requires actual production Renderer3D/PRISMA scene
+replay, HDR differences, byte-identical native depth, unchanged pixels
+outside the selected tile, repeat and blocked fallback parity. The two
+near cases each preserve 64 checked foreground pixels; the zoom case
+has no foreground comparison. The changed-pixel counts are from a
+single 1024-pixel tile per case, not a coverage or performance metric.
+The 4.59-second test duration is not GPU frame time.
+
+This is user-reported native Metal evidence, not an independent agent
+run; the excerpt does not independently print the revision or supply
+PNG files for visual inspection. Attribute it to the requested 5bb49354
+rerun. Stage 18A unified focused PASS remains on 67f022c8; a new unified
+21-test report is pending. Stage 18B2 still needs tier/LOD and material
+coverage, camera transitions, multi-view stress, measured GPU timing
+and memory, and Vulkan. Human visual review and merge audit remain
+open. Keep local replay opt-in and release_ready=false.
