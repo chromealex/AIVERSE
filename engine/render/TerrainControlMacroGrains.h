@@ -42,6 +42,8 @@ inline std::optional<TerrainControlMacroGrainGpuUniforms> packTerrainControlMacr
 inline uint32_t terrainControlMacroTileRate(const TerrainControlMacroGrainGpuUniforms& u) {
     uint32_t rate=0;
     for(const auto& p:u.slots){
+        if(p.appearance.keys[3]!=0&&p.pigment[2]==1.f&&
+           p.appearance.keys[2]>=3&&p.grain[0]>0.f&&p.grain[3]>0.f)return 4u;
         if(p.appearance.keys[3]!=0&&p.appearance.keys[2]>=2&&p.grain[3]>0.f)
             rate=std::max(rate,2u);
         else if(p.appearance.keys[3]==0&&p.appearance.keys[2]>=3&&p.grain[0]>0.f&&p.grain[3]>0.f)
