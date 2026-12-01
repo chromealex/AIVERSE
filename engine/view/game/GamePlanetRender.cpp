@@ -102,6 +102,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::selec
        footprint.minX< -cap||footprint.minZ< -cap||footprint.maxX>cap||footprint.maxZ>cap)
         throw std::invalid_argument("Planet cave leaf selection bounds");
     const auto& b=bodies_[size_t(body)];const auto& s=*b.surf;const int G=s.gridSize();
+    if(!b.snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave selection");
     std::vector<cave::CavePlanetSurfaceSlotKey> out;
     size_t samples=0;
     const auto f=[](float x){
@@ -144,6 +145,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::selec
 std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::caveSurfaceLeafKeys(int body,size_t maxKeys)const{
     if(body<0||size_t(body)>=bodies_.size()||!bodies_[size_t(body)].surf||!maxKeys||maxKeys>65536)
         throw std::invalid_argument("Planet physical leaf enumeration");
+    if(!bodies_[size_t(body)].snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave enumeration");
     std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> result;
     for(const auto& c:bodies_[size_t(body)].chunks){
         if(c.child>=0)continue;
@@ -158,6 +160,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlot> PlanetRenderer::captureC
     if(body<0||size_t(body)>=bodies_.size()||!bodies_[size_t(body)].surf||keys.empty()||keys.size()>64)
         throw std::invalid_argument("Planet cave surface capture");
     const auto& b=bodies_[size_t(body)];const auto& s=*b.surf;
+    if(!b.snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave capture");
     const auto fixed=[](float x){if(!std::isfinite(x)||std::abs(x)>100000.f)throw std::invalid_argument("Planet cave vertex");return Fixed::fromRaw(int64_t(std::llround(double(x)*Fixed::kOne)));};
     std::vector<cave::CavePlanetSurfaceSlot> out;
     std::set<cave::CavePlanetSurfaceSlotKey> seen;
@@ -333,11 +336,11 @@ bool PlanetRenderer::bindFineSnowMesh(std::shared_ptr<const terraweave::PlanetSn
         std::shared_ptr<const Surface> substrate,const std::function<bool()>& exclusive){
     namespace tw=terraweave;
     if(!dev_||!exclusive||!exclusive())return false;
-    if(fine&&(!substrate||fine->geometry!=world_.sim||substrate->tab!=world_.sim->tab))return false;
+    if(fine&&(!substrate||!world_.sim||fine->geometry!=world_.sim||substrate->tab!=world_.sim->tab))return false;
     if(!snowFineDirty_&&fine==snowFine_&&(!fine||substrate==snowSubstrate_))return true;
-    if(fine&&!fine->valid())return false;
+    if((fine&&!fine->valid())||caveSurfaceRevision_==UINT64_MAX)return false;
     if(!dev_->waitForResourceIdle()||!exclusive())return false;
-    if(!fine){clearSnowFineBuffers(*dev_);return true;}
+    if(!fine){clearSnowFineBuffers(*dev_);++caveSurfaceRevision_;return true;}
     // No parent fallback on affected bodies: stage their entire complete
     // physical leaf cover. Reject unsupported trees and heavy requests.
     std::vector<std::vector<SnowLeaf>> staged(bodies_.size());
@@ -467,7 +470,7 @@ bool PlanetRenderer::bindFineSnowMesh(std::shared_ptr<const terraweave::PlanetSn
     clearSnowFineBuffers(*dev_);
     for(size_t i=0;i<bodies_.size();++i)bodies_[i].snowLeaves=std::move(staged[i]);
     snowFine_=std::move(fine);snowSubstrate_=std::move(substrate);snowFineDirty_=false;
-    return true;
+    ++caveSurfaceRevision_;return true;
 }
 
 void PlanetRenderer::freeChunk(gfx::Device& dev, Chunk& c) {
