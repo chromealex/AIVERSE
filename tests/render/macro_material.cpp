@@ -276,6 +276,8 @@ static void testSurfaceGraph(){
         assert(hi>lo+.05f);
         assert(tg::sampleMacroMorph(s,.23f,.27f,8)==0.f);
     }
+    assert(tg::properties("macroHeight")["amplitudeMetres"]["default"].toDouble()>0);
+    assert(tg::properties("macroGrains")["featureMetresU"]["min"].toDouble()>0);
     bool threw=false;
     try{(void)tg::macroMorphSpec("macroGrains",Json::parse(R"({"featureMetresU":0.003})"));}
     catch(const std::invalid_argument&){threw=true;}assert(threw);
@@ -294,6 +296,14 @@ static void testSurfaceGraph(){
     bool relief=false,normal=false;
     for(size_t i=0;i<h.size();i+=4){assert(h[i]>=127&&h[i]<=179);relief|=h[i]>140;normal|=std::abs(int(n[i])-128)>4||std::abs(int(n[i+1])-128)>4;}
     assert(relief&&normal);
+    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+        const auto height=[&](int a,int b){return float(h[(size_t((b+64)%64)*64+size_t((a+64)%64))*4])/255.f;};
+        const float dx=(height(x+1,y)-height(x-1,y))*6.4f,dy=(height(x,y+1)-height(x,y-1))*6.4f;
+        const float len=std::sqrt(dx*dx+dy*dy+1);
+        const size_t k=(size_t(y)*64+x)*4;
+        assert(std::abs(int(n[k])-int(std::lround((.5f-.5f*dx/len)*255.f)))<=1);
+        assert(std::abs(int(n[k+1])-int(std::lround((.5f-.5f*dy/len)*255.f)))<=1);
+    }
     const auto fused=tg::gpu::compile(p,p.outputs.at("normal"),64);
     const auto plan=tg::gpu::plan(p,p.outputs.at("normal"),64);
     const auto materialized=tg::gpu::compileMaterializedNode(p,p.outputs.at("normal"),64);
@@ -311,7 +321,8 @@ static void testSurfaceGraph(){
     auto mismatch=g;mismatch.member("nodes").at(2).member("properties").set("reliefBoundMetres",Json::number(.002));
     Json ignored;assert(!surfaceGraphProfile(tg::compile(mismatch),ignored,&error));
     unsigned templates=0;
-    for(const auto& row:tg::templates().items())if(row.getStr("name").starts_with("macro_")){
+    const auto allTemplates=tg::templates();
+    for(const auto& row:allTemplates.items())if(row.getStr("name").starts_with("macro_")){
         assert(surfaceGraphProfile(tg::compile(row["graph"]),ignored,&error));++templates;
     }
     assert(templates==8);

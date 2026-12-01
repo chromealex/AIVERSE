@@ -119,7 +119,7 @@ inline float sampleMacroMorph(const MacroMorphSpec& s,float u,float v,int resolu
             const float radius=s.width*(.6f+.4f*macroGraphRandom(s,a,b,3));
             const float q=d/radius;
             const float shape=kind==MacroMorph::Flakes?std::max(0.f,1.f-(std::abs(cx)+std::abs(cy))/radius):
-                std::sqrt(std::max(0.f,1.f-q*q));
+                kind==MacroMorph::Pores?std::max(0.f,1.f-q*q):std::sqrt(std::max(0.f,1.f-q*q));
             mask=std::max(mask,shape*(.55f+.45f*macroGraphRandom(s,a,b,4)));
         }
         if(kind==MacroMorph::Cells||kind==MacroMorph::Cracks){
@@ -140,15 +140,15 @@ inline MacroHeightSpec macroHeightSpec(const Json& q){
 inline float macroHeightValue(float mask,MacroHeightSpec h)noexcept{
     return std::clamp(.5f+.5f*mask*(h.amplitude/h.bound),0.f,1.f);
 }
-struct MetricNormalSpec {bool physical=false;float tileU=1.f,tileV=1.f,bound=.002f;};
+struct MetricNormalSpec {bool physical=false;float tileU=.01f,tileV=.01f,bound=.001f;};
 inline MetricNormalSpec metricNormalSpec(const Json& q){
     const auto mode=q.getStr("normalMetric","legacy");
     if((q.has("normalMetric")&&!q["normalMetric"].isString())||(mode!="legacy"&&mode!="physical"))
         throw std::invalid_argument("invalid normal metric mode");
     MetricNormalSpec s;s.physical=mode=="physical";
-    s.tileU=macroGraphFinite(q,"tileMetresU",1.f,1e-5f,1e4f);
-    s.tileV=macroGraphFinite(q,"tileMetresV",1.f,1e-5f,1e4f);
-    s.bound=macroGraphFinite(q,"reliefBoundMetres",.002f,1e-9f,10.f);
+    s.tileU=macroGraphFinite(q,"tileMetresU",.01f,1e-5f,1e4f);
+    s.tileV=macroGraphFinite(q,"tileMetresV",.01f,1e-5f,1e4f);
+    s.bound=macroGraphFinite(q,"reliefBoundMetres",.001f,1e-9f,10.f);
     return s;
 }
 inline std::array<float,2> macroNormalFactors(const MetricNormalSpec& s,float legacyStrength,int n)noexcept{
@@ -199,7 +199,7 @@ float mgMorph(float2 uv,int kind,int pu,int pv,float width,float jitter,float de
    if(kind==2||kind==4)continue;
    if(density<1.0f&&mgRandom(a,b,pu,pv,seed,0u)>=density)continue;
    float radius=width*(.6f+.4f*mgRandom(a,b,pu,pv,seed,3u)),q=d/radius;
-   float shape=kind==6?max(0.0f,1.0f-(abs(cx)+abs(cy))/radius):sqrt(max(0.0f,1.0f-q*q));
+   float shape=kind==6?max(0.0f,1.0f-(abs(cx)+abs(cy))/radius):kind==5?max(0.0f,1.0f-q*q):sqrt(max(0.0f,1.0f-q*q));
    mask=max(mask,shape*(.55f+.45f*mgRandom(a,b,pu,pv,seed,4u)));
   }
   if(kind==2||kind==4){

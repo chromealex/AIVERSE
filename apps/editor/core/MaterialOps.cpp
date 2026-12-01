@@ -1104,13 +1104,19 @@ void registerMaterialOps(Workspace& ws) {
             if(!program.outputs.count(output)||!seen.insert(output).second||row.getStr("path")!=path||fs::is_symlink(root/path)||!fs::is_regular_file(root/path))throw std::runtime_error("invalid or missing baked texture");
             if(auto it=channels.find(output);it!=channels.end())material.set(it->second,Json::string(path));
         }
-        if(p.has("macroSurface")&&!p["macroSurface"].isBool())
+        if(p.has("macroSurface")&&p["macroSurface"].type()!=Json::Type::Bool)
             throw std::invalid_argument("macroSurface must be boolean");
         if(p.getBool("macroSurface")){
             Json profile;std::string error;
             if(!render::macro::surfaceGraphProfile(program,profile,&error))throw std::runtime_error(error);
             if(!seen.contains("height")||!seen.contains("normal"))
                 throw std::runtime_error("MACRO bake set is missing physical height/normal");
+            for(const auto& row:manifest["files"].items()){
+                const auto output=row.getStr("output");
+                if((output=="normal"||output=="height")&&
+                   (row["sRGB"].type()!=Json::Type::Bool||row.getBool("sRGB")))
+                    throw std::runtime_error("MACRO height/normal bake manifest must declare linear data");
+            }
             profile.set("heightTexture",Json::string("content/textures/"+set+"/height.png"));
             material.set("aiverseMacro",std::move(profile));
             material.set("normalScale",Json::number(1.0));

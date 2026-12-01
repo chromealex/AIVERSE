@@ -251,7 +251,7 @@ inline Json properties(const std::string& id){
     Json result=Json::object();
     auto field=[&](const char* key,const char* type,const Json& value,double lo=0,double hi=1){
         Json p=Json::object();p.set("type",Json::string(type));p.set("default",value);
-        p.set("min",Json::number(lo));p.set("max",Json::number(hi));result.set(key,p);
+        p.set("min",Json::number(lo,lo!=0&&std::abs(lo)<.001?12:3));p.set("max",Json::number(hi,hi!=0&&std::abs(hi)<.001?12:3));result.set(key,p);
     };
     auto options=[&](const char* key,const std::string& value,const std::vector<std::string>& values){
         Json p=Json::object(),list=Json::array();p.set("type",Json::string("enum"));p.set("default",Json::string(value));
@@ -309,14 +309,14 @@ inline Json properties(const std::string& id){
         field("seed","integer",Json::number(int64_t(1)),0,4294967295.0);options("axis","u",{"u","v"});
     }
     if(id=="macroHeight"){
-        field("amplitudeMetres","number",Json::number(.0001),-10,10);
+        field("amplitudeMetres","number",Json::number(.0001,12),-10,10);
         field("reliefBoundMetres","number",Json::number(.001),1e-9,10);
     }
     if(id=="normal"){
         field("strength","number",Json::number(2.0),0,16);
         options("normalMetric","legacy",{"legacy","physical"});
-        for(const auto* k:{"tileMetresU","tileMetresV"})field(k,"number",Json::number(1.0),1e-5,1e4);
-        field("reliefBoundMetres","number",Json::number(.002),1e-9,10);
+        for(const auto* k:{"tileMetresU","tileMetresV"})field(k,"number",Json::number(.01),1e-5,1e4);
+        field("reliefBoundMetres","number",Json::number(.001),1e-9,10);
     }
     return result;
 }
@@ -737,7 +737,11 @@ inline std::vector<std::vector<Pixel>> evaluateFields(const Program& p,const std
             else if(id=="normal"){
                 auto h=[&](int xx,int yy){return images[node.inputs[0]][size_t((yy+n)%n)*n+(xx+n)%n][0];};
                 if(metricNormal.physical){
-                    const float dx=(h(x+1,y)-h(x-1,y))*normalFactors[0],dy=(h(x,y+1)-h(x,y-1))*normalFactors[1];
+                    // The existing height export is linear UNORM8. Take
+                    // derivatives of exactly those quantized red samples.
+                    const auto byteHeight=[&](int xx,int yy){return std::floor(clamp(h(xx,yy))*255.f+.5f)/255.f;};
+                    const float dx=(byteHeight(x+1,y)-byteHeight(x-1,y))*normalFactors[0],
+                                dy=(byteHeight(x,y+1)-byteHeight(x,y-1))*normalFactors[1];
                     const float len=std::sqrt(dx*dx+dy*dy+1);r={.5f-.5f*dx/len,.5f-.5f*dy/len,.5f+.5f/len};
                 }else{
                     const float dx=(h(x+1,y)-h(x-1,y))*strength*n/256.f,dy=(h(x,y+1)-h(x,y-1))*strength*n/256.f;

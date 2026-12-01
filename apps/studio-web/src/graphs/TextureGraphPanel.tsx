@@ -755,7 +755,7 @@ export default function TextureGraphPanel({documentEpoch,projectPath,disabled,on
     if(field.type==='text')return <label key={key} className="au-row"><span>{key} (RPN: a b *; + − * min max abs invert)</span><StudioInput value={String(value)} disabled={busy||disabled} onChange={e=>setProp(key,e.target.value)}/></label>;
     if(field.type==='enum'&&Array.isArray(field.options))return <label key={key} className="au-row"><span>{key}</span><StudioSelect value={String(value)} disabled={busy||disabled} onChange={e=>setProp(key,e.target.value)}>{field.options.map(v=><option key={String(v)}>{String(v)}</option>)}</StudioSelect></label>;
     if(field.type==='rgb')return <div key={key} className="au-row"><span>{key}</span>{[0,1,2].map(i=><StudioInput key={i} type="number" min={0} max={1} step={.01} disabled={busy||disabled} value={Array.isArray(value)?Number(value[i]):0} onChange={e=>{if(!e.target.value.trim())return;const v=Array.isArray(value)?value.slice(0,3):[0,0,0];v[i]=Number(e.target.value);setProp(key,v)}}/>)}</div>;
-    return <label key={key} className="au-row"><span>{key}</span><StudioInput type="number" min={Number(field.min)} max={Number(field.max)} step={field.type==='integer'?1:.01} value={Number(value)} disabled={busy||disabled} onChange={e=>{if(e.target.value.trim())setProp(key,Number(e.target.value))}}/></label>;
+    return <label key={key} className="au-row"><span>{key}</span><StudioInput type="number" min={Number(field.min)} max={Number(field.max)} step={field.type==='integer'?1:key.endsWith('Metres')||key.includes('MetresU')||key.includes('MetresV')?'any':.01} value={Number(value)} disabled={busy||disabled} onChange={e=>{if(e.target.value.trim())setProp(key,Number(e.target.value))}}/></label>;
    })}
   </StudioSection>}
      </>}

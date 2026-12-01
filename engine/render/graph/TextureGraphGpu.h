@@ -21,6 +21,9 @@ inline std::string literal(float v){
     std::ostringstream s;s.imbue(std::locale::classic());
     s<<std::scientific<<std::setprecision(std::numeric_limits<float>::max_digits10)<<v<<"f";return s.str();
 }
+inline std::string metricHeightByte(const std::string& value){
+    return "(floor(clamp("+value+",0.0f,1.0f)*255.0f+0.5f)/255.0f)";
+}
 inline std::string pointwiseCommon(){
     std::string msl=R"MSL(
 uint hash3(int x,int y,uint seed){uint h=uint(x)*374761393u+uint(y)*668265263u+seed*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
@@ -166,8 +169,8 @@ inline Source compile(const Program& p,size_t target,int n,bool floatHeight=fals
         if(metric.physical){
             const auto factors=macroNormalFactors(metric,1.f,n);
             body+="float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
-              "float dx=(evaluatePoint((float2((x+1u)%n,y)+0.5f)/float(n)).x-evaluatePoint((float2((x+n-1u)%n,y)+0.5f)/float(n)).x)*kx;\n"
-              "float dy=(evaluatePoint((float2(x,(y+1u)%n)+0.5f)/float(n)).x-evaluatePoint((float2(x,(y+n-1u)%n)+0.5f)/float(n)).x)*ky;\n"
+              "float dx=("+metricHeightByte("evaluatePoint((float2((x+1u)%n,y)+0.5f)/float(n)).x")+"-"+metricHeightByte("evaluatePoint((float2((x+n-1u)%n,y)+0.5f)/float(n)).x")+")*kx;\n"
+              "float dy=("+metricHeightByte("evaluatePoint((float2(x,(y+1u)%n)+0.5f)/float(n)).x")+"-"+metricHeightByte("evaluatePoint((float2(x,(y+n-1u)%n)+0.5f)/float(n)).x")+")*ky;\n"
               "float len=sqrt(dx*dx+dy*dy+1.0f);float3 result=float3(0.5f-0.5f*dx/len,0.5f-0.5f*dy/len,0.5f+0.5f/len);\n";
         }else body+="float k="+strength+"*float(n)/256.0f;\n"
               "float dx=(evaluatePoint((float2((x+1u)%n,y)+0.5f)/float(n)).x-evaluatePoint((float2((x+n-1u)%n,y)+0.5f)/float(n)).x)*k;\n"
@@ -219,8 +222,8 @@ inline PassPlan plan(const Program& p,size_t target,int n,bool shareScalar=false
     const auto factors=macroNormalFactors(metric,1.f,n);
     std::string body="const uint n="+std::to_string(n)+"u;if(tid>=n*n)return;uint x=tid%n,y=tid/n;";
     if(metric.physical)body+="float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
-        "float dx=(height[y*n+(x+1u)%n]-height[y*n+(x+n-1u)%n])*kx;\n"
-        "float dy=-(height[((y+1u)%n)*n+x]-height[((y+n-1u)%n)*n+x])*ky;\n"
+        "float dx=("+metricHeightByte("height[y*n+(x+1u)%n]")+"-"+metricHeightByte("height[y*n+(x+n-1u)%n]")+")*kx;\n"
+        "float dy=-("+metricHeightByte("height[((y+1u)%n)*n+x]")+"-"+metricHeightByte("height[((y+n-1u)%n)*n+x]")+")*ky;\n"
         "float len=sqrt(dx*dx+dy*dy+1.0f);";
     else body+="float k="+strength+"*float(n)/256.0f;\n"
         "float dx=(height[y*n+(x+1u)%n]-height[y*n+(x+n-1u)%n])*k;\n"
@@ -344,8 +347,8 @@ inline Source compileMaterializedNode(const Program& p,size_t target,int n){
         const auto metric=metricNormalSpec(node.parameters);
         const auto factors=macroNormalFactors(metric,1.f,n);
         if(metric.physical)body="uint x=tid%n,y=tid/n;float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
-            "float dx=(input0[y*n+(x+1u)%n]-input0[y*n+(x+n-1u)%n])*kx;\n"
-            "float dy=(input0[((y+1u)%n)*n+x]-input0[((y+n-1u)%n)*n+x])*ky;\n"
+            "float dx=("+metricHeightByte("input0[y*n+(x+1u)%n]")+"-"+metricHeightByte("input0[y*n+(x+n-1u)%n]")+")*kx;\n"
+            "float dy=("+metricHeightByte("input0[((y+1u)%n)*n+x]")+"-"+metricHeightByte("input0[((y+n-1u)%n)*n+x]")+")*ky;\n"
             "float len=sqrt(dx*dx+dy*dy+1.0f);\n"
             "float3 value=clamp(float3(0.5f-0.5f*dx/len,0.5f-0.5f*dy/len,0.5f+0.5f/len),0.0f,1.0f);\n";
         else body="uint x=tid%n,y=tid/n;float k="+strength+"*float(n)/256.0f;\n"

@@ -60,8 +60,8 @@ inline bool surfaceGraphProfile(const texture_graph::Program& program,
     texture_graph::MetricNormalSpec metric;
     if(!surfaceGraphMetric(program,metric,error))return false;
     Json p=Json::parse(R"({"version":1,"mode":"normalHeight","maxDetail":2})");
-    Json tile=Json::array();tile.push(Json::number(double(metric.tileU),12));tile.push(Json::number(double(metric.tileV),12));
-    p.set("tileMetres",std::move(tile));p.set("maxDisplacementMetres",Json::number(double(metric.bound),12));
+    Json tile=Json::array();tile.push(Json::number(double(metric.tileU),18));tile.push(Json::number(double(metric.tileV),18));
+    p.set("tileMetres",std::move(tile));p.set("maxDisplacementMetres",Json::number(double(metric.bound),18));
     out=std::move(p);return true;
 }
 
