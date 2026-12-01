@@ -3,6 +3,7 @@
 // The renderer and WindRig library retain all texture packing and evaluation.
 #include "engine/render/WindRigShader.h"
 #include "engine/render/Model.h"
+#include "engine/render/Renderer3D.h"
 #include "engine/platform/Platform.h"
 #include <set>
 #include <stdexcept>
