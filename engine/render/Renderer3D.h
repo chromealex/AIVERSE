@@ -2093,6 +2093,8 @@ private:
         uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false;
         uint32_t gpuIcbGroup=UINT32_MAX;
     };
+    bool macroBatchAnalyticEligible(const uint32_t* items,uint32_t count,int phase) const;
+    uint8_t macroBatchScreenDetail(const uint32_t* items,uint32_t count,int phase) const;
     bool macroGpuIcbMaterialEligible(const ModelItem& item) const;
     bool canSubmitHomogeneousGpuIcbGroup(uint32_t group,std::span<const uint32_t> members,
             bool requireReceiverOwners);
@@ -2103,7 +2105,8 @@ private:
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
-                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1);
+                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
+                        uint8_t* appliedScreenDetail=nullptr);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;

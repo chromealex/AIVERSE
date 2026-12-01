@@ -85,6 +85,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight",
             "[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback",
             "[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion",
+            "[macro-materials] PASS automatic native MRT base colour height composite approach and retreat",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
@@ -130,6 +131,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners",
             *[f"[macro-materials] PASS Metal GPU ICB fused physical mode {mode}" for mode in range(1,5)],
             "[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out",
+            "[macro-materials] PASS automatic GPU ICB native MRT base colour height composite",
             "[macro-materials] native GPU ICB receiver fixture PASS"])
         self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
         self.assertFalse(self.report([(name, "run", None, full.replace("PASS Metal GPU ICB", "missing Metal GPU ICB"))], [name])["passed"])

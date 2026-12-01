@@ -909,6 +909,65 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         prisma.retireView(mrtView);
         setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         std::puts("[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback");
+        // All logical screen tiers, at unchanged resolution/material. The
+        // mode-0/1 retreat must not lose the native receiver source table.
+        {
+            constexpr uint64_t autoRawView=981,autoMrtView=982;
+            const std::array<float,7> halfHeights{.24f,.10f,.04f,.012f,.04f,.10f,.24f};
+            const std::array<uint8_t,7> expectedModes{0,1,3,4,3,1,0};
+            std::vector<macro::TemporalReceiverSource> previous;
+            std::array<Capture,4> approach{};
+            const auto autoCapture=[&](size_t pose,bool native){
+                setEnv("AIVERSE_MACRO_TEMPORAL_MRT",native?"1":"0");
+                auto camera=receiverCam;camera.orthoHalfHeightOverride=halfHeights[pose];
+                const std::string label="receivers_auto_"+std::to_string(pose)+(native?"_mrt":"_ordinary");
+                return captureView(dev,renderer,prisma,*model,&automatic,camera,96,96,
+                    native?autoMrtView:autoRawView,false,0,label.c_str(),folder,
+                    true,false,left,true,true,&right,&off);
+            };
+            for(size_t pose=0;pose<halfHeights.size();++pose){
+                const auto raw=autoCapture(pose,false);
+                auto native=autoCapture(pose,true);
+                const auto expected=expectedModes[pose];
+                expectTier(raw,macro::logicalScreenDetail(expected),1);
+                expectTier(native,macro::logicalScreenDetail(expected),1);
+                (void)compareZoomReference(raw,native);
+                require(native.receiverMrtEncoded&&!native.receiverReplayEncoded&&native.receiversRequested&&
+                    native.receiverSources.size()==2&&macro::validCompactReceiverTable(native.receiverSources),
+                    "actual auto native MRT source table at every tier");
+                require(native.receivers.success()&&native.receivers.format==gfx::PixelFormat::RGBA16F&&
+                    native.receivers.pixels.size()==8*native.pixels(),"auto compact metadata bytes");
+                verifyStored(native);
+                std::array<bool,2> visible{};
+                for(size_t p=0;p<native.pixels();++p){
+                    float4 rawMeta{};const auto* bytes=native.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(native.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,rawMeta),"auto MRT background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,rawMeta),"auto MRT owner decode");
+                    const auto* owner=macro::decodeTemporalReceiver(rawMeta,native.depthAt(p),native.receiverSources);
+                    require(owner&&owner->historyEligible&&
+                        ((owner->key.entity==913&&owner->mode==expected)||(owner->key.entity==914&&owner->mode==0)),
+                        "auto mode and actual receiver depth");
+                    visible[owner->key.entity==913?0:1]=true;
+                }
+                require(visible[0]&&visible[1],"both auto receivers visible");
+                if(!previous.empty()){
+                    for(const auto& source:native.receiverSources){
+                        const auto* prior=macro::matchPreviousTemporalReceiver(source,previous);
+                        require((prior!=nullptr)==(source.key.entity==914),
+                            "tier transition rejects only changed source mapping");
+                    }
+                }
+                previous=native.receiverSources;
+                if(pose<4)approach[pose]=std::move(native);
+                else (void)compareZoomReference(approach[6-pose],native);
+            }
+            prisma.retireView(autoRawView);prisma.retireView(autoMrtView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            std::puts("[macro-materials] PASS automatic native MRT base colour height composite approach and retreat");
+        }
         // Both models now share the same primitive/material and must
         // actually use one CPU-instanced batch. Compare against native
         // ordinary instancing + raw replay, including per-pixel stable
@@ -1652,6 +1711,48 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
         prisma.retireView(mrtView);prisma.retireView(coldModeView);
         std::printf("[macro-materials] PASS Metal GPU ICB fused physical mode %u\n",unsigned(mode));
     }
+    // The GPU ICB token remains the selected path during automatic
+    // retreat to Base. Use a smaller grain diameter than height pitch so
+    // increasing screen resolution visits all four logical tiers.
+    auto autoComposite=composite;
+    auto& autoProfile=autoComposite[0].macro;
+    autoProfile.appearance.firstScaleMetres=.006f;
+    autoProfile.grain.cellMetres=.00048f;autoProfile.grain.minDiameter=.00031f;
+    autoProfile.grain.maxDiameter=.00045f;autoProfile.grain.maxHeight=.00020f;
+    require(macro::validMaterialProfile(autoProfile)&&macro::analyticSurfaceEnabled(autoProfile)&&
+        macro::residentHeightReliefTexture(dev,*ordinary,autoComposite[0]).valid(),"auto ICB metric profile");
+    for(auto& extra:extras)extra.materials=&autoComposite;
+    extras[1].world=mat4::translate({.012f,.010f,0});
+    const std::array<int,4> autoSizes{8,32,160,256};
+    const std::array<uint8_t,4> autoModes{0,1,3,4};
+    for(size_t level=0;level<autoSizes.size();++level){
+        const int size=autoSizes[level];const uint8_t mode=autoModes[level];
+        const auto runAuto=[&](bool native,uint64_t id){
+            setMrt(native);
+            const std::string label="gpu_icb_auto_"+std::to_string(level)+(native?"_mrt":"_ordinary");
+            return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,size,size,id,false,0,label.c_str(),
+                folder,true,false,left,true,false,nullptr,nullptr,extras,0);
+        };
+        const uint64_t rawView=985+2*level,nativeAutoView=rawView+1;
+        const auto raw=runAuto(false,rawView);
+        const auto native=runAuto(true,nativeAutoView);
+        require(raw.gpuIcbSubmissions==1&&raw.gpuIcbCommands==2&&!raw.gpuIcbExecuteFailed&&
+            native.gpuIcbSubmissions==1&&native.gpuIcbCommands==2&&!native.gpuIcbExecuteFailed,
+            "actual GPU ICB retained on every automatic tier");
+        require(native.receiverMrtEncoded&&native.receiverHistoryStored&&
+            native.receiverSources.size()==3&&macro::validCompactReceiverTable(native.receiverSources)&&
+            native.receivers.success()&&native.receivers.format==gfx::PixelFormat::RGBA16F&&
+            native.receivers.pixels.size()==8*native.pixels(),"auto ICB native source table");
+        unsigned gpuMembers=0;
+        for(const auto& source:native.receiverSources)if(source.key.frameLocal){
+            require(source.mode==mode&&!source.historyEligible,"actual auto GPU ICB physical mode");++gpuMembers;
+        }
+        require(gpuMembers==2&&raw.detailDraws==native.detailDraws,"auto ICB counters match ordinary");
+        (void)compareZoomReference(raw,native);
+        prisma.retireView(rawView);prisma.retireView(nativeAutoView);
+    }
+    std::puts("[macro-materials] PASS automatic GPU ICB native MRT base colour height composite");
+    for(auto& extra:extras)extra.materials=&composite;
     // Disabling only the fused opt-in preserves CPU analytical shading;
     // GPU-authored selection stays enabled for supported ordinary groups.
 #if defined(_WIN32)

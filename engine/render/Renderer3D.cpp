@@ -2660,7 +2660,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             return first.motionPersistentId!=0&&first.motionNodeIndex>=0&&
                 item.motionPersistentId==first.motionPersistentId&&
                 item.motionNodeIndex==first.motionNodeIndex&&item.model==first.model&&
-                item.inView&&item.rigid&&!item.gpuIndexed.valid()&&item.outline.w==0.f&&
+                item.inView&&item.rigid&&!item.gpuIndexed.valid()&&
+                item.model&&!item.model->hasPortableImageAlias()&&item.outline.w==0.f&&
                 item.mat&&item.mat->alpha==AlphaMode::Opaque&&!item.mat->transparent&&
                 item.tint.w>=.99f&&!(item.flags&kDrawTransparent)&&
                 macro::sameTemporalTransform(item.world,first.world)&&

@@ -15,6 +15,7 @@ ICB_MARKERS = {
     "native": (r"^\[macro-materials\] PASS Metal GPU ICB native receiver exact token and independent current-only owners$", 1),
     **{f"fused_mode_{mode}": (rf"^\[macro-materials\] PASS Metal GPU ICB fused physical mode {mode}$", 1) for mode in range(1,5)},
     "fused_complete": (r"^\[macro-materials\] PASS Metal GPU ICB fused colour grain height composite and opt-out$", 1),
+    "auto": (r"^\[macro-materials\] PASS automatic GPU ICB native MRT base colour height composite$",1),
     "complete": (r"^\[macro-materials\] native GPU ICB receiver fixture PASS$", 1),
 }
 MATERIALS = {"macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal",
@@ -53,6 +54,7 @@ MATERIAL_MARKERS = {
     "macro_receiver_history": (r"^\[macro-materials\] PASS receiver-aware temporal motion, local material rejection and history lifetime$",1),
     "macro_receiver_compact": (r"^\[macro-materials\] PASS compact receiver D32 bits, rigid replay bypass and quota preflight$",1),
     "macro_receiver_mrt": (r"^\[macro-materials\] PASS native receiver MRT colour depth parity, mixed motion and replay fallback$",1),
+    "macro_receiver_mrt_auto": (r"^\[macro-materials\] PASS automatic native MRT base colour height composite approach and retreat$",1),
     "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},

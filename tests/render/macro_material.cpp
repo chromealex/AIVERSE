@@ -68,6 +68,21 @@ static void testProjectedDetail(){
     assert(projectedDetailMask(p,scale(48),32,32)==(screenDetailColour|screenDetailHeight));
     assert(projectedDetailMask(p,scale(96),32,32)==screenDetailAll);
     assert(projectedDetailMask(p,scale(8),0,0)==screenDetailHeight);
+    // Batch union is independent of member order; a distant leader cannot
+    // downgrade a close surface and unknown GPU bounds preserve the cap.
+    const auto distant=projectedDetailMask(p,scale(8),32,32);
+    const auto close=projectedDetailMask(p,scale(96),32,32);
+    assert((distant|close)==screenDetailAll&&(close|distant)==screenDetailAll);
+    assert(gpuIcbScreenModeAllowed(true,true,0,0));
+    assert(!gpuIcbScreenModeAllowed(true,false,0,0));
+    assert(!gpuIcbScreenModeAllowed(true,true,screenDetailGrains,0));
+    assert(gpuIcbScreenModeAllowed(true,true,screenDetailColour,1));
+    assert(gpuIcbScreenModeAllowed(true,true,screenDetailGrains,2));
+    assert(gpuIcbScreenModeAllowed(true,true,screenDetailHeight,3));
+    assert(gpuIcbScreenModeAllowed(true,true,screenDetailHeight|screenDetailGrains,4));
+    assert(!gpuIcbScreenModeAllowed(true,true,screenDetailHeight,4));
+    assert(!gpuIcbScreenModeAllowed(false,true,screenDetailAll,4));
+    assert(gpuIcbScreenModeAllowed(false,false,screenDetailAll,0));
     assert(std::abs(scale(96)/scale(48)-2.)<1e-6);
     const auto perspective=mat4::perspective(1.f,1.f,.01f,100.f,true);
     const auto near=projectedDetailPixelsPerMetre(perspective,mat4::identity(),{-.01f,-.01f,-1.f},{.01f,.01f,-1.f},96,96);
