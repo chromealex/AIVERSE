@@ -44,6 +44,7 @@ struct GeometryClipmapMacroGrainView {
     std::array<float,16> projection{};
     TerrainControlMacroGrainGpuUniforms uniforms{};
     TerrainMacroReliefLease relief; // optional exact asset publication
+    gfx::PixelFormat sampleColorFormat=gfx::PixelFormat::RGBA16F;
     uint64_t fence=0;
 };
 using GeometryClipmapMacroGrainLease=std::shared_ptr<const GeometryClipmapMacroGrainView>;
@@ -365,7 +366,7 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainRouteReady(false,virtualColor,far,bool(grain->relief));
+            grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat);
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
@@ -551,8 +552,8 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainRouteReady(false,virtualColor,far,bool(grain->relief))&&
-            (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief)));
+            grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat)&&
+            (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat));
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
@@ -658,8 +659,8 @@ public:
     // custom opaque geometry still blocks composition.
     bool prepareMacroReplay(const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
-            bool transition=false) {
-        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
+            bool transition=false,gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        if(!validMacroSampleFormat(sampleFormat)||!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
            colourFormat_!=gfx::PixelFormat::RGBA16F||!owns(view)||
            !terrainControlPbrMatches(material,origin,view->observerId)||
            !material->atlas->window.source||
@@ -678,7 +679,7 @@ public:
             for(bool seam:{false,true}) {
                 if(seam&&!transition)continue;
                 for(bool native:{false,true})
-                    if(!prepareMacroReplayPipeline(d,seam,vt,far,appearance,native))return false;
+                    if(!prepareMacroReplayPipeline(d,seam,vt,far,appearance,native,sampleFormat))return false;
             }
         }
         return true;
@@ -690,8 +691,8 @@ public:
     GeometryClipmapMacroGrainLease prepareMacroGrains(const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
             const std::array<float,16>& vp,float3 towardCamera,bool orthographic,
-            bool transition=false) {
-        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||view->displacement||
+            bool transition=false,gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        if(!validMacroSampleFormat(sampleFormat)||!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||view->displacement||
            colourFormat_!=gfx::PixelFormat::RGBA16F||
            !terrainControlPbrMatches(material,origin,view->observerId)||
            !material->macroAppearance||!material->assets||!material->assets->macroPalette||
@@ -748,7 +749,7 @@ public:
                 for(bool seam:{false,true}){
                     if(seam&&!transition)continue;
                     for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
-                        if(!prepareGrainPipeline(d,seam,vt,far,phase,withRelief))return false;
+                        if(!prepareGrainPipeline(d,seam,vt,far,phase,withRelief,sampleFormat))return false;
                 }
             }
             return true;
@@ -763,6 +764,7 @@ public:
         auto next=std::make_shared<GeometryClipmapMacroGrainView>();
         next->owner=this;next->geometry=view;next->material=material;
         next->projection=vp;next->uniforms=packed;next->relief=relief;next->fence=d.gpuSubmissionFence();
+        next->sampleColorFormat=sampleFormat;
         return next;
     }
 
@@ -774,8 +776,9 @@ public:
             const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
             const TerrainControlPbrLease& material,const GeometryClipmapReplayDraw& draw,
             const macro::TileModelUniforms& tile,bool nativeCentre,
-            const std::function<bool()>& bindSunFrame,const GeometryClipmapMacroGrainLease& grain={}) {
-        if(!usable(d)||!owns(view)||!material||!bindSunFrame||
+            const std::function<bool()>& bindSunFrame,const GeometryClipmapMacroGrainLease& grain={},
+            gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        if(!validMacroSampleFormat(sampleFormat)||!usable(d)||!owns(view)||!material||!bindSunFrame||
            !terrainControlPbrMatches(material,material->renderOrigin,view->observerId)||
            draw.far!=bool(material->farControl)||draw.appearance!=bool(material->macroAppearance)||
            (view->displacement&&view->displacement->material.lock()!=material)||
@@ -783,16 +786,18 @@ public:
            tile.owner[2]!=0.f||(tile.owner[3]!=0.f&&tile.owner[3]!=1.f)||
            (nativeCentre&&tile.owner[3]!=1.f))return false;
         const size_t i=(draw.far?2:0)+(draw.appearance?4:0)+(draw.transition?1:0);
-        const size_t key=i+(draw.virtualColor?8:0)+(nativeCentre?16:0);
+        const size_t key=i+(draw.virtualColor?8:0)+(nativeCentre?16:0)+
+            (!nativeCentre&&sampleFormat==gfx::PixelFormat::RGBA32F?32:0);
         gfx::PipelineHandle replay{};
         if(draw.grains){
             using Phase=macro::TileModelPass;
             const auto phase=nativeCentre?Phase::NativeCentre:tile.owner[3]==0.f?Phase::Candidate:Phase::Base;
-            if(!grainMatches(d,view,material,draw.uniforms.viewProjection,grain)||!draw.appearance)return false;
+            if(!grainMatches(d,view,material,draw.uniforms.viewProjection,grain)||!draw.appearance||
+               grain->sampleColorFormat!=sampleFormat)return false;
             const bool withRelief=bool(grain->relief);
             const auto mainKey=grainKey(draw.transition,draw.virtualColor,draw.far,Phase::None,withRelief);
-            const auto phaseKey=grainKey(draw.transition,draw.virtualColor,draw.far,phase,withRelief);
-            if(!grainRouteReady(draw.transition,draw.virtualColor,draw.far,withRelief)||
+            const auto phaseKey=grainKey(draw.transition,draw.virtualColor,draw.far,phase,withRelief,sampleFormat);
+            if(!grainRouteReady(draw.transition,draw.virtualColor,draw.far,withRelief,sampleFormat)||
                draw.pipeline!=grainPipelines_[mainKey]||!grainReady_[phaseKey])return false;
             replay=grainPipelines_[phaseKey];
         }else {
@@ -822,7 +827,7 @@ public:
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
         if(seam)seam->fence=std::max(seam->fence,fence);
-        d.setPipeline(replay);
+        if(!d.setPipelineChecked(replay))return false;
         if(!bindSunFrame())return false;
         bindTerrainControlPbr(d,*material,*textures,draw.virtualColor);
         if(draw.appearance)bindTerrainControlMacroAppearance(d,*material);
@@ -1018,10 +1023,14 @@ private:
         }
         pipelines[i]=d.createPipeline(pd);return pipelines[i].valid();
     }
+    static bool validMacroSampleFormat(gfx::PixelFormat f) {
+        return f==gfx::PixelFormat::RGBA16F||f==gfx::PixelFormat::RGBA32F;
+    }
     bool prepareMacroReplayPipeline(gfx::Device& d,bool transition,bool vt,bool far,
-                                   bool appearance,bool native) {
-        const size_t i=(far?2:0)+(appearance?4:0)+(transition?1:0)+(vt?8:0)+(native?16:0);
-        const auto format=native?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+                                   bool appearance,bool native,gfx::PixelFormat sampleFormat) {
+        const size_t i=(far?2:0)+(appearance?4:0)+(transition?1:0)+(vt?8:0)+(native?16:0)+
+            (!native&&sampleFormat==gfx::PixelFormat::RGBA32F?32:0);
+        const auto format=native?gfx::PixelFormat::RGBA32F:sampleFormat;
         const int slots=(vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
         if(d.maxFragmentTextureSlots()<slots||!d.supports(format))return false;
         if(!replayAttempted_[i]) {
@@ -1048,13 +1057,17 @@ private:
             d.warmPipelineColorStatus(replayPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
         return replayReady_[i];
     }
-    static size_t grainKey(bool transition,bool vt,bool far,macro::TileModelPass phase,bool withRelief) {
-        return (transition?1u:0u)+(far?2u:0u)+(vt?4u:0u)+8u*size_t(phase)+(withRelief?32u:0u);
+    static size_t grainKey(bool transition,bool vt,bool far,macro::TileModelPass phase,bool withRelief,
+                           gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        const bool fp32Sample=(phase==macro::TileModelPass::Base||phase==macro::TileModelPass::Candidate)&&
+            sampleFormat==gfx::PixelFormat::RGBA32F;
+        return (transition?1u:0u)+(far?2u:0u)+(vt?4u:0u)+8u*size_t(phase)+(withRelief?32u:0u)+
+            (fp32Sample?64u:0u);
     }
-    bool grainRouteReady(bool seam,bool vt,bool far,bool withRelief)const {
+    bool grainRouteReady(bool seam,bool vt,bool far,bool withRelief,gfx::PixelFormat sampleFormat)const {
         using Phase=macro::TileModelPass;
         for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
-            if(!grainReady_[grainKey(seam,vt,far,phase,withRelief)])return false;
+            if(!grainReady_[grainKey(seam,vt,far,phase,withRelief,sampleFormat)])return false;
         return true;
     }
     bool grainMatches(gfx::Device& d,const GeometryClipmapGpuLease& view,
@@ -1068,11 +1081,12 @@ private:
             d.maxUniformBytes()>=sizeof(TerrainControlMacroGrainGpuUniforms);
     }
     bool prepareGrainPipeline(gfx::Device& d,bool transition,bool vt,bool far,
-                              macro::TileModelPass phase,bool withRelief) {
-        const auto i=grainKey(transition,vt,far,phase,withRelief);
+                              macro::TileModelPass phase,bool withRelief,gfx::PixelFormat sampleFormat) {
+        const auto i=grainKey(transition,vt,far,phase,withRelief,sampleFormat);
         const bool main=phase==macro::TileModelPass::None;
         const bool native=phase==macro::TileModelPass::NativeCentre;
-        const auto format=native?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+        const auto format=main?gfx::PixelFormat::RGBA16F:
+            native?gfx::PixelFormat::RGBA32F:sampleFormat;
         const int slots=withRelief?kTerrainMacroReliefTextureSlots:
             (vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
         if(d.maxFragmentTextureSlots()<slots||!d.supports(format)||
@@ -1136,14 +1150,14 @@ private:
     std::array<gfx::PipelineHandle,8> virtualPipelines_{},feedbackPipelines_{};
     std::array<bool,8> virtualAttempted_{},feedbackAttempted_{},virtualReady_{},feedbackReady_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,8> virtualSources_{},feedbackSources_{};
-    std::array<gfx::ShaderHandle,32> replayShaders_{};
-    std::array<gfx::PipelineHandle,32> replayPipelines_{};
-    std::array<bool,32> replayAttempted_{},replayReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,32> replaySources_{};
-    std::array<gfx::ShaderHandle,64> grainShaders_{};
-    std::array<gfx::PipelineHandle,64> grainPipelines_{};
-    std::array<bool,64> grainAttempted_{},grainReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,64> grainSources_{};
+    std::array<gfx::ShaderHandle,64> replayShaders_{};
+    std::array<gfx::PipelineHandle,64> replayPipelines_{};
+    std::array<bool,64> replayAttempted_{},replayReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,64> replaySources_{};
+    std::array<gfx::ShaderHandle,128> grainShaders_{};
+    std::array<gfx::PipelineHandle,128> grainPipelines_{};
+    std::array<bool,128> grainAttempted_{},grainReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,128> grainSources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;

@@ -6,6 +6,8 @@
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/MacroTileReplay.h"
+#include <cstdlib>
+#include <cstring>
 
 namespace aiverse::render {
 struct GeometryClipmapMacroReplayCapture {
@@ -14,6 +16,7 @@ struct GeometryClipmapMacroReplayCapture {
     std::shared_ptr<const GeometryClipmapMaskedPlan> mask;
     TerrainControlPbrLease material;
     GeometryClipmapMacroGrainLease grain;
+    gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F;
     float3 grainToward{};
     bool grainOrthographic=false,grainDemandReady=false;
     uint32_t grainDemandRate=0;
@@ -80,7 +83,8 @@ struct GeometryClipmapMacroReplayCapture {
         const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
         const bool sameCamera=toward.x==grainToward.x&&toward.y==grainToward.y&&
             toward.z==grainToward.z&&renderer.camera().ortho==grainOrthographic;
-        const auto activeGrain=valid&&sameCamera&&renderer.macroCustomNativeDepthAllowed()?grain:
+        const auto activeGrain=valid&&sameCamera&&renderer.macroCustomNativeDepthAllowed()&&
+            renderer.macroTileReplaySampleFormat()==sampleFormat?grain:
             GeometryClipmapMacroGrainLease{};
         GeometryClipmapDrawRecorder recorder;
         if(sink)recorder=[&](const GeometryClipmapReplayDraw& draw){
@@ -122,7 +126,7 @@ struct GeometryClipmapMacroReplayCapture {
 
     bool bind(gfx::Device& d,Renderer3D& renderer,const macro::TileReplayContext& ctx,
               const macro::SelectedOpaqueCommand& command)const {
-        if(!complete||!owner||!view||!material||!ctx.key.valid()||
+        if(!complete||!owner||!view||!material||!ctx.key.valid()||ctx.sampleColorFormat!=sampleFormat||
            ctx.key.fence!=fence||d.gpuSubmissionFence()!=fence||
            command.kind!=macro::SelectedOpaqueKind::CustomOpaque||
            !macro::validSelectedOpaqueCommand(command)||command.customOrdinal>=records.size())
@@ -160,7 +164,7 @@ struct GeometryClipmapMacroReplayCapture {
         u.owner[0]=float(command.owner&65535u);u.owner[1]=float(command.owner>>16u);
         u.owner[2]=0.f;u.owner[3]=candidate?0.f:1.f;
         return owner->bindMacroReplay(d,view,mask,material,draw,u,native,
-            [&]{return renderer.rebindCustomSunFrame(frames[r.frame]);},grain);
+            [&]{return renderer.rebindCustomSunFrame(frames[r.frame]);},grain,sampleFormat);
     }
 };
 
@@ -173,10 +177,20 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
         const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
         const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
         float morphCells,std::array<float,3> colour) {
-    if(!renderer.macroTileReplayRequested()||!owner||!material||
-       !owner->prepareMacroReplay(view,material,origin,mask&&!mask->transition.empty()))return false;
+    if(!owner||!material)return false;
+    // The automatic MACRO hook was previously armed inside render(),
+    // after custom terrain registration. Arm the same opt-in earlier for
+    // terrain so it can prewarm the actual FP32 scratch permutations.
+    if(!renderer.macroTileReplayRequested()){
+        const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");
+        if(enabled&&std::strcmp(enabled,"1")==0)renderer.enableMacroLocalTiles();
+    }
+    if(!renderer.macroTileReplayRequested())return false;
+    const auto sampleFormat=renderer.macroTileReplaySampleFormat();
+    if(!owner->prepareMacroReplay(view,material,origin,mask&&!mask->transition.empty(),sampleFormat))return false;
     auto capture=std::make_shared<GeometryClipmapMacroReplayCapture>();
     capture->owner=owner;capture->view=view;capture->mask=mask;capture->material=material;
+    capture->sampleFormat=sampleFormat;
     capture->origin=origin;capture->morphCells=morphCells;capture->colour=colour;
     std::array<float,16> vp{};std::copy_n(renderer.viewProj().m,16,vp.begin());
     const auto cameraView=renderer.camera().view();
@@ -185,7 +199,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
     // The existing explicitly armed HDR tile hook opts into this native
     // experiment. Failure leaves the already prepared ordinary replay.
     capture->grain=owner->prepareMacroGrains(view,material,origin,vp,capture->grainToward,
-        capture->grainOrthographic,mask&&!mask->transition.empty());
+        capture->grainOrthographic,mask&&!mask->transition.empty(),sampleFormat);
     capture->prepareGrainDemand();
     return renderer.drawCustomOpaqueReplayable(
         [capture,&renderer](gfx::Device& d,const Renderer3D::CustomOpaqueRecord& sink){

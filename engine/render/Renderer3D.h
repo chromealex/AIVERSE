@@ -1167,6 +1167,9 @@ public:
     bool macroTileReplayRequested() const noexcept {
         return bool(macroOpaqueTilePass_)&&!modelSubmissionMainEncoded_;
     }
+    gfx::PixelFormat macroTileReplaySampleFormat() const noexcept {
+        return macroOpaqueTileSampleFormat_;
+    }
     // Optional rigid-model feedback. Animated/skinned/morphed model
     // primitives require a matching deformation pipeline and are excluded
     // until such a pipeline is registered. Callback supplies UV/material
@@ -1608,12 +1611,15 @@ public:
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
     bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn,
-                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline) {
-        if(!dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
+                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
+                               gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        if((sampleFormat!=gfx::PixelFormat::RGBA16F&&sampleFormat!=gfx::PixelFormat::RGBA32F)||
+           !dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
         macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;
+        macroOpaqueTileSampleFormat_=sampleFormat;
         macroLocalTilesRequested_=false;return true;
     }
     // Bind one exact selected model in an OPEN local tile pass. Only valid
@@ -2092,6 +2098,7 @@ private:
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
+    bool canBindMacroTileCustom(const macro::SelectedOpaqueCommand& command)const;
     bool canBindMacroTileMesh(const macro::SelectedOpaqueCommand& command)const;
     bool bindMacroTileMesh(const macro::TileReplayContext& context,
                           const macro::SelectedOpaqueCommand& command);
@@ -2596,6 +2603,7 @@ private:
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
     macro::ScreenTileOrder macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    gfx::PixelFormat macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     bool macroLocalTilesRequested_=false;
     uint64_t macroTileActiveViewEpoch_=0;
     macro::TileScratchPool macroTileScratch_;

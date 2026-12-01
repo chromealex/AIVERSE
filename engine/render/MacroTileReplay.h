@@ -15,6 +15,8 @@ struct TileReplayContext {
     TileCaptureKey key{};
     ScreenTileRasterView raster{};
     TileReplayPhase phase=TileReplayPhase::Base;
+    // Actual sample-pair color format, also supplied during native centre.
+    gfx::PixelFormat sampleColorFormat=gfx::PixelFormat::RGBA16F;
 };
 
 // The native-centre pass has one RGBA32F output (metadata at slot 0).
@@ -115,6 +117,9 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
        computeBudget.remainingDispatches<computeDispatches||computeBudget.remainingSamples<computeSites||
        !validResolveColor(baseClear)||
        !validateTileReplayResources(dev,grid,tile,sceneColor,sceneDepth,r))return false;
+    gfx::TextureInfo baseFormat{},candidateFormat{};
+    if(!dev.textureInfo(r.baseColor,baseFormat)||!dev.textureInfo(r.candidateColor,candidateFormat)||
+       baseFormat.format!=candidateFormat.format)return false;
     ScreenGrid nativeGrid;ScreenTile nativeTile;ScreenTileRasterView nativeView,sampleView;
     if(!makeTileScreenGrid(grid.width,grid.height,1,grid.clipDepthZeroToOne,nativeGrid)||
        !makeScreenTile(grid.width,grid.height,tile.id,1,nativeTile)||
@@ -140,7 +145,7 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
         if(!dev.beginRenderTargets(p))return false;
         struct End {gfx::Device& dev;~End(){dev.endPass();}} end{dev};
         dev.setViewport({0,0,int(view.rasterWidth),int(view.rasterHeight)});
-        return draw(dev,TileReplayContext{key,view,phase})&&dev.gpuHealthy();
+        return draw(dev,TileReplayContext{key,view,phase,baseFormat.format})&&dev.gpuHealthy();
     };
     if(!pass(TileReplayPhase::NativeCentre,nativeView)||
        !pass(TileReplayPhase::Base,sampleView)||

@@ -153,6 +153,10 @@ public:
     void setViewport(const Rect&)override{}
     void setScissor(const Rect&)override{}
     void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");boundPipeline=h;}
+    bool setPipelineChecked(PipelineHandle h)override{
+        if(!pass||!pipelines.contains(h.id))return false;
+        setPipeline(h);return true;
+    }
     void setVertexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live vertex buffer");}
     void setIndexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live index buffer");}
     void setTexture(int slot,TextureHandle h)override{
@@ -1263,6 +1267,20 @@ void testTerrainMacroOwner(){
         }
         d.endPass();
     }
+    require(r.prepareMacroReplay(view,reliefMaterial,{},true,PixelFormat::RGBA32F),
+            "FP32 ordinary custom scratch prewarm");
+    auto fp32Relief=r.prepareMacroGrains(view,reliefMaterial,{},broad,{0,1,0},false,true,PixelFormat::RGBA32F);
+    require(fp32Relief&&fp32Relief->sampleColorFormat==PixelFormat::RGBA32F,
+            "FP32 automatic scratch shares native relief publication");
+    macro::TileModelUniforms fp32Tile{};fp32Tile.owner[3]=0.f;
+    d.beginPass({});
+    require(!r.bindMacroReplay(d,view,sharedMask,reliefMaterial,reliefRecords.front(),fp32Tile,false,
+                [&]{bindSun();return true;},reliefView,PixelFormat::RGBA32F),
+            "FP16 publication cannot bind FP32 sample pass");
+    require(r.bindMacroReplay(d,view,sharedMask,reliefMaterial,reliefRecords.front(),fp32Tile,false,
+                [&]{bindSun();return true;},fp32Relief,PixelFormat::RGBA32F),
+            "FP32 compatible actual main source");
+    d.endPass();fp32Relief.reset();
     require(d.bufferCreates==oldBuffers&&d.writes==reliefDrawWrites,
             "relief main and replay create no geometry or texture uploads");
     reliefView.reset();reliefMaterial.reset();reliefAssets.reset();

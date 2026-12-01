@@ -2257,6 +2257,12 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+bool Renderer3D::canBindMacroTileCustom(const macro::SelectedOpaqueCommand& command)const {
+    return command.kind==macro::SelectedOpaqueKind::CustomOpaque&&
+        macro::validSelectedOpaqueCommand(command)&&command.sourceSlot<customOpaque_.size()&&
+        bool(customOpaque_[command.sourceSlot].selected)&&bool(customOpaque_[command.sourceSlot].bind);
+}
+
 bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const {
     if(!macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
        command.kind==macro::SelectedOpaqueKind::CustomOpaque||
@@ -2281,9 +2287,8 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
        !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
        !macro::validSelectedOpaqueCommand(command))return false;
     if(command.kind==macro::SelectedOpaqueKind::CustomOpaque) {
-        if(command.sourceSlot>=customOpaque_.size())return false;
+        if(!canBindMacroTileCustom(command))return false;
         const auto& item=customOpaque_[command.sourceSlot];
-        if(!item.selected||!item.bind)return false;
         currentPipe_={};lastItem_=nullptr;
         const bool ok=item.bind(*dev_,ctx,command);
         currentPipe_={};lastItem_=nullptr;

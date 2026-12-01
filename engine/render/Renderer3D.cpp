@@ -635,6 +635,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -689,6 +690,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -2433,7 +2435,7 @@ bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
     macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
         runMacroLocalTiles(ctx);
-    },macro::ScreenTileOrder::CentreFirst);
+    },macro::ScreenTileOrder::CentreFirst,gfx::PixelFormat::RGBA32F);
     return macroLocalTilesRequested_;
 }
 
@@ -2446,8 +2448,11 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
        dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
        !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
        !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
-                    [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
-                        canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
+                    [this](const auto& c){
+                        if(c.kind==macro::SelectedOpaqueKind::CustomOpaque)return canBindMacroTileCustom(c);
+                        return c.kind==macro::SelectedOpaqueKind::Mesh?
+                            canBindMacroTileMesh(c):canBindMacroTileModel(c);
+                    })){
         macroLocalTileStats_.unsupportedScene=true;return;
     }
     if(std::any_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
@@ -2744,6 +2749,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
     const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
     const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
