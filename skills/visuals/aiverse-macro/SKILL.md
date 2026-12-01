@@ -400,9 +400,21 @@ dormant off profiles, in existing dependency discovery and material
 relocation repair. Resolve new Studio bindings from asset GUIDs only.
 Preserve existing derived height only for compatible metric edits
 and retain the actual renderer provenance guard. Explicit invalid
-library profiles disable stale active MACRO. Fresh runtime normal-only
-overrides on already-uploaded assets still require a safe owner-time
-CPU bake/publication route. TerraWeave remains delegated.
+library profiles disable stale active MACRO. ### Stage 16B2 — resident normal relief at authoring boundary
+
+Use MacroResidentNormalBake for an explicitly authored common normalMap
+and compatible normal/granular MACRO2/3 profile. Require the exact retained
+CPU generation of the original full-size periodic linear RGBA8 upload;
+never reload a filename as proof of uploaded contents. Reuse an existing
+or pending matching chart even after CPU eviction. Otherwise solve using
+the bounded normal integrator and stage exclusive RG16-in-RGBA8 through
+the existing ModelImageUploadTransaction. Keep resident plus pending
+32-image / 1 Mi-texel caps; no raw GPU readback or per-frame solve.
+The existing appearance host uses its bounded decode cache and native
+transaction. Missing provenance, incompatible or evicted source, or
+optional allocation failure leaves fallback. Later separate layer edits
+and unconnected hosts may still fall back; renderer generation checks
+remain mandatory. TerraWeave remains delegated.
 
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
