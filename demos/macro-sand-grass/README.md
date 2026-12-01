@@ -4,10 +4,15 @@ Native forward PBR, MACRO, LumaWeave indirect GI, thin-sheet subsurface,
 WindRig, physical atmosphere and PRISMA. No per-grain mesh, downloaded
 assets or genre dependency.
 
-The 4 m scene has an approximately 1.2 m fine quartz path, irregular soil
-shoulders and short curved grass (3–6.7 cm). Leaves lean over the sand,
-with rooted base geometry, metre-scale UVs and one WindRig node per blade.
-The separate hero leaf supports repeatable millimetre-scale review.
+A nominally 1.2 m wide fine quartz trail leads from the near-left
+toward the distant-right, along a gentle curve. A 4 m high-detail central
+section continues through a 46 m trail and 64 m wide rolling meadow.
+The 17 cm feather on each side transitions sand into organic ground
+cover; no disconnected 4 m terrain slab. Dense low grass (2.3–6.3 cm)
+has 3.4–6.3 mm wide, curved blades leaning over the trail.
+The capped WindRig uses at most 42,001 per-blade nodes. The separate
+hero leaf supports repeatable millimetre-scale review. Distant landscape
+has a lower grass density and is finite, not an infinite world.
 
 ## Run on macOS (Metal)
 
@@ -19,9 +24,13 @@ Requires Python 3 + numpy + Pillow and the native CMake toolchain.
 Generated assets, build, captures and logs go under
 /Volumes/KINGSTON/AIVERSE-builds/macro-sand-grass (KINGSTON 1 is also accepted).
 
-Review controls: Wheel or = / - zoom around the current focus (1.5 mm to 8 m).
-Page Down / Page Up choose an authored focus, arrows orbit, Home resets,
-Esc exits.
+Review controls (free flight, no physics):
+- Click the window to capture the mouse; mouse changes view direction.
+- WASD moves in the view direction; Q/E or Ctrl/Space move vertically.
+- Wheel or = / - changes movement speed (0.1 mm/s to 12 m/s).
+- Shift accelerates; Alt gives precision movement and fine mouse look.
+- Page Down / Page Up choose an authored focus, Home resets.
+- Esc releases the mouse; Esc again exits.
 
     bash demos/macro-sand-grass/run.command assets
     bash demos/macro-sand-grass/run.command tour
@@ -35,6 +44,8 @@ and sand/leaf/wind MACRO-family tiers, and exports PNGs.
 ## Material maps
 
 All generated PBR PNGs are 256x256. BaseColor sRGB, normal/height/ORM linear.
+World-space vertex tint supplies broad sand/soil variation without changing
+MACRO's periodic metric normal chart. The soil has its own textured material.
 ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
 reserves the occlusion texture slot for its authored thickness image.
 
@@ -50,7 +61,7 @@ reserves the occlusion texture slot for its authored thickness image.
 
 Sand: 80 mm tile; canonical cells 0.43 mm; diameters 0.14–0.39 mm; height
 up to 0.18 mm, faceted layout 4, micro-shadows 0.65, maxDetail=3.
-Grass: 3.2 mm across x 16 mm along, developable tapered opaque two-sided
+Grass: 7 mm across x 16 mm along, developable tapered opaque two-sided
 ribbon with its central rib in the normal/height map. Per-leaf root/tip
 WindRig nodes, COLOR_0 node IDs and tip-weighted flutter. The native
 loader builds exact rig/mask textures using the engine's existing packer.
@@ -60,6 +71,9 @@ loader builds exact rig/mask textures using the engine's existing packer.
 The physical sky owns Rayleigh/Mie atmosphere, sun disc, clouds and
 atmospheric shafts. Surface lighting uses the same authored sun plus
 hemisphere fill and one-bounce CPU LumaWeave probes (180 probes, 0.5 m spacing).
+The 4096 shadow map tracks a 3 m radius around the inspection camera with
+hysteresis, not the entire meadow. Neutral daylight and reduced haze
+replace the prior warm lighting recipe.
 GI geometry is a rest-pose snapshot, not per-grain or per-wind-frame GI.
 The leaf uses the existing grass thin-sheet preset (0.42 transmission).
 Its thickness texture controls the existing thickness path; it does not
@@ -84,8 +98,9 @@ history claim. History rejection is intentional for uncertified wind draws.
 
 ## Verification status
 
-Source integrated, tests authored; no native compilation, GPU or visual
-acceptance performed in the connector environment. The capture gate checks
+The earlier demo ran on the user's Mac but its screenshot showed poor visual
+quality. This replacement source is integrated and the asset/capture checks
+were updated; the new version has not yet been compiled or captured on Metal. The capture gate checks
 actual material-family routes, not exact per-pixel proof or performance.
 Inspect real paired PNGs. See
 docs/handoffs/macro-sand-grass-integrated-2026-12-01.md for commands and limits.
