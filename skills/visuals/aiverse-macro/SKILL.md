@@ -314,6 +314,25 @@ write scene depth; no store on mismatch. The same contract applies to
 Metal, Vulkan and the CPU oracle. Coplanar ownership still requires
 exact command/coverage parity. No hardware acceptance claim yet.
 
+### Stage 15C3d — ordinary ICB sources and deterministic focus
+
+TerraWeave integration is delegated; do not modify terrain-owned
+implementation in this stage. For ordinary homogeneous Metal GPU ICB,
+`attachIcbSourceReplay` validates original near/far source commands and
+buffer extents, requires a valid original ICB token plus same-view GPU
+argument buffer and source-slot offset, and retains the actual GPU
+selection for scratch replay via drawIndexedGpuIndirect. The original
+ICB PSO/token is not rebound. Reject per-command VT/PBR, graph,
+nonordinary material or unproven commands; token alone is insufficient.
+Never reselect LOD or read back indirect geometry.
+
+The automatic local tile path selects `ScreenTileOrder::CentreFirst`:
+descending material priority, exact squared distance to viewport centre,
+then tile ID. Existing explicit callback/default planner order is
+Scanline. Deterministic order is not temporal accumulation; real
+motion/zoom, scratch throughput, and native GPU ICB image parity
+remain unverified. Keep the existing safety budgets and fallback.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
