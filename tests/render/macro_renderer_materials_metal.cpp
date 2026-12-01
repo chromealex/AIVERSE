@@ -54,6 +54,8 @@ struct Capture {
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
+    bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false,macroFocusReadReady=false;
+    gfx::TextureReadbackResult macroFocusRead;
     uint8_t macroFocusTier=0;
     float macroFocusRadius=0;
     uint32_t receiverMatchedSources=0;
@@ -65,7 +67,7 @@ struct Capture {
     std::array<uint64_t,4> detailDraws{};
     bool temporalResolved=false,macroHistoryEligible=false,macroHistoryRejected=false,macroRigidMotionUsed=false;
     bool ready()const{return hdrReady&&depthReady&&displayReady&&(!receiversRequested||receiversReady)&&
-        (!receiverHistoryStored||(receiverHistoryReady&&receiverColorReady));}
+        (!receiverHistoryStored||(receiverHistoryReady&&receiverColorReady))&&(!macroFocusMeterEncoded||macroFocusReadReady);}
     size_t pixels()const{return size_t(w)*h;}
     float depthAt(size_t p)const{
         float d=0;std::memcpy(&d,depth.data()+p*sizeof(d),sizeof(d));return d;
@@ -183,9 +185,16 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
+    c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
+    c.macroFocusHistoryUsed=prisma.stats().macroFocusHistoryUsed;
     c.macroFocusTier=prisma.stats().macroFocusTier;
     c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
     dev.endPass();
+    if(c.macroFocusMeterEncoded){
+        require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
+            c.macroFocusRead=std::move(r);c.macroFocusReadReady=true;
+        }),"actual 1x1 GPU autofocus readback");
+    }
     if(c.receiverHistoryStored){
         require(dev.readTextureAsync(prisma.macroReceiverHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
             c.receiverHistory=std::move(r);c.receiverHistoryReady=true;
@@ -1055,6 +1064,49 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 if(tier==0)require(changed==0,"Base has no far blur");
                 else require(changed>32&&blurEdges<rawEdges,"actual far checker softens");
                 prisma.retireView(rawView);prisma.retireView(blurView);
+            }
+            // Read actual GPU focus between metric planes, not only host counters.
+            if(dev.supports(gfx::PixelFormat::RGBA32F)){
+                constexpr uint64_t av=1009,bv=1010;
+                auto smooth=enabledFocus;smooth.responseSeconds=2.f;
+                prisma.setViewMacroFocus(av,smooth);prisma.setViewMacroFocus(bv,smooth);
+                const auto runFocus=[&](uint64_t id,float z,const char* name){
+                    return captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,mat4::translate({0,0,z}),false,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto state=[](const Capture& c){
+                    std::array<float,4> v{};
+                    require(c.macroFocusEncoded&&c.macroFocusMeterEncoded&&c.macroFocusRead.success()&&
+                        c.macroFocusRead.width==1&&c.macroFocusRead.height==1&&
+                        c.macroFocusRead.format==gfx::PixelFormat::RGBA32F&&c.macroFocusRead.pixels.size()==16,
+                        "actual full precision focus meter bytes");
+                    std::memcpy(v.data(),c.macroFocusRead.pixels.data(),16);
+                    require(std::isfinite(v[0])&&std::isfinite(v[1])&&v[2]>0.f&&v[2]<=18.f&&v[3]>.5f,"valid focus state");
+                    return v;
+                };
+                const auto a=runFocus(av,0,"macro_focus_adapt_seed");const auto sa=state(a);
+                const auto b=runFocus(bv,-.035f,"macro_focus_adapt_other_view");const auto sb=state(b);
+                require(!a.macroFocusHistoryUsed&&!b.macroFocusHistoryUsed&&sa[0]==sa[1]&&sb[0]==sb[1]&&
+                    std::abs(sa[1]-sb[1])>.01f,"cold metric focus and independent views");
+                const auto moved=runFocus(av,-.035f,"macro_focus_adapt_moved");const auto sm=state(moved);
+                require(moved.macroFocusHistoryUsed&&std::abs(sm[1]-sb[1])<.002f&&
+                    std::abs(sm[0]-sa[0])<std::abs(sm[1]-sa[0])&&std::abs(sm[0]-sm[1])>.005f,
+                    "actual GPU focus adapts instead of jumping to the new plane");
+                prisma.resetMotionHistory(av);
+                const auto cut=runFocus(av,-.035f,"macro_focus_adapt_cut");const auto sc=state(cut);
+                require(!cut.macroFocusHistoryUsed&&sc[0]==sc[1],"camera cut seeds current focus");
+                prisma.setViewMacroFocus(av,disabledFocus);
+                const auto skipped=runFocus(av,0,"macro_focus_adapt_disabled");
+                require(!skipped.macroFocusEncoded&&!prisma.macroFocusHistoryForDiagnostics(av).valid(),"disabled autofocus cannot publish stale state");
+                prisma.setViewMacroFocus(av,smooth);
+                const auto resumed=runFocus(av,0,"macro_focus_adapt_resume");const auto sr=state(resumed);
+                require(!resumed.macroFocusHistoryUsed&&sr[0]==sr[1],"resumed focus cold seeds");
+                prisma.retireView(av);prisma.retireView(bv);
+                require(!prisma.macroFocusHistoryForDiagnostics(av).valid()&&!prisma.macroFocusHistoryForDiagnostics(bv).valid(),"focus view retirement");
+                std::puts("[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation");
+            }else{
+                std::puts("[macro-materials] PRISMA macro autofocus RGBA32F unsupported; stateless fallback");
             }
             // Existing authored camera lens takes priority over the
             // automatic lens even when a view explicitly requests it.

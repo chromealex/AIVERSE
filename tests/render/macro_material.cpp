@@ -88,6 +88,20 @@ static void testMacroFocus(){
     settings.enabled=true;settings.strength=0;assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
     settings.strength=1;settings.maxBlurPixels=1000;
     assert(planMacroFocus(frame,settings,.001f,100.f).radiusCapPixels==24.f);
+    assert(macroFocusHistoryContinuous(0.)&&macroFocusHistoryContinuous(2.)&&!macroFocusHistoryContinuous(2.01));
+    assert(macroFocusResponseAlpha(0.,.15f)==0.f&&macroFocusResponseAlpha(.1,0.f)==1.f);
+    assert(macroFocusResponseAlpha(3.,.15f)==1.f);
+    const float alpha=macroFocusResponseAlpha(.016,.15f);
+    assert(alpha>0.f&&alpha<1.f&&macroFocusResponseAlpha(.032,.15f)>alpha);
+    const auto first=filterMacroFocusSample(.01f,4.5f,{},alpha,false);
+    const auto farther=filterMacroFocusSample(.04f,18.f,first,alpha,true);
+    assert(farther.filteredDistance>first.filteredDistance&&farther.filteredDistance<farther.rawDistance);
+    assert(farther.radiusCap>4.5f&&farther.radiusCap<18.f);
+    assert(macroFocusProtectionDistance(farther)==.04f&&macroFarDefocus(.04f,macroFocusProtectionDistance(farther),.002f)==0.f);
+    const auto closer=filterMacroFocusSample(.005f,2.f,farther,alpha,true);
+    assert(closer.radiusCap==2.f&&macroFocusProtectionDistance(closer)==closer.filteredDistance);
+    assert(filterMacroFocusSample(.04f,18.f,first,alpha,false).filteredDistance==.04f);
+    settings.responseSeconds=-1.f;assert(sanitizeMacroFocusSettings(settings).responseSeconds==0.f);
     frame.projectionY=std::numeric_limits<float>::quiet_NaN();
     assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
 }

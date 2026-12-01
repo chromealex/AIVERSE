@@ -1838,3 +1838,9 @@ focus.fullBlurHalfHeightMetres = .02f;
 prisma.setViewMacroFocus(viewId, focus);
 // focus.enabled=false disables that view even if the global flag is set.
 ```
+
+### Stage 19B8b9 — MACRO autofocus adaptation
+
+Stage 19B8b9: per-view GPU MACRO autofocus adaptation. Optional checked 1x1 RGBA32F ping-pong stores filtered and current metric focus plus filtered tier radius cap; no runtime readback. Default responseSeconds=.15 (0 stateless, 2 max), exponential time response, 100 ms delta cap and 2 s idle reset. Current and filtered focal planes both protected; radius can ramp up but never exceed the current tier cap. Fixed focus, disabled/failed/skipped passes, explicit cuts, resize, changed depth projection and unsupported RGBA32F do not reuse old state. Fenced retirement and per-view memory accounting; no changes to canonical colour/D32 history or geometry. CPU policy and actual native 1x1 readback/transition/interleaved-view/cut/opt-out fixtures authored; strict native evidence requires actual adaptation PASS, unsupported devices retain stateless runtime fallback but cannot certify this feature. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::responseSeconds` sets the optical time constant. Set it to `0` for the original stateless autofocus. `macroFocusMeterEncoded` reports the committed 1x1 meter; `macroFocusHistoryUsed` reports encoded prior-state use, not a measured depth. `macroFocusHistoryForDiagnostics` returns a borrowed per-view handle only for an admitted frame; runtime never reads it back.

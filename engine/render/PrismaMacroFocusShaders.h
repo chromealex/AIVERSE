@@ -15,28 +15,50 @@ PF_FN float macroFocusFarCoc(float distance,float focusDistance,float sharpRange
     return t*t*(3.0-2.0*t);
 }
 )";
+// One pixel per view: filtered/current metric focus, filtered tier cap, validity.
+inline constexpr const char* kMacroFocusMeter=R"(
+    vec2 lo=px.xy*0.5,hi=vec2(1.0)-lo;
+    float d=TEX1(TUV(clamp(vec2(0.5)+source.xy,lo,hi))).r;
+    float raw=lens.x;
+    if(d>=0.0&&d<1.0)raw=macroFocusViewDepth(d,depthInfo);
+    float filtered=raw,cap=focus.x;
+    if(source.z>0.5){
+        vec4 old=TEX2(vec2(0.5));
+        if(old.w>0.5&&old.x>=depthInfo.x&&old.x<=depthInfo.y&&old.z>=0.0&&old.z<=24.0){
+            filtered=mix(old.x,raw,focus.w);
+            cap=min(focus.x,mix(old.z,focus.x,focus.w));
+        }
+    }
+    RETURN(vec4(filtered,raw,cap,1.0));
+)";
 inline constexpr const char* kMacroFocusFar=R"(
     // lens = target/fixed focus, projection Y, minimum sharp range,
     //        fraction of visible metric height in focus.
-    // focus = maximum tier radius, full-blur half-height, autofocus, 0.
-    // source = native depth jitter in UV, 0, 0.
+    // focus = maximum tier radius, full-blur half-height, autofocus, alpha.
+    // source = native depth jitter in UV, meter available, 0.
     vec2 lo=px.xy*0.5,hi=vec2(1.0)-lo;
     // Exact native colour texel: foreground is a copy, not a resample.
     vec4 center=FETCH0(floor(clamp(TUV(s),lo,hi)/px.xy));
-    float focusDistance=lens.x;
-    if(focus.z>0.5){
+    float focusDistance=lens.x,rawDistance=lens.x,cap=focus.x;
+    if(source.z>0.5){
+        vec4 state=TEX2(vec2(0.5));
+        focusDistance=state.x;rawDistance=state.y;cap=min(focus.x,state.z);
+    }else if(focus.z>0.5){
         float centralDepth=TEX1(TUV(clamp(vec2(0.5)+source.xy,lo,hi))).r;
         // Sky/background does not become an artificial infinite focal plane.
         if(centralDepth>=0.0&&centralDepth<1.0)
             focusDistance=macroFocusViewDepth(centralDepth,depthInfo);
+        rawDistance=focusDistance;
     }
+    // Never defocus the current focal plane because the filter lags.
+    float protectedDistance=max(rawDistance,focusDistance);
     float halfHeight=(depthInfo.z>0.5?1.0:focusDistance)/lens.y;
     if(!(halfHeight>0.0))RETURN(center);
     float sharpRange=clamp(2.0*halfHeight*lens.w,lens.z,1e8);
-    float maxRadius=focus.x*sqrt(clamp(focus.y/halfHeight,0.0,1.0));
+    float maxRadius=cap*sqrt(clamp(focus.y/halfHeight,0.0,1.0));
     float d=TEX1(TUV(clamp(s+source.xy,lo,hi))).r;
     float centerDistance=macroFocusViewDepth(clamp(d,0.0,1.0),depthInfo);
-    float radius=maxRadius*macroFocusFarCoc(centerDistance,focusDistance,sharpRange);
+    float radius=maxRadius*macroFocusFarCoc(centerDistance,protectedDistance,sharpRange);
     // Preserve foreground and the focal plane EXACTLY, not just with
     // reduced weight. Background taps may never bleed into these pixels.
     if(!(radius>=0.25))RETURN(center);
@@ -49,7 +71,7 @@ inline constexpr const char* kMacroFocusFar=R"(
         vec2 tapS=clamp(s+px.xy*offset*vec2(cos(angle),sin(angle)),lo,hi);
         float tapDepth=TEX1(TUV(clamp(tapS+source.xy,lo,hi))).r;
         float tapDistance=macroFocusViewDepth(clamp(tapDepth,0.0,1.0),depthInfo);
-        float coc=macroFocusFarCoc(tapDistance,focusDistance,sharpRange);
+        float coc=macroFocusFarCoc(tapDistance,protectedDistance,sharpRange);
         if(coc<=0.0)continue;
         float reach=clamp(maxRadius*coc-offset+1.0,0.0,1.0)*coc;
         if(reach<=0.0)continue;

@@ -19,6 +19,7 @@ struct MacroFocusSettings {
     float sharpRangeFraction=.20f;
     float minSharpRangeMetres=.002f;
     float focusDistanceMetres=0.f; // positive fixes focus, otherwise centre depth / target
+    float responseSeconds=.15f; // GPU autofocus time constant; zero = stateless
 };
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
@@ -30,6 +31,7 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     s.sharpRangeFraction=safe(s.sharpRangeFraction,.02f,1.f,.20f);
     s.minSharpRangeMetres=safe(s.minSharpRangeMetres,.00025f,1000.f,.002f);
     s.focusDistanceMetres=safe(s.focusDistanceMetres,0.f,1e8f,0.f);
+    s.responseSeconds=safe(s.responseSeconds,0.f,2.f,.15f);
     return s;
 }
 struct MacroFocusPlan {
@@ -75,6 +77,26 @@ inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSett
     if(!(reference.sharpRange>0.f))return {};
     p.referenceRadiusPixels=reference.radiusPixels;p.referenceSharpRange=reference.sharpRange;
     return p;
+}
+// GPU autofocus is seeded on first frame/cut. Time-based response rather
+// than a frame-count average; bound large frame steps and reject idle history.
+inline bool macroFocusHistoryContinuous(double elapsed) noexcept {
+    return std::isfinite(elapsed)&&elapsed>=0.&&elapsed<=2.;
+}
+inline float macroFocusResponseAlpha(double elapsed,float responseSeconds) noexcept {
+    if(!macroFocusHistoryContinuous(elapsed)||!std::isfinite(responseSeconds)||responseSeconds<=0.f)return 1.f;
+    return float(-std::expm1(-std::min(elapsed,.1)/double(responseSeconds)));
+}
+struct MacroFocusTemporalSample {float filteredDistance,rawDistance,radiusCap;};
+inline MacroFocusTemporalSample filterMacroFocusSample(float raw,float cap,
+        MacroFocusTemporalSample previous,float alpha,bool useHistory) noexcept {
+    if(!useHistory||!std::isfinite(previous.filteredDistance)||!std::isfinite(previous.radiusCap))return {raw,raw,cap};
+    alpha=std::isfinite(alpha)?std::clamp(alpha,0.f,1.f):1.f;
+    return {previous.filteredDistance+(raw-previous.filteredDistance)*alpha,raw,
+        std::min(cap,previous.radiusCap+(cap-previous.radiusCap)*alpha)};
+}
+inline float macroFocusProtectionDistance(MacroFocusTemporalSample s) noexcept {
+    return std::max(s.filteredDistance,s.rawDistance);
 }
 // Scalar CPU oracle for the shader's smooth far-only defocus.
 // Every depth on or in front of the sharp interval remains unchanged.

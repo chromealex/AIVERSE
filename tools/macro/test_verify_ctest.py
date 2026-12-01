@@ -87,6 +87,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion",
             "[macro-materials] PASS automatic native MRT base colour height composite approach and retreat",
             "[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history",
+            "[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
