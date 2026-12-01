@@ -16,6 +16,10 @@ struct SnowHeightField {
     uint64_t climateTick=0;
     // Quantized centimetres of physical depth (not SWE or optical depth).
     std::vector<uint16_t> depthsCm;
+    bool valid()const noexcept{
+        return width>0&&height>0&&cellMetres>0&&
+            uint64_t(width)*uint64_t(height)==depthsCm.size()&&depthsCm.size()<=physis::snowpackMaxCells;
+    }
     bool sameGrid(const SnowHeightField& b)const noexcept{
         return originX==b.originX&&originZ==b.originZ&&width==b.width&&
                height==b.height&&cellMetres==b.cellMetres;
@@ -29,7 +33,7 @@ struct SnowHeightField {
         return depthsCm[size_t(lz)*size_t(width)+size_t(lx)];
     }
     int32_t offsetCm(int64_t xCm,int64_t zCm)const noexcept {
-        if(width<=0||height<=0||cellMetres<=0||
+        if(!valid()||
            xCm< -kWorldLimitCm||xCm>kWorldLimitCm||zCm< -kWorldLimitCm||zCm>kWorldLimitCm)
             return 0;
         const int64_t step=int64_t(cellMetres)*100,half=step/2;
@@ -48,7 +52,7 @@ struct SnowHeightField {
 inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World& world){
     const auto* climate=world.resourceConst<physis::State>();
     const auto* snow=world.resourceConst<physis::SnowpackState>();
-    if(!climate||!snow||world.resourceConst<physis::SnowpackState>()->lastTick!=climate->tick||
+    if(!climate||!snow||!physis::validSnowpackConfig(snow->config)||snow->lastTick!=climate->tick||
        climate->settings.width<=0||climate->settings.height<=0||
        climate->settings.cellSizeMeters<=0||climate->cells.size()>physis::snowpackMaxCells||
        int64_t(climate->settings.originX)+climate->settings.width>std::numeric_limits<int32_t>::max()||
@@ -80,7 +84,7 @@ inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World&
 // invalidation, represented by nullopt, NOT an empty dirty list.
 inline std::optional<std::vector<RectCm>> snowHeightDirty(const SnowHeightField& old,
                                                          const SnowHeightField& next){
-    if(!old.sameGrid(next))return {};
+    if(!old.valid()||!next.valid()||!old.sameGrid(next))return {};
     std::vector<RectCm> out;
     const int64_t step=int64_t(next.cellMetres)*100,half=step/2;
     for(int32_t z=0;z<next.height;++z){
