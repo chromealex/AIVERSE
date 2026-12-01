@@ -62,7 +62,7 @@ public:
 
     bool matches(const TerrainControlVirtualLease& publication,uint64_t observerId)const {
         if(!ready_||observerId_!=observerId||!terrainControlVirtualCurrent(publication_)||
-           !terrainControlVirtualCurrent(publication)||publication_->assets!=publication->assets)
+           !terrainControlVirtualCurrent(publication)||!terrainControlVirtualSameRouting(publication_,publication))
             return false;
         for(size_t i=0;i<3;++i)
             if(publication_->domains[i].atlas!=publication->domains[i].atlas||
