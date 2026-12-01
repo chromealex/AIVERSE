@@ -34,8 +34,32 @@ Stage 17A/B1 are retained. TerraWeave remains delegated.
 - `engine/render/MacroReplayFairness.h`
 - `docs/handoffs/macro-stage17b2-view-fairness-scratch-reuse-2026-12-01.md`
 
-## Verification and limitations
-Source changes and fixtures authored; full checkout, native compile,
+## Actual isolated verification
+
+Copied exact committed headers into a local C++20 harness, verified Git blob
+SHA-1 before compilation:
+- MacroAdaptiveReplay.h: `42107d912e6016923aec25cedc81bc5ecd96f31c`.
+- MacroReplayFairness.h: `0974fa3d38de4fb6b322febf8e6c39c3d36dee4d`.
+- MacroTileScratchPool.h: `00b3d00a465d3e43a361c4f00033b409ac717f08`.
+
+Compiled with clang++ -std=c++20 -Wall -Wextra -Werror -O2.
+- PASS: 1,280 stable-roster scenarios (1..32 views, 1..2 available jobs,
+  20 shuffled-order trials per combination), 2,309,120 claims with matching
+  duplicate refusals, equal cyclic grants, transition/cap/identity cases.
+  This executes the actual CPU fairness header.
+- PASS: 44,892 randomized acquire attempts in the actual pool header
+  (29,248 successful, 15,644 refused including 3,178 allocation failures);
+  802 texture and 97,278 buffer reuse events. Checked deterministic full
+  4x4 to 2x2 reuse (two native textures and three buffers), partial retry,
+  exact dimensions and capacities, distinct per-submission handles,
+  fence-safe destruction, eight-slot resource enumeration and idle failure.
+  Uses minimal recording RHI/evaluator/tile/record scaffolding with simulated
+  Metal/Vulkan backend tags and fences, NOT native device execution or
+  the repository recording-RHI fixture. Record sizes in this harness are
+  scaffolding, not production ABI verification.
+
+## Verification limitations
+Source changes and repository fixtures authored; full checkout, native compile,
 CTest, catalog check/generate, feature audit, live host timing coverage,
 real GPU multi-view fairness, throughput and visual tests NOT RUN.
 Catalog metadata unchanged. This is per-renderer best-effort scratch
