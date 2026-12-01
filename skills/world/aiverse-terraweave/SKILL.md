@@ -1782,3 +1782,28 @@ share field/projection and certify only a complete actual hit. No
 normal slope duplication. Nonmonotone nearest-root search, VT continuity,
 composite grains, displaced residual, host/importer/scratch owner and
 real GPU acceptance remain pending. See stage 6c3b handoff.
+
+## Stage 6c4a — pinned MACRO dependency and anchored terrain composite
+
+Merge MACRO source 4fa5bd81 into isolated terrain integration (two-parent
+3d5c8081). Do not modify the source agent's branch. Terrain custom replay
+adapts to canonical automatic FP32 scratch; explicit FP16 remains,
+actual sample format retained in frame lease and verified against
+replay context. Native centre FP32, main HDR FP16. Checked native
+pipeline and draw encoding before recording. Earlier opt-in registration
+uses the same AIVERSE_MACRO_LOCAL_TILES environment flag; no separate
+scratch owner or default activation. Complete-scene blockers retained.
+
+Composite Macro3 slots reuse the canonical anchored-grain union over
+signed height substrate; stable world X/Z grain lattice separate from
+actual periodic height UV. U6 112-byte record unchanged: composite tag
+pigment.z=1, pigment.w blend extent, detail.xy logical size, detail.zw
+UV slopes; keys.w array layer. U5 retains appearance. Recover the exact
+continuous record for unsupported composite charts. Flat neutral single
+near material only for anchored grains; mixed/detiled/scaled charts
+retain existing bounded continuous field. Use the same height cap, keep
+complete substrate on bounded grain refusal, rotate mapped normal only
+on real grain hit. Existing resource/budget/ownership contracts.
+Displaced-base residual relief, general slopes, nonmonotone and VT
+contrast continuity remain pending. See stage 6c4a handoff. Native
+compile/CTest/Metal/Vulkan acceptance NOT RUN.
