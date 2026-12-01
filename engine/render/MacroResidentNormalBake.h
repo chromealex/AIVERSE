@@ -25,6 +25,7 @@ inline bool residentNormalReliefSource(const Image& image,std::string_view autho
         !image.gpuCompressed&&!image.gpuNormalXY&&!image.importedLinearRadiance&&
         !image.proceduralLinearRadiance&&!image.virtualFallbackMaxDimension&&
         !image.virtualAlphaMask.valid()&&!image.alphaCoverageMipmaps&&image.repeat&&!image.nearest&&
+        (!image.borrowedTexture||bool(image.textureLease))&&
         image.width>=2&&image.height>=2&&image.width<=int(maxNormalTileSide)&&
         image.height<=int(maxNormalTileSide);
 }
