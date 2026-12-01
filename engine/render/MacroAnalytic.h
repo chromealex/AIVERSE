@@ -33,7 +33,8 @@ inline bool heightReliefProfileEnabled(const MaterialProfile& p) noexcept {
 inline bool equivalentHeightReliefProfile(const MaterialProfile& a,const MaterialProfile& b) noexcept {
     const bool x=heightReliefProfileEnabled(a),y=heightReliefProfileEnabled(b);
     return x==y&&(!x||(a.mode==b.mode&&a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&
-        a.maxDisplacementMetres==b.maxDisplacementMetres&&a.maxDetail==b.maxDetail));
+        a.maxDisplacementMetres==b.maxDisplacementMetres&&a.maxDetail==b.maxDetail&&a.fineRelief==b.fineRelief&&
+        (a.fineRelief.amplitudeMetres==0.f||a.grain.seed==b.grain.seed)));
 }
 inline bool fusedMacroEnabled(const MaterialProfile& p) noexcept {
     return appearanceEnabled(p)||analyticSurfaceEnabled(p)||heightReliefProfileEnabled(p);
