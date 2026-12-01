@@ -1100,3 +1100,18 @@ no second mesh or visibility selection. The tile callback must be armed
 before terrain registration; unsupported state keeps ordinary rendering.
 Native terrain relief/point variants and hardware raster acceptance
 remain pending. See docs/terrain/geometry-clipmap.md and stage 6c1 handoff.
+
+### TerraWeave integration stage 6c2a — native grain source contract
+
+Use TerrainControlMacroGrains.h and GeometryClipmapMacroGrainShaders.h
+on the isolated integration branch. The new 32-slot U6 ABI reuses
+AnalyticGpuParams and the U5 fixed metric chart. Main, native-centre
+and candidate share the canonical grain trace; base has no depth
+displacement. Eligibility is per fragment from the actual near terrain
+control and a certified single flat, non-detiled neutral chart. Only
+complete grain hits produce candidate state 1. No duplicated geometry,
+solver or color refinement. Baked substrate, mixed materials and
+displaced base deliberately remain ordinary until composite/continuous
+relief is supported. These permutations are NOT connected to the
+production renderer yet. Existing ordinary occluder replay is unchanged.
+See the 6c2a handoff for verification and remaining native gates.
