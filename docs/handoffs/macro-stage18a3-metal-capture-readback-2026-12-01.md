@@ -61,3 +61,18 @@ Production selected-geometry replay, visual and performance gates,
 Vulkan native acceptance, and merge audit remain open. The 1.88-second
 CTest duration is not a GPU frame timing. Local replay remains opt-in.
 No terrain changes or main merge.
+
+## Unified focused acceptance — user-reported PASS (2026-12-01)
+
+Revision-stamped run: `macro-67f022c88cf2-20261201T082453Z-ka81h72a`.
+The user supplied the terminal tail with Studio 4/4 PASS, strict Studio
+JUnit evidence PASS, source_identity PASS and focused acceptance PASS.
+Under this revision's runner, that final PASS requires successful core
+(10), skill/genre (5), native Metal (1) and Studio (4) CTest suites and
+their strict evidence checks, runtime/client/Studio builds and other
+requested steps. This establishes the reported unified 20/20 focused
+acceptance, not a local agent rerun or direct inspection of the saved
+report.json. The report still explicitly sets release_ready=false.
+
+Next: production selected-geometry raster/visual and GPU performance
+acceptance (Stage 18B), native Vulkan coverage, merge audit. No main merge.
