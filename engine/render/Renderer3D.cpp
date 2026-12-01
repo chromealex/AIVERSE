@@ -2415,7 +2415,7 @@ bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
     return setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
         runMacroLocalTiles(ctx);
-    });
+    },macro::ScreenTileOrder::CentreFirst);
 }
 
 void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
@@ -2703,12 +2703,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
     const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
+    const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
     if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
         macro::ScreenTilePlan plan;
         const uint64_t fence=dev_->gpuSubmissionFence();
-        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,macroJobs,plan)&&
+        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,macroJobs,plan,macroOrder)&&
            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh)&&!plan.tiles.empty()){
             static std::atomic<uint64_t> nextMacroViewEpoch{1};
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
