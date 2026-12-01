@@ -5,6 +5,7 @@
 #pragma once
 #include "engine/world/TerraWeaveTerrainPatch.h"
 #include "engine/render/Model.h"
+#include "engine/render/TerraWeaveSnowVisualPolicy.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
 #include <array>
@@ -23,6 +24,41 @@ namespace aiverse::terraweave {
 struct TerrainPatchRenderOriginCm {
     int64_t x=0,y=0,z=0;
 };
+
+// Derive a material copy from an immutable authored base. MACRO's
+// coating route still requires an active compatible normal-mapped opaque
+// PBR profile. Unsupported shader graphs/transmission are not silently
+// reclassified. For ordinary opaque PBR without that route, use a bounded
+// untextured far appearance approximation (not an extra snow shader).
+inline std::optional<render::Material> terrainSnowMaterial(const render::Model& model,
+        const render::Material& base,uint8_t bucket){
+    if(!bucket||bucket>snowTerrainMaxBucket||
+       base.shading!=render::ShadingModel::Pbr||base.alpha!=render::AlphaMode::Opaque||
+       base.transparent||base.shaderGraph||base.proceduralGraphPins||
+       base.team!=render::TeamMode::None||base.macro.transmission.strength>0.f||
+       base.fixedLight.w!=0.f)return {};
+    auto next=base;
+    const auto* normal=render::resolveMaterialImage(model,base,&render::Material::normalTex);
+    if(normal&&normal->tex.valid()&&
+       render::macro::applySnowDepthCoating(base.macro,float(bucket)*.01f,{},next.macro)){
+        next.name=base.name+" / Snow coating";
+        return next;
+    }
+    const float w=snowFallbackWeight(bucket);
+    const auto blend=[w](float a,float b){return a+(b-a)*w;};
+    next.name=base.name+" / Snow PBR";
+    next.baseColor.x=blend(base.baseColor.x,.86f);
+    next.baseColor.y=blend(base.baseColor.y,.90f);
+    next.baseColor.z=blend(base.baseColor.z,.94f);
+    next.roughness=blend(base.roughness,.75f);
+    next.metallic=blend(base.metallic,0.f);
+    // Fallback is deliberately a uniform material-factor proxy. No claim
+    // of preserving fine texture contrast on a partially covered triangle.
+    next.baseTex=next.mrTex=next.normalTex=next.occlusionTex=next.emissiveTex=next.teamTex=-1;
+    next.macro={};next.macroDerivedHeightTex=-1;
+    next.emissive=base.emissive*(1.f-w);
+    return next;
+}
 
 // Optional existing material/texture source must remain GPU-resident
 // for the lifetime of the dynamic patch: textures are borrowed, never
@@ -71,11 +107,32 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
     const int64_t cellZ=int64_t(patch.cell.z)*patch.cellSizeMetres;
     const Vec3 chunkOrigin{Fixed::fromInt(cellX),{},Fixed::fromInt(cellZ)};
     const float uvX=float(cellX)*uvScale,uvZ=float(cellZ)*uvScale;
-    // A flat tile must ALWAYS be a single indexed quad, regardless of
-    // camera distance, previous LOD or neighboring tile resolution.
-    // Four vertices and two triangles, not six duplicated vertices
-    // or an unnecessarily subdivided heightfield.
-    const bool flatQuad=!patch.clippedSurface&&patch.resolution==2 &&
+    render::MeshDef mesh;mesh.name="TerraWeave Terrain Patch";
+    std::vector<uint8_t> buckets;
+    std::array<uint32_t,snowTerrainMaxBucket+1> materialIds{};
+    if(!patch.snowDepthCm.empty()){
+        if(!snowTerrainBuckets(patch.snowDepthCm,patch.resolution,buckets)||
+           buckets.size()!=patch.collision.size())
+            throw std::invalid_argument("TerraWeave invalid snow appearance grid");
+        const auto base=model->materials.front();
+        for(uint8_t bucket=1;bucket<=snowTerrainMaxBucket;++bucket){
+            if(std::find(buckets.begin(),buckets.end(),bucket)==buckets.end())continue;
+            if(auto variant=terrainSnowMaterial(*model,base,bucket)){
+                materialIds[bucket]=uint32_t(model->materials.size());
+                model->materials.push_back(std::move(*variant));
+            }else for(auto& value:buckets)if(value==bucket)value=0;
+        }
+    }
+    const auto appendPrimitive=[&](uint32_t material,uint32_t firstVertex,uint32_t firstIndex){
+        render::Primitive prim;prim.material=material;prim.firstVertex=firstVertex;prim.firstIndex=firstIndex;
+        prim.vertexCount=uint32_t(model->vertices.size())-firstVertex;
+        prim.indexCount=uint32_t(model->indices.size())-firstIndex;
+        if(prim.indexCount)mesh.primitives.push_back(prim);
+    };
+    // Preserve the one-quad fast path for flat, uniform-material tiles.
+    const bool uniform=buckets.empty()||std::all_of(buckets.begin(),buckets.end(),
+        [&](uint8_t b){return b==buckets.front();});
+    const bool flatQuad=uniform&&!patch.clippedSurface&&patch.resolution==2 &&
         patch.heightsCm.size()==4 &&
         std::all_of(patch.heightsCm.begin(),patch.heightsCm.end(),
                     [&](int32_t h){return h==patch.heightsCm.front();});
@@ -95,10 +152,13 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
             model->vertices.push_back(v);
         }
         model->indices={0,2,1,0,3,2};
+        appendPrimitive(buckets.empty()?0:materialIds[buckets.front()],0,0);
     } else {
         model->vertices.reserve(patch.collision.size()*3u);
         model->indices.reserve(patch.collision.size()*3u);
-        for(const auto& tri:patch.collision) {
+        // Same triangles as the physical owner, grouped into at most six
+        // material ranges. Each triangle is emitted exactly once.
+        const auto appendTriangle=[&](const world::Triangle& tri) {
             const auto a=tri.a-chunkOrigin,b=tri.b-chunkOrigin,
                        c=tri.c-chunkOrigin;
             const render::float3 v[3]={
@@ -117,17 +177,17 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
                     static_cast<uint32_t>(model->vertices.size()));
                 model->vertices.push_back(vertex);
             }
+        };
+        if(uniform){
+            for(const auto& tri:patch.collision)appendTriangle(tri);
+            appendPrimitive(buckets.empty()?0:materialIds[buckets.front()],0,0);
+        }else for(uint8_t bucket=0;bucket<=snowTerrainMaxBucket;++bucket){
+            const auto v0=uint32_t(model->vertices.size()),i0=uint32_t(model->indices.size());
+            for(size_t i=0;i<buckets.size();++i)
+                if(buckets[i]==bucket)appendTriangle(patch.collision[i]);
+            appendPrimitive(materialIds[bucket],v0,i0);
         }
     }
-    render::Primitive prim;
-    prim.material=0;
-    prim.firstIndex=0;
-    prim.indexCount=static_cast<uint32_t>(model->indices.size());
-    prim.firstVertex=0;
-    prim.vertexCount=static_cast<uint32_t>(model->vertices.size());
-    render::MeshDef mesh;
-    mesh.name="TerraWeave Terrain Patch";
-    mesh.primitives.push_back(prim);
     model->meshes.push_back(std::move(mesh));
     render::Node root;
     root.name="TerraWeave Terrain";
