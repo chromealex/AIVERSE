@@ -6,6 +6,7 @@
 #include "engine/physis/PhysisSnowContactFootprint.h"
 #include "engine/world/PhysisPlanetSnowContacts.h"
 #include "engine/world/TerraWeaveSnowHeightField.h"
+#include "engine/world/TerraWeavePlanetSnowTrackField.h"
 #include <cassert>
 #include <cstdio>
 #include <memory>
@@ -112,8 +113,28 @@ static void planetary(){
     const auto weather=[](const World&,const PlanetSnowSite& s,uint64_t tick,PlanetSnowWeather& weather){
         weather.key=s.key;weather.climateTick=tick;weather.temperature=Fixed::fromInt(-5);return true;
     };
+    const auto substrate=std::make_shared<const game::Surface>(surface);
+    const auto emptyField=terraweave::freezePlanetSnowTrackField(w,substrate);
+    assert(emptyField&&emptyField->bodies.empty());
     assert(advancePlanetSnowpack(w,surface,1,weather));
+    assert(!terraweave::freezePlanetSnowTrackField(w,substrate));
     assert(advancePlanetSnowContacts(w,surface,1));
+    const auto field=terraweave::freezePlanetSnowTrackField(w,substrate);
+    assert(field&&field->climateTick==1&&!field->sameGeometry(*emptyField));
+    assert(field->bodies.size()==1&&field->bodies.contains("planet"));
+    const auto& relief=field->bodies.at("planet");
+    assert(relief.depressions.size()==1&&relief.marks.contains({0,3,3}));
+    const auto& [key,depth]=*relief.depressions.begin();
+    const auto a=Fixed::fromRatio(2*key.x+1,2*relief.subdivisions);
+    const auto b=Fixed::fromRatio(2*key.y+1,2*relief.subdivisions);
+    assert(field->chart.sample(relief.depressions,relief.faceSize,relief.subdivisions,key.face,a.raw,b.raw)==depth);
+    assert(field->residualRaw("planet",key.face,a,b)<0);
+    assert(field->residualRaw("moon",key.face,a,b)==0);
+    assert(field->snowDepth("planet",key.face,a,b,Fixed{})==Fixed{});
+    assert(terraweave::freezePlanetSnowTrackField(w,substrate)->sameGeometry(*field));
+    World malformed=w;
+    malformed.resource<SnowContactState>()->tracks.front().site.column=sample;
+    assert(!terraweave::freezePlanetSnowTrackField(malformed,substrate));
     const auto after=w.tryGetConst<PlanetSnowCell>(loc->site.column)->column;
     assert(after.water==before.water&&after.bulk<before.bulk);
     assert(w.tryGetConst<PlanetSnowCell>(other->site.column)->column==moonBefore);
