@@ -657,15 +657,17 @@ public:
     void setVisibilityMask(uint32_t mask) { visibilityMask_ = mask; }
     uint32_t visibilityMask() const { return visibilityMask_; }
     bool modelPacketDeviceMatches(const gfx::Device& dev)const noexcept{return dev_==&dev;}
-    // Conservative graph-admission proof for the checked rigid canopy
-    // reference. No competing lightmap anim payload, GI sampler budget or
+    // Conservative graph-admission proof for the checked texture-free
+    // rigid wind reference (canopy and both Horizon variants). No competing lightmap anim payload, GI sampler budget or
     // environment shader route. Native shader parity is separate.
-    bool checkedCanopyVertexMotionAvailable()const noexcept{
+    bool checkedTextureFreeVertexMotionAvailable()const noexcept{
         return dev_&&dev_->gpuHealthy()&&
             (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)&&
             dev_->maxFragmentTextureSlots()>=13&&int(matQuality_)>=0&&
-            !bakedActive()&&!dynamicGiAtlas_.valid()&&!modelEnvironment_.valid();
+            !bakedActive()&&!dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&
+            !rtScene_&&windDebugView_==wind::WindDebugView::Off;
     }
+    bool checkedCanopyVertexMotionAvailable()const noexcept{return checkedTextureFreeVertexMotionAvailable();}
     // Before render only: drop borrowed packets/callbacks of a failed host
     // preparation before destroying its private CPU owners. No RHI work.
     void discardSceneSubmission() noexcept;

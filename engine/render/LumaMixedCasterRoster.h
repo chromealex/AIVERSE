@@ -74,7 +74,8 @@ public:
         }catch(...){return refuse();}
     }
     bool hostOwnersCurrent()const noexcept{
-        try{return (!canopyProofRenderer_||canopyProofRenderer_->checkedCanopyVertexMotionAvailable())&&
+        try{return (!canopyProofRenderer_||(policyMatches(*canopyProofRenderer_)&&
+                    canopyProofRenderer_->checkedTextureFreeVertexMotionAvailable()))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -225,7 +226,7 @@ public:
             const size_t remaining=limit_-stats_.triangles;
             if(route==LumaCasterDrawRoute::RetainedCpu){
                 std::vector<GeometryClipmapLumaSceneCaster> next;
-                const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedCanopyVertexMotionAvailable();
+                const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedTextureFreeVertexMotionAvailable();
                 if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable))
                     return refuse();
                 if(canopyAvailable){

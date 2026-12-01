@@ -39,7 +39,7 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     const bool canopyAllowed=checkedCanopyAvailable&&!d.pose&&!d.nodeMaterial&&
         canonicalCanopyParamsValid(d.useVertexParameters?d.vertexParameters:float4{});
     if(d.useVertexParameters&&(!canopyAllowed||std::none_of(materials.begin(),materials.end(),
-            [](const Material& m){return canonicalCanopyMotion(m);})))return false;
+            [](const Material& m){return canonicalTextureFreeMotion(m);})))return false;
     if(d.hostSelectedRigidLod&&!hostRigidLodDrawAdmitted(d))return false;
     if(!d.hostSelectedRigidLod&&d.lodLevel>0)return false;
     if(modelLodEnabled&&!d.hostSelectedRigidLod)

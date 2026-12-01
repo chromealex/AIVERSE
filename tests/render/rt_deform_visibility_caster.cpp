@@ -200,6 +200,37 @@ static void testAutomaticMixedRoster(bool vulkan){
         motion.vertexParameters.w=2.f;
         AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
     }
+    // Horizon metadata is the actual RGBA8 payload, not a CPU wind-field
+    // resample. Check both programs, alpha zero and exact-field neutral.
+    {
+        auto materials=rigid.materials;ModelDraw motion=d;motion.materials=&materials;
+        motion.useVertexParameters=true;motion.vertexParameters={.2f,.1f,0.f,0.f};
+        motion.hostSelectedRigidLod=true;motion.lodLevel=0;
+        const uint32_t saved=rigid.vertices[0].color;
+        std::vector<GeometryClipmapLumaSceneCaster> moved;
+        materials[0].shaderGraph=terraweave::horizonSpatialWindGraph();
+        rigid.vertices[0].color=0xff00ffffu; // red=255 green=255 blue=0
+        AIVERSE_TEST_CHECK(hostRigidLodDrawAdmitted(motion));
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2)&&moved.empty());
+        AIVERSE_TEST_CHECK(appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
+        const float angle=.5235987756f;
+        const float x=(.2f*std::cos(angle)-.1f*std::sin(angle))*1.25f*.62f;
+        const float z=(.2f*std::sin(angle)+.1f*std::cos(angle))*1.25f*.62f;
+        AIVERSE_TEST_CHECK(std::abs(moved[0].triangle.a.x-(1000.f+x))<.0002f&&
+                           std::abs(moved[0].triangle.a.z-(1.f+z))<.0001f);
+        materials[0].shaderGraph=terraweave::horizonExactFieldWindGraph();
+        rigid.vertices[0].color=0xff00ff00u; // signed local X=-1, Z=+1
+        motion.vertexParameters={.2f,0.f,0.f,0.f};moved.clear();
+        AIVERSE_TEST_CHECK(appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
+        const float wave=.62f+.38f*std::sin(1000.f*.007f+.011f);
+        AIVERSE_TEST_CHECK(std::abs(moved[0].triangle.a.x-(1000.f-.2f*wave))<.0002f&&
+                           std::abs(moved[0].triangle.a.z-(1.f+.2f*wave))<.0001f);
+        auto root=rigid.vertices[0];root.color&=0x00ffffffu;float3 still;
+        AIVERSE_TEST_CHECK(canonicalVertexMotionPosition(CanonicalVertexMotionKind::ExactFieldWind,root,d.world,motion.vertexParameters,still)&&still.x==1000.f&&still.z==1.f);
+        root.color=0xffff8080u; // neutral velocity, full alpha/gust
+        AIVERSE_TEST_CHECK(canonicalVertexMotionPosition(CanonicalVertexMotionKind::ExactFieldWind,root,d.world,motion.vertexParameters,still)&&still.x==1000.f&&still.z==1.f);
+        rigid.vertices[0].color=saved;
+    }
     auto skipped=p;skipped.layers=2;
     AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
     const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};

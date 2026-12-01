@@ -26,7 +26,7 @@ struct LumaRigidCasterDrawInputs {
     std::span<const NodePose> pose;
     // Explicit rigid mesh selection only, validated by the draw adapter.
     int hostRigidLodLevel=-1;
-    std::optional<float4> checkedCanopyParams;
+    std::optional<float4> checkedCanopyParams; // shared texture-free I.anim proof
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -81,8 +81,10 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(size_t(material)>=materials.size())return false;
             const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
-            const bool canopy=bool(mat.shaderGraph);
-            if(canopy&&(!draw||!draw->checkedCanopyParams||!canonicalCanopyMotion(mat)||
+            const auto motion=canonicalVertexMotionKind(mat);
+            const bool graphMotion=bool(mat.shaderGraph);
+            if(graphMotion&&(!draw||!draw->checkedCanopyParams||motion==CanonicalVertexMotionKind::Unsupported||
+               motion==CanonicalVertexMotionKind::None||
                node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()||
                prim.lightmapUv||!draw->pose.empty()))return false;
             if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
@@ -100,7 +102,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size())return false;
                     float3 v;
-                    if(canopy){if(!canonicalCanopyPosition(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
+                    if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
                     else if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
                     else v=transform.transformPoint(vertices[idx].pos);
                     if(!position(v))return false;

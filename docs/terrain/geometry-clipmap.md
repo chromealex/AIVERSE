@@ -1980,3 +1980,7 @@ proof is rechecked at seal/publication. Direct collectors default to
 strict refusal. Parameter/coordinate ranges are bounded; native GPU
 floating-point position parity is NOT yet verified. Hierarchical packed
 WindRig, Horizon spatial/field graphs and alpha coverage remain pending.
+
+### Stage 6c7k8c2 — texture-free spatial and exact-field vertex motion
+
+The existing canonical rigid CPU position reference now admits the engine-owned spatial and exact-field Horizon wind program identities in addition to canopy/grass. It decodes the submitted RGBA8 vertex payload and actual I.anim rather than querying or resampling the wind field, and applies the same object-space offset before the node/instance transform. The same renderer proof (Metal/Vulkan, graph sampler budget, no baked/dynamic GI or environment) now also excludes RT and wind debug and rechecks renderer policy at publication. The existing named roster and rigid LOD contract are reused. Unknown graphs, alpha coverage, lightmap/skin/morph aliasing and unavailable graph routes refuse. Horizon owner capture and exact CPU retention of mutable GPU-updated vertex generations are still separate pending work; no claim that all Horizon cards are representable. Texture-backed hierarchical WindRig remains pending. Authored reference cases, not driver parity; full build/CTest/catalog/native GPU NOT RUN.

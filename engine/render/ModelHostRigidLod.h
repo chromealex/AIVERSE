@@ -34,11 +34,11 @@ inline bool hostRigidLodDrawAdmitted(const ModelDraw& d)noexcept{
        (d.nodeWorld&&d.nodeWorld->size()!=m->nodes.size())||
        (d.materials&&d.materials->size()<m->materials.size()))return false;
     const auto& materials=d.materials?*d.materials:m->materials;
-    // The known rigid canopy graph preserves authored topology. Unknown
-    // motion still cannot override the normal raster LOD route.
+    // Known texture-free rigid wind graphs preserve authored topology.
+    // Unknown motion still cannot override the normal raster LOD route.
     bool canopy=false;
     for(const auto& mat:materials)if(mat.shaderGraph){
-        if(!canonicalCanopyMotion(mat))return false;
+        if(!canonicalTextureFreeMotion(mat))return false;
         canopy=true;
     }
     if(d.useVertexParameters&&(!canopy||!canonicalCanopyParamsValid(d.vertexParameters)))return false;
