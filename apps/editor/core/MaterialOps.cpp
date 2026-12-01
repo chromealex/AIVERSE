@@ -15,6 +15,7 @@
 
 #include "engine/render/Model.h"
 #include "engine/render/Subsurface.h"
+#include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/TextureBcEncode.h"
 #include "engine/render/TextureBcGpu.h"
 #include "engine/render/DdsTexture.h"
@@ -163,7 +164,12 @@ const char* kMaterialDoc =
     "alpha opaque|mask|blend|additive|additive-unweighted, cutoff, doubleSided, unlit, castShadow, receiveShadow, vertexColors, team tint|mask|alpha|vertex|none, "
     "teamStrength, texture / normalMap / emissiveMap / teamMask (PNG/JPEG/TGA/KTX2 paths in the game folder, e.g. made by texture_generate), "
     "metallicRoughnessMap (glTF layout: G roughness, B metallic) / occlusionMap (R) with occlusionStrength, normalScale, "
-    "uvScale [u,v] tiling, uvOffset [u,v], base (inherit another library material), replace (start from a blank material instead of the model's), description.";
+    "uvScale [u,v] tiling, uvOffset [u,v], base (inherit another library material), replace (start from a blank material instead of the model's), description. "
+    "aiverseMacro: version 1 profile {mode off|normal|normalHeight|granular, tileMetres [u,v], maxDetail 1..3, "
+    "maxDisplacementMetres, density, heightTexture (project-relative path, normalHeight only while enabled), "
+    "grain {seed (decimal uint64 string), cellMetres,minDiameter,maxDiameter,maxHeight,minAspect}, "
+    "appearance {strength,chroma,firstScaleMetres,minScaleMetres,persistence,maxOctaves,grainMix,grainTint}}. "
+    "Physical bounds are validated by the engine; off preserves ordinary rendering. Runtime support depends on source/backend.";
 
 } // namespace
 
@@ -171,7 +177,7 @@ const std::vector<std::string>& materialKeys() {
     static const std::vector<std::string> keys = {"shaderGraph", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "sssColor", "emissive", "emissiveStrength", "alpha", "cutoff",
                                                   "doubleSided", "unlit", "castShadow", "receiveShadow", "vertexColors", "team", "teamStrength",
                                                   "teamMask", "texture", "normalMap", "emissiveMap", "uvScale", "base", "use", "replace", "description",
-                                                  "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface"};
+                                                  "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface", "aiverseMacro"};
     return keys;
 }
 
@@ -202,6 +208,11 @@ std::vector<std::string> checkMaterial(const Json& m) {
             out.push_back("team must be tint, mask, alpha, vertex or none");
         if ((k == "uvScale" || k == "uvOffset") && (!v.isArray() || v.size() != 2)) out.push_back(k + " must be [u, v]");
         if (k == "occlusionStrength" && (!v.isNumber() || v.toDouble() < 0 || v.toDouble() > 1)) out.push_back(k + " must be a number 0..1");
+        if (k == "aiverseMacro") {
+            render::macro::MaterialProfile profile;
+            std::string error;
+            if(!render::macro::validateLibraryMacroProfile(v,profile,&error))out.push_back(error);
+        }
         if (k == "subsurface") {
             // Same parser as the engine (Subsurface.h); textures are only checked for being strings here.
             Json fields = v;
@@ -824,6 +835,9 @@ void registerMaterialOps(Workspace& ws) {
             for (const char* k : {"texture", "normalMap", "emissiveMap", "teamMask", "metallicRoughnessMap", "occlusionMap"})
                 if (mat[k].isString() && !mat.getStr(k).empty() &&
                     !fs::exists(gameFile(*w, mat.getStr(k)))) warnings.push_back(std::string(k) + " '" + mat.getStr(k) + "' does not exist yet");
+            const auto& macro=mat["aiverseMacro"];
+            if(macro.getStr("mode")=="normalHeight"&&!fs::exists(gameFile(*w,macro.getStr("heightTexture"))))
+                warnings.push_back("MACRO heightTexture '"+macro.getStr("heightTexture")+"' does not exist yet");
             const bool existed = lib.has(name);
             lib.set(name, mat);
             const Json savedIndex = saveMaterialLibraryLocked(*w, tx, lib, std::string(existed ? "Материал изменён: " : "Материал создан: ") + name);
