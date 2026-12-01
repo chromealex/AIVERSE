@@ -67,8 +67,17 @@ inline TerrainDisplacementResidualLease certifyTerrainDisplacementResidual(
            mip.red->size()!=tile.heights.size())continue;
         bool same=true;
         for(size_t i=0;i<tile.heights.size();++i){
-            const float expected=(float((*mip.red)[i])*(2.f/255.f)-1.f)*d.amplitudeMetres;
+            const uint8_t red=(*mip.red)[i];
+            const float expected=(float(red)*(2.f/255.f)-1.f)*d.amplitudeMetres;
             if(!std::isfinite(tile.heights[i])||tile.heights[i]!=expected){same=false;break;}
+            // The residual shader reconstructs the original UNORM8 byte
+            // from the normalized RG16 code before filtering. The existing
+            // slope publication has two code units of headroom per edge.
+            // Certify <=1 code error at each endpoint (including tiny
+            // physical amplitudes where float underflow might lose bytes).
+            const uint16_t code=macro::encodeDerivedRelief(expected,d.amplitudeMetres);
+            const double exactCode=(2.0*double(red)/255.0-1.0)*32767.0;
+            if(std::abs(double(int(code)-32768)-exactCode)>1.0){same=false;break;}
         }
         if(same)slots|=uint32_t(1)<<slot;
     }
