@@ -3638,7 +3638,7 @@ void Renderer3D::renderModels(int phase) {
         }
         // Receiver passes (Luma material / surface): models outside the producer's bounded light
         // volume can receive no light from it; the kernel finds no receiver there and writes none.
-        if (visible && phase == 1 && receiverBoundsSet_ && (lumaMaterialCapture_ || lumaSurfaceCapture_)) {
+        if (visible && phase == 1 && !receiverBoxes_.empty() && (lumaMaterialCapture_ || lumaSurfaceCapture_)) {
             const float3 c = (it.prim->boundsMin + it.prim->boundsMax) * 0.5f;
             const float3 e = (it.prim->boundsMax - it.prim->boundsMin) * 0.5f;
             const float* m = it.world.m;
@@ -3647,10 +3647,12 @@ void Renderer3D::renderModels(int phase) {
                             std::fabs(m[1]) * e.x + std::fabs(m[5]) * e.y + std::fabs(m[9]) * e.z,
                             std::fabs(m[2]) * e.x + std::fabs(m[6]) * e.y + std::fabs(m[10]) * e.z};
             const float margin = it.rigid ? 0.0f : 1.0f;   // skinned: bind-pose bounds, keep a metre
-            if (wc.x + we.x + margin < receiverMin_.x || wc.x - we.x - margin > receiverMax_.x ||
-                wc.y + we.y + margin < receiverMin_.y || wc.y - we.y - margin > receiverMax_.y ||
-                wc.z + we.z + margin < receiverMin_.z || wc.z - we.z - margin > receiverMax_.z)
-                visible = false;
+            bool inside = false;
+            for (const auto& [mn, mx] : receiverBoxes_)
+                if (!(wc.x + we.x + margin < mn.x || wc.x - we.x - margin > mx.x ||
+                      wc.y + we.y + margin < mn.y || wc.y - we.y - margin > mx.y ||
+                      wc.z + we.z + margin < mn.z || wc.z - we.z - margin > mx.z)) { inside = true; break; }
+            if (!inside) visible = false;
         }
         if (shadow && farShadowPass_) {   // far cascade: casters under ~3 far texels add cost, not shadow
             const float3 e = it.prim->boundsMax - it.prim->boundsMin;

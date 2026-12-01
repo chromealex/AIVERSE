@@ -325,7 +325,15 @@ public:
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
     bool temporalColorResolve() const override {return downstream_.temporalColorResolve();}
 
-    bool receiverBounds(float3& mn,float3& mx) const override {return producer_.gridBounds(mn,mx);}
+    // Declared rooms (setReceiverRegions, e.g. LumaHost "region") or else the bounded light grid.
+    void receiverBounds(std::vector<std::pair<float3,float3>>& boxes) const override {
+        boxes=receiverRegions_;
+        float3 mn,mx;
+        if(boxes.empty() && producer_.gridBounds(mn,mx))boxes.push_back({mn,mx});
+    }
+    // Receivers outside these boxes get no light from this pipeline (the shadow geometry is limited to
+    // them too, so light past them would leak). Empty = the light grid bounds.
+    void setReceiverRegions(std::vector<std::pair<float3,float3>> boxes){receiverRegions_=std::move(boxes);}
     bool wantsMaterialReceiverPass() const override {
         return frame_.eligible && !legacyConflict() &&
                !(material_.valid() && materialToken_==sceneToken_);
@@ -615,6 +623,7 @@ private:
     gfx::ShaderHandle shader_{};
     gfx::PipelineHandle pipeline_{};
     gfx::BufferHandle vertex_{};
+    std::vector<std::pair<float3,float3>> receiverRegions_;
     gfx::TextureHandle composeDepth_{},materialTarget_{},materialDepth_{};
     gfx::TextureHandle surfaceTarget_{},surfaceDepth_{};
     int depthWidth_=0,depthHeight_=0;

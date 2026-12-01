@@ -190,9 +190,10 @@ public:
                              gfx::TextureHandle sceneDepth, gfx::TextureHandle target, gfx::TextureHandle scratchDepth) {
         (void)dev; (void)view; (void)sceneColor; (void)sceneDepth; (void)target; (void)scratchDepth; return false;
     }
-    // World box outside which no receiver can get light from this producer (e.g. a bounded light grid):
-    // the renderer draws only models overlapping it into the receiver passes. false = no bound.
-    virtual bool receiverBounds(float3& mn, float3& mx) const { (void)mn; (void)mx; return false; }
+    // World boxes outside which no receiver can get light from this producer (a bounded light grid, the
+    // rooms it is declared for): the renderer draws only models overlapping one of them into the receiver
+    // passes. Empty = no bound. Box = {min, max}.
+    virtual void receiverBounds(std::vector<std::pair<float3, float3>>& boxes) const { boxes.clear(); }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -2132,8 +2133,7 @@ private:
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
-    bool receiverBoundsSet_=false;   // PostProcess::receiverBounds this frame
-    float3 receiverMin_{},receiverMax_{};
+    std::vector<std::pair<float3,float3>> receiverBoxes_;   // PostProcess::receiverBounds this frame
     PipelineWarmVariants warmVariants_{};
     bool warmProbeVariant_=false;                  // warm-up only: model programs as if probes were bound
     // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.

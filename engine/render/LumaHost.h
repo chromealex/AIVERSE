@@ -11,7 +11,8 @@ namespace aiverse::render {
 //             "staticGrid": the LightSystem's baked static grid keeps the
 //             scene lights; Luma shades ONLY the dynamic sources on top
 //   region    {"min":[x,y,z],"max":[x,y,z]} or an array of such boxes (one per lit room): optional
-//             shadow-geometry region; only triangles overlapping one of them cast Luma shadows (8192 cap)
+//             shadow-geometry region; only triangles overlapping one of them cast Luma shadows (8192 cap),
+//             and only models overlapping one of them receive Luma light (no light leaks past them)
 //   cellSize  cluster cell (metres, default 1); the grid is fitted to the
 //             sources every publication and encloses all of them
 //   exactShadowResolution  "full" (default) | "half": Exact tier shadow rays per pixel or per 2x2
@@ -122,6 +123,11 @@ struct LumaHost {
         if(!pipeline->initialize(d))throw std::runtime_error("Luma initialization failed: "+d.lastError());
         pipeline->setEnabled(true);pipeline->setQuality(quality);pipeline->setExactShadowDownsample(exactShadowDownsample);
         pipeline->setStaticGridComposition(composeWithStaticGrid);enabled=true;
+        {   // the declared rooms bound the receivers too (shadow casters stop at them)
+            std::vector<std::pair<render::float3,render::float3>> boxes;
+            for(const auto& r:regions)boxes.push_back({r.min,r.max});
+            pipeline->setReceiverRegions(std::move(boxes));
+        }
     }
     void replaceGeometry(gfx::Device& d,const render::GiChunkedGeometrySnapshot& next,uint64_t revision) {
         if(!enabled || revision<=geometryRevision)return;
