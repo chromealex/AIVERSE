@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 17B1 completed-view GPU pressure and bounded scratch burst source integration; opt-in only, full native build and visual/performance acceptance pending.
+Status: Stage 17B2 rotating view admission and fence-safe scratch reuse source integration; opt-in only, full native build and visual/performance acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -1409,6 +1409,38 @@ aliasing. Renderer diagnostics expose the tier, view timing freshness,
 sequence, measured view ms and adaptive sample budget. Live native
 throughput, host timing coverage and actual GPU performance remain
 unverified. TerraWeave remains delegated.
+
+### Stage 17B2 — rotating view admission and scratch reuse
+
+The renderer keeps a bounded 32-participant CPU roster of eligible
+automatic MACRO requests from the preceding consecutive GPU submission.
+Use the presentation history's process-unique generation identity (not
+a camera ID alone, pointer, or GPU handle). A camera with no available
+scratch still records demand if it passes the selected-command/binder
+preflight. With multiple previous contenders, reserve the available
+stable jobs one per camera in rotating identity order. Render order
+cannot steal another camera's reservation. New cameras join the next
+submission; a missing camera can leave one submission's reservation
+unused. A single contender or new roster keeps the existing up-to-three
+burst policy. No roster survives a submission gap; duplicate visits do
+not receive more jobs. Stateless hosts share one anonymous participant.
+This is bounded best-effort scratch fairness for ONE Renderer3D, not
+equal GPU time, a global multi-renderer scheduler, or guaranteed
+utilization under changing views, late GPU fences or allocation failures.
+
+Scratch slots remain exclusively owned until real GPU completion.
+Prefer exact ready shape, then exact partial retry, then unused slots;
+when full, prefer completed slots with compatible attachment groups.
+On retarget, reuse exact-format/extent native and sample textures
+independently; reuse storage buffers whose native logical capacity is
+large enough, otherwise allocate a replacement before releasing the
+completed old buffer. A smaller tile dispatch never consumes stale
+tail records. Never reuse within the same fence, including a failed
+partial attempt. Eight slots and exact attachment size checks remain;
+buffer high-water capacities are bounded by the maximum tile shape.
+Renderer diagnostics expose previous contenders, grant/deferral,
+duplicate/full registry and scratch reuse/create/release/failure
+counters. These are CPU/encoded-work metrics, not GPU timing evidence.
 
 ## Verification
 

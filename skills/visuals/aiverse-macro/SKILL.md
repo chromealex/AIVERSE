@@ -448,6 +448,22 @@ Inspect adaptive tier, timingFresh, sampleSequence, viewGpuMs,
 adaptiveSampleBudget; native timing/throughput and host coverage
 remain pending.
 
+### Stage 17B2 — multi-view admission and scratch reuse
+
+ReplayViewScheduler is renderer-owned, bounded to 32 eligible identities.
+Register requests even when scratch is exhausted. For consecutive
+submissions with multiple previous contenders, reserve one stable job
+per selected view in rotating generation-identity order. Do not steal
+late-camera reservations or claim twice; stale roster expires on gaps.
+New cameras join next submission; anonymous hosts share one identity.
+Single-view burst remains possible. Not a global GPU-time fairness claim.
+TileScratchPool retains exact texture groups and sufficiently large
+storage buffers only in actually completed slots. Prefer exact ready
+or partial shapes before eviction; keep partial failures quarantined.
+No same-fence reuse, oversized texture attachments or new resource
+owner. Inspect fairness and scratch diagnostics. Native performance
+and host timing acceptance remain pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

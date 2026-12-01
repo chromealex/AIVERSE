@@ -61,6 +61,58 @@ int main(){
     assert(limitAdaptiveScratchJobs(8,3,3)==0&&limitAdaptiveScratchJobs(8,0,0)==0);
     assert(limitAdaptiveScratchJobs(8,0,UINT32_MAX)==3);
 
+    // Rotating previous-demand roster: fixed render order must not starve
+    // the later cameras. The first submission only discovers contenders.
+    ReplayViewScheduler fairness;
+    std::array<uint32_t,5> grants{};
+    for(uint64_t fence=1;fence<=11;++fence){
+        uint32_t available=2,used=0;
+        for(uint64_t view=1;view<=grants.size();++view){
+            const auto g=fairness.claim(fence,view,2,available,available);
+            assert(g.jobs<=available);
+            available-=g.jobs;used+=g.jobs;
+            if(fence>1){assert(g.previousContenders==5&&g.jobs<=1);grants[view-1]+=g.jobs;}
+        }
+        assert(used==2);
+    }
+    for(auto count:grants)assert(count==4);
+    // Duplicate view and a new view cannot steal a reserved slot.
+    fairness.clear();
+    assert(fairness.claim(1,1,2,2,2).jobs==2);
+    assert(fairness.claim(1,2,2,0,0).jobs==0);
+    assert(fairness.claim(2,2,2,2,3).jobs==1);
+    assert(fairness.claim(2,2,2,1,2).duplicate);
+    assert(fairness.claim(2,3,2,1,2).jobs==0);
+    assert(fairness.claim(2,1,2,1,2).jobs==1);
+    // A gap forgets stale contenders. A lone view can still burst.
+    assert(fairness.claim(5,9,3,2,3).jobs==3);
+    assert(fairness.claim(6,9,3,2,3).jobs==3);
+    // Absent reservations expire after one consecutive submission.
+    assert(fairness.claim(6,10,1,0,0).jobs==0);
+    assert(fairness.claim(7,10,3,2,3).jobs==1);
+    assert(fairness.claim(8,10,3,2,3).jobs==3);
+    // Actual one-slot capacity rotates rather than favoring first caller.
+    fairness.clear();
+    assert(fairness.claim(1,1,1,1,1).jobs==1);
+    assert(fairness.claim(1,2,1,0,0).jobs==0);
+    assert(fairness.claim(2,1,1,1,1).jobs==1);
+    assert(fairness.claim(2,2,1,0,0).jobs==0);
+    assert(fairness.claim(3,1,1,1,1).jobs==0);
+    assert(fairness.claim(3,2,1,1,1).jobs==1);
+    fairness.clear();
+    for(uint64_t id=1;id<=maxReplayFairViews;++id)fairness.claim(1,id,1,0,0);
+    assert(fairness.claim(1,maxReplayFairViews+1,1,2,2).registryFull);
+    assert(!fairness.claim(0,1,2,2,2).jobs);
+    assert(!fairness.claim(2,1,0,2,2).jobs);
+    ReplayViewIdentity identityA,identityB;
+    assert(identityA.get()&&identityA.get()!=identityB.get());
+    ReplayViewIdentity copied=identityA;
+    assert(copied.get()!=identityA.get());
+    ScreenTileHistory identityHistory;
+    const auto historyIdentity=identityHistory.replayViewIdentity();
+    identityHistory.clear();
+    assert(identityHistory.replayViewIdentity()==historyIdentity);
+
     RasterSamplingPlan raster;
     assert(planRasterSampling(1280,720,4,maxRasterSampleBudget,raster));
     assert(raster.samplesPerAxis==4&&raster.renderWidth==5120&&raster.renderHeight==2880&&

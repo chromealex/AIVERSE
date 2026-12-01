@@ -242,6 +242,7 @@ void Renderer3D::shutdown() {
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
+    macroReplayViewScheduler_.clear();
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
@@ -2452,7 +2453,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
         macro::ScreenGrid grid;
         if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
                                      ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
-        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile);
+        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile,&macroLocalTileStats_.scratch);
         if(!scratch){++macroLocalTileStats_.scratchUnavailable;continue;}
         const macro::TileCaptureKey key{ctx.fence,ctx.viewEpoch,grid.width,grid.height,tile.id,tile.samplesPerAxis};
         const bool ok=macro::replaySelectedMacroTile(*dev_,macroTileScratch_.evaluator(),grid,tile,key,
@@ -2732,17 +2733,20 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if(automaticMacro){
             const auto limits=history?history->replayGovernor().limits():macro::AdaptiveReplayLimits{};
             macroLocalTileStats_.adaptive=limits;
+            const uint32_t stableJobs=macroTileScratch_.availableStableJobs(*dev_);
             const uint32_t submissionJobs=macroTileScratch_.availableStableJobs(*dev_,limits.submissionJobs);
             macroLocalTileStats_.submissionJobLimit=submissionJobs;
-            jobs=std::min({macroJobs,limits.viewJobs,submissionJobs});
-            effectiveBudget=std::min(macroBudget,uint64_t(jobs)*macro::screenTileSide*
-                macro::screenTileSide*limits.samplesPerPixel);
-            macroLocalTileStats_.adaptiveSampleBudget=effectiveBudget;
-            // Do not close the native pass or allocate scratch when the
-            // exact three-pass replay cannot fit even one complete tile.
+            // Record an eligible demand even when the previous camera
+            // used all slots. Otherwise late views can never join rotation.
+            jobs=std::min({macroJobs,limits.viewJobs,macroTileDemandCollector_.stats().uniqueTiles});
+            if(macroBudget<4u||!fence||!dev_->gpuHealthy())jobs=0;
             if(jobs){
                 uint64_t cost=0;
-                if(!macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)){
+                if(dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+                   !macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)||
+                   !std::all_of(macroSelectedCommands_.commands().begin(),macroSelectedCommands_.commands().end(),
+                       [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
+                           canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
                     macroLocalTileStats_.unsupportedScene=true;jobs=0;
                 }else{
                     macroLocalTileStats_.replayDrawsPerPass=cost;
@@ -2750,6 +2754,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
                     macroLocalTileStats_.drawLimitedJobs=jobs-limited;jobs=limited;
                 }
             }
+            macroLocalTileStats_.fairness=macroReplayViewScheduler_.claim(fence,
+                history?history->replayViewIdentity():0u,jobs,stableJobs,submissionJobs);
+            jobs=macroLocalTileStats_.fairness.jobs;
+            effectiveBudget=std::min(macroBudget,uint64_t(jobs)*macro::screenTileSide*
+                macro::screenTileSide*limits.samplesPerPixel);
+            macroLocalTileStats_.adaptiveSampleBudget=effectiveBudget;
             macroLocalTileStats_.replayJobLimit=jobs;
         }
         const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};

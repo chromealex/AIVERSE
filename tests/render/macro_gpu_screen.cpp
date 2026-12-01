@@ -398,6 +398,43 @@ void recordingScratchPool(gfx::Backend backend){
     dev.allowIdle=true;assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty()&&dev.destroyed==4);
 }
 
+void recordingScratchReuse(gfx::Backend backend){
+    ReplayDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    TileScratchPool pool;
+    assert(pool.init(dev,life.lease()));
+    ScreenGrid hiGrid,loGrid;ScreenTile hi,lo;
+    assert(makeTileScreenGrid(65,67,4,true,hiGrid)&&makeScreenTile(65,67,4,4,hi));
+    assert(makeTileScreenGrid(65,67,2,true,loGrid)&&makeScreenTile(65,67,4,2,lo));
+    std::array<TileReplayResources,maxTileScratchSlots> before{};
+    for(auto& r:before){const auto* p=pool.acquire(dev,hiGrid,hi);assert(p);r=*p;}
+    ++dev.fence;dev.completedFence=dev.fence-1;
+    TileScratchAcquireStats stats;
+    const auto* smaller=pool.acquire(dev,loGrid,lo,&stats);assert(smaller);
+    assert(smaller->nativeMetadata==before[0].nativeMetadata&&smaller->nativeDepth==before[0].nativeDepth);
+    assert(smaller->samples==before[0].samples&&smaller->pixels==before[0].pixels&&
+           smaller->featheredPixels==before[0].featheredPixels&&smaller->baseColor!=before[0].baseColor);
+    assert(stats.retargets==1&&stats.reusedTextures==2&&stats.createdTextures==5&&
+           stats.releasedTextures==5&&stats.reusedBuffers==3&&!stats.createdBuffers&&!stats.allocationFailures);
+    gfx::BufferInfo info{};assert(dev.bufferInfo(smaller->samples,info)&&
+        info.logicalBytes==hi.sampleCount()*sizeof(ScreenResolveSample));
+    const auto* other=pool.acquire(dev,loGrid,lo);assert(other&&other->samples!=smaller->samples);
+    ScreenTile edge;assert(makeScreenTile(65,67,8,2,edge));
+    dev.allowTextures=false;TileScratchAcquireStats failed;
+    assert(!pool.acquire(dev,loGrid,edge,&failed)&&failed.allocationFailures==1&&failed.reusedBuffers==3);
+    dev.allowTextures=true;
+    const auto* distinct=pool.acquire(dev,loGrid,edge);assert(distinct);
+    const auto distinctSamples=distinct->samples;
+    ++dev.fence;dev.completedFence=dev.fence-1;
+    TileScratchAcquireStats exact;
+    const auto* cached=pool.acquire(dev,loGrid,edge,&exact);
+    assert(cached&&cached->samples==distinctSamples&&exact.exactReuses==1&&exact.reusedTextures==7&&exact.reusedBuffers==3);
+    TileScratchAcquireStats retry;
+    const auto* repaired=pool.acquire(dev,loGrid,edge,&retry);
+    assert(repaired&&repaired->samples!=distinctSamples&&retry.retargets==1&&retry.createdTextures==7&&retry.reusedBuffers==3);
+    assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty());
+}
+
 class SelectedReplayDevice final:public RecordingDevice {
 public:
     bool single=true,multi=true,allowGpuDraw=true;
@@ -554,6 +591,7 @@ int main(){
     recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
     recordingReplay(gfx::Backend::Metal);recordingReplay(gfx::Backend::Vulkan);
     recordingScratchPool(gfx::Backend::Metal);recordingScratchPool(gfx::Backend::Vulkan);
+    recordingScratchReuse(gfx::Backend::Metal);recordingScratchReuse(gfx::Backend::Vulkan);
     recordingSelectedCommands(gfx::Backend::Metal);recordingSelectedCommands(gfx::Backend::Vulkan);
     return 0;
 }

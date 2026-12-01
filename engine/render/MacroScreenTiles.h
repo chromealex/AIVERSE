@@ -2,7 +2,7 @@
 // Sparse view-local MACRO scheduling. Demands come from the renderer's
 // visibility owner, not from material count or a persistent point cloud.
 #include "MacroScreenResolve.h"
-#include "MacroAdaptiveReplay.h"
+#include "MacroReplayFairness.h"
 #include <algorithm>
 #include <cstdint>
 #include <span>
@@ -135,6 +135,7 @@ public:
     }
     void clear()noexcept{previous_.clear();staged_.clear();lastFrame_=0;width_=height_=0;active_=false;replayGovernor_.reset();}
     AdaptiveReplayGovernor& replayGovernor()noexcept{return replayGovernor_;}
+    uint64_t replayViewIdentity()noexcept{return replayIdentity_.get();}
     std::span<const ScreenTilePreference> preferences()const noexcept{
         return active_?std::span<const ScreenTilePreference>(previous_):std::span<const ScreenTilePreference>{};
     }
@@ -167,6 +168,7 @@ private:
     bool active_=false;
     std::vector<ScreenTilePreference> previous_,staged_;
     AdaptiveReplayGovernor replayGovernor_;
+    ReplayViewIdentity replayIdentity_;
 };
 
 // Bounded sparse planning: O(D log D + D log H), O(D) storage, no

@@ -1588,6 +1588,8 @@ public:
         uint64_t replayDrawsPerPass=0,plannedSamples=0,plannedPixels=0,encodedSamples=0,encodedPixels=0;
         macro::AdaptiveReplayLimits adaptive{};
         uint64_t adaptiveSampleBudget=0;
+        macro::ReplayFairGrant fairness{};
+        macro::TileScratchAcquireStats scratch{};
         bool unsupportedScene=false;
     };
     const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}
@@ -2552,6 +2554,7 @@ private:
     bool macroLocalTilesRequested_=false;
     uint64_t macroTileActiveViewEpoch_=0;
     macro::TileScratchPool macroTileScratch_;
+    macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
