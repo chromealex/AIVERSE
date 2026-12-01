@@ -1566,7 +1566,8 @@ public:
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
-        macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;return true;
+        macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;
+        macroLocalTilesRequested_=false;return true;
     }
     // Bind one exact selected model in an OPEN local tile pass. Only valid
     // during the current opaque callback; the replay helper owns the draw.
