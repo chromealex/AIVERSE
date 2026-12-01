@@ -79,7 +79,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity",
             "[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity",
             "[macro-materials] PASS grain subpixel trajectory 9 poses and exact return",
-            "[macro-materials] PASS canonical temporal history static pan, moving rejection, material tier cut and view isolation",
+            "[macro-materials] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",

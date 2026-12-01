@@ -2372,7 +2372,6 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         signature.add(item.flags);signature.add(item.vertexOverride.id);
         signature.add(item.flashColor);signature.add(item.gi);
         signature.add(uint64_t(int64_t(item.lmPage)));
-        for(float value:item.world.m)signature.addFloat(value);
         for(float value:{item.tint.x,item.tint.y,item.tint.z,item.tint.w,
                          item.team.x,item.team.y,item.team.z,item.flash,item.teamGlow,
                          item.dissolve,item.lodThreshold,item.anim.x,item.anim.y,item.anim.z,item.anim.w})
@@ -2383,6 +2382,10 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         const bool uncertain=gpuSelection||!model||!item.rigid||item.joints>=0||
             item.baked||item.morph>=0||item.vertexOverride.valid()||item.displacedVertexSource||
             item.paletteMaterials||item.mat->shaderGraph||item.lodThreshold<1.f||item.lodInvert;
+        // A separate pose-free identity is usable ONLY with complete
+        // exclusive source coverage proof and a valid rigid transform.
+        macroTemporalIdentityStamp_.append(signature,tier>=2,uncertain);
+        for(float value:item.world.m)signature.addFloat(value);
         macroTemporalStamp_.append(signature,tier>=2,uncertain);
     }
     if(tier<2||!macroTileDemandCollector_.active())return;

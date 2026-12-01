@@ -30,7 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
-#include "MacroTemporalStamp.h"
+#include "MacroRigidMotion.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
@@ -172,6 +172,7 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    bool forwardModelReflections = false;
                    // Only the encoded main view, never an auxiliary pass.
                    macro::TemporalStamp macroTemporal{};
+                   macro::RigidTemporalFrame macroRigidMotion{};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:
@@ -2572,7 +2573,8 @@ private:
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
     std::array<uint64_t,4> macroDetailDraws_{};
-    macro::TemporalStamp macroTemporalStamp_{};
+    macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
+    macro::RigidTemporalFrame macroRigidMotion_{};
     bool macroTemporalTracking_=false;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,

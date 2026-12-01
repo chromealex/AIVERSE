@@ -2908,6 +2908,20 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool dlssWanted = !temporalRequested && dlssActive(&dlssReason);
     const gfx::TextureHandle sceneDepth = depthFor(set,w,h);
     const gfx::TextureHandle scratchDepth = depthFor(set,w,h,true);
+    mat4 previousReceiverProjection=motionView.previousViewProj;
+    bool mappedMacroMotion=false;
+    if(temporalRequested&&previousValid){
+        const auto old=temporalViews_.find(viewId_);
+        if(old!=temporalViews_.end()&&old->second.valid&&
+           old->second.width==outW&&old->second.height==outH&&
+           old->second.inputWidth==w&&old->second.inputHeight==h&&
+           !old->second.macroStamp.uncertain&&!f.macroTemporal.uncertain&&
+           old->second.macroStamp.count==old->second.macroRigid.identity.count&&
+           f.macroTemporal.count==f.macroRigidMotion.identity.count){
+            mappedMacroMotion=macro::rigidMacroPreviousProjection(old->second.macroRigid,
+                f.macroRigidMotion,motionView.previousViewProj,previousReceiverProjection);
+        }
+    }
     Target velocity;
     if (previousValid && (motionRequested || temporalRequested || dlssWanted) &&
         scene.tex.valid() && sceneDepth.valid() && scratchDepth.valid() &&
@@ -2917,11 +2931,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             MotionUniforms vectors{};
             put(vectors.px,1.0f/float(w),1.0f/float(h),flip,0);
             put(vectors.p0,dev.info().clipDepthZeroToOne?1.0f:0.0f,
-                validVelocity?1.0f:0.0f,0,0);
+                validVelocity&&!mappedMacroMotion?1.0f:0.0f,0,0);
             const mat4 inverseViewProj=f.viewProj.inverse();
             std::memcpy(vectors.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
-            std::memcpy(vectors.prev0,motionView.previousViewProj.m,
-                        sizeof motionView.previousViewProj.m);
+            std::memcpy(vectors.prev0,previousReceiverProjection.m,
+                        sizeof previousReceiverProjection.m);
             gfx::PassDesc pass{};
             pass.colorTarget=velocity.tex;
             pass.depthTarget=scratchDepth; // cannot bind sampled scene depth as attachment
@@ -3167,13 +3181,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // Output-space history taps and input-space current neighborhood
             // are distinct when temporal upscaling is enabled.
             put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,0);
-            put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
-                temporalEffect->get("reconstructionSharpness"),0);
             const bool canUseHistory=history.valid && previousValid && velocity.tex.valid();
-            const bool macroCompatible=macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
+            const bool macroCompatible=mappedMacroMotion||
+                macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
             const bool useHistory=canUseHistory&&macroCompatible;
+            put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
+                temporalEffect->get("reconstructionSharpness"),useHistory&&mappedMacroMotion?1.f:0.f);
             stats_.macroTemporalHistoryEligible=useHistory&&f.macroTemporal.involved();
             stats_.macroTemporalHistoryRejected=canUseHistory&&!macroCompatible;
+            stats_.macroRigidMotionUsed=useHistory&&mappedMacroMotion;
             put(uniforms.p0,
                 dev.info().clipDepthZeroToOne?1.0f:0.0f,
                 useHistory?1.0f:0.0f,
@@ -3189,8 +3205,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 history.previousJitterUv.x, history.previousJitterUv.y);
             const mat4 inverseViewProj=f.viewProj.inverse();
             std::memcpy(uniforms.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
-            std::memcpy(uniforms.prev0,motionView.previousViewProj.m,
-                        sizeof motionView.previousViewProj.m);
+            std::memcpy(uniforms.prev0,previousReceiverProjection.m,
+                        sizeof previousReceiverProjection.m);
             gfx::PassDesc pass{};
             pass.colorTarget=targetHistory;
             pass.depthTarget=outputDepth;
@@ -3212,6 +3228,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             history.current=next;
             history.valid=true;
             history.macroStamp=f.macroTemporal;
+            history.macroRigid=f.macroRigidMotion;
             history.previousJitterUv=history.currentJitterUv;
             src={targetHistory,outW,outH,gfx::PixelFormat::RGBA16F};
             temporalResolved=true;

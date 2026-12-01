@@ -635,7 +635,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroTileDemandCollector_.clear(); // never carry another view's demands
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
-    macroDetailDraws_={};macroTemporalStamp_={};macroTemporalTracking_=false;
+    macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -690,7 +690,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
-    macroTemporalStamp_={};macroTemporalTracking_=false;
+    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -2266,6 +2266,7 @@ void Renderer3D::resolvePrisma() {
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     f.macroTemporal=macroTemporalStamp_;
+    f.macroRigidMotion=macroRigidMotion_;
     post->resolve(*dev_, postOut_, f);
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -2637,9 +2638,31 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Record only the actual main opaque encoder, not preparation or
     // auxiliary cameras. Opaque extension draws need their own exact replay
     // contract; until then an incomplete source inventory cannot composite.
-    if(macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
-       post_->macroTileCompositionTarget()==mainPass.colorTarget){
-        macroSelectedCommands_.begin();
+    const bool tileInventory=macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget;
+    // First bounded moving-depth route: the whole depth attachment is
+    // freshly cleared and can only be owned by one stable rigid node.
+    // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
+    const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
+        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        !modelItems_.empty()&&modelItems_.size()<=macro::maxRigidTemporalMembers&&
+        std::all_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& item){
+            const auto& first=modelItems_.front();
+            return first.motionPersistentId!=0&&first.motionNodeIndex>=0&&
+                item.motionPersistentId==first.motionPersistentId&&
+                item.motionNodeIndex==first.motionNodeIndex&&item.model==first.model&&
+                item.inView&&item.rigid&&item.outline.w==0.f&&
+                item.mat&&item.mat->alpha==AlphaMode::Opaque&&!item.mat->transparent&&
+                item.tint.w>=.99f&&!(item.flags&kDrawTransparent)&&
+                macro::sameTemporalTransform(item.world,first.world)&&
+                macro::rigidTemporalTransform(item.world);
+        });
+    if(tileInventory||rigidInventory){
+        macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:macro::maxRigidTemporalMembers);
         if(!customOpaque_.empty())macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);
     }
     if(capture)capture=beginSceneCapture(sw,sh);
@@ -2714,6 +2737,26 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macroSelectedCommands_.seal();
+    if(rigidInventory&&macroCommandsComplete&&!macroTemporalStamp_.uncertain&&
+       macroTemporalStamp_.count==modelItems_.size()&&
+       macroTemporalStamp_.depthMembers==modelItems_.size()&&
+       macroSelectedCommands_.commands().size()==modelItems_.size()){
+        std::array<bool,macro::maxRigidTemporalMembers> seen{};
+        bool exact=true;
+        for(const auto& cmd:macroSelectedCommands_.commands()){
+            if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+               cmd.gpuSelected()||cmd.instancePalette||cmd.macroMode<2||
+               cmd.sourceSlot>=modelItems_.size()||seen[cmd.sourceSlot]||
+               !modelItems_[cmd.sourceSlot].macroTemporalDepthEncoded){
+                exact=false;break;
+            }
+            seen[cmd.sourceSlot]=true;
+        }
+        if(exact){
+            macro::RigidTemporalFrame proof{macroTemporalIdentityStamp_,modelItems_.front().world,true};
+            if(macro::validRigidTemporalFrame(proof))macroRigidMotion_=proof;
+        }
+    }
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post
     // owner must explicitly publish this same storage-capable scene texture.

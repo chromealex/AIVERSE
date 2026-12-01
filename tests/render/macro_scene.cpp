@@ -3,7 +3,7 @@
 #endif
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
-#include "engine/render/MacroTemporalStamp.h"
+#include "engine/render/MacroRigidMotion.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -57,8 +57,44 @@ static void testTemporalStamp(){
     // Distinct per-view histories are passed by value, no global owner.
     auto otherView=one;assert(permitTemporalHistory(otherView,one));
 }
+static void testRigidMacroMotion(){
+    TemporalMemberHash a;a.add(71);
+    RigidTemporalFrame previous,current;
+    previous.identity.append(a,true);current.identity=previous.identity;
+    previous.world=mat4::translate({-.001f,.002f,.003f})*mat4::rotateY(.31f);
+    current.world=mat4::translate({.002f,-.004f,.005f})*mat4::rotateY(-.17f);
+    previous.certified=current.certified=true;
+    const mat4 camera=mat4::translate({.1f,-.2f,.3f});
+    mat4 mapped;
+    assert(rigidMacroPreviousProjection(previous,current,camera,mapped));
+    // Include displaced Z; a base-plane velocity is not the same when rotating.
+    const float4 local{.013f,-.007f,.00037f,1.f};
+    const auto exact=camera*(previous.world*local);
+    const auto actual=mapped*(current.world*local);
+    assert(near(actual.x,exact.x)&&near(actual.y,exact.y)&&near(actual.z,exact.z)&&near(actual.w,exact.w));
+    auto invalid=current;invalid.world=mat4::scale({1,2,1});
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.world=mat4::scale({-1,1,1});
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.world.at(0,1)=.3f;
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.world.at(3,0)=.1f;
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.world.at(0,3)=std::numeric_limits<float>::quiet_NaN();
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.certified=false;
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.identity.uncertain=true;
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.identity.append(a,true);
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    invalid=current;invalid.identity={};invalid.identity.append(a,false);
+    assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
+    assert(!rigidMacroPreviousProjection(previous,previous,camera,mapped));
+}
 int main(){
     testTemporalStamp();
+    testRigidMacroMotion();
     ViewConfig view;view.frustumCull=false;view.orthographic=true;view.pixelScale=30000;
     view.maxExplicitGrains=64;view.maxVisitedNodes=16;view.maxRegions=8;
     ScenePatch far{patch(10,8,2)},close{patch(20,8,.01f)},disabled{patch(30,8,1)};
