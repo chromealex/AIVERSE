@@ -6,6 +6,7 @@
 #include "engine/world/TerraWeaveTerrainPatch.h"
 #include "engine/render/Model.h"
 #include "engine/render/TerraWeaveSnowVisualPolicy.h"
+#include "engine/render/MacroSnowDepthCoating.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
 #include <array>
@@ -44,7 +45,9 @@ inline std::optional<render::Material> terrainSnowMaterial(const render::Model& 
         next.name=base.name+" / Snow coating";
         return next;
     }
-    const float w=snowFallbackWeight(bucket);
+    render::macro::CoatingProfile coat;
+    if(!render::macro::snowCoatingFromDepth(float(bucket)*.01f,{},coat))return {};
+    const float w=coat.coverage*(1.f-std::exp(-900.f*coat.thicknessMetres));
     const auto blend=[w](float a,float b){return a+(b-a)*w;};
     next.name=base.name+" / Snow PBR";
     next.baseColor.x=blend(base.baseColor.x,.86f);
