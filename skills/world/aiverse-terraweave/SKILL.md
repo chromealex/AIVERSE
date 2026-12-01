@@ -2171,3 +2171,19 @@ GPU-selected indices, vertex overrides, skin/morph, nonordinary coverage
 and unsupported material techniques still refuse. No new ECS component or
 GPU mesh; GPU-driven selection remains a separate publication problem.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j2.md.
+
+## Stage 6c7k1 — retained CPU pose casters (skin + morph)
+
+`captureLumaModelDraws` / `appendLumaModelDrawCasters` extend the existing
+synchronous ModelDraw source to retained current CPU node matrices and
+morph weights. Shared ModelCpuPosePrimitive implements sparse morph before
+normalized skin rows and instance transform, using the same joint matrix
+operation as Animation::paletteMatrices and the offline GI model source.
+Active morphs require matching uploaded texture identity/range and retained
+position deltas, including exact index-only aliases. Invalid palette, pose,
+weight, range or missing retained data refuses the entire caster append.
+The original strict rigid API is unchanged. No new GPU mesh or ECS state.
+GPU-only vertex overrides, baked-only poses and GPU-authored selection still
+refuse; automatic LOD chains still require an actual selected range. CPU
+shader-equivalent math is not evidence of native bit/pixel parity. See
+`docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k1.md`.

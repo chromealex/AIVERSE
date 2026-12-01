@@ -5,6 +5,7 @@
 #include "engine/render/LumaSceneCasters.h"
 #include "engine/render/Model.h"
 #include "engine/render/MacroAnalytic.h"
+#include "engine/render/ModelCpuPosePrimitive.h"
 #include <cmath>
 #include <span>
 
@@ -18,6 +19,8 @@ struct LumaRigidCasterDrawInputs {
     const std::vector<uint8_t>* materialMask=nullptr;
     const std::vector<int>* nodeMaterial=nullptr;
     int primitiveMaterialFilter=-1;
+    bool allowDeformation=false;
+    std::span<const NodePose> pose;
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -28,14 +31,16 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
         std::optional<GeometryClipmapTileKey> fallbackTile={},
         const LumaRigidCasterDrawInputs* draw=nullptr) {
+    const bool posed=draw&&draw->allowDeformation;
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit||
        model.bindWorld.size()!=model.nodes.size()||vertices.empty()||
-       !model.skins.empty()||(!draw&&!model.clips.empty())||
+       (!posed&&!model.skins.empty())||(!draw&&!model.clips.empty())||
        !model.vb.valid()||!model.ib.valid())return false;
     const auto transforms=draw?draw->nodeWorld:std::span<const mat4>(model.bindWorld);
     const auto materials=draw?draw->materials:std::span<const Material>(model.materials);
     if(transforms.size()!=model.nodes.size()||materials.size()<model.materials.size()||
-       (draw&&draw->nodeMask&&draw->nodeMask->size()!=model.nodes.size()))return false;
+       (draw&&draw->nodeMask&&draw->nodeMask->size()!=model.nodes.size())||
+       (posed&&!draw->pose.empty()&&draw->pose.size()!=model.nodes.size()))return false;
     // Do not guess missing cutout/graph/analytical fragment coverage or
     // expand alternate LOD meshes. Stage in a local vector so a bad last
     // primitive cannot publish an apparently complete prefix.
@@ -47,11 +52,11 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
     for(size_t n=0;n<model.nodes.size();++n){
         const auto& node=model.nodes[n];
         if(draw&&draw->nodeMask&&!(*draw->nodeMask)[n])continue;
-        if((!draw&&node.runtimeMutable)||node.skin>=0)return false;
+        if((!draw&&node.runtimeMutable)||(!posed&&node.skin>=0))return false;
         if(node.mesh<0)continue;
         if(size_t(node.mesh)>=model.meshes.size())return false;
         const auto& mesh=model.meshes[size_t(node.mesh)];
-        if(mesh.deformable)return false;
+        if(mesh.deformable&&!posed)return false;
         const auto transform=world*transforms[n];
         for(size_t p=0;p<mesh.primitives.size();++p){
             const auto& prim=mesh.primitives[p];
@@ -66,19 +71,23 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(size_t(material)>=materials.size())return false;
             const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
-            if(prim.morphTargets||!prim.jointPalette.empty()||mat.alpha!=AlphaMode::Opaque||
+            if((!posed&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
                mat.transparent||mat.shaderGraph||macro::analyticSurfaceEnabled(mat.macro)||
                macro::heightReliefProfileEnabled(mat.macro))return false;
             if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
             if(!prim.indexCount)continue;
             const std::span<const uint32_t> indices=resolve(size_t(node.mesh),p,prim);
             if(indices.size()!=prim.indexCount)return false;
+            ModelCpuPosePrimitive deformation;
+            if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;
             for(size_t i=0;i<indices.size();i+=3){
                 float4 p[3]{};
                 for(size_t k=0;k<3;++k){
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size())return false;
-                    const auto v=transform.transformPoint(vertices[idx].pos);
+                    float3 v;
+                    if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
+                    else v=transform.transformPoint(vertices[idx].pos);
                     if(!position(v))return false;
                     p[k]={v.x,v.y,v.z,0.f};
                 }

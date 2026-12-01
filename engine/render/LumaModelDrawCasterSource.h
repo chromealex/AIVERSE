@@ -1,13 +1,14 @@
 // Explicit synchronous renderer ModelDraw caster source. Works with
-// any ECS or presentation owner submitting ordinary retained rigid models.
+// any ECS or presentation owner submitting retained rigid or CPU-posed models.
 // No ECS mutation, second scene traversal, independent LOD or GPU mesh.
 #pragma once
 #include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/render/Renderer3D.h"
 
 namespace aiverse::render {
-inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
-        uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit) {
+inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
+        uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
+        bool allowDeformation=true) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* model=d.model;
     // The existing Renderer3D does not register these draws as casters.
@@ -17,7 +18,7 @@ inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     if(d.nodeMask&&(d.nodeMask->size()!=model->nodes.size()||d.persistentId||
        d.staticCache||(d.flags&kDrawStatic)))return true; // renderer rejects
     // Do not guess coverage for cutaway/fade, procedural vertex changes,
-    // baked/skinned/morph geometry, material techniques, variants, custom
+    // baked-only/compute-only deformation, material techniques, variants, custom
     // GPU indices or active independent LOD/cluster selection.
     constexpr uint32_t admittedFlags=kDrawStatic|kDrawUnlit|kDrawNoReceiveShadow|kDrawKeepShadow;
     if((d.flags&~admittedFlags)||!std::isfinite(d.tint.w)||d.tint.w<.99f||
@@ -27,6 +28,7 @@ inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        (model->geometry&&(d.geometry.clusters||d.geometry.shadowClusters))||
        (d.nodeWorld&&d.nodeWorld->size()!=model->nodes.size())||
+       (allowDeformation&&d.pose&&d.pose->size()!=model->nodes.size())||
        (d.materials&&d.materials->size()<model->materials.size())||
        model->vertices.empty()||model->indices.empty())return false;
     if(modelLodEnabled)
@@ -45,12 +47,20 @@ inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     // Same live override condition as Renderer3D::drawModel.
     inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
     inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
+    inputs.allowDeformation=allowDeformation;
+    if(allowDeformation&&d.pose)inputs.pose=*d.pose;
     return appendLumaRigidIndexedCasters(*model,d.world,model->vertices,
         [&](size_t,size_t,const Primitive& p)->std::span<const uint32_t>{
             if(size_t(p.firstIndex)>model->indices.size()||
                size_t(p.indexCount)>model->indices.size()-p.firstIndex)return {};
             return std::span<const uint32_t>(model->indices).subspan(p.firstIndex,p.indexCount);
         },out,limit,{},&inputs);
+}
+
+// Preserve the original strict rigid entry point.
+inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
+        uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
+    return appendLumaModelDrawCasters(d,modelLodEnabled,visibilityMask,out,limit,false);
 }
 
 // Wrap ONLY the owner(s) not already represented by WorldScene, terrain,
@@ -61,8 +71,9 @@ inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
 // merely because the caster capture refused. No borrowed draw pointer is
 // kept after the synchronous callback.
 template<class Submit>
-bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
-        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit) {
+bool captureLumaModelDraws(Renderer3D& renderer,Submit&& submit,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
+        bool allowDeformation=true) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit){
         std::forward<Submit>(submit)();return false;
     }
@@ -73,8 +84,8 @@ bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
         if(previous)previous(d);
         if(!complete)return;
         try{
-            complete=appendLumaRigidDrawCasters(d,renderer.modelLodEnabled(),
-                                renderer.visibilityMask(),staged,limit-out.size());
+            complete=appendLumaModelDrawCasters(d,renderer.modelLodEnabled(),
+                                renderer.visibilityMask(),staged,limit-out.size(),allowDeformation);
         }catch(const std::exception&){complete=false;}
     });
     {
@@ -88,5 +99,10 @@ bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
     if(!complete)return false;
     out.insert(out.end(),staged.begin(),staged.end());
     return true;
+}
+template<class Submit>
+bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
+    return captureLumaModelDraws(renderer,std::forward<Submit>(submit),out,limit,false);
 }
 } // namespace aiverse::render

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <set>
 
 using namespace aiverse::render;
@@ -24,6 +25,64 @@ using namespace aiverse::gfx;
 
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+
+void posedDrawCasterSource(){
+    Model model;model.vb.id=1;model.ib.id=2;model.morphTex.id=3;model.morphTexWidth=16;
+    model.vertices.resize(3);model.vertices[0].pos={0,0,0};
+    model.vertices[1].pos={1,0,0};model.vertices[2].pos={0,1,0};
+    model.indices={0,1,2};
+    model.materials.resize(1);model.nodes.resize(3);model.nodes[0].mesh=0;model.nodes[0].skin=0;
+    model.bindWorld.resize(3);model.meshes.resize(1);model.meshes[0].deformable=true;
+    Primitive p;p.indexCount=p.vertexCount=3;p.material=0;p.jointPalette={0,1};
+    p.morphTargets=1;p.morphDeltas.resize(18);
+    for(size_t i=0;i<3;++i)p.morphDeltas[i*6+2]=2.f;
+    model.meshes[0].primitives.push_back(p);
+    model.skins.resize(1);model.skins[0].joints={1,2};
+    model.skins[0].inverseBind={mat4::translate({0,0,-1}),mat4::identity()};
+    for(auto& v:model.vertices){v.joints[0]=0;v.joints[1]=1;v.weights[0]=64;v.weights[1]=192;}
+    std::vector<mat4> nodes{mat4::translate({100,0,0}),
+        mat4::translate({0,0,5})*mat4::scale({1,1,2}),
+        mat4::translate({0,0,8})};
+    Pose pose(3);pose[0].w[0]=.5f;
+    ModelDraw d;d.model=&model;d.world=mat4::translate({10,20,30});
+    d.nodeWorld=&nodes;d.pose=&pose;
+    std::vector<GeometryClipmapLumaSceneCaster> out;
+    require(!appendLumaRigidDrawCasters(d,false,1,out,8)&&out.empty(),"strict rigid API retained");
+    require(appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==1,
+            "actual current CPU pose admitted");
+    // Morph local z=1. Joint 0: 5+2*(1-1)=5. Joint 1: 8+1=9.
+    // 1:3 normalized blend=8. Instance z=30 -> 38. Mesh node x=100 ignored.
+    require(std::abs(out[0].triangle.a.z-38.f)<1e-5f&&
+            std::abs(out[0].triangle.a.x-10.f)<1e-5f,"morph before skin and instance transform");
+    nodes[2]=mat4::translate({0,0,12});
+    require(appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==2&&
+            std::abs(out.back().triangle.a.z-41.f)<1e-5f&&
+            std::abs(out.front().triangle.a.z-38.f)<1e-5f,"captured pose immutable");
+    auto& prim=model.meshes[0].primitives[0];
+    const auto deltas=prim.morphDeltas;prim.morphDeltas.clear();
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==2,"missing active morph refused");
+    prim.morphDeltas=deltas;
+    pose[0].w[0]=std::numeric_limits<float>::quiet_NaN();
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==2,"invalid morph weight refused");
+    pose[0].w[0]=.5f;model.vertices[2].joints[1]=99;
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==2,"invalid last skin joint atomic refusal");
+    model.vertices[2].joints[1]=1;
+    model.morphTex={};
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==2,"no uploaded active morph");
+    model.morphTex.id=3;pose[0].w[0]=0;
+    prim.morphDeltas.clear();
+    require(appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==3,"zero morph weight needs no deltas");
+    pose[0].w[0]=.5f;
+    // An index-only alias uses the exact original morph payload.
+    model.meshes.resize(2);model.meshes[1].primitives.push_back(p);
+    auto& alias=model.meshes[0].primitives[0];alias.morphAliasMesh=1;alias.morphAliasPrimitive=0;
+    require(appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==4&&
+            std::abs(out.back().triangle.a.z-41.f)<1e-5f,"retained exact morph alias");
+    alias.morphTexel=1;
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==4,"wrong morph texture range");
+    alias.morphTexel=0;d.vertexOverride.id=4;
+    require(!appendLumaModelDrawCasters(d,true,1,out,8)&&out.size()==4,"GPU-only pose must not use CPU base");
+}
 
 void rigidDrawCasterSource(){
     aiverse::render::Model model;
@@ -2345,6 +2404,7 @@ void testTerrainMacroOwner(){
 int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
+    posedDrawCasterSource();
     try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
