@@ -1864,15 +1864,21 @@ public:
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
-        // Only the certified native receiver permutation (no U7 or
-        // external height texture) may use a two-colour CPU ICB pipeline.
-        // All other MRTs retain the conventional path.
+        // Only the certified native receiver permutation (no U7) may
+        // use two-colour CPU ICB. Height maps, when marked, are argument
+        // textures at ID 26; unrelated MRTs stay conventional.
         const bool macroReceiver=src.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos&&
             pipeline.desc.colorAttachmentCount==2&&pipeline.desc.colorFormat==PixelFormat::RGBA16F&&
             pipeline.desc.additionalColorFormats[0]==PixelFormat::RGBA16F;
         if ((pipeline.desc.colorAttachmentCount > 1&&!macroReceiver) ||
             pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
             src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
+        const bool macroHeight=src.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+        if(macroHeight&&(src.find("#define DYNAMIC_GI 1")!=std::string::npos||
+            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos||
+            src.find("#define AIVERSE_MODEL_ENVIRONMENT 1")!=std::string::npos||
+            src.find("#define AIVERSE_SG_ICB_GRAPH 1")!=std::string::npos||
+            src.find("#define AIVERSE_REFLECTION_PROBES")!=std::string::npos))return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
         if (src.find("#define AIVERSE_MODEL_SSR 1") == std::string::npos ||
@@ -3528,6 +3534,11 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // The existing PBR ICB variant consumes these resources through a
         // fragment argument buffer at index 8 instead.
         const auto* boundShader=shaders_.get(pipeline->desc.shader.id);
+        // CPU-authored receiver/height permutations do not certify GPU
+        // command resources or per-command texture identity.
+        if(boundShader&&(boundShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos||
+            boundShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos))
+            return reject("MACRO CPU receiver/height pipeline not GPU ICB compatible");
         // Direct fragment texture bindings cannot be inherited reliably by
         // a GPU-encoded ICB. VT/R8 permutations MUST use an argument-buffer
         // variant even when the direct pipeline reports ICB support.
@@ -3794,10 +3805,13 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         const id<MTLBuffer> vertices = current(*vb);
         const bool pbr = p->icbPbrState != nil;
         const auto* sourceShader=shaders_.get(p->desc.shader.id);
+        const bool macroHeight=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+        const bool macroReceiver=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos;
         const bool externalMaterialTextures = sourceShader &&
             (sourceShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos ||
              sourceShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos);
-        if (externalMaterialTextures && !pbr) return false;
+        if ((externalMaterialTextures||macroHeight||macroReceiver) && !pbr) return false;
+        if(macroHeight&&!icbFragmentTextures_[13])return false;
         id<MTLRenderPipelineState> indirectPipeline = pbr ? p->icbPbrState : p->state;
         if (!indirectData || !indirectData.contents || !indices || !vertices || !indirectPipeline ||
             !indirectPipeline.supportIndirectCommandBuffers) return false;
@@ -3847,7 +3861,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             if (alphaCoverage) bindPbrSlot(15);
         }
 
-        if(pbr && p->icbDynamicGi) {
+        if(pbr && (p->icbDynamicGi||macroHeight)) {
             if(!icbFragmentTextures_[13])return false;
             [p->icbPbrEncoder setTexture:icbFragmentTextures_[13] atIndex:26];
             declareIndirectRead(icbFragmentTextures_[13],MTLRenderStageFragment);

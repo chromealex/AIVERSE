@@ -105,7 +105,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
         const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true,
         const mat4& world=mat4::identity(),bool temporalJitter=false,bool secondOpaque=false,
-        const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr){
+        const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr,
+        std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -118,6 +119,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     renderer.beginScene(temporalJitter?prisma.jitteredCamera(camera,w,h):camera,w,h);renderer.clearModelError();
     renderer.setMacroAutoDetail(automaticDetail);
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
+    draw.primitiveMaterialFilter=primitiveMaterialFilter;
     if(temporalJitter)draw.persistentId=913;
     renderer.drawModel(draw);
     if(secondOpaque){
@@ -125,6 +127,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         if(secondMaterials)draw.materials=secondMaterials;
         renderer.drawModel(draw);
     }
+    for(const auto& extra:extraDraws)renderer.drawModel(extra);
     if(local)require(renderer.enableMacroLocalTiles(oneTileBudget,1),"local replay opt-in");
     prisma.capture=&c;
     renderer.render(output,&prisma);
@@ -959,8 +962,10 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         // Pooled Metal explicitly enables CPU MDI in CTest. Vulkan tests
         // exercise it when the real backend advertises the capability.
         if(dev.supportsMultiDrawIndirect()){
-            auto mdi=macro_fixture::makeScene();
+            auto mdi=makeReliefScene();
             mdi->path="macro-native-mdi-16-charts";
+            mdi->materials[0].macro.mode=macro::MaterialMode::Granular;
+            mdi->materials[0].macro.maxDetail=3;
             mdi->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
             mdi->vertices.clear();mdi->indices.clear();mdi->meshes[0].primitives.clear();
             // Sixteen different primitive runs; two independently moving
@@ -973,7 +978,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             mdi->materials[0].macro.tileMetresV=.01f;
             require(macro::validMaterialProfile(mdi->materials[0].macro),"metric MDI strip material");
             mdi->finalize();
-            require(uploadModel(dev,*mdi)&&mdi->meshes[0].primitives.size()==16,"actual 16 MDI primitive runs");
+            const auto mdiPixels=mdi->images[0].sharedRgba;
+            require(bool(mdiPixels)&&uploadModel(dev,*mdi)&&mdi->meshes[0].primitives.size()==16,
+                "actual 16 MDI primitive runs");
             const auto savedLimit=renderer.instanceLimit();
             renderer.setInstanceLimit(32);
             require(renderer.instanceLimit()>=32,"32 native instance slots");
@@ -985,7 +992,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             constexpr uint64_t rawMdiView=927,mrtMdiView=928;
             const auto mdiCapture=[&](const char* label,const mat4& aWorld,const mat4& bWorld,uint64_t id){
                 return captureView(dev,renderer,prisma,*mdi,nullptr,cameraAt(0,0,.024f),96,96,id,
-                    false,0,label,folder,false,false,aWorld,true,true,&bWorld);
+                    false,0,label,folder,false,false,aWorld,true,true,&bWorld,nullptr,{},0);
             };
             const auto rawMdiSeed=mdiCapture("receivers_mdi_raw_seed",a,b,rawMdiView);
             const auto rawMdiMove=mdiCapture("receivers_mdi_raw_move",aMoved,bMoved,rawMdiView);
@@ -1031,6 +1038,115 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 mrtMdiMove.receiverHistoryUsed&&mrtMdiMove.receiverMatchedSources==32,"32 independent stable mappings");
             verifyStored(mrtMdiMove);
             prisma.retireView(rawMdiView);prisma.retireView(mrtMdiView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            // Derive and publish a real resident height map on the same
+            // source Model. Two 16-command groups select modes 3 and 4.
+            auto mdiHeight=mdi->materials;
+            mdiHeight[0].macro.mode=macro::MaterialMode::Normal;
+            mdiHeight[0].macro.maxDetail=2;
+            {
+                ModelImageUploadTransaction tx(dev,rollback,lease);
+                require(macro::stageResidentNormalRelief(dev,tx,*mdi,mdiHeight[0],
+                    "periodic-normal.png",&error)&&tx.commit()==1,"resident MDI height chart");
+            }
+            auto mdiComposite=mdiHeight;
+            mdiComposite[0].macro.mode=macro::MaterialMode::Granular;
+            mdiComposite[0].macro.maxDetail=3;
+            require(macro::residentHeightReliefTexture(dev,*mdi,mdiHeight[0]).valid()&&
+                macro::residentHeightReliefTexture(dev,*mdi,mdiComposite[0]).valid()&&
+                macro::analyticSurfaceEnabled(mdiComposite[0].macro),"actual height/composite MDI inputs");
+            const auto verifyMixed=[&](const Capture& raw,const Capture& actual,
+                    size_t members,uint64_t groups,uint64_t runs,uint64_t instanced,uint64_t instances,
+                    size_t heightMembers,size_t compositeMembers){
+                require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                    !actual.receiverReplayEncoded,"actual mixed native CPU MRT");
+                require(raw.multiDrawSubmissions==groups&&actual.multiDrawSubmissions==groups&&
+                    raw.indirectCommands==runs&&actual.indirectCommands==runs&&
+                    raw.instancedDraws==instanced&&actual.instancedDraws==instanced&&
+                    raw.drawnInstances==instances&&actual.drawnInstances==instances,
+                    "exact mixed indirect/instanced submission counts");
+                require(raw.receiverSources.size()==members&&actual.receiverSources.size()==members&&
+                    macro::validCompactReceiverTable(raw.receiverSources)&&
+                    macro::validCompactReceiverTable(actual.receiverSources),"complete mixed source tables");
+                require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                    raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                    actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                    "mixed native metadata formats");
+                (void)compareZoomReference(raw,actual);
+                std::array<bool,32> visible{};
+                size_t mode3=0,mode4=0;
+                for(const auto& s:actual.receiverSources){mode3+=s.mode==3;mode4+=s.mode==4;}
+                require(mode3==heightMembers&&mode4==compositeMembers,"actual native height and composite modes");
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 rawPixel{},compact{};
+                    std::memcpy(&rawPixel,raw.receivers.pixels.data()+16*p,16);
+                    const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,compact),"mixed MRT background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,compact),"mixed compact metadata");
+                    const auto* expected=macro::decodeTemporalReceiver(rawPixel,raw.depthAt(p),raw.receiverSources);
+                    const auto* observed=macro::decodeTemporalReceiver(compact,actual.depthAt(p),actual.receiverSources);
+                    require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                        expected->mode==observed->mode,"mixed per-pixel source/route/depth parity");
+                    visible[observed->owner-1]=true;
+                }
+                require(std::count(visible.begin(),visible.end(),true)==int(members),"all mixed sources visible");
+            };
+            constexpr uint64_t dualRawView=929,dualMrtView=930;
+            const auto dualCapture=[&](const char* label,uint64_t id){
+                return captureView(dev,renderer,prisma,*mdi,&mdiHeight,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,a,true,true,&b,&mdiComposite,{},0);
+            };
+            const auto dualRaw=dualCapture("receivers_dual_mdi_raw",dualRawView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto dualMrt=dualCapture("receivers_dual_mdi_mrt",dualMrtView);
+            verifyMixed(dualRaw,dualMrt,32,2,32,0,0,16,16);
+            verifyStored(dualMrt);
+            prisma.retireView(dualRawView);prisma.retireView(dualMrtView);
+
+            // One composite MDI group plus two conventional instances and
+            // an independent direct PBR draw. Dedicated storage and material
+            // states prevent an accidental cross-model indirect group.
+            auto extra=makeReliefScene();extra->path="macro-mixed-ordinary-chart";
+            extra->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            extra->vertices.clear();extra->indices.clear();extra->meshes[0].primitives.clear();
+            macro_fixture::addQuad(*extra,extra->meshes[0],-.003f,.003f,-.003f,.003f,0,0);
+            extra->materials[0].macro={};extra->finalize();
+            require(uploadModel(dev,*extra),"ordinary mixed route model");
+            auto accent=extra->materials;accent[0].baseColor={.10f,.55f,.25f,1.f};
+            std::array<ModelDraw,3> extras{};
+            for(size_t n=0;n<extras.size();++n){
+                extras[n].model=extra.get();extras[n].persistentId=915+n;
+                extras[n].primitiveMaterialFilter=0;
+                extras[n].world=mat4::translate({-.012f+.012f*float(n),.014f,0});
+            }
+            extras[2].materials=&accent;
+            constexpr uint64_t mixedRawView=931,mixedMrtView=932;
+            const auto mixedCapture=[&](const char* label,uint64_t id,const mat4& pose){
+                return captureView(dev,renderer,prisma,*mdi,&mdiComposite,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,pose,true,false,nullptr,nullptr,extras,0);
+            };
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            const auto mixedRawSeed=mixedCapture("receivers_mixed_routes_raw_seed",mixedRawView,a);
+            extras[0].world=mat4::translate({-.0119f,.014f,0});
+            const auto mixedRawMove=mixedCapture("receivers_mixed_routes_raw_move",mixedRawView,aMoved);
+            extras[0].world=mat4::translate({-.012f,.014f,0});
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto mixedMrtSeed=mixedCapture("receivers_mixed_routes_mrt_seed",mixedMrtView,a);
+            extras[0].world=mat4::translate({-.0119f,.014f,0});
+            const auto mixedMrtMove=mixedCapture("receivers_mixed_routes_mrt_move",mixedMrtView,aMoved);
+            verifyMixed(mixedRawSeed,mixedMrtSeed,19,1,16,1,2,0,16);
+            verifyMixed(mixedRawMove,mixedMrtMove,19,1,16,1,2,0,16);
+            require(mixedMrtSeed.receiverHistoryStored&&!mixedMrtSeed.receiverHistoryUsed&&
+                mixedMrtMove.receiverHistoryUsed&&mixedMrtMove.receiverMatchedSources==19,
+                "mixed CPU routes independent motion");
+            verifyStored(mixedMrtMove);
+            prisma.retireView(mixedRawView);prisma.retireView(mixedMrtView);
+            require(dev.waitForResourceIdle(),"mixed route resources retired");
+            releaseModel(dev,*extra);
+            std::puts("[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity");
             setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
             renderer.setModelMultiDrawEnabled(false);renderer.setModelInstancingEnabled(false);
             renderer.setCpuMdiAdaptiveMode(oldAdaptive);renderer.setInstanceLimit(savedLimit);

@@ -2086,8 +2086,9 @@ private:
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source) const;
+    struct MacroReceiverBatch { uint32_t count=0; bool cpuMdi=false; };
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
-            std::span<const uint32_t> sorted,std::span<const uint32_t> batchCounts,bool cpuMdi=false);
+            std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
             std::vector<gfx::DrawIndexedIndirectCommand>& out) const;
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,

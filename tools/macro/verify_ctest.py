@@ -116,6 +116,7 @@ def marker_spec(name):
         markers = dict(MATERIAL_MARKERS)
         if name == "macro_renderer_materials_pooled_metal":
             markers["macro_receiver_mdi_native"] = (r"^\[macro-materials\] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity$", 1)
+            markers["macro_receiver_mixed_mdi"] = (r"^\[macro-materials\] PASS native mixed CPU routes and height composite MDI owner parity$", 1)
         elif name == "macro_renderer_materials_vulkan":
             markers["macro_receiver_mdi_capability"] = (r"^\[macro-materials\] (?:PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity|native CPU MDI receiver capability unavailable)$", 1)
         else:
@@ -157,6 +158,14 @@ def evaluate(path, expected):
             counts = {key: len(re.findall(pattern, output, re.MULTILINE))
                       for key, (pattern, _) in markers.items()}
             complete = all(counts[key] == count for key, (_, count) in markers.items())
+            if name == "macro_renderer_materials_vulkan":
+                # A capable Vulkan run must prove both MDI cases, not just
+                # the older homogeneous route; an unavailable device must
+                # not publish a contradictory mixed-route success marker.
+                native = len(re.findall(r"^\[macro-materials\] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity$", output, re.MULTILINE))
+                mixed = len(re.findall(r"^\[macro-materials\] PASS native mixed CPU routes and height composite MDI owner parity$", output, re.MULTILINE))
+                counts["macro_receiver_mixed_mdi"] = mixed
+                complete = complete and native == mixed
             if name in GALLERY:
                 complete = complete and gallery_metrics_valid(output)
             if re.search(r"^" + re.escape(prefix) + r".*\b(?:SKIP|FAIL)\b", output, re.MULTILINE):

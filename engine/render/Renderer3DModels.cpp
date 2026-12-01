@@ -2358,20 +2358,18 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
     source.revision=revision.value;return true;
 }
 
-// Replace the original sorted direct/CPU-instanced opaque sequence or one
-// certified homogeneous CPU MDI group. The shared packer preserves the
-// ordinary run boundaries and firstInstance. Never replace GPU selection.
+// Replace the original sorted direct/CPU-instanced/CPU MDI sequence.
+// Each group retains its actual route, run boundaries and firstInstance.
+// Never replace GPU selection or publish an incomplete receiver table.
 // On a partial encode failure,
 // discard the complete scene colour/depth transaction and let the existing
 // renderer draw its ordinary pass. No partial source inventory is committed.
 bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
-        std::span<const uint32_t> sorted,std::span<const uint32_t> batchCounts,bool cpuMdi) {
+        std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches) {
     if(!dev_||!post_||!dev_->gpuHealthy()||!macroSelectedCommands_.active()||
        macroSelectedCommands_.blockers()||!macroSelectedCommands_.commands().empty()||
        !macro::temporalReceiverBudget(w,h,sorted.size())||sorted.size()!=modelItems_.size()||
-       batchCounts.empty()||batchCounts.size()>sorted.size()||
-       cpuMdi!=modelMultiDrawEnabled_||
-       (cpuMdi&&(batchCounts.size()!=1||!dev_->supportsMultiDrawIndirect()))||
+       batches.empty()||batches.size()>sorted.size()||
        gpuModelCommandsReady_||!gpuEncodedCovered_.empty()||
        macroAutoDetail_||dynamicGiAtlas_.valid()||modelEnvironment_.valid()||reflectionProbesBound()||
        rtReflectionsFrame_||surfaceGBufferPass_||!mainPass.clearColorEnabled||
@@ -2399,33 +2397,43 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
            it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent||it.tint.w<.99f||
            transparentItem(it.flags)||(it.flags&kDrawActorReveal))return false;
     }
-    std::vector<gfx::DrawIndexedIndirectCommand> mdiCommands;
-    uint64_t mdiTriangles=0;
-    if(cpuMdi){
-        if(batchCounts.front()!=sorted.size()||sorted.size()>instanceLimit_)return false;
-        mdiTriangles=packModelIndirectCommands(sorted.data(),uint32_t(sorted.size()),mdiCommands);
-        if(mdiCommands.empty())return false;
-        uint32_t next=0;
-        for(const auto& c:mdiCommands){
-            if(c.firstInstance!=next||!c.instanceCount||!c.indexCount||
-               c.firstInstance>sorted.size()||c.instanceCount>sorted.size()-c.firstInstance)return false;
-            for(uint32_t n=0;n<c.instanceCount;++n){
-                const auto& it=modelItems_[sorted[c.firstInstance+n]];
-                if(it.indexCount!=c.indexCount||it.firstIndex+it.model->gpuFirstIndex!=c.firstIndex||
-                   int32_t(it.model->gpuBaseVertex)!=c.baseVertex)return false;
-                if(dev_->info().backend==gfx::Backend::Vulkan&&it.model->gpuBaseVertex&&
-                   (!vulkanPooledMdiAddressingEnabled()||!it.model->geometryPoolPage||
-                    !(it.flags&kDrawStatic)))return false;
-            }
-            next+=c.instanceCount;
-        }
-        if(next!=sorted.size())return false;
-    }
-    bool analytical=false;
-    size_t offset=0,mdiRun=0;
-    for(uint32_t count:batchCounts){
+    // Each prepared batch owns its exact CPU command list until all encoding
+    // completes; the list is local to this bounded view, never a new GPU owner.
+    struct PreparedBatch {
+        std::vector<gfx::DrawIndexedIndirectCommand> mdiCommands;
+        uint64_t triangles=0;
+        bool existingIndirectBuffer=false;
+    };
+    std::vector<PreparedBatch> prepared;prepared.reserve(batches.size());
+    bool analytical=false,hasMdi=false;
+    size_t offset=0;
+    for(const auto& batch:batches){
+        const uint32_t count=batch.count;const bool cpuMdi=batch.cpuMdi;
         if(!count||count>sorted.size()-offset||
-           (count>1&&((!cpuMdi&&!modelInstancingEnabled_)||count>instanceLimit_)))return false;
+           (count>1&&((!cpuMdi&&!modelInstancingEnabled_)||count>instanceLimit_))||
+           (cpuMdi&&(count<2||!modelMultiDrawEnabled_||!dev_->supportsMultiDrawIndirect())))return false;
+        auto& plan=prepared.emplace_back();
+        size_t mdiRun=0;
+        if(cpuMdi){
+            hasMdi=true;
+            plan.triangles=packModelIndirectCommands(sorted.data()+offset,count,plan.mdiCommands);
+            if(plan.mdiCommands.empty())return false;
+            uint32_t next=0;
+            for(const auto& c:plan.mdiCommands){
+                if(c.firstInstance!=next||!c.instanceCount||!c.indexCount||
+                   c.firstInstance>count||c.instanceCount>count-c.firstInstance)return false;
+                for(uint32_t n=0;n<c.instanceCount;++n){
+                    const auto& it=modelItems_[sorted[offset+c.firstInstance+n]];
+                    if(it.indexCount!=c.indexCount||it.firstIndex+it.model->gpuFirstIndex!=c.firstIndex||
+                       int32_t(it.model->gpuBaseVertex)!=c.baseVertex)return false;
+                    if(dev_->info().backend==gfx::Backend::Vulkan&&it.model->gpuBaseVertex&&
+                       (!vulkanPooledMdiAddressingEnabled()||!it.model->geometryPoolPage||
+                        !(it.flags&kDrawStatic)))return false;
+                }
+                next+=c.instanceCount;
+            }
+            if(next!=count)return false;
+        }
         const auto& first=modelItems_[sorted[offset]];
         // The ordinary material-equivalent grouping was already chosen by
         // renderModels. Require exact shared geometry and addressing as an
@@ -2439,9 +2447,17 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         }
         uint8_t mode=0;
         auto ordinary=modelPipeline(first,1,count>1,false,false,true,&mode,true);
-        // First CPU MDI contract supports base/colour/granular modes only.
-        // Height modes still need a separately certified ICB texture ABI.
-        if(!ordinary.valid()||(cpuMdi&&mode>2))return false;
+        if(!ordinary.valid())return false;
+        // Exact resident height handle must agree for every member, not
+        // merely its material hash. Other permutations need no extra image.
+        if(mode>=3){
+            const auto height=macro::residentHeightReliefTexture(*dev_,*first.model,*first.mat);
+            if(!height.valid())return false;
+            for(uint32_t n=1;n<count;++n){
+                const auto& it=modelItems_[sorted[offset+n]];
+                if(macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat)!=height)return false;
+            }
+        }
         uint8_t applied=0;
         const auto mrt=modelPipeline(first,1,count>1,false,false,true,&applied,true,
             uint8_t(macro::TileModelPass::NativeReceiver),mode);
@@ -2456,6 +2472,7 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
             cmd.sourceSlot=slot;cmd.owner=macro::selectedOpaqueOwner(false,slot);
             cmd.pipeline=ordinary;cmd.vertex=first.model->vb;cmd.index=first.model->ib;
             if(cpuMdi){
+                const auto& mdiCommands=plan.mdiCommands;
                 while(mdiRun<mdiCommands.size()&&n>=mdiCommands[mdiRun].firstInstance+
                       mdiCommands[mdiRun].instanceCount)++mdiRun;
                 if(mdiRun>=mdiCommands.size()||n<mdiCommands[mdiRun].firstInstance)return false;
@@ -2471,10 +2488,14 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
             cmd.pipeline=mrt;
             commands.push_back(cmd);sources.push_back(source);
         }
+        if(!cpuMdi)plan.triangles=uint64_t(first.indexCount/3u)*count;
         analytical|=mode>=2;
         offset+=count;
     }
-    if(offset!=sorted.size()||!analytical||!macro::validCompactReceiverTable(sources))return false;
+    // Preserve the established fallback for MDI-enabled scenes without
+    // any certified MDI group. Never pretend that those exercised MDI.
+    if(offset!=sorted.size()||!analytical||(modelMultiDrawEnabled_&&!hasMdi)||
+       !macro::validCompactReceiverTable(sources))return false;
     const auto t=post_->macroReceiverNativeTargets(w,h,mainPass.depthTarget);
     if(!t.nativeMrt||!macro::validTemporalReceiverTargets(*dev_,t,mainPass.depthTarget,w,h)||
        t.metadata==mainPass.colorTarget)return false;
@@ -2494,7 +2515,6 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
     pass.colors[1].texture=t.metadata; // zero packed tag = invalid/background
     pass.depth.texture=mainPass.depthTarget;pass.depth.clear=false;
     bool encoded=false;
-    const bool existingIndirectBuffer=indirectCommands_.valid();
     if(dev_->beginRenderTargets(pass)){
         dev_->setViewport({0,0,w,h});restoreFrame();
         dev_->pushGpuDebugGroup("MACRO native receiver MRT");
@@ -2502,7 +2522,9 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         // submission. The per-member inventory must not be re-expanded to
         // N single draws. Bind the original instance array once per batch.
         encoded=true;offset=0;
-        for(uint32_t count:batchCounts){
+        for(size_t group=0;group<batches.size();++group){
+            const uint32_t count=batches[group].count;const bool cpuMdi=batches[group].cpuMdi;
+            auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
             const auto& cmd=commands[offset];
             macro::TileModelUniforms u;
             u.owner[2]=cmd.macroMode>=2?1.f:0.f;
@@ -2517,7 +2539,8 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
                 // Same CPU-authored ordered 20-byte command ABI and
                 // snapshot-on-update lifetime as the ordinary MDI path.
                 const size_t bytes=mdiCommands.size()*sizeof(mdiCommands[0]);
-                if(!indirectCommands_.valid()){
+                plan.existingIndirectBuffer=indirectCommands_.valid();
+                if(!plan.existingIndirectBuffer){
                     gfx::BufferDesc d;d.type=gfx::BufferType::Indirect;
                     d.usage=gfx::Usage::Dynamic;d.snapshotUpdates=true;d.discardOnUpdate=true;
                     d.size=bytes;d.data=mdiCommands.data();d.label="model indexed indirect commands";
@@ -2544,8 +2567,9 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
     // All checked draws succeeded; only now publish the actual inventory,
     // detail counters, provenance and metadata. No extra geometry replay.
     offset=0;
-    for(uint32_t count:batchCounts){
-        const auto& leader=commands[offset];
+    for(size_t group=0;group<batches.size();++group){
+        const uint32_t count=batches[group].count;const bool cpuMdi=batches[group].cpuMdi;
+        const auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
         for(uint32_t n=0;n<count;++n){
             const auto& cmd=commands[offset+n];
             const auto& item=modelItems_[cmd.sourceSlot];
@@ -2554,13 +2578,13 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
             recordModelSubmission(item,1,cpuMdi?ModelSubmissionKind::IndexedIndirect:
                 count==1?ModelSubmissionKind::Direct:ModelSubmissionKind::DirectInstanced,cmd.pipeline);
         }
-        const uint64_t triangles=cpuMdi?mdiTriangles:uint64_t(leader.cpu.indexCount/3u)*count;
+        const uint64_t triangles=plan.triangles;
         modelStats_.triangles+=triangles;
         if(cpuMdi){
             ++modelStats_.multiDrawSubmissions;
             modelStats_.indirectCommands+=mdiCommands.size();
             modelStats_.mdiIndirectCommandBytes+=mdiCommands.size()*sizeof(mdiCommands[0]);
-            if(existingIndirectBuffer)++modelStats_.mdiIndirectPrefixOverwrites;
+            if(plan.existingIndirectBuffer)++modelStats_.mdiIndirectPrefixOverwrites;
             for(const auto& c:mdiCommands)if(c.instanceCount>1){
                 ++modelStats_.instancedDraws;modelStats_.drawnInstances+=c.instanceCount;
             }
@@ -4766,47 +4790,75 @@ void Renderer3D::renderModels(int phase) {
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
         dev_->supportsMultiDrawIndirect() && phase <= 1;
     const size_t minIndirectCommands = dev_->info().backend == gfx::Backend::Metal ? indirectCommandThreshold() : 4u;
+    // One compatibility predicate for ordinary and certified receiver
+    // scans. The optional native transaction does not mutate sort order
+    // or teach adaptive policies with speculative groups.
+    const auto mdiFirstEligible=[&](uint32_t firstIndex){
+        const auto& first=modelItems_[firstIndex];
+        return !first.vertexOverride.valid() && !first.model->geometry &&
+                first.gi == 0 && !first.materialRole && !first.shadowRole &&
+                !first.baked && first.joints < 0 && first.morph < 0 &&
+                !first.paletteMaterials && first.tint.w >= .99f&&
+            (phase==0||(first.mat->alpha==AlphaMode::Opaque&&!transparentItem(first.flags)));
+    };
+    const auto mdiCompatible=[&](uint32_t firstIndex,uint32_t candidateIndex,bool pooledStatic){
+        const auto& first=modelItems_[firstIndex];const auto& y=modelItems_[candidateIndex];
+        return (!pooledStatic ||
+            (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
+             eligibleStaticPage(y) &&
+             (first.model == y.model ||
+              staticCrossModelPageCompatible(*first.model, *y.model)))) &&
+            first.model->vb == y.model->vb &&
+            first.model->ib == y.model->ib &&
+            !first.model->geometry && !y.model->geometry &&
+            first.gi == 0 && y.gi == 0 &&
+            !first.materialRole && !y.materialRole &&
+            !first.shadowRole && !y.shadowRole &&
+            !first.baked && !y.baked &&
+            !first.vertexOverride.valid() && !y.vertexOverride.valid() &&
+            first.joints < 0 && y.joints < 0 &&
+            first.morph < 0 && y.morph < 0 &&
+            !first.paletteMaterials && !y.paletteMaterials &&
+            (first.lodThreshold < 1 || first.lodInvert) ==
+               (y.lodThreshold < 1 || y.lodInvert) &&
+            first.flags == y.flags &&
+            first.tint.w >= .99f && y.tint.w >= .99f &&
+            (paletteSort ? paletteGroup[firstIndex] == paletteGroup[candidateIndex]
+                         : materialGroup[firstIndex] == materialGroup[candidateIndex]);
+    };
+    const size_t mdiGroupLimit=diagnosticCpuMdiGroupCap_?
+        std::min(size_t(instanceLimit_),size_t(diagnosticCpuMdiGroupCap_)):size_t(instanceLimit_);
     if(phase==1&&macroReceiverMrtPass_&&geometryMainView_&&!auxiliaryModelPass_){
-        // Native CPU MDI first admits only one complete homogeneous group
-        // that the ordinary deterministic scan would select unchanged.
-        // Adaptive, palette, cross-model and mixed route selection stay on
-        // the ordinary renderer + receiver replay; no speculative learning.
-        std::vector<uint32_t> batchCounts;
-        bool nativeMdi=false;
-        if(macro::temporalReceiverBudget(sceneW_,sceneH_,order_.size())&&!gpuModelCommandsReady_){
-            if(!modelMultiDrawEnabled_){
-                for(size_t i=0;i<order_.size();){
-                    const size_t j=directBatchEnd(i);
-                    batchCounts.push_back(uint32_t(j-i));i=j;
-                }
-            }else if(allowIndirect&&!autoBatchCpu&&!cpuMdiAdaptiveEnabled_&&!groupAdaptive&&
-                !paletteSort&&!staticCrossModelSort&&!modelVirtualTextureResolver_&&
-                order_.size()>=minIndirectCommands&&order_.size()<=instanceLimit_&&
-                (!diagnosticCpuMdiGroupCap_||order_.size()<=diagnosticCpuMdiGroupCap_)){
-                const auto& first=modelItems_[order_.front()];
-                // Exact subset of the ordinary compatibility predicate:
-                // one model/buffer pair, identical flags/material state;
-                // renderMacroReceiverMrt additionally certifies every item.
-                size_t runs=1;
-                bool compatible=true;
-                for(size_t k=0;k<order_.size();++k){
-                    const auto& y=modelItems_[order_[k]];
-                    if(y.model!=first.model||y.flags!=first.flags||
-                       materialGroup[order_[k]]!=materialGroup[order_.front()]){
-                        compatible=false;break;
+        std::vector<MacroReceiverBatch> batches;
+        bool hasMdi=false;
+        const bool stableMdi=allowIndirect&&!autoBatchCpu&&!cpuMdiAdaptiveEnabled_&&!groupAdaptive&&
+            !paletteSort&&!staticCrossModelSort&&!modelVirtualTextureResolver_;
+        if(macro::temporalReceiverBudget(sceneW_,sceneH_,order_.size())&&!gpuModelCommandsReady_&&
+           (!modelMultiDrawEnabled_||stableMdi)){
+            // Walk exactly the ordinary sequence. At each position try the
+            // same contiguous MDI run, then the same direct/instance batch.
+            for(size_t i=0;i<order_.size();){
+                const uint32_t firstIndex=order_[i];
+                if(stableMdi&&order_.size()-i>=minIndirectCommands&&mdiFirstEligible(firstIndex)){
+                    size_t end=i+1;
+                    while(end<order_.size()&&end-i<mdiGroupLimit&&
+                          mdiCompatible(firstIndex,order_[end],false))++end;
+                    size_t runs=1;
+                    for(size_t k=i+1;k<end&&runs<minIndirectCommands;++k)
+                        if(modelItems_[order_[k-1]].prim!=modelItems_[order_[k]].prim)++runs;
+                    if(end-i>=2&&runs>=minIndirectCommands){
+                        hasMdi=true;batches.push_back({uint32_t(end-i),true});i=end;continue;
                     }
-                    if(k&&y.prim!=modelItems_[order_[k-1]].prim)++runs;
                 }
-                if(compatible&&runs>=minIndirectCommands){
-                    nativeMdi=true;batchCounts.push_back(uint32_t(order_.size()));
-                }
+                const size_t j=directBatchEnd(i);
+                batches.push_back({uint32_t(j-i),false});i=j;
             }
         }
-        if(!batchCounts.empty()){
-            // The helper may replace the active encoder, so never carry an
-            // encoder-local debug group over its transaction boundary.
+        if(!batches.empty()&&(!modelMultiDrawEnabled_||hasMdi)){
+            // Never carry an encoder-local debug group across the optional
+            // transaction's endPass/beginRenderTargets boundary.
             if(gpuGroup.device){gpuGroup.device->popGpuDebugGroup();gpuGroup.device=nullptr;}
-            if(renderMacroReceiverMrt(*macroReceiverMrtPass_,sceneW_,sceneH_,order_,batchCounts,nativeMdi)){
+            if(renderMacroReceiverMrt(*macroReceiverMrtPass_,sceneW_,sceneH_,order_,batches)){
                 if(cpuStages){
                     cpuStages->totalMs+=std::chrono::duration<double,std::milli>(
                         std::chrono::steady_clock::now()-passBegin).count();
@@ -5194,54 +5246,14 @@ void Renderer3D::renderModels(int phase) {
             ++mdiCandidates;
             const uint32_t firstIndex = order_[i];
             const auto& first = modelItems_[firstIndex];
-            const bool firstEligible = !first.vertexOverride.valid() && !first.model->geometry &&
-                first.gi == 0 && !first.materialRole && !first.shadowRole &&
-                !first.baked && first.joints < 0 && first.morph < 0 &&
-                !first.paletteMaterials && first.tint.w >= .99f;
-            const bool pooledStatic = staticCrossModelSort &&
-                staticCrossPreflight_.modeOf(firstIndex) == 1u;
-            auto compatible = [&](uint32_t candidateIndex) {
-                const auto& y = modelItems_[candidateIndex];
-                // Each indirect command selects its own world/tint/team/etc
-                // through firstInstance into the shared instance uniform array.
-                // Pipeline, geometry buffers, textures and material uniforms
-                // must remain compatible across the entire command group.
-                return (!pooledStatic ||
-                    (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
-                     eligibleStaticPage(y) &&
-                     (first.model == y.model ||
-                      staticCrossModelPageCompatible(*first.model, *y.model)))) &&
-                    first.model->vb == y.model->vb &&
-                    first.model->ib == y.model->ib &&
-                    !first.model->geometry && !y.model->geometry &&
-                    first.gi == 0 && y.gi == 0 &&
-                    !first.materialRole && !y.materialRole &&
-                    !first.shadowRole && !y.shadowRole &&
-                    !first.baked && !y.baked &&
-                    !first.vertexOverride.valid() && !y.vertexOverride.valid() &&
-                    first.joints < 0 && y.joints < 0 &&
-                    first.morph < 0 && y.morph < 0 &&
-                    !first.paletteMaterials && !y.paletteMaterials &&
-                    (first.lodThreshold < 1 || first.lodInvert) ==
-                       (y.lodThreshold < 1 || y.lodInvert) &&
-                    first.flags == y.flags &&
-                    first.tint.w >= .99f && y.tint.w >= .99f &&
-                    (paletteSort ? paletteGroup[firstIndex] == paletteGroup[candidateIndex]
-                                 : materialGroup[firstIndex] == materialGroup[candidateIndex]);
-            };
+            const bool firstEligible=mdiFirstEligible(firstIndex);
+            const bool pooledStatic=staticCrossModelSort&&staticCrossPreflight_.modeOf(firstIndex)==1u;
             // Do not reorder translucent parts or geometry-cluster selections.
-            if (firstEligible &&
-                (phase == 0 || (first.mat->alpha == AlphaMode::Opaque &&
-                                !transparentItem(first.flags)))) {
+            if (firstEligible) {
                 size_t end = i + 1;
-                // Test-only cap changes CPU MDI submission count without
-                // recompiling shaders or changing uniform instance capacity.
-                const size_t groupLimit = diagnosticCpuMdiGroupCap_
-                    ? std::min(size_t(instanceLimit_), size_t(diagnosticCpuMdiGroupCap_))
-                    : size_t(instanceLimit_);
-                while (end < order_.size() && end - i < groupLimit) {
+                while (end < order_.size() && end - i < mdiGroupLimit) {
                     const uint32_t candidate = order_[end];
-                    if (!compatible(candidate)) {
+                    if (!mdiCompatible(firstIndex,candidate,pooledStatic)) {
                         const auto& y = modelItems_[candidate];
                         if (first.model->vb != y.model->vb ||
                             first.model->ib != y.model->ib)

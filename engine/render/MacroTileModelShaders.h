@@ -49,7 +49,8 @@ inline bool injectNativeReceiverModelShaders(std::string& fs,std::string& msl,ui
     // mutable per-draw state. Native MRT has no U7; Metal's CPU ICB PBR
     // argument table owns fragment buffer 8.
     const std::string routeG=analytic?"2.0":"1.0",routeM=analytic?"2.0f":"1.0f";
-    if(mode<=2)m.insert(0,"#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1\n");
+    if(mode>=3&&m.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")==std::string::npos)return false;
+    m.insert(0,"#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1\n");
     const std::string packG=R"(
 vec4 macroNativeReceiverPack(float d,float owner,float route){
     if(!(d>=0.0&&d<1.0&&owner>=1.0&&owner<=32.0&&floor(owner)==owner&&

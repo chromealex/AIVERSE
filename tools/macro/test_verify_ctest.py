@@ -99,6 +99,9 @@ class EvidenceTests(unittest.TestCase):
                    if name != "macro_renderer_materials_metal" else
                    "[macro-materials] native CPU MDI receiver capability unavailable")
             full = base + "\n" + mdi
+            if name != "macro_renderer_materials_metal":
+                full += "\n[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity"
+                self.assertFalse(self.report([(name, "run", None, base + "\n" + mdi)], [name])["passed"])
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, base)], [name])["passed"])
             if name == "macro_renderer_materials_pooled_metal":

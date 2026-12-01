@@ -162,7 +162,13 @@ int main(){
         assert(vertex==originalVertex);
         assert(fragment.find("uniform U7 {")==std::string::npos);
         assert(mslBody.find("constant MacroTileU&")==std::string::npos);
-        assert((mslBody.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos)==(mode<=2));
+        assert(mslBody.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos);
+        assert((mslBody.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)==(mode>=3));
+        if(mode>=3){
+            assert(mslBody.find("#if !defined(AIVERSE_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif")!=std::string::npos);
+            assert(mslBody.find("#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)\n    texture2d<float> tex13 [[id(26)]];")!=std::string::npos);
+            assert(mslBody.find("#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)\n#define tex13 icbTextures.tex13")!=std::string::npos);
+        }
         assert(fragment.find(std::string("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,")+
             (mode>=2?"2.0);":"1.0);"))!=std::string::npos);
         assert(mslBody.find(std::string("macroNativeReceiverPack(macroDepth,in.lod.z,")+
