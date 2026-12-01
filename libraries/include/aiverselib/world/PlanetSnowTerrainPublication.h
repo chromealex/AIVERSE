@@ -32,16 +32,19 @@ public:
     // barrier, not a rollback of already installed native handles.
     bool publish(std::shared_ptr<const Snapshot> snapshot,uint64_t epoch,
                  std::span<const PlanetSnowCollisionTarget> targets,
-                 const Exclusive& exclusive,const RenderPublisher& render){
+                 const Exclusive& exclusive,const RenderPublisher& render,bool acceptsFineMesh=false){
         ready_=false;
         if(!snapshot||!snapshot->geometry||!snapshot->substrate||
            snapshot->geometry->tab!=snapshot->substrate->tab||
            !epoch||epoch<attemptEpoch_||
-           (epoch==attemptEpoch_&&attemptGeometry_!=snapshot->geometry)||
+           (epoch==attemptEpoch_&&(attemptGeometry_!=snapshot->geometry||attemptFine_!=snapshot->fine))||
+           (snapshot->fine&&(!acceptsFineMesh||snapshot->fine->geometry!=snapshot->geometry||
+                             !snapshot->fine->valid()))||
            !exclusive||!exclusive()||!render||
            targets.size()>size_t(game::Surface::kMaxBodies))return false;
         auto required=touched_;
         required.insert(snapshot->snowBodies.begin(),snapshot->snowBodies.end());
+        if(snapshot->fine)for(const auto& [body,cells]:snapshot->fine->bodies){(void)cells;required.insert(body);}
         std::set<int> supplied;
         std::set<const void*> scenes,owners;
         std::vector<PlanetSnowCollisionTarget> ordered(targets.begin(),targets.end());
@@ -61,12 +64,15 @@ public:
         // Remember all attempted affected bodies before any native writes;
         // a subsequent melt/rollback must restore even a partial attempt.
         bindings_=std::move(bindings);touched_=std::move(required);attemptEpoch_=epoch;attemptGeometry_=snapshot->geometry;
+        attemptFine_=snapshot->fine;
         for(const auto& target:ordered){
             if(!exclusive()||!target.terrain->publish(*target.scene,snapshot->geometry,
-                        target.body,epoch,target.config))return false;
+                        target.body,epoch,target.config,snapshot->fine))return false;
         }
         if(!exclusive()||!render(snapshot)||!exclusive())return false;
-        touched_=snapshot->snowBodies;committed_=std::move(snapshot);
+        touched_=snapshot->snowBodies;
+        if(snapshot->fine)for(const auto& [body,cells]:snapshot->fine->bodies){(void)cells;touched_.insert(body);}
+        committed_=std::move(snapshot);
         epoch_=epoch;ready_=true;return true;
     }
     bool ready()const noexcept{return ready_;}
@@ -78,6 +84,7 @@ private:
     std::set<int> touched_;
     std::map<int,std::pair<physics::Scene*,PlanetTerrainCollision*>> bindings_;
     std::shared_ptr<const game::Surface> attemptGeometry_;
+    std::shared_ptr<const terraweave::PlanetSnowFineMeshSet> attemptFine_;
     std::shared_ptr<const Snapshot> committed_;
 };
 } // namespace aiverse::lib::worldprocess
