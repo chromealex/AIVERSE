@@ -208,6 +208,83 @@ int main() {
             unsigned(red(frameA,35,64)),unsigned(red(frameA,93,64)),
             unsigned(red(frameB,35,64)),unsigned(red(frameB,93,64)));
         check(device->gpuHealthy(),"GPU healthy after two independent RHI passes");
+
+        // Stage 20H1: native shared analytical solid, actual gaps, depth
+        // (front intersection, NOT the proxy plane), and CPU twin parity.
+        {
+            using Shape=aiverse::fx::SpectraFxGpuBillboardRenderer::Shape;
+            using namespace aiverse::render;
+            auto snow=appearance;snow.color={1,1,1};snow.radius=.70f;
+            snow.shape=Shape::Snowflake;snow.crystalThicknessRatio=.20f;
+            auto hex=snow;hex.shape=Shape::HexCrystal;
+            auto plain=snow;plain.shape=Shape::Billboard;
+            check(renderer.prepareAppearance(snow),"analytic crystal pipelines admitted at safe point");
+            if(failures)return 1;
+            aiverse::fx::SpectraFxGpuEvolution twin;
+            check(twin.init(*device,{seed(-.45f)},false,{},true),"CPU twin uses same crystal draw path");
+            if(failures)return 1;
+            device->beginFrame(kWidth,kHeight);
+            check(twin.step(.01f,env),"CPU twin position upload");
+            device->endFrame();
+            const auto centered=mat4::translate({.45f,0,0});
+            const auto capture=[&](const aiverse::fx::SpectraFxGpuEvolution& source,
+                                   const auto& a,const mat4& vp,float z){
+                device->beginFrame(kWidth,kHeight);
+                auto desc=pass(colorA);desc.clearDepth=z;
+                device->beginPass(desc);
+                device->setViewport({0,0,kWidth,kHeight});
+                check(renderer.draw(source,vp,{1,0,0},{0,1,0},a),"analytic crystal RHI draw");
+                device->endPass();device->endFrame();
+                std::vector<uint8_t> pixels;
+                check(device->readColorRGBA8(colorA,pixels),"analytic crystal readback");
+                return pixels;
+            };
+            const auto flakes=capture(particles,snow,centered,1.f);
+            const auto plates=capture(particles,hex,centered,1.f);
+            const auto cpu=capture(twin,snow,centered,1.f);
+            if(failures||flakes.size()!=size_t(kWidth*kHeight*4)||
+                plates.size()!=flakes.size()||cpu.size()!=flakes.size())return 1;
+            unsigned hits=0,gaps=0,mismatches=0;
+            int parity=0;
+            for(int y=1;y<kHeight-1;++y)for(int x=1;x<kWidth-1;++x){
+                auto solid=[&](int sx,int sy){
+                    const float u=(2.f*(float(sx)+.5f)/float(kWidth)-1.f)/snow.radius;
+                    const float v=(1.f-2.f*(float(sy)+.5f)/float(kHeight))/snow.radius;
+                    macro::CrystalInterval hit;
+                    return macro::intersectCrystalShape(9,{u,v,-1},{0,0,1},0,3,{},false,hit);
+                };
+                const bool expected=solid(x,y);
+                bool stable=true;
+                for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)
+                    stable&=solid(x+dx,y+dy)==expected;
+                if(stable){
+                    if(expected)++hits;else ++gaps;
+                    if((red(flakes,x,y)>100)!=expected)++mismatches;
+                }
+                parity=std::max(parity,std::abs(int(red(flakes,x,y))-int(red(cpu,x,y))));
+            }
+            check(hits>100&&gaps>100&&mismatches==0,"actual native snowflake matches shared CPU solid away from edges");
+            check(parity<=2,"CPU twin and GPU crystal image parity");
+            unsigned distinct=0;
+            for(size_t i=0;i<flakes.size();i+=4)distinct+=std::abs(int(flakes[i])-int(plates[i]))>100;
+            check(distinct>100,"hex crystal and snowflake are different native silhouettes");
+            const auto inFront=capture(particles,snow,centered,.46f);
+            const auto behind=capture(particles,snow,centered,.40f);
+            const auto flat=capture(particles,plain,centered,.46f);
+            auto smallScale=mat4::identity();smallScale.m[0]=smallScale.m[5]=.08f;
+            const auto smallView=smallScale*centered;
+            const auto distant=capture(particles,snow,smallView,1.f);
+            const auto repeat=capture(particles,snow,centered,1.f);
+            if(failures)return 1;
+            const int cx=kWidth/2,cy=kHeight/2;
+            check(red(inFront,cx,cy)>100&&red(behind,cx,cy)==0&&red(flat,cx,cy)==0,
+                  "resolved entry depth crosses opaque depth while legacy center plane is occluded");
+            check(red(distant,cx,cy)>20&&red(distant,cx,cy)<180,"unresolved crystal remains a cheap visible particle");
+            check(repeat==flakes,"crystal repeat exact after distant LOD");
+            check(device->gpuHealthy(),"GPU healthy after analytic crystal passes");
+            twin.shutdown();
+            if(!failures)std::puts("[spectrafx-metal-rhi] PASS MACRO crystal shape depth CPU twin and LOD");
+        }
         // Finished raw readback also fences the first GPU storage use.
         particles.shutdown();
 
