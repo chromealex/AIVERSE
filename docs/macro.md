@@ -1524,6 +1524,39 @@ measurement. The previous pixel/depth oracle remains an independent
 test. Native results, further material/derived-relief/tier and STRATA
 tests, camera cuts/resizes, Vulkan and visual review remain pending.
 
+### Stage 18B2b1 — native material caps, resident relief and portable STRATA
+
+The independent `macro_renderer_materials_metal` test uses a real uploaded
+periodic normal texture, keeps the exact source generation available to
+the existing resident authoring transaction, stages and commits one
+derived RG16 chart, and verifies pending and published chart reuse.
+No draw-time bake or GPU readback of source normals. Explicit material
+caps select base, Macro1 colour-only, Macro2 normal-derived positive
+height, and Macro3 composite grain+height. These are authored cap
+transitions, not a claim that the renderer automatically switches
+logical tier names by camera distance. Require real native depth
+advance for Macro2/3, exact local depth preservation, actual composite
+HDR refinement, and unchanged pixels outside the centre tile. Smooth
+height-only local replay may produce no changed FP16 pixels; the real
+native depth advance and encoded 2x2 replay are independently required.
+Test explicit cap downgrade/promotion, stale normal-scale fallback,
+retire/recreate view IDs and odd 97x95 viewport. Capture real PNGs.
+
+Separately, stage an exact parent/leaf STRATA hierarchy for the prior
+granular PBR fixture using the existing PortableSource, original pooled
+vertex allocation and selected sidecar index binding. Require distinct
+two- and four-primitive frontiers, native source/parent/leaves HDR/depth
+parity and real local replay with each selected command inventory. This
+is the CPU-selected portable STRATA path, not Vulkan GPU-authored
+indirect or simplified mesh parity. The derived relief image in an
+ordinary portable alias is marked borrowed without a file-cache lease;
+the conservative resident-height admission may reject it. Do not
+claim combined derived-relief/STRATA support or weaken ownership to
+pass a test; a verified source-owned alias resource contract is still
+needed. The test uses ordinary granular MACRO for STRATA. New native
+fixture is authored, not executed; native Vulkan, visual review and
+release gates remain pending.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:

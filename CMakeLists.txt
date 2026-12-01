@@ -4522,6 +4522,17 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(macro_renderer_multiview_metal PROPERTIES
             LABELS "MACRO;GPU;Metal;Renderer3D;Performance" TIMEOUT 240
             ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_SCOPE_DIAGNOSTICS=1")
+        if(NOT TARGET aiverse_strata_portable)
+            message(FATAL_ERROR "MACRO native material/STRATA acceptance requires the existing portable STRATA target")
+        endif()
+        add_executable(aiverse_macro_renderer_materials_metal tests/render/macro_renderer_materials_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_materials_metal PRIVATE
+            aiverse_client_runtime aiverse_strata_portable Threads::Threads)
+        add_test(NAME macro_renderer_materials_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-metal-captures")
+        set_tests_properties(macro_renderer_materials_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;STRATA" TIMEOUT 240
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0")
     endif()
     if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
         add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)

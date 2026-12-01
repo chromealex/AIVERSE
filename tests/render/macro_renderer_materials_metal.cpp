@@ -1,0 +1,426 @@
+// Stage 18B2b1: native material-cap, resident normal bake and portable
+// STRATA frontier acceptance. The old 18B1/18B2a tests remain independent.
+// Only production Model, Renderer3D, PRISMA and STRATA resource owners.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "engine/render/RenderDeviceLifetime.h"
+#include "engine/render/Renderer3D.h"
+#include "engine/render/Prisma.h"
+#include "engine/render/CameraPng.h"
+#include "engine/render/MacroResidentNormalBake.h"
+#include "engine/render/MacroReliefGpu.h"
+#include "engine/render/StrataPortableRender.h"
+#include "MacroRendererTestScene.h"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace aiverse;
+using namespace aiverse::render;
+namespace {
+constexpr int normalSide=32;
+constexpr float chartMetres=.04f;
+constexpr uint64_t oneTileBudget=uint64_t(macro::screenTileSide)*macro::screenTileSide*16;
+
+void require(bool ok,const char* why){
+    if(ok)return;
+    std::fprintf(stderr,"[macro-materials] FAIL %s\n",why);
+    std::fflush(nullptr);std::abort();
+}
+struct Capture {
+    int w=0,h=0;
+    gfx::TextureReadbackResult hdr,display;
+    std::vector<uint8_t> depth;
+    bool hdrReady=false,depthReady=false,displayReady=false;
+    Renderer3D::MacroLocalTileStats stats{};
+    bool ready()const{return hdrReady&&depthReady&&displayReady;}
+    size_t pixels()const{return size_t(w)*h;}
+    float depthAt(size_t p)const{
+        float d=0;std::memcpy(&d,depth.data()+p*sizeof(d),sizeof(d));return d;
+    }
+};
+class ObservedPrisma final:public Prisma {
+public:
+    Capture* capture=nullptr;
+    gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h)override{
+        const auto pass=Prisma::scenePass(out,w,h);
+        require(capture&&w==capture->w&&h==capture->h&&linearScene()&&
+                pass.colorTarget.valid()&&pass.depthTarget.valid(),"real native HDR scene extent");
+        color_=pass.colorTarget;depth_=pass.depthTarget;return pass;
+    }
+    void resolve(gfx::Device& dev,const gfx::PassDesc& out,const PostFrame& frame)override{
+        auto* c=capture;require(c!=nullptr,"capture owner");
+        require(dev.readTextureAsync(color_,{},[c](gfx::TextureReadbackResult r){
+            c->hdr=std::move(r);c->hdrReady=true;
+        }),"HDR readback request");
+        require(dev.readDepthTextureAsync(depth_,[c](int w,int h,std::vector<uint8_t> bytes){
+            require(w==c->w&&h==c->h,"depth readback extent");
+            c->depth=std::move(bytes);c->depthReady=true;
+        }),"depth readback request");
+        Prisma::resolve(dev,out,frame);
+    }
+private:
+    gfx::TextureHandle color_{},depth_{};
+};
+
+Camera cameraAt(float x,float y,float halfHeight){
+    Camera c;c.target={x,y,0};c.distance=1.f;c.pitch=0;c.yaw=0;c.ortho=true;
+    c.orthoHalfHeightOverride=halfHeight;return c;
+}
+
+Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const Model& model,const std::vector<Material>* materials,const Camera& camera,
+        int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
+        const std::filesystem::path& folder){
+    Capture c;c.w=w;c.h=h;
+    gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
+    gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
+    td.format=gfx::PixelFormat::Depth;output.depthTarget=dev.createTexture(td);
+    require(output.colorTarget.valid()&&output.depthTarget.valid(),"actual per-case output attachments");
+    dev.beginFrame(w,h);
+    require(dev.gpuHealthy()&&dev.gpuSubmissionFence(),"live submission");
+    prisma.setViewId(view);
+    renderer.setPresentationTime(0.f);
+    renderer.beginScene(camera,w,h);renderer.clearModelError();
+    ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=mat4::identity();
+    renderer.drawModel(draw);
+    if(local)require(renderer.enableMacroLocalTiles(oneTileBudget,1),"local replay opt-in");
+    prisma.capture=&c;
+    renderer.render(output,&prisma);
+    c.stats=renderer.macroLocalTileStats();
+    const auto& s=c.stats;
+    const auto blockers=renderer.macroOpaqueReplayBlockers();
+    const auto demand=renderer.macroTileDemandStats().uniqueTiles;
+    std::printf("[macro-materials] %s view=%llu extent=%dx%d demand=%u blockers=%u "
+        "planned=%u encoded=%u samples=%llu pixels=%llu draws=%llu failed=%u scratch=%u unsupported=%u\n",
+        name,static_cast<unsigned long long>(view),w,h,demand,blockers,s.planned,s.encoded,
+        static_cast<unsigned long long>(s.encodedSamples),static_cast<unsigned long long>(s.encodedPixels),
+        static_cast<unsigned long long>(s.drawAttempts),s.failed,s.scratchUnavailable,unsigned(s.unsupportedScene));
+    if(!renderer.modelError().empty())
+        std::fprintf(stderr,"[macro-materials] model error: %s\n",renderer.modelError().c_str());
+    require(renderer.modelError().empty(),"actual PBR pipeline");
+    require(!blockers&&!s.failed&&!s.scratchUnavailable&&!s.unsupportedScene,"complete supported scene");
+    if(expectedRate){
+        require(local&&demand&&s.planned==1&&s.encoded==1&&
+            s.encodedPixels==1024&&s.encodedSamples==uint64_t(1024)*expectedRate*expectedRate&&
+            s.drawAttempts>=3,"expected real local sample rate");
+    }else{
+        require(!s.encoded&&!s.planned,"no unintended depth replay");
+        if(local)require(demand==0,"colour-only/stale relief does not demand depth tiles");
+    }
+    renderer.resolvePrisma();dev.endPass();
+    require(dev.readTextureAsync(output.colorTarget,{},[&c](gfx::TextureReadbackResult r){
+        c.display=std::move(r);c.displayReady=true;
+    }),"display readback request");
+    dev.endFrame();
+    for(unsigned frame=0;frame<180;++frame){
+        dev.beginFrame(w,h);dev.endFrame();
+        if(c.ready())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    require(c.ready()&&dev.gpuHealthy(),"real readback completed");
+    require(c.hdr.success()&&c.hdr.width==w&&c.hdr.height==h&&
+        c.hdr.format==gfx::PixelFormat::RGBA16F&&c.hdr.pixels.size()==c.pixels()*8,"HDR bytes");
+    require(c.display.success()&&c.display.width==w&&c.display.height==h&&
+        c.display.format==gfx::PixelFormat::RGBA8&&c.display.pixels.size()==c.pixels()*4,"display bytes");
+    require(c.depth.size()==c.pixels()*sizeof(float),"depth bytes");
+    for(size_t p=0;p<c.pixels();++p){
+        const float d=c.depthAt(p);
+        require(std::isfinite(d)&&d>=0&&d<1,"full covered chart depth");
+    }
+    require(cameraWritePngRgba8((folder/(std::string(name)+".png")).string(),w,h,c.display.pixels),
+            "save real capture PNG");
+    prisma.capture=nullptr;
+    // The test may wait between captures, never inside a production draw.
+    require(dev.waitForResourceIdle(),"capture resources completed before destroy");
+    dev.destroyTexture(output.colorTarget);dev.destroyTexture(output.depthTarget);
+    return c;
+}
+
+size_t changedHdr(const Capture& a,const Capture& b){
+    require(a.w==b.w&&a.h==b.h,"matching capture extents");
+    size_t changed=0;
+    for(size_t p=0;p<a.pixels();++p)
+        changed+=std::memcmp(a.hdr.pixels.data()+p*8,b.hdr.pixels.data()+p*8,8)!=0;
+    return changed;
+}
+void equalCapture(const Capture& a,const Capture& b,const char* why){
+    require(a.w==b.w&&a.h==b.h&&a.hdr.pixels==b.hdr.pixels&&a.depth==b.depth,why);
+}
+size_t nearerDepth(const Capture& base,const Capture& relief,const char* name){
+    require(base.w==relief.w&&base.h==relief.h,"matching depth extents");
+    size_t nearer=0;
+    for(size_t p=0;p<base.pixels();++p){
+        // The current positive-ray relief must not remove base coverage
+        // or push depth farther away. Allow one native float32 ULP for
+        // fixed-function vs programmable depth evaluation.
+        const float a=base.depthAt(p),b=relief.depthAt(p);
+        require(b<=std::nextafter(a,1.f),"relief cannot move depth behind source");
+        nearer+=b<std::nextafter(a,0.f);
+    }
+    std::printf("[macro-materials] depth %s nearer=%zu/%zu\n",name,nearer,base.pixels());
+    require(nearer>32,"visible positive relief, not a colour-only fallback");
+    return nearer;
+}
+void compareLocal(const Capture& native,const Capture& local,const char* name,bool requireChange){
+    require(native.w==local.w&&native.h==local.h&&native.depth==local.depth,
+            "local composition preserves native depth");
+    // All chart demands cover the viewport. One centre-first job selects
+    // the same canonical tile as the production deterministic planner.
+    const uint32_t cols=macro::screenTileColumns(uint32_t(native.w));
+    const uint32_t rows=macro::screenTileColumns(uint32_t(native.h));
+    uint32_t id=0;uint64_t best=UINT64_MAX;
+    for(uint32_t i=0;i<cols*rows;++i){
+        const auto distance=macro::screenTileCentreDistance(native.w,native.h,i);
+        if(distance<best){best=distance;id=i;}
+    }
+    macro::ScreenTile tile;
+    require(macro::makeScreenTile(native.w,native.h,id,2,tile),"canonical selected tile");
+    size_t changed=0,outside=0;
+    for(uint32_t y=0;y<uint32_t(native.h);++y)for(uint32_t x=0;x<uint32_t(native.w);++x){
+        const size_t p=size_t(y)*native.w+x;
+        const bool inside=x>=tile.x&&x<tile.x+tile.width&&y>=tile.y&&y<tile.y+tile.height;
+        const bool diff=std::memcmp(native.hdr.pixels.data()+p*8,local.hdr.pixels.data()+p*8,8)!=0;
+        if(inside)changed+=diff;
+        else{require(!diff,"outside selected tile unchanged");++outside;}
+    }
+    if(requireChange)require(changed>0,"local shader changed actual HDR pixels");
+    std::printf("[macro-materials] PASS %s changed=%zu outsidePreserved=%zu\n",name,changed,outside);
+}
+
+std::unique_ptr<Model> makeReliefScene(){
+    auto model=std::make_unique<Model>();model->path="macro-resident-normal-chart";
+    model->batching.autoLod=false;
+    // Periodic normal slopes of a smooth sinusoidal height chart, encoded
+    // to the actual normal source. No pre-authored height image in this path.
+    Image normal;normal.name="periodic-normal.png";normal.width=normal.height=normalSide;
+    normal.rgba.reserve(normalSide*normalSide*4);
+    constexpr double pi=3.14159265358979323846;
+    const auto encode=[](double x){return uint8_t(std::lround(std::clamp(x*.5+.5,0.,1.)*255.));};
+    for(int y=0;y<normalSide;++y)for(int x=0;x<normalSide;++x){
+        const double u=(x+.5)/normalSide-.5,v=(y+.5)/normalSide-.5;
+        const double nx=.12*std::sin(2*pi*u),ny=.06*std::sin(2*pi*v);
+        const double len=std::sqrt(nx*nx+ny*ny+1.);
+        normal.rgba.insert(normal.rgba.end(),{encode(nx/len),encode(ny/len),encode(1./len),255});
+    }
+    normal.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(normal.rgba));
+    model->images.push_back(std::move(normal));
+    Material material;material.name="resident derived relief PBR";
+    material.baseColor={.55f,.29f,.10f,1};material.normalTex=0;
+    material.roughness=.85f;material.doubleSided=true;material.castShadow=false;material.receiveShadow=false;
+    auto& p=material.macro;p.mode=macro::MaterialMode::Normal;p.maxDetail=2;
+    p.tileMetresU=p.tileMetresV=chartMetres;p.maxDisplacementMetres=.00035f;
+    p.grain.seed=0x5a17u;p.grain.cellMetres=.001f;p.grain.minDiameter=.00065f;
+    p.grain.maxDiameter=.00095f;p.grain.maxHeight=.00035f;p.grain.minAspect=.85f;
+    p.appearance.strength=.8f;p.appearance.chroma=.45f;p.appearance.firstScaleMetres=.002f;
+    require(macro::validMaterialProfile(p),"valid metric material");
+    model->materials.push_back(material);
+    MeshDef mesh;mesh.name="periodic metric quad";
+    macro_fixture::addQuad(*model,mesh,-.02f,.02f,-.02f,.02f,0,0);
+    mesh.boundsMin={-.02f,-.02f,0};mesh.boundsMax={.02f,.02f,0};
+    model->meshes.push_back(std::move(mesh));Node n;n.mesh=0;model->nodes.push_back(n);
+    model->finalize();return model;
+}
+
+void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder){
+    auto model=makeReliefScene();
+    // Pin exactly the bytes the real upload certifies, just as a resident
+    // decode-cache owner does. Do not fabricate a new generation by filename.
+    auto source=model->images[0].sharedRgba;
+    require(bool(source)&&uploadModel(dev,*model),"real source upload");
+    require(model->images[0].sourcePixelGeneration.lock()==source,"actual uploaded source identity");
+    auto normal2=model->materials;
+    ModelImageRollbackPool rollback;
+    std::string error;
+    Image preview;
+    require(macro::makeResidentNormalReliefImage(model->images[0],normal2[0],
+            "periodic-normal.png",preview,&error),"resident CPU relief solve");
+    // Choose a deterministic positive interior patch using the actual
+    // solver bytes. This ensures the depth oracle exercises positive relief.
+    float maximum=-1.f;int bestX=0,bestY=0;
+    for(int y=normalSide/4;y<3*normalSide/4;++y)for(int x=normalSide/4;x<3*normalSide/4;++x){
+        const size_t i=(size_t(y)*normalSide+x)*4;
+        const float h=macro::decodeDerivedRelief(preview.rgba[i],preview.rgba[i+1],
+            normal2[0].macro.maxDisplacementMetres);
+        if(h>maximum){maximum=h;bestX=x;bestY=y;}
+    }
+    require(maximum>0.00005f,"positive non-flat reconstructed normal chart");
+    const auto before=model->images.size();
+    {
+        ModelImageUploadTransaction tx(dev,rollback,lease);
+        require(macro::stageResidentNormalRelief(dev,tx,*model,normal2[0],"periodic-normal.png",&error),
+                "stage actual resident derived height image");
+        auto duplicate=normal2[0];duplicate.macroDerivedHeightTex=-1;
+        require(macro::stageResidentNormalRelief(dev,tx,*model,duplicate,"periodic-normal.png",&error)&&
+                duplicate.macroDerivedHeightTex==normal2[0].macroDerivedHeightTex&&
+                model->images.size()==before,"same transaction reuses exact pending generation");
+        require(tx.commit()==1&&model->images.size()==before+1,"publish exactly one derived texture");
+    }
+    require(macro::residentHeightReliefTexture(dev,*model,normal2[0]).valid(),"real resident RG16 chart");
+    source.reset();
+    {
+        ModelImageUploadTransaction tx(dev,rollback,lease);
+        auto duplicate=normal2[0];duplicate.macroDerivedHeightTex=-1;
+        require(macro::stageResidentNormalRelief(dev,tx,*model,duplicate,"periodic-normal.png",&error)&&
+                duplicate.macroDerivedHeightTex==normal2[0].macroDerivedHeightTex&&
+                tx.commit()==0,"exact resident chart reused without new allocation");
+    }
+    auto off=normal2;off[0].macro={};off[0].macroDerivedHeightTex=-1;
+    auto macro1=normal2;macro1[0].macro.maxDetail=1;
+    auto macro3=normal2;macro3[0].macro.mode=macro::MaterialMode::Granular;macro3[0].macro.maxDetail=3;
+    require(macro::analyticSurfaceEnabled(macro3[0].macro)&&
+            macro::residentHeightReliefTexture(dev,*model,macro3[0]).valid(),"composite grain+height admission");
+    auto stale=normal2;stale[0].normalScale=.5f;
+    auto noChart=stale;noChart[0].macroDerivedHeightTex=-1;
+    require(!macro::residentHeightReliefTexture(dev,*model,stale[0]).valid(),"stale scale rejected");
+    const float cx=chartMetres*((bestX+.5f)/normalSide-.5f);
+    const float cy=chartMetres*((bestY+.5f)/normalSide-.5f);
+    const auto cam=cameraAt(cx,cy,.003f);
+    const auto run=[&](const std::vector<Material>& mats,bool local,uint32_t rate,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,cam,96,96,17,local,rate,label,folder);
+    };
+    const auto base=run(off,false,0,"tier0_base");
+    const auto one=run(macro1,true,0,"tier1_colour");
+    require(base.depth==one.depth&&changedHdr(base,one)>100,"Macro1 real colour-only refinement");
+    const auto two=run(normal2,false,0,"tier2_derived_native");
+    const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
+    nearerDepth(one,two,"Macro2 derived vs Macro1");
+    compareLocal(two,twoLocal,"Macro2 derived local",false);
+    const auto three=run(macro3,false,0,"tier3_composite_native");
+    const auto threeLocal=run(macro3,true,4,"tier3_composite_local");
+    nearerDepth(two,three,"Macro3 composite vs Macro2");
+    compareLocal(three,threeLocal,"Macro3 composite local",true);
+    equalCapture(one,run(macro1,true,0,"tier1_return"),"tier downgrade restores exact colour and depth");
+    equalCapture(three,run(macro3,false,0,"tier3_return"),"tier promotion restores exact native result");
+    equalCapture(run(noChart,false,0,"no_chart_reference"),run(stale,true,0,"stale_chart_fallback"),
+                "stale derived chart equals explicit colour fallback");
+    // Explicit camera history reset and odd-sized new view; compare fresh
+    // native/local captures, then return to the original view ID and size.
+    prisma.resetMotionHistory(17);prisma.retireView(17);
+    const auto zoom=cameraAt(cx+.0002f,cy,.0006f);
+    const auto resized=captureView(dev,renderer,prisma,*model,&macro3,zoom,97,95,23,
+                                    false,0,"resized_native",folder);
+    const auto resizedLocal=captureView(dev,renderer,prisma,*model,&macro3,zoom,97,95,23,
+                                    true,4,"resized_local",folder);
+    compareLocal(resized,resizedLocal,"odd resize local",true);
+    prisma.retireView(23);
+    equalCapture(three,run(macro3,false,0,"recreated_view"),"retired view recreation matches reference");
+    require(dev.waitForResourceIdle()&&rollback.drain(dev),"resident image rollback pool drained");
+    releaseModel(dev,*model);
+    std::puts("[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation");
+}
+
+// Exact parent and leaf frontiers over the very same source indices.
+// The real PortableSource owns sidecar allocation and frontier selection;
+// no test-created substitute GPU mesh, no geometry simplification error.
+strata::ModelAsset exactFrontiers(const Model& source){
+    strata::ModelAsset asset;
+    for(uint32_t i=0;i<source.meshes[0].primitives.size();++i){
+        const auto& p=source.meshes[0].primitives[i];
+        require(p.indexCount==6&&size_t(p.firstIndex)+6<=source.indices.size(),"exact source quad");
+        strata::ModelPrimitiveAsset entry;
+        entry.mesh=0;entry.primitive=i;entry.material=uint32_t(p.material);
+        auto& g=entry.geometry;
+        for(unsigned repeat=0;repeat<2;++repeat)
+            for(unsigned k=0;k<6;++k)g.indices.push_back(source.indices[p.firstIndex+k]);
+        g.roots={0};g.nodes.resize(3);g.bounds.resize(3);
+        g.nodes[0].firstIndex=0;g.nodes[0].indexCount=6;
+        g.nodes[0].firstChild=1;g.nodes[0].childCount=2;g.nodes[0].geometricError=.001f;
+        g.nodes[1].firstIndex=6;g.nodes[1].indexCount=3;
+        g.nodes[2].firstIndex=9;g.nodes[2].indexCount=3;
+        for(unsigned n=0;n<3;++n){
+            g.nodes[n].resident=true;g.nodes[n].materialGroup=entry.material;
+            g.bounds[n]={{p.boundsMin.x,p.boundsMin.y,p.boundsMin.z},
+                         {p.boundsMax.x,p.boundsMax.y,p.boundsMax.z}};
+        }
+        asset.primitives.push_back(std::move(entry));
+    }
+    return asset;
+}
+
+void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const std::filesystem::path& folder){
+    auto source=macro_fixture::makeScene();
+    require(uploadModel(dev,*source,true),"source Model upload with test-only CPU geometry retained");
+    const auto asset=exactFrontiers(*source);
+    strata::PortableSource portable;
+    std::string error;
+    require(portable.stage(dev,*source,asset,&error),"production portable STRATA staging");
+    require(portable.stats().pooledIndices,"STRATA retains original pooled geometry");
+    portable.setMergeAdjacentClusters(false);
+    const auto cam=cameraAt(0,0,.006f);
+    const strata::PortablePassView pass{cam.proj(1.f,true)*cam.view(),96,96,true,100000.f};
+    Model coarse,fine;
+    require(portable.prepareModel(mat4::identity(),{pass},false,coarse,&error),"actual coarse STRATA frontier");
+    require(portable.prepareModel(mat4::identity(),{pass},true,fine,&error),"actual fine STRATA frontier");
+    require(coarse.meshes[0].primitives.size()==2&&fine.meshes[0].primitives.size()==4,
+            "distinct parent and leaf selections");
+    for(const Model* alias:{&coarse,&fine}){
+        require(alias->vb==source->vb&&alias->ib==portable.indexBuffer()&&
+            alias->gpuBaseVertex==source->gpuBaseVertex&&alias->gpuFirstIndex==portable.firstIndex()&&
+            alias->images[0].tex==source->images[0].tex,"same source vertex/normal ownership and selected index binding");
+    }
+    const auto run=[&](const Model& model,bool local,const char* label){
+        return captureView(dev,renderer,prisma,model,nullptr,cam,96,96,31,local,local?4:0,label,folder);
+    };
+    const auto direct=run(*source,false,"strata_source_native");
+    const auto parent=run(coarse,false,"strata_parent_native");
+    const auto leaves=run(fine,false,"strata_leaves_native");
+    equalCapture(direct,parent,"exact parent frontier native parity");
+    equalCapture(direct,leaves,"exact leaf frontier native parity");
+    const auto parentLocal=run(coarse,true,"strata_parent_local");
+    const auto leavesLocal=run(fine,true,"strata_leaves_local");
+    require(parentLocal.stats.replayDrawsPerPass>=2&&leavesLocal.stats.replayDrawsPerPass>=4,
+            "replay inventory uses actual selected cluster draws");
+    compareLocal(parent,parentLocal,"STRATA parent replay",true);
+    compareLocal(leaves,leavesLocal,"STRATA leaves replay",true);
+    // Aliases only borrow source resources. Never releaseModel(alias).
+    require(dev.waitForResourceIdle(),"STRATA alias consumers completed");
+    portable.shutdown(dev);releaseModel(dev,*source);
+    std::puts("[macro-materials] PASS actual portable STRATA parent/leaf granular replay");
+}
+} // namespace
+
+int aiverseMain(int argc,char** argv){
+    std::puts("CTEST_FULL_OUTPUT");
+    require(argc==2,"capture directory");
+    require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
+        std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
+    auto device=gfx::createMetalDevice(nullptr);
+    require(device&&device->info().backend==gfx::Backend::Metal,"real Metal backend");
+    auto& dev=*device;
+    std::printf("[macro-materials] device: %s\n",dev.info().name.c_str());
+    RenderDeviceLifetime lifetime(dev);
+    Renderer3D renderer;ObservedPrisma prisma;
+    renderer.setGpuDeviceLease(lifetime.lease());prisma.setGpuDeviceLease(lifetime.lease());
+    require(renderer.init(dev)&&prisma.init(dev),"real Renderer3D / PRISMA");
+    renderer.setShadowQuality(ShadowQuality::Off);renderer.setMaterialQuality(MaterialQuality::High);
+    renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);
+    renderer.setGpuAuthoredDrawEnabled(false);renderer.setModelLodEnabled(false);
+    renderer.setModelReflectionsEnabled(false);renderer.setTraceEnabled(false);
+    renderer.setSceneSelectionOutline(false);
+    renderer.setStaticCrossModelBatchMode(Renderer3D::StaticCrossModelBatchMode::Forbid);
+    renderer.lighting.fogDensity=0;renderer.lighting.tonemap=true;
+    renderer.lighting.sunDir=normalize(float3{.35f,.45f,.85f});
+    PrismaSettings settings;settings.hdr=HdrMode::On;
+    prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
+    require(prisma.active(),"HDR PRISMA active");
+    const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
+    materialCases(dev,renderer,prisma,lifetime.lease(),folder);
+    strataCases(dev,renderer,prisma,folder);
+    require(dev.waitForResourceIdle(),"real idle before teardown");
+    renderer.shutdown();prisma.shutdown();lifetime.retire();
+    std::puts("[macro-materials] native material and portable STRATA scene PASS");
+    return 0;
+}

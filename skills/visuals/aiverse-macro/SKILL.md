@@ -501,6 +501,19 @@ after roster discovery. Inspect timings, grant gaps, tiers, scratch
 reuse and known owner bytes (not VRAM). No absolute performance gate
 or native PASS claimed until the actual run.
 
+### Stage 18B2b1 — materials and portable STRATA
+
+Use macro_renderer_materials_metal with the existing portable STRATA
+target. Stage the actual uploaded normal generation through
+ModelImageUploadTransaction; verify exact derived chart reuse. Exercise
+explicit Macro1/2/3 caps with real HDR/depth, 2x2 height and 4x4 composite
+replay, stale scale fallback, tier return, odd extent and view recreation.
+Verify exact portable parent/leaf selected geometry against native source
+and actual granular local replay. Do not infer derived-relief STRATA
+support from this test: portable borrowed images still need a validated
+source-owned derived texture lifetime contract. No Vulkan indirect or
+native PASS claim before execution.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
