@@ -199,7 +199,7 @@ inline void initializeSnowpack(World& world,const SnowpackConfig& config={}) {
     }
     for(const Entity e:state->cells){
         SnowpackLayer layer;
-        layer.depth=snowDepthFor(read.get<Surface>(e).snowpack,config.freshDensityPermille);
+        layer.depth=snowDepthFor(read.tryGetConst<Surface>(e)->snowpack,config.freshDensityPermille);
         world.add<SnowpackLayer>(e,layer);
     }
     world.setResource<SnowpackState>(SnowpackState{config,0});
@@ -305,14 +305,14 @@ inline void advanceSnowpack(World& world,SurfaceProvider&& getParameters) {
     }
     // Detach writable pools before obtaining any pointers. This is a serial
     // authoritative barrier even when the ordinary atmosphere pass is parallel.
-    auto& surfaces=world.pool<Surface>();
-    auto& layers=world.pool<SnowpackLayer>();
+    (void)world.pool<Surface>();
+    (void)world.pool<SnowpackLayer>();
     for(std::size_t i=0;i<work.size();++i){
         auto& w=work[i];if(!w.active)continue;
         normalizeSnowDepth(w.next,config);
         w.layer.depth=w.next.depth;
-        surfaces.tryGet(cells[i].index)->snowpack=w.next.swe;
-        *layers.tryGet(cells[i].index)=w.layer;
+        world.tryGet<Surface>(cells[i])->snowpack=w.next.swe;
+        *world.tryGet<SnowpackLayer>(cells[i])=w.layer;
     }
     world.resource<SnowpackState>()->lastTick=nextTick;
 }
