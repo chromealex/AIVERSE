@@ -2187,3 +2187,19 @@ GPU-only vertex overrides, baked-only poses and GPU-authored selection still
 refuse; automatic LOD chains still require an actual selected range. CPU
 shader-equivalent math is not evidence of native bit/pixel parity. See
 `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k1.md`.
+
+## Stage 6c7k2 — GPU-only rigid override caster candidate
+
+GiGpuCasterRefitTopology / GiGpuCasterRefitMetal provide a bounded native
+candidate builder using the exact current ModelDraw vertexOverride and source
+index buffer (dedicated Metal rigid draws). A CPU prefix of ordinary/terrain
+triangles can share the same 64B triangle and 48B node ABI. Compute expands
+actual 60B vertex positions, records invalid index/nonfinite GPU data in a
+status word, and refits deterministic fixed topology bottom-up via separate
+ordered encoders. Caller supplies fenced inactive storage and pipeline handles;
+no extra GPU geometry owner or readback. The receipt certifies encoding only,
+NOT execution or status=0. This candidate is not yet a checked Luma publication:
+the status-aware live consumer and native Metal evidence are still required.
+GPU-only skinning/baked deformation, Vulkan and frustum-culled GPU STRATA
+commands remain unintegrated. The main-view GPU STRATA cut alone is not a
+complete offscreen shadow caster roster. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k2.md.

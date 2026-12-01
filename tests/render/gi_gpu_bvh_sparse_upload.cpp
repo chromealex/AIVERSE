@@ -1,6 +1,7 @@
 #include "engine/render/GiGpuChunkBvhCache.h"
 #include "engine/render/GiGpuSmallScene.h"
 #include "engine/render/LumaWeavePagedGeometryUpload.h"
+#include "engine/render/GiGpuCasterRefitMetal.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cstddef>
@@ -76,8 +77,71 @@ static void lumaPagedPublication(){
     AIVERSE_TEST_CHECK(!gpu.shutdown());
     dev.completed=5;AIVERSE_TEST_CHECK(gpu.shutdown()&&dev.buffers.empty());
 }
+struct CasterEncodeDevice:LumaUploadDevice{
+    uint64_t frameSerial()const override{return submitted;}
+    bool bufferInfo(gfx::BufferHandle h,gfx::BufferInfo& out)const override{
+        auto i=buffers.find(h.id);if(i==buffers.end())return false;
+        out={i->second.size(),1};return true;
+    }
+};
+static void gpuCasterRefitContract(){
+    // CPU oracle: same non-spatial balanced topology, actual ray result
+    // across the complete input order, including a partial final leaf.
+    std::vector<GiGpuBvhTri> prefix;
+    for(size_t i=0;i<17;++i){
+        const float x=float(i)*3;
+        prefix.push_back({{x-1,-1,2,0},{x+1,-1,2,0},{x,1,2,0},{}});
+    }
+    GiGpuBvh oracle;
+    AIVERSE_TEST_CHECK(refitGiGpuCasterCpuReference(prefix,oracle));
+    for(size_t i=0;i<17;++i)
+        AIVERSE_TEST_CHECK(std::abs(oracle.trace({float(i)*3,0,0},{0,0,1},10).distance-2.f)<1e-5f);
+    GiGpuCasterRefitTopology topology;
+    AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(65536,topology)&&topology.levels.size()==15);
+    AIVERSE_TEST_CHECK(!makeGiGpuCasterRefitTopology(65537,topology)&&topology.triangleCount==65536);
+
+    CasterEncodeDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
+    const auto buffer=[&](size_t bytes,gfx::BufferType type=gfx::BufferType::Storage){
+        gfx::BufferDesc d{};d.type=type;d.size=bytes;return dev.createBuffer(d);
+    };
+    Model m;m.vb=buffer(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+    m.ib=buffer(3*sizeof(uint32_t),gfx::BufferType::Index);
+    m.nodes.resize(1);m.nodes[0].mesh=0;m.bindWorld.resize(1);
+    m.meshes.resize(1);m.materials.resize(1);
+    Primitive p;p.indexCount=p.vertexCount=3;m.meshes[0].primitives.push_back(p);
+    // Source CPU arrays deliberately absent: actual GPU stream and IB are used.
+    ModelDraw draw;draw.model=&m;draw.vertexOverride=buffer(3*sizeof(ModelVertex));
+    draw.vertexOverrideCount=3;draw.world=mat4::translate({4,0,0});
+    std::vector<GiGpuVertexCasterRange> ranges;
+    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,64)&&ranges.size()==1);
+    AIVERSE_TEST_CHECK(ranges[0].vertices==draw.vertexOverride&&ranges[0].indices==m.ib);
+    auto expand=dev.createCompute({kGiGpuCasterExpandMsl,nullptr,"caster expand"});
+    auto refit=dev.createCompute({kGiGpuCasterRefitMsl,nullptr,"caster refit"});
+    GiGpuCasterCandidateBuffers dst{buffer(18*sizeof(GiGpuBvhTri)),buffer(64*sizeof(GiGpuBvhNode)),buffer(4)};
+    GiGpuCasterCandidateReceipt result;
+    dev.beginFrame(1,1);
+    AIVERSE_TEST_CHECK(encodeGiGpuCasterCandidateMetal(dev,expand,refit,prefix,ranges,42,1,dst,result));
+    AIVERSE_TEST_CHECK(result.encoded&&result.triangles==18&&result.sceneToken==42&&result.fence==1);
+    GiGpuCasterRefitTopology expected;AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(18,expected));
+    AIVERSE_TEST_CHECK(result.nodes==expected.nodes.size()&&dev.dispatchCount==1+expected.levels.size());
+    const auto count=dev.dispatchCount;
+    AIVERSE_TEST_CHECK(!encodeGiGpuCasterCandidateMetal(dev,expand,refit,prefix,ranges,43,2,dst,result)&&!result.encoded&&dev.dispatchCount==count);
+    ++dev.submitted;
+    AIVERSE_TEST_CHECK(!encodeGiGpuCasterCandidateMetal(dev,expand,refit,prefix,ranges,42,2,dst,result)&&!result.encoded);
+    ranges.clear();
+    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,64));
+    auto overlapping=dst;overlapping.triangles=draw.vertexOverride;
+    AIVERSE_TEST_CHECK(!encodeGiGpuCasterCandidateMetal(dev,expand,refit,{},ranges,42,2,overlapping,result)&&!result.encoded);
+    dev.failAfter=1;
+    AIVERSE_TEST_CHECK(!encodeGiGpuCasterCandidateMetal(dev,expand,refit,prefix,ranges,42,2,dst,result)&&!result.encoded&&dev.dispatchCount==count);
+    dev.endFrame();
+    for(auto h:{m.vb,m.ib,draw.vertexOverride,dst.triangles,dst.nodes,dst.status})dev.destroyBuffer(h);
+    dev.destroyCompute(expand);dev.destroyCompute(refit);
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
+}
 int main() {
     lumaPagedPublication();
+    gpuCasterRefitContract();
     GiChunkedGeometryBuilder source;
     for(uint64_t i=0;i<64;++i)
         source.replace(i,wall(float(i)*12.f,2),{{.5f,.5f,.5f}});
