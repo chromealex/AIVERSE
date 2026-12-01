@@ -1,0 +1,57 @@
+#!/bin/bash
+# Keep all generated data/builds/captures on the external volume.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$HERE/../.." && pwd)"
+MODE="${1:-review}"
+case "$MODE" in assets|review|tour|stills|all) ;; *) echo "usage: bash $0 [assets|review|tour|stills|all]"; exit 2;; esac
+K=""
+for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
+  if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
+done
+if [ -z "$K" ]; then echo "KINGSTON is not mounted/writable; no internal-disk fallback"; exit 1; fi
+OUT="$K/AIVERSE-builds/macro-sand-grass"
+BUILD="$OUT/renderbench-release"
+SCENE="$OUT/scene"
+CAP="$OUT/captures"
+mkdir -p "$OUT/tmp" "$SCENE" "$CAP"
+export TMPDIR="$OUT/tmp"
+exec > >(tee -a "$OUT/run.log") 2>&1
+PYTHON="${AIVERSE_PYTHON:-python3}"
+"$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
+echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
+"$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE"
+"$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE"
+if [ "$MODE" = assets ]; then exit 0; fi
+if [ -n "${AIVERSE_RENDERBENCH:-}" ]; then
+  BIN="$AIVERSE_RENDERBENCH"
+else
+  cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DAIVERSE_BUILD_RENDERBENCH=ON
+  cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel "${AIVERSE_JOBS:-8}"
+  BIN="$BUILD/aiverse_renderbench"
+  [ -x "$BIN" ] || BIN="$BUILD/Release/aiverse_renderbench"
+fi
+[ -x "$BIN" ] || { echo "renderbench binary missing: $BIN"; exit 1; }
+# Use native HDR forward PBR. Do not select conflicting LUMA MRT/GI/SSR paths.
+export AIVERSE_MODEL_SSR=0 AIVERSE_REFLECTION_PROBES=0
+if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
+  for ((i=0;i<7;i++)); do
+    for m in auto off; do
+      recipe="$SCENE/scene.json"
+      [ "$m" = auto ] || recipe="$SCENE/scene-off.json"
+      stem="$CAP/$(printf '%02d' "$i")-$m"
+      echo "--- camera $i $m"
+      "$BIN" --scene "$recipe" --profile hdr --camera "$i" --warmup 120 --samples 30 \
+        --output "$stem.json" --capture "$stem.ppm"
+      sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
+    done
+  done
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --captures "$CAP"
+fi
+if [ "$MODE" = tour ]; then
+  "$BIN" --scene "$SCENE/scene.json" --profile hdr --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$OUT/tour.json"
+fi
+if [ "$MODE" = review ] || [ "$MODE" = all ]; then
+  "$BIN" --scene "$SCENE/scene.json" --profile hdr --macro-review --warmup 60 --samples 30 --output "$OUT/review.json"
+fi
+echo "MACRO demo output: $OUT"
