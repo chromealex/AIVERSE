@@ -1151,3 +1151,26 @@ phases and collect conservative demand. Mixed/detiled/baked-height
 relief, far/default charts, GI/SSR/temporal parity and actual GPU
 acceptance remain pending. See the 6c2a handoff. 32 independent source
 splice cases passed; C++/CTest, catalog and real shader execution NOT RUN.
+
+## Stage 6c2b — optional native grain route and tile demand
+
+Prepare a GeometryClipmapMacroGrainLease before the main encoder; it
+retains exact geometry/material, projection, submission fence and canonical
+3584-byte U6. Warm main RGBA16F, native-centre RGBA32F and separate base/
+candidate MRT variants for actual direct/VT, regular/seam routes. Actual
+main draw chooses grain only when the full route is ready. Replay records
+the actual grain flag and pipeline and reuses original U0/U1/U6. Ordinary
+and stale/refused routes never synthesize analytic metadata. All grain
+resources retire through existing fenced shutdown.
+
+The armed optional HDR renderer capture opts in; the main admission
+rejects known scene blockers, incompatible surface/receiver passes and
+debug modes. A late blocker prevents scratch composition but does not
+undo previously encoded native depth. No default host scratch owner.
+Prepare conservative near-control bounds outside the encoder; submit
+one priority-2 rate-4 demand to the existing planner only after actual
+recorded grain draws. Masked height bounds include seams; full ring uses
+signed cm source bounds. Broad demand is not exact visibility.
+No extra geometry or texture uploads. Counters report encoded draws/binds.
+Mixed/detiled/baked-height/displaced terrain and appearance-independent
+admission remain pending. Native C++/Metal/Vulkan NOT RUN. See 6c2b handoff.
