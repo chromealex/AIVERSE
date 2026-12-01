@@ -3,6 +3,8 @@
 #pragma once
 #include "engine/render/TerrainControlMacroProfiles.h"
 #include "engine/render/MacroAnalytic.h"
+#include <cstddef>
+#include <cmath>
 
 namespace aiverse::render {
 // Stable cell identity is modulo 2^32, exactly as the canonical MACRO
@@ -18,7 +20,8 @@ struct alignas(16) TerrainControlMacroGrainGpuUniforms {
     std::array<TerrainMacroGrainChart,32> charts{};
 };
 static_assert(sizeof(TerrainControlMacroGrainGpuUniforms)==4096&&
-              alignof(TerrainControlMacroGrainGpuUniforms)==16);
+              alignof(TerrainControlMacroGrainGpuUniforms)==16&&
+              offsetof(TerrainControlMacroGrainGpuUniforms,charts)==3584);
 
 // Exact division of integer centimetres by the represented binary32
 // cell width: cm / (100 * mantissa * 2^(exponent-24)). Do not compute
