@@ -319,6 +319,7 @@ void Renderer3D::shutdown() {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     macroOpaqueTilePass_={};
@@ -473,6 +474,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -695,6 +697,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
@@ -2269,6 +2272,7 @@ void Renderer3D::resolvePrisma() {
         motionReactiveDraws_.clear();
         displayDraws_.clear();
         staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
         return;
     }
     PostProcess* post = post_;
@@ -2285,6 +2289,10 @@ void Renderer3D::resolvePrisma() {
     post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
         staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
+        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post));
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
@@ -2631,7 +2639,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customMaterialReceiver_)fn(*dev_);
             lumaMaterialCapture_=false;
             dev_->endPass();
-            post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
         }
     }
     // Optional second receiver: physical world normal and roughness. Source
@@ -2648,7 +2656,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customSurfaceReceiver_)fn(*dev_);
             lumaSurfaceCapture_=false;
             dev_->endPass();
-            post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.

@@ -187,6 +187,11 @@ public:
     bool ready() const{return dev_ && direct_.valid() && denoise_.valid();}
     bool pbrAvailable() const{return ready() && pbr_.valid() && pbrDenoise_.valid();}
     bool confirmedShaded() const{return historyValid_ && confirmedShaded_;}
+    // An invalidated in-flight batch must not become confirmed when its
+    // GPU fence arrives. Keep its ownership/fence, discard only history.
+    void invalidateHistory()noexcept{
+        historyValid_=false;pendingProducesHistory_=false;
+    }
     bool busy() const{return bool(pending_);}
     uint64_t sourceRevision() const{return sourceRevision_;}
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}

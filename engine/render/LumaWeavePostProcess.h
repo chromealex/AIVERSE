@@ -35,6 +35,7 @@ public:
         bool eligible=false,exclusive=false,composited=false,reusedPrevious=false;
         bool legacyConflict=false,materialMissing=false,gpuBusy=false;
         bool surfaceAvailable=false,materialShaded=false;
+        bool checkedReceiversRequested=false,checkedReceiversComplete=false;
         bool objectVelocity=false; // PRISMA object velocity fed the temporal history
         bool idle=false;           // eligible, but no published source: nothing to add
         LumaWeaveDecision quality{};
@@ -132,7 +133,7 @@ public:
         sourcesPublished_=geometryPublished_=enabled_=false;
         rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
-        adaptiveEnabled_=false;composeWithStaticGrid_=false;
+        adaptiveEnabled_=false;composeWithStaticGrid_=false;checkedReceiverPrevious_=false;
         graphicsUse_.afterGpuIdle();
         frame_={};last_={};
         return true;
@@ -334,6 +335,29 @@ public:
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
     bool temporalColorResolve() const override {return downstream_.temporalColorResolve();}
 
+    CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t geometryRevision)const override {
+        // Pre-scenePass query: never use frame_.eligible, which describes
+        // the most recently negotiated view. Require explicit beginView,
+        // a fixed PBR tier and an exact host-certified occluder revision.
+        if(!checkedReceiverInputs(geometryRevision)||
+           material_.valid()||surface_.valid())return {};
+        return {sceneToken_,geometryRevision};
+    }
+    void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan plan,bool complete)override {
+        const bool requested=plan.valid();
+        // Strict terrain route deliberately does not reuse independent
+        // Luma history until geometry/VT/view continuity is certified.
+        // Also invalidate on departure; pending completion cannot revive it.
+        if(requested||checkedReceiverPrevious_)producer_.invalidateHistory();
+        checkedReceiverPrevious_=requested;
+        frame_.checkedReceiversRequested=requested;
+        frame_.checkedReceiversComplete=requested&&complete&&
+            plan.sceneToken==sceneToken_&&checkedReceiverInputs(plan.geometryRevision)&&
+            frame_.eligible&&material_.valid()&&receiverDepth_.valid()&&
+            surface_.valid()&&surfaceReceiverDepth_.valid()&&
+            materialToken_==sceneToken_&&surfaceToken_==sceneToken_;
+    }
+
     bool wantsMaterialReceiverPass() const override {
         return frame_.eligible && !legacyConflict() &&
                !(material_.valid() && materialToken_==sceneToken_);
@@ -449,6 +473,7 @@ public:
         last_.exclusive=!last_.legacyConflict;
         if(frame_.idle && !last_.legacyConflict)last_.composited=true; // exact: zero contribution
         if(frame_.eligible && sameMaterial && !last_.legacyConflict &&
+           (!frame_.checkedReceiversRequested||frame_.checkedReceiversComplete) &&
            &device==dev_ && int(frame.width)==viewWidth_ &&
            int(frame.height)==viewHeight_) {
             last_.quality=LumaWeaveQualityPolicy::choose(quality_,uint32_t(viewWidth_),
@@ -466,7 +491,8 @@ public:
                 materialSurface={material_,surface_,surfaceReceiverDepth_};
             }
             const auto& decision=last_.quality;
-            if(decision.admitted && !producer_.busy() &&
+            if((!frame_.checkedReceiversRequested||materialSurface.complete())&&
+               decision.admitted && !producer_.busy() &&
                producer_.resize(decision.width,decision.height)) {
                 last_.submission=producer_.dispatch(scene_.depthTarget,
                     uint32_t(viewWidth_),uint32_t(viewHeight_),
@@ -484,7 +510,7 @@ public:
                 // ping-pong slot is in flight. Reuse only for the EXACT view
                 // matrix and eye, never with a camera cut or changed sources.
                 last_.gpuBusy=producer_.busy();
-                if(producer_.canReuseConfirmedFor(frame.viewProj,frame.cameraPos)) {
+                if(!frame_.checkedReceiversRequested&&producer_.canReuseConfirmedFor(frame.viewProj,frame.cameraPos)) {
                     direct=producer_.confirmedOutput();
                     shaded=producer_.confirmedShaded();
                     last_.reusedPrevious=direct.valid();
@@ -506,6 +532,14 @@ public:
     }
 
 private:
+    bool checkedReceiverInputs(uint64_t revision)const {
+        return revision&&sceneToken_&&ready()&&dev_->gpuHealthy()&&dev_->gpuSubmissionFence()&&
+            enabled_&&!adaptiveEnabled_&&lumaWeavePbrTier(quality_)&&producer_.pbrAvailable()&&
+            sourcesPublished_&&geometryPublished_&&producer_.sourceCount()!=0&&
+            producer_.geometryRevision()==revision&&
+            legacy_.count()==0&&!legacy_.hasStaticLightGrid()&&!composeWithStaticGrid_&&
+            downstream_.active()&&downstream_.supportsLegacyLocalSurfaceLighting();
+    }
     bool legacyConflict() const {
         return legacy_.count()!=0 ||
                (legacy_.staticPointLightsActive() && !composeWithStaticGrid_);
@@ -640,7 +674,7 @@ private:
     LumaWeaveQuality requestedQuality_=LumaWeaveQuality::Balanced;
     LumaWeaveAdaptiveBudget adaptive_{};
     bool adaptiveEnabled_=false;
-    bool composeWithStaticGrid_=false;
+    bool composeWithStaticGrid_=false,checkedReceiverPrevious_=false;
     FrameStats frame_{},last_{};
 };
 

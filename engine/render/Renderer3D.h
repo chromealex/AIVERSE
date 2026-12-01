@@ -27,6 +27,7 @@
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
 #include "StaticSurfaceHistory.h"
+#include "CheckedSurfaceReceiverFrame.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
@@ -197,6 +198,10 @@ public:
     virtual bool temporalColorResolve() const { return false; }
     // Independent lighting owners must not silently add the same local light twice.
     virtual bool supportsLegacyLocalSurfaceLighting()const{return false;}
+    // Independent of last frame's negotiated receiver targets. A strict
+    // provider certifies the current explicit scene and occluder revision.
+    virtual CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t)const{return {};}
+    virtual void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan,bool) {}
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -1159,6 +1164,33 @@ public:
     void drawCustomSurfaceReceiver(CustomDraw fn) {
         customSurfaceReceiver_.push_back(std::move(fn));
     }
+    // Register the three ordinary opaque passes as one checked group.
+    // The consumer gets actual encode evidence before resolve; absent
+    // target/pass, wrong post, duplicate callback or failed draw refuses it.
+    bool drawCheckedSurfaceReceivers(const PostProcess* post,CheckedSurfaceReceiverPlan plan,
+            std::function<bool(gfx::Device&)> colour,
+            std::function<bool(gfx::Device&)> material,
+            std::function<bool(gfx::Device&)> surface) {
+        if(!post||!plan.valid()||post->planCheckedSurfaceReceivers(plan.geometryRevision)!=plan||
+           !colour||!material||!surface||modelSubmissionMainEncoded_||
+           customOpaque_.size()>=macro::maxSelectedOpaqueCommands||
+           !checkedReceiverFrame_.begin(plan))return false;
+        checkedReceiverPost_=post;
+        auto wrap=[this](CheckedSurfacePass pass,std::function<bool(gfx::Device&)> fn){
+            return [this,pass,fn=std::move(fn)](gfx::Device& d){
+                // If the negotiated target is not HDR, these pipelines
+                // cannot safely encode. Failure stays a diagnostic error.
+                const bool ok=hdrFrame_&&fn(d)&&d.gpuHealthy();
+                checkedReceiverFrame_.encoded(pass,ok&&post_==checkedReceiverPost_);
+                if(!ok||post_!=checkedReceiverPost_)++customAuxiliaryStats_.receiverFailed;
+                ++customAuxiliaryStats_.receiverAttempted;
+            };
+        };
+        drawCustomOpaque(wrap(CheckedSurfacePass::Colour,std::move(colour)));
+        drawCustomMaterialReceiver(wrap(CheckedSurfacePass::Material,std::move(material)));
+        drawCustomSurfaceReceiver(wrap(CheckedSurfacePass::Surface,std::move(surface)));
+        return true;
+    }
     using CustomOpaqueRecord=std::function<bool(macro::SelectedOpaqueCommand)>;
     using ReplayableCustomOpaqueDraw=std::function<bool(gfx::Device&,const CustomOpaqueRecord&)>;
     using ReplayableCustomOpaqueBind=std::function<bool(
@@ -1463,6 +1495,7 @@ public:
     struct CustomAuxiliaryStats {
         uint32_t spotAttempted=0,spotFailed=0,mirrorAttempted=0,mirrorFailed=0;
         uint32_t opaqueAttempted=0,opaqueFailed=0;
+        uint32_t receiverAttempted=0,receiverFailed=0;
     };
     const CustomAuxiliaryStats& customAuxiliaryStats()const noexcept{return customAuxiliaryStats_;}
     const mat4& lightViewProj() const { return lightViewProj_; }
@@ -2279,6 +2312,8 @@ private:
     std::vector<CustomOpaqueItem> customOpaque_;
     StaticSurfaceHistoryFrame staticSurfaceFrame_;
     const PostProcess* staticSurfacePost_=nullptr; // borrowed only for this scene
+    CheckedSurfaceReceiverFrame checkedReceiverFrame_;
+    const PostProcess* checkedReceiverPost_=nullptr; // borrowed only for this scene
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning

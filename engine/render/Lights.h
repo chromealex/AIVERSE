@@ -125,6 +125,7 @@ public:
     bool updateStaticLightGrid(const StaticLightGrid& grid, const std::vector<uint32_t>& changedTexels);
     void setIndirectQuality(IndirectQuality q) { indirectQuality_=q; }
     bool setStaticRadiance(float3 points, float3 sun, float3 sky);
+    bool hasStaticLightGrid()const noexcept{return staticGrid_.valid();}
     bool staticPointLightsActive() const { return staticGrid_.valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }
     void setNightGlow(float g) { nightGlow_ = g; }   // extra emissive multiplier (0 by day)
     // Rooms that do not see the open sky (InteriorVolumes.h): the hemisphere ambient is occluded inside,
