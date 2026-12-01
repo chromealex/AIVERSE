@@ -81,6 +81,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS grain subpixel trajectory 9 poses and exact return",
             "[macro-materials] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation",
             "[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out",
+            "[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
@@ -98,6 +99,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS grain subpixel trajectory", "missing grain subpixel trajectory"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS canonical temporal history", "missing canonical temporal history"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS native receiver identity", "missing native receiver identity"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS receiver-aware temporal motion", "missing receiver-aware temporal motion"))], [name])["passed"])
 
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")

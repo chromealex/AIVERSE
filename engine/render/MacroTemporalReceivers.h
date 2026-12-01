@@ -5,6 +5,7 @@
 #include "MacroRigidMotion.h"
 #include "engine/gfx/Gfx.h"
 #include <span>
+#include <array>
 
 namespace aiverse::render::macro {
 constexpr uint32_t maxTemporalReceiverSources=32;
@@ -82,6 +83,38 @@ inline bool temporalReceiverPreviousProjection(const TemporalReceiverSource& pre
     if(!finiteTemporalMatrix(mapped))return false;
     out=mapped;return true;
 }
+// Uniform rows for the canonical temporal variant. Zero rows are not
+// valid mappings. Store previous owner words, not current frame ordinals.
+struct ReceiverMotionMapping {
+    float owners[4]{};
+    float previousProjection[16]{};
+};
+static_assert(sizeof(ReceiverMotionMapping)==80);
+using ReceiverMotionMappings=std::array<ReceiverMotionMapping,maxTemporalReceiverSources>;
+inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSource> current,
+        std::span<const TemporalReceiverSource> previous,const mat4& previousViewProjection,
+        ReceiverMotionMappings& out) noexcept {
+    out={};
+    if(!validTemporalReceiverTable(current)||!validTemporalReceiverTable(previous))return 0;
+    uint32_t count=0;
+    for(const auto& source:current){
+        const auto* old=matchPreviousTemporalReceiver(source,previous);
+        mat4 mapped;
+        if(!old||!temporalReceiverPreviousProjection(*old,source,previousViewProjection,mapped))continue;
+        auto& row=out[count++];
+        row.owners[0]=float(source.owner&65535u);row.owners[1]=float(source.owner>>16u);
+        row.owners[2]=float(old->owner&65535u);row.owners[3]=float(old->owner>>16u);
+        for(unsigned i=0;i<16;++i)row.previousProjection[i]=mapped.m[i];
+    }
+    return count;
+}
+// One extra FP32 metadata history; existing colour ping-pong costs 16 B/px.
+// The optional route must not exceed the authored total history quota.
+inline bool temporalReceiverHistoryBudget(int w,int h,uint32_t maxMiB) noexcept {
+    return temporalReceiverBudget(w,h,1)&&(!maxMiB||
+        uint64_t(w)*uint64_t(h)*32u<=uint64_t(maxMiB)*1024u*1024u);
+}
+constexpr uint32_t maxTemporalReceiverHistoryViews=4;
 struct TemporalReceiverTargets {
     gfx::TextureHandle metadata{},scratchDepth{},sceneDepth{};
     int width=0,height=0;

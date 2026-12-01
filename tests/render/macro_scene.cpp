@@ -121,6 +121,18 @@ static void testTemporalReceivers(){
     const auto displaced=mapped*float4{.01f,0,.0004f,1};
     assert(near(displaced.x,.011f)&&near(displaced.z,.0004f));
     assert(!temporalReceiverPreviousProjection(prior[1],now[0],mat4::identity(),mapped));
+    ReceiverMotionMappings rows{};
+    assert(buildReceiverMotionMappings(now,prior,mat4::identity(),rows)==2);
+    assert(rows[0].owners[0]==1.f&&rows[0].owners[2]==9.f);
+    assert(rows[1].owners[0]==2.f&&rows[1].owners[1]==1.f&&rows[1].owners[2]==1.f);
+    auto edited=now;edited[0].revision++;
+    assert(buildReceiverMotionMappings(edited,prior,mat4::identity(),rows)==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto invalid=prior;invalid[1].owner=invalid[0].owner;
+    assert(buildReceiverMotionMappings(now,invalid,mat4::identity(),rows)==0);
+    assert(rows[0].owners[0]==0.f);
+    assert(temporalReceiverHistoryBudget(1920,1080,64));
+    assert(!temporalReceiverHistoryBudget(1920,1080,63));
 }
 int main(){
     testTemporalStamp();

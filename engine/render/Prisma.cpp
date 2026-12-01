@@ -16,6 +16,7 @@
 #include <limits>
 #include <set>
 #include "PrismaShaders.h"
+#include "PrismaMacroReceiverShaders.h"
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
 #include "RtReflections.h"
@@ -98,6 +99,12 @@ struct TemporalUniforms {
     float jitter[4];
     float inputPx[4]; // reciprocal native 3D scene resolution
 };
+struct ReceiverTemporalUniforms {
+    TemporalUniforms temporal{};
+    macro::ReceiverMotionMappings mappings{};
+};
+static_assert(sizeof(ReceiverTemporalUniforms)==13u*16u+macro::maxTemporalReceiverSources*80u);
+static_assert(sizeof(ReceiverTemporalUniforms)<=4096);
 const char* kMotionFields[] = {
     "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
     "prev0", "prev1", "prev2", "prev3"
@@ -232,6 +239,45 @@ void Prisma::retireTarget(gfx::TextureHandle& t) {
     t = {};
 }
 
+void Prisma::retireMacroReceiverHistory(TemporalView& view) {
+    retireTarget(view.receiverHistory);
+    view.receiverSources.clear();view.receiverValid=false;
+}
+bool Prisma::prepareMacroReceiverHistory(TemporalView& view,int w,int h) {
+    const auto policy=viewQualityPolicies_.find(viewId_);
+    const uint32_t maxMiB=policy==viewQualityPolicies_.end()?0u:policy->second.maxTemporalHistoryMiB;
+    if(!dev_||!macro::temporalReceiverHistoryBudget(w,h,maxMiB)||
+       dev_->maxUniformBytes()<sizeof(ReceiverTemporalUniforms)||
+       dev_->maxFragmentTextureSlots()<7||!program(kMacroReceiverResolve).valid()||
+       !program(kMacroReceiverStore).valid()){
+        retireMacroReceiverHistory(view);return false;
+    }
+    if(view.receiverHistory.valid()){
+        gfx::TextureInfo info{};
+        if(dev_->textureInfo(view.receiverHistory,info)&&info.width==w&&info.height==h&&
+           info.format==gfx::PixelFormat::RGBA32F)return true;
+        retireMacroReceiverHistory(view);
+    }
+    uint32_t live=0;
+    for(const auto& [id,other]:temporalViews_)live+=other.receiverHistory.valid()?1u:0u;
+    if(live>=macro::maxTemporalReceiverHistoryViews)return false;
+    gfx::TextureDesc td;td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA32F;
+    td.renderTarget=true;td.filter=gfx::Filter::Nearest;td.label="MACRO verified receiver history";
+    view.receiverHistory=dev_->createTexture(td);
+    view.receiverValid=false;
+    return view.receiverHistory.valid();
+}
+gfx::TextureHandle Prisma::macroReceiverHistoryForDiagnostics(uint64_t id) const {
+    const auto it=temporalViews_.find(id);
+    return it!=temporalViews_.end()&&it->second.valid&&it->second.receiverValid?
+        it->second.receiverHistory:gfx::TextureHandle{};
+}
+gfx::TextureHandle Prisma::macroReceiverColorForDiagnostics(uint64_t id) const {
+    const auto it=temporalViews_.find(id);
+    return it!=temporalViews_.end()&&it->second.valid&&it->second.receiverValid?
+        it->second.history[it->second.current]:gfx::TextureHandle{};
+}
+
 void Prisma::destroySized(Sized& s) {
     // Only when the last GPU submission that may reference these targets
     // has completed (or the host has confirmed a fully idle device).
@@ -283,6 +329,7 @@ void Prisma::retireView(uint64_t id) {
     viewDepthOfField_.erase(id);
     if (auto it = temporalViews_.find(id); it != temporalViews_.end()) {
         for (auto& h : it->second.history) retireTarget(h);
+        retireMacroReceiverHistory(it->second);
         temporalViews_.erase(it);
     }
     if (auto it = rtViews_.find(id); it != rtViews_.end()) {
@@ -542,6 +589,10 @@ Prisma::MemoryStats Prisma::memoryStats() const {
                 view.unknownTextures += unknown;
                 out.unknownTextures += unknown;
             }
+            size_t receiverUnknown=0;
+            addTexture(history->second.receiverHistory,view.ownedTemporalKnownBytes,
+                view.ownedTemporalTextures,receiverUnknown);
+            view.unknownTextures+=receiverUnknown;out.unknownTextures+=receiverUnknown;
             out.liveTextures += view.ownedTemporalTextures;
             out.temporalHistoryKnownBytes += view.ownedTemporalKnownBytes;
             out.viewHistoryKnownBytes += view.ownedTemporalKnownBytes;
@@ -564,6 +615,7 @@ Prisma::MemoryStats Prisma::memoryStats() const {
         uint64_t bytes=0;
         for (const auto& h : history.history)
             addTexture(h, bytes, out.liveTextures, out.unknownTextures);
+        addTexture(history.receiverHistory,bytes,out.liveTextures,out.unknownTextures);
         out.temporalHistoryKnownBytes += bytes;
         out.viewHistoryKnownBytes += bytes;
     }
@@ -613,8 +665,10 @@ void Prisma::shutdown() {
     viewExposureFreeze_.clear();
     viewExposureMeterRegions_.clear();
     viewManualExposure_.clear();
-    for (auto& [id, view] : temporalViews_)
+    for (auto& [id, view] : temporalViews_){
         for (auto& h : view.history) release(h);
+        release(view.receiverHistory);
+    }
     temporalViews_.clear();
     for (auto& [id, view] : rtViews_) {
         release(view.reflection); release(view.aux);
@@ -806,6 +860,7 @@ bool Prisma::preflightUpscale(int outputW,int outputH,int renderW,int renderH) {
     if (history.width!=outputW || history.height!=outputH ||
         history.inputWidth!=renderW || history.inputHeight!=renderH) {
         for (auto& handle:history.history) retireTarget(handle);
+        retireMacroReceiverHistory(history);
         history.width=outputW;history.height=outputH;
         history.inputWidth=renderW;history.inputHeight=renderH;
         history.current=0;history.valid=false;
@@ -1021,6 +1076,7 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
             history->second.valid=false;
             history->second.preflightRejected=true;
             for (auto& handle:history->second.history) retireTarget(handle);
+            retireMacroReceiverHistory(history->second);
         }
         adaptiveViews_.erase(viewId_);
         adaptivePressure_.erase(viewId_);
@@ -1305,8 +1361,9 @@ void Prisma::resetMotionHistory(uint64_t id) {
     ++view.cutEpoch;
     view.objectVelocity = {};
     view.reactiveMask = {};
-    if (auto it = temporalViews_.find(id); it != temporalViews_.end())
-        it->second.valid = false;
+    if (auto it = temporalViews_.find(id); it != temporalViews_.end()){
+        it->second.valid=false;it->second.receiverValid=false;it->second.receiverSources.clear();
+    }
     // A host-reported camera cut invalidates exposure as well as velocity:
     // preserve its allocated 1x1 history but do not reuse old luminance.
     resetAutoExposure(id);
@@ -1319,7 +1376,9 @@ void Prisma::resetMotionHistory() {
         view.objectVelocity = {};
         view.reactiveMask = {};
     }
-    for (auto& [id, view] : temporalViews_) view.valid = false;
+    for (auto& [id, view] : temporalViews_) {
+        view.valid=false;view.receiverValid=false;view.receiverSources.clear();
+    }
     resetAutoExposure(); // all-camera cut/profile transition
 }
 
@@ -1492,6 +1551,36 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
 
 gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
+    if(p==kMacroReceiverResolve||p==kMacroReceiverStore){
+        const bool resolve=p==kMacroReceiverResolve;
+        std::vector<std::string> names;
+        for(const auto* name:kTemporalFields)names.emplace_back(name);
+        if(resolve)prisma::appendMacroReceiverFields(names);
+        std::vector<const char*> fields;fields.reserve(names.size());
+        for(const auto& name:names)fields.push_back(name.c_str());
+        const auto body=resolve?prisma::macroReceiverResolveBody():prisma::macroReceiverStoreBody();
+        if(body.empty()){failed_[p]=true;return {};}
+        const std::string helpers=std::string(resolve?prisma::kTemporalResolveHelpers:"")+
+            prisma::kMacroReceiverHelpers;
+        // Slots 3/5: actual depth and current raw owner metadata; slot 6
+        // previous validated owner/depth. Store samples only slots 3/5.
+        Built b=buildProgram(fields.data(),fields.size(),resolve?127u:40u,"",
+            helpers.c_str(),body.c_str(),1u<<3);
+        gfx::ShaderDesc sd;
+        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
+        sd.textureSlots=resolve?7:6;sd.uniformSlots=1;sd.linearTarget=true;
+        sd.label=resolve?"PRISMA receiver-aware temporal resolve":"PRISMA verified receiver history store";
+        shaders_[p]=dev_->createShader(sd);
+        if(!shaders_[p].valid()){failed_[p]=true;return {};}
+        gfx::PipelineDesc pd;
+        pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
+        pd.depthTest=false;pd.depthWrite=false;
+        pd.colorFormat=resolve?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F;pd.label=sd.label;
+        pipes_[p]=dev_->createPipeline(pd);
+        if(!pipes_[p].valid())failed_[p]=true;
+        return pipes_[p];
+    }
     if (p >= kAo) {
         // PrismaShadersExtra.h passes: one shared uniform block (ExtraU).
         struct XDef { const char* body; const char* helpers; uint32_t tex; uint32_t depth; const char* label; };
@@ -2114,8 +2203,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         stats_.macroReceiverReplayEncoded=true;
         stats_.macroReceiverSources=uint32_t(f.macroReceivers.sources.size());
     }
-    // Do NOT consume this metadata in canonical temporal accumulation yet:
-    // previous per-pixel ownership and validated depth mapping are required.
+    // Encoded publication alone is not history acceptance. The optional
+    // resolve below validates each current and previous receiver tap.
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
@@ -2141,6 +2230,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     effectReport.motionBlurReactiveEdgesEnabled = false;
     effectReport.effects.clear();
     if (!sceneReady_) {
+        if(auto it=temporalViews_.find(viewId_);it!=temporalViews_.end()&&it->second.receiverHistory.valid()){
+            it->second.valid=false;retireMacroReceiverHistory(it->second);
+        }
         for (const auto& e : settings_.effects) {
             EffectExecution state{};
             state.type = e.type;
@@ -3190,6 +3282,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if (history.width != outW || history.height != outH ||
             history.inputWidth != w || history.inputHeight != h) {
             for (auto& handle : history.history) retireTarget(handle);
+            retireMacroReceiverHistory(history);
             history.width=outW;history.height=outH;
             history.inputWidth=w;history.inputHeight=h;
             history.valid=false;history.current=0;
@@ -3208,54 +3301,99 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const gfx::TextureHandle targetHistory=history.history[next];
         const gfx::TextureHandle previousHistory=history.history[history.current];
         if (targetHistory.valid() && previousHistory.valid()) {
-            TemporalUniforms uniforms{};
-            // Output-space history taps and input-space current neighborhood
-            // are distinct when temporal upscaling is enabled.
-            put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,0);
-            const bool canUseHistory=history.valid && previousValid && velocity.tex.valid();
-            const bool macroCompatible=mappedMacroMotion||
+            const bool receiverWanted=stats_.macroReceiverReplayEncoded&&
+                w==outW&&h==outH&&!rasterSceneReady&&!motionRequested&&!motionBlurEncoded&&!depthOfFieldEncoded;
+            bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
+            macro::ReceiverMotionMappings mappings{};
+            uint32_t mappedSources=0;
+            if(receiverMode&&history.valid&&previousValid&&history.receiverValid){
+                mappedSources=macro::buildReceiverMotionMappings(f.macroReceivers.sources,
+                    history.receiverSources,motionView.previousViewProj,mappings);
+            }
+            const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
+            const bool canonicalCompatible=mappedMacroMotion||
                 macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
-            const bool useHistory=canUseHistory&&macroCompatible;
-            put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
-                temporalEffect->get("reconstructionSharpness"),useHistory&&mappedMacroMotion?1.f:0.f);
+            bool useHistory=false;
+            TemporalUniforms uniforms{};
+            const auto encodeResolve=[&](bool local)->bool{
+                useHistory=local?(history.valid&&previousValid&&history.receiverValid&&mappedSources>0):
+                    (canUseHistory&&canonicalCompatible);
+                put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,0);
+                // Mixed-owner spatial sharpening is not provenance-safe.
+                put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
+                    local?0.f:temporalEffect->get("reconstructionSharpness"),
+                    !local&&useHistory&&mappedMacroMotion?1.f:0.f);
+                put(uniforms.p0,dev.info().clipDepthZeroToOne?1.0f:0.0f,
+                    useHistory?1.0f:0.0f,temporalEffect->get("historyWeight"),
+                    temporalEffect->get("reactiveStrength"));
+                put(uniforms.sun,temporalEffect->get("depthThreshold"),
+                    temporalEffect->get("motionScale"),validReactive?1.0f:0.0f,
+                    temporalEffect->get("historyConfidence"));
+                put(uniforms.jitter,history.currentJitterUv.x,history.currentJitterUv.y,
+                    history.previousJitterUv.x,history.previousJitterUv.y);
+                const mat4 inverseViewProj=f.viewProj.inverse();
+                std::memcpy(uniforms.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
+                std::memcpy(uniforms.prev0,previousReceiverProjection.m,sizeof previousReceiverProjection.m);
+                if(local){
+                    gfx::RenderTargetPassDesc pass;
+                    pass.colorCount=1;pass.colors[0].texture=targetHistory;
+                    pass.colors[0].clearColor[3]=1.f;pass.depth.texture=outputDepth;
+                    if(!dev.beginRenderTargets(pass))return false;
+                    if(!dev.setPipelineChecked(pipes_[kMacroReceiverResolve])){dev.endPass();return false;}
+                }else{
+                    gfx::PassDesc pass{};
+                    pass.colorTarget=targetHistory;pass.depthTarget=outputDepth;
+                    pass.clearColor[3]=1.f;dev.beginPass(pass);dev.setPipeline(pipes_[kTemporalResolve]);
+                }
+                dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);
+                if(local){
+                    ReceiverTemporalUniforms u{};u.temporal=uniforms;u.mappings=mappings;
+                    dev.setUniforms(0,&u,sizeof u);
+                }else dev.setUniforms(0,&uniforms,sizeof uniforms);
+                dev.setTexture(0,src.tex);
+                dev.setTexture(1,useHistory?previousHistory:black_);
+                dev.setTexture(2,velocity.tex.valid()?velocity.tex:black_);
+                dev.setTexture(3,sceneDepth);
+                dev.setTexture(4,validReactive?motionView.reactiveMask.texture:black_);
+                if(local){
+                    dev.setTexture(5,f.macroReceivers.targets.metadata);
+                    dev.setTexture(6,useHistory?history.receiverHistory:black_);
+                }
+                dev.draw(3);dev.endPass();++stats_.passes;
+                return !local||dev.gpuHealthy();
+            };
+            // Failure in the optional permutation falls back to the existing
+            // conservative stamp path; never publish partial receiver data.
+            if(receiverMode&&!encodeResolve(true))receiverMode=false;
+            if(!receiverMode)encodeResolve(false);
             stats_.macroTemporalHistoryEligible=useHistory&&f.macroTemporal.involved();
-            stats_.macroTemporalHistoryRejected=canUseHistory&&!macroCompatible;
-            stats_.macroRigidMotionUsed=useHistory&&mappedMacroMotion;
-            put(uniforms.p0,
-                dev.info().clipDepthZeroToOne?1.0f:0.0f,
-                useHistory?1.0f:0.0f,
-                temporalEffect->get("historyWeight"),
-                temporalEffect->get("reactiveStrength"));
-            put(uniforms.sun,
-                temporalEffect->get("depthThreshold"),
-                temporalEffect->get("motionScale"),
-                validReactive?1.0f:0.0f,
-                temporalEffect->get("historyConfidence"));
-            put(uniforms.jitter,
-                history.currentJitterUv.x, history.currentJitterUv.y,
-                history.previousJitterUv.x, history.previousJitterUv.y);
-            const mat4 inverseViewProj=f.viewProj.inverse();
-            std::memcpy(uniforms.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
-            std::memcpy(uniforms.prev0,previousReceiverProjection.m,
-                        sizeof previousReceiverProjection.m);
-            gfx::PassDesc pass{};
-            pass.colorTarget=targetHistory;
-            pass.depthTarget=outputDepth;
-            pass.clearColor[0]=pass.clearColor[1]=pass.clearColor[2]=0;
-            pass.clearColor[3]=1;
-            dev.beginPass(pass);
-            dev.setViewport({0,0,outW,outH});
-            dev.setPipeline(pipes_[kTemporalResolve]);
-            dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0,&uniforms,sizeof uniforms);
-            dev.setTexture(0,src.tex);
-            dev.setTexture(1,useHistory?previousHistory:black_);
-            dev.setTexture(2,velocity.tex.valid()?velocity.tex:black_);
-            dev.setTexture(3,sceneDepth);
-            dev.setTexture(4,validReactive?motionView.reactiveMask.texture:black_);
-            dev.draw(3);
-            dev.endPass();
-            ++stats_.passes;
+            stats_.macroTemporalHistoryRejected=canUseHistory&&!useHistory;
+            stats_.macroRigidMotionUsed=useHistory&&mappedMacroMotion&&!receiverMode;
+            stats_.macroReceiverHistoryUsed=receiverMode&&useHistory;
+            stats_.macroReceiverMatchedSources=stats_.macroReceiverHistoryUsed?mappedSources:0u;
+            // Previous receiver texture is no longer sampled: overwrite it
+            // in the SAME command stream, after canonical colour resolve.
+            // Store exactly the stable output grid and validated D32 depth.
+            bool stored=false;
+            if(receiverMode&&history.receiverHistory.valid()){
+                gfx::RenderTargetPassDesc pass;
+                pass.colorCount=1;pass.colors[0].texture=history.receiverHistory;
+                pass.colors[0].clearColor[0]=1.f;pass.depth.texture=outputDepth;
+                if(dev.beginRenderTargets(pass)){
+                    if(dev.setPipelineChecked(pipes_[kMacroReceiverStore])){
+                        dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);
+                        dev.setUniforms(0,&uniforms,sizeof uniforms);
+                        dev.setTexture(3,sceneDepth);dev.setTexture(5,f.macroReceivers.targets.metadata);
+                        dev.draw(3);++stats_.passes;stored=dev.gpuHealthy();
+                    }
+                    dev.endPass();
+                }
+            }
+            if(stored){
+                history.receiverSources.assign(f.macroReceivers.sources.begin(),f.macroReceivers.sources.end());
+                history.receiverValid=true;
+            }else retireMacroReceiverHistory(history);
+            stats_.macroReceiverHistoryStored=stored;
             history.current=next;
             history.valid=true;
             history.macroStamp=f.macroTemporal;
@@ -3268,13 +3406,14 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.temporalJittered=history.jitterActive;
             stats_.jitterPixelX=history.currentJitterUv.x*float(w);
             stats_.jitterPixelY=history.currentJitterUv.y*float(h);
-        } else history.valid=false;
+        } else {history.valid=false;retireMacroReceiverHistory(history);}
     } else {
         // Release camera-owned HDR history if its effect is off or the
         // viewport switched to an unsupported quality/format.
         auto it=temporalViews_.find(viewId_);
         if (it!=temporalViews_.end()) {
             for(auto& handle:it->second.history)retireTarget(handle);
+            retireMacroReceiverHistory(it->second);
             temporalViews_.erase(it);
         }
     }

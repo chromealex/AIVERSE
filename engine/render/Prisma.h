@@ -63,6 +63,8 @@ struct PrismaStats {
     bool macroRigidMotionUsed=false; // depth-based previous object projection encoded with history
     bool macroReceiverReplayEncoded=false; // borrowed current-frame metadata, NOT validated pixel history
     uint32_t macroReceiverSources=0;
+    bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
+    uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
@@ -575,6 +577,10 @@ public:
     macro::ScreenTileHistory* macroTileHistory() override;
     bool wantsMacroReceiverReplay() const override;
     macro::TemporalReceiverTargets macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
+    // Borrowed diagnostic handles, valid only until the next render/retire
+    // of this view. The caller must not write, retain or destroy them.
+    gfx::TextureHandle macroReceiverHistoryForDiagnostics(uint64_t id) const;
+    gfx::TextureHandle macroReceiverColorForDiagnostics(uint64_t id) const;
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
@@ -620,6 +626,9 @@ private:
         bool valid = false;
         macro::TemporalStamp macroStamp{}; // only the last encoded HDR history
         macro::RigidTemporalFrame macroRigid{};
+        gfx::TextureHandle receiverHistory{}; // RGBA32F stable output grid, overwritten AFTER use
+        std::vector<macro::TemporalReceiverSource> receiverSources;
+        bool receiverValid=false;
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
         bool jitterActive = false;
@@ -642,7 +651,7 @@ private:
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
-                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kProgCount };
+                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -676,6 +685,8 @@ private:
     const Lut* lut(const std::string& path);
     void release(gfx::TextureHandle& t);
     void retireTarget(gfx::TextureHandle& t); // holds until real GPU fence
+    void retireMacroReceiverHistory(TemporalView& view);
+    bool prepareMacroReceiverHistory(TemporalView& view,int w,int h);
 
     void checkGpuDevice(const gfx::Device& dev) const {
         if(gpuDeviceLease_.device() && !gpuDeviceLease_.validFor(dev))

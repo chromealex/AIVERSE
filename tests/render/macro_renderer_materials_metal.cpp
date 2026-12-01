@@ -46,15 +46,18 @@ void require(bool ok,const char* why){
 }
 struct Capture {
     int w=0,h=0;
-    gfx::TextureReadbackResult hdr,display,receivers;
+    gfx::TextureReadbackResult hdr,display,receivers,receiverHistory,receiverColor;
     std::vector<uint8_t> depth;
     std::vector<macro::TemporalReceiverSource> receiverSources;
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false;
+    bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
+    uint32_t receiverMatchedSources=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
     bool temporalResolved=false,macroHistoryEligible=false,macroHistoryRejected=false,macroRigidMotionUsed=false;
-    bool ready()const{return hdrReady&&depthReady&&displayReady&&(!receiversRequested||receiversReady);}
+    bool ready()const{return hdrReady&&depthReady&&displayReady&&(!receiversRequested||receiversReady)&&
+        (!receiverHistoryStored||(receiverHistoryReady&&receiverColorReady));}
     size_t pixels()const{return size_t(w)*h;}
     float depthAt(size_t p)const{
         float d=0;std::memcpy(&d,depth.data()+p*sizeof(d),sizeof(d));return d;
@@ -151,7 +154,18 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroHistoryRejected=prisma.stats().macroTemporalHistoryRejected;
     c.macroRigidMotionUsed=prisma.stats().macroRigidMotionUsed;
     c.receiverReplayEncoded=prisma.stats().macroReceiverReplayEncoded;
+    c.receiverHistoryStored=prisma.stats().macroReceiverHistoryStored;
+    c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
+    c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
     dev.endPass();
+    if(c.receiverHistoryStored){
+        require(dev.readTextureAsync(prisma.macroReceiverHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
+            c.receiverHistory=std::move(r);c.receiverHistoryReady=true;
+        }),"verified prior receiver storage readback");
+        require(dev.readTextureAsync(prisma.macroReceiverColorForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
+            c.receiverColor=std::move(r);c.receiverColorReady=true;
+        }),"canonical receiver-aware HDR history readback");
+    }
     require(dev.readTextureAsync(output.colorTarget,{},[&c](gfx::TextureReadbackResult r){
         c.display=std::move(r);c.displayReady=true;
     }),"display readback request");
@@ -729,9 +743,10 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto left=mat4::translate({-.02f,0,0});
         const auto right=mat4::translate({.019f,0,-.002f});
         const auto receiverCam=cameraAt(0,0,.003f);
-        const auto receiverCapture=[&](const char* label,const mat4& first){
-            return captureView(dev,renderer,prisma,*model,&packed,receiverCam,96,96,receiverView,
-                false,0,label,folder,false,true,first,true,true,&right,&off);
+        const auto receiverCapture=[&](const char* label,const mat4& first,
+                const mat4& other,const std::vector<Material>& firstMaterials,uint64_t id){
+            return captureView(dev,renderer,prisma,*model,&firstMaterials,receiverCam,96,96,id,
+                false,0,label,folder,false,true,first,true,true,&other,&off);
         };
         const auto verifyReceivers=[&](const Capture& c){
             require(c.receiverReplayEncoded&&c.receiversRequested&&c.receiverSources.size()==2&&
@@ -751,20 +766,63 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             std::printf("[macro-materials] receiver pixels macro=%zu ordinary=%zu extent=%dx%d\n",
                 macroPixels,ordinaryPixels,c.w,c.h);
         };
-        const auto first=receiverCapture("receivers_first",left);
+        // Use an unjittered paired capture for the actual per-pixel HDR
+        // rejection oracle, after the earlier jittered canonical fixtures.
+        setEnv("AIVERSE_PRISMA_JITTER","0");
+        const auto first=receiverCapture("receivers_first",left,right,packed,receiverView);
         verifyReceivers(first);
-        const auto second=receiverCapture("receivers_moving",mat4::translate({-.0198f,0,0}));
+        require(first.receiverHistoryStored&&!first.receiverHistoryUsed&&first.receiverMatchedSources==0,
+            "cold receiver history seeded");
+        const auto movedLeft=mat4::translate({-.01977f,0,0});
+        const auto movedRight=mat4::translate({.0188f,0,-.002f});
+        const auto second=receiverCapture("receivers_moving",movedLeft,movedRight,packed,receiverView);
         verifyReceivers(second);
-        require(second.macroHistoryRejected&&!second.macroRigidMotionUsed,
-            "metadata does not yet authorize mixed-scene history");
+        require(second.receiverHistoryStored&&second.receiverHistoryUsed&&second.receiverMatchedSources==2&&
+                !second.macroHistoryRejected&&!second.macroRigidMotionUsed,
+            "independent mixed-scene receiver motion admitted");
         for(const auto& s:second.receiverSources)
             require(macro::matchPreviousTemporalReceiver(s,first.receiverSources)!=nullptr,
-                "stable key and revision across rigid movement");
+                "stable key and revision across independent rigid movement");
+        auto edited=packed;edited[0].macro.grain.seed+=17;
+        const auto third=receiverCapture("receivers_edited",movedLeft,movedRight,edited,receiverView);
+        verifyReceivers(third);
+        require(third.receiverHistoryStored&&third.receiverHistoryUsed&&third.receiverMatchedSources==1,
+            "material edit rejects only changed source mapping");
+        constexpr uint64_t coldView=921;
+        const auto cold=receiverCapture("receivers_cold",movedLeft,movedRight,edited,coldView);
+        require(cold.receiverHistoryStored&&!cold.receiverHistoryUsed,"independent cold camera");
+        const auto verifyStored=[](const Capture& c){
+            require(c.receiverHistory.success()&&c.receiverHistory.format==gfx::PixelFormat::RGBA32F&&
+                c.receiverHistory.pixels.size()==16*c.pixels(),"actual FP32 stable receiver history");
+            require(c.receiverColor.success()&&c.receiverColor.format==gfx::PixelFormat::RGBA16F&&
+                c.receiverColor.pixels.size()==8*c.pixels(),"actual canonical HDR history bytes");
+        };
+        verifyStored(first);verifyStored(second);verifyStored(third);verifyStored(cold);
+        size_t rejectedPixels=0,validatedPixels=0;
+        for(size_t p=0;p<third.pixels();++p){
+            float4 meta{};std::memcpy(&meta,third.receiverHistory.pixels.data()+16*p,16);
+            const auto* owner=macro::decodeTemporalReceiver(meta,third.depthAt(p),third.receiverSources);
+            if(!owner)continue; // conservative mixed/invalid colour footprint
+            ++validatedPixels;
+            if(owner->key.entity==913){
+                require(std::memcmp(third.receiverColor.pixels.data()+8*p,cold.receiverColor.pixels.data()+8*p,8)==0,
+                    "changed receiver locally equals cold HDR history");
+                ++rejectedPixels;
+            }
+        }
+        require(validatedPixels>64&&rejectedPixels>32,"native verified owner/local rejection pixels");
+        prisma.resetMotionHistory(receiverView);
+        const auto cut=receiverCapture("receivers_cut",movedLeft,movedRight,edited,receiverView);
+        require(cut.receiverHistoryStored&&!cut.receiverHistoryUsed,"receiver cut reseeds");
+        prisma.retireView(coldView);
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
-        const auto disabled=receiverCapture("receivers_disabled",left);
-        require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded,"no stale metadata after opt-out");
+        const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
+        require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&
+            !prisma.macroReceiverHistoryForDiagnostics(receiverView).valid(),"no stale metadata after opt-out");
+        setEnv("AIVERSE_PRISMA_JITTER","1");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS",hadR?savedR.c_str():nullptr);
         prisma.retireView(receiverView);
+        std::puts("[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime");
         std::puts("[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out");
         prisma.retireView(viewA);prisma.retireView(viewB);prisma.retireView(viewMixed);
         setEnv("AIVERSE_PRISMA_JITTER",hadJ?savedJ.c_str():nullptr);
