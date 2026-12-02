@@ -32,8 +32,8 @@ inline HybridAoNativeAssistLayout hybridAoNativeAssistLayout(uint64_t rays,uint3
 }
 inline constexpr char hybridAoNativePrefixBody[]=R"S(
  if(i>=counts.x)return;
- Ray r=rays[i],p;p.originMax=vec4(0.0);p.directionEpsilon=vec4(0.0);
- prefixRays[i]=p;
+ Ray r=rays[i],prefix;prefix.originMax=vec4(0.0);prefix.directionEpsilon=vec4(0.0);
+ prefixRays[i]=prefix;
  Hit h=hits[i];float start=r.directionEpsilon.w,end=r.originMax.w;
  float t=h.distanceBary.x,u=h.distanceBary.y,v=h.distanceBary.z,w=1.0-u-v;
  float len=length(r.directionEpsilon.xyz);
@@ -46,7 +46,7 @@ inline constexpr char hybridAoNativePrefixBody[]=R"S(
  float cut=t+slack;
  // Do not pay for a prefix indistinguishable from the full segment.
  if(!(cut>t&&cut<end&&cut-start<0.9*(end-start)))return;
- p=r;p.originMax.w=cut;prefixRays[i]=p;
+ prefix=r;prefix.originMax.w=cut;prefixRays[i]=prefix;
 )S";
 struct alignas(16) HybridAoNativePrefixParams {
  uint32_t counts[4]{}; // rays, instances, unique triangles, reserved
