@@ -142,12 +142,14 @@ def check_tree(scene, model, recipe, manifest, array):
                 and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
                 "native tree mesh attributes "+kind)
         if kind.startswith("leaf"):
+            from terra_apple_geometry import COLLAR_V
             uv=array(attrs["TEXCOORD_0"])
+            basal=np.isclose(uv[:,1],COLLAR_V,atol=1.e-7)
             # Actual shared indices between the tube and the lamina, not merely
             # coincident coordinates. Each blade has two upper collar edges.
             basal_edges=[]
-            for a,b,c in verts[np.count_nonzero(uv[verts,1]==0,axis=1)==2]:
-                edge=sorted(i for i in (a,b,c) if uv[i,1]==0)
+            for a,b,c in verts[np.count_nonzero(basal[verts],axis=1)==2]:
+                edge=sorted(i for i in (a,b,c) if basal[i])
                 if uv[edge[0],0]!=uv[edge[1],0]:basal_edges.append(edge)
             edges,counts=np.unique(np.asarray(basal_edges),axis=0,return_counts=True)
             require(len(edges)>0 and np.all(counts==2),"open index seam at petiole "+kind)

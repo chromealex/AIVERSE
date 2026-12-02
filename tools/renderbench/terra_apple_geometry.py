@@ -6,7 +6,8 @@ import subprocess
 import numpy as np
 
 SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
-LEAF_WIDTH, LEAF_LENGTH = .036, .072
+LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH = .036, .072, .012
+COLLAR_V = PETIOLE_LENGTH/(PETIOLE_LENGTH+LEAF_LENGTH)
 BARK_TILE = np.array([.060, .090])
 
 
@@ -167,7 +168,7 @@ class Geometry:
                 row.append(len(self.p))
                 self.p.append(centre(t)+side*(x*width*serration)+normal*(arch+twist))
                 self.n.append(np.zeros(3))
-                self.uv.append((.5+x,t))
+                self.uv.append((.5+x,COLLAR_V+(1.-COLLAR_V)*t))
             rows.append(row)
         for lo,hi in zip(rows,rows[1:]):
             if len(lo)==1:
@@ -181,12 +182,12 @@ class Geometry:
         # lip continues under the midrib, so both faces share a physical collar.
         left,rib,right=rows[0]
         bottom=len(self.p)
-        self.p.append(base-normal*.00028);self.n.append(np.zeros(3));self.uv.append((.5,0.))
+        self.p.append(base-normal*.00028);self.n.append(np.zeros(3));self.uv.append((.5,COLLAR_V))
         distal=(left,rib,right,bottom)
         ring=[]
         for axis,radius,u in ((-side,.00061,.482),(normal,.00049,.5),(side,.00061,.518),(-normal,.00049,.5)):
             ring.append(len(self.p));self.p.append(joint+axis*radius)
-            self.n.append(np.zeros(3));self.uv.append((u,.002))
+            self.n.append(np.zeros(3));self.uv.append((u,0.))
         for i in range(4):
             k=(i+1)%4
             self.i.extend([(ring[i],ring[k],distal[k]),(ring[i],distal[k],distal[i])])
@@ -235,7 +236,7 @@ def load_terra_apple():
             for t,sign in ((.42,-1),(.61,1),(.81,-1),(1.,1)):
                 joint=anchor+(shootEnd-anchor)*t
                 direction=unit(.53*forward+sign*.83*side+np.array([0.,-.12,0.]))
-                base=joint+direction*.012
+                base=joint+direction*PETIOLE_LENGTH
                 variant=foliage_rng.choice(3,p=[.49,.33,.18])
                 point,normal=leaves[variant].blade(joint,base,direction,unit(np.cross(forward,side))*.38+forward*.92)
                 targets.append((point,normal,base,joint,int(branch)))

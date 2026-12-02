@@ -62,9 +62,10 @@ def _bark_scales(source):
 
 
 def _leaf_lamina(variant):
-    from terra_apple_geometry import leaf_half_width
+    from terra_apple_geometry import leaf_half_width, COLLAR_V
     axis=(np.arange(RELIEF_SIZE)+.5)/RELIEF_SIZE
-    u,v=np.meshgrid(axis,axis)
+    u,chart_v=np.meshgrid(axis,axis)
+    v=np.clip((chart_v-COLLAR_V)/(1.-COLLAR_V),0,1)
     width=np.maximum(leaf_half_width(v),.002)
     lateral=np.clip((u-.5)/width,-1,1)
     midrib=np.exp(-(((u-.5)*LEAF_TILE[0])/(.000085+.00031*(1-v)))**2)*(1-v)**.52
@@ -144,6 +145,15 @@ def _leaf_lamina(variant):
     thickness = np.clip(.185 + .65*midrib + .50*veins + .29*veinlets + .13*capillary + .08*dome + .035*cells, 0, 1)
     height+=fade*(.000028*(patches-.5)-.000024*scar)
     thickness=np.clip(thickness*(1.-.31*pale)+.26*scar+.08*dry,0,1)
+    # The petiole occupies 12 mm of this same continuous chart. Blend
+    # its waxy surface into the midrib over the basal two millimetres.
+    blade=np.clip((chart_v-COLLAR_V)/.025,0,1)
+    blade=blade*blade*(3.-2.*blade)
+    stem=np.stack((.37+.03*patches,.51+.045*patches,.17+.018*patches),axis=-1)
+    albedo=stem+(albedo-stem)*blade[...,None]
+    orm[...,1]=.52+(orm[...,1]-.52)*blade
+    height=.000020+(height-.000020)*blade
+    thickness=.72+(thickness-.72)*blade
     return albedo, orm, height, thickness
 
 
@@ -197,16 +207,18 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         grain=dict(seed=17829), fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004),
         appearance=dict(pattern="fibresV", strength=.22, chroma=.045, firstScaleMetres=.0009))
 
+    from terra_apple_geometry import LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH
+    leaf_chart=(LEAF_WIDTH, LEAF_LENGTH+PETIOLE_LENGTH)
     leaves=[]
     labels=("Terra apple leaf lamina","Terra apple leaf sunlit growth","Terra apple leaf mature")
     for variant,label in enumerate(labels):
         key=("leaf","leaf_light","leaf_mature")[variant]
         color, orm, lamina, thickness = _leaf_lamina(variant)
         leaf_bound = .00027
-        leaf_n, leaf_h = relief(key,lamina, LEAF_TILE, leaf_bound)
+        leaf_n, leaf_h = relief(key,lamina, leaf_chart, leaf_bound)
         leaf = pbr(label,image(key+"_basecolor",color),image(key+"_orm",orm),leaf_n,True)
         leaf["extras"]["aiverseMacro"] = dict(version=1, mode="normalHeight", maxDetail=3,
-            tileMetres=list(LEAF_TILE), maxDisplacementMetres=leaf_bound, heightTexture=leaf_h,
+            tileMetres=list(leaf_chart), maxDisplacementMetres=leaf_bound, heightTexture=leaf_h,
             grain=dict(seed=92653+619*variant), fineRelief=dict(subdivisionsU=2, subdivisionsV=2,
                 amplitudeMetres=.000001, twoSided=True),
             appearance=dict(strength=.06, chroma=.02, firstScaleMetres=.00016))
