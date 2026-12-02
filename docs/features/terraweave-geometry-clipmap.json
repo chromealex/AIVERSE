@@ -3,12 +3,13 @@
   "id": "terraweave-geometry-clipmap",
   "owner": "terraweave",
   "changed_paths": [
-    "tests/render/TerraWeaveReceiverPixels.h",
-    "engine/render/TerrainControlAppearanceChart.h",
-    "engine/render/TerrainControlAppearanceChartShaders.h",
-    "docs/agent-handoffs/pr276-terra-overlay.md",
     "CMakeLists.txt",
-    "engine/render/GeometrySceneData.cpp",
+    "demos/geometry-clipmap/web/.gitattributes",
+    "demos/geometry-clipmap/web/build.sh",
+    "demos/geometry-clipmap/web/clipmap.cpp",
+    "demos/geometry-clipmap/web/index.html",
+    "demos/geometry-clipmap/web/viewer.js",
+    "docs/agent-handoffs/pr276-terra-overlay.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage1.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage2.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage3.md",
@@ -96,7 +97,11 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k9.md",
     "docs/agents/caverns.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-02-terraweave-geometry-clipmap.json",
     "docs/devlog/systems.json",
+    "docs/evidence/geometry-clipmap-web/browser.json",
+    "docs/evidence/geometry-clipmap-web/initial.jpg",
+    "docs/evidence/geometry-clipmap-web/moved.jpg",
     "docs/features/terraweave-caverns.json",
     "docs/features/terraweave-geometry-clipmap.json",
     "docs/luma-native-lighting.md",
@@ -156,6 +161,7 @@
     "engine/render/GeometryClipmapVirtualShaders.h",
     "engine/render/GeometryScene.cpp",
     "engine/render/GeometryScene.h",
+    "engine/render/GeometrySceneData.cpp",
     "engine/render/GiCpuAlphaImage.h",
     "engine/render/GiCpuAlphaVisibility.h",
     "engine/render/GiGpuBvh.h",
@@ -253,6 +259,8 @@
     "engine/render/TerraWeaveHorizonWindPatch.h",
     "engine/render/TerraWeaveImpostorAtlas.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
+    "engine/render/TerrainControlAppearanceChart.h",
+    "engine/render/TerrainControlAppearanceChartShaders.h",
     "engine/render/TerrainControlAtlasPool.h",
     "engine/render/TerrainControlDisplacement.h",
     "engine/render/TerrainControlFarPages.h",
@@ -285,6 +293,7 @@
     "engine/world/TerrainControlMap.h",
     "engine/world/WorldScene.cpp",
     "engine/world/WorldScene.h",
+    "site/manifest.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "skills/world/aiverse-terraweave-caverns/SKILL.md",
     "skills/world/aiverse-terraweave/SKILL.md",
@@ -293,6 +302,7 @@
     "tests/geometry_clipmap_height_test.cpp",
     "tests/geometry_clipmap_masked_test.cpp",
     "tests/geometry_clipmap_test.cpp",
+    "tests/render/TerraWeaveReceiverPixels.h",
     "tests/render/gi_gpu_bvh_sparse_upload.cpp",
     "tests/render/gi_gpu_paged_bvh.cpp",
     "tests/render/macro_analytic.cpp",
@@ -420,9 +430,13 @@
       "evidence": []
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Not ready: actual streamed-height continuity, production asset loader/host activation, shadow/GI/SSR/temporal receiver parity, arbitrary slope/composite residual, camera-local precision, Studio/MCP and native visual/performance gates pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pinned WebAssembly/WebGL2 demo exercises the production planner and indexed topology. Bilingual devlog with two measured browser captures. Public deployment follows the main gate.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-terraweave-geometry-clipmap.json",
+        "docs/evidence/geometry-clipmap-web/browser.json",
+        "site/manifest.json"
+      ]
     }
   },
   "integrations": {

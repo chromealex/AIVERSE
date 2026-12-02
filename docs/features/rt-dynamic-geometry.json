@@ -35,7 +35,8 @@
     "skills/visuals/aiverse-prisma/SKILL.md",
     "tests/render/rt_dynamic_geometry_vulkan.cpp",
     "tests/render/rt_scene_contract.cpp",
-    "tests/render/rt_terrain_vulkan.cpp"
+    "tests/render/rt_terrain_vulkan.cpp",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": false,
@@ -63,11 +64,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Renderer3D::setRayTracingRefitBudget / setRayTracingFoliage / addRayTracingProvider / removeRayTracingProvider / rayTracingDeform, kDrawRtFoliage, RtSourceItem::deforming / poseRevision / sourceClass / meshRoughness, RtSceneSettings refit fields, RtScene::setPoseUpdater.",
+      "note": "Renderer3D::setRayTracingRefitBudget / setRayTracingFoliage / addRayTracingProvider / removeRayTracingProvider / rayTracingDeform, kDrawRtFoliage, RtSourceItem::deforming / poseRevision / sourceClass / meshRoughness, RtSceneSettings refit fields, RtScene::setPoseUpdater.\n2026-12-02 integration: The checked deformation queue validates pose allocation bytes and per-view ownership. The native checked visibility caster passed after recompilation with the new width-safe allocation guard.",
       "evidence": [
         "engine/render/Renderer3D.h",
         "engine/render/RtScene.h",
-        "engine/render/RtDeform.h"
+        "engine/render/RtDeform.h",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

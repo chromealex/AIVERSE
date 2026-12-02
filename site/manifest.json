@@ -158,6 +158,21 @@
       "pigment.png": "9a0ed95377194ba98c7e81f6d647e4772a84de0c0477ac2d7260d43a6c70fa7a",
       "thickness.png": "f426fdda2a548fdb05a22cacb97b117fb4a5accb18c6f9e68d5ce144e7c14e8b",
       "viewer.js": "92a957d460c44a258a0e87333ff67147e4bf7e646061f3be9a8bd55fcd04568c"
+    },
+    "arbor-bark": {
+      "albedo.png": "4ae4921c89efa44e39314ee9ca304c787d53df20e46029867234f78e7b6c775b",
+      "height.png": "3ce1b996e4252e99288742b6066042d9766ec016d232f9c7da9f7002607f7439",
+      "index.html": "37e530be42e65c7534dd28fd9815d7b3425d8d2522ab1fc598aa5de9a200898a",
+      "normal.png": "c6ea371b8a2d125c88724b90c9ea482c9b3d375cc437766e4064608c8e4701cb",
+      "surface.json": "a80a3c9f9282b83f3da0df9b170b417d5215b1e729b86e79e8b6b5d4c3b22ccf",
+      "viewer.js": "f8151afc594d92dd8d82cb4b81590a3be343b05d2a5ef626e5bed7b4a9db0740"
+    },
+    "geometry-clipmap": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "06f9f834662e544e0b4db2b15f112c7f209e6fee2289cb0ddd58861c9bf26a49",
+      "engine.wasm": "46ed666535f8a3ed122935bfc4828dea0d5d782d78338a5716dcb295b4eb20a0",
+      "index.html": "b258a2970979b33c4561b3249302bf299be483d8824af99431f291e15674f878",
+      "viewer.js": "c0ad5b5dab7b6b1e393956f00da9ad7e7181ee690203bc42bc077c7e244644da"
     }
   }
 }

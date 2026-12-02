@@ -1,0 +1,48 @@
+{
+  "id": "2026-12-02-terraweave-bark-specimens",
+  "date": "2026-12-02",
+  "system": "terraweave",
+  "title": "Мох и жимолость на яблоневой коре",
+  "titleEn": "Moss and honeysuckle on apple bark",
+  "summary": "Рассмотрите растения на ветке и поверните свет над образцом той же коры.",
+  "summaryEn": "Inspect the plants on a branch and turn the light across a sample of the same bark.",
+  "body": [
+    "Мох Orthotrichum affine и жимолость Lonicera periclymenum показаны на одной яблоневой ветке. На крупном плане видны стебли мха и пары супротивных листьев жимолости.",
+    "В браузере открыт участок коры размером 30 × 45 мм. Посмотрите на него сбоку и по очереди отключите карты высот и нормалей, чтобы увидеть их вклад."
+  ],
+  "bodyEn": [
+    "The moss Orthotrichum affine and the honeysuckle Lonicera periclymenum grow on the same apple branch. The close views show individual moss stems and opposite pairs of honeysuckle leaves.",
+    "The browser opens a 30 × 45 mm bark sample. Tilt the view and toggle the height and normal maps individually to see how each affects the lit surface."
+  ],
+  "status": "done",
+  "verified": "Сцены растений сняты на Metal. Образец коры проверен в Chrome с WebGL2.",
+  "verifiedEn": "The plant scenes were captured on Metal. The bark sample was checked in Chrome with WebGL2.",
+  "limits": "В браузере доступен фрагмент коры. Растения показаны на нативных кадрах.",
+  "limitsEn": "The browser displays a bark patch. The plant specimens appear in the native captures.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "696e58bcd",
+  "media": [
+    {
+      "src": "docs/evidence/arbor-bark-specimens/moss-overview.png",
+      "caption": "Подушка мха на ветке яблони.",
+      "captionEn": "A moss cushion on an apple branch."
+    },
+    {
+      "src": "docs/evidence/arbor-bark-specimens/moss-macro.png",
+      "caption": "Стебли и листья мха вблизи.",
+      "captionEn": "Close view of moss stems and leaves."
+    },
+    {
+      "src": "docs/evidence/arbor-bark-specimens/vine-overview.png",
+      "caption": "Побег жимолости на коре.",
+      "captionEn": "A honeysuckle shoot against the bark."
+    }
+  ],
+  "links": [
+    {
+      "title": "Apple bark · Кора яблони",
+      "href": "https://chromealex.github.io/AIVERSE/demos/arbor-bark/"
+    }
+  ],
+  "author": "AIVERSE"
+}

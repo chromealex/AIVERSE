@@ -1,0 +1,65 @@
+{
+  "device": "Apple M3 Ultra, native Metal",
+  "viewSize": [
+    128,
+    128
+  ],
+  "warmup": 3,
+  "samplesPerPhase": 24,
+  "phases": {
+    "committed": {
+      "gpu_ms": {
+        "p50": 0.3579,
+        "p95": 0.5813
+      },
+      "cpu_submit_ms": {
+        "p50": 0.4993,
+        "p95": 0.5868
+      },
+      "submit_to_idle_wall_ms": {
+        "p50": 1.9419,
+        "p95": 2.2999
+      }
+    },
+    "stale-fallback": {
+      "gpu_ms": {
+        "p50": 0.0698,
+        "p95": 0.0884
+      },
+      "cpu_submit_ms": {
+        "p50": 0.0775,
+        "p95": 0.1746
+      },
+      "submit_to_idle_wall_ms": {
+        "p50": 1.2171,
+        "p95": 1.8259
+      }
+    },
+    "recommitted": {
+      "gpu_ms": {
+        "p50": 0.2969,
+        "p95": 0.4686
+      },
+      "cpu_submit_ms": {
+        "p50": 0.5333,
+        "p95": 0.6524
+      },
+      "submit_to_idle_wall_ms": {
+        "p50": 1.8223,
+        "p95": 2.3108
+      }
+    }
+  },
+  "visibleWallPixels": 16384,
+  "changedDuringEdit": 0,
+  "changedAfterRecommit": 16323,
+  "sourceBytes": [
+    20736,
+    26496
+  ],
+  "trianglesInCheckedRoster": [
+    118,
+    0,
+    148
+  ]
+}

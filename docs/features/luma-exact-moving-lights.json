@@ -36,7 +36,8 @@
     "tools/renderbench/museum_arch.py",
     "tools/renderbench/museum_check.py",
     "tools/renderbench/museum_rooms/corridor.py",
-    "tools/renderbench/museum_showcase.py"
+    "tools/renderbench/museum_showcase.py",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -64,10 +65,11 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "LumaHost settings quality exact / compose / region / cellSize; LumaWeavePostProcess::setStaticGridComposition; lumaFitClusterConfig; LumaLightChoreography::parse/evaluate; LightSystem::addHalo.",
+      "note": "LumaHost settings quality exact / compose / region / cellSize; LumaWeavePostProcess::setStaticGridComposition; lumaFitClusterConfig; LumaLightChoreography::parse/evaluate; LightSystem::addHalo.\n2026-12-02 integration: Luma post-process adds opt-in review/night behavior. Native lighting_lumaweave_exact and model/virtual-texture shader composition passed.",
       "evidence": [
         "engine/render/LumaHost.h",
-        "engine/render/LumaWeavePostProcess.h"
+        "engine/render/LumaWeavePostProcess.h",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

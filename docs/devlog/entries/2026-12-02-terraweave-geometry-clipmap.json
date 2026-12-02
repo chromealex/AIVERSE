@@ -1,0 +1,43 @@
+{
+  "id": "2026-12-02-terraweave-geometry-clipmap",
+  "date": "2026-12-02",
+  "system": "terraweave",
+  "title": "Как сетка рельефа движется за наблюдателем",
+  "titleEn": "How the terrain mesh follows the observer",
+  "summary": "Сдвигайте наблюдателя и следите за шагом выборки от центра к внешнему кольцу.",
+  "summaryEn": "Move the observer and trace the change in sample spacing from the centre to the outer ring.",
+  "body": [
+    "В центре вершины расположены через 25 см. Каждое следующее кольцо удваивает шаг. При движении камеры кольца по очереди переходят на следующую позицию сетки.",
+    "Измените число колец и уберите контуры треугольников, чтобы рассмотреть общие границы на непрерывном профиле высот."
+  ],
+  "bodyEn": [
+    "The centre samples heights every 25 cm. Each successive ring doubles the spacing. As the observer moves, each ring snaps to its next grid position independently.",
+    "Change the ring count and toggle triangle edges to inspect the shared boundaries across the continuous height profile."
+  ],
+  "status": "done",
+  "verified": "Топология движка собрана в WebAssembly. WebGL2 проверен в Chrome перемещением камеры и возвратом в исходную точку.",
+  "verifiedEn": "The engine topology runs in WebAssembly. Chrome WebGL2 was checked by moving the observer and returning to the starting point.",
+  "limits": "Высоты заданы демонстрационной функцией. Кольца и их индексы формирует штатный планировщик.",
+  "limitsEn": "This sample uses an analytic heightfield. The native planner and index templates supply the terrain rings.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "d539c34ba",
+  "media": [
+    {
+      "src": "docs/evidence/geometry-clipmap-web/initial.jpg",
+      "caption": "Четыре кольца вокруг начала координат.",
+      "captionEn": "Four rings around the world origin."
+    },
+    {
+      "src": "docs/evidence/geometry-clipmap-web/moved.jpg",
+      "caption": "Та же местность при смещении наблюдателя на 9,5 м к востоку и 6,25 м к югу.",
+      "captionEn": "The same heightfield with the observer 9.5 m east and 6.25 m south."
+    }
+  ],
+  "links": [
+    {
+      "title": "Terrain rings · Кольца рельефа",
+      "href": "https://chromealex.github.io/AIVERSE/demos/geometry-clipmap/"
+    }
+  ],
+  "author": "AIVERSE"
+}
