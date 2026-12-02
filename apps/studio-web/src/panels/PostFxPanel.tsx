@@ -3,6 +3,7 @@ import { Eye, EyeOff, Plus, Trash2, Wrench } from 'lucide-react';
 import { invoke } from '../bridge';
 import type { StudioSnapshot } from '../types';
 import ToolPanel from './ToolPanel';
+import NightSkyInspector, {type NightSkyState} from './NightSkyInspector';
 import PrismaPreviewControls from './PrismaPreviewControls';
 import PrismaFrameDiagnostics from './PrismaFrameDiagnostics';
 import PrismaVolumeEditor from './PrismaVolumeEditor';
@@ -16,7 +17,7 @@ export interface CatalogParam { name: string; kind: string; range?: [number, num
 export interface CatalogEffect { type: string; help: string; class: string; defaultMinQuality: string; params: CatalogParam[]; msPerFrame: Record<string, Record<string, number>> }
 interface Catalog { effects: CatalogEffect[]; presets: Array<{ id: string; help: string }>; profiles?: Array<{ id: string; device: string }> }
 interface ChainTotal { device: string; tier: string; ms: number; fpsAt60: number; effects: number; passes: number }
-interface PostFxState { gameVolumes: string; mapVolumes: string; game: any; map: any; chain: { effects: any[]; total: Record<string, ChainTotal>; warnings: string[]; enabled: boolean; issues?: string[] } }
+interface PostFxState { gameSky: NightSkyState; mapSky: NightSkyState; gameVolumes: string; mapVolumes: string; game: any; map: any; chain: { effects: any[]; total: Record<string, ChainTotal>; warnings: string[]; enabled: boolean; issues?: string[] } }
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const op = async (name: string, params: Record<string, unknown> = {}) => (await invoke('studio.op', { op: name, params })).result as any;
@@ -87,6 +88,8 @@ export default function PostFxPanel({ snapshot, commitSnapshot }: { snapshot: St
           <span>{t.device}</span><b>{t.ms.toFixed(2)} ms</b><small>60 → {t.fpsAt60.toFixed(0)} fps</small>
           <i style={{ width: Math.min(100, (t.ms / (budget * 2)) * 100) + '%' }}/></div>;
       })}</div>
+      {state && <NightSkyInspector key={path + scope} sky={scope==='map'?state.mapSky:state.gameSky}
+        change={params => run('postfx_physical_sky_set',params)}/>}
       <PrismaPreviewControls key={path} project={path}/>
       <PrismaFrameDiagnostics key={JSON.stringify([path,snapshot?.graphDocument?.epoch])} project={path}/>
       {scope === 'map' && <p className="ptp__hint">Map effects override the game's chain for this map only.</p>}

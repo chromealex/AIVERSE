@@ -1,4 +1,14 @@
 {
+  "starters": [
+    "macro_leaf",
+    "macro_grass",
+    "macro_bark",
+    "macro_wood",
+    "macro_sand",
+    "macro_stone",
+    "macro_brushed_metal",
+    "macro_fabric"
+  ],
   "materialTileMetres": [
     0.009,
     0.012

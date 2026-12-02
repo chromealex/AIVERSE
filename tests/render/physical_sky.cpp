@@ -156,5 +156,12 @@ int main(int argc,char** argv){
     angular.shutdown(clouds);CHECK(clouds.released==4);
     clouds.failTextures=true;deck.clouds=true;frameVisit();CHECK(clouds.draws==10);
     angular.shutdown(clouds);
+    DeviceProbe moonDeck;moonDeck.targets=true;PhysicalSky moonField;
+    up.width=960;up.height=640;up.lighting.sunDir={.15f,-.45f,-1};
+    deck.moonPhase=.5f;deck.moon=true;
+    CHECK(moonField.draw(moonDeck,up,deck,3,0,{1},{2},{3},{4},{1}) && moonDeck.draws==2);
+    deck.moon=false;
+    CHECK(moonField.draw(moonDeck,up,deck,3,0,{1},{2},{3},{4},{1}) && moonDeck.draws==3);
+    moonField.shutdown(moonDeck);CHECK(moonDeck.released==2);
     std::puts("Physical sky configuration, quality, GPU lifetime and failure checks passed");
 }

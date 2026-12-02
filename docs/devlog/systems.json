@@ -65,16 +65,16 @@
           "status": "in-progress",
           "title": "Древесные побеги и группы листьев по виду дерева",
           "titleEn": "Species-specific woody shoots and leaf clusters",
-          "text": "Размещение приростов и черешков, заполнение хвойных ветвей, процедурный материал чешуй и крепление видовых шишек и проверка кроны на трёх стадиях роста.",
-          "textEn": "Place lateral growth and petioles on native limbs; compare juvenile, intermediate and mature crown architecture at one seed."
+          "text": "Замеры освещения шишек на iPhone, размещение приростов и черешков, заполнение хвойных ветвей, процедурный материал чешуй и крепление видовых шишек и проверка кроны на трёх стадиях роста.",
+          "textEn": "Profile mobile cone lighting on physical iPhone. Refine cone scale margins and pigment against a dry cone reference. Place lateral growth and petioles on native limbs; compare juvenile, intermediate and mature crown architecture at one seed."
         },
         {
           "id": "terraweave-geometry-clipmap",
           "status": "in-progress",
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
-          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac.",
-          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment is verified. Streamed height validation is in progress."
+          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac. Настройки карты подключаются к Studio и MCP.",
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment and streamed height have passed native Metal sampling. The native terrain host is connecting authored topology and routing mode. Map settings are being connected to Studio and MCP."
         },
         {
           "id": "terraweave-impostor-contour",
@@ -1490,8 +1490,8 @@
         },
         {
           "id": "night-sky",
-          "status": "in-progress",
-          "date": "2026-11-30",
+          "status": "done",
+          "date": "2026-12-02",
           "title": "Ночное небо: звёзды, Млечный Путь и луна с фазами",
           "titleEn": "Night sky: stars, Milky Way and a phased moon"
         },
@@ -3799,8 +3799,8 @@
           "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
           "titleEn": "Universal subsurface scattering and translucency for any material",
           "target": null,
-          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
-          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
+          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов. В браузерном образце берёзового листа можно менять направление света и проверять пропускание по карте толщины.",
+          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials. The browser birch leaf sample exposes mapped transmission under a movable light.",
           "date": "2026-11-29"
         }
       ]
