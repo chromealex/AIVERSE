@@ -3340,6 +3340,8 @@ Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples
 
 ### Native botanical shoot layout
 
+The botanical growth review compares scaffold position, crown taper and the direction of terminal axes at three life stages.
+
 The Arbor shoot-layout stage adds stable woody shoot and leaf attachments to the existing native species presets. The near-field consumer uses the same structural tree and branch curves as the canopy. Layout positions are centimetres in tree-local Y-up coordinates.
 
 Include `engine/world/TerraWeaveArborShoots.h` and call

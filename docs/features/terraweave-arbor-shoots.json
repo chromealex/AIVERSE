@@ -3,6 +3,8 @@
   "id": "terraweave-arbor-shoots",
   "owner": "terraweave",
   "changed_paths": [
+    "engine/world/TerraWeaveArbor.h",
+    "tests/terraweave_tree_lifecycle_test.cpp",
     "engine/world/TerraWeaveArborShoots.h",
     "engine/world/TerraWeaveArborMesh.h",
     "tests/terraweave_arbor_test.cpp",

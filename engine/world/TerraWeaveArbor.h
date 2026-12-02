@@ -33,6 +33,8 @@ struct TreeProfile {
     bool roundedBroadleafCrown = false; // opt-in elliptical, not conifer taper
     uint32_t tertiaryBranches = 0; // optional branching hierarchy,0..3
     CanopyHabit canopyHabit = CanopyHabit::Automatic; // larch is a deciduous conifer
+    uint32_t crownRoundnessPermille = 1000; // blend cone to mature rounded envelope
+    uint32_t terminalDroopPermille = 0; // added downward slope on tertiary axes
 
 };
 
@@ -73,6 +75,7 @@ inline TreeSkeleton generateTree(const TreeProfile& p, uint64_t instanceSeed,
         p.primaryBranches > 256 || p.crownStartPermille >= 1000 ||
         p.branchLengthPermille > 2000 || p.branchRisePermille > 2000 ||
         p.leafRadiusCm > 100000 || p.secondaryBranches>4 || p.tertiaryBranches>3 || p.branchDroopPermille>2000 ||
+        p.terminalDroopPermille>2000 || p.crownRoundnessPermille>1000 ||
         uint8_t(p.canopyHabit)>uint8_t(CanopyHabit::Deciduous) ||
         (p.whorlSize && (p.whorlSize<2 || p.whorlSize>8 || p.shape!=CrownShape::Conifer)) ||
         (p.roundedConiferCrown && p.shape!=CrownShape::Conifer) ||
@@ -134,10 +137,10 @@ inline TreeSkeleton generateTree(const TreeProfile& p, uint64_t instanceSeed,
         // Ordered trunk heights; azimuth jittered independently. All integer.
         const int64_t remain = height - baseY;
         const int64_t crownT=baseY-crownBase;
-        int64_t envelope=p.roundedConiferCrown && available>0 ? 4*crownT*(available-crownT)/available : remain;
-        if(p.roundedBroadleafCrown && available>0) {
-            const int64_t t=baseY-crownBase;
-            envelope=4*t*(available-t)/available;
+        int64_t envelope=remain;
+        if ((p.roundedConiferCrown || p.roundedBroadleafCrown) && available>0) {
+            const int64_t rounded=4*crownT*(available-crownT)/available;
+            envelope=(remain*(1000-p.crownRoundnessPermille)+rounded*p.crownRoundnessPermille)/1000;
         }
         int64_t length = envelope * p.branchLengthPermille / 1000;
         if (p.shape == CrownShape::Conifer) length = length * 80 / 100;
@@ -193,7 +196,8 @@ inline TreeSkeleton generateTree(const TreeProfile& p, uint64_t instanceSeed,
             const int64_t horizontal=std::max(std::abs(dx),std::abs(dz))*reach/1000;
             const int64_t jitter=int64_t((h>>32)%1201)-600;
             const int64_t rise=int64_t(p.branchRisePermille/(p.branchDroopPermille?3u:1u))-p.branchDroopPermille+
-                (p.branchDroopPermille?jitter/2:jitter);
+                (p.branchDroopPermille?jitter/2:jitter) -
+                (b.parent>0 ? p.terminalDroopPermille : 0u);
             // Carry the parent's vertical growth into its children as well as
             // its azimuth. Ignoring dy flattened every fork into a leaf shelf.
             child.y1=child.y0+int32_t(dy*650*reach/1000000+horizontal*rise/1000);
