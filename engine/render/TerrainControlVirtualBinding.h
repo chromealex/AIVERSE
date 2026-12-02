@@ -3,6 +3,7 @@
 // All mutations of the borrowed streamers remain with their host owner.
 #pragma once
 #include "engine/render/TerrainControlMaterial.h"
+#include "engine/render/TerrainControlStreamedHeight.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include <functional>
 #include <memory>
@@ -32,6 +33,7 @@ struct TerrainControlVirtualAssets {
     // are owner-thread checks; neither may wait or mutate the stream.
     std::function<bool(gfx::Device&,uint64_t)> markUsed;
     std::function<bool(gfx::Device&)> canPump;
+    std::shared_ptr<const TerrainControlStreamedHeight> verifiedHeight;
 };
 
 struct alignas(16) TerrainControlVirtualUniforms {
@@ -101,7 +103,9 @@ inline bool terrainControlVirtualLayoutValid(int x,int y,int mips,int layers,int
 inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
         const terrain::TerrainMaterialPalette& palette,
         const std::shared_ptr<const TerrainControlVirtualAssets>& assets,
-        std::span<const gfx::TextureResourceInfo> resources,uint32_t stableDirectHeightMask=0) {
+        std::span<const gfx::TextureResourceInfo> resources,uint32_t stableDirectHeightMask=0,
+        const TerrainControlResolvedPalette* directPalette=nullptr,const void* directOwner=nullptr,
+        const gfx::TextureResourceInfo* directHeight=nullptr) {
     if(!assets||!assets->retain||!assets->markUsed||!assets->canPump||
        d.maxFragmentTextureSlots()<kTerrainControlVirtualTextureSlots||
        d.maxUniformBytes()<sizeof(TerrainControlVirtualUniforms)||assets->resolved.size()>4096)return {};
@@ -152,8 +156,22 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
     // Validate the originally requested VT bindings first. An explicit
     // stable-height policy may route the only virtual channel to direct;
     // that does not make an invalid VT domain valid or silently switch mode.
-    out.stableDirectHeightMask=stableDirectHeightMask;
-    terrainControlApplyStableDirectHeight(u,stableDirectHeightMask);
+    uint32_t useDirect=stableDirectHeightMask;
+    const auto& domain=assets->domains[2];
+    if(assets->verifiedHeight&&domain.stream->pageValidator()==assets->verifiedHeight.get()&&
+       directPalette&&directHeight&&directOwner){
+        const auto& cfg=domain.stream->atlasStreamer().configuration();
+        for(uint32_t slot=0;slot<32;++slot){
+            const auto bit=uint32_t(1)<<slot;
+            if((stableDirectHeightMask&bit)&&assets->verifiedHeight->matches(directOwner,*directHeight,cfg,
+                    domain.gutterPixels,domain.mipBias,u.layers[slot][2],uint32_t(directPalette->slots[slot].values[2]))){
+                u.layers[slot][3]=1;
+                useDirect&=~bit;
+            }
+        }
+    }
+    out.stableDirectHeightMask=useDirect;
+    terrainControlApplyStableDirectHeight(u,useDirect);
     return std::make_shared<const TerrainControlVirtualView>(std::move(out));
 }
 

@@ -236,7 +236,8 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     if(assets->textureMode!=TerrainControlTextureMode::Direct) {
         const uint32_t stableMask=terrainControlMacroBlendExtent(*assets,resources)>0.f?
             (assets->macroStableDirectHeightMask&palette->usedMask):0u;
-        virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources,stableMask);
+        virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources,stableMask,
+            &*palette,assets->retain.get(),terrainControlTextureResource(resources,assets->arrays.height));
         if(virtualTexture&&farControl&&d.maxFragmentTextureSlots()<14)virtualTexture.reset();
         if(!virtualTexture&&assets->textureMode==TerrainControlTextureMode::Virtual)return {};
     }

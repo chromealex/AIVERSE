@@ -1146,6 +1146,34 @@ void testPbrOwner(){
                 vtMaterial->virtualTexture->uniforms.layers[17][2]==1&&
                 va->resolved[0].layers[2]==0&&va->resolved[1].layers[2]==1,
                 "legacy publication and original VT asset are not mutated");
+        {
+            TerrainControlStreamedHeight::Layer layer0;
+            for(uint32_t side:{8u,4u,2u,1u})layer0.mips.push_back({side,side,
+                std::make_shared<const std::vector<uint8_t>>(side*side,42)});
+            auto layer1=layer0;layer1.directLayer=1;
+            const auto proof=TerrainControlStreamedHeight::create(stableAssets->retain,
+                stableAssets->arrays.height,6,1,{layer0,layer1});
+            require(bool(proof),"create verified mip publication");
+            auto validated=std::make_shared<TerrainControlVirtualAssets>(*va);
+            validated->verifiedHeight=proof;
+            auto& channel=validated->domains[2];
+            channel.stream=std::make_shared<VirtualTextureFileStreamer>(d);
+            VirtualDiskPageConfig disk;disk.assetRoot=files.root/"2";
+            disk.tilesX=disk.tilesY=2;disk.mipLevels=2;disk.virtualLayers=2;disk.pageSize=6;
+            auto heightConfig=cfg;heightConfig.physicalPageSize=6;
+            require(channel.stream->initialize(heightConfig,disk,8,proof),"verified physical height stream initialized");
+            auto pbr=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
+            pbr->virtualAssets=validated;
+            const auto selected=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,pbr,origin,2.f,f.far,far);
+            require(selected&&selected->virtualTexture&&selected->virtualTexture->uniforms.layers[0][2]==0&&
+                selected->virtualTexture->uniforms.layers[0][3]==1&&selected->virtualTexture->uniforms.layers[17][2]==1&&
+                selected->virtualTexture->uniforms.layers[17][3]==1,"both exact height layers admitted through the production PBR owner");
+            auto foreign=std::make_shared<TerrainControlPbrAssets>(*pbr);foreign->retain=std::make_shared<int>(17);
+            const auto refused=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,foreign,origin,2.f,f.far,far);
+            require(refused&&refused->virtualTexture&&refused->virtualTexture->uniforms.layers[0][2]==-1&&
+                refused->virtualTexture->uniforms.layers[0][3]==0,"foreign direct upload owner falls back");
+            channel.stream->shutdown();
+        }
         auto uncertified=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
         uncertified->macroHeightBlendLinearCertified=false;
         auto refusedPolicy=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,uncertified,origin,2.f,f.far,far);
@@ -2131,9 +2159,9 @@ void testTerrainMacroReliefSource(){
                     shader.metal.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
                     shader.fragment.find("!blendHeightDirect||r.a.blendSlope<0.0")!=std::string::npos&&
                     shader.metal.find("!blendHeightDirect||r.a.blendSlope<0.0f")!=std::string::npos&&
-                    shader.fragment.find(vt?"u_virtualLayers[int(macroSlot)].z==-1&&u_virtualLayers[int(c.overlaySlot)].z==-1":
+                    shader.fragment.find(vt?"(u_virtualLayers[int(macroSlot)].z==-1||u_virtualLayers[int(macroSlot)].w==1)&&(u_virtualLayers[int(c.overlaySlot)].z==-1||u_virtualLayers[int(c.overlaySlot)].w==1)":
                                             "bool macroBlendHeightDirect=true;")!=std::string::npos&&
-                    shader.metal.find(vt?"v.virtualLayers[macroSlot].z==-1&&v.virtualLayers[c.overlaySlot].z==-1":
+                    shader.metal.find(vt?"(v.virtualLayers[macroSlot].z==-1||v.virtualLayers[macroSlot].w==1)&&(v.virtualLayers[c.overlaySlot].z==-1||v.virtualLayers[c.overlaySlot].w==1)":
                                          "bool macroBlendHeightDirect=true;")!=std::string::npos&&
                     shader.fragment.find("macroBlendHeightDirect,ms,")!=std::string::npos&&
                     shader.metal.find("macroBlendHeightDirect,ms,")!=std::string::npos,
