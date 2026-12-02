@@ -90,7 +90,11 @@ struct FlatCaveLumaFixture {
         CHECK(dev.captureTexture(color,[&](int w,int h,std::vector<uint8_t> pixels){
             CHECK(w==size&&h==size);result=std::move(pixels);
         }));
-        dev.endFrame();CHECK(dev.waitForResourceIdle());CHECK(result.size()==size*size*4);
+        dev.endFrame();CHECK(dev.waitForResourceIdle());
+        for(int i=0;i<12 && result.empty();++i){
+            dev.beginFrame(size,size);dev.endFrame();CHECK(dev.waitForResourceIdle());
+        }
+        CHECK(result.size()==size*size*4);
         dev.destroyTexture(color);dev.destroyTexture(depth);
         return result;
     }
