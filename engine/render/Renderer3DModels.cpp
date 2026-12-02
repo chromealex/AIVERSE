@@ -11,6 +11,7 @@
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
 #include "MacroCompositeShaders.h"
+#include "MacroParticleMixShaders.h"
 #include "MacroSlabTransmissionShaders.h"
 #include "MacroMicroOptics.h"
 #include "MacroProjectedDetail.h"
@@ -519,6 +520,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        (instanced&&tilePhase!=macro::TileModelPass::NativeReceiver)||
        (gpuInstances&&tilePhase!=macro::TileModelPass::NativeReceiver)||
        instancePalette||forcedMacroMode<0||forcedMacroMode>4))return {};
+    const uint8_t particleSide=phase==1?it.particleSide:0;
     const bool shadow = phase == 0, outline = phase == 3, depthAfter = phase == 4;
     const bool maskPass = outline && selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
@@ -662,10 +664,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
     const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u);
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab};
-    const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide};
+    const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -695,6 +697,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if (skinned) defs += "#define SKINNED 1\n";
         if (baked) defs += "#define BAKED 1\n";
         if (morph) defs += "#define MORPH 1\n";
+        if(particleSide)defs+="#define MACRO_PARTICLE_SIDE "+std::to_string(particleSide)+"\n";
         if (normalMap) defs += "#define NORMALMAP 1\n";
         if (environment) defs += "#define AIVERSE_MODEL_ENVIRONMENT 1\n";
         if (probeSlot >= 0) defs += reflection_probe::defines(probeSlot);
@@ -914,6 +917,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelPipes_.push_back({pkey,{}});
             return {};
         }
+        if(particleSide&&!macro::injectParticleMix(vs,fs,msl)){
+            modelError_="particle material shader interface mismatch";
+            return {};
+        }
         gfx::ShaderDesc sd;
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
@@ -976,6 +983,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if (shadow) {
             pd.depthOnly = true;
             pd.depthBiasConstant = 2.0f; pd.depthBiasSlope = 2.5f;
+        } else if(particleSide==2){
+            pd.blend=gfx::BlendMode::Alpha;
+            pd.depthWrite=true;
         } else if (blend) {
             pd.blend = blendMode;
             pd.depthWrite = fadeDepth;
@@ -2120,6 +2130,24 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             it.materialRole = materialRole;
             if (materialRole == 2) it.paletteMaterials = &mats;
             if (shadowRole == 2) it.inView = false;   // the batch exists only for shadow passes
+            const auto& mix=it.mat->macroParticleMix;
+            if(mix.material>=0&&size_t(mix.material)<mats.size()&&mix.fraction>0&&
+               mix.material!=materialIndex&&materialRole==0&&shadowRole!=2&&it.tint.w>=.99f&&
+               !transparentItem(it.flags)&&it.mat->alpha==AlphaMode::Opaque){
+                const auto& secondary=mats[size_t(mix.material)];
+                if(secondary.alpha==AlphaMode::Opaque&&secondary.shading==ShadingModel::Pbr){
+                    if(!mix.vertexAlpha&&mix.fraction>=1.f){
+                        it.mat=&secondary;it.materialIndex=mix.material;
+                    }else{
+                        it.particleParams={it.mat->macro.tileMetresU/mix.cellMetres,it.mat->macro.tileMetresV/mix.cellMetres,
+                            mix.vertexAlpha?-(1.f+mix.fraction):mix.fraction,std::bit_cast<float>(mix.seed)};
+                        it.particleSide=1;
+                        modelItems_.push_back(it);
+                        it.particleSide=2;it.mat=&secondary;it.materialIndex=mix.material;
+                        it.inShadow=false;it.castShadow=false;
+                    }
+                }
+            }
             modelItems_.push_back(it);
         };
         for (size_t i = 0; i < drawMesh.primitives.size(); ++i) {
@@ -3167,6 +3195,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(appliedMacro)*appliedMacro=0;
     if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
     const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
+    if(tilePass&&count&&modelItems_[items[0]].particleSide)return false;
     if(tilePass&&(!tileUniforms||submit||!count||(!nativeReceiver&&count!=1)||
        (nativeReceiver&&(count>macro::maxTemporalReceiverSources||
         (count>1&&count>instanceLimit_)))||phase!=1||
@@ -3372,9 +3401,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
          !equivalentGpuMaterial(*lastItem_->model, *lastItem_->mat, *it.model, mt));
     const bool actorRevealChanged = lastItem_ &&
         ((lastItem_->flags ^ it.flags) & kDrawActorReveal) != 0;
-    if (materialStateChanged || actorRevealChanged) {
+    if (materialStateChanged || actorRevealChanged || it.particleSide || (lastItem_&&lastItem_->particleSide)) {
         ModelSubsurfaceUniforms mu{};
         static_cast<ModelMaterialUniforms&>(mu)=packModelMaterialU2(mt,resolvedLinearEmissive(*it.model,mt),resolvedLinearBaseColor(*it.model,mt),resolvedBc5Normal(*it.model,mt));
+        if(phase==1&&it.particleSide){
+            // Opaque PBR has no VIVID eye optics. These parameters need no texture or UBO slot.
+            std::memcpy(mu.eyeOptics,&it.particleParams,sizeof(mu.eyeOptics));
+            if(it.particleParams.z<0.f)mu.misc[3]=float(int(mu.misc[3])&~6);
+        }
         const bool subsurfaceRows = subsurfaceShaderActive(mt);
         if (subsurfaceRows) packModelSubsurfaceRows(mu, mt);
         if (phase != 0 && geometryMainView_ && (it.flags & kDrawActorReveal) && actorReveal.w > 0) {
@@ -3960,7 +3994,7 @@ void Renderer3D::prepareGpuModelDraws() {
         // This path is deliberately conservative: only opaque rigid static
         // primitives with no GPU deformation, GI, fades or material batching.
         // Shadows/transparent/outline passes remain on the CPU renderer.
-        if (!it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
+        if (it.particleSide || !it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
             (macro::fusedMacroMaterialEnabled(*it.mat)&&!macroGpuIcbMaterialEligible(it)) ||
             (!includeRigidDynamic && !(it.flags & kDrawStatic)) ||
             (it.flags & (kDrawTransparent | kDrawFadeDepth | kDrawActorReveal)) ||
@@ -4740,6 +4774,7 @@ void Renderer3D::renderModels(int phase) {
     double mdiScanMs = 0.0, mdiAttemptMs = 0.0, mdiAcceptedMs = 0.0, mdiRejectedMs = 0.0;
     uint64_t mdiBelowThreshold = 0;
     order_.clear();
+    bool submittedParticlePair=false;
     auto started=profiling_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     for (uint32_t i = 0; i < modelItems_.size(); ++i) {
         const ModelItem& it = modelItems_[i];
@@ -4786,7 +4821,13 @@ void Renderer3D::renderModels(int phase) {
             if (phase == 1 || phase == 2) ++geometryStats_.occluded;
             take = false;
         }
-        if (take) order_.push_back(i);
+        if(it.particleSide==2&&phase!=1)take=false;
+        if(take&&phase==1&&it.particleSide){
+            // Preserve source order for each pair. The secondary uses the exact same mesh and
+            // depth at fractionally covered pixels, including the unresolved far field.
+            if(!submittedParticlePair){currentPipe_={};lastItem_=nullptr;submittedParticlePair=true;}
+            drawModelBatch(&i,1,phase);
+        }else if (take) order_.push_back(i);
     }
     if(profiling_){auto now=std::chrono::steady_clock::now();profile_.selectMs[size_t(phase)]+=std::chrono::duration<double,std::milli>(now-started).count();started=now;}
     const auto afterSelect = std::chrono::steady_clock::now();

@@ -6,6 +6,14 @@
 
 namespace aiverse::render::macro {
 
+struct ParticleMix {
+    int material = -1; // second material in the same model
+    uint32_t seed = 0;
+    float fraction = 1.f, cellMetres = .00055f;
+    bool vertexAlpha = false;
+    bool operator==(const ParticleMix&) const = default;
+};
+
 struct GrainProfile {
     uint64_t seed = 0;
     float cellMetres = .0005f;
