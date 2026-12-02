@@ -1,0 +1,14 @@
+{
+  "sha": "a41cc5d7a80dc86dca43ecd7d2ff2476c5321b8c",
+  "argv": [
+    "/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python",
+    "tools/renderbench/measure_bark_plates.py",
+    "/Volumes/KINGSTON/AIVERSE-builds/bark-mobile-scene",
+    "/Volumes/KINGSTON/AIVERSE-builds/bark-plates-scene",
+    "/Volumes/KINGSTON/AIVERSE-builds/bark-mobile-mac/aiverse_renderbench",
+    "/Volumes/KINGSTON/AIVERSE-builds/bark-plates-metal-final"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/arbor-bark-plates-metal.log.txt",
+  "sha256": "5430a731be3bcb8061a5037e56320f14cfe59643f1ef85e00d718f7fd63df37c"
+}

@@ -4,6 +4,7 @@
   "owner": "terraweave",
   "changed_paths": [
     "apps/renderbench/Bench.h",
+    "apps/renderbench/main.cpp",
     "docs/agent-handoffs/arbor-bark-mobile.md",
     "docs/agent-handoffs/arbor-bark-specimens-initial.md",
     "docs/agent-handoffs/arbor-bark-specimens.md",
@@ -24,6 +25,14 @@
     "docs/evidence/arbor-bark-mobile/metal-comparison.jpg",
     "docs/evidence/arbor-bark-mobile/metal-frames.json.gz",
     "docs/evidence/arbor-bark-mobile/summary.json",
+    "docs/evidence/arbor-bark-plates-metal.json",
+    "docs/evidence/arbor-bark-plates-metal.log.txt",
+    "docs/evidence/arbor-bark-plates/after.png",
+    "docs/evidence/arbor-bark-plates/before.png",
+    "docs/evidence/arbor-bark-plates/cap2.png",
+    "docs/evidence/arbor-bark-plates/comparison.png",
+    "docs/evidence/arbor-bark-plates/frames.json.gz",
+    "docs/evidence/arbor-bark-plates/summary.json",
     "docs/evidence/arbor-bark-specimens-mac.json",
     "docs/evidence/arbor-bark-specimens-mac.log.txt",
     "docs/evidence/arbor-bark-specimens-pr276-integration.json",
@@ -44,14 +53,13 @@
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "tools/renderbench/bark_mobile.py",
+    "tools/renderbench/bark_plates.py",
     "tools/renderbench/bark_specimens.py",
     "tools/renderbench/ios/CMakeLists.txt",
     "tools/renderbench/ios/main.mm",
     "tools/renderbench/measure_bark_mobile.py",
-    "tools/renderbench/verify_bark_mobile.py",
-    "apps/renderbench/main.cpp",
-    "tools/renderbench/bark_plates.py",
-    "tools/renderbench/measure_bark_plates.py"
+    "tools/renderbench/measure_bark_plates.py",
+    "tools/renderbench/verify_bark_mobile.py"
   ],
   "traits": {
     "editable": false,
@@ -219,6 +227,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-mobile-pr276-metal.json"
+    "docs/evidence/arbor-bark-plates-metal.json"
   ]
 }
