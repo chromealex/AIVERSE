@@ -35,50 +35,43 @@ SR2 macroSedimentSlope(SR2 chart,float scale,float footprint,uint seed,bool dark
     SR2 gradient=(u/lengthRadius-2.0*bend*along*dv)*axis+dv*across;
     return gradient*(6.0*amplitude*bell*bell*(1.0-smoothstep(0.025,0.15,ratio)));
 }
-// A finite bedform patch carries two to five curved crests. The envelope
-// and its first derivative vanish before each jittered site's boundary.
-SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool dark){
-    float ratio=footprint/scale;
-    if(ratio>=0.075)return SR2(0.0);
-    SR2 lattice=chart/scale;
-    if(max(abs(lattice.x),abs(lattice.y))>=1048576.0)return SR2(0.0);
-    // A slowly varying material-space shear breaks up rows of patches;
-    // its exact Jacobian also transforms their lighting gradients.
-    SR2 broad=lattice*0.68;
-    SRI broadCell=SRI(floor(broad));
-    SR2 t=broad-floor(broad),blend=t*t*(3.0-2.0*t);
-    uint corner=uint(broadCell.x)*0x9e3779b9u+uint(broadCell.y)*0x85ebca6bu;
+// Stationary height and analytic slope. All four corners belong to the
+// chart, so crests may continue through as many cells as the bank occupies.
+SR3 macroSedimentHeight(SR2 lattice,uint seed){
+    SRI cell=SRI(floor(lattice));
+    uint corner=uint(cell.x)*0x9e3779b9u+uint(cell.y)*0x85ebca6bu;
     float a=float(macroMix32(seed^corner)>>16u)/65535.0;
     float b=float(macroMix32(seed^(corner+0x9e3779b9u))>>16u)/65535.0;
     float c=float(macroMix32(seed^(corner+0x85ebca6bu))>>16u)/65535.0;
     float d=float(macroMix32(seed^(corner+0x9e3779b9u+0x85ebca6bu))>>16u)/65535.0;
-    SR2 drift=SR2(0.94,-0.83);
-    lattice+=drift*mix(mix(a,b,blend.x),mix(c,d,blend.x),blend.y);
-    SR2 shear=0.68*6.0*t*(1.0-t)*SR2(mix(b-a,d-c,blend.y),mix(c-a,d-b,blend.x));
-    SRI cell=SRI(floor(lattice));
-    uint hash=macroMix32(seed^(uint(cell.x)*0x9e3779b9u)^(uint(cell.y)*0x85ebca6bu));
-    SR4 r=SR4(float(hash&255u),float((hash>>8u)&255u),
-              float((hash>>16u)&255u),float(hash>>24u))/255.0;
-    SR2 offset=lattice-floor(lattice)-0.5-(r.xy-0.5)*0.065;
-    SR2 axis=normalize(SR2(0.83,(r.z-0.5)*2.1+0.28));
-    SR2 across=SR2(-axis.y,axis.x);
-    float u=dot(offset,axis),v=dot(offset,across);
-    float rx=mix(0.38,0.46,r.y), ry=mix(0.27,0.39,r.w);
-    float mask=max(1.0-u*u/(rx*rx)-v*v/(ry*ry),0.0);
+    SR2 f=lattice-floor(lattice),t=f*f*(3.0-2.0*f);
+    SR2 slope=6.0*f*(1.0-f)*SR2(mix(b-a,d-c,t.y),mix(c-a,d-b,t.x));
+    return SR3(mix(mix(a,b,t.x),mix(c,d,t.x),t.y),slope);
+}
+SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool dark){
+    float ratio=footprint/scale;
+    if(ratio>=0.075)return SR2(0.0);
+    SR2 p=chart/scale;
+    if(max(abs(p.x),abs(p.y))>=1048576.0)return SR2(0.0);
+    // Loose banks fill decimetre patches. Pressure-compacted areas retain
+    // the smaller isolated impressions. A shear curves the ridges through
+    // cell boundaries; the second oblique height field splits their ends.
+    SR3 bank=macroSedimentHeight(p*0.68,seed);
+    float t=clamp((bank.x-0.30)*2.5,0.0,1.0);
+    float mask=t*t*(3.0-2.0*t);
     if(mask<=0.0)return SR2(0.0);
-    float waveNumber=mix(30.0,45.0,r.x);
-    float bend=(r.y-0.5)*2.1;
-    float phase=waveNumber*(v+u*u*bend+u*v*(r.w-0.5))+6.28*r.z;
-    float wave=sin(phase),quadrature=cos(phase);
-    // Asymmetry exposes a steeper light-facing or shaded face per crest.
-    float height=wave+0.22*(2.0*wave*quadrature);
-    float derivative=quadrature+0.44*(quadrature*quadrature-wave*wave);
-    SR2 envelopeGradient=-2.0*(u*axis/(rx*rx)+v*across/(ry*ry));
-    SR2 phaseGradient=waveNumber*((2.0*u*bend+v*(r.w-0.5))*axis+(1.0+u*(r.w-0.5))*across);
-    float amplitude=mix(0.018,0.054,r.w)*(dark?0.19:1.0);
-    SR2 gradient=2.0*height*envelopeGradient+mask*derivative*phaseGradient;
+    SR2 drift=SR2(0.87,-0.83),shear=bank.yz*0.68;
+    SR2 offset=p+drift*bank.x;
+    SR2 u=SR2(1.48,0.63),v=SR2(-2.87,6.52);
+    SR3 longField=macroSedimentHeight(SR2(dot(offset,u),dot(offset,v)),seed^0x39ee8c09u);
+    SR2 u2=SR2(2.56,-0.60),v2=SR2(1.97,5.45);
+    SR3 crossField=macroSedimentHeight(SR2(dot(offset,u2),dot(offset,v2)),seed^0xb65129eau);
+    float h=(longField.x-0.5)+0.4*(crossField.x-0.5);
+    SR2 gradient=longField.y*u+longField.z*v+0.4*(crossField.y*u2+crossField.z*v2);
     gradient+=dot(gradient,drift)*shear;
-    return amplitude*(1.0-smoothstep(0.018,0.075,ratio))*mask*gradient;
+    float amplitude=dark?0.035:0.135;
+    return amplitude*(1.0-smoothstep(0.018,0.075,ratio))*
+           (mask*gradient+h*(15.0*t*(1.0-t))*shear);
 }
 SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
                         SR4 metric,SR4 detail,SRU keys){
