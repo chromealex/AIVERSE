@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <span>
 
 namespace aiverse::render::macro {
@@ -99,10 +100,14 @@ inline GrainFrustumEstimate estimateGrainsInFrustum(std::span<const GrainEstimat
             // sum is therefore the exact area fraction after clipping.
             uvSum+=p.u*q.v-q.u*p.v;
             if(p.z<=0||q.z<=0)return {};
-            const double edge=(p.x*q.y-q.x*p.y)/(p.z*q.z*v.tanX*v.tanY);
+            const double left=p.x*q.y,right=q.x*p.y;
+            const double cross=left-right;
+            const double edge=cross/(p.z*q.z*v.tanX*v.tanY);
+            // Rays on a shared edge may differ by one fused rounding.
+            const double epsilon=4*std::numeric_limits<double>::epsilon()*(std::abs(left)+std::abs(right));
             screenSum+=edge;
-            positiveEdge|=edge>0;
-            negativeEdge|=edge<0;
+            positiveEdge|=cross>epsilon;
+            negativeEdge|=cross< -epsilon;
         }
         const double fraction=std::clamp(std::abs(uvSum),0.,1.);
         if(fraction<=0)continue;
