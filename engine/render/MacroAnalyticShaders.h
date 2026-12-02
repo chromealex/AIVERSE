@@ -24,6 +24,15 @@ float macroRandom(uint seed,ivec2 cell,uint channel) {
     return float(h>>8u)*(1.0/16777215.0);
 }
 // The same visibility field drives relief depth, grain normals, pigment and sunlight.
+// Unit axes reconstructed from neighbouring fragment values inherit the ULP of
+// the unwrapped chart and world position. Convert that absolute error to the
+// chart basis through its inverse Jacobian before checking metric calibration.
+float macroChartTolerance(vec3 position,vec2 chart,vec2 mx,vec2 my,float jac){
+    float magnitude=max(max(abs(chart.x),abs(chart.y)),max(max(abs(position.x),abs(position.y)),abs(position.z)));
+    float uncertainty=4.0*0.00000011920928955078125*magnitude*
+        (length(mx)+length(my))/max(abs(jac),1e-30);
+    return clamp(0.02+uncertainty,0.02,0.25);
+}
 float macroViewAngleFade(float cosine){
     return smoothstep(0.2,0.6,cosine);
 }
@@ -279,8 +288,9 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     float denom=max(length(mx)*length(my),1e-30);
     if(abs(jac)<denom*1e-4)return result;
     vec3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
+    float tolerance=macroChartTolerance(position,uv*metric.xy,mx,my,jac);
     if(!macroFinite3(U)||!macroFinite3(V)||
-       abs(dot(U,U)-1.0)>0.02||abs(dot(V,V)-1.0)>0.02||abs(dot(U,V))>0.02)return result;
+       abs(dot(U,U)-1.0)>tolerance||abs(dot(V,V)-1.0)>tolerance||abs(dot(U,V))>tolerance)return result;
     U=normalize(U);
     V=normalize(V-U*dot(U,V));
     vec3 N=normalize(cross(U,V));
@@ -516,6 +526,15 @@ float macroRandom(uint seed,int2 cell,uint channel) {
     return float(h>>8u)*(1.0f/16777215.0f);
 }
 // The same visibility field drives relief depth, grain normals, pigment and sunlight.
+// Unit axes reconstructed from neighbouring fragment values inherit the ULP of
+// the unwrapped chart and world position. Convert that absolute error to the
+// chart basis through its inverse Jacobian before checking metric calibration.
+float macroChartTolerance(float3 position,float2 chart,float2 mx,float2 my,float jac){
+    float magnitude=max(max(abs(chart.x),abs(chart.y)),max(max(abs(position.x),abs(position.y)),abs(position.z)));
+    float uncertainty=4.0f*0.00000011920928955078125f*magnitude*
+        (length(mx)+length(my))/max(abs(jac),1e-30f);
+    return clamp(0.02f+uncertainty,0.02f,0.25f);
+}
 float macroViewAngleFade(float cosine){
     return smoothstep(0.2f,0.6f,cosine);
 }
@@ -771,8 +790,9 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float denom=max(length(mx)*length(my),1e-30f);
     if(abs(jac)<denom*1e-4f)return result;
     float3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
+    float tolerance=macroChartTolerance(position,uv*metric.xy,mx,my,jac);
     if(!macroFinite3(U)||!macroFinite3(V)||
-       abs(dot(U,U)-1.0f)>0.02f||abs(dot(V,V)-1.0f)>0.02f||abs(dot(U,V))>0.02f)return result;
+       abs(dot(U,U)-1.0f)>tolerance||abs(dot(V,V)-1.0f)>tolerance||abs(dot(U,V))>tolerance)return result;
     U=normalize(U);
     V=normalize(V-U*dot(U,V));
     float3 N=normalize(cross(U,V));

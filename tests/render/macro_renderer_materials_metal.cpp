@@ -2782,7 +2782,7 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
 
 // Render the same native grain field twice with only the substrate image changed.
 void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
-                                 const std::filesystem::path& folder,float cameraDistance){
+                                 const std::filesystem::path& folder,float cameraDistance,bool metricFixture){
     Camera cam=cameraAt(0,0,.002f);
     cam.ortho=false;cam.distance=cameraDistance;cam.fovY=.72f;cam.zNear=.00025f;cam.zFar=.02f;
     const auto sample=[&](const char* name,int tier){
@@ -2814,6 +2814,12 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
         }
         std::printf("[macro-substrate] tier=%d different D32 %zu/%zu max %.9g\n",tier,distinct,real.pixels(),maxDifference);
         require(distinct>real.pixels()/100&&changedHdr(real,flat)>64,"native substrate drives actual D32 and HDR");
+        if(metricFixture){
+            require(distinct==real.pixels(),"uniform physical substrate covers every 1 mm fragment");
+            const auto badReal=sample("substrate-miscalibrated-real",tier);
+            const auto badFlat=sample("substrate-miscalibrated-flat",tier);
+            require(badReal.depth==badFlat.depth,"incompatible metric chart still rejects both height sources");
+        }
         if(tier==2){previousReal=real;previousFlat=flat;}
         else{
             size_t onReal=0,onFlat=0;
@@ -2846,7 +2852,8 @@ int aiverseMain(int argc,char** argv){
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
     const bool icb=argc==4&&std::strcmp(argv[3],"icb")==0;
     const bool particleMix=argc==4&&std::strcmp(argv[3],"particle-mix")==0;
-    const bool substrateNear=argc==4&&std::strcmp(argv[3],"substrate-1mm")==0;
+    const bool metricFixture=argc==4&&std::strcmp(argv[3],"substrate-metric")==0;
+    const bool substrateNear=metricFixture||(argc==4&&std::strcmp(argv[3],"substrate-1mm")==0);
     const bool substrate=substrateNear||(argc==4&&std::strcmp(argv[3],"substrate")==0);
     require(argc==3||gallery||icb||particleMix||substrate,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
@@ -2883,7 +2890,7 @@ int aiverseMain(int argc,char** argv){
     prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
-    if(substrate)explicitGrainSubstrateCases(dev,renderer,prisma,folder,substrateNear?.001f:.003f);
+    if(substrate)explicitGrainSubstrateCases(dev,renderer,prisma,folder,substrateNear?.001f:.003f,metricFixture);
     else if(particleMix)particleMixCases(dev,renderer,prisma,folder);
     else if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
     else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);

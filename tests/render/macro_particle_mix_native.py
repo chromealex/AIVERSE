@@ -79,6 +79,8 @@ def generate(folder):
         value["materials"][0]["extras"]["aiverseMacro"]["maxDisplacementMetres"]=.00055
         value["materials"][0]["extras"]["aiverseMacro"]["heightTexture"]={"index":5}
         write_json(folder/("substrate-"+name+".gltf"),value)
+        value["materials"][0]["extras"]["aiverseMacro"]["tileMetres"][0]*=1.5
+        write_json(folder/("substrate-miscalibrated-"+name+".gltf"),value)
     names = ["direct-a","direct-b","mix-0","mix-25","mix-50","mix-75","mix-100","gradient","mix-seed","plain-a","plain-b","plain-50"]
     for name in names:
         model = copy.deepcopy(base)
@@ -114,4 +116,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     generate(args.folder)
     if args.native:
-        subprocess.run([str(args.native.resolve()),str(args.folder.resolve()),"dedicated","substrate" if args.substrate else "particle-mix"],check=True)
+        for mode in (("substrate","substrate-metric") if args.substrate else ("particle-mix",)):
+            subprocess.run([str(args.native.resolve()),str(args.folder.resolve()),"dedicated",mode],check=True)
