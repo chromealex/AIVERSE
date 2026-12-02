@@ -88,3 +88,21 @@ Reproduce with the two successive scene cooks and the command in the verificatio
 
 ## CPU scaling on repeated specimens
 Measure the production two-object tour and 16/64-object layouts with shared geometry, identical sun shadows and matched camera samples.
+
+Implementation and verification tree 91a945ed0f6ac78f95530b004db76b4a991047be, based on c1be1427e. The direct control used the saved pre-change Release executable. The updated executable compiled the changed translation units in the same KINGSTON Release build. Its CMake git-describe label predates the source changes. The photographed material, camera route, near budget, sun settings and 960 × 540 drawable are shared. The eager scene loads one moss and one vine asset, then adds translated instances of the vine in a grid at 19 × 22 cm spacing around the original. This measures a repeated-asset render workload. It does not cover AI, scene loading, independent material sets, per-object simulation or streaming.
+
+The cooked recipe now allows conventional instancing and CPU-authored MDI. GPU-authored ICB stays outside this MACRO parity setup. The model owner reuses the node transform, primitive base within a mesh and per-draw fade eligibility. Metal snapshots the existing indirect-uniform opt-in once at the beginning of each frame. Control and updated paths matched camera trajectory, camera and sun-shadow triangle counts, per-tier node counts and the hero triangle budget on every frame. At 5 mm the two-object frame was pixel-identical. On the 64-object overview and tip the mean RGB-channel error stayed below 0.002 on a 0–255 scale for both updated modes. Batching uses a conservative union of projected material tiers; some distant tier-0 members can share tier 1.
+
+M3 Ultra Metal, 30 warmup and 120 sampled frames, three rotated-order repeats per case. Whole-frame CPU work (median / P95 ms), including queue stalls inside the render callback:
+
+| Objects | Baseline direct | Updated instancing | Updated instancing + CPU MDI eligible |
+|---:|---:|---:|---:|
+| 2 | 0.61 / 0.84 | 0.54 / 0.81 | 0.59 / 1.03 |
+| 16 | 1.39 / 1.93 | 1.16 / 1.81 | 1.23 / 1.94 |
+| 64 | 3.92 / 5.21 | 2.53 / 2.95 | 2.69 / 3.13 |
+
+On 64 objects median API draw calls fell from 2398.5 to 213. Updated instancing GPU P95 was 18.30 ms and submission-interval P95 was 19.96 ms, above 16.7 ms. The two- and sixteen-object interval P95s were 12.16 and 16.94 ms. All sample distributions retain outliers, including multi-second stalls in some direct/MDI runs. These are elapsed CPU-side frame measurements; they do not measure processor utilisation. No new physical iPhone timing accompanies this stage.
+
+The default Metal backend opts into CPU MDI via `AIVERSE_METAL_CPU_MDI=1`. Its standard 16-command threshold submitted 614 indirect commands across the three two-object tours, and zero at 16/64, where a batch is dominated by repeated instances. A separate two-repeat run with `AIVERSE_METAL_MDI_MIN_COMMANDS=4` really submitted 3155 indirect commands in 512 batches over 240 frames at 64 objects. Median draws fell to 201, CPU P95 rose to 3.64 ms. Keep the existing backend opt-in and threshold. The 64-object stress fixture does not establish a general break-even point for MDI.
+
+Reproduce the main matrix using [the recorded command](../evidence/arbor-bark-cpu-scale-metal.json) or supply an equivalent baseline executable built from c1be1427e. For the threshold experiment run the written cpu-N-mdi-0.json recipe with the same tour, samples, warmup and both environment variables above. [Full distributions](../evidence/arbor-bark-cpu/frames.json.gz), [summary including GPU and pacing](../evidence/arbor-bark-cpu/summary.json), [small MDI groups](../evidence/arbor-bark-cpu/threshold4.json), [pixel checks](../evidence/arbor-bark-cpu/captures.json) and [64-object overview](../evidence/arbor-bark-cpu/64-camera-0.png). The standalone ModelLodTransition test exited 0. The native STRATA depth multiview test passed exact RGBA and sun-shadow depth comparisons in two views on the updated backend. Main release and its merged-tree quick gate remain with integration.

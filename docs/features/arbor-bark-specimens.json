@@ -10,6 +10,17 @@
     "docs/agent-handoffs/arbor-bark-specimens.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/arbor-bark-cpu-scale-metal.json",
+    "docs/evidence/arbor-bark-cpu-scale-metal.log.txt",
+    "docs/evidence/arbor-bark-cpu/2-camera-2.png",
+    "docs/evidence/arbor-bark-cpu/64-camera-0.png",
+    "docs/evidence/arbor-bark-cpu/64-camera-2.png",
+    "docs/evidence/arbor-bark-cpu/captures.json",
+    "docs/evidence/arbor-bark-cpu/frames.json.gz",
+    "docs/evidence/arbor-bark-cpu/multiview.log.txt",
+    "docs/evidence/arbor-bark-cpu/summary.json",
+    "docs/evidence/arbor-bark-cpu/threshold4-frames.json.gz",
+    "docs/evidence/arbor-bark-cpu/threshold4.json",
     "docs/evidence/arbor-bark-density-metal.json",
     "docs/evidence/arbor-bark-density-metal.log.txt",
     "docs/evidence/arbor-bark-density/after.png",
@@ -240,6 +251,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-density-metal.json"
+    "docs/evidence/arbor-bark-cpu-scale-metal.json"
   ]
 }

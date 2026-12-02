@@ -1,0 +1,401 @@
+{
+  "2": {
+    "direct": {
+      "cpuFrameMs": {
+        "median": 0.6083540000000001,
+        "p95": 0.8409024000000002,
+        "maximum": 764.192459
+      },
+      "gpuMs": {
+        "median": 5.251479,
+        "p95": 12.247510100000001,
+        "maximum": 21.583959
+      },
+      "submissionIntervalMs": {
+        "median": 9.96,
+        "p95": 16.767999999999997,
+        "maximum": 767.856
+      },
+      "drawCalls": {
+        "median": 106.0,
+        "p95": 139.0,
+        "maximum": 141.0
+      },
+      "instancedModelDraws": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 195398.5,
+        "p95": 247096.0,
+        "maximum": 274100.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 105710.0,
+        "p95": 105710.0,
+        "maximum": 105710.0
+      }
+    },
+    "instanced": {
+      "cpuFrameMs": {
+        "median": 0.536917,
+        "p95": 0.8050083,
+        "maximum": 19.927334
+      },
+      "gpuMs": {
+        "median": 4.469708499999999,
+        "p95": 10.55547945,
+        "maximum": 13.280959
+      },
+      "submissionIntervalMs": {
+        "median": 9.986,
+        "p95": 12.158199999999999,
+        "maximum": 27.365
+      },
+      "drawCalls": {
+        "median": 106.0,
+        "p95": 139.0,
+        "maximum": 141.0
+      },
+      "instancedModelDraws": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 195398.5,
+        "p95": 247096.0,
+        "maximum": 274100.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 105710.0,
+        "p95": 105710.0,
+        "maximum": 105710.0
+      }
+    },
+    "mdi": {
+      "cpuFrameMs": {
+        "median": 0.586708,
+        "p95": 1.025768750000001,
+        "maximum": 7453.402666
+      },
+      "gpuMs": {
+        "median": 5.1713125,
+        "p95": 13.206821500000002,
+        "maximum": 23.29325
+      },
+      "submissionIntervalMs": {
+        "median": 10.007,
+        "p95": 16.621199999999998,
+        "maximum": 7458.098
+      },
+      "drawCalls": {
+        "median": 106.0,
+        "p95": 122.0,
+        "maximum": 137.0
+      },
+      "instancedModelDraws": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 1.0,
+        "maximum": 1.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 24.0,
+        "maximum": 24.0
+      },
+      "cameraModelTriangles": {
+        "median": 195398.5,
+        "p95": 247096.0,
+        "maximum": 274100.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 105710.0,
+        "p95": 105710.0,
+        "maximum": 105710.0
+      }
+    }
+  },
+  "16": {
+    "direct": {
+      "cpuFrameMs": {
+        "median": 1.3881665,
+        "p95": 1.9339690500000002,
+        "maximum": 20.772833
+      },
+      "gpuMs": {
+        "median": 7.9627915,
+        "p95": 16.9159628,
+        "maximum": 33.434667
+      },
+      "submissionIntervalMs": {
+        "median": 10.025,
+        "p95": 18.732399999999995,
+        "maximum": 30.785
+      },
+      "drawCalls": {
+        "median": 667.5,
+        "p95": 1118.05,
+        "maximum": 1131.0
+      },
+      "instancedModelDraws": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 461236.0,
+        "p95": 534554.05,
+        "maximum": 575482.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 511122.0,
+        "p95": 511122.0,
+        "maximum": 511122.0
+      }
+    },
+    "instanced": {
+      "cpuFrameMs": {
+        "median": 1.1629795,
+        "p95": 1.8103104500000005,
+        "maximum": 20.187
+      },
+      "gpuMs": {
+        "median": 7.990375,
+        "p95": 16.0684976,
+        "maximum": 26.612834
+      },
+      "submissionIntervalMs": {
+        "median": 10.01,
+        "p95": 16.93959999999999,
+        "maximum": 28.581
+      },
+      "drawCalls": {
+        "median": 194.0,
+        "p95": 223.10000000000002,
+        "maximum": 246.0
+      },
+      "instancedModelDraws": {
+        "median": 84.0,
+        "p95": 168.0,
+        "maximum": 168.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 461236.0,
+        "p95": 534554.05,
+        "maximum": 575482.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 511122.0,
+        "p95": 511122.0,
+        "maximum": 511122.0
+      }
+    },
+    "mdi": {
+      "cpuFrameMs": {
+        "median": 1.232646,
+        "p95": 1.9428559,
+        "maximum": 30.230416
+      },
+      "gpuMs": {
+        "median": 7.705479,
+        "p95": 15.2483625,
+        "maximum": 21.231792
+      },
+      "submissionIntervalMs": {
+        "median": 10.017,
+        "p95": 15.733999999999986,
+        "maximum": 38.202
+      },
+      "drawCalls": {
+        "median": 194.0,
+        "p95": 223.10000000000002,
+        "maximum": 246.0
+      },
+      "instancedModelDraws": {
+        "median": 84.0,
+        "p95": 168.0,
+        "maximum": 168.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 461236.0,
+        "p95": 534554.05,
+        "maximum": 575482.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 511122.0,
+        "p95": 511122.0,
+        "maximum": 511122.0
+      }
+    }
+  },
+  "64": {
+    "direct": {
+      "cpuFrameMs": {
+        "median": 3.924083,
+        "p95": 5.2066375,
+        "maximum": 7912.299459
+      },
+      "gpuMs": {
+        "median": 9.061,
+        "p95": 17.205239600000002,
+        "maximum": 26.230125
+      },
+      "submissionIntervalMs": {
+        "median": 10.375,
+        "p95": 19.924,
+        "maximum": 7918.254
+      },
+      "drawCalls": {
+        "median": 2398.5,
+        "p95": 3396.75,
+        "maximum": 3417.0
+      },
+      "instancedModelDraws": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 777748.5,
+        "p95": 1021302.8500000001,
+        "maximum": 1031516.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 1901106.0,
+        "p95": 1901106.0,
+        "maximum": 1901106.0
+      }
+    },
+    "instanced": {
+      "cpuFrameMs": {
+        "median": 2.527062,
+        "p95": 2.94803955,
+        "maximum": 21.819958
+      },
+      "gpuMs": {
+        "median": 9.217625,
+        "p95": 18.30380415,
+        "maximum": 26.889583
+      },
+      "submissionIntervalMs": {
+        "median": 10.047,
+        "p95": 19.965,
+        "maximum": 30.806
+      },
+      "drawCalls": {
+        "median": 213.0,
+        "p95": 268.0,
+        "maximum": 271.0
+      },
+      "instancedModelDraws": {
+        "median": 168.0,
+        "p95": 186.0,
+        "maximum": 189.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 777748.5,
+        "p95": 1021302.8500000001,
+        "maximum": 1031516.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 1901106.0,
+        "p95": 1901106.0,
+        "maximum": 1901106.0
+      }
+    },
+    "mdi": {
+      "cpuFrameMs": {
+        "median": 2.6938750000000002,
+        "p95": 3.13134615,
+        "maximum": 31.015291
+      },
+      "gpuMs": {
+        "median": 9.6442705,
+        "p95": 19.13828155,
+        "maximum": 28.2595
+      },
+      "submissionIntervalMs": {
+        "median": 10.131,
+        "p95": 19.919399999999996,
+        "maximum": 38.013
+      },
+      "drawCalls": {
+        "median": 213.0,
+        "p95": 268.0,
+        "maximum": 271.0
+      },
+      "instancedModelDraws": {
+        "median": 168.0,
+        "p95": 186.0,
+        "maximum": 189.0
+      },
+      "mdiSubmissions": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "mdiCommands": {
+        "median": 0.0,
+        "p95": 0.0,
+        "maximum": 0.0
+      },
+      "cameraModelTriangles": {
+        "median": 777748.5,
+        "p95": 1021302.8500000001,
+        "maximum": 1031516.0
+      },
+      "sunShadowModelTriangles": {
+        "median": 1901106.0,
+        "p95": 1901106.0,
+        "maximum": 1901106.0
+      }
+    }
+  }
+}
