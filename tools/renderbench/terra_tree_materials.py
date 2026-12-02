@@ -26,15 +26,30 @@ class TreeProfile:
 TREE_PROFILES = {
     "spruce": TreeProfile(.0012, .018, .0006, "spruce_bark", "spruce_leaves", (.18,.36,.25), True),
     "pine": TreeProfile(.0015, .065, .0015, "pine_bark", "pine_leaves", (.23,.39,.24), True),
-    "fir": TreeProfile(.002, .026, .0008, "spruce_bark", "spruce_leaves", (.17,.34,.23), True),
-    "larch": TreeProfile(.001, .025, .0005, "pine_bark", "pine_leaves", (.39,.55,.21), True),
+    "fir": TreeProfile(.002, .026, .0008, "spruce_bark", "spruce_leaves", (.23,.44,.29), True),
+    "larch": TreeProfile(.001, .025, .0005, "pine_bark", "pine_leaves", (.43,.62,.22), True),
     "oak": TreeProfile(.062, .105, .009, "oak_bark", "oak_leaves", (.34,.46,.17)),
-    "birch": TreeProfile(.040, .055, .016, "birch_bark", "birch_leaves", (.34,.51,.18)),
+    "birch": TreeProfile(.040, .055, .016, "birch_bark", "birch_leaves", (.42,.56,.18)),
     "maple": TreeProfile(.095, .085, .045, "oak_bark", "maple_leaves", (.32,.48,.20)),
     "apple": TreeProfile(.036, .072, .012, "oak_bark", "apple_leaves", (.35,.48,.17)),
-    "willow": TreeProfile(.016, .088, .005, "oak_bark", "willow_leaves", (.36,.50,.29)),
-    "poplar": TreeProfile(.062, .072, .034, "birch_bark", "shrub_leaves", (.27,.44,.20)),
+    "willow": TreeProfile(.016, .088, .005, "oak_bark", "willow_leaves", (.38,.54,.18)),
+    "poplar": TreeProfile(.062, .072, .034, "birch_bark", "shrub_leaves", (.32,.50,.19)),
 }
+
+
+# The centre row stays monotonic from collar to tip. Its two margins may
+# fold back along the length where maple lobes project beyond a deep sinus.
+MAPLE_ROWS = [0,.08,.15,.23,.32,.40,.49,.59,.68,.77,.86,.93,1]
+MAPLE_WIDTH = [0,.16,.29,.49,.255,.35,.465,.26,.125,.19,.083,.045,0]
+MAPLE_EDGE = [0,-.045,-.09,.025,.115,.23,.66,.48,.39,.75,.70,.87,1]
+
+
+def leaf_edge_station(species, v):
+    if species == "maple":
+        return np.interp(v,MAPLE_ROWS,MAPLE_EDGE)
+    if species == "oak":
+        return v+.085*np.sin(np.pi*v)
+    return v
 
 
 def leaf_half_width(species, v):
@@ -49,19 +64,25 @@ def leaf_half_width(species, v):
         tip = {"fir": .055, "spruce": .23, "larch": .20, "pine": .13}[species]
         width = .48*np.minimum(1,v/.08)**.40*np.minimum(1,(1-v)/tip)**.65
     elif species == "oak":
-        width = np.interp(v,[0,.09,.38,.72,.90,1],[0,.12,.34,.50,.33,0])
-        width *= .73 + .27*(.5+.5*np.cos(2*np.pi*(3.7*v+.14*v*v)))**.9
+        # Rounded lobes with offset sinus depths and a short terminal lobe.
+        width = .49*np.sin(np.pi*v**1.25)**.70
+        for sinus,depth,radius in ((.17,.085,.044),(.34,.115,.045),(.54,.155,.048),(.74,.125,.043),(.88,.085,.038)):
+            width -= depth*np.exp(-((v-sinus)/radius)**2)
+        width = np.maximum(0,width)
     elif species == "maple":
-        width = np.interp(v,[0,.09,.18,.27,.39,.56,.64,.78,.85,1],
-                            [0,.28,.42,.26,.50,.23,.31,.12,.14,0])
+        # Five principal lobes. Paired lateral tips rise above their insertions.
+        width = np.interp(v,MAPLE_ROWS,MAPLE_WIDTH)
     elif species == "birch":
-        width = np.interp(v,[0,.12,.26,.60,.84,1],[0,.36,.49,.30,.13,0])
+        width = .49*np.sin(np.pi*v**.72)**.92*(1-.28*v)
     elif species == "poplar":
-        width = np.interp(v,[0,.13,.31,.70,1],[0,.44,.49,.22,0])
+        width = .49*np.sin(np.pi*v**.60)**.78*(1-.18*v)
     else:
-        width = .48*np.maximum(0,np.sin(np.pi*v))**.81*(1.09-.18*v)
+        width = .49*np.sin(np.pi*v**.92)**.90
     if species in ("birch","willow","poplar","maple"):
-        width *= 1-.038*np.mod(v*29,1)
+        count = {"birch":22,"willow":37,"poplar":16,"maple":12}[species]
+        tooth = np.mod(v*count + .17*np.sin(9*v),1.)
+        width *= 1-.035*(1-np.abs(tooth-.72)/np.where(tooth<.72,.72,.28))
+    width = np.where((v<=0)|(v>=1),0,width)
     return width
 
 
@@ -90,32 +111,68 @@ def _blade(species, variant):
         # Parallel stomatal rows and wax separated by a longitudinal ridge.
         ribs = np.exp(-(x/(.085*p.width))**2)
         band = np.exp(-((np.abs(x)/p.width-.21)/.063)**2)
+        # Abaxial fir has two persistent pale bands, larch is soft and
+        # translucent, spruce and pine have finer longitudinal stomatal rows.
+        wax = {"fir":.38,"spruce":.16,"pine":.11,"larch":.055}[species]
+        band = np.exp(-((np.abs(x)/p.width-.21)/(.090 if species=="fir" else .050))**2)
         pores = np.clip(noise(270,15)+.48,0,1)*band
-        tissue = .24+.45*ribs+.16*band+.07*fine
-        pigment = .88+.18*patches+.09*fine+.23*band-.18*pores
-        thickness = .44+.40*ribs+.05*patches
+        tissue = .26+.28*ribs+.09*band+.035*fine
+        pigment = .96+.15*patches+.05*fine+wax*band-.07*pores
+        thickness = (.27 if species=="larch" else .44)+.35*ribs+.05*patches
         bound = .000060
     else:
         ribs = np.exp(-(x/(.00007+.00032*(1-v)))**2)*(1-.55*v)
         if species == "maple":
             # Lateral primary ribs fan out from the petiole.
-            for du,dv in ((.49,.39),(.41,.18),(.30,.64)):
+            for du,dv in ((.49,.23),(.465,.49)):
                 t = np.abs(u-.5)/du
                 path = (v-dv*t)*p.length
                 ribs = np.maximum(ribs,np.exp(-(path/.00046)**2)*np.clip(1-t,0,1)**.4)
-        number = {"birch":8,"oak":6,"maple":9,"willow":16,"poplar":8}[species]
+        number = {"birch":8,"oak":6,"maple":9,"willow":17,"poplar":5}[species]
         for j in range(number):
-            root = .055 + .83*j/number
-            end = root + (.15 if species!="willow" else .075)*(1-.5*root)
-            path = v-root-(end-root)*np.minimum(across,1)**.77
+            root = .035 + .82*j/number
+            if species=="oak":
+                root=(.025,.115,.26,.43,.60,.77)[j]
+            reach = {"birch":.22,"oak":.15,"maple":.12,"willow":.12,"poplar":.25}[species]
+            end = root + reach*(1-.5*root)
+            lateral=np.minimum(across,1)
+            arc=lateral**1.45 if species in ("willow","poplar") else lateral**.85
+            path = v-root-(end-root)*arc
             ribs = np.maximum(ribs,.66*np.exp(-(path*p.length/.00023)**2)
                               *np.clip(1-across,0,1)**.35)
-        tissue = .21+.57*ribs+.12*patches+.09*fine
-        pigment = .98+.21*patches+.09*fine+.11*ribs
-        thickness = .24+.61*ribs+.09*patches
+        # Small reticulate veins connect adjacent laterals. Jitter their cell
+        # sites in metric coordinates so the pattern stays fixed on a blade.
+        spacing = {"birch":.0013,"oak":.0022,"maple":.0020,"willow":.0010,"poplar":.0016}[species]
+        cx = x/spacing+.23*patches
+        cy = v*p.length/(spacing*1.35)-.42*np.abs(cx)+.26*patches
+        ix,iy=np.floor(cx),np.floor(cy)
+        first=np.full_like(cx,np.inf); second=first.copy()
+        for dy in (-1,0,1):
+            for dx in (-1,0,1):
+                gx,gy=ix+dx,iy+dy
+                def jitter(a,b):
+                    return np.mod(np.sin(gx*a+gy*b+variant*7.7)*43758.5453,1)
+                distance=(gx+.18+.64*jitter(13.71,37.13)-cx)**2+(gy+.18+.64*jitter(23.41,17.73)-cy)**2
+                second=np.minimum(second,np.maximum(first,distance))
+                first=np.minimum(first,distance)
+        net=np.exp(-((np.sqrt(second)-np.sqrt(first))/.066)**2)
+        tissue = .22+.46*ribs+.048*net+.08*patches+.035*fine
+        pigment = .96+.19*patches+.055*fine+.14*ribs-.038*net
+        thickness = .24+.60*ribs+.14*net+.08*patches
         bound = .00024
     age = (1.,1.10,.88)[variant]
     color = np.clip(pigment[...,None]*np.asarray(p.pigment)*[1.04,age,.96],0,1)
+    if not p.needle:
+        # Sparse marginal wear follows the veins and varies between growth stages.
+        scars=np.zeros_like(v)
+        for _ in range((5,2,11)[variant]):
+            cy=rng.uniform(.09,.90)
+            cx=.5+rng.choice((-1,1))*leaf_half_width(species,cy)*rng.uniform(.72,.97)
+            radius=rng.uniform(.00022,.00080)
+            d=((u-cx)*p.width/radius)**2+((v-cy)*p.length/(radius*1.3))**2
+            scars=np.maximum(scars,np.exp(-d))
+        color += scars[...,None]*(np.array([.40,.28,.14])-color)*.63
+        thickness=np.clip(thickness+.16*scars,0,1)
     blend = np.clip((chart-p.collar_v)/.023,0,1)
     base = np.asarray(p.pigment)*[1.13,1.04,.89]
     color = base + (color-base)*blend[...,None]
