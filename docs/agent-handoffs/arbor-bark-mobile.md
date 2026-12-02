@@ -85,3 +85,6 @@ Before median / P95 (ms): cpuFrameMs 0.58 / 0.79, gpuMs 5.46 / 14.56, submission
 After median / P95 (ms): cpuFrameMs 0.57 / 0.73, gpuMs 4.55 / 10.85, submissionIntervalMs 9.98 / 12.25. Intervals above 16.7 ms: 6/357.
 
 Reproduce with the two successive scene cooks and the command in the verification report. The current material was tested on Mac only.
+
+## CPU scaling on repeated specimens
+Measure the production two-object tour and 16/64-object layouts with shared geometry, identical sun shadows and matched camera samples.

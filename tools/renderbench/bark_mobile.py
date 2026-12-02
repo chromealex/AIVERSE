@@ -211,7 +211,7 @@ def main():
         if suffix:
             scene["macroMode"] = "auto"
         if variant == "after":
-            scene["modelOptimization"] = dict(lod=True, instancing=False, rigidHeroTriangleBudget=90000, rigidHeroRadiusMetres=.055)
+            scene["modelOptimization"] = dict(lod=True, instancing=True, multiDraw=True, rigidHeroTriangleBudget=90000, rigidHeroRadiusMetres=.055)
         write_json(folder/(variant+".json"), scene)
 
 

@@ -2290,6 +2290,7 @@ public:
         return cmd_ != nil;
     }
     void beginFrameInternal(int w,int h,bool present) {
+        captureIndirectUniforms_ = supportsMultiDrawIndirect();
         fbW_ = w; fbH_ = h;
         dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER);
         (void)transientGpuBudget();
@@ -3016,6 +3017,8 @@ public:
     struct UniformPage { id<MTLBuffer> buffer; };
     std::vector<UniformPage> uniformPages_[kFramesInFlight];
     size_t uniformPage_=0, uniformOffset_=0;
+    // Backend opt-ins and device capabilities are shared by all uploads in a frame.
+    bool captureIndirectUniforms_ = false;
     bool gpuIcbUniformBinding_ = false;
     size_t gpuIcbInstanceUploadedBytes_ = 0;
     void setGpuIcbUniformBinding(bool enabled) override { gpuIcbUniformBinding_ = enabled; }
@@ -3025,7 +3028,7 @@ public:
         // ICB commands cannot inherit setVertexBytes/setFragmentBytes when
         // inheritBuffers=NO. Capture the exact bytes to give each command a
         // stable MTLBuffer instead. This is used only in experimental ICB mode.
-        if (supportsMultiDrawIndirect() && slot >= 0 && slot < 8)
+        if (captureIndirectUniforms_ && slot >= 0 && slot < 8)
             indirectUniformSnapshots_[slot].assign(static_cast<const uint8_t*>(data),
                                                    static_cast<const uint8_t*>(data) + size);
         if(size>4096 || gpuIcbUniformBinding_) {

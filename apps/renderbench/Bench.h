@@ -743,10 +743,10 @@ struct Bench {
             renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
             renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
             renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
-            // Compare the same native ordinary source route in both demo
-            // modes. Do not silently let MACRO-off enter GPU ICB/MDI.
+            // Paired MACRO controls default to direct draws; a recipe can
+            // opt into the renderer's CPU-authored indirect groups.
             if(config.has("macroMode")){
-                renderer.setModelMultiDrawEnabled(false);
+                renderer.setModelMultiDrawEnabled(optim.getBool("multiDraw",false));
                 renderer.setGpuAuthoredDrawEnabled(false);
             }
             renderer.setShadowQuality(options.profile=="low"?ShadowQuality::Low:ShadowQuality::High);
@@ -1401,6 +1401,8 @@ struct Bench {
             r.set("rigidHeroDenials",Json::number(int64_t(stats.rigidHeroDenials)));
             r.set("cameraShadowLimitedLod",Json::number(int64_t(stats.cameraShadowLimitedLod)));
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
+            r.set("mdiSubmissions",Json::number(int64_t(stats.multiDrawSubmissions)));
+            r.set("mdiCommands",Json::number(int64_t(stats.indirectCommands)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
             if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?std::vector<const render::GeometryScene*>{&geometryScene}:streaming.residentGeometryScenes()));

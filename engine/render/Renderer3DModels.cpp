@@ -44,6 +44,7 @@
 #include "ModelVertexStreamOverride.h"
 
 #include <algorithm>
+#include <optional>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -1758,6 +1759,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             modelLodReport_.back().persistentId = d.persistentId;
         }
     }
+    std::optional<float> drawFadeWidth;
     for (int n : m->order) {
         if(d.nodeMask&&!(*d.nodeMask)[size_t(n)])continue;
         const Node& node = m->nodes[size_t(n)];
@@ -1906,9 +1908,15 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                     ? .5f * float(sceneH_) * error * focal / dist * modelLodScale_
                     : std::numeric_limits<float>::infinity();
             }
-            const bool opaque = d.tint.w>=.99f && d.dissolve<=0 && !transparentItem(d.flags) &&
-                std::none_of(mats.begin(),mats.end(),[](const Material& mat){return alphaBlended(mat.alpha) || mat.transparent;});
-            const float fadeWidth = opaque && !m->geometry && matQuality_!=MaterialQuality::Low ? modelLodFadeWidth_ : 0;
+            if (!drawFadeWidth) {
+                const bool canFade = !m->geometry && matQuality_ != MaterialQuality::Low &&
+                    d.tint.w >= .99f && d.dissolve <= 0 && !transparentItem(d.flags) &&
+                    std::none_of(mats.begin(), mats.end(), [](const Material& mat) {
+                        return alphaBlended(mat.alpha) || mat.transparent;
+                    });
+                drawFadeWidth = canFade ? modelLodFadeWidth_ : 0.f;
+            }
+            const float fadeWidth = *drawFadeWidth;
             if (independentLod && d.lodLevel < 0 && rigidHeroTriangleBudget_ && rigidHeroRadius_ > 0) {
                 // Distance to the transformed section bounds. An elongated section
                 // can come close at either end while its centre is still distant.
@@ -2019,6 +2027,11 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         const double techniqueDistance = techniques
             ? length(nodeWorld.transformPoint((baseMesh.boundsMin + baseMesh.boundsMax) * 0.5f) - camPos_)
             : 0.0;
+        // All primitives in this selected mesh share its flattened base index.
+        size_t primitiveBase = cache ? cache->primitiveOffsets[size_t(meshIndex)] : 0;
+        if (!cache)
+            for (int mesh = 0; mesh < meshIndex; ++mesh)
+                primitiveBase += m->meshes[size_t(mesh)].primitives.size();
         auto addItem = [&](const Primitive& p, uint8_t shadowRole, uint8_t materialRole = 0,
                            uint32_t originalPrimitive=UINT32_MAX) {
             if(shadowOnly) {
@@ -2121,9 +2134,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                     }
                 }
             }
-            size_t pi = cache?cache->primitiveOffsets[size_t(meshIndex)]:0;
-            if(!cache)for (int mesh = 0; mesh < meshIndex; ++mesh) pi += m->meshes[size_t(mesh)].primitives.size();
-            it.geometryPrimitive = shadowRole == 2 || materialRole == 2 ? 0 : pi + size_t(&p - m->meshes[size_t(meshIndex)].primitives.data());
+            it.geometryPrimitive = shadowRole == 2 || materialRole == 2 ? 0 : primitiveBase + originalPrimitive;
             const int materialIndex = std::clamp(mi, 0, int(mats.size()) - 1);
             it.model = m; it.prim = &p; it.materialIndex = materialIndex;
             it.mat = &mats[size_t(materialIndex)];
@@ -2160,7 +2171,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                         for (int col = 0; col < 4; ++col) dst[j * 12 + size_t(r) * 4 + size_t(col)] = palette_[j].at(r, col);
                 it.world = d.world;
             } else {
-                it.world = cache?cache->transforms[size_t(n)]:d.world * world[size_t(n)];
+                it.world = nodeWorld;
             }
             if (!customVertexStream && p.morphTargets > 0 &&
                 p.morphTargets <= kMaxMorphTargets && m->morphTex.valid()) {
