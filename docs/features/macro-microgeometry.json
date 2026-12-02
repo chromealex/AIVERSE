@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/handoffs/pr276-terra-tree.md",
     "docs/handoffs/pr276-grain-placement.md",
     "engine/render/MacroSedimentSampling.h",
     "docs/handoffs/pr276-ground-mesoscale.md",
