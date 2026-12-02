@@ -75,3 +75,13 @@ Individual new route interval P95s in order (ms): 15.34, 11.95, 19.00. See [inte
 
 ## Tip detail sampling correction
 Compare a denser close material chart against 7987db62f at the same tip and along the full route.
+
+Published 7987db62f is the before material. Tested cook e45bea5c5593035dbae0618bc09e665247b6a7ef on the same Mac Metal Release binary (renderer 43751dda1). A PRISMA-focus-off capture of the previous material preserved the soft near bark. Changing only its chart frequency in a diagnostic produced resolved boundaries. Final hero colour, normals and height share a 40 × 60 mm repeat; 4096² pigment gives 9.8 × 14.6 µm per texture sample. Worn openings and irregular raised plate shoulders use the same material coordinates. Coarser materials keep their original chart. The existing per-section distance and triangle budgets apply. A size-matched crop is in [the comparison](../evidence/arbor-bark-density/comparison.png); the [focus-off diagnostic](../evidence/arbor-bark-density/previous-focus-off.png) is a full frame. Raw [route samples](../evidence/arbor-bark-density/frames.json.gz) accompany the [verification](../evidence/arbor-bark-density-metal.json).
+
+Three paired 120-frame tours per version on M3 Ultra, HDR 960 × 540. Camera and sun-shadow triangle counts matched frame by frame. In the first new tour the overview and return have zero tier-3 draws; the tip has three. These counters measure submitted work. Resident image memory and whole-frame GPU time are distinct.
+
+Before median / P95 (ms): cpuFrameMs 0.58 / 0.79, gpuMs 5.46 / 14.56, submissionIntervalMs 10.00 / 17.81. Intervals above 16.7 ms: 19/357.
+
+After median / P95 (ms): cpuFrameMs 0.57 / 0.73, gpuMs 4.55 / 10.85, submissionIntervalMs 9.98 / 12.25. Intervals above 16.7 ms: 6/357.
+
+Reproduce with the two successive scene cooks and the command in the verification report. The current material was tested on Mac only.

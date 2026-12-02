@@ -10,6 +10,15 @@
     "docs/agent-handoffs/arbor-bark-specimens.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/arbor-bark-density-metal.json",
+    "docs/evidence/arbor-bark-density-metal.log.txt",
+    "docs/evidence/arbor-bark-density/after.png",
+    "docs/evidence/arbor-bark-density/before.png",
+    "docs/evidence/arbor-bark-density/cap2.png",
+    "docs/evidence/arbor-bark-density/comparison.png",
+    "docs/evidence/arbor-bark-density/frames.json.gz",
+    "docs/evidence/arbor-bark-density/previous-focus-off.png",
+    "docs/evidence/arbor-bark-density/summary.json",
     "docs/evidence/arbor-bark-mobile-pr276-metal.json",
     "docs/evidence/arbor-bark-mobile-pr276-metal.log.txt",
     "docs/evidence/arbor-bark-mobile/iphone-after-0.webp",
@@ -61,8 +70,7 @@
     "tools/renderbench/ios/main.mm",
     "tools/renderbench/measure_bark_mobile.py",
     "tools/renderbench/measure_bark_plates.py",
-    "tools/renderbench/verify_bark_mobile.py",
-    "docs/evidence/arbor-bark-density/summary.json"
+    "tools/renderbench/verify_bark_mobile.py"
   ],
   "traits": {
     "editable": false,
@@ -230,6 +238,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-plates-integrated-metal.json"
+    "docs/evidence/arbor-bark-density-metal.json"
   ]
 }
