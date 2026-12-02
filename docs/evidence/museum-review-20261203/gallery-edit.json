@@ -5,7 +5,7 @@
   "frames": 2270,
   "shots": [
     {
-      "clip": "first/0.mp4",
+      "clip": "atrium-opening/opening.mp4",
       "startFrame": 0,
       "frames": 120
     },
@@ -80,9 +80,110 @@
       "frames": 168
     },
     {
-      "clip": "rooms-final/10.mp4",
+      "clip": "atrium-opening/return.mp4",
       "startFrame": 2174,
       "frames": 96
     }
-  ]
+  ],
+  "openingCamera": {
+    "tour": {
+      "shots": [
+        {
+          "name": "settle",
+          "duration": 1.5,
+          "from": {
+            "eye": [
+              5.45,
+              3.15,
+              4.15
+            ],
+            "target": [
+              0,
+              4.55,
+              0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              5.45,
+              3.15,
+              4.15
+            ],
+            "target": [
+              0,
+              4.55,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        },
+        {
+          "name": "return",
+          "duration": 4,
+          "from": {
+            "eye": [
+              5.45,
+              3.15,
+              4.15
+            ],
+            "target": [
+              0,
+              4.55,
+              0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              4.05,
+              3.5,
+              4.95
+            ],
+            "target": [
+              0,
+              4.6,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        },
+        {
+          "name": "opening",
+          "duration": 5,
+          "from": {
+            "eye": [
+              4.05,
+              3.5,
+              4.95
+            ],
+            "target": [
+              0,
+              4.6,
+              0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              2.4,
+              3.75,
+              5.5
+            ],
+            "target": [
+              0,
+              4.68,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        }
+      ]
+    },
+    "minimumClearanceToWelcomeSignMetres": 1.65,
+    "loopJoinSourceFrames": [
+      131,
+      132
+    ]
+  }
 }
