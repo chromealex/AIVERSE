@@ -78,20 +78,30 @@ static void fineContactCase(){
     const auto render=[&](auto snapshot){return snapshot->fine==fine->fine;}; // test oracle, not a renderer
     assert(!publication.publish(fine,2,targets,proof,render));
     assert(scene.valid(coarseHandle)&&scene.bodyCount()==count);
-    assert(publication.publish(fine,2,targets,proof,render,true));
+    bool giReady=false;uint64_t lastGiEpoch=0;
+    std::shared_ptr<const tw::PlanetSnowSurfaceSnapshot> giSnapshot;
+    const auto gi=[&](auto snapshot,uint64_t epoch){giSnapshot=std::move(snapshot);lastGiEpoch=epoch;return giReady;};
+    assert(!publication.publish(fine,2,targets,proof,render,true,gi)&&!publication.ready());
+    const auto pendingHandle=terrain.handle(0,0,0);
+    assert(giSnapshot==fine&&lastGiEpoch==2&&!scene.valid(coarseHandle));
+    giReady=true;
+    assert(publication.publish(fine,2,targets,proof,render,true,gi)&&publication.ready());
+    assert(terrain.handle(0,0,0)==pendingHandle);
     const auto fineHit=scene.raycast(origin,delta);
     assert(fineHit.body!=physics::kNoBody&&fineHit.fraction>oldHit.fraction);
     const auto detailedHandle=terrain.handle(0,0,0);
     assert(!scene.valid(coarseHandle)&&scene.valid(farHandle)&&scene.bodyCount()==count);
-    assert(publication.publish(repeat,2,targets,proof,render,true)&&terrain.handle(0,0,0)==detailedHandle);
+    assert(publication.publish(repeat,2,targets,proof,render,true,gi)&&terrain.handle(0,0,0)==detailedHandle);
     const auto melt=[](const World&,const PlanetSnowSite& site,uint64_t tick,PlanetSnowWeather& weather){
         weather.key=site.key;weather.climateTick=tick;weather.temperature=80_fx;return true;
     };
     assert(advancePlanetSnowpack(world,*source,2,melt)&&advancePlanetSnowContacts(world,*source,2));
     const auto dry=tw::freezePlanetSnowFineSurface(world,source,fineConfig,fine);
     assert(dry&&!dry->fine&&dry->geometry==source);
-    assert(!publication.publish(dry,3,{},proof,[](auto){return true;}));
-    assert(publication.publish(dry,3,targets,proof,[](auto){return true;}));
+    assert(!publication.publish(dry,3,{},proof,[](auto){return true;},false,gi));
+    assert(!publication.publish(dry,3,targets,proof,[](auto){return true;})); // GI cannot be silently omitted
+    assert(publication.publish(dry,3,targets,proof,[](auto){return true;},false,gi));
+    assert(giSnapshot==dry&&lastGiEpoch==3);
     assert(!scene.valid(detailedHandle)&&scene.valid(farHandle)&&scene.bodyCount()==count&&source->corners==original);
     assert(terrain.reset(scene)&&scene.bodyCount()==0);
 }
