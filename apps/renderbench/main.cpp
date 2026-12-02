@@ -24,10 +24,18 @@ int aiverseMain(int argc,char** argv) {
         setenv("AIVERSE_BENCH_QUICK","1",0);
         setenv("AIVERSE_PRISMA_AUTO_EXPOSURE","1",0);
         setenv("AIVERSE_RENDER_SCALE","0.25",0);
+#elif defined(__EMSCRIPTEN__)
+        const char* args[]={"Museum","--scene","/content/scene.json","--walk","--profile","full","--output","/tmp/museum.json"};
+        auto options=aiverse::bench::Options::parse(8,args);
 #else
         auto options=aiverse::bench::Options::parse(argc,argv);
 #endif
+#ifdef __EMSCRIPTEN__
+        // The web runtime loads IndexedDB and starts the frame loop after main returns.
+        static aiverse::bench::Bench bench(options);
+#else
         aiverse::bench::Bench bench(options);
+#endif
         bench.ownsFrame=false; // platform::run wraps the callback in beginFrame/endFrame
 #if defined(__APPLE__)
         {   // packaged Metal libraries / pipeline archive of the scene (museum_metal.py): read before any shader
@@ -37,7 +45,7 @@ int aiverseMain(int argc,char** argv) {
         }
 
 #endif
-        aiverse::gfx::Device* device=nullptr;
+        static aiverse::gfx::Device* device=nullptr;
         aiverse::platform::AppConfig c;c.title=bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
         // --gfx gl|vulkan picks the RHI backend (AIVERSE_GFX wins, GraphicsSettings.h). Windows starts on Vulkan
         // (LUMA GPU corridor, planar mirror, compute passes); the platform falls back to OpenGL when no Vulkan
@@ -47,7 +55,7 @@ int aiverseMain(int argc,char** argv) {
         if(c.graphics.empty())c.graphics="vulkan";
 #endif
         aiverse::platform::AppCallbacks cb;
-        aiverse::bench::BenchSplash splash;   // --walk: engine loading screen while the scene loads (BenchSplash.h)
+        static aiverse::bench::BenchSplash splash;   // --walk: engine loading screen while the scene loads (BenchSplash.h)
         cb.init=[&](aiverse::gfx::Device& d){device=&d;
             const auto b=d.info().backend;
             std::fprintf(stderr,"[renderbench] graphics backend: %s\n",d.info().name.c_str());

@@ -138,7 +138,8 @@ struct BenchStreaming {
         const unsigned hw = std::thread::hardware_concurrency();
         return std::clamp<size_t>(hw ? hw / 2 : 2, 2, 8);
     }
-    scene::SceneResourceBackend backend{{.stagingBytes = size_t(4) << 30, .residentBytes = size_t(8) << 30,
+    scene::SceneResourceBackend backend{{.stagingBytes = sizeof(size_t)>4?size_t(uint64_t(4)<<30):size_t(256)<<20,
+        .residentBytes = sizeof(size_t)>4?size_t(uint64_t(8)<<30):size_t(768)<<20,
                                          .maxConcurrent = defaultWorkers(), .maxEntries = 1024}};
 
     static render::float3 v3(const Json& j, const char* what) {
