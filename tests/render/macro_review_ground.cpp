@@ -1,4 +1,5 @@
 #include "apps/renderbench/MacroFlyCamera.h"
+#include "apps/renderbench/ShadowGeometry.h"
 #include <cmath>
 #include <cstdio>
 
@@ -45,5 +46,28 @@ int main() {
         if(flight.eye.y<std::max(0.f,.5f*flight.eye.x)+.00024f)return 5;
     }
     if(flight.eye.x<=.5f)return 6;
+    // Two neighbouring materials export different maximum upward relief.
+    render::Model model;
+    model.materials.resize(2);model.nodes.resize(1);model.nodes[0].mesh=0;
+    model.meshes.resize(1);model.bindWorld.push_back(render::mat4::identity());
+    model.vertices.resize(6);model.indices={0,1,2,3,4,5};
+    const std::array<std::string,2> names={"sand","soil"};
+    const std::array<float,2> bounds={.00042f,.00055f};
+    for(size_t i=0;i<names.size();++i){
+        auto& m=model.materials[i];m.name=names[i];
+        m.macro.mode=render::macro::MaterialMode::NormalHeight;m.macro.maxDisplacementMetres=bounds[i];
+        render::Primitive p;p.firstIndex=uint32_t(3*i);p.indexCount=3;p.material=int(i);
+        model.meshes[0].primitives.push_back(p);
+        const float x=float(i);
+        model.vertices[3*i].pos={x,0,0};model.vertices[3*i+1].pos={x,0,1};model.vertices[3*i+2].pos={x+1,0,0};
+    }
+    render::StaticShadowGeometry mixed;
+    bench::appendReviewGroundGeometry(mixed,model,names,.00025f);
+    flight.setTerrain(std::move(mixed),.00025f);
+    for(size_t i=0;i<names.size();++i){
+        flight.eye={float(i)+.2f,-1,.2f};
+        flight.constrainToTerrain();
+        if(std::abs(flight.eye.y-(bounds[i]+1.6f*flight.camera().zNear))>1.e-6f)return 7;
+    }
     std::puts("Macro review terrain: descent, seam, uphill flight and ascent passed");
 }

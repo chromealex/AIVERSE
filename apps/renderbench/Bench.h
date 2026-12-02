@@ -489,7 +489,7 @@ struct Bench {
                         if(materials.empty()||!std::isfinite(clearance)||clearance<0||clearance>1)
                             throw std::runtime_error("invalid review ground settings");
                         StaticShadowGeometry mesh;
-                        appendCollisionGeometry(mesh,*model,mat4::identity(),materials);
+                        appendReviewGroundGeometry(mesh,*model,materials,float(clearance));
                         report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
                         reviewFly.setTerrain(std::move(mesh),float(clearance));
                         reviewCamera=reviewFly.camera();

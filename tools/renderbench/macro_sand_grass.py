@@ -19,6 +19,7 @@ SEED = 20261201
 # float32 rounding on the flat trail, even at submicrometre pixel footprints.
 SAND_TILE = (1./32., 1./32.)
 ROOT_DEPTH = .0008
+SOIL_RELIEF = .00055
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
@@ -78,10 +79,10 @@ def terrain_color(x,z,kind):
     q=.87+.13*(.7*a+.3*b)
     if kind=="trail":
         distance = min(x-edge(z,-1),edge(z,1)-x)
-        t = min(1.,max(0.,(distance+FEATHER)/(FEATHER+.095)))
+        t = min(1.,max(0.,distance/FEATHER))
         t=t*t*(3.-2.*t)
-        # Match the olive-brown soil base colour at the outer seam.
-        return tuple(q*(lo+(1.-lo)*t) for lo in (.33,.41,.27))+(1.,)
+        # Tint the narrow quartz shoulder towards the dry earth at the seam.
+        return tuple(q*(lo+(1.-lo)*t) for lo in (.30,.20,.14))+(1.,)
     return (.89+.10*a,.87+.12*a,.83+.14*b,1.)
 
 
@@ -194,11 +195,12 @@ def maps(out):
     # value noise. Mips aggregate this pattern as real grain detail fades.
     sand_color,sand_h,sand_rough=sand_bed(rng)
     sand=pbr("sand",sand_color,sand_h,sand_rough,SAND_TILE,SAND_RELIEF,False)
-    soil_noise = noise(rng,37,41)
-    soil_fine = noise(rng,83,79)
-    soil_color = np.array([.074,.089,.036]) + (.55*soil_noise+.45*soil_fine)[...,None]*np.array([.072,.081,.047])
-    soil = pbr("soil",soil_color,.00025*(2*soil_noise-1),.85+.10*soil_fine,
-               SAND_TILE,.00035,False)
+    # Keep the authored wind/leaf map sequence across soil material revisions.
+    noise(rng,37,41)
+    noise(rng,83,79)
+    from soil_surface import soil_surface
+    soil_color,soil_height,soil_rough=soil_surface(SIZE,SOIL_RELIEF)
+    soil=pbr("soil",soil_color,soil_height,soil_rough,SAND_TILE,SOIL_RELIEF,True)
 
     u, v = np.meshgrid((np.arange(SIZE)+.5)/SIZE, (np.arange(SIZE)+.5)/SIZE)
     variation = noise(rng, 9, 3)
@@ -300,7 +302,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12, node=
         arc += float(np.linalg.norm(center-previous))
         previous = center
         # The basal sheath emerges gradually from the soil before the blade widens.
-        collar = .34 + .66*min(1.,t/.16)
+        collar = .12 + .88*min(1.,t/.20)
         half = .5*width*collar*max(.085, (1-t)**.60)*(.84+.16*math.sin(math.pi*t))
         for k in (-1, 0, 1):
             p = center + side*(k*half)
@@ -349,7 +351,10 @@ def build(out):
                         appearance=dict(strength=.48,chroma=.10,firstScaleMetres=.00040,
                                         minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
-    soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps)
+    soil_profile = dict(version=1, mode="normalHeight", tileMetres=list(SAND_TILE),
+                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=2,
+                        heightTexture=tex(soil_maps["height"]))
+    soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
                         maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
                         heightTexture=tex(grass["height"]),
@@ -379,8 +384,8 @@ def build(out):
     meadow_fractions=[0.,.006,.015,.025,.04,.06,.10,.17,.27,.40,.55,.72,.86,1.]
     for j in range(0,len(Z)-1,5):
         e=min(j+5,len(Z)-1)
-        left=lambda z:edge(z,-1)-FEATHER
-        right=lambda z:edge(z,1)+FEATHER
+        left=lambda z:edge(z,-1)
+        right=lambda z:edge(z,1)
         objects.append(("Sand_%03d"%j,ground(left,right,j,e,trail_fractions,"trail"),sm))
         objects.append(("MeadowL_%03d"%j,ground(lambda z:-WORLD_HALF_WIDTH,left,j,e,
                         [1.-t for t in reversed(meadow_fractions)],"meadow"),soil))
@@ -625,9 +630,9 @@ def build(out):
                     pathLengthMetres=float(Z[-1]-Z[0]), landscapeWidthMetres=2*WORLD_HALF_WIDTH,
                     trailSections=[dict(z=float(z),left=edge(float(z),-1),right=edge(float(z),1),
                                         y=path_height(float(z))) for z in Z],
-                    sandProfile=sand_profile, grassProfile=leaf_profile,
+                    sandProfile=sand_profile, soilProfile=soil_profile, grassProfile=leaf_profile,
                     sandSitesPerSquareMetre=1./(SAND_CELL*SAND_CELL),
-                    maps=records, unboundAuthoringMaps=["sand_height","soil_height",
+                    maps=records, unboundAuthoringMaps=["sand_height",
                                                          "grass_direction","grass_density"],
                     densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
     dump(out/"asset-manifest.json", manifest)
