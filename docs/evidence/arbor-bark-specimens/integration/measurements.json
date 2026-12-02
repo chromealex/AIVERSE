@@ -1,0 +1,94 @@
+{
+  "galleryBase": "124d3352811ce5793dd6e44a0c6296a5bc8224f5",
+  "testedMerge": "7ece654f07bdcc4c834fbace03dcb7598c796f88",
+  "geometry": {
+    "bare": {
+      "triangles": 92160
+    },
+    "moss": {
+      "shoots": 1949,
+      "leaves": 23388,
+      "rootGapMm": [
+        -0.12000000000014668,
+        -0.11999999999985454
+      ],
+      "triangles": 388408
+    },
+    "vine": {
+      "nodes": 9,
+      "turns": 2.2972603187601033,
+      "innerRingTangentPlaneGapMm": [
+        -0.213671457338621,
+        -0.10346052109544808
+      ],
+      "samples": 641,
+      "triangles": 120188
+    }
+  },
+  "views": {
+    "moss-overview": {
+      "bare": {
+        "gpuMedianMs": 0.851,
+        "gpuP95Ms": 0.98,
+        "drawCalls": 2,
+        "captureSHA256": "a773ffaf05d910caa1a8e96bd4a4878346cca6152a70d0b4d281757651cf04cc"
+      },
+      "moss": {
+        "gpuMedianMs": 3.585,
+        "gpuP95Ms": 3.862,
+        "drawCalls": 4,
+        "captureSHA256": "06e070159f02513dd316c52ac48512b29b0fcb5fc946a951e9bb7e045c8e0d01"
+      }
+    },
+    "moss-macro": {
+      "bare": {
+        "gpuMedianMs": 0.618,
+        "gpuP95Ms": 0.78,
+        "drawCalls": 2,
+        "captureSHA256": "b8a3377113a17efe2c428e3f6c102d3e2daacf0e388738c2ae69277600efc821"
+      },
+      "moss": {
+        "gpuMedianMs": 3.368,
+        "gpuP95Ms": 4.06,
+        "drawCalls": 4,
+        "captureSHA256": "317f7593996c857c65111c39cbd178513dde1b717dd5490e9ae92d3817347817"
+      }
+    },
+    "vine-overview": {
+      "bare": {
+        "gpuMedianMs": 0.814,
+        "gpuP95Ms": 0.946,
+        "drawCalls": 2,
+        "captureSHA256": "ce24bf521ba282e428967fd8f99f1d345aecf60dfeaab963cbb91430c0ac7609"
+      },
+      "vine": {
+        "gpuMedianMs": 1.491,
+        "gpuP95Ms": 1.682,
+        "drawCalls": 5,
+        "captureSHA256": "bb22dc93b37b4b4b0954af7bf5a5757f9fe4ffde22066898613fd70cf942b532"
+      }
+    },
+    "vine-macro": {
+      "bare": {
+        "gpuMedianMs": 0.572,
+        "gpuP95Ms": 0.779,
+        "drawCalls": 2,
+        "captureSHA256": "f19dfdc16bb2fdbb7fed61cb56d61e48053311f0d7b5a29c72369869c4de25bf"
+      },
+      "vine": {
+        "gpuMedianMs": 0.933,
+        "gpuP95Ms": 1.042,
+        "drawCalls": 5,
+        "captureSHA256": "4b4434d7d41d2ef8561bd92882fcd47d48dec206f68c5e4e2198d6484b0c1e34"
+      }
+    }
+  },
+  "device": "Metal Apple M3 Ultra",
+  "rendererRevision": "v3.1.0-2347-gfd2db597e",
+  "samples": 60,
+  "warmup": 12,
+  "resolution": [
+    960,
+    540
+  ]
+}

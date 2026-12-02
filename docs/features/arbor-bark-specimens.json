@@ -9,7 +9,15 @@
     "docs/devlog/systems.json",
     "docs/evidence/arbor-bark-specimens-mac.json",
     "docs/evidence/arbor-bark-specimens-mac.log.txt",
+    "docs/evidence/arbor-bark-specimens-pr276-integration.json",
+    "docs/evidence/arbor-bark-specimens-pr276-integration.log.txt",
     "docs/evidence/arbor-bark-specimens/comparison.jpg",
+    "docs/evidence/arbor-bark-specimens/integration/comparison.jpg",
+    "docs/evidence/arbor-bark-specimens/integration/measurements.json",
+    "docs/evidence/arbor-bark-specimens/integration/moss-macro.png",
+    "docs/evidence/arbor-bark-specimens/integration/moss-overview.png",
+    "docs/evidence/arbor-bark-specimens/integration/vine-macro.png",
+    "docs/evidence/arbor-bark-specimens/integration/vine-overview.png",
     "docs/evidence/arbor-bark-specimens/measurements.json",
     "docs/evidence/arbor-bark-specimens/moss-macro.png",
     "docs/evidence/arbor-bark-specimens/moss-overview.png",
@@ -95,7 +103,8 @@
       "note": "Eight fixed-camera GPU runs, 60 measured frames each.",
       "evidence": [
         "docs/agent-handoffs/arbor-bark-specimens.md",
-        "docs/evidence/arbor-bark-specimens/measurements.json"
+        "docs/evidence/arbor-bark-specimens/measurements.json",
+        "docs/evidence/arbor-bark-specimens/integration/measurements.json"
       ]
     },
     "platforms": {
@@ -134,7 +143,8 @@
       "note": "Contact tolerances and byte-identical regeneration passed.",
       "evidence": [
         "docs/agent-handoffs/arbor-bark-specimens.md",
-        "tools/renderbench/bark_specimens.py"
+        "tools/renderbench/bark_specimens.py",
+        "docs/evidence/arbor-bark-specimens-pr276-integration.json"
       ]
     },
     "handoff": {
@@ -168,6 +178,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-specimens-mac.json"
+    "docs/evidence/arbor-bark-specimens-mac.json",
+    "docs/evidence/arbor-bark-specimens-pr276-integration.json"
   ]
 }
