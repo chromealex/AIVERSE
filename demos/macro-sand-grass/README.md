@@ -89,7 +89,7 @@ across the leaves at native screen resolution.
 
 All generated PBR PNGs are 512x512. BaseColor sRGB, normal/height/ORM linear.
 World-space vertex tint supplies broad sand/soil variation without changing
-MACRO's periodic metric normal chart. The meadow uses dry, compacted earth with patches of angular mineral grit. Its 31.25 mm tile binds signed height, tangent normals, albedo and roughness from the same material field. The M2 relief bound is 0.55 mm. Roots cross the indexed meadow mesh below that envelope. The sand shoulder meets the meadow along the same serialized vertex rows. Free-flight clearance follows each ground material’s own maximum upward relief plus the camera near-plane allowance.
+MACRO's periodic metric normal chart. The meadow uses dry, compacted earth with patches of angular mineral grit. Its 31.25 mm tile binds signed height, tangent normals, albedo and roughness from the same material field. The M2 relief bound is 0.55 mm. Roots cross the indexed meadow mesh below that envelope. The 17 cm shoulders sit inside the path. Each cell belongs to one indexed strip. The endpoint positions, normals, texture coordinates and RGB tint match the adjoining strips. The shared particle mix reads the soil fraction from vertex alpha and selects quartz or dry earth at a 0.55 mm chart scale. The centre of the trail uses the original granular quartz material. The HUD grain-site estimate counts candidate sites on the authored granular charts before particle selection. Free-flight clearance follows each ground material’s own maximum upward relief plus the camera near-plane allowance.
 ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
 reserves the occlusion texture slot for its authored thickness image.
 
