@@ -420,6 +420,9 @@ struct ModelDraw {
     // frontier, 0 = finest, fractional allowed). -1 = the renderer's own
     // MeshDef::lods choice. Never changes geometry, LOD choice or batching.
     float debugLodLevel = -1;
+    // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
+    // Does not enable ordinary motion, static packet or persistent GPU scene caches.
+    uint64_t macroReceiverPersistentId = 0;
 };
 
 enum DrawFlags : uint32_t {
@@ -2066,6 +2069,7 @@ private:
         float3 gpuLodBoundsMin{}, gpuLodBoundsMax{};
         mat4 world; float4 tint; float3 team; float flash; uint32_t flags; uint32_t flashColor = 0;
         uint64_t motionPersistentId = 0; // 0: transient, never tracked
+        uint64_t macroReceiverPersistentId = 0; // certified portable receiver domain
         int motionNodeIndex = -1;
         int32_t joints;     // offset into jointData_ (floats), -1 when not palette-skinned
         bool baked;         // skinned from the baked texture (rows in anim)
@@ -2116,6 +2120,7 @@ private:
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
     uint32_t macroStrataRayBound(const ModelItem& item,const GpuIndexedSelectionPacket& packet)const;
+    bool macroPortableReceiverCandidate(const ModelItem& item) const;
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
     // GPU ICB group index refers to the current frame's prepared token,
@@ -2649,6 +2654,7 @@ private:
     // Armed only around the original main opaque renderModels invocation.
     const gfx::PassDesc* macroReceiverMrtPass_=nullptr;
     bool macroTemporalTracking_=false;
+    bool macroPortableReplaySeen_=false; // always veto canonical fallback after local replay
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),

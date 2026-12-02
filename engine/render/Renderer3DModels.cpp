@@ -15,6 +15,7 @@
 #include "MacroTileModelShaders.h"
 #include "MacroSurfaceRayBinding.h"
 #include "MacroSurfaceRayPlanarModel.h"
+#include "MacroSurfaceRayStrataProof.h"
 #include "MacroSurfaceRayModelShaders.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
@@ -1996,6 +1997,10 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             it.dissolve = d.dissolve; it.teamGlow = d.teamGlow; it.outline = d.outline;
             it.rigid = rigid;
             it.motionPersistentId = d.persistentId;
+            // Deliberately disjoint from ordinary/static/RT identities. The
+            // portable host does not opt into cached original draw packets.
+            it.macroReceiverPersistentId = !d.persistentId&&!d.staticPacketRevision&&!d.staticCache?
+                d.macroReceiverPersistentId:0;
             it.motionNodeIndex = n;
             it.castShadow = !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 && it.mat->castShadow && !alphaBlended(it.mat->alpha) && !transparentItem(it.flags);
             it.inView = nodeView && !shadowOnly &&
@@ -2594,6 +2599,18 @@ uint64_t Renderer3D::macroIcbRayIndices(uint32_t ordinal,std::span<const uint32_
     return total;
 }
 
+bool Renderer3D::macroPortableReceiverCandidate(const ModelItem& it) const {
+    if(!dev_||!macro::surfaceRayStrataTemporalOptIn()||!it.model||!it.mat||!it.prim||
+       !it.model->hasPortableImageAlias()||!it.macroReceiverPersistentId||it.motionPersistentId||
+       it.gpuIndexed.valid()||it.gpuLodAvailable||!it.rigid||
+       it.firstIndex!=it.prim->firstIndex||it.indexCount!=it.prim->indexCount||
+       uint64_t(it.firstIndex)+it.model->gpuFirstIndex>UINT32_MAX||it.model->gpuBaseVertex>INT32_MAX)return false;
+    const auto& catalog=it.model->macroSurfaceRayStrataAliasCatalog;
+    return catalog&&catalog->liveDraw(*dev_,*it.model,*it.mat,it.meshIndex,it.primitiveIndex,
+        it.firstIndex,it.indexCount,it.model->vb,it.model->ib,it.firstIndex+it.model->gpuFirstIndex,
+        int32_t(it.model->gpuBaseVertex));
+}
+
 bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
         macro::TemporalReceiverSource& source,bool allowFrameLocal) const {
     const bool strata=cmd.kind==macro::SelectedOpaqueKind::StrataIndirect;
@@ -2603,16 +2620,27 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
        cmd.instancePalette||!canBindMacroTileModel(cmd))return false;
     const auto& it=modelItems_[cmd.sourceSlot];
     const bool portable=it.model->hasPortableImageAlias();
+    const bool portableReplay=portable&&!allowFrameLocal&&!cmd.gpuSelected()&&
+        macroPortableReceiverCandidate(it)&&cmd.cpu.indexCount==it.indexCount&&
+        cmd.cpu.firstIndex==uint64_t(it.firstIndex)+it.model->gpuFirstIndex&&
+        cmd.cpu.baseVertex==int32_t(it.model->gpuBaseVertex);
     if(portable){
         const auto proof=it.model->portableImageAliasProof.lock();
         const auto* original=proof?proof->source(dev_):nullptr;
-        if(!allowFrameLocal||!original||it.model->geometryRevision!=original->geometryRevision||
+        if((!allowFrameLocal&&!portableReplay)||!original||it.model->geometryRevision!=original->geometryRevision||
            it.model->materialRevision!=original->materialRevision||it.model->vb!=original->vb)return false;
     }
-    // A compact portable frontier can reuse index offsets across cuts.
-    // It is a current-only receiver until there is exact cut identity.
-    const bool frameLocal=strata||icb||portable||!it.motionPersistentId;
-    if(!it.inView||(frameLocal&&!allowFrameLocal)||it.motionNodeIndex<0||it.outline.w!=0.f||
+    // Only the actual certified CPU selected draw may get persistent
+    // graph identity. Uncertified neighbours are exact current-only
+    // occluders; MRT/ICB/GPU-selected and other aliases keep old policy.
+    std::shared_ptr<const macro::SurfaceRayTrianglePatch> portablePatch;
+    if(portableReplay&&cmd.surfaceRay&&macroSurfaceRayTemporal_&&macroSurfaceRayHistory_&&!cam_.obliqueClip)
+        portablePatch=macro::selectedSurfaceRayStrataPatch(*dev_,*it.model,*it.mat,
+            it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
+            cmd.cpu.firstIndex,cmd.cpu.baseVertex);
+    const bool pairedPortable=bool(portablePatch);
+    const bool frameLocal=strata||icb||(portable?!pairedPortable:!it.motionPersistentId);
+    if(!it.inView||(frameLocal&&!allowFrameLocal&&!portableReplay)||it.motionNodeIndex<0||it.outline.w!=0.f||
        it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
        !macro::rigidTemporalTransform(it.world))return false;
     if(strata){
@@ -2622,12 +2650,13 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
            cmd.gpuDrawCount!=packet.commandCapacity||
            cmd.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand))return false;
     }
-    // A selected frontier is not a stable primitive geometry revision.
-    // Even a persistent source entity must remain current-frame-only
-    // until the actual selected cut has a GPU-certified history identity.
-    // GeometryScene intentionally supplies persistentId=0 for its GPU
-    // packets; do not turn renderer/cache IDs back on to fake stability.
-    source.key={frameLocal?uint64_t(cmd.owner):it.motionPersistentId,
+    // Alias addresses, selected ordinals and physical index offsets may
+    // change with neighbouring LODs. Pin the exact immutable node patch
+    // in the proof; its namespace cannot be recycled while history lives.
+    if(pairedPortable)source.key={it.macroReceiverPersistentId,
+        uint64_t(reinterpret_cast<uintptr_t>(portablePatch.get())),uint32_t(it.motionNodeIndex),
+        portablePatch->mesh,portablePatch->primitive,portablePatch->firstIndex,portablePatch->indexCount,false,true};
+    else source.key={frameLocal?uint64_t(cmd.owner):it.motionPersistentId,
         uint64_t(reinterpret_cast<uintptr_t>(it.model)),uint32_t(it.motionNodeIndex),
         it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,frameLocal};
     source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
@@ -2655,22 +2684,41 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
         proof.firstIndex=cmd.cpu.firstIndex;proof.indexCount=cmd.cpu.indexCount;proof.baseVertex=cmd.cpu.baseVertex;
         proof.width=macroSurfaceRayWidth_;proof.height=macroSurfaceRayHeight_;
         proof.orthographic=cam_.ortho;proof.zeroToOne=clipDepthZeroToOne();
+        if(pairedPortable){
+            proof.strataPairedOnly=true;proof.trianglePatch=portablePatch;
+            proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(cmd.surfaceRay,&cmd.surfaceRay->program);
+        }
         if(macro::validSurfaceRayHistoryProof(proof)){
-            proof.planarChart=macro::selectedSurfaceRayPlanarChart(*it.model,*it.mat,
-                it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
-                cmd.cpu.firstIndex,cmd.cpu.baseVertex);
-            if(!proof.planarChart)proof.trianglePatch=macro::selectedSurfaceRayTrianglePatch(*it.model,*it.mat,
-                it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
-                cmd.cpu.firstIndex,cmd.cpu.baseVertex);
-            if(proof.planarChart||proof.trianglePatch)proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(
-                cmd.surfaceRay,&cmd.surfaceRay->program);
+            if(!portable){
+                proof.planarChart=macro::selectedSurfaceRayPlanarChart(*it.model,*it.mat,
+                    it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
+                    cmd.cpu.firstIndex,cmd.cpu.baseVertex);
+                if(!proof.planarChart)proof.trianglePatch=macro::selectedSurfaceRayTrianglePatch(*it.model,*it.mat,
+                    it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
+                    cmd.cpu.firstIndex,cmd.cpu.baseVertex);
+                if(proof.planarChart||proof.trianglePatch)proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(
+                    cmd.surfaceRay,&cmd.surfaceRay->program);
+            }
             source.graphHistory=std::move(proof);
         }
+    }
+    // A phase or proof failure cannot publish a persistent cluster key.
+    // Keep an exact native current-only blocker instead.
+    if(pairedPortable&&!source.graphHistory.strataPairedOnly){
+        source.key={uint64_t(cmd.owner),uint64_t(reinterpret_cast<uintptr_t>(it.model)),
+            uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,true};
+        source.historyEligible=false;
     }
     macro::TemporalMemberHash revision;
     if(source.graphCurrentOnly)revision.add(0x5355524647524159ull);
     revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
-    revision.add(cmd.vertex.id);revision.add(cmd.index.id);
+    revision.add(cmd.vertex.id);
+    if(source.graphHistory.strataPairedOnly){
+        revision.add(0x5354524154415041ull);revision.add(source.key.firstIndex);
+        revision.add(source.key.indexCount);revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+    }else{
+        revision.add(cmd.index.id);
+    }
     if(strata){
         const auto& packet=it.gpuIndexed;
         revision.add(packet.metadata.id);revision.add(packet.sourceFirstIndex);
@@ -2679,7 +2727,7 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
         // Diagnostic identity only; no mapping of GPU ICB across frames.
         revision.add(cmd.gpuArguments.id);revision.add(cmd.gpuOffset);
         revision.add(cmd.icbToken);revision.add(cmd.instanceOrdinal);
-    }else{
+    }else if(!source.graphHistory.strataPairedOnly){
         revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
         revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
     }
@@ -3124,8 +3172,11 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
     // An ordinary colour-only GPU-selected occluder can still change
     // coverage of a MACRO receiver. Keep canonical fallback conservative
     // whenever the view armed an opaque receiver/geometry inventory.
-    if(macroTemporalTracking_&&(gpuSelection||(item.model&&item.model->hasPortableImageAlias()))&&
-       macroSelectedCommands_.active()){
+    const bool portable=item.model&&item.model->hasPortableImageAlias();
+    const bool portableReplay=macroTemporalTracking_&&!gpuSelection&&portable&&
+        macroSelectedCommands_.active()&&macroPortableReceiverCandidate(item);
+    if(portableReplay)macroPortableReplaySeen_=true;
+    if(macroTemporalTracking_&&(gpuSelection||(portable&&!portableReplay))&&macroSelectedCommands_.active()){
         macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
     }
     if(macroTemporalTracking_&&tier>0){
@@ -3157,7 +3208,7 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         signature.add(item.lodInvert);
         // Unknown GPU-selected LOD/frontier, deformation, overrides and
         // dynamic material palettes cannot certify previous microgeometry.
-        const bool uncertain=gpuSelection||!model||model->hasPortableImageAlias()||!item.rigid||item.joints>=0||
+        const bool uncertain=gpuSelection||!model||(portable&&!portableReplay)||!item.rigid||item.joints>=0||
             item.baked||item.morph>=0||item.vertexOverride.valid()||item.displacedVertexSource||
             item.paletteMaterials||item.mat->shaderGraph||item.lodThreshold<1.f||item.lodInvert;
         // A separate pose-free identity is usable ONLY with complete
@@ -3345,7 +3396,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 // Baked-equivalent materials can still contain DISTINCT
                 // graphs: never specialize a mixed batch from its leader.
                 compatible=member.model==it.model&&member.mat&&member.prim&&member.rigid&&
-                    (!macroTemporalTracking_||(!member.model->hasPortableImageAlias()&&!member.gpuIndexed.valid()))&&
+                    (!macroTemporalTracking_||(!member.gpuIndexed.valid()&&
+                         (!member.model->hasPortableImageAlias()||macroPortableReceiverCandidate(member))))&&
                     (strataGraphBind||!member.gpuIndexed.valid())&&!member.gpuLodAvailable&&
                     !member.displacedVertexSource&&!member.vertexOverride.valid()&&
                     !member.materialRole&&!member.shadowRole&&!member.paletteMaterials&&

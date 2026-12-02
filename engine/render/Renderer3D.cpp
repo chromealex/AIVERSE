@@ -644,7 +644,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     const char* historyRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_HISTORY");
     setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
-    macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
+    macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
@@ -702,7 +702,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
     setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
-    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
+    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
@@ -2769,9 +2769,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool graphTemporalView=macroTemporalTracking_&&macroSurfaceRayEnabled_&&macroSurfaceRayTemporal_&&
         post_->acceptsMacroSurfaceRayTemporal()&&!post_->temporalShadowResolve()&&
         !gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
-        std::any_of(modelItems_.begin(),modelItems_.end(),[](const ModelItem& it){
-            return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&
-                !it.model->hasPortableImageAlias()&&!it.gpuIndexed.valid();
+        std::any_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& it){
+            return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&!it.gpuIndexed.valid()&&
+                (!it.model->hasPortableImageAlias()||(receiverInventory&&macroPortableReceiverCandidate(it)));
         });
     const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
     if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
@@ -2838,7 +2838,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macroSelectedCommands_.seal();
-    if(rigidInventory&&macroCommandsComplete&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
+    if(rigidInventory&&macroCommandsComplete&&!macroPortableReplaySeen_&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
        macroTemporalStamp_.count==modelItems_.size()&&
        macroTemporalStamp_.depthMembers==modelItems_.size()&&
        macroSelectedCommands_.commands().size()==modelItems_.size()){
@@ -2864,6 +2864,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
        !macroRigidMotion_.certified&&!macroReceiverFrame_.encoded)
         replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
+    // The local native replay has independently checked every draw. Even
+    // if it fails or is unavailable, never permit whole-view colour/motion
+    // fallback for an opted-in portable frontier (including its neighbours).
+    if(macroPortableReplaySeen_){
+        macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
+    }
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post
     // owner must explicitly publish this same storage-capable scene texture.
