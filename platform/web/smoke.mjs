@@ -42,7 +42,8 @@ try {
   await page.waitForTimeout(seconds * 1000);
 
   const shot = path.join(outDir, 'web.png');
-  await page.screenshot({ path: shot });
+  // SwiftShader draws a frame of the match in 2-3 s, and the screenshot waits for a new frame.
+  await page.screenshot({ path: shot, timeout: 120000 });
 
   // Analyse the screenshot in a 2D canvas: a rendered match has many distinct colours.
   const b64 = fs.readFileSync(shot).toString('base64');
