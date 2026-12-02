@@ -1594,7 +1594,7 @@ TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-
               "Hall6-VIVID-Closeup", "Hall6-VIVID-Walkers", "Corridor-Lights", "RoofStair", "Terrace", "Roof"]
 
 
-def tour(cameras, dolly=1.4, seconds=5.0):
+def tour(cameras, dolly=1.4, seconds=10.0):
     """Promo tour: a slow dolly-in inside each room and a hard cut between rooms, so the camera never flies
     through a wall (shots are independent; renderbench resets temporal history on every shot change)."""
     by_name = {x["name"]: x for x in cameras}
@@ -1613,7 +1613,7 @@ def tour(cameras, dolly=1.4, seconds=5.0):
         step = min(dolly, 0.3 * length)
         end = [e + v / length * step for e, v in zip(eye, d)]
         pose = lambda p: {"eye": [round(v, 4) for v in p], "target": target, "fovYDegrees": c["fovYDegrees"]}
-        shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (2.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
+        shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (4.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
     return {"continuousMotion": True, "shots": shots}
 
 

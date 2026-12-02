@@ -2,87 +2,87 @@
   "width": 1280,
   "height": 720,
   "fps": 24,
-  "frames": 2270,
+  "frames": 4540,
   "shots": [
     {
-      "clip": "continuous-camera/atrium/opening.mp4",
+      "clip": "half-speed-camera/atrium/opening.mp4",
       "startFrame": 0,
-      "frames": 120
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/leaf/leaf.mp4",
-      "startFrame": 120,
+      "clip": "half-speed-camera/leaf/leaf.mp4",
+      "startFrame": 240,
+      "frames": 576
+    },
+    {
+      "clip": "half-speed-camera/grass/grass.mp4",
+      "startFrame": 816,
+      "frames": 484
+    },
+    {
+      "clip": "half-speed-camera/soil/soil.mp4",
+      "startFrame": 1300,
+      "frames": 312
+    },
+    {
+      "clip": "half-speed-camera/rooms0/Hall1-Materials.mp4",
+      "startFrame": 1612,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms0/Corridor-Lights.mp4",
+      "startFrame": 1852,
       "frames": 288
     },
     {
-      "clip": "continuous-camera/grass/grass.mp4",
-      "startFrame": 408,
-      "frames": 242
+      "clip": "half-speed-camera/rooms2/DarkRoom.mp4",
+      "startFrame": 2140,
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/soil/soil.mp4",
-      "startFrame": 650,
-      "frames": 156
+      "clip": "half-speed-camera/rooms2/Hall2-Luma.mp4",
+      "startFrame": 2380,
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/rooms0/Hall1-Materials.mp4",
-      "startFrame": 806,
-      "frames": 120
+      "clip": "half-speed-camera/rooms4/Hall3-GI.mp4",
+      "startFrame": 2620,
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/rooms0/Corridor-Lights.mp4",
-      "startFrame": 926,
-      "frames": 144
+      "clip": "half-speed-camera/rooms4/Hall4-Glass.mp4",
+      "startFrame": 2860,
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/rooms2/DarkRoom.mp4",
-      "startFrame": 1070,
-      "frames": 120
+      "clip": "half-speed-camera/rooms6/Hall5-STRATA.mp4",
+      "startFrame": 3100,
+      "frames": 240
     },
     {
-      "clip": "continuous-camera/rooms2/Hall2-Luma.mp4",
-      "startFrame": 1190,
-      "frames": 120
+      "clip": "half-speed-camera/rooms6/Hall5-LOD.mp4",
+      "startFrame": 3340,
+      "frames": 192
     },
     {
-      "clip": "continuous-camera/rooms4/Hall3-GI.mp4",
-      "startFrame": 1310,
-      "frames": 120
+      "clip": "half-speed-camera/rooms8/Hall6-VIVID-Portraits.mp4",
+      "startFrame": 3532,
+      "frames": 192
     },
     {
-      "clip": "continuous-camera/rooms4/Hall4-Glass.mp4",
-      "startFrame": 1430,
-      "frames": 120
+      "clip": "half-speed-camera/rooms8/Hall6-Range.mp4",
+      "startFrame": 3724,
+      "frames": 288
     },
     {
-      "clip": "continuous-camera/rooms6/Hall5-STRATA.mp4",
-      "startFrame": 1550,
-      "frames": 120
+      "clip": "half-speed-camera/weapons/weapons.mp4",
+      "startFrame": 4012,
+      "frames": 336
     },
     {
-      "clip": "continuous-camera/rooms6/Hall5-LOD.mp4",
-      "startFrame": 1670,
-      "frames": 96
-    },
-    {
-      "clip": "continuous-camera/rooms8/Hall6-VIVID-Portraits.mp4",
-      "startFrame": 1766,
-      "frames": 96
-    },
-    {
-      "clip": "continuous-camera/rooms8/Hall6-Range.mp4",
-      "startFrame": 1862,
-      "frames": 144
-    },
-    {
-      "clip": "continuous-camera/weapons/weapons.mp4",
-      "startFrame": 2006,
-      "frames": 168
-    },
-    {
-      "clip": "continuous-camera/atrium/return.mp4",
-      "startFrame": 2174,
-      "frames": 96
+      "clip": "half-speed-camera/atrium/return.mp4",
+      "startFrame": 4348,
+      "frames": 192
     }
   ],
   "openingCamera": {
@@ -91,7 +91,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               5.702,
@@ -121,7 +121,7 @@
         },
         {
           "name": "return",
-          "duration": 4,
+          "duration": 8,
           "from": {
             "eye": [
               5.45,
@@ -151,7 +151,7 @@
         },
         {
           "name": "opening",
-          "duration": 5,
+          "duration": 10,
           "from": {
             "eye": [
               4.05,
@@ -181,10 +181,10 @@
         }
       ]
     },
-    "minimumSampledClearanceToWelcomeSignMetres": 1.6552211600802498,
+    "minimumSampledClearanceToWelcomeSignMetres": 1.6528100995055408,
     "loopJoinSourceFrames": [
-      131,
-      132
+      263,
+      264
     ]
   }
 }

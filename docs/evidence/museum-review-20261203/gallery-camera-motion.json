@@ -1,96 +1,112 @@
 {
   "fps": 24,
-  "frames": 2270,
+  "frames": 4540,
   "shots": {
     "return": {
-      "frames": 96,
-      "minSpeedMetresPerSecond": 0.27100311101678637,
-      "maxSpeedMetresPerSecond": 0.4639961396937663
+      "frames": 192,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.1346427422081081,
+      "maxSpeedMetresPerSecond": 0.23199849832811226
     },
     "opening": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.34454732817226474,
-      "maxSpeedMetresPerSecond": 0.3732392583899803
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.17227328568847763,
+      "maxSpeedMetresPerSecond": 0.18672208719857933
     },
     "leaf": {
-      "frames": 288,
-      "minSpeedMetresPerSecond": 0.005859668688544773,
-      "maxSpeedMetresPerSecond": 1.3615979277853867
+      "frames": 576,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.0029284524037977546,
+      "maxSpeedMetresPerSecond": 0.6808189407963479
     },
     "grass": {
-      "frames": 242,
-      "minSpeedMetresPerSecond": 0.007841202552828235,
-      "maxSpeedMetresPerSecond": 0.6320039011359326
+      "frames": 484,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.003919410513659275,
+      "maxSpeedMetresPerSecond": 0.3160238058702776
     },
     "soil": {
-      "frames": 156,
-      "minSpeedMetresPerSecond": 0.003666847510470842,
-      "maxSpeedMetresPerSecond": 1.1256000125792687
+      "frames": 312,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.0018320617921260738,
+      "maxSpeedMetresPerSecond": 0.5628804832357487
     },
     "Hall1-Materials": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.47372845365190963,
-      "maxSpeedMetresPerSecond": 0.6805165813888177
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.23621352315118277,
+      "maxSpeedMetresPerSecond": 0.34025836305647866
     },
     "Corridor-Lights": {
-      "frames": 144,
-      "minSpeedMetresPerSecond": 1.5431277989093402,
-      "maxSpeedMetresPerSecond": 1.938031416551984
+      "frames": 288,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.7705767913689205,
+      "maxSpeedMetresPerSecond": 0.9690385762692717
     },
     "DarkRoom": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.4704659429583281,
-      "maxSpeedMetresPerSecond": 0.6757717753275125
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.2345675874717884,
+      "maxSpeedMetresPerSecond": 0.33791664360947515
     },
     "Hall2-Luma": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.4438470276523968,
-      "maxSpeedMetresPerSecond": 0.6376102507832123
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.22128893011114295,
+      "maxSpeedMetresPerSecond": 0.3188055727941309
     },
     "Hall3-GI": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.5368045742451846,
-      "maxSpeedMetresPerSecond": 0.7710822316860032
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.26762724389460546,
+      "maxSpeedMetresPerSecond": 0.38556269771121776
     },
     "Hall4-Glass": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.5806475675129623,
-      "maxSpeedMetresPerSecond": 0.8340919469693515
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.2895210350510186,
+      "maxSpeedMetresPerSecond": 0.41704639505500074
     },
     "Hall5-STRATA": {
-      "frames": 120,
-      "minSpeedMetresPerSecond": 0.46403911564820577,
-      "maxSpeedMetresPerSecond": 0.6665865620710012
+      "frames": 240,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.23137001041386857,
+      "maxSpeedMetresPerSecond": 0.3333138905439718
     },
     "Hall5-LOD": {
-      "frames": 96,
-      "minSpeedMetresPerSecond": 1.1188979581565142,
-      "maxSpeedMetresPerSecond": 1.9056808598666373
+      "frames": 192,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.5563256683919156,
+      "maxSpeedMetresPerSecond": 0.9528406440413613
     },
     "Hall6-VIVID-Portraits": {
-      "frames": 96,
-      "minSpeedMetresPerSecond": 0.34598202217332963,
-      "maxSpeedMetresPerSecond": 0.5892565189122444
+      "frames": 192,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.1720642631073865,
+      "maxSpeedMetresPerSecond": 0.2946343530077991
     },
     "Hall6-Range": {
-      "frames": 144,
-      "minSpeedMetresPerSecond": 1.1243912640035627,
-      "maxSpeedMetresPerSecond": 1.41210549410102
+      "frames": 288,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.5614738156047829,
+      "maxSpeedMetresPerSecond": 0.7060966498350949
     },
     "weapons": {
-      "frames": 168,
-      "minSpeedMetresPerSecond": 0.11656722825708214,
-      "maxSpeedMetresPerSecond": 0.37891655312130135
+      "frames": 336,
+      "maxPositionErrorVsPreviousCutMetres": 0.0,
+      "minSpeedMetresPerSecond": 0.05795859567753089,
+      "maxSpeedMetresPerSecond": 0.18946104385101306
     }
   },
-  "loopStepMetres": 0.015660090485164795,
+  "loopStepMetres": 0.007806739181881344,
   "tracks": {
     "atrium": {
       "continuousMotion": true,
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               5.702,
@@ -120,7 +136,7 @@
         },
         {
           "name": "return",
-          "duration": 4,
+          "duration": 8,
           "from": {
             "eye": [
               5.45,
@@ -150,7 +166,7 @@
         },
         {
           "name": "opening",
-          "duration": 5,
+          "duration": 10,
           "from": {
             "eye": [
               4.05,
@@ -185,7 +201,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.25,
+          "duration": 2.5,
           "from": {
             "eye": [
               5.6796129226218595,
@@ -214,7 +230,7 @@
           }
         },
         {
-          "duration": 2.6,
+          "duration": 5.2,
           "from": {
             "eye": [
               5.27,
@@ -243,7 +259,7 @@
           }
         },
         {
-          "duration": 2.4,
+          "duration": 4.8,
           "from": {
             "eye": [
               2.994372652100777,
@@ -272,7 +288,7 @@
           }
         },
         {
-          "duration": 7.0,
+          "duration": 14.0,
           "from": {
             "eye": [
               3.118269013137783,
@@ -307,7 +323,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.25,
+          "duration": 2.5,
           "from": {
             "eye": [
               4.827061061413064,
@@ -336,7 +352,7 @@
           }
         },
         {
-          "duration": 2.3,
+          "duration": 4.6,
           "from": {
             "eye": [
               4.69928086284961,
@@ -365,7 +381,7 @@
           }
         },
         {
-          "duration": 1.8,
+          "duration": 3.6,
           "from": {
             "eye": [
               3.9893908708304258,
@@ -394,7 +410,7 @@
           }
         },
         {
-          "duration": 6.0,
+          "duration": 12.0,
           "from": {
             "eye": [
               3.8059375748091053,
@@ -429,7 +445,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.25,
+          "duration": 2.5,
           "from": {
             "eye": [
               5.397600000000001,
@@ -458,7 +474,7 @@
           }
         },
         {
-          "duration": 2,
+          "duration": 4,
           "from": {
             "eye": [
               5.16,
@@ -487,7 +503,7 @@
           }
         },
         {
-          "duration": 2,
+          "duration": 4,
           "from": {
             "eye": [
               3.84,
@@ -516,7 +532,7 @@
           }
         },
         {
-          "duration": 2.5,
+          "duration": 5.0,
           "from": {
             "eye": [
               3.599,
@@ -551,7 +567,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               11.713999999999999,
@@ -607,10 +623,10 @@
             ],
             "fovYDegrees": 50
           },
-          "duration": 5
+          "duration": 10
         },
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               21.669999999999998,
@@ -666,7 +682,7 @@
             ],
             "fovYDegrees": 62
           },
-          "duration": 6
+          "duration": 12
         }
       ]
     },
@@ -675,7 +691,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               4.230999999999997,
@@ -731,10 +747,10 @@
             ],
             "fovYDegrees": 60
           },
-          "duration": 5
+          "duration": 10
         },
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               -11.496,
@@ -790,7 +806,7 @@
             ],
             "fovYDegrees": 55
           },
-          "duration": 5
+          "duration": 10
         }
       ]
     },
@@ -799,7 +815,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               11.188,
@@ -855,10 +871,10 @@
             ],
             "fovYDegrees": 58
           },
-          "duration": 5
+          "duration": 10
         },
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               -11.388,
@@ -914,7 +930,7 @@
             ],
             "fovYDegrees": 52
           },
-          "duration": 5
+          "duration": 10
         }
       ]
     },
@@ -923,7 +939,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               11.896,
@@ -979,10 +995,10 @@
             ],
             "fovYDegrees": 60
           },
-          "duration": 5
+          "duration": 10
         },
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               18.776,
@@ -1038,7 +1054,7 @@
             ],
             "fovYDegrees": 58
           },
-          "duration": 4
+          "duration": 8
         }
       ]
     },
@@ -1047,7 +1063,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               -0.6979999999999992,
@@ -1103,10 +1119,10 @@
             ],
             "fovYDegrees": 58
           },
-          "duration": 4
+          "duration": 8
         },
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               4.914000000000001,
@@ -1162,7 +1178,7 @@
             ],
             "fovYDegrees": 60
           },
-          "duration": 6
+          "duration": 12
         }
       ]
     },
@@ -1171,7 +1187,7 @@
       "minDistanceMetres": 0.001,
       "shots": [
         {
-          "duration": 1.5,
+          "duration": 3.0,
           "from": {
             "eye": [
               1.2451999999999999,
@@ -1200,7 +1216,7 @@
           }
         },
         {
-          "duration": 3.5,
+          "duration": 7.0,
           "from": {
             "eye": [
               1.13,
@@ -1229,7 +1245,7 @@
           }
         },
         {
-          "duration": 3.5,
+          "duration": 7.0,
           "from": {
             "eye": [
               0.49,

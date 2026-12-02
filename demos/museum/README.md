@@ -81,7 +81,7 @@ and limbs thicker than 4 cm collide (capsules along the visible wood, rebuilt pe
 Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `walktest`
 (autopilot up the ramp into hall 2, reports the final position), `diag` (16-frame temporal noise).
 
-Museum film tours use `"continuousMotion": true` in the tour JSON. Keep the camera
+Museum film tours use `"continuousMotion": true` in the tour JSON. The default 1.4 m dolly takes ten seconds. Keep the camera
 moving through each exhibit and macro close-up. Connected segments share velocity
 at matching poses, and each cut starts with its own camera velocity. The site loop
 uses consecutive frames from a single atrium take at its closing and opening cut.
