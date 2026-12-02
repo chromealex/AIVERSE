@@ -219,7 +219,8 @@ void RtDeform::retire(gfx::Device& dev, Pose& p) {
 }
 
 gfx::BufferHandle RtDeform::poseBuffer(gfx::Device& dev, uint64_t poseKey, uint32_t vertices) {
-    if (!vertices||vertices>SIZE_MAX/sizeof(ModelVertex)) return {};
+    // the byte count can overflow only where size_t is 32-bit; uint64_t keeps the check valid without a constant clang proves false
+    if (!vertices||uint64_t(vertices)*sizeof(ModelVertex)>SIZE_MAX) return {};
     if (!budget_) budget_ = dev.acquireGpuAllocationBudget();
     Pose& p = poses_[poseKey];
     p.lastUsed = frame_;
