@@ -11,6 +11,10 @@
 #if !defined(AIVERSE_TERRAIN_TEST_METAL)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#include "engine/world/TerraWeaveCavernsLumaSceneOwner.h"
+#include <mutex>
+#endif
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <chrono>
@@ -91,7 +95,10 @@ void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
     if(gpu)CHECK(completion.gpuCasterStatusKnown);
 }
 
-void run(gfx::Device& dev,bool gpuRoute){
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#include "FlatCaveLumaFixture.h"
+#endif
+void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     Renderer3D renderer;CHECK(renderer.init(dev));
     renderer.setModelLodEnabled(false);renderer.setTraceEnabled(false);
     renderer.setModelReflectionsEnabled(false);renderer.setReflectionProbesEnabled(false);
@@ -155,7 +162,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     LumaMixedSceneOwner tail;tail.identity=&tailIdentity;tail.route=LumaMixedSceneOwnerRoute::NonCaster;
     tail.submit=[&](Renderer3D&,GeometryClipmapRenderOriginCm){++tailCalls;};
     tail.current=[](){return true;};
-    std::array<LumaMixedSceneOwner,2> owners{ecsOwner,tail};
+    std::vector<LumaMixedSceneOwner> owners{ecsOwner,tail};
 
     const GeometryClipmapSettings lattice{4,2,100};
     auto pages=makeEarthworksClipmapHeightPages(earth,64);
@@ -269,6 +276,14 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(post.publishGeometry({},1));
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    std::unique_ptr<FlatCaveLumaFixture> cave;
+    if(flatCave){
+        cave=std::make_unique<FlatCaveLumaFixture>();
+        cave->open(dev,terrain);
+        owners.push_back(cave->owner(terrain));
+    }
+#endif
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     float expectedDynamicX=984.f;
@@ -336,6 +351,22 @@ void run(gfx::Device& dev,bool gpuRoute){
             post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
+        if(flatCave){
+            renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+            CHECK(post.stats().checkedReceiversRequested);
+            CHECK(post.stats().composited==expectBound&&!post.stats().reusedPrevious);
+            CHECK(dev.waitForResourceIdle());
+            const double frameMs=dev.gpuFrameMs();
+            if(expectBound)waitPost(dev,post,false);
+            else CHECK(!post.stats().submission.encoded&&!post.screen().busy());
+            CHECK(dev.waitForResourceIdle());
+            std::cout<<"flat-cave current="<<expectBound<<" roster triangles="<<result.casterStats.triangles
+                     <<" external triangles="<<result.casterStats.externalCpuTriangles
+                     <<" gpu_ms="<<frameMs<<"\n";
+            if(expectBound)CHECK(result.casterStats.externalCpuTriangles>4);
+            ++revision;
+            return true;
+        }
         // Metal prepares the colour and two receiver PSOs asynchronously. A cold
         // PSO leaves a complete ordinary draw list for retry on a new view token.
         if(allowWarmup&&expectTerrain&&modelDisplacedReceivers&&result.rosterBound&&
@@ -433,6 +464,32 @@ void run(gfx::Device& dev,bool gpuRoute){
                          relief,terrainMacro,refuseTerrainReceipt,displacedReceivers,modelDisplacedReceivers,lateModelStale))
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
     };
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    if(flatCave){
+        frame(0,true,false,8192,true,true);
+        CHECK(cave->checked==1 && cave->ordinary==0);
+        const auto rasterOwner=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
+        CHECK(rasterOwner);
+        const auto empty=cave->raster(dev,renderer,*rasterOwner,false);
+        const auto before=cave->raster(dev,renderer,*rasterOwner,true);
+        size_t visiblePixels=0;
+        for(size_t i=0;i<before.size();i+=4)
+            if(before[i]!=empty[i]||before[i+1]!=empty[i+1]||before[i+2]!=empty[i+2])++visiblePixels;
+        CHECK(visiblePixels>128);
+        std::cout<<"flat-cave actual raster pixels="<<visiblePixels<<"/16384\n";
+        cave->edit();CHECK(!owners.back().current());
+        frame(0,true,false,8192,false,false,true);
+        CHECK(cave->checked==1 && cave->ordinary==1);
+        CHECK(cave->raster(dev,renderer,*rasterOwner,true)==before);
+        cave->publish(dev);CHECK(!owners.back().current());
+        owners.back()=cave->owner(terrain);
+        frame(0,true,false,8192,true,true);
+        CHECK(cave->checked==2 && cave->ordinary==1);
+        cave->checkMissingRimGroup();
+        owners.pop_back();cave->close(dev);
+    }else
+#endif
+    {
     frame(0,false,false,8192,false,false,true); // old ordinary BVH must not composite
     frame(0,true,false,8192,true,true);
     frame(1,true,false,8192,true,true); // distinct camera + observer + publication token
@@ -518,6 +575,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         CHECK(fullGpu&&pressure);
         dev.endFrame();CHECK(dev.waitForResourceIdle());
     }
+    }
     renderer.discardSceneSubmission();
     CHECK(dev.waitForResourceIdle());
     CHECK(post.drainRetiredAfterGpuIdle()&&post.shutdown());
@@ -539,7 +597,11 @@ int aiverseMain(int argc,char** argv){
 int main(int argc,char** argv){
 #endif
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
-    if(argc>2||(argc==2&&!requireDevice))return 2;
+    bool flatCave=false;
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    flatCave=argc==2 && std::string_view(argv[1])=="--flat-cave";
+#endif
+    if(argc>2||(argc==2&&!requireDevice&&!flatCave))return 2;
     std::string error;
 #if defined(AIVERSE_TERRAIN_TEST_METAL)
     auto device=gfx::createMetalDevice(nullptr);
@@ -554,6 +616,6 @@ int main(int argc,char** argv){
         std::cout<<"[mixed-luma-scene] "<<(requireDevice?"FAIL":"SKIP")<<" native device/capabilities: "<<error<<'\n';
         return requireDevice?1:77;
     }
-    try{run(*device,false);if(runGpuStrata)run(*device,true);return 0;}
+    try{run(*device,false,flatCave);if(runGpuStrata)run(*device,true);return 0;}
     catch(const std::exception& e){std::cerr<<"[mixed-luma-scene] FAIL "<<e.what()<<'\n';return 1;}
 }

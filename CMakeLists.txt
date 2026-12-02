@@ -6090,6 +6090,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
         target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
             aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu)
+        if(AIVERSE_ENABLE_PHYSICS)
+            target_compile_definitions(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE_TERRAIN_TEST_CAVERNS=1)
+            target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE::physics)
+            add_test(NAME terraweave_flat_caverns_luma_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test --flat-cave)
+            set_tests_properties(terraweave_flat_caverns_luma_metal PROPERTIES TIMEOUT 100 LABELS "TerraWeave;Caverns;LumaWeave;Metal;GPU")
+        endif()
         add_test(NAME terraweave_mixed_luma_scene_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test)
         set_tests_properties(terraweave_mixed_luma_scene_metal PROPERTIES
             SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Metal;GPU")
