@@ -1,0 +1,75 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+      Start 124: rt_scene_contract
+ 1/21 Test #124: rt_scene_contract .......................   Passed    0.30 sec
+      Start 164: splash_boot_steps
+ 2/21 Test #164: splash_boot_steps .......................   Passed    0.33 sec
+      Start 315: reflection_probes_unit
+ 3/21 Test #315: reflection_probes_unit ..................   Passed    0.21 sec
+      Start 319: virtual_texture_pack
+ 4/21 Test #319: virtual_texture_pack ....................   Passed    1.69 sec
+      Start 331: virtual_texture_pages
+ 5/21 Test #331: virtual_texture_pages ...................   Passed    0.42 sec
+      Start 332: virtual_texture_page_table
+ 6/21 Test #332: virtual_texture_page_table ..............   Passed    0.54 sec
+      Start 333: virtual_texture_streamer
+ 7/21 Test #333: virtual_texture_streamer ................   Passed    0.55 sec
+      Start 334: virtual_texture_mip_pipeline
+ 8/21 Test #334: virtual_texture_mip_pipeline ............   Passed    0.71 sec
+      Start 335: virtual_texture_disk_queue
+ 9/21 Test #335: virtual_texture_disk_queue ..............   Passed    0.57 sec
+      Start 336: virtual_texture_file_streamer
+10/21 Test #336: virtual_texture_file_streamer ...........   Passed    0.76 sec
+      Start 337: virtual_texture_prefetch
+11/21 Test #337: virtual_texture_prefetch ................   Passed    0.37 sec
+      Start 338: virtual_texture_feedback
+12/21 Test #338: virtual_texture_feedback ................   Passed    0.22 sec
+      Start 339: virtual_texture_feedback_pass
+13/21 Test #339: virtual_texture_feedback_pass ...........   Passed    0.28 sec
+      Start 341: virtual_texture_feedback_shaders
+14/21 Test #341: virtual_texture_feedback_shaders ........   Passed    0.75 sec
+      Start 342: virtual_texture_sampling_glsl
+15/21 Test #342: virtual_texture_sampling_glsl ...........   Passed    0.33 sec
+      Start 343: virtual_texture_sampling_vulkan_spirv
+16/21 Test #343: virtual_texture_sampling_vulkan_spirv ...   Passed    0.35 sec
+      Start 344: virtual_texture_feedback_msl
+17/21 Test #344: virtual_texture_feedback_msl ............   Passed    1.86 sec
+      Start 345: virtual_texture_sampling_msl
+18/21 Test #345: virtual_texture_sampling_msl ............   Passed    1.36 sec
+      Start 430: terraweave_forest_scene
+19/21 Test #430: terraweave_forest_scene .................   Passed    7.73 sec
+      Start 468: lighting_model_vt_shader_injection
+20/21 Test #468: lighting_model_vt_shader_injection ......   Passed    0.28 sec
+      Start 485: lighting_lumaweave_exact
+21/21 Test #485: lighting_lumaweave_exact ................   Passed    0.23 sec
+
+100% tests passed, 0 tests failed out of 21
+
+Label Time Summary:
+Lighting      =   0.72 sec*proc (3 tests)
+Render        =   0.30 sec*proc (1 test)
+Renderer3D    =   0.21 sec*proc (1 test)
+
+Total Test time (real) =  20.00 sec
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration
+    Start 664: studio_metal_lighting
+1/2 Test #664: studio_metal_lighting ............   Passed   30.22 sec
+    Start 667: studio_render_lighting
+2/2 Test #667: studio_render_lighting ...........   Passed    0.36 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+EDITOR      =  30.58 sec*proc (2 tests)
+LIGHTING    =  30.22 sec*proc (1 test)
+
+Total Test time (real) =  30.65 sec
+range_pickup peak 0.221
+range_putdown peak 0.259
+switch_on peak 0.187
+switch_off peak 0.175
+range_shot peak 0.514
+range_shot peak 0.514
+museum_range_content_test: all checks passed
+verify: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests/aiverse_museum_range_assets_test: No such file or directory
