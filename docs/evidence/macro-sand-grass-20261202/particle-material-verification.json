@@ -1,6 +1,6 @@
 {
-  "engine": "b133f686862dbca9c9b062c6665ab946c828811f",
-  "testStage": "1132c3600dec30da5ed4dbde4c86e42a3e16e658",
+  "engine": "250aa2e4d0be174bda2c73cef310126ba85fc35b",
+  "testStage": "2b6379d3815c68a3736fa4069e0495265f38e80c",
   "backend": "Metal / Apple M3 Ultra",
   "nearHalfHeightMetres": 0.0128,
   "farHalfHeightMetres": 0.64,
@@ -12,14 +12,45 @@
       "nearEndpointFraction": 0.0,
       "farFittedFraction": 0.0,
       "farMeanErrorOverContrast": 0.0
+    },
+    {
+      "fraction": 0.25,
+      "blueAreaFraction": 0.220566,
+      "nearEndpointFraction": 0.243262,
+      "farFittedFraction": 0.250086,
+      "farMeanErrorOverContrast": 0.000205915
+    },
+    {
+      "fraction": 0.5,
+      "blueAreaFraction": 0.46785,
+      "nearEndpointFraction": 0.499021,
+      "farFittedFraction": 0.50004,
+      "farMeanErrorOverContrast": 0.000181076
+    },
+    {
+      "fraction": 0.75,
+      "blueAreaFraction": 0.708038,
+      "nearEndpointFraction": 0.732529,
+      "farFittedFraction": 0.750027,
+      "farMeanErrorOverContrast": 0.000146179
+    },
+    {
+      "fraction": 1.0,
+      "blueAreaFraction": 1.0,
+      "nearEndpointFraction": 1.0,
+      "farFittedFraction": 1.0,
+      "farMeanErrorOverContrast": 0.0
     }
   ],
   "resolvedDepth": {
-    "same": 43068,
-    "tested": 43095,
-    "toleranceUlps": 2
+    "same": 44383,
+    "tested": 44392,
+    "toleranceUlps": 2,
+    "perspectiveDistanceMetres": 0.015,
+    "smallestGrainDiameterMetres": 0.00035,
+    "minProjectedGrainDiameterPixels": 8.18
   },
-  "motionDisagreement": 1.6e-05,
+  "motionDisagreement": 6.3e-05,
   "returnExact": true,
   "pureEndpointsExact": true,
   "vertexWeightPassed": true,
@@ -69,47 +100,47 @@
     "final-pure": {
       "count": 90,
       "gpuMs": {
-        "p50": 0.79577,
-        "p95": 1.03987,
-        "p99": 1.09631
+        "p50": 0.7984,
+        "p95": 1.37956,
+        "p99": 2.74589
       },
       "cpuFrameMs": {
-        "p50": 0.09571,
-        "p95": 0.1741,
-        "p99": 0.24567
+        "p50": 0.17494,
+        "p95": 0.27478,
+        "p99": 0.29806
       },
       "GPU": "Metal Apple M3 Ultra"
     },
     "final": {
       "count": 90,
       "gpuMs": {
-        "p50": 1.72444,
-        "p95": 2.36375,
-        "p99": 2.42943
+        "p50": 1.71738,
+        "p95": 2.39321,
+        "p99": 2.47975
       },
       "cpuFrameMs": {
-        "p50": 0.14673,
-        "p95": 0.31262,
-        "p99": 0.36085
+        "p50": 0.16196,
+        "p95": 0.28353,
+        "p99": 0.33071
       },
       "GPU": "Metal Apple M3 Ultra"
     },
     "final-repeat": {
       "count": 90,
       "gpuMs": {
-        "p50": 1.65581,
-        "p95": 2.39759,
-        "p99": 2.60931
+        "p50": 1.768,
+        "p95": 2.30712,
+        "p99": 2.56098
       },
       "cpuFrameMs": {
-        "p50": 0.18012,
-        "p95": 0.30198,
-        "p99": 0.36263
+        "p50": 0.18783,
+        "p95": 0.29475,
+        "p99": 0.32076
       },
       "GPU": "Metal Apple M3 Ultra"
     }
   },
-  "alternateSeedReassignment": 0.50685,
+  "alternateSeedReassignment": 0.50214,
   "ordinaryPbr": {
     "nearSecondPopulation": 0.46881,
     "farMeanErrorOverContrast": 0.00018,
@@ -126,32 +157,49 @@
     "pairedBefore": {
       "count": 225,
       "gpuMs": {
-        "p50": 19.22938,
-        "p95": 31.15838,
-        "p99": 34.55977
+        "p50": 18.956,
+        "p95": 32.10877,
+        "p99": 39.29326
       },
       "cpuFrameMs": {
-        "p50": 0.89671,
-        "p95": 1.60437,
-        "p99": 1.73769
+        "p50": 0.83304,
+        "p95": 1.62157,
+        "p99": 1.68968
       },
       "GPU": "Metal Apple M3 Ultra"
     },
     "final": {
       "count": 225,
       "gpuMs": {
-        "p50": 23.10279,
-        "p95": 37.43561,
-        "p99": 42.58655
+        "p50": 20.61808,
+        "p95": 34.03092,
+        "p99": 37.87712
       },
       "cpuFrameMs": {
-        "p50": 0.98971,
-        "p95": 2.09801,
-        "p99": 2.14639
+        "p50": 0.96488,
+        "p95": 2.09359,
+        "p99": 2.55226
       },
       "GPU": "Metal Apple M3 Ultra"
     },
     "historicalBeforeGpuP95Ms": 32.9108,
+    "deltaGpuP95VsHistoricalMs": 1.12012,
+    "deltaGpuP95PairedMs": 1.92215,
+    "unoptimizedCanonicalRepeatGpuMs": {
+      "p50": 23.10279,
+      "p95": 37.43561,
+      "p99": 42.58655
+    },
+    "physicalRouteInputSha256": {
+      "control": {
+        "scene.gltf": "85ef88e0c8847f47aad11e3d9fbde28592914b3e8f40b9a8528ee31f8464f520",
+        "scene.bin": "6d4f459f9ae6cec488e7e9e14f2fe690b3efd9656ace9d4ce38b8f276abe90b7"
+      },
+      "candidate": {
+        "scene.gltf": "ceae0a2141fe0a8d1065dd39589feca1026d5d1fbfaf0f049b66dd8aba07d219",
+        "scene.bin": "386be3994b10f21855cdd0287d087e046a7202bf237ea8717d21a319238cfcee"
+      }
+    },
     "firstCanonicalOwnerGpuMs": {
       "p50": 24.55,
       "p95": 40.71,
