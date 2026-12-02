@@ -1,0 +1,15 @@
+{
+  "sha": "09777e4776ebb2b87586411b79a4a1b66f4e97db",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration",
+    "-R",
+    "^studio_(metal|render)_lighting$",
+    "--output-on-failure",
+    "--no-tests=error"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-studio-lighting-20261202.log.txt",
+  "sha256": "8faeea2710cda2256d9422d7723bd35182ecb1376c94736bbc3ad67f0c7a7df5"
+}
