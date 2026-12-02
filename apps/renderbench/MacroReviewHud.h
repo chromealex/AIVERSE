@@ -206,10 +206,13 @@ struct MacroReviewHud {
                 if(estimate.worldAreaM2<.001)ImGui::Text("Surface: %.2f mm2",estimate.worldAreaM2*1.e6);
                 else ImGui::Text("Surface: %.4f m2",estimate.worldAreaM2);
                 ImGui::Text("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
+                if(estimate.centreChartMetres>0)
+                    ImGui::Text("Centre ray to sand: %.4f m",estimate.centreChartMetres);
+                else ImGui::TextDisabled("Centre ray to sand: no chart");
                 ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
             }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());
             ImGui::Separator();
-            ImGui::Text("Sand: %s  |  Scene: %s",macroOn?tierName(highest(sandTiers)):"Off",
+            ImGui::Text("Peak draw tier  |  Sand: %s  |  Scene: %s",macroOn?tierName(highest(sandTiers)):"Off",
                 macroOn?tierName(highest(allTiers)):"Off");
             ImGui::TextDisabled("Encoded submissions  Base / M1 / M2 / M3");
             ImGui::Text("Sand  %llu / %llu / %llu / %llu",(unsigned long long)sandTiers[0],
@@ -233,6 +236,7 @@ struct MacroReviewHud {
         j.set("surfaceM2",estimate.valid?Json::number(estimate.worldAreaM2,9):Json());
         j.set("chartAreaM2",estimate.valid?Json::number(estimate.chartAreaM2,9):Json());
         j.set("projectedFootprintPixels",estimate.valid?Json::number(estimate.projectedPixels,3):Json());
+        j.set("centreChartMetres",estimate.valid&&estimate.centreChartMetres>0?Json::number(estimate.centreChartMetres,7):Json());
         j.set("estimateCpuMs",Json::number(estimateMs,6));
         j.set("frames",Json::number(int64_t(frames)));j.set("fps",fps>0?Json::number(fps,3):Json());
         j.set("frameMs",frameMs>0?Json::number(frameMs,3):Json());

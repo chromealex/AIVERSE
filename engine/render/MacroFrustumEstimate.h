@@ -28,6 +28,7 @@ struct GrainFrustumEstimate {
     bool valid=false;
     double chartAreaM2=0,worldAreaM2=0,expectedSites=0,projectedPixels=0;
     size_t clippedTriangles=0;
+    double centreChartMetres=0; // nearest chart on the centre ray, before other geometry
 };
 namespace estimate_detail {
 struct Vertex {
@@ -91,17 +92,31 @@ inline GrainFrustumEstimate estimateGrainsInFrustum(std::span<const GrainEstimat
         }
         if(count<3)continue;
         double uvSum=0,screenSum=0;
+        bool positiveEdge=false,negativeEdge=false;
         for(size_t i=0;i<count;++i){
             const auto& p=a[i];const auto& q=a[(i+1)%count];
             // Barycentric reference triangle has area 1/2; the shoelace
             // sum is therefore the exact area fraction after clipping.
             uvSum+=p.u*q.v-q.u*p.v;
             if(p.z<=0||q.z<=0)return {};
-            screenSum+=(p.x/(p.z*v.tanX))*(q.y/(q.z*v.tanY))-
-                       (q.x/(q.z*v.tanX))*(p.y/(p.z*v.tanY));
+            const double edge=(p.x*q.y-q.x*p.y)/(p.z*q.z*v.tanX*v.tanY);
+            screenSum+=edge;
+            positiveEdge|=edge>0;
+            negativeEdge|=edge<0;
         }
         const double fraction=std::clamp(std::abs(uvSum),0.,1.);
         if(fraction<=0)continue;
+        // A convex projected polygon covers the origin when its oriented
+        // edges all have the same sign. Intersect the actual triangle plane.
+        if(positiveEdge!=negativeEdge){
+            const double denom=estimateDot(n,v.forward);
+            if(denom!=0){
+                const double depth=estimateDot(n,t.points[0]-v.eye)/denom;
+                if(depth>=v.nearMetres&&depth<=v.farMetres&&
+                   (result.centreChartMetres==0||depth<result.centreChartMetres))
+                    result.centreChartMetres=depth;
+            }
+        }
         const double area=t.chartArea*fraction;
         result.chartAreaM2+=area;result.worldAreaM2+=worldArea*fraction;
         result.expectedSites+=area*t.sitesPerChartM2;

@@ -366,14 +366,37 @@ def transmission_captures(folder,scene):
     print("BACKLIGHT PASS: median leaf gain %.1f, sun centre (%.1f, %.1f), disc contrast %.1f (8-bit luma)"
           %(gain,x,y,contrast))
 
+def distance_captures(folder, scene):
+    views=read(scene/"scene-distance.json")["cameras"]
+    for camera in views:
+        report=read(folder/(camera["name"]+".json"))
+        hud=report["macroReviewHud"]
+        require(report["complete"] and report["macroReview"] and report["windRigNodes"]>0
+                and hud["macroOn"] and hud["estimateValid"],"missing native review / wind")
+        actual=hud["centreChartMetres"]
+        expected=np.linalg.norm(np.subtract(camera["target"],camera["eye"]))
+        require(actual is not None and abs(actual-expected)<max(.0001,.001*expected),
+                "free-flight centre ray missed the reference sand chart")
+        tiers=hud["sandDetailDraws"]
+        require(sum(tiers)>0,"no granular submissions")
+        if expected<.2:
+            require(tiers[3]>0,"nearby sand lost analytical grains")
+        if expected>=4:
+            require(tiers[0]==sum(tiers),"distant wind-scene sand retained MACRO")
+        print(camera["name"],"centre metres",actual,"encoded sand tiers",tiers)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scene", type=Path)
     p.add_argument("--captures", type=Path)
+    p.add_argument("--distance-captures", type=Path)
     p.add_argument("--shadow-captures", type=Path)
     p.add_argument("--transmission-captures", type=Path)
     args = p.parse_args()
     cameras = assets(args.scene)
+    if args.distance_captures:
+        distance_captures(args.distance_captures,args.scene)
     if args.captures:
         captures(args.captures, cameras)
     if args.shadow_captures:

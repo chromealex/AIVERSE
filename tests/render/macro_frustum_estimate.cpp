@@ -16,6 +16,7 @@ int main(){
         tri({-1,-1,-2},{1,-1,-2},{1,1,-2},2),tri({-1,-1,-2},{1,1,-2},{-1,1,-2},2)};
     auto e=estimateGrainsInFrustum(square,v);
     assert(e.valid&&e.clippedTriangles==2&&close(e.chartAreaM2,4)&&close(e.worldAreaM2,4));
+    assert(close(e.centreChartMetres,2));
     assert(close(e.expectedSites,156250000)&&close(e.projectedPixels,1920.*1080./4));
     v.tanX=v.tanY=.25;
     e=estimateGrainsInFrustum(square,v);
@@ -40,6 +41,15 @@ int main(){
     std::array<GrainEstimateTriangle,2> micro={tri({-.001,-.001,-.002},{.001,-.001,-.002},{.001,.001,-.002},.000002),
         tri({-.001,-.001,-.002},{.001,.001,-.002},{-.001,.001,-.002},.000002)};
     e=estimateGrainsInFrustum(micro,v);assert(e.valid&&close(e.expectedSites,156.25));
+    assert(close(e.centreChartMetres,.002));
+    // Frontmost chart wins irrespective of submission order. A triangle
+    // in the frustum beside the aim ray changes area but cannot win the ray.
+    auto beside=tri({.0002,0,-.001},{.0004,0,-.001},{.0002,.0002,-.001});
+    assert(estimateGrainsInFrustum(std::span(&beside,1),v).centreChartMetres==0);
+    std::array layered={square[0],micro[1],beside};
+    assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
+    std::reverse(layered.begin(),layered.end());
+    assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
     v.nearMetres=std::numeric_limits<double>::quiet_NaN();assert(!estimateGrainsInFrustum(micro,v).valid);
     std::puts("MACRO frustum area, clipping, expected sites and projected footprint PASS");
 }

@@ -46,7 +46,11 @@ It is **not** a count of unique visible grains: grass/terrain occlusion,
 grain overlaps, boundary-cell offsets and fragment-level detail fading are
 not measured. Projected footprint is the sum of clipped triangle projections,
 not unique visible pixels. The encoded Sand and All tier counters are actual
-native main-pass material submissions, not per-grain counts.
+native main-pass material submissions. Peak draw tier identifies the highest
+encoded tier across that family in the view. Centre-ray distance measures
+the nearest granular chart under the screen centre before scene occlusion.
+Run `bash demos/macro-sand-grass/run.command distance` to check a fixed
+point from 8 mm through 25 m with perspective free flight and wind active.
 
 Also shows actual draw calls, submitted model triangles, physical sky/GI/TAA/
 MACRO Focus state, flight speed, near clip and shadow-map texel size.
