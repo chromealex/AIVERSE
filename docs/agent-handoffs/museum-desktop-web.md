@@ -1,3 +1,16 @@
 # Museum desktop and Web delivery
 
 Full museum walk using the native renderer and existing scene data. Mac Apple Silicon, Windows x64, and WebGL2 are the delivery targets. Separate the full interactive Web build from the looping homepage video. Web browser walk, daylight presets and exhibit interaction need verification before publication.
+
+Museum MACRO integration in progress for the live oak, meadow grass, planter and outdoor ground. Use the existing native material importer and automatic detail selection.
+
+At stage 0ab0eb12a, native macOS Metal captures and frame counters showed oak
+bark and grass at MACRO 2 and the planter at MACRO 3. Draw counts, camera
+positions and the empty import warning lists are in
+docs/evidence/museum-macro-metal.json. The oak leaf cutout retained its base
+draw in the oak capture. The packaged full walk reached its first interactive
+frame in 55.214 seconds before changing the spawn warm-up condition.
+A first desktop Chrome run with the unmodified desktop graphics budgets
+lost its WebGL context during warmup; the subsequent browser build retains
+all exhibits with smaller GI and streaming budgets. Windows verification
+runs on the branch. Neither test establishes publication readiness.
