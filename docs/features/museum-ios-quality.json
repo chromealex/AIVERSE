@@ -5,12 +5,17 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/renderbench/Bench.h",
-    "apps/renderbench/main.cpp",
+    "apps/renderbench/BenchTerra.h",
     "apps/renderbench/MuseumIOS.mm",
-    "apps/renderbench/WalkHost.h",
     "apps/renderbench/WalkBar.h",
+    "apps/renderbench/WalkHost.h",
+    "apps/renderbench/main.cpp",
     "demos/museum/BundleIOS.cmake",
-    "demos/museum/README.md"
+    "demos/museum/README.md",
+    "demos/museum/prepare_ios.py",
+    "demos/museum/time-of-day.json",
+    "engine/platform/ios/PlatformIOS.mm",
+    "tools/renderbench/museum_showcase.py"
   ],
   "traits": {
     "editable": false,
@@ -20,94 +25,118 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Signed Release museum installed on the A17 Pro.",
+      "evidence": [
+        "demos/museum/README.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native walk reuses the renderer and existing scene, streaming and input owners.",
+      "evidence": [
+        "apps/renderbench/Bench.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The control bar drives the existing renderer and PRISMA quality setters.",
+      "evidence": [
+        "apps/renderbench/Bench.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Existing native walk host and scene authoring format.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Existing scene and renderer options are consumed by the device host.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Player presentation on an iPhone.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Device playback preference belongs to the player.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The phone restores the selected graphics tier from the app data container.",
+      "evidence": [
+        "apps/renderbench/Bench.h"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The existing post-processing stack is configured through scene data.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Same-pose frame times for all three tiers and first interactive times on iPhone 15 Pro.",
+      "evidence": [
+        "docs/agent-handoffs/museum-ios-quality-device.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Physical iPhone Metal, iPhone simulator and Mac walk control coverage.",
+      "evidence": [
+        "docs/agent-handoffs/museum-ios-quality-device.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The app links the existing runtime, virtual stick and museum owners.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Touch, Metal and launch measurements require a device.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The packaged scene is the walkable museum example.",
+      "evidence": [
+        "demos/museum/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native walk_controls receipt. Physical XCTest and frame-trace observations are summarized in the handoff.",
+      "evidence": [
+        "docs/evidence/museum-ios-linear-walk-20261202.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build, frame timings, runtime path and device observations.",
+      "evidence": [
+        "docs/agent-handoffs/museum-ios-quality-device.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Portable content, signing, install and touch gestures.",
+      "evidence": [
+        "demos/museum/README.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Physical device captures for an iOS-specific package. UIKit and its graphics controls require a native app.",
+      "evidence": [
+        "docs/agent-handoffs/museum-ios-quality-device.md"
+      ]
     }
   },
   "integrations": {
@@ -116,5 +145,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-ios-linear-walk-20261202.json"
+  ]
 }
