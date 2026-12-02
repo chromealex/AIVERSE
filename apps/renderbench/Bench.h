@@ -368,7 +368,7 @@ struct Bench {
         renderer.setMaterialQuality(materials[tier]);
         // A linear scene is required by both the static light grid and LUMA.
         // Keep the receiver passes on Low and scale shadows and screen effects independently.
-        post.setQuality(tier==0 && luma.enabled?PrismaQuality::Medium:effects[tier]);
+        post.setQuality(tier==0 && (luma.enabled||config.getBool("staticPointLightGrid",false))?PrismaQuality::Medium:effects[tier]);
 #ifdef AIVERSE_MUSEUM_IOS
         std::ofstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")<<tier;
 #endif
