@@ -399,7 +399,7 @@ ROLES=("leaf","leafLight","leafMature")
 TREE_TRIANGLE_LIMIT=460000
 
 
-def native_tree(species):
+def native_tree(species, *, with_sprigs=False):
     raw=gzip.decompress(SOURCE.with_name(f"terra-{species}-2718.bin.gz").read_bytes())
     if raw[:4]!=b"TAR3":raise ValueError("expected native Terra Arbor TAR3 bake")
     _,nv,ni,nb,ns,nl=map(int,np.frombuffer(raw,"<u4",6,4))
@@ -415,8 +415,50 @@ def native_tree(species):
     shoots=read(SHOOT,ns);leaves=read(LEAF,nl)
     nc,ic=map(int,read("<u4",2))
     spray=read("<f4",nc*9).reshape(nc,9);cards=read("<u4",ic).reshape(-1,3)
+    placements=None
+    if offset<len(raw) and raw[offset:offset+4]==b"SPR1":
+        offset+=4
+        count=int(read("<u4",1)[0])
+        placement=np.dtype([("parent","<u4"),("source","<u4"),("station","<f4"),
+                            ("root","<f4",3),("heading","<f4",3),("side","<f4",3)])
+        placements=read(placement,count)
     if offset!=len(raw):raise ValueError("invalid native tree extent")
-    return v,faces,parents,shoots,leaves,spray,cards
+    data=(v,faces,parents,shoots,leaves,spray,cards)
+    return (*data,placements) if with_sprigs else data
+
+
+def compact_conifer_needles(part,rows,species):
+    """Metric closed needle with two shoulder vertices and one attached basal ring."""
+    axis=unit(rows["forward"].astype(float))
+    side=unit(rows["side"].astype(float))
+    normal=unit(np.cross(side,axis))
+    width=rows["width"].astype(float)
+    length=rows["length"].astype(float)+rows["petiole"].astype(float)
+    # The basal ring is buried in the wood. Two lateral shoulders keep the
+    # native width through the middle instead of tapering from the root.
+    station=np.array([0.,0.,0.,.61,.61,1.])
+    lateral=np.array([-.31,.31,0.,-.5,.5,0.])
+    thickness={"spruce":.33,"pine":.22,"fir":.085}[species]
+    section=thickness*np.array([.50,.50,-1.,.50,.50,0.])
+    root=rows["base"].astype(float)
+    points=(root[:,None]+(length[:,None]*station)[:,:,None]*axis[:,None]+
+            (width[:,None]*lateral)[:,:,None]*side[:,None]+
+            (width[:,None]*section)[:,:,None]*normal[:,None])
+    faces=np.array([[0,1,4],[0,4,3],[3,4,5],[1,2,4],[2,5,4],[2,0,3],[2,3,5]])
+    tri=points[:,faces]
+    geometric=unit(np.cross(tri[:,:,1]-tri[:,:,0],tri[:,:,2]-tri[:,:,0]))
+    normals=np.zeros_like(points)
+    for k in range(3):
+        a=unit(tri[:,:,(k+1)%3]-tri[:,:,k]);b=unit(tri[:,:,(k+2)%3]-tri[:,:,k])
+        angle=np.arccos(np.clip(np.sum(a*b,axis=2),-1.,1.))
+        for f,idx in enumerate(faces[:,k]):normals[:,idx]+=geometric[:,f]*angle[:,f,None]
+    normals=unit(normals)
+    normals[:,-1]=axis
+    uv=np.broadcast_to(np.column_stack((.5+lateral,station)),(len(rows),6,2))
+    start=len(part.p)
+    part.i.extend((faces[None]+(start+np.arange(len(rows))*6)[:,None,None]).reshape(-1,3))
+    part.p.extend(points.reshape(-1,3));part.n.extend(normals.reshape(-1,3));part.uv.extend(uv.reshape(-1,2))
+    return start,6
 
 
 def compact_blades(part, rows, species, profile, envelope, dense):
@@ -492,7 +534,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
     from terra_tree_materials import TREE_PROFILES, leaf_half_width as envelope
     profile=TREE_PROFILES[species]
     if detail not in ("hero","canopy"):raise ValueError("tree detail must be hero or canopy")
-    v,wood,parents,shoots,rows,spray,cards=native_tree(species)
+    v,wood,parents,shoots,rows,spray,cards,placements=native_tree(species,with_sprigs=True)
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
     if species=="apple":settle_root_flare(pos,n,owner==0)
@@ -542,9 +584,9 @@ def load_terra_tree(species="apple", *, detail="hero"):
         # fidelity as the selected subject. Reserve the triangle budget first.
         proximity=np.minimum(np.linalg.norm(centres-centres[hero],axis=1),
                              np.linalg.norm(centres-centres[lit],axis=1))
-        compact_faces=20 if dense else (36 if species in ("oak","maple") else 28)
+        compact_faces=7 if species in ("spruce","fir","pine") else 20 if dense else (36 if species in ("oak","maple") else 28)
         fine_faces=1854 if species in ("oak","maple","birch","willow") else 846
-        room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces
+        room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces-(13000 if placements is not None else 0)
         extras=max(0,room//(fine_faces-compact_faces)-int(fine.sum())-3)
         nearby=np.flatnonzero((~fine)&(proximity<max(.12,2.7*profile.length)))
         closest=nearby[np.argsort(proximity[nearby],kind="stable")[:min(64,extras)]]
@@ -556,7 +598,10 @@ def load_terra_tree(species="apple", *, detail="hero"):
         part=Geometry();records=[]
         coarse=np.flatnonzero((variants==variant)&~fine)
         if len(coarse):
-            start,nv=compact_blades(part,rows[coarse],species,profile,envelope,dense)
+            if species in ("spruce","pine","fir"):
+                start,nv=compact_conifer_needles(part,rows[coarse],species)
+            else:
+                start,nv=compact_blades(part,rows[coarse],species,profile,envelope,dense)
             for i,idx in enumerate(coarse):records.append([start+i*nv,nv,int(rows[idx]["shoot"]),float(rows[idx]["station"])])
         for idx in np.flatnonzero((variants==variant)&fine):
             start=len(part.p)
@@ -601,7 +646,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
         vertices,indices=np.unique(tri,return_inverse=True)
         a=spray[vertices]
         sprigs[role]=group(a[:,:3],a[:,3:6],a[:,6:8],indices.reshape(-1,3))
-    return dict(bark=bark,barkTint=np.vstack((np.ones((offset,4)),np.asarray(tint))),barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+    return dict(coniferSprigs=(shoots,placements),bark=bark,barkTint=np.vstack((np.ones((offset,4)),np.asarray(tint))),barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
                 species=species,triangles=triangles,heroOwner=int(s["owner"]),
                 attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
                 geometryProof=dict(shoots=wood_proof,leaves=proof,shootCollars=collars,shortShoots=sorted(spurs.intersection(detailed))),shootCount=len(shoots))

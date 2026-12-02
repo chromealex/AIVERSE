@@ -183,6 +183,24 @@ static void testAttachedBotanicalShoots(){
             }
             if(preset.name=="willow")assert(leaf.lengthCm>leaf.widthCm*4);
         }
+        if(preset.name=="spruce"||preset.name=="pine"||preset.name=="fir"){
+            const auto sprigs=buildArborConiferSprigs(layout,preset);
+            const auto again=buildArborConiferSprigs(repeat,preset);
+            assert(sprigs.size()==again.size()&&sprigs.size()>100);
+            std::set<unsigned> sources,parents;
+            size_t downward=0;
+            for(size_t j=0;j<sprigs.size();++j){
+                const auto& q=sprigs[j];
+                assert(q.parentShoot<layout.shoots.size() && q.sourceShoot<layout.shoots.size());
+                assert(q.station>=0 && q.station<=1 && q.sourceShoot==again[j].sourceShoot);
+                assert(distance(q.rootCm,arborShootPoint(layout.shoots[q.parentShoot],q.station))==0);
+                assert(distance(q.heading,again[j].heading)==0 && distance(q.rootCm,again[j].rootCm)==0);
+                assert(std::abs(shootDot(q.heading,q.side))<1.e-5f && std::abs(shootDot(q.side,q.side)-1.f)<1.e-5f);
+                sources.insert(q.sourceShoot);parents.insert(q.parentShoot);downward+=q.heading.y<0;
+            }
+            assert(sources.size()==3 && parents.size()>20);
+            if(preset.name=="spruce")assert(downward>sprigs.size()/2);
+        }
         if(preset.name=="larch"){
             std::vector<std::vector<float>> stations(layout.shoots.size());
             for(const auto& leaf:layout.leaves)stations[leaf.shootIndex].push_back(leaf.station);

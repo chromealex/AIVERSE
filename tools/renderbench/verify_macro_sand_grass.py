@@ -311,6 +311,23 @@ def check_tree(scene, model, recipe, manifest, array):
             collars+=np.count_nonzero(uv[:,1]==1.)
         vertices.append(pos)
     require(collars==tree["individualLeaves"],"petiole coverage across all blades")
+    sprigs=tree.get("coniferSprigs")
+    if sprigs:
+        start=sprigs["firstNode"]
+        instances=model["nodes"][start:start+sprigs["count"]]
+        roots=set(model["scenes"][model["scene"]]["nodes"])
+        require(len(instances)==sprigs["count"] and all(start+i in roots for i in range(len(instances))),
+                "missing conifer scene occurrence")
+        for n in instances:
+            info=n["extras"]
+            owner=info["arborParentShoot"]
+            station=info["arborParentStation"]
+            m=np.asarray(n["matrix"]).reshape(4,4).T
+            require(0<=owner<len(shoot_rows) and 0<=station<=1 and
+                    np.linalg.norm(m[:3,3]-on_wood(owner,station))<.000006 and
+                    abs(np.linalg.det(m[:3,:3])-1)<.00001 and
+                    np.allclose(m[:3,:3].T@m[:3,:3],np.eye(3),atol=.00001),
+                    "stretched or detached conifer occurrence")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
