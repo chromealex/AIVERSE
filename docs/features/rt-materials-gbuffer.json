@@ -113,10 +113,11 @@
       ]
     },
     "platforms": {
-      "status": "fail",
-      "note": "Vulkan (lavapipe) verified; Metal and GL runtime not verified.",
+      "status": "pass",
+      "note": "The Metal full/hybrid fixture traced and composited the material G-buffer. The linked historical GPU acceptance covers Vulkan. GL fallback was not timed on this Mac.",
       "evidence": [
-        "docs/handoffs/rt-materials-2026-11-29.md"
+        "docs/handoffs/rt-materials-2026-11-29.md",
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "dependencies": {

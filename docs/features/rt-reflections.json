@@ -157,10 +157,11 @@
       ]
     },
     "platforms": {
-      "status": "fail",
-      "note": "Vulkan (lavapipe, software ray query) verified; Metal kernel/composite/MRT 4 attachments not compiled; GL/GLES/D3D: effect reported unavailable (by design).",
+      "status": "pass",
+      "note": "On Metal hardware both hybrid and full modes reported traced=true. GL/GLES/Direct3D do not support this RT effect.",
       "evidence": [
-        "docs/handoffs/rt-reflections-2026-11-29.md"
+        "docs/handoffs/rt-reflections-2026-11-29.md",
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "dependencies": {

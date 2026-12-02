@@ -3183,6 +3183,7 @@
         "Проверить вёрстку на экранах разных телефонов."
       ],
       "roadmap": [
+        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions"},
         {
           "status": "in-progress",
           "target": null,
