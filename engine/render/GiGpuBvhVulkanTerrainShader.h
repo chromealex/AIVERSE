@@ -262,7 +262,7 @@ float lumaTerrainCombined(LumaTerrainSlot a,LumaTerrainSlot b,
     }
     return 0.0;
 }
-bool lumaTerrainAxes(vec3 e1,vec3 e2,vec2 du,vec2 dv,vec3 n,
+)GLSL" R"GLSL(bool lumaTerrainAxes(vec3 e1,vec3 e2,vec2 du,vec2 dv,vec3 n,
         out vec3 U,out vec3 V){
     float jac=du.x*dv.y-du.y*dv.x;
     if(!lumaReliefFinite(jac)||abs(jac)<max(length(du)*length(dv),1e-30)*1e-4)return false;
