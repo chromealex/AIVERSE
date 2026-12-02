@@ -18,7 +18,8 @@
     "tools/renderbench/macro_vegetation_profiles.py",
     "tools/renderbench/museum_arch.py",
     "tools/renderbench/museum_macro.py",
-    "tools/renderbench/museum_terra.py"
+    "tools/renderbench/museum_terra.py",
+    "tools/renderbench/verify_museum_macro.py"
   ],
   "traits": {
     "editable": false,
@@ -137,6 +138,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-macro-metal.json"
+    "docs/evidence/museum-macro-material-check.json"
   ]
 }

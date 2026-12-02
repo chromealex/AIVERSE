@@ -1,0 +1,12 @@
+{
+  "sha": "ba2c6f0a81677ed2f6992a525580c0f7f19df8f4",
+  "argv": [
+    "env",
+    "PYTHONPATH=tools/renderbench",
+    "/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python",
+    "/private/tmp/museum-macro-verify.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-macro-material-check.log.txt",
+  "sha256": "144af66c546c46e3f860ef082482e83a4160f0e62b5c2ead4d9b2f66c3c08900"
+}

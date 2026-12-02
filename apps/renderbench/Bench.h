@@ -379,7 +379,7 @@ struct Bench {
     void initWalkBar(gfx::Device& d) {
         auto& quality=walkBar.group("quality","Graphics");
         constexpr const char* labels[]={"Low","Medium","High"};
-        #ifdef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
         requestedGraphicsTier=0;
 #else
         requestedGraphicsTier=platform::isTouchDevice()?0:options.profile=="low"?0:2;
@@ -1360,7 +1360,7 @@ struct Bench {
         // The spawn can be presented while distant hall variants continue compiling.
         const bool spawnReady=streamDuringStartup&&renderer.drawCalls()>0&&(!luma.enabled||luma.composedFrames>=2);
         if((st.warmFrames>=12&&giReady&&(st.quietFrames>=8||spawnReady))||ms(st.warmStart,Clock::now())>30000) {
-            std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
+            std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),spawnReady&&giReady?" (spawn ready)":st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
             // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
             // the work worth keeping (light cache written, every pass variant's pipelines compiled into the OS
