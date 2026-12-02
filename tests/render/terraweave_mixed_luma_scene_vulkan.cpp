@@ -1,7 +1,7 @@
 // Native mixed-scene integration: actual loaded WorldScene, selected GeometryScene,
 // hierarchy-derived ECS ModelDraw, masked terrain and the checked Luma receiver.
 // Native framebuffer probes also exercise the displaced receiver paths.
-#include "engine/world/TerraWeaveMixedLumaScene.h"
+#include "engine/world/TerraWeaveNativeSceneDraw.h"
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
@@ -54,6 +54,7 @@ std::unique_ptr<Model> makeQuad(const char* name){
 
 Json worldManifest(){
     return Json::parse(R"({"async":true,"version":1,"cellSize":16,"retainLumaCasterGeometry":true,
+       "terraweaveGeometryClipmap":{"mode":"preferClipmap","quarterCells":4,"levels":2,"baseSpacingCm":100},
        "assets":{"probe.json":"f7caf1e0d145d69ff89300bf1110654130d45bf41b8194ebd38c47ff80191ea4"},
        "chunks":[{"cell":[1,0,0],"file":"probe.json","reservedBytes":65536},
                  {"cell":[4,0,0],"file":"probe.json","reservedBytes":65536}]})");
@@ -161,7 +162,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     tail.current=[](){return true;};
     std::array<LumaMixedSceneOwner,2> owners{ecsOwner,tail};
 
-    const GeometryClipmapSettings lattice{4,2,100};
+    const auto lattice=worldScene.geometryClipmapManifest().value().topology;
     auto pages=makeEarthworksClipmapHeightPages(earth,64);
     advanceEarthworksClipmapHeights(pages,earth,1);
     const auto stamp=pages.stamp();
@@ -277,6 +278,22 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(post.publishGeometry({},1));
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
+    for(const char* policy:{"",R"(,"terraweaveGeometryClipmap":{"mode":"disabled"})",
+                             R"(,"terraweaveGeometryClipmap":{"mode":"preferClipmap","quarterCells":8})"}){
+        auto manifest=Json::parse(std::string(R"({"async":true,"version":1,"cellSize":16,"assets":{},"chunks":[])")+policy+"}");
+        world::WorldScene alternate(manifest,[](const std::string&,std::string&){return false;});
+        CHECK(!alternate.geometryClipmapLastFrame());
+        dev.beginFrame(kWidth,kHeight);post.beginView(95);
+        renderer.beginScene(cameraFor(0),kWidth,kHeight);
+        TerraWeaveClipmapDiagnosticScope scope;
+        scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
+        scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=2;
+        NativeTerrainSceneFrame native{dev,terrain,occupancy,nullptr,{},[]{return true;},clip,{},stamp,1,scope,post,pages,95};
+        const auto result=alternate.draw(renderer,kOriginCell,kSize,native);
+        const auto snapshot=alternate.geometryClipmapLastFrame();
+        CHECK(result.submitted&&!result.rosterBound&&snapshot&&!snapshot->clipmapSelected&&!post.checkedSurfaceViewRequired());
+        renderer.discardSceneSubmission();dev.endFrame();CHECK(dev.waitForResourceIdle());
+    }
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     float expectedDynamicX=984.f;
@@ -305,7 +322,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         CHECK(mask.selected()&&mask.suppressed.size()==1&&mask.suppressed[0].x==kReplaced.x&&
               mask.suppressed[0].z==kReplaced.z);
         TerraWeaveClipmapDiagnosticScope scope;
-        scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
+        scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
         scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=revision;
         scope.bakedMorphMaxTexels=bakeBudget;
         if(bakeBudget){
@@ -339,10 +356,16 @@ void run(gfx::Device& dev,bool gpuRoute){
         embedded.modelDisplacedReceivers=modelDisplacedReceivers;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
             refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
-        auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
-            owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
-            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
+        // Only the persisted world mode can enable this native frame.
+        frameSettings.route.mode=GeometryClipmapRouteMode::Disabled;
+        auto result=worldScene.draw(renderer,kOriginCell,kSize,NativeTerrainSceneFrame{
+            dev,terrain,occupancy,&geometry,owners,[&]{return embeddedComplete;},clip,view,stamp,1,scope,
+            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded});
         renderer.exchangeModelPacketTap(std::move(previous));
+        const auto& observed=worldScene.geometryClipmapLastFrame();
+        CHECK(observed&&observed->sceneToken==token&&observed->submitted==result.submitted&&
+            observed->rosterBound==result.rosterBound&&observed->clipmapSelected==
+            (result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         // Metal prepares the colour and two receiver PSOs asynchronously. A cold
         // PSO leaves a complete ordinary draw list for retry on a new view token.
