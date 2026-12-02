@@ -271,9 +271,12 @@ inline bool poreSolidInterval(float3 q,float3 d,float& lo,float& hi,
 inline bool intersectPoreUnitSphere(float3 q,float3 d,AnalyticFacetExit& out) noexcept {
     const auto finite=[](float v){return std::isfinite(v);};
     const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
-    if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f||!(d.z>0.f))return false;
+    if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f)return false;
     const float root=std::sqrt(disc);
-    float lo=std::max({0.f,-q.z/d.z,(-b-root)/a}),hi=(-b+root)/a;
+    float lo=std::max(0.f,(-b-root)/a),hi=(-b+root)/a;
+    if(d.z>1e-8f)lo=std::max(lo,-q.z/d.z);
+    else if(d.z < -1e-8f)hi=std::min(hi,-q.z/d.z);
+    else if(q.z<=0.f)return false;
     bool inner=false;
     if(!poreSolidInterval(q,d,lo,hi,true,inner))return false;
     const auto l=q+d*hi;
@@ -420,10 +423,11 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale*hScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=0)continue;
-        const float originRay=z/s.toward.z;
-        if(originRay>=s.maxRayCells)continue;
         const GrainSupportFrame frame(support,std::max(radius,rv),h,layout);
-        const auto local=frame.toLocal({s.toward.x*originRay-cx,s.toward.y*originRay-cy,0});
+        const float below=std::max(radius,rv)*std::hypot(frame.support.x,frame.support.y)*frame.vertical;
+        const float originRay=(z-below)/s.toward.z;
+        if(originRay>=s.maxRayCells)continue;
+        const auto local=frame.toLocal({s.toward.x*originRay-cx,s.toward.y*originRay-cy,-below});
         const auto travel=frame.toLocal(s.toward);
         const auto axis=site.axis;
         const float3 q{(local.x*axis.x+local.y*axis.y)/radius,(-local.x*axis.y+local.y*axis.x)/rv,local.z/h};

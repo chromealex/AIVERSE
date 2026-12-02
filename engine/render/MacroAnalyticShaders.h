@@ -110,8 +110,11 @@ bool macroPoreSolidInterval(vec3 q,vec3 d,inout float lo,inout float hi,bool las
 }
 bool macroPoreExit(vec3 q,vec3 d,out float ray,out vec3 gradient,out float chord){
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0,disc=b*b-a*c;
-    if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<=0.0||!(d.z>0.0))return false;
-    float root=sqrt(disc),lo=max(max(0.0,-q.z/d.z),(-b-root)/a),hi=(-b+root)/a;
+    if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<=0.0)return false;
+    float root=sqrt(disc),lo=max(0.0,(-b-root)/a),hi=(-b+root)/a;
+    if(d.z>1e-8)lo=max(lo,-q.z/d.z);
+    else if(d.z < -1e-8)hi=min(hi,-q.z/d.z);
+    else if(q.z<=0.0)return false;
     bool inner=false;
     if(!macroPoreSolidInterval(q,d,lo,hi,true,inner))return false;
     vec3 l=q+d*hi;
@@ -455,9 +458,12 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         vec3 support=macroSiteNormal(supportTex,normalOptions,(vec2(c)+jitter)*grain.x/metric.xy,h);
         vec2 sizeScale=macroSiteScale(support,max(ru,rv),h,keys.w);
         vec3 radii=vec3(ru,rv,h);
-        float originRay=z/dir.z;
+        // The rim on the downslope side can lie below the anchor. Start
+        // before its lowest possible chart Z, inside the original ray window.
+        float below=max(ru,rv)*length(support.xy)*sizeScale.y;
+        float originRay=(z-below)/dir.z;
         if(originRay>=maxRay)continue;
-        vec3 local=macroSiteRotate(vec3((dir.xy*originRay-centre)/sizeScale.x,0),support,-1.0);
+        vec3 local=macroSiteRotate(vec3((dir.xy*originRay-centre)/sizeScale.x,-below/sizeScale.y),support,-1.0);
         vec3 travelDir=macroSiteRotate(vec3(dir.xy/sizeScale.x,dir.z/sizeScale.y),support,-1.0);
         vec2 perp=vec2(-axis.y,axis.x);
         vec3 q=vec3(dot(local.xy,axis),dot(local.xy,perp),local.z)/radii;
@@ -670,8 +676,11 @@ bool macroPoreSolidInterval(float3 q,float3 d,thread float& lo,thread float& hi,
 }
 bool macroPoreExit(float3 q,float3 d,thread float& ray,thread float3& gradient,thread float& chord){
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0f,disc=b*b-a*c;
-    if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<=0.0f||!(d.z>0.0f))return false;
-    float root=sqrt(disc),lo=max(max(0.0f,-q.z/d.z),(-b-root)/a),hi=(-b+root)/a;
+    if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<=0.0f)return false;
+    float root=sqrt(disc),lo=max(0.0,(-b-root)/a),hi=(-b+root)/a;
+    if(d.z>1e-8)lo=max(lo,-q.z/d.z);
+    else if(d.z < -1e-8)hi=min(hi,-q.z/d.z);
+    else if(q.z<=0.0)return false;
     bool inner=false;
     if(!macroPoreSolidInterval(q,d,lo,hi,true,inner))return false;
     float3 l=q+d*hi;
@@ -1015,9 +1024,12 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float3 support=macroSiteNormal(supportTex,supportSampler,normalOptions,(float2(c)+jitter)*grain.x/metric.xy,h);
         float2 sizeScale=macroSiteScale(support,max(ru,rv),h,keys.w);
         float3 radii=float3(ru,rv,h);
-        float originRay=z/dir.z;
+        // The rim on the downslope side can lie below the anchor. Start
+        // before its lowest possible chart Z, inside the original ray window.
+        float below=max(ru,rv)*length(support.xy)*sizeScale.y;
+        float originRay=(z-below)/dir.z;
         if(originRay>=maxRay)continue;
-        float3 local=macroSiteRotate(float3((dir.xy*originRay-centre)/sizeScale.x,0),support,-1.0);
+        float3 local=macroSiteRotate(float3((dir.xy*originRay-centre)/sizeScale.x,-below/sizeScale.y),support,-1.0);
         float3 travelDir=macroSiteRotate(float3(dir.xy/sizeScale.x,dir.z/sizeScale.y),support,-1.0);
         float2 perp=float2(-axis.y,axis.x);
         float3 q=float3(dot(local.xy,axis),dot(local.xy,perp),local.z)/radii;
