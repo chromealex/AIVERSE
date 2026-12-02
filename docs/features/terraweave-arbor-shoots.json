@@ -3,31 +3,34 @@
   "id": "terraweave-arbor-shoots",
   "owner": "terraweave",
   "changed_paths": [
-    "engine/world/TerraWeaveArborCones.h",
-    "tools/renderbench/terra_seed_cones.py",
-    "tools/renderbench/terra_cone_material.py",
-    "tools/renderbench/terra_apple_geometry.py",
+    "apps/renderbench/ModelWindRigHost.h",
     "docs/agent-handoffs/arbor-crown-architecture.md",
-    "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
-    "engine/world/TerraWeaveArbor.h",
-    "tests/terraweave_tree_lifecycle_test.cpp",
-    "engine/world/TerraWeaveArborShoots.h",
-    "engine/world/TerraWeaveArborMesh.h",
-    "tests/terraweave_arbor_test.cpp",
-    "docs/terrain/TERRAWEAVE.md",
-    "docs/devlog/systems.json",
-    "docs/agents/feature-policy.json",
-    "docs/features/terraweave-arbor-shoots.json",
-    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "docs/agent-handoffs/pr276-cone-platform.md",
     "docs/agent-handoffs/terraweave-arbor-shoots.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
+    "docs/evidence/terra-cone-reference-native.json",
+    "docs/evidence/terra-cone-reference-native.log.txt",
+    "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg",
+    "docs/evidence/terra-seed-cones/platform/mac.jpg",
+    "docs/evidence/terra-seed-cones/platform/measurements.json",
     "docs/evidence/terraweave-arbor-shoots-mac.json",
     "docs/evidence/terraweave-arbor-shoots-mac.log.txt",
+    "docs/features/terraweave-arbor-shoots.json",
+    "docs/terrain/TERRAWEAVE.md",
+    "engine/world/TerraWeaveArbor.h",
+    "engine/world/TerraWeaveArborCones.h",
+    "engine/world/TerraWeaveArborMesh.h",
+    "engine/world/TerraWeaveArborShoots.h",
     "engine/world/TerraWeaveTreePresets.h",
-    "tools/renderbench/assets/terra-canopy-seasons.json",
-    "apps/renderbench/ModelWindRigHost.h",
+    "skills/world/aiverse-terra-vegetation/SKILL.md",
     "tests/extra-test-suites.txt",
+    "tests/terraweave_arbor_test.cpp",
+    "tests/terraweave_tree_lifecycle_test.cpp",
     "tools/renderbench/assets/terra-apple-2718.bin.gz",
     "tools/renderbench/assets/terra-birch-2718.bin.gz",
+    "tools/renderbench/assets/terra-canopy-seasons.json",
     "tools/renderbench/assets/terra-fir-2718.bin.gz",
     "tools/renderbench/assets/terra-fir-2718.cones.json",
     "tools/renderbench/assets/terra-larch-2718.bin.gz",
@@ -42,9 +45,13 @@
     "tools/renderbench/assets/terra-willow-2718.bin.gz",
     "tools/renderbench/macro_tree_materials.py",
     "tools/renderbench/terra_apple_export.cpp",
+    "tools/renderbench/terra_apple_geometry.py",
     "tools/renderbench/terra_bark_material.py",
+    "tools/renderbench/terra_cone_material.py",
     "tools/renderbench/terra_conifer_sprigs.py",
-    "tools/renderbench/terra_shoot_review.py"
+    "tools/renderbench/terra_seed_cones.py",
+    "tools/renderbench/terra_shoot_review.py",
+    "tools/renderbench/verify_macro_sand_grass.py"
   ],
   "traits": {
     "editable": false,
@@ -112,14 +119,17 @@
       "note": "Native 1080p Metal whole-crown A/B for four conifers records the additional draw, submitted triangles and GPU/CPU p50/p95. Window pacing limits timing precision.",
       "evidence": [
         "docs/evidence/terra-conifer-boughs/measurements.json",
-        "docs/evidence/terra-seed-cones/measurements.json"
+        "docs/evidence/terra-seed-cones/measurements.json",
+        "docs/evidence/terra-seed-cones/platform/measurements.json"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Native Apple Silicon CTest passed. Other platforms have not been run for this stage.",
+      "note": "Seed-cone gallery checked with desktop Metal and the 960×540 spruce view on physical iPhone 15 Pro. Other backend coverage belongs to the release matrix.",
       "evidence": [
-        "tests/terraweave_arbor_test.cpp"
+        "tests/terraweave_arbor_test.cpp",
+        "docs/evidence/terra-seed-cones/platform/mac.jpg",
+        "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg"
       ]
     },
     "dependencies": {
@@ -148,19 +158,21 @@
       "note": "Existing Mac terraweave_arbor CTest passed including ten-species ownership, repeated seed, seasonal foliage and phyllotaxy checks.",
       "evidence": [
         "tests/terraweave_arbor_test.cpp",
-        "docs/evidence/terraweave-arbor-shoots-mac.json"
+        "docs/evidence/terraweave-arbor-shoots-mac.json",
+        "docs/evidence/terra-cone-reference-native.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage SHA, reproduction, CPU timing, routing, and integration work recorded.",
       "evidence": [
-        "docs/agent-handoffs/terraweave-arbor-shoots.md"
+        "docs/agent-handoffs/terraweave-arbor-shoots.md",
+        "docs/agent-handoffs/pr276-cone-platform.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented.",
+      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented. Track reference-matched cone scale margins, surface grain and native device verification.",
       "evidence": [
         "docs/terrain/TERRAWEAVE.md"
       ]
@@ -180,6 +192,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terra-cone-scale-macro-pr276.json"
+    "docs/evidence/terra-cone-reference-native.json"
   ]
 }
