@@ -928,7 +928,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
            (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
            (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))))||
            (sediment&&!macro::injectSedimentSampling(fs,msl))||
-           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl))))){
+           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl)))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
             modelPipes_.push_back({pkey,{}});
