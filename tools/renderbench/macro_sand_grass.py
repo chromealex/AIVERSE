@@ -15,7 +15,10 @@ import numpy as np
 from PIL import Image
 
 SEED = 20261201
-SAND_TILE = (.032, .032)
+# A binary scale gives the interpolated XZ positions and UVs identical
+# float32 rounding on the flat trail, even at submicrometre pixel footprints.
+SAND_TILE = (1./32., 1./32.)
+ROOT_DEPTH = .0008
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
@@ -114,13 +117,14 @@ def sand_bed(rng):
     # Periodic grain-scale proxy for unresolved views. This is not a second
     # mesh or an approximation of the resolved hit depth. The actual MACRO
     # field has independent unwrapped canonical site IDs.
-    n=int(round(SAND_TILE[0]/SAND_CELL))
+    n=200  # Keep the authored proxy pattern and the subsequent seeded meadow masks stable.
+    proxy_cell=SAND_TILE[0]/n
     size_t=n,n
     jx=.08+.84*rng.random(size_t)
     jy=.08+.84*rng.random(size_t)
     t=rng.random(size_t)
     t=t*(2.-t)
-    ru=.5*(SAND_DIAMETER[0]+(SAND_DIAMETER[1]-SAND_DIAMETER[0])*t)/SAND_CELL
+    ru=.5*(SAND_DIAMETER[0]+(SAND_DIAMETER[1]-SAND_DIAMETER[0])*t)/proxy_cell
     rv=ru*(.78+.22*rng.random(size_t))
     rotation=2*math.pi*rng.random(size_t)
     co,si=np.cos(rotation),np.sin(rotation)
@@ -294,7 +298,9 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
         normal = unit(np.cross(side, tangent))
         arc += float(np.linalg.norm(center-previous))
         previous = center
-        half = .5*width*max(.085, (1-t)**.60)*(.84+.16*math.sin(math.pi*t))
+        # The basal sheath emerges gradually from the soil before the blade widens.
+        collar = .34 + .66*min(1.,t/.16)
+        half = .5*width*collar*max(.085, (1-t)**.60)*(.84+.16*math.sin(math.pi*t))
         for k in (-1, 0, 1):
             p = center + side*(k*half)
             mesh.vertex(p, normal, (.5+k*half/LEAF_TILE[0], arc/LEAF_TILE[1]))
@@ -382,7 +388,8 @@ def build(out):
     # inward. Each root stays on soil; the leaf, not the root, crosses the seam.
     groups = {}
     rig_nodes = []
-    hero_root = np.array([edge(.10,1)+.010,.0003,.10])
+    hero_x = edge(.10,1)+.010
+    hero_root = np.array([hero_x,landscape_height(hero_x,.10)-ROOT_DEPTH,.10])
     count=0
     overhang=0
     core_blades=0
@@ -396,7 +403,7 @@ def build(out):
                 z=rng.uniform(start+.02,end-.02)
                 offset=rng.uniform(.005,.40) if j%5 else rng.uniform(.40,.85)
                 x=edge(z,sign)+sign*offset
-                if np.linalg.norm(np.array([x,.0003,z])-hero_root)<.030:
+                if math.hypot(x-hero_x,z-.10)<.030:
                     continue
                 row=int(np.clip(round((z+2)/4*(SIZE-1)),0,SIZE-1))
                 col=int(np.clip(round(offset/.85*(SIZE-1)),0,SIZE-1))
@@ -408,7 +415,7 @@ def build(out):
                     bz=z+rng.uniform(-.014,.014)
                     bx=x+rng.uniform(-.013,.013)
                     if (not start<bz<end or sign*(bx-edge(bz,sign))<.001
-                            or np.linalg.norm(np.array([bx,.0003,bz])-hero_root)<.028):
+                            or math.hypot(bx-hero_x,bz-.10)<.028):
                         continue
                     if count>=42000:
                         break
@@ -423,7 +430,7 @@ def build(out):
                     mat=int(rng.integers(len(gm)))
                     key=(sign,int(math.floor(bz*4)),mat)
                     mesh=groups.setdefault(key,Mesh())
-                    blade(mesh,(bx,path_height(bz)+.0001,bz),direction,h,lean,width,rig_nodes,steps=steps)
+                    blade(mesh,(bx,landscape_height(bx,bz)-ROOT_DEPTH,bz),direction,h,lean,width,rig_nodes,steps=steps)
                     count+=1
                     core_blades+=int(steps==8)
                     tipz=bz+direction[1]*lean

@@ -62,8 +62,13 @@ def assets(scene):
     rig = read(scene/"wind-rig.json")
     require(rig["version"]==1 and len(rig["nodes"])==m["blades"]==m["windRigNodes"]
             and 0<len(rig["nodes"])<=65534, "wind rig node coverage")
+    section_z = [section["z"] for section in m["trailSections"]]
+    section_y = [section["y"] for section in m["trailSections"]]
     for node in rig["nodes"]:
         pivot, tip = np.asarray(node["pivot"]), np.asarray(node["tip"])
+        ground_y = np.interp(pivot[2],section_z,section_y)
+        require(pivot[1] < ground_y - .0003 and tip[1] > ground_y,
+                "grass root must cross the soil at grain scale")
         require(np.isfinite(pivot).all() and np.isfinite(tip).all() and
                 np.linalg.norm(tip-pivot)>.01, "metric wind rig node")
     require(auto["postfx"]["hdr"] == "on" and auto["postfx"]["physicalSky"]["enabled"],
@@ -104,6 +109,13 @@ def assets(scene):
                     color=array(at["COLOR_0"])
                     require(np.isfinite(color).all() and np.all((color>=0)&(color<=1)),
                             "ground tint outside linear vertex colour range")
+                    if mesh["name"].startswith("Sand_"):
+                        position = array(at["POSITION"])
+                        uv = array(at["TEXCOORD_0"])
+                        tile = np.asarray(mat["extras"]["aiverseMacro"]["tileMetres"],dtype=np.float32)
+                        require(np.all(np.frexp(tile)[0] == .5) and
+                                np.array_equal(uv*tile,position[:,[0,2]]),
+                                "sand metric UV must preserve float32 position differences")
                     terrain_checked+=1
                 continue
             require("COLOR_0" in at,"wind leaf missing node IDs")
