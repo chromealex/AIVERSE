@@ -2,14 +2,15 @@
 import json
 from pathlib import Path
 import numpy as np
-from terra_apple_geometry import unit
+from terra_apple_geometry import unit,chart_tangents
+from terra_cone_material import TILE,cone_scale_material
 
 
-def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh):
+def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex):
     if species not in ("spruce","fir","pine","larch"):
         return None
     rows=json.loads((Path(__file__).with_name("assets")/f"terra-{species}-2718.cones.json").read_text())
-    points=[];colors=[];normals=[];subjects=[]
+    points=[];colors=[];normals=[];uvs=[];subjects=[]
     far_pos=[];far_norm=[];far_indices=[];far_colors=[]
     tint=np.array({"spruce":[.27,.135,.056],"pine":[.23,.125,.061],
                    "fir":[.20,.128,.057],"larch":[.27,.144,.069]}[species])
@@ -19,8 +20,12 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh):
             b,c=c,b;n=-n
         n=unit(n*(1.-smooth)+reference*smooth)
         points.extend((a,b,c));normals.extend((n,n,n))
-        colors.extend([(*np.minimum(tint*shade,1.),1.)]*3)
+        tangent=np.cross(axis,reference)
+        uv=np.column_stack(((np.array((a,b,c))-base)@tangent,(np.array((a,b,c))-base)@axis))/TILE
+        uvs.extend(uv)
+        colors.extend([(shade,shade,shade,1.)]*3)
     for owner,station,root,axis,length,radius,count in rows:
+        samples=[]
         base=origin+root
         axis=unit(np.asarray(axis))
         x=unit(np.cross(axis,[1.,0.,0.]));y=np.cross(axis,x)
@@ -36,11 +41,11 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh):
             return base+axis*(stalk+t*length)+radial(a)*r+lateral
         # The short peduncle meets the actual native shoot at t=station.
         bands=[(-stalk/length,radius*.095),(0.,radius*.11)]
-        bands.extend((t,radius*.85*width(t)) for t in np.linspace(.035,.965,13))
+        bands.extend((t,radius*.85*width(t)) for t in np.linspace(.035,.965,7))
         bands.append((1.,radius*.018))
         for (t,r),(next_t,next_r) in zip(bands,bands[1:]):
-            for k in range(10):
-                a=k*np.pi/5;b=a+np.pi/5
+            for k in range(8):
+                a=k*np.pi/4;b=a+np.pi/4
                 q=[point(t,r,a),point(t,r,b),point(next_t,next_r,b),point(next_t,next_r,a)]
                 face(q[0],q[1],q[2],.59,radial(a));face(q[0],q[2],q[3],.59,radial(a))
         # In a whole-crown view the scales occupy less than one pixel.
@@ -64,7 +69,7 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh):
                 return point(h,radius*width(h)*factor,theta)
             # Three curved transverse rows give the scale a broad, rounded
             # free margin. Pine's umbo projects locally from the centre.
-            cols=np.linspace(-1.,1.,5)
+            cols=(-1.,0.,1.)
             shade=.82+.29*((j*37+owner)%43)/42.
             grid=[];lighting=[]
             for row,advance in enumerate((0.,.59,1.)):
@@ -80,26 +85,43 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh):
                     band.append(at(h,angle,rear+dome))
                     ns.append(unit(radial(angle)-axis*(.18+.36*(row==1))))
                 grid.append(band);lighting.append(ns)
+            lateral=unit(np.cross(axis,radial(a)))
+            longitudinal=unit(grid[2][1]-grid[0][1])
+            longitudinal=unit(longitudinal-lateral*(longitudinal@lateral))
+            offset=np.array([((owner*53+j*137)%997)/997.,((owner*31+j*281)%991)/991.])
             for row in (0,1):
-                for i in range(4):
+                for i in range(2):
                     for fan in (((row,i),(row,i+1),(row+1,i+1)),((row,i),(row+1,i+1),(row+1,i))):
                         tri=[grid[v][u] for v,u in fan]
                         n=unit(np.cross(tri[1]-tri[0],tri[2]-tri[0]))
                         if n@radial(a)<0:fan=fan[::-1];tri=tri[::-1];n=-n
                         points.extend(tri)
                         normals.extend(unit(.30*n+.70*lighting[v][u]) for v,u in fan)
-                        colors.extend([(*np.minimum(tint*shade*(.91 if row==0 else 1.06),1.),1.)]*3)
+                        relative=np.array(tri)-grid[0][1]
+                        uvs.extend(np.column_stack((relative@lateral,relative@longitudinal))/TILE+offset)
+                        for v,u in fan:
+                            # Pigment is darker where the previous scale covers
+                            # the wood and paler at its exposed free margin.
+                            light=(.56,.87,1.10)[v]*shade
+                            colors.append((light,light*(.96+.025*v),light*(.87+.05*v),1.))
+                        if row==1 and i==1 and fan[0][1]==1:
+                            samples.append([np.mean(tri,axis=0).tolist(),n.tolist()])
         subjects.append(dict(owner=owner,station=station,root=base.tolist(),axis=axis.tolist(),
-                             length=length,radius=radius,scales=count))
+                             length=length,radius=radius,scales=count,surfaceSamples=samples))
     if not subjects:return None
     pos=np.asarray(points,"<f4");norm=np.asarray(normals,"<f4")
     mat=len(materials)
-    materials.append(dict(name=f"Terra_{species}_seed_cone",doubleSided=True,
-                          pbrMetallicRoughness=dict(baseColorFactor=[1,1,1,1],roughnessFactor=.86,metallicFactor=0)))
-    mesh=add_mesh(f"Terra_{species}_seed_cones",(pos,norm,np.zeros((len(pos),2),"<f4"),
-                  np.arange(len(pos),dtype="<u4")),mat,colors)
+    materials.append(cone_scale_material(species,out,tex))
+    uv=np.asarray(uvs,"<f4")
+    indices=np.arange(len(pos),dtype="<u4")
+    mesh=add_mesh(f"Terra_{species}_seed_cones",(pos,norm,uv,indices),mat,colors)
+    tangent=chart_tangents(dict(position=pos,normal=norm,uv=uv,indices=indices.reshape(-1,3)))
+    meshes[mesh]["primitives"][0]["attributes"]["TANGENT"]=push(tangent,"VEC4",5126,34962)
+    far_mat=len(materials)
+    materials.append(dict(name=f"Terra_{species}_cone_silhouette",doubleSided=True,
+                     pbrMetallicRoughness=dict(baseColorFactor=[1,1,1,1],roughnessFactor=.86,metallicFactor=0)))
     low=add_mesh(f"Terra_{species}_cone_silhouettes",(np.asarray(far_pos,"<f4"),np.asarray(far_norm,"<f4"),
-                 np.zeros((len(far_pos),2),"<f4"),np.asarray(far_indices,"<u4")),mat,far_colors)
+                 np.zeros((len(far_pos),2),"<f4"),np.asarray(far_indices,"<u4")),far_mat,far_colors)
     meshes[mesh]["extras"]=dict(aiverseLods=[dict(mesh=low,maxPixels=1600)])
     nodes.append(dict(name=f"Terra_{species}_seed_cones",mesh=mesh))
     return dict(subjects=subjects,triangles=len(points)//3,farTriangles=len(far_indices)//3,node=nodes[-1]["name"])

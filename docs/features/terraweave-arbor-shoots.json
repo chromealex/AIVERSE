@@ -5,6 +5,7 @@
   "changed_paths": [
     "engine/world/TerraWeaveArborCones.h",
     "tools/renderbench/terra_seed_cones.py",
+    "tools/renderbench/terra_cone_material.py",
     "tools/renderbench/terra_apple_geometry.py",
     "docs/agent-handoffs/arbor-crown-architecture.md",
     "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
@@ -158,6 +159,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-arbor-cones-pr276.json"
+    "docs/evidence/terra-cone-scale-macro-pr276.json"
   ]
 }

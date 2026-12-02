@@ -346,6 +346,28 @@ def check_tree(scene, model, recipe, manifest, array):
         cone_vertices=array(primitive["attributes"]["POSITION"])
         require(len(cone_vertices)==3*cones["triangles"] and np.all(np.isfinite(cone_vertices)) and
                 0<len(cones["subjects"])<=24,"invalid conifer reproductive geometry")
+        material=model["materials"][primitive["material"]]
+        surface=material["extras"]["aiverseMacro"]
+        require(surface["mode"]=="normalHeight" and surface["maxDetail"]==3,"cone MACRO admission")
+        def pixels(slot):
+            im=model["textures"][slot["index"]]["source"]
+            return np.asarray(Image.open(scene/model["images"][im]["uri"]),dtype=float)
+        height=pixels(surface["heightTexture"])
+        normal=pixels(material["normalTexture"])
+        pigment=pixels(material["pbrMetallicRoughness"]["baseColorTexture"])
+        require(height.shape==(1024,1024) and normal.shape==pigment.shape==(1024,1024,3) and
+                np.std(pigment[...,0])>8,"shared cone scale pigment and relief")
+        metres=(height/127.5-1)*surface["maxDisplacementMetres"]
+        tile=np.asarray(surface["tileMetres"])
+        dn=[(np.roll(metres,1,k)-np.roll(metres,-1,k))*height.shape[k]/(2*t) for k,t in zip((1,0),tile)]
+        expected=np.stack((*dn,np.ones_like(metres)),axis=-1)
+        expected/=np.linalg.norm(expected,axis=-1,keepdims=True)
+        require(np.abs(normal-(expected+1)*127.5).max()<.51,"physical cone normal/height agreement")
+        uv=(array(primitive["attributes"]["TEXCOORD_0"])*tile).reshape(-1,3,2)
+        mesh_tris=cone_vertices.reshape(-1,3,3)
+        ratio=np.linalg.norm(uv[:,1]-uv[:,0],axis=1)/np.linalg.norm(mesh_tris[:,1]-mesh_tris[:,0],axis=1)
+        require(np.median(ratio)>.80 and np.percentile(ratio,99)<1.001 and
+                "TANGENT" in primitive["attributes"],"cone texel scale and tangent basis")
         shoot_slots=np.asarray([r[3] for r in tree["geometryProof"]["shoots"]])
         wood=model["meshes"][nodes[tree["parts"]["bark"]["node"]]["mesh"]]["primitives"][0]
         wood_vertices=array(wood["attributes"]["POSITION"])
@@ -356,11 +378,11 @@ def check_tree(scene, model, recipe, manifest, array):
             root=np.asarray(subject["root"]);axis=np.asarray(subject["axis"])
             require(np.linalg.norm(root-(rings[owner,half]*(1-u)+rings[owner,half+1]*u))<.000006,
                     "seed cone owner contact")
-            collar=cone_vertices[cursor:cursor+60]
+            collar=cone_vertices[cursor:cursor+48]
             low=collar[np.abs((collar-root)@axis)<.000003]
-            require(len(low)>=20 and np.linalg.norm(np.unique(low,axis=0).mean(0)-root)<.000006,
+            require(len(low)>=16 and np.linalg.norm(np.unique(low,axis=0).mean(0)-root)<.000006,
                     "seed cone peduncle does not meet its rendered shoot")
-            cursor+=(15*20+subject["scales"]*16)*3
+            cursor+=(9*16+subject["scales"]*8)*3
         require(cursor==len(cone_vertices),"seed cone triangle accounting")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
@@ -524,7 +546,7 @@ def assets(scene):
                 material=g["materials"][far["material"]]
                 if mesh["name"].endswith("_seed_cones"):
                     require(level["mesh"] not in drawn and level["maxPixels"]>0 and
-                            far["material"]==mesh["primitives"][0]["material"] and
+                            "aiverseMacro" not in material.get("extras",{}) and
                             len(array(far["indices"]))==3*m["tree"]["seedCones"]["farTriangles"] and
                             len(array(far["indices"]))<len(array(mesh["primitives"][0]["indices"])),
                             "seed cone silhouette LOD")
