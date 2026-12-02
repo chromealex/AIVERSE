@@ -5,7 +5,7 @@ import gzip
 import subprocess
 import numpy as np
 
-from terra_bark_material import BARK_TILE
+from terra_bark_material import BARK_TILE, WOOD_TILES, wood_stage
 
 SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
 LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH = .036, .072, .012
@@ -132,9 +132,13 @@ def bark_chart(p, n, source_uv, triangles, owners):
             theta = np.arctan2(cross,dot)*.9
             cs,sn=np.cos(theta)[:,None],np.sin(theta)[:,None]
             target=np.stack((rest[:,:,0]*cs-rest[:,:,1]*sn,rest[:,:,0]*sn+rest[:,:,1]*cs),axis=-1)
-        result.append((pos,n[ids],chart/BARK_TILE,local))
+        basal=pos[rows==0]
+        diameter=np.linalg.norm(np.ptp(basal,axis=0))/np.sqrt(2) if len(basal)>1 else 0.
+        stage=0 if owner==0 else wood_stage(diameter)
+        result.append((pos,n[ids],chart/WOOD_TILES[stage],local,stage))
     offsets=np.cumsum([0]+[len(r[0]) for r in result])
-    return group(*(np.concatenate([r[k] for r in result]) for k in range(3)),
+    stages=np.concatenate([np.full(len(r[3]),r[4],dtype=np.uint8) for r in result])
+    return stages,group(*(np.concatenate([r[k] for r in result]) for k in range(3)),
                  np.concatenate([r[3]+offset for r,offset in zip(result,offsets)]))
 
 
@@ -145,7 +149,7 @@ class Geometry:
     def data(self):
         return group(self.p,self.n,self.uv,self.i)
 
-    def shoot(self, shoot):
+    def shoot(self, shoot, tile):
         path=np.stack((shoot["base"],shoot["mid"],shoot["tip"]))
         tangents=unit(np.diff(path,axis=0))
         tangent=unit(np.stack((tangents[0],tangents.sum(0),tangents[1])))
@@ -157,8 +161,8 @@ class Geometry:
         radii=np.linspace(shoot["r0"],shoot["r1"],3)
         pos=path[:,None]+n*radii[:,None,None]
         distance=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
-        uv=np.stack((radii[:,None]*theta/BARK_TILE[0],
-                     np.broadcast_to(distance[:,None]/BARK_TILE[1],(3,7))),axis=2)
+        uv=np.stack((radii[:,None]*theta/tile[0],
+                     np.broadcast_to(distance[:,None]/tile[1],(3,7))),axis=2)
         start=len(self.p)
         self.p.extend(pos.reshape(-1,3));self.n.extend(n.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
         for ring in range(2):
@@ -422,11 +426,14 @@ def load_terra_tree(species="apple", *, detail="hero"):
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
     if species=="apple":settle_root_flare(pos,n,owner==0)
-    bark=bark_chart(pos,n,uv,wood,owner)
+    old_stages,bark=bark_chart(pos,n,uv,wood,owner)
     stems=Geometry();offset=len(bark["position"])
-    wood_proof=[]
+    wood_proof=[]; shoot_stages=[]
     for s in shoots:
-        start=stems.shoot(s)
+        stage=wood_stage(2*s["r0"])
+        first=len(stems.i)
+        start=stems.shoot(s,WOOD_TILES[stage])
+        shoot_stages.extend([stage]*(len(stems.i)-first))
         wood_proof.append([int(s["owner"]),int(s["parent"]),float(s["parentStation"]),offset+start])
     stem=stems.data()
     stem["indices"]+=offset
@@ -507,7 +514,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
         vertices,indices=np.unique(tri,return_inverse=True)
         a=spray[vertices]
         sprigs[role]=group(a[:,:3],a[:,3:6],a[:,6:8],indices.reshape(-1,3))
-    return dict(bark=bark,**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+    return dict(bark=bark,barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
                 species=species,triangles=triangles,heroOwner=int(s["owner"]),
                 attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
                 geometryProof=dict(shoots=wood_proof,leaves=proof),shootCount=len(shoots))

@@ -150,3 +150,66 @@ def build_bark(species, source_name, source, read, save):
                     metallicRoughnessTexture=packed,metallicFactor=0,roughnessFactor=1),
                 occlusionTexture=packed,normalTexture=save("bark_normal",.5+.5*normal),
                 extras=dict(aiverseMacro=macro))
+
+
+# Young shoots retain living periderm and lenticels long before the mature
+# ridges form. Units are metres for every chart, even on a submillimetre twig.
+WOOD_TILES = (BARK_TILE, (.090,.135), (.024,.036))
+TWIG_PIGMENT = {
+    "spruce":(.49,.35,.23), "pine":(.51,.37,.24), "fir":(.46,.43,.33),
+    "larch":(.61,.45,.29), "oak":(.48,.37,.27), "birch":(.50,.32,.24),
+    "maple":(.44,.30,.23), "apple":(.48,.30,.24), "willow":(.50,.44,.25),
+    "poplar":(.48,.44,.31),
+}
+
+
+def wood_stage(diameter):
+    """Classify a connected axis by its measured basal diameter in metres."""
+    return 2 if diameter <= .005 else 1 if diameter <= .030 else 0
+
+
+def build_shoot_materials(out, tex, species):
+    from pathlib import Path
+    dest = Path(out)/"textures"
+    mature = np.asarray(Image.open(dest/f"terra_{species}_bark_basecolor.png").resize((512,512)),
+                        dtype=np.float32)/255
+    v,u=(np.indices((512,512),dtype=np.float32)+.5)/512
+    rng=np.random.default_rng(42+list(BARK).index(species))
+    # Irregular, short, transverse cork pores on the surface of an intact shoot.
+    nx,ny=14,37
+    col,row=(u*nx).astype(int),(v*ny).astype(int)
+    centres=rng.uniform(.25,.75,(ny,nx,2))[row,col]
+    x=(u*nx-col-centres[...,0])/.18
+    y=(v*ny-row-centres[...,1])/.075
+    pore=np.maximum(0,1-x*x-y*y)
+    axial=sample(rng.uniform(-1,1,(7,32)),u,v)
+    light=mature.mean(2)
+    detail=light-np.roll(light,1,1)
+    results=[]
+    for stage,role in ((1,"branch"),(2,"shoot")):
+        tile=WOOD_TILES[stage]
+        young=stage==2
+        tint=np.array(TWIG_PIGMENT[species],np.float32)
+        color=(.18 if young else .66)*mature+(.82 if young else .34)*tint
+        color*= (1+.045*axial+.20*detail)[...,None]
+        color+= (.095 if young else .04)*pore[...,None]
+        bound=.000045 if young else min(.00032,BARK[species].displacement*.36)
+        h=np.rint(255*np.clip(.5+.18*axial+.12*pore+(.20 if young else .78)*(light-light.mean()),0,1))/255
+        height=(h*2-1)*bound
+        dx=(np.roll(height,1,1)-np.roll(height,-1,1))*512/(2*tile[0])
+        dy=(np.roll(height,1,0)-np.roll(height,-1,0))*512/(2*tile[1])
+        n=np.stack((dx,dy,np.ones_like(h)),axis=2)
+        n/=np.linalg.norm(n,axis=2,keepdims=True)
+        def save(channel,data):
+            name=f"terra_{species}_{role}_{channel}.png"
+            Image.fromarray(np.uint8(np.rint(255*np.clip(data,0,1)))).save(dest/name)
+            return tex("textures/"+name)
+        rough=(.68 if young else .82)+.04*axial
+        orm=save("orm",np.stack((.97-.07*pore,rough,np.zeros_like(h)),axis=2))
+        results.append(dict(name=f"Terra {species} {role} bark",alphaMode="OPAQUE",doubleSided=False,
+            pbrMetallicRoughness=dict(baseColorTexture=save("basecolor",color),
+                metallicRoughnessTexture=orm,metallicFactor=0,roughnessFactor=1),
+            normalTexture=save("normal",.5+.5*n),occlusionTexture=orm,
+            extras=dict(aiverseMacro=dict(version=1, mode="normalHeight", maxDetail=3,
+                tileMetres=list(tile),maxDisplacementMetres=bound,heightTexture=save("height",h)))))
+    return results

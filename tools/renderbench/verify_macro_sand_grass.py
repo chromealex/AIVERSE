@@ -175,6 +175,13 @@ def check_tree(scene, model, recipe, manifest, array):
         attrs = prim["attributes"]
         pos = array(attrs["POSITION"])
         verts = array(prim["indices"]).reshape(-1,3)
+        if kind=="bark":
+            primitives=model["meshes"][node["mesh"]]["primitives"]
+            require(len(primitives)>=2 and all(p["attributes"]==attrs for p in primitives),
+                    "wood age stages retain native vertex IDs")
+            verts=np.concatenate([array(p["indices"]).reshape(-1,3) for p in primitives])
+            require(any(model["materials"][p["material"]]["name"]==f"Terra {species} shoot bark"
+                        for p in primitives),"young periderm genuinely drawn")
         require(len(verts)==spec["triangles"] and len(verts)>0 and verts.max()<len(pos)
                 and np.isfinite(pos).all() and np.isfinite(array(attrs["TEXCOORD_0"])).all()
                 and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
