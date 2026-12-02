@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 MODE="${1:-review}"
-case "$MODE" in assets|review|tree|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tree|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
+case "$MODE" in assets|review|tree|crown|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tree|crown|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
   if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
@@ -12,7 +12,10 @@ done
 if [ -z "$K" ]; then echo "KINGSTON is not mounted/writable; no internal-disk fallback"; exit 1; fi
 OUT="$K/AIVERSE-builds/macro-sand-grass"
 BUILD="$OUT/renderbench-release"
+SPECIES="${2:-apple}"
+if [[ ! "$SPECIES" =~ ^[a-z]+$ ]]; then echo "Invalid tree preset: $SPECIES" >&2; exit 2; fi
 SCENE="$OUT/scene"
+if [ "$SPECIES" != apple ]; then SCENE="$OUT/trees/$SPECIES"; fi
 CAP="$OUT/captures"
 mkdir -p "$OUT/tmp" "$SCENE" "$CAP"
 export TMPDIR="$OUT/tmp"
@@ -23,8 +26,8 @@ DEFAULT_PYTHON="python3"
 PYTHON="${AIVERSE_PYTHON:-$DEFAULT_PYTHON}"
 "$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
-"$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE"
-"$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE"
+"$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE" --tree "$SPECIES"
+"$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES"
 if [ "$MODE" = assets ]; then exit 0; fi
 if [ -n "${AIVERSE_RENDERBENCH:-}" ]; then
   BIN="$AIVERSE_RENDERBENCH"
@@ -54,7 +57,7 @@ if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
       sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
     done
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --captures "$CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --captures "$CAP"
 fi
 if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
   SHADOW_CAP="$OUT/shadow-captures"
@@ -79,7 +82,7 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
       done
     done
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --shadow-captures "$SHADOW_CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --shadow-captures "$SHADOW_CAP"
 fi
 if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
   SSS_CAP="$OUT/transmission-captures"
@@ -92,7 +95,7 @@ if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
   AIVERSE_SHADOW_SAMPLE=0 AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
     --scene "$SCENE/scene-backlight-on.json" --profile hdr --camera 0 \
     --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/unshadowed.json" --capture "$SSS_CAP/unshadowed.ppm"
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --transmission-captures "$SSS_CAP"
 fi
 if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
   DIST="$OUT/distance-captures"
@@ -103,10 +106,13 @@ if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
       --preview-seconds 1.15 --warmup 15 --samples 30 --output "$DIST/trail_${metres}m.json"
     index=$((index+1))
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --distance-captures "$DIST"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --distance-captures "$DIST"
+fi
+if [ "$MODE" = crown ]; then
+  "$BIN" --scene "$SCENE/scene-crown-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$SCENE/crown-review-result.json"
 fi
 if [ "$MODE" = tree ]; then
-  "$BIN" --scene "$SCENE/scene-tree-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$OUT/tree.json"
+  "$BIN" --scene "$SCENE/scene-tree-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$SCENE/tree-review-result.json"
 fi
 if [ "$MODE" = ground-shadow ]; then
   "$BIN" --scene "$SCENE/scene-ground-shadow-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$OUT/ground-shadow.json"

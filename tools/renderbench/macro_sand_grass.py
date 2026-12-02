@@ -325,7 +325,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12, node=
     return hero
 
 
-def build(out):
+def build(out, tree_species="apple"):
     sand, grass, soil_maps, density, records = maps(out)
     rng = np.random.default_rng(SEED+1)
     images, textures, materials, objects = [], [], [], []
@@ -526,30 +526,30 @@ def build(out):
             far_mesh=far_by_name[name]
             coarse=add_mesh(name+"_LOD1",far_mesh.arrays(),mat,far_mesh.colors)
             meshes[index]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=210)])
-    from terra_apple_geometry import load_terra_apple
-    from macro_tree_materials import build_tree_materials
-    apple = load_terra_apple()
+    from terra_apple_geometry import load_terra_tree
+    from terra_tree_materials import build_terra_tree_materials
+    botanical = load_terra_tree(tree_species, detail="hero")
     kinds = ("bark", "leaf", "leafLight", "leafMature")
     first_tree_image = len(images)
-    tree_materials = build_tree_materials(out, tex)
+    tree_materials = build_terra_tree_materials(out, tex, tree_species)
     if len(tree_materials) != len(kinds):
-        raise ValueError("Terra apple requires bark and individual leaf materials")
+        raise ValueError("Terra crown requires one bark and three foliage materials")
     tree_z = -7.5
     tree_x = centre(tree_z) + 1.28
     tree_origin = np.array([tree_x, landscape_height(tree_x,tree_z) - .025, tree_z])
-    tree = dict(preset="apple", originMetres=tree_origin.tolist(), parts={},
-                individualLeaves=apple["leafCount"], supportingBranches=apple["branchCount"],
+    tree = dict(preset=tree_species, geometryProof=botanical["geometryProof"], originMetres=tree_origin.tolist(), parts={},
+                individualLeaves=botanical["leafCount"], supportingBranches=botanical["branchCount"],
                 maps={uri:hashlib.sha256((out/uri).read_bytes()).hexdigest()
                       for uri in images[first_tree_image:]},
                 materials={kind:mat["name"] for kind,mat in zip(kinds,tree_materials)})
     tree_vertices = []
     for kind, mat in zip(kinds, tree_materials):
-        part = apple[kind]
+        part = botanical[kind]
         positions = np.asarray(np.asarray(part["position"]) + tree_origin, dtype="<f4")
         normals = np.asarray(part["normal"], dtype="<f4")
         uv = np.asarray(part["uv"], dtype="<f4")
         indices = np.asarray(part["indices"], dtype="<u4").reshape(-1)
-        name = "Terra_Apple_" + kind
+        name = "Terra_"+tree_species.title()+"_"+kind
         mesh = add_mesh(name, (positions,normals,uv,indices), len(materials))
         materials.append(mat)
         nodes.append(dict(name=name, mesh=mesh))
@@ -668,16 +668,20 @@ def build(out):
     lower, upper = np.asarray(tree["boundsMetres"])
     crown = (lower + upper) * .5
     height = upper[1] - lower[1]
-    tree_views = [cam("01_terra_apple", crown + height*np.array([-.65,.04,1.35]), crown, 46)]
-    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch"), ("backlight","05_apple_leaf_transmission"),
-                        ("blade","06_apple_leaf_surface"), ("collar","07_apple_petiolar_junction")):
-        pose = apple["cameras"][kind]
-        view = cam(label,
+    tree_views = [cam("01_terra_"+tree_species, crown + height*np.array([-.65,.04,1.35]), crown, 46)]
+    # Keep the original seven apple shortcuts and add the two crown scales.
+    for index,(kind,label) in enumerate((("bark","bark"),("leaf","leaf"),("petiole","leaf_on_branch"),
+                        ("backlight","leaf_transmission"),("blade","leaf_surface"),
+                        ("collar","petiolar_junction"),("branch","branch_fork"),("cluster","foliage_group")),2):
+        pose = botanical["cameras"][kind]
+        view = cam(f"{index:02d}_{tree_species}_{label}",
                    tree_origin + pose["eye"], tree_origin + pose["target"],
                    pose.get("fovYDegrees",38))
+        if "up" in pose:view["up"]=list(pose["up"])
         view["near"] = pose.get("near", .00005)
         tree_views.append(view)
     dump(out/"scene-tree-review.json",dict(recipe,cameras=tree_views))
+    dump(out/"scene-crown-review.json",dict(recipe,cameras=[tree_views[0],*tree_views[-2:]]))
     shoulder = cam("ground_shadow_at_shoulder", (.5710943,.0041286,.0905778), (.5732175,0,.0876288), 43)
     shoulder["near"] = .000045
     dump(out/"scene-ground-shadow-review.json", dict(recipe, cameras=[shoulder, *tree_views]))
@@ -734,8 +738,10 @@ def build(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    from terra_tree_materials import TREE_PROFILES
+    parser.add_argument("--tree",choices=tuple(TREE_PROFILES),default="apple")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    m = build(args.out)
+    m = build(args.out,args.tree)
     print("MACRO sand/grass: %d LOD0 triangles, %d blades, %d overhangs -> %s"
           % (m["triangles"], m["blades"], m["overhangingBlades"], args.out))

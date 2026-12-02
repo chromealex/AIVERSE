@@ -103,20 +103,24 @@ def check_root_ground(gltf, array, manifest, rig):
 def check_tree(scene, model, recipe, manifest, array):
     tree = manifest["tree"]
     groups = tree["materials"]
-    require(tree["preset"] == "apple" and set(groups)=={"bark","leaf","leafLight","leafMature"}
-            and len(set(groups.values()))==4, "Terra apple material roles")
+    from terra_tree_materials import TREE_PROFILES
+    species=tree["preset"]
+    require(species in TREE_PROFILES and set(groups)=={"bark","leaf","leafLight","leafMature"}
+            and len(set(groups.values()))==4, "Terra foliage material roles")
     require(tree["individualLeaves"]>0 and 0<tree["supportingBranches"]<=tree["individualLeaves"],
-            "missing native apple branch and leaf counts")
+            "missing native branch and foliage counts")
     for uri, digest in tree["maps"].items():
         require(hashlib.sha256((scene/uri).read_bytes()).hexdigest()==digest, "tree map hash "+uri)
     require(not set(groups.values()).intersection(recipe["reviewGround"]["materials"]),
             "tree must be excluded from free-flight ground collision")
     review = read(scene/"scene-tree-review.json")
     poses = review["cameras"]
-    require(len(poses)==7 and review==dict(recipe,cameras=poses) and
-            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch","05_apple_leaf_transmission",
-            "06_apple_leaf_surface","07_apple_petiolar_junction"],
-            "tree review must share the ordinary trail scene and lighting")
+    expected=["01_terra_"+species]+[f"{i:02d}_{species}_{role}" for i,role in enumerate((
+        "bark","leaf","leaf_on_branch","leaf_transmission","leaf_surface","petiolar_junction","branch_fork","foliage_group"),2)]
+    require([pose["name"] for pose in poses]==expected and review==dict(recipe,cameras=poses),
+            "species review must share the ordinary trail scene and lighting")
+    require(read(scene/"scene-crown-review.json")==dict(recipe,cameras=[poses[0],*poses[-2:]]),
+            "crown review must frame the native fork and attached group")
     nodes = {node["name"]:node for node in model["nodes"]}
     visible = set(model["scenes"][model["scene"]]["nodes"])
     origin = np.asarray(tree["originMetres"])
@@ -174,7 +178,7 @@ def check_tree(scene, model, recipe, manifest, array):
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
-            and 1.<upper[1]-lower[1]<20., "metre-scaled Terra apple bounds")
+            and 1.<upper[1]-lower[1]<40., "metre-scaled botanical tree bounds")
     # Interpolate the actual meadow vertices on the trunk section.
     section = next(row for row in manifest["trailSections"] if row["z"]==origin[2])
     heights = []

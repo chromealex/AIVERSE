@@ -22,9 +22,9 @@ From the repository root:
     bash demos/macro-sand-grass/run.command review
 
 Requires Python 3 + numpy + Pillow and the native CMake toolchain.
-Run `bash demos/macro-sand-grass/run.command ground-shadow` to inspect the shadow across the soil and sand, followed by the seven apple tree views.
+Run `bash demos/macro-sand-grass/run.command ground-shadow` to inspect the shadow across the soil and sand, followed by the nine tree views.
 
-Run `bash demos/macro-sand-grass/run.command tree` to visit the Terra apple on the meadow shoulder. The seven presets cover the whole tree, bark, leaf cells, petiole, transmitted sunlight, blade surface and the welded junction. All crown leaves use the same metric lamina and vein thickness. The ordinary trail review retains its original eight presets and includes the same tree.
+Run `bash demos/macro-sand-grass/run.command tree` to visit the Terra apple on the meadow shoulder. The nine presets cover the whole tree, bark, leaf cells, petiole, transmitted sunlight, blade surface, the welded junction, a branch fork and a foliage group. All crown leaves use the same metric lamina and vein thickness. The ordinary trail review retains its original eight presets and includes the same tree. Pass a botanical preset as the second argument, for example `bash demos/macro-sand-grass/run.command tree maple`. For a three-pose tour of the whole crown, a branch fork and its foliage, use `bash demos/macro-sand-grass/run.command crown spruce`. Each species uses its own scene directory. The native Terra presets are apple, birch, fir, larch, maple, oak, pine, poplar, spruce and willow.
 
 Run `bash demos/macro-sand-grass/run.command sediment` for the midrange trail. The two camera presets look along and across the path from approximately 1.79 m, with the same sun, post-processing and lens as the main demo. `distance` also checks the retreat from resolved pigment at 4–25 m to Base at 120 m.
 
