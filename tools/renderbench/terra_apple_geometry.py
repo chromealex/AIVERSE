@@ -218,10 +218,12 @@ def load_terra_apple():
     point,normal,base,joint,branch=max(targets,key=lambda t:t[0][2]+.35*abs(t[1][2])-.8*abs(t[0][1]-1.15))
     if normal[2]<0:normal=-normal
     trunk=wood[owner[wood[:,0]]==0]
-    face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([0,.52,.18])))
+    # The outward-facing lower trunk has a continuous longitudinal chart and
+    # a clear view past the canopy. Frame multiple bark fissures at once.
+    face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([.167,.367,.059])))
     barkPoint=p[face].mean(0);barkNormal=unit(np.cross(p[face[1]]-p[face[0]],p[face[2]]-p[face[0]]))
     return dict(bark=bark,sprig=sprite,leaf=leaves.data(),
-                cameras=dict(bark=camera(barkPoint,barkNormal,.008),
+                cameras=dict(bark=camera(barkPoint,barkNormal,.036,47.,.0001),
                              leaf=camera(point,normal,.006),
                              petiole=camera((base+joint)*.5,-normal,.095,48.,.00015)),
                 leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),
