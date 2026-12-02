@@ -1,0 +1,11 @@
+{
+  "sha": "dd243bac66c73fb7819040ce365adc1707024a62",
+  "argv": [
+    "sh",
+    "-ec",
+    "\nc++ -std=c++20 -O2 -Wall -Wextra -I . tests/terraweave_arbor_test.cpp -o /Volumes/KINGSTON/AIVERSE-builds/pr276-cone-platform/arbor-test\n/Volumes/KINGSTON/AIVERSE-builds/pr276-cone-platform/arbor-test\nfor species in spruce pine fir larch; do\n echo \"$species\"\n /Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python tools/renderbench/verify_macro_sand_grass.py \"/Volumes/KINGSTON/AIVERSE-builds/pr276-cone-platform/gallery-accepted/$species\"\ndone\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terra-cone-reference-native.log.txt",
+  "sha256": "ce2278ac0128c94787f016807c5b0de576d079884a7f12fca8ec685b1039845d"
+}

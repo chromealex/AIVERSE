@@ -382,7 +382,7 @@ def check_tree(scene, model, recipe, manifest, array):
             low=collar[np.abs((collar-root)@axis)<.000003]
             require(len(low)>=16 and np.linalg.norm(np.unique(low,axis=0).mean(0)-root)<.000006,
                     "seed cone peduncle does not meet its rendered shoot")
-            cursor+=(9*16+subject["scales"]*8)*3
+            cursor+=(9*16+subject["scales"]*18)*3
         require(cursor==len(cone_vertices),"seed cone triangle accounting")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
