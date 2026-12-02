@@ -321,7 +321,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
 #if defined(AIVERSE_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
-    float total=shape.w/grain.x;
+    float total=abs(shape.w)/grain.x;
     ivec2 heightSize=textureSize(heightTex,0);
     if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
     vec2 heightLattice=uv*vec2(heightSize);
@@ -330,7 +330,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
     float heightFade=macroBoundedHeightFade(1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y)),
-        dir,shape.w,pitchInv,grain.x);
+        dir,abs(shape.w),pitchInv,grain.x);
     // Limit work to the faded height envelope plus the visible grain radius.
     substrateEnvelope=total*heightFade;swept=true;
 #endif
@@ -813,7 +813,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
 #if defined(AIVERSE_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
-    float total=shape.w/grain.x;
+    float total=abs(shape.w)/grain.x;
     int2 heightSize=int2(heightTex.get_width(),heightTex.get_height());
     if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
     float2 heightLattice=uv*float2(heightSize);
@@ -822,7 +822,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
     float heightFade=macroBoundedHeightFade(1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y)),
-        dir,shape.w,pitchInv,grain.x);
+        dir,abs(shape.w),pitchInv,grain.x);
     // Limit work to the faded height envelope plus the visible grain radius.
     substrateEnvelope=total*heightFade;swept=true;
 #endif

@@ -70,7 +70,7 @@ inline bool validateLibraryMacroProfile(const Json& source,MaterialProfile& out,
     MaterialProfile profile;
     // Placeholder index is used ONLY for validation. Never publish it to
     // the renderer as a real texture reference.
-    if(!parseMaterialProfile(probe,height?0:-1,profile,error))return false;
+    if(!parseMaterialProfile(probe,probe.has("heightTexture")?0:-1,profile,error))return false;
     if(disabled)profile=MaterialProfile{};
     else profile.heightTex=-1;
     out=profile;if(error)error->clear();return true;
@@ -86,7 +86,7 @@ bool applyLibraryMacroProfile(Material& material,const Json& source,LoadTexture&
     if(!validateLibraryMacroProfile(source,profile,error))return false;
     if(profile.mode!=MaterialMode::Off){
         if(material.normalTex<0){if(error)*error="MACRO requires a normal texture";return false;}
-        if(profile.mode==MaterialMode::NormalHeight){
+        if(source.has("heightTexture")){
             profile.heightTex=loadTexture(source.getStr("heightTexture"));
             if(profile.heightTex<0){if(error)*error="MACRO heightTexture unavailable";return false;}
         }
@@ -98,7 +98,7 @@ bool applyLibraryMacroProfile(Material& material,const Json& source,LoadTexture&
     const auto derivedMode=[](MaterialMode mode){
         return mode==MaterialMode::Normal||mode==MaterialMode::Granular;
     };
-    const bool retainDerived=derivedMode(material.macro.mode)&&derivedMode(profile.mode)&&
+    const bool retainDerived=profile.heightTex<0&&material.macro.heightTex<0&&derivedMode(material.macro.mode)&&derivedMode(profile.mode)&&
         profile.maxDetail>=2&&material.macro.tileMetresU==profile.tileMetresU&&
         material.macro.tileMetresV==profile.tileMetresV&&
         material.macro.maxDisplacementMetres==profile.maxDisplacementMetres;

@@ -2780,6 +2780,62 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-gallery] PASS five procedural materials, 25 matched full-HD views");
 }
 
+// Render the same native grain field twice with only the substrate image changed.
+void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+                                 const std::filesystem::path& folder,float cameraDistance){
+    Camera cam=cameraAt(0,0,.002f);
+    cam.ortho=false;cam.distance=cameraDistance;cam.fovY=.72f;cam.zNear=.00025f;cam.zFar=.02f;
+    const auto sample=[&](const char* name,int tier){
+        std::vector<std::string> warnings;
+        auto model=loadModel((folder/(std::string(name)+".gltf")).string(),[](const std::string& path,std::string& bytes){
+            std::ifstream f(path,std::ios::binary);if(!f)return false;
+            bytes.assign(std::istreambuf_iterator<char>(f),{});return f.good()||f.eof();
+        },&warnings);
+        require(model&&!model->materials.empty()&&warnings.empty(),"imported explicit grain substrate");
+        auto& m=model->materials[0];m.macro.maxDetail=uint8_t(tier);
+        require(m.macro.heightTex>=0&&m.macroDerivedHeightTex<0&&uploadModel(dev,*model)&&
+                macro::residentHeightReliefTexture(dev,*model,m).valid(),"using resident authored R8 height");
+        const auto label=std::string(name)+"-m"+std::to_string(tier);
+        const auto result=captureView(dev,renderer,prisma,*model,nullptr,cam,256,256,704,false,0,label.c_str(),folder,true);
+        require(result.detailDraws[tier]>0,"requested native height/composite shader executed");
+        require(dev.waitForResourceIdle(),"finished explicit substrate readback");
+        releaseModel(dev,*model);return result;
+    };
+    Capture previousReal,previousFlat;
+    for(int tier:{2,3}){
+        const auto real=sample("substrate-real",tier),flat=sample("substrate-flat",tier);
+        size_t distinct=0;float maxDifference=0;
+        for(size_t p=0;p<real.pixels();++p){
+            const auto z=real.depthAt(p),reference=flat.depthAt(p);
+            require(std::isfinite(z)&&std::isfinite(reference),"finite substrate D32");
+            const auto delta=std::abs(z-reference);
+            distinct+=delta>8.f*(std::nextafter(reference,1.f)-reference);
+            maxDifference=std::max(maxDifference,delta);
+        }
+        std::printf("[macro-substrate] tier=%d different D32 %zu/%zu max %.9g\n",tier,distinct,real.pixels(),maxDifference);
+        require(distinct>real.pixels()/100&&changedHdr(real,flat)>64,"native substrate drives actual D32 and HDR");
+        if(tier==2){previousReal=real;previousFlat=flat;}
+        else{
+            size_t onReal=0,onFlat=0;
+            std::vector<std::pair<float,bool>> elevations;
+            elevations.reserve(real.pixels());
+            for(size_t p=0;p<real.pixels();++p){
+                const bool protrudes=real.depthAt(p)<previousReal.depthAt(p);
+                onReal+=protrudes;elevations.emplace_back(previousReal.depthAt(p),protrudes);
+                onFlat+=flat.depthAt(p)<previousFlat.depthAt(p);
+            }
+            std::printf("[macro-substrate] protruding grains D32 real %zu flat %zu / %zu\n",onReal,onFlat,real.pixels());
+            require(onFlat>100&&onReal>100,"grain depth protrudes over both actual substrates");
+            std::stable_sort(elevations.begin(),elevations.end(),[](auto a,auto b){return a.first>b.first;});
+            for(size_t q=0;q<4;++q){
+                size_t count=0;
+                for(size_t i=q*elevations.size()/4;i<(q+1)*elevations.size()/4;++i)count+=elevations[i].second;
+                std::printf("[macro-substrate] substrate D32 quartile %zu protruding %zu/%zu\n",
+                            q+1,count,elevations.size()/4);
+            }
+        }
+    }
+}
 #include "MacroParticleMixNative.h"
 
 } // namespace
@@ -2790,7 +2846,9 @@ int aiverseMain(int argc,char** argv){
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
     const bool icb=argc==4&&std::strcmp(argv[3],"icb")==0;
     const bool particleMix=argc==4&&std::strcmp(argv[3],"particle-mix")==0;
-    require(argc==3||gallery||icb||particleMix,"known optional fixture mode");
+    const bool substrateNear=argc==4&&std::strcmp(argv[3],"substrate-1mm")==0;
+    const bool substrate=substrateNear||(argc==4&&std::strcmp(argv[3],"substrate")==0);
+    require(argc==3||gallery||icb||particleMix||substrate,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!gallery||!pooled,"gallery uses dedicated source storage");
@@ -2825,7 +2883,8 @@ int aiverseMain(int argc,char** argv){
     prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
-    if(particleMix)particleMixCases(dev,renderer,prisma,folder);
+    if(substrate)explicitGrainSubstrateCases(dev,renderer,prisma,folder,substrateNear?.001f:.003f);
+    else if(particleMix)particleMixCases(dev,renderer,prisma,folder);
     else if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
     else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{

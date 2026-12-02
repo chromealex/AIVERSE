@@ -206,7 +206,7 @@ struct MaterialProfile {
     // The host must supply/validate the metric; UV coordinates alone are not metres.
     float tileMetresU = 1.f, tileMetresV = 1.f;
     float maxDisplacementMetres = .002f; // maximum signed relief magnitude
-    int heightTex = -1; // existing Model::images index, only for NormalHeight
+    int heightTex = -1; // existing Model::images index, required for NormalHeight, optional substrate for Granular
     GrainProfile grain{};
     float density = 1.f; // granular coverage, not authoritative mass
     AppearanceProfile appearance{};
@@ -387,7 +387,7 @@ inline bool validMaterialProfile(const MaterialProfile& p) noexcept {
         metric(p.tileMetresU) && metric(p.tileMetresV) &&
         std::isfinite(p.maxDisplacementMetres) && p.maxDisplacementMetres>0 &&
         p.maxDisplacementMetres<=10.f &&
-        (p.mode==MaterialMode::NormalHeight ? p.heightTex>=0 : p.heightTex==-1) &&
+        (p.mode==MaterialMode::NormalHeight ? p.heightTex>=0 : p.mode==MaterialMode::Granular ? p.heightTex>=-1 : p.heightTex==-1) &&
         validGrainProfile(p.grain) && validAppearanceProfile(p.appearance) &&
         validTransmissionProfile(p.transmission)&&validCoatingProfile(p.coating)&&
         !(p.transmission.strength>0.f&&coatingAuthored(p.coating))&&

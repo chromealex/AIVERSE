@@ -148,7 +148,10 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
            !field("scaleMetres",layer.scaleMetres))return fail("invalid MACRO coating parameters");
     }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
-    else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");
+    else if(j.has("heightTexture")){
+        if(p.mode!=MaterialMode::Granular||heightImage<0)return fail("invalid MACRO substrate height texture");
+        p.heightTex=heightImage;
+    }
     if(!validMaterialProfile(p))return fail("MACRO profile outside physical bounds or missing height texture");
     out=p;if(error)error->clear();return true;
 }
@@ -184,7 +187,7 @@ inline bool prepareMaterialRelief(const Model& model,const Material& m,NormalHei
     in.normalScale=m.normalScale;
     in.tileMetresU=m.macro.tileMetresU;in.tileMetresV=m.macro.tileMetresV;
     in.maxDisplacementMetres=m.macro.maxDisplacementMetres;in.maxIterations=maxIterations;
-    if(m.macro.mode==MaterialMode::NormalHeight){
+    if(m.macro.heightTex>=0){
         const auto* height=resolveMaterialImageIndex(model,m.macro.heightTex);
         if(!height||height->gpuNormalXY||!height->repeat||height->width!=normal->width||
            height->height!=normal->height)return fail("MACRO height map must match the normal tile");

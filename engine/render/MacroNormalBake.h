@@ -30,7 +30,7 @@ inline float decodeDerivedRelief(uint8_t r,uint8_t g,float bound) noexcept {
 inline bool prepareNormalReliefImage(Model& model,Material& m,std::string* error=nullptr,
                                      uint32_t maxIterations=256) {
     const auto fail=[&](const char* why){m.macroDerivedHeightTex=-1;if(error)*error=why;return false;};
-    if((m.macro.mode!=MaterialMode::Normal&&m.macro.mode!=MaterialMode::Granular)||
+    if((m.macro.mode!=MaterialMode::Normal&&m.macro.mode!=MaterialMode::Granular)||m.macro.heightTex>=0||
        m.macro.maxDetail<2||!validMaterialProfile(m.macro))
         return fail("MACRO derived relief requires normal or granular mode and Macro2/3");
     if(m.alpha!=AlphaMode::Opaque||m.transparent||m.shading!=ShadingModel::Pbr||m.shaderGraph||
