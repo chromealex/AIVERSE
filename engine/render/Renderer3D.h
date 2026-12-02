@@ -2889,9 +2889,10 @@ private:
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
         bool macroSlab=false; uint8_t particleSide=0,particleOwnerMode=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
         bool sedimentSampling=false;
+        uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
-                subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling ||
+                subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;

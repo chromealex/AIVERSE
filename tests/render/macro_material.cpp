@@ -6,6 +6,7 @@
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
+#include "engine/render/MacroParticleMixShaders.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
@@ -305,6 +306,21 @@ static void testThinMacroShaderComposition(){
     }
 }
 
+static void testParticleLayoutSpecialization(){
+    for(unsigned side : {1u,2u}){
+        std::string v=shaders::kModelVS,g=shaders::kModelFS,m=shaders::kModelMSL;
+        assert(injectCompositeReliefShaders(g,m));
+        const unsigned native=side==1?10:3;
+        assert(injectParticleMix(v,g,m,side,4,4,native,10));
+        assert(g.find("uvec4(macro_keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
+        assert(m.find("uint4(macroAppearance.keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
+        if(side==2){
+            assert(g.find("uvec4(pm_keys.xyz,10u)")!=std::string::npos);
+            assert(m.find("uint4(owner.keys.xyz,10u)")!=std::string::npos);
+        }
+    }
+}
+
 static void testParticleMixImport(){
     const auto load=[](const std::string& fields,const std::string& secondary="{}"){
         std::vector<std::string> warnings;
@@ -331,6 +347,7 @@ static void testParticleMixImport(){
 }
 int main(){
     testParticleMixImport();
+    testParticleLayoutSpecialization();
     {
         std::vector<std::string> warnings;
         auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"granular","tileMetres":[0.04,0.04],"heightTexture":{"index":1}}}})",warnings);

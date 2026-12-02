@@ -68,7 +68,8 @@ inline std::string particleOwnerKernel(bool metal,bool composite){
     return kernel;
 }
 inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
-                              unsigned side=0,unsigned nativeMode=0,unsigned ownerMode=0){
+                              unsigned side=0,unsigned nativeMode=0,unsigned ownerMode=0,
+                              unsigned nativeLayout=0,unsigned ownerLayout=0){
     const auto replace=[](std::string& s,const char* old,const std::string& value){
         const auto i=s.find(old);if(i==std::string::npos)return false;
         s.replace(i,std::char_traits<char>::length(old),value);return true;
@@ -89,6 +90,15 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
         const std::string uv=isMetal?"in.particleUv":"particleUv";
         const std::string alphaIn=isMetal?"in.col.a":"v_col.a";
         const char* depth=isMetal?"macroDepth = macroHit.depth;":"gl_FragDepth = macroHit.depth;";
+        const auto shapeKeys=[&](const std::string& keys,unsigned layout){
+            if(layout<2)return keys;
+            return std::string(isMetal?"uint4(":"uvec4(")+keys+".xyz,"+std::to_string(layout)+"u)";
+        };
+        if(nativeLayout>=2){
+            const std::string stem=isMetal?"macroAppearance.":"macro_";
+            const std::string args=stem+"metric,"+stem+"keys,";
+            if(!replace(source,args.c_str(),stem+"metric,"+shapeKeys(stem+"keys",nativeLayout)+","))return false;
+        }
         std::string anchor="// Actor aperture:", setup;
         const std::string generic="0.0,MIX_I2(0),MIX_F2(1.0)";
         const std::string genericWeight="particleCoverage("+uv+","+params+","+alphaIn+","+generic+")";
@@ -133,7 +143,7 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
                     "if(ownerAnchor>0.0&&ownerFraction>0.0&&ownerFraction<1.0&&max(length(MIX_DX("+uv+")*"+params+".xy),length(MIX_DY("+uv+")*"+params+".xy))<1.25){\n"+
                     (reuse?"MacroRayHit":"ParticleOwnerRayHit")+" ownerHit="+function+"("+pos+",normalize("+norm+"),ownerUv,MIX_DX("+pos+"),MIX_DY("+pos+"),ownerDu,ownerDv,"+
                     (isMetal?"f.camPos.xyz,frontFacing,in.pos.z,f.viewProj,":"u_camPos.xyz,gl_FrontFacing,gl_FragCoord.z,u_viewProj,")+
-                    args+"metric,"+args+"keys,"+args+"grain,"+args+"shape,"+args+"view,"+
+                    args+"metric,"+shapeKeys(args+"keys",ownerLayout)+","+args+"grain,"+args+"shape,"+args+"view,"+
                     (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0,"+(isMetal?"particleNormal,particleSampler,owner.rotation.zw":"tex7,pm_rotation.zw")+(ownerMode==4?","+args+"pigment.w"+(isMetal?",particleHeight":",tex15"):"")+");\n"+
                     "ownerGrain=ownerHit.grainHit; ownerCell=ownerHit.grainCell;}\n";
                 pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain?ownerAnchor:0.0,ownerCell";
