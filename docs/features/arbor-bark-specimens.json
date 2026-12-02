@@ -3,10 +3,27 @@
   "id": "arbor-bark-specimens",
   "owner": "terraweave",
   "changed_paths": [
+    "apps/renderbench/Bench.h",
+    "docs/agent-handoffs/arbor-bark-mobile.md",
     "docs/agent-handoffs/arbor-bark-specimens-initial.md",
     "docs/agent-handoffs/arbor-bark-specimens.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/arbor-bark-mobile-pr276-metal.json",
+    "docs/evidence/arbor-bark-mobile-pr276-metal.log.txt",
+    "docs/evidence/arbor-bark-mobile/iphone-after-0.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-1.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-2.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-3.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-0.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-1.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-2.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-3.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-comparison.jpg",
+    "docs/evidence/arbor-bark-mobile/iphone-frames.json.gz",
+    "docs/evidence/arbor-bark-mobile/metal-comparison.jpg",
+    "docs/evidence/arbor-bark-mobile/metal-frames.json.gz",
+    "docs/evidence/arbor-bark-mobile/summary.json",
     "docs/evidence/arbor-bark-specimens-mac.json",
     "docs/evidence/arbor-bark-specimens-mac.log.txt",
     "docs/evidence/arbor-bark-specimens-pr276-integration.json",
@@ -24,14 +41,12 @@
     "docs/evidence/arbor-bark-specimens/vine-macro.png",
     "docs/evidence/arbor-bark-specimens/vine-overview.png",
     "docs/features/arbor-bark-specimens.json",
-    "tools/renderbench/bark_specimens.py",
-    "tools/renderbench/bark_mobile.py",
-    "tools/renderbench/ios/CMakeLists.txt",
-    "tools/renderbench/ios/main.mm",
-    "docs/agent-handoffs/arbor-bark-mobile.md",
-    "apps/renderbench/Bench.h",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
+    "tools/renderbench/bark_mobile.py",
+    "tools/renderbench/bark_specimens.py",
+    "tools/renderbench/ios/CMakeLists.txt",
+    "tools/renderbench/ios/main.mm",
     "tools/renderbench/measure_bark_mobile.py",
     "tools/renderbench/verify_bark_mobile.py"
   ],
@@ -59,30 +74,34 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Renderer3D opt-in independent rigid LOD hero triangle budget under device validation.",
+      "status": "pass",
+      "note": "Renderer3D::setRigidHeroTriangleBudget limits ordinary rigid independent-shadow chains. Physical device and Mac counters exercise admission and denial.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     },
     "skill": {
       "status": "not_applicable",
-      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "note": "Extends the opt-in rigid native renderer and an offline specimen recipe covered by existing MACRO, AutoLOD and Terra vegetation workflows.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     },
     "mcp": {
       "status": "not_applicable",
-      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "note": "Runtime render policy and a verification recipe. This stage introduces no editable ECS scene component or Studio command.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     },
     "studio": {
       "status": "not_applicable",
-      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "note": "Runtime render policy for participating draws. This stage adds no author-facing editor panel.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     },
@@ -108,18 +127,21 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "iPhone local LOD, shadow submissions and round-trip frame budget under verification.",
+      "status": "pass",
+      "note": "Matched 120-sample flight and four poses per variant on A17 Pro and M3 Ultra, plus a separate unmodified PBR control. The iPhone flight GPU P95 is 16.313 ms. Submission interval P95 is 16.920 ms.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "docs/evidence/arbor-bark-specimens/measurements.json",
-        "docs/evidence/arbor-bark-specimens/integration/measurements.json"
+        "docs/evidence/arbor-bark-specimens/integration/measurements.json",
+        "docs/evidence/arbor-bark-mobile/summary.json"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Metal on macOS verified. Other platforms and public web demo are pending integration.",
+      "status": "pass",
+      "note": "Release arm64 iPhone 15 Pro Metal and Apple M3 Ultra Metal physically verified. Other backends and sustained thermal runs are unverified.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     },
@@ -141,41 +163,48 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Four native Metal views on a common branch.",
+      "note": "Two-plant route and four paired fixed camera poses using the ordinary native draw path.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "tools/renderbench/bark_specimens.py"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Contact tolerances and byte-identical regeneration passed.",
+      "note": "Source reproduction and mobile cook repeat byte-for-byte, all LOD0 attributes and winding preserved, transition unit test passes, device and desktop frame invariants verified.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "tools/renderbench/bark_specimens.py",
-        "docs/evidence/arbor-bark-specimens-pr276-integration.json"
+        "docs/evidence/arbor-bark-specimens-pr276-integration.json",
+        "docs/evidence/arbor-bark-mobile-pr276-metal.json",
+        "tools/renderbench/verify_bark_mobile.py"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Committed reproduction commands, references and measured limits.",
+      "note": "Tested SHA, backend, reproducible commands, visual tradeoffs, timings and integration limits recorded.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "tools/renderbench/bark_specimens.py"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Source selection, dimensions, and contact method are documented.",
+      "note": "Budget applicability, native resolution, internal resolution, geometry, controls and reproducible commands recorded.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "tools/renderbench/bark_specimens.py"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Metal on macOS verified. Other platforms and public web demo are pending integration.",
+      "note": "Paired native images and raw timing reports are in the branch. Public web demo and merged-tree main release gate remain with integration.",
       "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
     }
@@ -187,7 +216,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-specimens-mac.json",
-    "docs/evidence/arbor-bark-specimens-pr276-integration.json"
+    "docs/evidence/arbor-bark-mobile-pr276-metal.json"
   ]
 }
