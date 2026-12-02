@@ -343,7 +343,8 @@ def assets(scene):
         p = scene/info["uri"]
         require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
         with Image.open(p) as im:
-            require(im.size == (info["width"],info["height"]) == (512,512) and im.mode == "RGB", "map format "+name)
+            size = 1024 if name.startswith("soil_") else 512
+            require(im.size == (info["width"],info["height"]) == (size,size) and im.mode == "RGB", "map format "+name)
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
     trail_materials = set(auto["modelWindRig"]["materials"] + auto["reviewGround"]["materials"])
@@ -379,14 +380,14 @@ def assets(scene):
         elif profile==m["soilProfile"]:
             grain=profile["grain"]
             soil_height=g["textures"][profile["heightTexture"]["index"]]["source"]
-            require(profile["mode"]=="granular" and profile["maxDetail"]==3 and grain["layoutVersion"]==2
+            require(profile["mode"]=="granular" and profile["maxDetail"]==3 and grain["layoutVersion"]==3
                     and 0<grain["maxHeight"]<=.5*grain["cellMetres"]<profile["maxDisplacementMetres"]<.0008
-                    and 0<grain["minDiameter"]<.5*grain["maxDiameter"]<.5*grain["cellMetres"]
+                    and 0<grain["minDiameter"]<.14*grain["maxDiameter"]<.5*grain["cellMetres"]
                     and m["soilSitesPerSquareMetre"]==profile["density"]/grain["cellMetres"]**2
                     and m["soilSitesPerSquareMetre"]>4*m["sandSitesPerSquareMetre"]
                     and m["maps"]["soil_height"]["runtimeBound"]
                     and g["images"][soil_height]["uri"]==m["maps"]["soil_height"]["uri"],
-                    "resolved rounded earth aggregates over explicit gravel relief")
+                    "resolved angular earth aggregates over explicit gravel relief")
         else:
             fine=profile["fineRelief"]
             require(profile["heightTexture"]["index"] < len(g["textures"])

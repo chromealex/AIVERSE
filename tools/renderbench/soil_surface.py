@@ -18,7 +18,45 @@ def soil_surface(size, relief):
     # The opaque source triangle is the depth floor. Place compacted earth
     # above it so fine aggregates can contribute visible relief in hollows.
     height += .000245
-    return color, height, roughness
+    # Preserve the larger gravel in the same UV positions, then resolve the
+    # compacted matrix at 30.5 micrometres per texel on the 31.25 mm chart.
+    def double_resolution(field):
+        for axis in (0, 1):
+            pairs = np.stack((.75*field + .25*np.roll(field,1,axis),
+                              .75*field + .25*np.roll(field,-1,axis)),axis=axis+1)
+            shape = list(field.shape)
+            shape[axis] *= 2
+            field = pairs.reshape(shape)
+        return field
+    color, height, roughness = map(double_resolution,(color,height,roughness))
+    y, x = np.indices(height.shape,dtype=np.float32) + .5
+    def fracture(cells, seed):
+        rng = np.random.default_rng(seed)
+        dx, dy, shade = rng.uniform(.04,.96,(3,cells,cells))
+        u, v = x*cells/height.shape[1], y*cells/height.shape[0]
+        i, j = u.astype(int), v.astype(int)
+        a = np.full(height.shape,np.inf)
+        b = a.copy()
+        pigment = np.zeros_like(height)
+        for jj in (-1,0,1):
+            for ii in (-1,0,1):
+                chart = ((j+jj)%cells,(i+ii)%cells)
+                dist = (u-i-ii-dx[chart])**2 + (v-j-jj-dy[chart])**2
+                pigment = np.where(dist<a,shade[chart],pigment)
+                b = np.minimum(b,np.maximum(a,dist))
+                a = np.minimum(a,dist)
+        # Shared broken edges descend into soft earth. Broad clod interiors
+        # stay low, so only a fraction of their perimeter catches side light.
+        interior = np.clip((np.sqrt(b)-np.sqrt(a))*3.5,0,1)
+        return interior*interior*(3-2*interior),pigment
+    coarse, tint = fracture(108,73013)
+    fine, speck = fracture(281,73031)
+    # The coarser authored chips stand clear of most matrix fractures.
+    matrix = np.clip((.00036-height)/.00015,.12,1.)
+    height += matrix*(.000036*(coarse-.53)+.000014*(fine-.49))
+    tone = .65+matrix*(.19*(coarse-.5)+.19*(tint-.5)+.11*(speck-.5))
+    color *= tone[...,None]*np.array([.92,.94,.98])
+    return color, height, np.clip(roughness+.035,0,1)
 
 
 def _sample_soil(size, relief, dx, dy):

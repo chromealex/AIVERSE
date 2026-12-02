@@ -20,7 +20,7 @@ SEED = 20261201
 SAND_TILE = (1./32., 1./32.)
 ROOT_DEPTH = .0008
 SOIL_RELIEF = .00055
-SOIL_CELL = .000034
+SOIL_CELL = .000054
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
@@ -175,12 +175,12 @@ def maps(out):
         arr = np.asarray(value)
         if arr.ndim == 2:
             arr = np.repeat(arr[..., None], 3, axis=-1)
-        assert np.isfinite(arr).all() and arr.shape == (SIZE, SIZE, 3)
+        assert np.isfinite(arr).all() and arr.ndim == 3 and arr.shape[2] == 3
         filename = name + ".png"
         target = textures / filename
         Image.fromarray(np.uint8(np.round(np.clip(arr, 0, 1)*255))).save(target)
         records[name] = dict(uri="textures/"+filename, semantic=semantic,
-                             runtimeBound=bound, width=SIZE, height=SIZE,
+                             runtimeBound=bound, width=arr.shape[1], height=arr.shape[0],
                              sha256=hashlib.sha256(target.read_bytes()).hexdigest())
         return records[name]["uri"]
 
@@ -359,14 +359,14 @@ def build(out):
                                         grainTint=.84,grainMix=.93,roughnessVariation=.18))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
     soil_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
-                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.98,
+                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.82,
                         heightTexture=tex(soil_maps["height"]),
-                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000014,
-                                   maxDiameter=.000033,maxHeight=.000010,minAspect=.63,
-                                   layoutVersion=2,microShadowStrength=.66),
+                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000005,
+                                   maxDiameter=.000051,maxHeight=.000007,minAspect=.39,
+                                   layoutVersion=3,microShadowStrength=.48),
                         appearance=dict(pattern="sedimentDark",strength=.68,chroma=.10,firstScaleMetres=.115,
                                         minScaleMetres=.0000005,maxOctaves=19,persistence=.74,
-                                        grainTint=.28,grainMix=.74,roughnessVariation=.30))
+                                        grainTint=.12,grainMix=.35,roughnessVariation=.15))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
