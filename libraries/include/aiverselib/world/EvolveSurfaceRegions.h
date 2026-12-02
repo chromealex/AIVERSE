@@ -2,6 +2,7 @@
 // Region remains the sole ecological state; no duplicate pressure solver.
 #pragma once
 #include "EvolveArea.h"
+#include "engine/core/FixedMath.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include <array>
 #include <optional>

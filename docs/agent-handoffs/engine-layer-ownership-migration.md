@@ -9,3 +9,5 @@ The maintainer approved include-migration and consumer validation for the one in
 GitHub CI on b78125f4b passed the layer job. Its public-header consumer identified an undeclared fxNormalize in SurfaceGravitySupport.h. Commit edc92bd05 includes the fixed math declaration directly. The CrowdGameCoreSurface.h standalone translation unit then compiled with Apple Clang and warnings as errors.
 
 Apple Clang accepted 35/35 independent header translation units with C++20, -Wall -Wextra -Werror -pedantic, the repository root and Box3D includes. Seven macOS CTests passed: inspector, authoring, map hydration, linked world processes, cross-genre locomotion, policy mechanics and voxel library. The voxel-world package pin and verify commands also passed in a fresh project; its lock includes engine/systems/voxel/VoxelTypes.h through the new root-relative path.
+
+Standalone consumer coverage also found missing fixed-point trigonometric declarations in EvolveSurfaceRegions.h. With its direct FixedMath.h dependency, all 76 public world headers compiled independently on Mac.

@@ -27,9 +27,11 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The poseBuffer signature is unchanged. rt_scene_contract passed on Mac.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -62,9 +64,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The byte-count check performs a single fixed-size integer calculation before allocation. The pose cache and allocation budget paths are unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "platforms": {
       "status": "pass",

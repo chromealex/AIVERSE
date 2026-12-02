@@ -28,9 +28,11 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The command dispatch reads the existing GameCore::systems accessor.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -63,9 +65,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The new guards run outside the per-tick simulation loop and return before unsupported grid traversal.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "platforms": {
       "status": "pass",
@@ -82,9 +86,11 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "voxel_bot_match, voxel_bot_match_dump and voxel_bench_refused passed on Mac.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "examples": {
       "status": "not_applicable",

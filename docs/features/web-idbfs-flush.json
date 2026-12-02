@@ -29,9 +29,11 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The existing platform storage calls route through the serialized JS callback.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -64,9 +66,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A callback simulation with overlapping timer, hide and pagehide events observed at most one concurrent sync and one trailing request.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
     },
     "platforms": {
       "status": "pass",
