@@ -2173,3 +2173,5 @@ The explicit modelDisplacedReceivers route preflights actual retained rigid Mode
 The Studio and MCP authoring stage targets the WorldScene manifest used by the current map. It covers the routing preference, quarter-grid size, level count, and base spacing in centimetres. The native validator owns topology limits and the renderer owns admission for each view.
 
 Native host integration will read the authored policy at scene submission. Complete native terrain and scene owners are required to replace resident tiles. Missing, disabled, stale or incompatible inputs keep the ordinary terrain.
+
+The next import check uses encoded author-supplied raster mip chains and the standard material image decoder. The PBR arrays and the MACRO import source share those exact decoded pixels. A failed layer must leave the preceding material publication usable.
