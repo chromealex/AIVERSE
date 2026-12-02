@@ -208,6 +208,23 @@ inline const char* body=R"(
     float reach=skyPixel?50000.0:length(endpoint-origin)*world.x;
     vec3 o=origin*world.x-vec3(0,world.y,0);
     vec3 sd=sun.xyz;
+    vec2 interval=skyLayer(o,direction,layer,reach);
+    bool crossesCloud=interval.y>interval.x&&layer.w>0.0;
+    if(!skyPixel&&!crossesCloud){
+        // No visible cloud or sky lies on this segment. Extinction, sun
+        // transmission and both shadow terms are bounded by one. Thus
+        // optical depth times unattenuated sunlight bounds all shaft radiance.
+        float tau=options.x>0.5?min(reach,options.y)*weather.w:0.0;
+        vec3 surface=max(center.rgb,vec3(0));
+        float scatterBound=tau*skyPhase(dot(direction,sd),.65)*air.z;
+        vec3 maxScatter=scatterBound*abs(sunColor.rgb);
+        // Keep the relative error below one quarter of an RGBA16F ULP
+        // even at the high end of a binade. Dark channels retain the full path.
+        vec3 tolerance=surface*(1.0/16384.0);
+        if(maxScatter.x<=tolerance.x&&maxScatter.y<=tolerance.y&&maxScatter.z<=tolerance.z){
+            RETURN(vec4(surface*exp(-tau),center.a));
+        }
+    }
     vec3 solar=sunColor.rgb*skySunTransmission(max(o.y,layer.x),sd,air);
     float sampleOffset=.2+.6*skyHash(vec3(floor(s/px.xy),0));
     vec3 lunar=skyLunar(moon,moonLight,air,max(o.y,layer.x));
@@ -243,13 +260,12 @@ inline const char* body=R"(
             airTransmit*=tr;
         }
     }
-    vec2 interval=skyLayer(o,direction,layer,reach);
     vec3 cloud=vec3(0);float transmit=1.0;
     vec3 cloudAmbient=skyAtmosphere(vec3(0,layer.x,0),vec3(0,1,0),sd,air,budget.x)*sunColor.rgb*.65
         +night2.x*night2.w*vec3(.0012,.0018,.003)+lunar*vec3(.012,.016,.024);
     float moonPhaseCloud=.85*skyPhase(dot(direction,moon.xyz),sun.w)+.15*skyPhase(dot(direction,moon.xyz),-.2);
     bool moonClouds=dot(lunar,lunar)>1e-8&&moon.y>0.0;
-    if(interval.y>interval.x&&layer.w>0.0){
+    if(crossesCloud){
         float ds=(interval.y-interval.x)/budget.y;
         for(int i=0;i<96;++i){if(float(i)>=budget.y||transmit<.005)break;
             vec3 p=o+direction*(interval.x+(float(i)+sampleOffset)*ds);
