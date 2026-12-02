@@ -71,7 +71,7 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
             # free margin. Pine's umbo projects locally from the centre.
             # A broad free lip curves back at its corners. Deterministic
             # asymmetry makes adjacent overlapping margins read individually.
-            cols=np.linspace(-1.,1.,5)
+            cols=np.linspace(-1.,1.,9)
             rng=np.random.default_rng([owner,j,173])
             flare=rng.uniform(.96,1.15)
             skew=rng.uniform(-.10,.10)
@@ -88,7 +88,7 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
                     h=t+dt*(advance-lip)
                     angle=a+w*u*spread
                     rear=(.75,.97,1.12*flare)[row]
-                    dome=(1-u*u)*(.052 if species=="fir" else .078)
+                    dome=(1-u*u)*(.11 if species=="fir" else .17)
                     if species=="pine" and row==1:dome+=(1-abs(u))*.16
                     if species=="larch" and row==2:dome+=.14
                     band.append(at(h,angle,rear+dome))
@@ -96,10 +96,10 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
                 grid.append(band);lighting.append(ns)
             grid=np.asarray(grid)
             local_normals=unit(np.cross(np.gradient(grid,axis=0),np.gradient(grid,axis=1)))
-            orientation=np.sign(local_normals[1,2]@radial(a))
+            orientation=np.sign(local_normals[1,len(cols)//2]@radial(a))
             lighting=local_normals*orientation
             lateral=unit(np.cross(axis,radial(a)))
-            longitudinal=unit(grid[2][2]-grid[0][2])
+            longitudinal=unit(grid[2][len(cols)//2]-grid[0][len(cols)//2])
             longitudinal=unit(longitudinal-lateral*(longitudinal@lateral))
             offset=np.array([((owner*53+j*137)%997)/997.,((owner*31+j*281)%991)/991.])
             for row in (0,1):
@@ -110,14 +110,14 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
                         if n@radial(a)<0:fan=fan[::-1];tri=tri[::-1];n=-n
                         points.extend(tri)
                         normals.extend(unit(.08*n+.92*lighting[v][u]) for v,u in fan)
-                        relative=np.array(tri)-grid[0][2]
+                        relative=np.array(tri)-grid[0][len(cols)//2]
                         uvs.extend(np.column_stack((relative@lateral,relative@longitudinal))/TILE+offset)
                         for v,u in fan:
                             # Pigment is darker where the previous scale covers
                             # the wood and paler at its exposed free margin.
                             light=(.51,.83,1.09)[v]*shade
                             colors.append((light,light*(.96+.025*v),light*(.87+.05*v),1.))
-                        if row==1 and i==2 and fan[0][1]==2:
+                        if row==1 and i==len(cols)//2 and fan[0][1]==i:
                             samples.append([np.mean(tri,axis=0).tolist(),n.tolist()])
         subjects.append(dict(owner=owner,station=station,root=base.tolist(),axis=axis.tolist(),
                              length=length,radius=radius,scales=count,surfaceSamples=samples))
