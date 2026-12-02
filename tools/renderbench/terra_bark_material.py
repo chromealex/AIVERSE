@@ -98,11 +98,13 @@ def build_bark(species, source_name, source, read, save):
     orm = np.asarray(Image.fromarray(np.uint8(np.rint(255*np.clip(orm,0,1)))).resize(
         (1024,1024),Image.Resampling.BOX), dtype=np.float32)/255
     packed = save("bark_orm",orm)
+    macro = dict(version=1, mode="normalHeight", maxDetail=3, tileMetres=list(BARK_TILE),
+                 maxDisplacementMetres=profile.displacement, heightTexture=save("bark_height",encoded))
+    if species == "apple":
+        macro.update(grain=dict(seed=17829),
+                     fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004))
     return dict(name="Terra "+species+" bark",alphaMode="OPAQUE",doubleSided=False,
                 pbrMetallicRoughness=dict(baseColorTexture=save("bark_basecolor",pigment),
                     metallicRoughnessTexture=packed,metallicFactor=0,roughnessFactor=1),
                 occlusionTexture=packed,normalTexture=save("bark_normal",.5+.5*normal),
-                extras=dict(aiverseMacro=dict(version=1,mode="normalHeight",maxDetail=3,
-                    tileMetres=list(BARK_TILE),maxDisplacementMetres=profile.displacement,
-                    heightTexture=save("bark_height",encoded), fineRelief=dict(
-                        subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004))))
+                extras=dict(aiverseMacro=macro))
