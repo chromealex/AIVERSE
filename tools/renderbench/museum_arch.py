@@ -425,15 +425,18 @@ def ramp():
     _sweep(glass, [(R_IN + 0.05, "top", 1.0), (R_IN + 0.05, "top", 0.14)], base, ps, closed=False, uv_scale=(1, 1))
     _sweep(glass, [(R_IN + 0.07, "top", 0.14), (R_IN + 0.07, "top", 1.0)], base, ps, closed=False, uv_scale=(1, 1))
     _sweep(led, [(R_IN + 0.115, "top", 0.975), (R_IN + 0.115, "top", 0.998)], base, ps, closed=False, uv_scale=(1, 1))
-    # End caps: rail and kerb at the roof edge (stair top).
-    a = RAMP_END
-    cap = [polar(r, a, base[b](a) + dy) for r, b, dy, *_ in rp]
-    t = [-math.sin(a), 0, math.cos(a)]
-    for k in range(1, len(cap) - 1):
-        rail.tri(cap[0], cap[k], cap[k + 1], t)
-    kc = [polar(r, a, base[b](a) + dy) for r, b, dy in prof]
-    for k in range(1, len(kc) - 1):
-        kerb.tri(kc[0], kc[k], kc[k + 1], t)
+    # Both ends are visible from the atrium and roof. The lower end faces
+    # against the sweep tangent, while the roof end faces along it.
+    for a, sign in ((RAMP_START, -1), (RAMP_END, 1)):
+        normal = [sign * -math.sin(a), 0, sign * math.cos(a)]
+        for mesh, profile in ((rail, rp), (kerb, prof)):
+            cap = [polar(r, a, base[b](a) + dy) for r, b, dy, *_ in profile]
+            for k in range(1, len(cap) - 1):
+                mesh.tri(cap[0], cap[k], cap[k + 1], normal)
+        glass.quad(polar(R_IN + 0.05, a, top_line(a) + 0.14),
+                   polar(R_IN + 0.07, a, top_line(a) + 0.14),
+                   polar(R_IN + 0.07, a, top_line(a) + 1.0),
+                   polar(R_IN + 0.05, a, top_line(a) + 1.0), normal)
     return dict(deck=deck, under=under, kerb=kerb, rail=rail, glass=glass, led=led, stair=stair)
 
 

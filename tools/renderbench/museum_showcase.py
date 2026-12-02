@@ -724,13 +724,13 @@ def build(with_strata=True):
     mirrors.append({"id": "roof-puddles", "center": [0.0, round(A.ROOF_TOP, 4), 0.0], "normal": [0, 1, 0], "up": [0, 0, 1],
                     "size": [mt.ROOF_TILE, mt.ROOF_TILE], "tint": [0.95, 0.97, 1.0], "resolutionScale": 0.5,
                     "maxDistance": 40, "mask": roof_tex[3]})
-    arch.add("RoofUnderside", slab, shell_m("blocks"))
+    arch.add("RoofUnderside", slab, shell_m("white"))
     arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
     r = A.ramp()
     arch.add("RampDeck", r["deck"], M(arch, "floor"))
     arch.add("RoofStair", r["stair"], M(arch, "floor"))
-    arch.add("RampUnder", r["under"], M(arch, "blocks"))
+    arch.add("RampUnder", r["under"], M(arch, "white"))
     arch.add("RampKerb", r["kerb"], M(arch, "blocks"))
     arch.add("RampRail", r["rail"], M(arch, "steel"))
     detail.add("RampGlass", r["glass"], M(detail, "railglass"))
@@ -882,7 +882,7 @@ def build(with_strata=True):
         arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
         # Owner 2026-11-30: no mirror floors (hall 4 too: its wall mirror and glass carry the reflections).
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "white" if name == "gi" else "floor"))
-        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
+        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white"))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
         sign(name, [(R_OUT - 0.08) * math.cos(a), fy + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -1017,7 +1017,7 @@ def build(with_strata=True):
     rw, rfl, rce, rfit = A.range_hall(th6, fy6)
     arch.add("Hall_anim_Walls", rw, shell_m("blocksStuds"))
     arch.add("Hall_anim_Floor", rfl, M(arch, "floor"))
-    arch.add("Hall_anim_Ceiling", rce, shell_m("blocks"))
+    arch.add("Hall_anim_Ceiling", rce, shell_m("white"))
     arch.add("Hall_anim_RangeFittings", rfit, M(arch, "blocksDark"))
     a = th6 + (DOOR_W / 2 + 1.7) / R_OUT
     sign("anim", [(R_OUT - 0.08) * math.cos(a), A.deck_height(a) + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -1074,7 +1074,7 @@ def build(with_strata=True):
     dw, dfl, dce, dshell = A.dark_room()
     arch.add("DarkRoom_Walls", dw, shell_m("blocksDark"))
     arch.add("DarkRoom_Floor", dfl, M(arch, "floor"))
-    arch.add("DarkRoom_Ceiling", dce, shell_m("blocksDark"))
+    arch.add("DarkRoom_Ceiling", dce, shell_m("dark"))
     arch.add("DarkRoom_Shell", dshell, shell_m("blocksDark"))
     D = lambda u, y, v: to_world(u, y, v, th)
     yawd = -math.degrees(th)
@@ -1101,7 +1101,7 @@ def build(with_strata=True):
     cw, cfl, cce, crev, csill, cshell = A.corridor()
     arch.add("Corridor_Walls", cw, shell_m("blocksDark"))
     arch.add("Corridor_Floor", cfl, M(arch, "floor"))
-    arch.add("Corridor_Ceiling", cce, shell_m("blocks"))
+    arch.add("Corridor_Ceiling", cce, shell_m("white"))
     arch.add("Corridor_Reveal", crev, M(arch, "frame"))
     arch.add("Corridor_Threshold", csill, M(arch, "stone"))
     arch.add("Corridor_Shell", cshell, M(arch, "blocksDark"))
