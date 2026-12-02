@@ -14,7 +14,7 @@ double smooth(double t){return t*t*(3-2*t);}
 double blend(double a,double b,double t){return a+(b-a)*t;}
 struct Cell {
     int64_t u=0,v=0;
-    double fu=0,fv=0;
+    double fu=0,fv=0,x=0,y=0;
 };
 bool cell(double u,double v,double scale,Cell& out){
     const double x=u/scale,y=v/scale;
@@ -24,12 +24,29 @@ bool cell(double u,double v,double scale,Cell& out){
     constexpr double limit=281474976710656.0; // 2^48
     if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>=limit||std::abs(y)>=limit)return false;
     const double ix=std::floor(x),iy=std::floor(y);
-    out={int64_t(ix),int64_t(iy),smooth(x-ix),smooth(y-iy)};
+    out={int64_t(ix),int64_t(iy),smooth(x-ix),smooth(y-iy),x-ix,y-iy};
     return true;
 }
 double noise(const Cell& c,uint32_t seed,uint32_t ch){
     return blend(blend(hashValue(seed,c.u,c.v,ch),hashValue(seed,c.u+1,c.v,ch),c.fu),
                  blend(hashValue(seed,c.u,c.v+1,ch),hashValue(seed,c.u+1,c.v+1,ch),c.fu),c.fv);
+}
+// A compact, jittered mineral fleck. Its maximum footprint fits in its
+// owner cell, so neighbouring fragments need no search or screen-space ID.
+double sedimentBand(const Cell& c,uint32_t seed,uint32_t band,double ratio,double field,double pocket,bool dark){
+    if(band<2)return .18*field;
+    const double rx=hashValue(seed,c.u,c.v,6), ry=hashValue(seed,c.u,c.v,7);
+    const double x=c.x-.5-.29*rx, y=c.y-.5-.29*ry;
+    const double radius=.035+.076*(1.+hashValue(seed,c.u,c.v,8));
+    const double slope=.55*hashValue(seed,c.u,c.v,9);
+    const double length=std::max(std::abs(x+slope*y),std::abs(y-.38*slope*x)*1.45)
+        +.28*std::min(std::abs(x+slope*y),std::abs(y-.38*slope*x)*1.45);
+    const double edge=std::max(.022,ratio*.75);
+    const double fleck=1.-smooth(std::clamp((length-radius+edge)/(2.*edge),0.,1.));
+    const double filtered=1.-smooth(std::clamp((ratio-.08)/.25,0.,1.));
+    const double occupied=hashValue(seed,c.u,c.v,10)<pocket?1.:0.;
+    const double pigment=(dark?-.90:.33)*(fleck-.045)*occupied*filtered*(1.3+.7*field);
+    return .23*field+pigment*2.8;
 }
 bool unit(float x){return std::isfinite(x)&&x>=0&&x<=1;}
 float channel(float base,double delta){
@@ -56,6 +73,10 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
     }
     double sums[3]{};
     const auto axes=appearanceAxisScale(p.pattern);
+    const bool sediment=p.pattern==AppearancePattern::SedimentLight||p.pattern==AppearancePattern::SedimentDark;
+    Cell pockets;
+    const double pocket=sediment&&cell(s.uMetres,s.vMetres,p.firstScaleMetres,pockets)?
+        std::clamp(.05+1.5*noise(pockets,seed^0xe828a99bu,0),-.9,.95):0.;
     scale=p.firstScaleMetres;amplitude=1;
     for(uint32_t i=0;i<p.maxOctaves&&scale>=p.minScaleMetres;++i){
         // Keep only frequencies the footprint can resolve. A smooth fade
@@ -64,9 +85,15 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
         if(ratio>=.5||amplitude==0)break;
         const double weight=amplitude*(1.0-smooth(std::clamp((ratio-.125)/.375,0.0,1.0)));
         Cell c;
-        if(!cell(s.uMetres*axes.u,s.vMetres*axes.v,scale,c)){next.precisionLimited=true;break;}
+        double u=s.uMetres*axes.u,v=s.vMetres*axes.v;
+        if(sediment){
+            const double a=(i&1u)?.28:.8,b=(i&1u)?-.96:.6;
+            const double rotated=a*u+b*v;v=-b*u+a*v;u=rotated;
+        }
+        if(!cell(u,v,scale,c)){next.precisionLimited=true;break;}
         const uint32_t bandSeed=appearanceMix32(seed^appearanceMix32(i));
-        const double mono=noise(c,bandSeed,0);
+        const double field=noise(c,bandSeed,0);
+        const double mono=sediment?sedimentBand(c,bandSeed,i,ratio,field,pocket,p.pattern==AppearancePattern::SedimentDark):field;
         for(unsigned ch=0;ch<3;++ch){
             const double n=p.chroma==0?mono:blend(mono,noise(c,bandSeed,ch+1),p.chroma);
             sums[ch]+=weight*n;

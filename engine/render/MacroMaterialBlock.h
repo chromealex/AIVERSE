@@ -75,7 +75,7 @@ constexpr std::string_view materialModeName(MaterialMode mode) noexcept {
 // A morphology is independent of the geometric evaluator and the PBR
 // optical model. Direction follows canonical metric chart axes, never
 // screen axes or a transient triangle. These are colour fields, not BRDFs.
-enum class AppearancePattern : uint8_t { Isotropic=0,FibresU=1,FibresV=2,BrushedU=3,BrushedV=4 };
+enum class AppearancePattern : uint8_t { Isotropic=0,FibresU=1,FibresV=2,BrushedU=3,BrushedV=4,SedimentLight=5,SedimentDark=6 };
 constexpr std::string_view appearancePatternName(AppearancePattern p) noexcept {
     switch(p){
         case AppearancePattern::Isotropic:return "isotropic";
@@ -83,11 +83,13 @@ constexpr std::string_view appearancePatternName(AppearancePattern p) noexcept {
         case AppearancePattern::FibresV:return "fibresV";
         case AppearancePattern::BrushedU:return "brushedU";
         case AppearancePattern::BrushedV:return "brushedV";
+        case AppearancePattern::SedimentLight:return "sedimentLight";
+        case AppearancePattern::SedimentDark:return "sedimentDark";
     }
     return "invalid";
 }
 constexpr bool parseAppearancePattern(std::string_view name,AppearancePattern& out) noexcept {
-    for(unsigned i=0;i<=uint8_t(AppearancePattern::BrushedV);++i){
+    for(unsigned i=0;i<=uint8_t(AppearancePattern::SedimentDark);++i){
         const auto p=static_cast<AppearancePattern>(i);
         if(appearancePatternName(p)==name){out=p;return true;}
     }
@@ -126,7 +128,7 @@ struct AppearanceProfile {
 
 inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
     const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
-    return uint8_t(p.pattern)<=uint8_t(AppearancePattern::BrushedV)&&
+    return uint8_t(p.pattern)<=uint8_t(AppearancePattern::SedimentDark)&&
         unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
         unit(p.grainMix)&&unit(p.grainTint)&&unit(p.roughnessVariation)&&unit(p.anisotropy)&&
         unit(p.diffuseCoupling)&&std::isfinite(p.dielectricIor)&&
