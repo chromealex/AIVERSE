@@ -233,6 +233,9 @@ static void testCrystalLayouts(){
 
 static void testPoreLayout(){
     AnalyticFacetExit exit;
+    // A forward world-space view can descend in the tilted pore frame.
+    assert(intersectPoreUnitSphere({.7f,0,.2f},{1,0,-.05f},exit));
+    assert(exit.ray>0.f);
     assert(!intersectPoreUnitSphere({0,0,0},{0,0,1},exit));
     assert(intersectPoreUnitSphere({.7f,0,0},{0,0,1},exit));
     assert(near(exit.ray,std::sqrt(.51f))&&exit.gradient.z>0.f);
@@ -495,6 +498,20 @@ static void testMicroShadows(){
     const auto anchored=evaluateMicroShadow(p,s,receiver,light,true,1.f,
         [](int32_t,int32_t,float,float,float& z){z=0.f;return true;});
     assert(anchored.complete&&near(anchored.visibility,shadow.visibility));
+    unsigned changedShadow=0;
+    for(int y=0;y<40;++y)for(int x=0;x<40;++x){
+        auto query=s;
+        query.lattice={-2.f+x/40.f,3.f+y/40.f};
+        auto tiltedVisibility=[&](float tilt){
+            return evaluateMicroShadow(p,query,receiver,light,true,1.f,
+                [tilt](int32_t,int32_t,float,float,float& z,float3& normal){
+                    z=0.f;normal={tilt,0,.8f};return true;
+                }).visibility;
+        };
+        changedShadow+=std::abs(tiltedVisibility(-.6f)-tiltedVisibility(.6f))>.05f;
+    }
+    assert(changedShadow>16);
+    std::printf("MACRO tilted micro-shadow changed %u/1600 receivers\n",changedShadow);
     const auto incomplete=evaluateMicroShadow(p,s,receiver,light,true,1.f,
         [](int32_t,int32_t,float,float,float&){return false;});
     assert(!incomplete.complete&&incomplete.visibility==1.f);
