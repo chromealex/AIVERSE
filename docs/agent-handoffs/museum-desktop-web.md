@@ -23,3 +23,10 @@ and 24.699 s on this M3 Ultra. These are individual launches.
 The complete museum reached the warm-up on WebGL2; Chrome's long first shader
 compilation consumed the offline GI convergence deadline. The interactive
 host can draw while GI converges, so it now requests asynchronous convergence.
+
+Final Mac package with the complete soil material and revised interactive GI
+reached the first walking frame at 25.74 s, then 13.25 s on the repeat launch
+(M3 Ultra, native Metal). Both reports completed. The standalone landing
+prototype uses two real eight-second Metal captures of the atrium. Chrome
+verified the background loop crossing its endpoint, modal playback, resume,
+and reduced-motion pause. The website player loads independently on demand.
