@@ -133,6 +133,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         geometry.setStrataVulkanGpuParityGates(true,true);
     }
     auto dynamic=makeQuad("ecs-probe");
+    dynamic->materials[0].baseColor={.125f,.75f,.25f,1.f};
     auto shell=makeQuad("building-shell-probe");
     auto leaf=makeQuad("building-leaf-probe");
     auto buildingOwner=std::make_shared<building::BuildingRenderer3DScene>();

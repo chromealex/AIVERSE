@@ -35,7 +35,7 @@ struct TerrainReceiverPixels {
     void verify(gfx::Device& d,unsigned mode,bool model) {
         for(int i=0;i<12&&completed<5;++i){d.beginFrame(width,height);d.endFrame();AIVERSE_TEST_CHECK(d.waitForResourceIdle());}
         AIVERSE_TEST_CHECK(completed==5);
-        size_t hits=0, mismatch=0, negative=0;
+        size_t hits=0, mismatch=0, negative=0, terrainSamples=0, modelSamples=0;
         float maximum=0;
         for(size_t i=0;i<size_t(width)*height;++i) {
             std::array<float,3> z;
@@ -55,11 +55,16 @@ struct TerrainReceiverPixels {
             for(size_t k:{0u,1u,2u,3u,7u})AIVERSE_TEST_CHECK(values[k]>=0&&values[k]<=1.001f);
             const float norm=values[4]*values[4]+values[5]*values[5]+values[6]*values[6];
             AIVERSE_TEST_CHECK(norm>.98f&&norm<1.02f);
+            if(std::abs(values[0]-160.f/255.f)<.035f&&std::abs(values[1]-150.f/255.f)<.035f&&
+               std::abs(values[2]-130.f/255.f)<.035f&&std::abs(values[3])<.001f&&
+               values[5]>.7f&&std::abs(values[7]-200.f/255.f)<.035f)++terrainSamples;
+            if(values[0]<.24f&&values[1]>.55f&&values[2]<.36f)++modelSamples;
             if(std::min({values[4],values[5],values[6]})<-.001f)++negative;
         }
-        std::fprintf(stderr,"receiver pixels terrain=%u model=%d hits=%zu depthMismatch=%zu maxD32=%g signedNegative=%zu\n",
-                     mode,int(model),hits,mismatch,maximum,negative);
-        AIVERSE_TEST_CHECK(hits>16&&mismatch==0&&negative>0);
+        std::fprintf(stderr,"receiver pixels terrain=%u model=%d hits=%zu depthMismatch=%zu maxD32=%g signedNegative=%zu authoredTerrain=%zu authoredModel=%zu\n",
+                     mode,int(model),hits,mismatch,maximum,negative,terrainSamples,modelSamples);
+        AIVERSE_TEST_CHECK(hits>16&&mismatch==0&&negative>0&&terrainSamples>8);
+        if(model)AIVERSE_TEST_CHECK(modelSamples>0);
     }
 };
 }
