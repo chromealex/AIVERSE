@@ -1722,7 +1722,8 @@ struct Bench {
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
-            if(shot!=tourShot){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(camera.eye());tourShot=shot;}
+            if(shot!=tourShot && !(tourShot==shot-1 && tour.joinsPrevious(shot))){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(camera.eye());}
+            tourShot=shot;
         }
         if(walk.enabled){
             const auto now=Clock::now();

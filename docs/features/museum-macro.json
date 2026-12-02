@@ -35,7 +35,10 @@
     "tools/renderbench/verify_museum_macro.py",
     "demos/museum/macro/specimens/oak-leaf.gltf",
     "demos/museum/macro/specimens/oak-leaf.bin",
-    "demos/museum/macro/specimens/oak_thickness.png"
+    "demos/museum/macro/specimens/oak_thickness.png",
+    "apps/renderbench/CameraTour.h",
+    "tests/render/CameraTour.cpp",
+    "tools/renderbench/museum_showcase.py"
   ],
   "traits": {
     "editable": false,
@@ -53,7 +56,8 @@
         "docs/evidence/museum-review-20261203/gallery-edit.json",
         "docs/evidence/museum-review-20261203/macro-display-cut.jpg",
         "docs/evidence/museum-review-20261203/atrium-macro-tour.json",
-        "docs/evidence/museum-review-20261203/atrium-macro-tour.jpg"
+        "docs/evidence/museum-review-20261203/atrium-macro-tour.jpg",
+        "docs/evidence/museum-review-20261203/gallery-camera-motion.json"
       ]
     },
     "architecture": {

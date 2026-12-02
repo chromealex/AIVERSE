@@ -1614,7 +1614,7 @@ def tour(cameras, dolly=1.4, seconds=5.0):
         end = [e + v / length * step for e, v in zip(eye, d)]
         pose = lambda p: {"eye": [round(v, 4) for v in p], "target": target, "fovYDegrees": c["fovYDegrees"]}
         shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (2.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
-    return {"shots": shots}
+    return {"continuousMotion": True, "shots": shots}
 
 
 if __name__ == "__main__":

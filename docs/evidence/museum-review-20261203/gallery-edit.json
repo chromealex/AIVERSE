@@ -5,102 +5,103 @@
   "frames": 2270,
   "shots": [
     {
-      "clip": "atrium-opening/opening.mp4",
+      "clip": "continuous-camera/atrium/opening.mp4",
       "startFrame": 0,
       "frames": 120
     },
     {
-      "clip": "atrium-in-place/leaf/leaf.mp4",
+      "clip": "continuous-camera/leaf/leaf.mp4",
       "startFrame": 120,
       "frames": 288
     },
     {
-      "clip": "atrium-in-place/grass/grass.mp4",
+      "clip": "continuous-camera/grass/grass.mp4",
       "startFrame": 408,
       "frames": 242
     },
     {
-      "clip": "atrium-in-place/soil/soil.mp4",
+      "clip": "continuous-camera/soil/soil.mp4",
       "startFrame": 650,
       "frames": 156
     },
     {
-      "clip": "rooms-final/0.mp4",
+      "clip": "continuous-camera/rooms0/Hall1-Materials.mp4",
       "startFrame": 806,
       "frames": 120
     },
     {
-      "clip": "rooms-final/1.mp4",
+      "clip": "continuous-camera/rooms0/Corridor-Lights.mp4",
       "startFrame": 926,
       "frames": 144
     },
     {
-      "clip": "rooms-final/2.mp4",
+      "clip": "continuous-camera/rooms2/DarkRoom.mp4",
       "startFrame": 1070,
       "frames": 120
     },
     {
-      "clip": "rooms-final/3.mp4",
+      "clip": "continuous-camera/rooms2/Hall2-Luma.mp4",
       "startFrame": 1190,
       "frames": 120
     },
     {
-      "clip": "rooms-final/4.mp4",
+      "clip": "continuous-camera/rooms4/Hall3-GI.mp4",
       "startFrame": 1310,
       "frames": 120
     },
     {
-      "clip": "rooms-final/5.mp4",
+      "clip": "continuous-camera/rooms4/Hall4-Glass.mp4",
       "startFrame": 1430,
       "frames": 120
     },
     {
-      "clip": "rooms-final/6.mp4",
+      "clip": "continuous-camera/rooms6/Hall5-STRATA.mp4",
       "startFrame": 1550,
       "frames": 120
     },
     {
-      "clip": "rooms-final/7.mp4",
+      "clip": "continuous-camera/rooms6/Hall5-LOD.mp4",
       "startFrame": 1670,
       "frames": 96
     },
     {
-      "clip": "rooms-final/8.mp4",
+      "clip": "continuous-camera/rooms8/Hall6-VIVID-Portraits.mp4",
       "startFrame": 1766,
       "frames": 96
     },
     {
-      "clip": "rooms-final/9.mp4",
+      "clip": "continuous-camera/rooms8/Hall6-Range.mp4",
       "startFrame": 1862,
       "frames": 144
     },
     {
-      "clip": "specimen-cut/weapons.mp4",
+      "clip": "continuous-camera/weapons/weapons.mp4",
       "startFrame": 2006,
       "frames": 168
     },
     {
-      "clip": "atrium-opening/return.mp4",
+      "clip": "continuous-camera/atrium/return.mp4",
       "startFrame": 2174,
       "frames": 96
     }
   ],
   "openingCamera": {
     "tour": {
+      "continuousMotion": true,
+      "minDistanceMetres": 0.001,
       "shots": [
         {
-          "name": "settle",
           "duration": 1.5,
           "from": {
             "eye": [
-              5.45,
-              3.15,
-              4.15
+              5.702,
+              3.0869999999999997,
+              4.006
             ],
             "target": [
-              0,
-              4.55,
-              0
+              0.0,
+              4.5409999999999995,
+              0.0
             ],
             "fovYDegrees": 66
           },
@@ -180,7 +181,7 @@
         }
       ]
     },
-    "minimumClearanceToWelcomeSignMetres": 1.65,
+    "minimumSampledClearanceToWelcomeSignMetres": 1.6552211600802498,
     "loopJoinSourceFrames": [
       131,
       132
