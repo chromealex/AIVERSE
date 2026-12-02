@@ -25,3 +25,13 @@ Native Pixel Parity: measure actual scene/material/surface depth, albedo/metalli
 ## Mac verification in progress
 
 On 72e888a518f04c65d97548f8d25cb1311470b635 AppleClang rejected the unqualified Primitive in the clipmap GPU-contract test because both the RHI and model owners declare that name. Qualify the mesh primitive and rerun before native pixel measurements.
+
+### Mixed-scene acceptance, Apple M3 Ultra
+
+Commit `21a734a54f7b816eab3bbe7891367fed3da64586`, based on `72e888a518f04c65d97548f8d25cb1311470b635`. The two compile fixes are in tests/geometry_clipmap_gpu_test.cpp and engine/world/TerraWeaveClipmapHybrid.h. GeometrySceneData.cpp now accepts and type-checks the existing scene-level retainLumaCasterGeometry setting used by GeometryScene.cpp. CMakeLists.txt and tests/render/terraweave_mixed_luma_scene_vulkan.cpp now exercise the same portable STRATA roster on Metal, with the input manifest at version 1. GPU-selected STRATA remains specific to the Vulkan fixture.
+
+On a cold device, Apple Metal reported a valid selected pipeline, applied MACRO mode 3 and HDR warm status Pending. The fixture discards the ordinary fallback draw list, completes the frame and uses a new scene token before retrying with a five-second deadline. Every expected final admission, refusal and ordinary recovery remains checked.
+
+Release build on KINGSTON. `aiverse_terraweave_mixed_luma_scene_metal_test --require-device` passed on Apple M3 Ultra with 52 pipelines and zero pipeline failures. On the committed tree, `ctest -R '^(macro_analytic|geometry_clipmap_gpu_contract|terraweave_mixed_luma_scene_metal)$' --output-on-failure` passed 3/3 in 24.97 s. Skill catalog validated 310 entries, skill audit had zero errors and two existing building-tool warnings. Python 3.12 feature manifest structural check passed.
+
+This fixture verifies native draw and receiver transactions. Pixel-by-pixel depth/albedo/normal matching remains the next acceptance step. Linux/Vulkan and the merged-tree Mac quick suite were not run.
