@@ -59,3 +59,7 @@ Expected: `PASS cases=262144 exact owner and physical-range policy`. Native acce
 ### Next
 
 Native verification, bounded multi-cluster page dispatch and view-wide prioritization, then merged/compacted and exact disk/GPU selected provenance. Existing limits (32 native receiver sources and 128 certified faces per cluster page) remain. No claim of unrestricted geometry, continuous curvature, cross-face reuse or measured GPU speedup.
+
+## Main integration and native fixture compile
+
+Merge commit `b1d26cb2baea447109758104f4672c6ebf66e448` incorporates main `5d4240976f0546ab8ee77604c9492119b03c201e`. Reconciled Model image proof and alpha ownership, Renderer3D and Renderer3DModels MACRO and AO replay state, and the skill audit registration matcher. Standalone STRATA policy passed 262144 cases. CTest macro_scene passed. Skill catalog validated 310 entries, skill audit had zero errors and one unknown studio_metal_lighting warning. AppleClang syntax checks passed for both renderer translation units. Native fixture syntax check failed on six uses of missing declarations from the projected detail and triangle budget headers. Next step is to include those owners explicitly and execute the fixture.
