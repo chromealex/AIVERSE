@@ -159,7 +159,7 @@ def load_terra_apple():
     return dict(bark=bark,sprig=sprite,leaf=leaves.data(),
                 cameras=dict(bark=camera(barkPoint,barkNormal,.008),
                              leaf=camera(point,normal,.006),
-                             petiole=camera((base+joint)*.5,normal,.095,48.,.00015)),
+                             petiole=camera((base+joint)*.5,-normal,.095,48.,.00015)),
                 leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),
                 heroOwner=branch,attachments=attachments)
 
