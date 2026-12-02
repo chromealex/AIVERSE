@@ -88,7 +88,7 @@ reserves the occlusion texture slot for its authored thickness image.
 | Thickness | not required | bound existing subsurface thickness input |
 | Direction | not required | authoring only; dedicated anisotropic BRDF not implemented |
 
-Sand: 32 mm aggregate tile; canonical cells 0.16 mm; diameters 0.24–0.32 mm;
+Sand: 31.25 mm aggregate tile; canonical cells 0.16 mm; diameters 0.24–0.32 mm;
 height up to 0.22 mm, overlapping faceted layout 10, micro-shadows 0.86,
 maxDetail=3. This represents 39,062,500 deterministic sites per square metre,
 not allocated meshes. The dense union picks the nearest visible surface and
