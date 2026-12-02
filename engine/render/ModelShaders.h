@@ -511,7 +511,7 @@ void main() {
     // VIVID skin / eye / hair wrap light past the terminator: their shadow is looked up there too (the
     // former 1.0 lit back-facing skin and hair through walls and roofs by the sun).
     bool vividWrap = m_uv1.y > 1.5 && m_uv1.y < 4.5;
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowAtSurface(v_wpos, shadowNormal, m_emissive.w), terrainShadow(v_wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowAtSurfaceMetric(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0), terrainShadow(v_wpos)) : 1.0;
     sh *= cloudShade(v_wpos);
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
@@ -1366,7 +1366,7 @@ inline const char* kModelMSLPart2 =
     float backNdl = max(-dot(n,L),0.0);
     if(thin>0.0 && dot(shadowNormal,L)<0.0) shadowNormal=-shadowNormal;
     bool vividWrap = m.uv1.y > 1.5 && m.uv1.y < 4.5;   // GLSL notes
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowAtSurface(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowAtSurfaceMetric(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, false, thin > 0.0f), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
     sh *= cloudShade(lu, in.wpos);
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 sky = rtsDecodeScene(f.skyColor.rgb), ground = rtsDecodeScene(f.groundColor.rgb);

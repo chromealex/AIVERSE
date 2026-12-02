@@ -249,7 +249,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     }
     return 1.0-strength*angle*occlusion;
 }
-MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
+)GLSL" R"GLSL(MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength
@@ -741,7 +741,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     }
     return 1.0f-strength*angle*occlusion;
 }
-MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
+)MSL" R"MSL(MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
     float4 shape,float4 view,float3 sunDirection,float shadowStrength
@@ -1140,10 +1140,10 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // The high-frequency hit positions are discontinuous across pixels.
     // Use the stable receiver plane for the new dense bed and explicit fine
     // height sheet, while retaining actual displaced position for visibility.
-    if(!replaceAppearanceAnchor(g,"shadowAtSurface(macroHit.position, shadowNormal, m_emissive.w)",
-        "shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, (macro_keys.w&255u)==10u || (macro_keys.w==0u && macro_grain.x<0.5 && macro_grain.y>=1.0))")||
-       !replaceAppearanceAnchor(m,"shadowAtSurface(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w)",
-        "shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, (macroAppearance.keys.w&255u)==10u || (macroAppearance.keys.w==0u && macroAppearance.grain.x<0.5f && macroAppearance.grain.y>=1.0f))"))return false;
+    if(!replaceAppearanceAnchor(g,"shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, false, thin > 0.0)",
+        "shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, (macro_keys.w&255u)==10u || (macro_keys.w==0u && macro_grain.x<0.5 && macro_grain.y>=1.0), thin > 0.0)")||
+       !replaceAppearanceAnchor(m,"shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, false, thin > 0.0f)",
+        "shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, (macroAppearance.keys.w&255u)==10u || (macroAppearance.keys.w==0u && macroAppearance.grain.x<0.5f && macroAppearance.grain.y>=1.0f), thin > 0.0f)"))return false;
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",

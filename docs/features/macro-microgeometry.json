@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/handoffs/macro-sand-grass-close-shadows-2026-12-02.md",
     "engine/render/Shaders.h",
     "demos/macro-sand-grass/run.command",
     "apps/renderbench/Bench.h",

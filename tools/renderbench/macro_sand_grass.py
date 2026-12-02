@@ -512,7 +512,10 @@ def build(out):
         no_sss.append(material)
     dump(out/"scene-no-sss.gltf",dict(gltf,materials=no_sss))
     batching = dict(autoLod=False, mergeRigid=False, geometryPool="dedicated")
-    for model in ("scene.gltf","scene-no-sss.gltf"):
+    ordinary = [dict(m,extras={k:v for k,v in m["extras"].items() if k != "aiverseMacro"})
+                if i in gm else m for i,m in enumerate(materials)]
+    dump(out/"scene-ordinary-leaves.gltf",dict(gltf,materials=ordinary))
+    for model in ("scene.gltf","scene-no-sss.gltf","scene-ordinary-leaves.gltf"):
         dump(out/(model+".batching.json"),batching)
     assert len(rig_nodes)==count and count<=65534
     dump(out/"wind-rig.json", dict(version=1,nodes=rig_nodes))
@@ -599,6 +602,13 @@ def build(out):
     shadow_recipe=dict(recipe,id="macro-sand-grass-shadow-diagnostic",macroMode="off",
         cameras=shadow_cameras,postfx=dict(hdr="on",physicalSky=recipe["postfx"]["physicalSky"],effects=[]))
     dump(out/"scene-shadows.json",shadow_recipe)
+    close_eye=aim+.34*(eye-aim)
+    leaf_views=[cam("close_backlit_shadow",close_eye,aim,32),
+                cam("close_oblique_shadow",close_eye+[0,0,-.0032],aim+[0,-.00055,0],25)]
+    for camera in leaf_views:
+        camera["near"]=.0002
+    for variant,model in (("relief","scene.gltf"),("ordinary","scene-ordinary-leaves.gltf")):
+        dump(out/("scene-close-shadows-"+variant+".json"),dict(recipe,cameras=leaf_views,model=model))
     # Retreat from sand before moving to the leaf; no interpolation through soil.
     order = [0, 1, 2, 3, 4, 3, 2, 1, 5, 6, 5, 1, 0]
     shots = [dict(**{"from":cameras[a], "to":cameras[b]}, duration=3.0)
