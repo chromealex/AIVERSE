@@ -2158,6 +2158,8 @@ The direct near masked terrain can explicitly request displaced receivers. Both 
 
 ## Stage 6c7k12i2 — checked ModelDraw displaced receivers
 
+Streamed height stage: verify incoming R8 height values and periodic gutters against the actual immutable direct mip source. Only exact resident pages can replace a direct sample at the same mip.
+
 Camera-local appearance stage: carry the signed global pigment lattice cell and fractional phase independently from local geometry. Preserve authored directional and sediment bases and the existing procedural pigment function.
 
 Native pixel acceptance in progress: read scene D32, independent material and surface D32, linear albedo/metallic and signed normal/roughness on the actual mixed-host frame.

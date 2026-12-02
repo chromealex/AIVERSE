@@ -79,6 +79,21 @@ vec4 terrainVirtualChannel(highp sampler2DArray atlas,highp sampler2DArray table
     return aiverseSampleVirtualTrilinear(atlas,table,t.uv,layer,p.z,fallback,
         t.dx,t.dy,lod,u_virtualLayout[channel].z,1,1);
 }
+float terrainVerifiedHeightMip(TerrainVirtualTap tap,int logical,int mip,int directLayer){
+    int levels=u_virtualLayout[2].z;
+    if(mip<levels){
+        AiverseVirtualPage page=aiverseLookupVirtual(tex11,tex12,tap.uv,logical*levels+mip,u_virtualParams[2].z,1,1);
+        if(page.valid&&page.residentMip==mip)
+            return textureLod(tex11,vec3(page.uv,float(page.layer)),0.0).r;
+    }
+    return textureLod(tex5,vec3(tap.uv,float(directLayer)),float(mip)).r;
+}
+float terrainVerifiedHeight(TerrainVirtualTap tap,int logical,int directLayer){
+    float lod=clamp(aiverseVirtualMipLod(tap.dx,tap.dy,u_virtualParams[2].xy,0.0),0.0,u_materialParams.w);
+    int m=int(floor(lod));
+    float low=terrainVerifiedHeightMip(tap,logical,m,directLayer);
+    return fract(lod)==0.0?low:mix(low,terrainVerifiedHeightMip(tap,logical,m+1,directLayer),fract(lod));
+}
 TerrainControlSurface terrainVirtualMaterial(vec3 layers,ivec2 anchor,vec2 uv,vec2 dx,vec2 dy,
         uint slot,bool noDetile) {
     TerrainControlSurface result;
@@ -92,7 +107,8 @@ TerrainControlSurface terrainVirtualMaterial(vec3 layers,ivec2 anchor,vec2 uv,ve
         vec4 h=textureGrad(tex5,vec3(t.uv,layers.z),t.dx,t.dy);
         a=terrainVirtualChannel(tex7,tex8,t,ids.x,0,a);
         n=terrainVirtualChannel(tex9,tex10,t,ids.y,1,n);
-        h=terrainVirtualChannel(tex11,tex12,t,ids.z,2,h);
+        if(u_virtualLayers[int(slot)].w==1)h.r=terrainVerifiedHeight(t,ids.z,int(layers.z));
+        else h=terrainVirtualChannel(tex11,tex12,t,ids.z,2,h);
         vec3 normal=n.rgb*2.0-1.0;
         normal.xy=terrainControlQuarterTurn(normal.xy,(4u-t.turn)&3u);
         result.base+=a.rgb*t.weight;result.ao+=a.a*t.weight;
@@ -110,6 +126,18 @@ static float4 terrainVirtualChannel(texture2d_array<float> atlas,texture2d_array
     float lod=aiverse_virtual_mip_lod(t.dx,t.dy,p.xy,p.w);
     return aiverse_sample_virtual_trilinear(atlas,table,pageSampler,t.uv,uint(layer),p.z,fallback,
         t.dx,t.dy,lod,uint(v.pageLayout[channel].z),1u,1u);
+}
+static float terrainVerifiedHeightMip(texture2d_array<float> atlas,texture2d_array<float,access::read> table,
+        texture2d_array<float> direct,sampler pageSampler,sampler repeatSampler,TerrainVirtualTap tap,
+        int logical,int mip,uint directLayer,constant U3& v){
+    uint levels=uint(v.pageLayout[2].z);
+    if(uint(mip)<levels){
+        AiverseVirtualPage page=aiverse_lookup_virtual(atlas,table,tap.uv,uint(logical)*levels+uint(mip),
+            v.virtualParams[2].z,1u,1u);
+        if(page.valid&&page.residentMip==uint(mip))
+            return atlas.sample(pageSampler,page.uv,page.layer,level(0.f)).r;
+    }
+    return direct.sample(repeatSampler,tap.uv,directLayer,level(float(mip))).r;
 }
 static TerrainControlSurface terrainVirtualMaterial(constant U3& v,
         texture2d_array<float> tex3,texture2d_array<float> tex4,texture2d_array<float> tex5,
@@ -130,7 +158,12 @@ static TerrainControlSurface terrainVirtualMaterial(constant U3& v,
         float4 h=tex5.sample(repeatSampler,t.uv,uint(layers.z),gradient2d(t.dx,t.dy));
         a=terrainVirtualChannel(tex7,tex8,pageSampler,t,ids.x,0,v,a);
         n=terrainVirtualChannel(tex9,tex10,pageSampler,t,ids.y,1,v,n);
-        h=terrainVirtualChannel(tex11,tex12,pageSampler,t,ids.z,2,v,h);
+        if(v.virtualLayers[slot].w==1){
+            float lod=clamp(aiverse_virtual_mip_lod(t.dx,t.dy,v.virtualParams[2].xy,0.f),0.f,float(tex5.get_num_mip_levels()-1));
+            int m=int(floor(lod));
+            float low=terrainVerifiedHeightMip(tex11,tex12,tex5,pageSampler,repeatSampler,t,ids.z,m,uint(layers.z),v);
+            h.r=fract(lod)==0.f?low:mix(low,terrainVerifiedHeightMip(tex11,tex12,tex5,pageSampler,repeatSampler,t,ids.z,m+1,uint(layers.z),v),fract(lod));
+        }else h=terrainVirtualChannel(tex11,tex12,pageSampler,t,ids.z,2,v,h);
         float3 normal=n.rgb*2.0-1.0;
         normal.xy=terrainControlQuarterTurn(normal.xy,(4u-t.turn)&3u);
         result.base+=a.rgb*t.weight;result.ao+=a.a*t.weight;

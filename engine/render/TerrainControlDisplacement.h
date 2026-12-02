@@ -6,10 +6,6 @@
 #include <cmath>
 
 namespace aiverse::render {
-struct TerrainDisplacementHeightMip {
-    uint32_t width=0,height=0;
-    std::shared_ptr<const std::vector<uint8_t>> red; // linear UNORM8 scalar, not sRGB
-};
 struct TerrainDisplacementMaterial {
     float amplitudeMetres=0.f; // signed relief bounded by +/- amplitude
     std::vector<TerrainDisplacementHeightMip> mips;

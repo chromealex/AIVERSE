@@ -174,11 +174,11 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
     // or from the availability of a direct fallback texture.
     if(vt){
         terrainVirtualReplace(s.fragment,"bool macroBlendHeightDirect=true;",
-            "bool macroBlendHeightDirect=u_virtualLayers[int(macroSlot)].z==-1&&"
-            "u_virtualLayers[int(c.overlaySlot)].z==-1;");
+            "bool macroBlendHeightDirect=(u_virtualLayers[int(macroSlot)].z==-1||u_virtualLayers[int(macroSlot)].w==1)&&"
+            "(u_virtualLayers[int(c.overlaySlot)].z==-1||u_virtualLayers[int(c.overlaySlot)].w==1);");
         terrainVirtualReplace(s.metal,"bool macroBlendHeightDirect=true;",
-            "bool macroBlendHeightDirect=v.virtualLayers[macroSlot].z==-1&&"
-            "v.virtualLayers[c.overlaySlot].z==-1;");
+            "bool macroBlendHeightDirect=(v.virtualLayers[macroSlot].z==-1||v.virtualLayers[macroSlot].w==1)&&"
+            "(v.virtualLayers[c.overlaySlot].z==-1||v.virtualLayers[c.overlaySlot].w==1);");
     }
     if(trace){
         terrainVirtualReplace(s.fragment,
