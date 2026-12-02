@@ -362,7 +362,7 @@ def build(out):
                         maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.82,
                         heightTexture=tex(soil_maps["height"]),
                         grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000005,
-                                   maxDiameter=.000051,maxHeight=.000007,minAspect=.39,
+                                   maxDiameter=.000051,maxHeight=.000011,minAspect=.39,
                                    layoutVersion=3,microShadowStrength=.48),
                         appearance=dict(pattern="sedimentDark",strength=.68,chroma=.10,firstScaleMetres=.115,
                                         minScaleMetres=.0000005,maxOctaves=19,persistence=.74,

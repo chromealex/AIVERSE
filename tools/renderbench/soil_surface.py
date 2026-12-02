@@ -49,12 +49,18 @@ def soil_surface(size, relief):
         # stay low, so only a fraction of their perimeter catches side light.
         interior = np.clip((np.sqrt(b)-np.sqrt(a))*3.5,0,1)
         return interior*interior*(3-2*interior),pigment
-    coarse, tint = fracture(108,73013)
+    coarse, tint = fracture(138,73013)
     fine, speck = fracture(281,73031)
+    bank, mineral = fracture(46,72817)
+    # Isolated hard aggregates break out in loose patches. Shared boundaries
+    # disappear in fine earth instead of outlining every adjacent cell.
+    hard = np.clip((tint-.27)*2.,0,1)*(.35+.65*bank)
+    crumb = hard*(coarse-.42)
+    grit = np.clip((speck-.32)*1.6,0,1)*(fine-.45)
     # The coarser authored chips stand clear of most matrix fractures.
     matrix = np.clip((.00036-height)/.00015,.12,1.)
-    height += matrix*(.000036*(coarse-.53)+.000014*(fine-.49))
-    tone = .65+matrix*(.19*(coarse-.5)+.19*(tint-.5)+.11*(speck-.5))
+    height += matrix*(.000031*crumb+.000023*grit)
+    tone = .61+matrix*(.16*crumb+.13*grit+.18*(mineral-.5)+.15*(tint-.5))
     color *= tone[...,None]*np.array([.92,.94,.98])
     return color, height, np.clip(roughness+.035,0,1)
 
