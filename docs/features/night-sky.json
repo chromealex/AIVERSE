@@ -131,7 +131,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Validate cloud-transmission reuse and its fallback against an independent native timed route and fixed-pose captures. physical_sky, physis_sky, physis_presentation and hdr_policy CTest passed on a Linux x86_64 build of origin/main 9e27fbef3 + this patch (see handoff); no evidence.py report from a clean committed Mac checkout yet, Mac quick gate not run.",
+      "note": "Validate full-screen cloud integration and native sun/geometry edges when looking upward. Validate cloud-transmission reuse and its fallback against an independent native timed route and fixed-pose captures. physical_sky, physis_sky, physis_presentation and hdr_policy CTest passed on a Linux x86_64 build of origin/main 9e27fbef3 + this patch (see handoff); no evidence.py report from a clean committed Mac checkout yet, Mac quick gate not run.",
       "evidence": [
         "tests/render/physical_sky.cpp"
       ]

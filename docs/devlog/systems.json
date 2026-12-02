@@ -1481,7 +1481,7 @@
           "status": "in-progress",
           "target": null,
           "title": "Сократить время GPU на облачные тени в объёмных солнечных лучах",
-          "titleEn": "Reduce GPU time for cloud shadows in atmospheric shafts"
+          "titleEn": "Reduce GPU time for cloud shadows in atmospheric shafts and measure upward cloud marches"
         }
       ],
       "taglineEn": "Post-processing and atmosphere",
