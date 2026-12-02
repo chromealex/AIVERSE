@@ -539,7 +539,7 @@ private:
             const double fraction=numeric("fraction",1),cell=numeric("cellMetres",.00055);
             const auto source=j.getStr("weightSource","constant");
             const auto endpoint=[](const Material& v){return v.shading==ShadingModel::Pbr&&
-                v.alpha==AlphaMode::Opaque&&v.macro.mode!=macro::MaterialMode::Off;};
+                v.alpha==AlphaMode::Opaque;};
             if(!j.isObject()||numeric("version",-1)!=1||!(index>=0&&index<mats.size())||
                index!=std::floor(index)||size_t(index)==i||!endpoint(m)||!endpoint(model_->materials[size_t(index)])||
                mats[size_t(index)]["extras"].has("aiverseMacroParticleMix")||

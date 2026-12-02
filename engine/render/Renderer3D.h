@@ -31,6 +31,7 @@
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
+#include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
 #include "MacroTemporalReceivers.h"
 #include "MacroFocus.h"
@@ -2134,6 +2135,7 @@ private:
         uint8_t gi = 0;       // 0 realtime ambient, 1 lightmap, 2 light probes
         const std::vector<Material>* paletteMaterials = nullptr;
         uint8_t particleSide = 0; // 1 primary, 2 secondary, submitted consecutively
+        bool particleTraceEligible=false;
         float4 particleParams{}; // shared metric chart scale, fraction/source, seed bits
         uint8_t materialRole = 0; // 1 original colour suppressed, 2 palette batch (colour only)
         uint8_t shadowRole = 0;   // 0 normal, 1 part covered by its mesh's shadow batch, 2 the shadow batch
@@ -2857,6 +2859,12 @@ private:
     std::vector<float> jointData_, morphData_, instData_;
     const ModelItem* lastItem_ = nullptr;   // state already bound (material, model textures, palette)
     std::vector<mat4> palette_;
+    struct ParticleOwnerUniform {
+        macro::AnalyticGpuParams surface;
+        float4 scaleOffset, rotation;
+    } particleOwner_;
+    uint8_t particleOwnerMode_=0;
+    gfx::TextureHandle particleOwnerHeight_;
     std::vector<uint32_t> order_;
     std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
     struct ModelShaderKey {
@@ -2867,11 +2875,11 @@ private:
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
-        bool macroSlab=false; uint8_t particleSide=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
+        bool macroSlab=false; uint8_t particleSide=0,particleOwnerMode=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance ||
-                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide) return false;
+                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.
