@@ -645,7 +645,7 @@ def build(out, tree_species="apple", season="summer"):
                   reviewGrainGroups=[dict(label="Sand", materials=[materials[sm]["name"],materials[mixed]["name"]]),
                                      dict(label="Soil", materials=[materials[soil]["name"]]),
                                      dict(label="Bark", materials=[tree["materials"]["bark"]]),
-                                     dict(label="Leaves", materials=[tree["materials"][k] for k in kinds if k.startswith("leaf")])],
+                                     *([dict(label="Leaves", materials=[value for key,value in tree["materials"].items() if key.startswith("leaf")])] if foliage_visible else [])],
                   reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
                   macroShadowSurfaces=list(tree["materials"].values()),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,

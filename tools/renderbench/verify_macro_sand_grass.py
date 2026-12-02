@@ -474,7 +474,7 @@ def assets(scene):
     earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
     require(groups[:2]==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
             and groups[2:]==[dict(label="Bark",materials=[m["tree"]["materials"]["bark"]]),
-                            dict(label="Leaves",materials=[m["tree"]["materials"][k] for k in ("leaf","leafLight","leafMature")])]
+                            *([dict(label="Leaves",materials=[m["tree"]["materials"][k] for k in ("leaf","leafLight","leafMature")])] if m["tree"]["individualLeaves"] else [])]
             and off["reviewGrainGroups"]==groups,"real granular review groups")
     for profile,pattern in ((m["sandProfile"],"sedimentLight"),(m["soilProfile"],"sedimentDark")):
         appearance=profile["appearance"]
