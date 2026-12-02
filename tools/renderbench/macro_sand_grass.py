@@ -592,6 +592,10 @@ def build(out):
     dump(out/"scene-backlight-on.json",exposure_control)
     dump(out/"scene-backlight-off.json",dict(exposure_control,model="scene-no-sss.gltf"))
     dump(out/"scene.json", recipe)
+    root_contact=cam("hero-three-quarter",(.625,.009,.113),(.616,.002,.100),43)
+    root_contact["near"]=.00012
+    dump(out/"scene-root-contact.json",dict(recipe,cameras=[root_contact]))
+
     # Keep one chart point, view direction, lens and resolution fixed.
     distances=(.008,.18,.6,1.5,4.,10.,25.)
     distance_views=[dict(cam(f"trail_{d}m",(0,d,.10+.01*d),(0,0,.10),42),near=.0002)
