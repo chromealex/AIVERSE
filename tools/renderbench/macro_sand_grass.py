@@ -595,7 +595,7 @@ def build(out):
                       rayleigh=1.18, mie=.22, sunRadiance=12., cloudBase=1300.,
                       cloudThickness=950., cloudScale=1800., coverage=.30,
                       extinction=.0025, anisotropy=.65, windX=5., windZ=1.5,
-                      haze=.0000035, rayDistance=8000.),
+                      haze=.000010, rayDistance=8000.),
                       effects=[
                           dict(type="ambientOcclusion", radius=.05, intensity=.45,
                                power=1.2, bias=.05, maxPixels=16),
@@ -614,6 +614,9 @@ def build(out):
     dump(out/"scene-backlight-on.json",exposure_control)
     dump(out/"scene-backlight-off.json",dict(exposure_control,model="scene-no-sss.gltf"))
     dump(out/"scene.json", recipe)
+    sunlight=cam("volumetric_light_below_clouds",(0,.42,0),(.74,.81,.45),68)
+    sunlight["near"]=.003
+    dump(out/"scene-volumetric-light.json",dict(recipe,cameras=[sunlight]))
     root_contact=cam("hero-three-quarter",(.625,.009,.113),(.616,.002,.100),43)
     root_contact["near"]=.00012
     dump(out/"scene-root-contact.json",dict(recipe,cameras=[root_contact]))

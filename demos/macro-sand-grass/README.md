@@ -134,7 +134,7 @@ deformation and unsupported routes retain the canonical fallback.
 ## Lighting and post
 
 The physical sky owns Rayleigh/Mie atmosphere, sun disc, clouds and
-atmospheric shafts. Surface lighting uses the same authored sun plus
+atmospheric shafts. The default scene uses a haze coefficient of 0.000010 per metre and an 8 km scattering interval. Open `scene-volumetric-light.json` for the view below the sunlit cloud bank. Surface lighting uses the same authored sun plus
 hemisphere fill and one-bounce CPU LumaWeave probes (180 probes, 0.5 m spacing).
 The 8192 shadow map tracks a local inspection radius of 0.45, 0.9 or 3 m
 with quantized anchors and hysteresis. Projection padding is 0.10 m lateral,

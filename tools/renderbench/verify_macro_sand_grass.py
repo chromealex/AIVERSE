@@ -177,8 +177,9 @@ def assets(scene):
                 "grass root must cross the soil at grain scale")
         require(np.isfinite(pivot).all() and np.isfinite(tip).all() and
                 np.linalg.norm(tip-pivot)>.01, "metric wind rig node")
-    require(auto["postfx"]["hdr"] == "on" and auto["postfx"]["physicalSky"]["enabled"],
-            "physical atmosphere recipe")
+    sky=auto["postfx"]["physicalSky"]
+    require(auto["postfx"]["hdr"]=="on" and sky["enabled"] and sky["clouds"] and sky["godRays"]
+            and sky["haze"]>0 and sky["rayDistance"]>0,"physical atmosphere and volumetric sunlight")
     require({x["type"] for x in auto["postfx"]["effects"]} ==
             {"ambientOcclusion","autoExposure","temporalResolve","bloom","colorGrade","smaa"},
             "complete requested post chain")
