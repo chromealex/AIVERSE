@@ -276,10 +276,15 @@ def assets(scene):
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
     profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
-    require(len(profiles) == 6 and [x["mode"] for x in profiles].count("granular") == 2
-            and [x["mode"] for x in profiles].count("normalHeight") == 4, "import profiles")
+    require(len(profiles) == 6 and [x["mode"] for x in profiles].count("granular") == 3
+            and [x["mode"] for x in profiles].count("normalHeight") == 3, "import profiles")
+    groups=auto["reviewGrainGroups"]
+    quartz_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["sandProfile"]]
+    earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
+    require(groups==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
+            and off["reviewGrainGroups"]==groups,"real granular review groups")
     for profile in profiles:
-        if profile["mode"] == "granular":
+        if profile==m["sandProfile"]:
             grain=profile["grain"]
             require("heightTexture" not in profile and grain["layoutVersion"]==10
                     and profile["density"]==1. and 1.4*grain["cellMetres"]<=grain["minDiameter"]
@@ -287,11 +292,16 @@ def assets(scene):
                     and m["sandSitesPerSquareMetre"]>=3.8e7,
                     "dense overlapping granular layout")
         elif profile==m["soilProfile"]:
-            height=g["textures"][profile["heightTexture"]["index"]]["source"]
-            require(profile["mode"]=="normalHeight" and profile["maxDetail"]==2
-                    and 0<profile["maxDisplacementMetres"]<.0008
-                    and g["images"][height]["uri"]==m["maps"]["soil_height"]["uri"]
-                    and m["maps"]["soil_height"]["runtimeBound"],"root soil MACRO height field")
+            grain=profile["grain"]
+            soil_height=g["textures"][profile["heightTexture"]["index"]]["source"]
+            require(profile["mode"]=="granular" and profile["maxDetail"]==3 and grain["layoutVersion"]==2
+                    and 0<grain["maxHeight"]<=.5*grain["cellMetres"]<profile["maxDisplacementMetres"]<.0008
+                    and 0<grain["minDiameter"]<.5*grain["maxDiameter"]<.5*grain["cellMetres"]
+                    and m["soilSitesPerSquareMetre"]==profile["density"]/grain["cellMetres"]**2
+                    and m["soilSitesPerSquareMetre"]>4*m["sandSitesPerSquareMetre"]
+                    and m["maps"]["soil_height"]["runtimeBound"]
+                    and g["images"][soil_height]["uri"]==m["maps"]["soil_height"]["uri"],
+                    "resolved rounded earth aggregates over explicit gravel relief")
         else:
             fine=profile["fineRelief"]
             require(profile["heightTexture"]["index"] < len(g["textures"])

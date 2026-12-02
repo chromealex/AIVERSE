@@ -20,6 +20,7 @@ SEED = 20261201
 SAND_TILE = (1./32., 1./32.)
 ROOT_DEPTH = .0008
 SOIL_RELIEF = .00055
+SOIL_CELL = .000070
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
@@ -355,9 +356,14 @@ def build(out):
                         appearance=dict(strength=.48,chroma=.10,firstScaleMetres=.00040,
                                         minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
-    soil_profile = dict(version=1, mode="normalHeight", tileMetres=list(SAND_TILE),
-                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=2,
-                        heightTexture=tex(soil_maps["height"]))
+    soil_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
+                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.88,
+                        heightTexture=tex(soil_maps["height"]),
+                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000023,
+                                   maxDiameter=.000069,maxHeight=.000033,minAspect=.49,
+                                   layoutVersion=2,microShadowStrength=.66),
+                        appearance=dict(strength=.52,chroma=.08,firstScaleMetres=.000050,
+                                        minScaleMetres=.0000005,persistence=.78,grainTint=.42,grainMix=.87))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
@@ -566,6 +572,8 @@ def build(out):
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
+                  reviewGrainGroups=[dict(label="Sand", materials=[materials[sm]["name"],materials[mixed]["name"]]),
+                                     dict(label="Soil", materials=[materials[soil]["name"]])],
                   reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
@@ -651,6 +659,7 @@ def build(out):
                     sandProfile=sand_profile, soilProfile=soil_profile, grassProfile=leaf_profile,
                     shoulderParticleMix=particle_mix,
                     sandSitesPerSquareMetre=1./(SAND_CELL*SAND_CELL),
+                    soilSitesPerSquareMetre=soil_profile["density"]/(SOIL_CELL*SOIL_CELL),
                     maps=records, unboundAuthoringMaps=["sand_height",
                                                          "grass_direction","grass_density"],
                     densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
