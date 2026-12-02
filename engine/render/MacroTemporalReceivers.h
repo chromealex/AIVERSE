@@ -23,6 +23,7 @@ struct ReceiverSourceKey {
     // Current-frame-only identity domain. Never compare its owner/ordinal
     // to another frame or confuse it with a persistent entity namespace.
     bool frameLocal=false;
+    bool strataCluster=false; // separate stable logical-cluster domain
     bool operator==(const ReceiverSourceKey&)const=default;
 };
 struct TemporalReceiverSource {
@@ -41,6 +42,8 @@ inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> s
         const auto& s=sources[i];
         if(!s.owner||!s.key.entity||!s.key.modelNamespace||!s.key.indexCount||
            s.mode>4||(s.key.frameLocal&&s.historyEligible)||
+           s.key.strataCluster!=s.graphHistory.strataPairedOnly||
+           (s.key.strataCluster&&(!s.graphHistory.generation||s.key.frameLocal||s.historyEligible||!s.graphCurrentOnly))||
            (s.graphCurrentOnly&&(s.historyEligible||s.mode!=3))||
            (s.graphHistory.generation&&(!s.graphCurrentOnly||s.key.frameLocal||
                                         !validSurfaceRayHistoryProof(s.graphHistory)))||

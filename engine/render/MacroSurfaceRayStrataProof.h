@@ -63,16 +63,16 @@ class SurfaceRayStrataAliasCatalog final {
     uint32_t gpuFirstIndex_=0,gpuBaseVertex_=0;
     std::vector<SurfaceRayStrataDrawRecord> records_;
 public:
-    // Only synchronous publication inspection. Returned patch may be pinned
-    // as immutable CPU data; the residency token is deliberately NOT pinned.
-    std::shared_ptr<const SurfaceRayTrianglePatch> selected(const gfx::Device& dev,const Model& alias,
+    // Range-only proof is also useful for exact current-frame replay of
+    // a neighbour whose simplified faces have no immutable chart patch.
+    // Do NOT hold the residency epoch beyond this synchronous inspection.
+    const SurfaceRayStrataDrawRecord* liveDraw(const gfx::Device& dev,const Model& alias,
             const Material& material,uint32_t mesh,uint32_t primitive,uint32_t first,uint32_t count,
             gfx::BufferHandle vertex,gfx::BufferHandle index,uint32_t gpuFirst,int32_t gpuBase)const noexcept{
         if(!surfaceRayStrataReplayOptIn()||residencyEpoch_.expired()||!alias.hasPortableImageAlias()||
-           alias.macroSurfaceRayStrataAliasCatalog.get()!=this||!material.macroSurfaceRay||
-           !surfaceRayIdentityUv(material)||alias.geometry||!dev.gpuHealthy())return {};
+           alias.macroSurfaceRayStrataAliasCatalog.get()!=this||alias.geometry||!dev.gpuHealthy())return nullptr;
         const auto proof=sourceProof_.lock();
-        if(!proof||alias.portableImageAliasProof.lock()!=proof)return {};
+        if(!proof||alias.portableImageAliasProof.lock()!=proof)return nullptr;
         const auto* original=proof->source(&dev);
         if(!original||!original->macroSurfaceRayPlanarCatalog||
            !liveSurfaceRayStrataSource(*original,*original->macroSurfaceRayPlanarCatalog)||
@@ -81,20 +81,27 @@ public:
            vertex!=vertex_||index!=index_||vertex!=alias.vb||index!=alias.ib||
            alias.gpuFirstIndex!=gpuFirstIndex_||alias.gpuBaseVertex!=gpuBaseVertex_||
            uint64_t(first)+gpuFirstIndex_!=gpuFirst||gpuBase<0||uint32_t(gpuBase)!=gpuBaseVertex_||
-           mesh>=alias.meshes.size()||primitive>=alias.meshes[mesh].primitives.size())return {};
+           mesh>=alias.meshes.size()||primitive>=alias.meshes[mesh].primitives.size())return nullptr;
         const auto& p=alias.meshes[mesh].primitives[primitive];
-        if(p.firstIndex!=first||p.indexCount!=count||p.material<0||size_t(p.material)>=alias.materials.size())return {};
+        if(!count||count%3u||p.firstIndex!=first||p.indexCount!=count||
+           p.material<0||size_t(p.material)>=alias.materials.size()||
+           &material!=&alias.materials[size_t(p.material)])return nullptr;
+        for(const auto& record:records_)
+            if(record.mesh==mesh&&record.primitive==primitive&&record.firstIndex==first&&
+               record.indexCount==count&&record.material==uint32_t(p.material))return &record;
+        return nullptr;
+    }
+    std::shared_ptr<const SurfaceRayTrianglePatch> selected(const gfx::Device& dev,const Model& alias,
+            const Material& material,uint32_t mesh,uint32_t primitive,uint32_t first,uint32_t count,
+            gfx::BufferHandle vertex,gfx::BufferHandle index,uint32_t gpuFirst,int32_t gpuBase)const noexcept{
+        const auto* record=liveDraw(dev,alias,material,mesh,primitive,first,count,vertex,index,gpuFirst,gpuBase);
+        if(!record||!material.macroSurfaceRay||!surfaceRayIdentityUv(material)||
+           !record->patch||!validSurfaceRayTrianglePatch(*record->patch)||record->patch->indexCount!=count)return {};
         const auto& metric=material.macroSurfaceRay->program.metric();
-        for(const auto& record:records_){
-            if(record.mesh!=mesh||record.primitive!=primitive||record.firstIndex!=first||
-               record.indexCount!=count||record.material!=uint32_t(p.material))continue;
-            if(!record.patch||!validSurfaceRayTrianglePatch(*record.patch)||record.patch->indexCount!=count)return {};
-            for(const auto& face:record.patch->faces)
-                if(!(std::abs(face.chart.tileMetres.x-metric.tileU)<=metric.tileU*1e-5f&&
-                     std::abs(face.chart.tileMetres.y-metric.tileV)<=metric.tileV*1e-5f))return {};
-            return record.patch;
-        }
-        return {};
+        for(const auto& face:record->patch->faces)
+            if(!(std::abs(face.chart.tileMetres.x-metric.tileU)<=metric.tileU*1e-5f&&
+                 std::abs(face.chart.tileMetres.y-metric.tileV)<=metric.tileV*1e-5f))return {};
+        return record->patch;
     }
     size_t records()const noexcept{return records_.size();}
 };

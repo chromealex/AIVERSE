@@ -3716,6 +3716,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         std::swap(planarPlan,secondPlan);
                 }
             }
+            // A STRATA point row is never allowed to reach the ordinary
+            // approximate history consumer. Only a selected triangle plan
+            // can keep it; a subsequent PSO/page failure removes that row.
+            if(mappedGraphPoints){
+                const auto removed=macro::restrictSurfaceRayStrataPointRows(mappings,f.macroReceivers.sources,trianglePlan.base);
+                mappedSources-=removed;mappedGraphs-=removed;mappedGraphPoints-=removed;
+            }
             const bool virtualTriangle=virtualTriangleRequested&&trianglePlan.patch&&
                 trianglePlan.patch->faces.size()>macro::maxSurfaceRayTriangleResolveFaces;
             const bool largeTriangle=!virtualTriangle&&trianglePlan.patch&&

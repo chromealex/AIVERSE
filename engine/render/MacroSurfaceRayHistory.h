@@ -4,6 +4,7 @@
 // ownership. Exact material-local ray grids and separately opted-in bounded
 // previous native hit point matching.
 #include "MacroRigidMotion.h"
+#include "MacroSurfaceRayClusterHistory.h"
 #include "engine/gfx/Gfx.h"
 #include <memory>
 #include <algorithm>
@@ -34,6 +35,7 @@ struct SurfaceRayHistoryProof {
     bool orthographic=false,zeroToOne=true;
     bool nativeJitterGrid=false; // distinct colour/depth history route
     float2 jitterUv{}; // actual raster projection NDC jitter / 2
+    bool strataPairedOnly=false; // live exact cluster receipt; NEVER approximate/grid history
 };
 // Strictly inside half a native texel, so stable and native texel
 // indices have a one-to-one relationship even at viewport edges.
@@ -46,7 +48,8 @@ inline bool surfaceRayHistoryGridMatches(const SurfaceRayHistoryProof& p,bool na
         (nativeJitter?validSurfaceRayNativeJitter(phase,p.width,p.height):(phase.x==0.f&&phase.y==0.f));
 }
 inline bool validSurfaceRayHistoryProof(const SurfaceRayHistoryProof& p)noexcept{
-    return p.generation&&p.vertex.valid()&&p.index.valid()&&p.baseVertex>=0&&p.indexCount&&p.indexCount%3u==0&&
+    return p.generation&&(!p.strataPairedOnly||(!p.planarChart&&p.trianglePatch&&p.planarProgram))&&
+        p.vertex.valid()&&p.index.valid()&&p.baseVertex>=0&&p.indexCount&&p.indexCount%3u==0&&
         p.width&&p.height&&p.width<=32768u&&p.height<=32768u&&
         std::isfinite(p.featureMetres)&&p.featureMetres>=0.f&&
         surfaceRayHistoryGridMatches(p,p.nativeJitterGrid,p.jitterUv)&&
@@ -58,8 +61,8 @@ inline bool sameSurfaceRayHistoryGeneration(const SurfaceRayHistoryProof& a,
         const SurfaceRayHistoryProof& b)noexcept{
     return a.generation&&b.generation&&a.generation==b.generation&&
         !a.generation.owner_before(b.generation)&&!b.generation.owner_before(a.generation)&&
-        a.vertex==b.vertex&&a.index==b.index&&a.geometryRevision==b.geometryRevision&&
-        a.materialRevision==b.materialRevision&&a.firstIndex==b.firstIndex&&
+        a.vertex==b.vertex&&sameSurfaceRayGeometryRange(a,b)&&a.geometryRevision==b.geometryRevision&&
+        a.materialRevision==b.materialRevision&&
         a.indexCount==b.indexCount&&a.baseVertex==b.baseVertex&&a.featureMetres==b.featureMetres;
 }
 // A translated rigid receiver can share the previous material-local ray
@@ -72,7 +75,8 @@ inline bool surfaceRayHistoryPixelShift(const SurfaceRayHistoryProof& previous,
         const SurfaceRayHistoryProof& current,const mat4& previousWorld,const mat4& currentWorld,
         float2& out)noexcept{
     out={};
-    if(!validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
+    if(previous.strataPairedOnly||current.strataPairedOnly||
+       !validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
        !sameSurfaceRayHistoryGeneration(previous,current)||
        previous.width!=current.width||previous.height!=current.height||
        previous.nativeJitterGrid||current.nativeJitterGrid||

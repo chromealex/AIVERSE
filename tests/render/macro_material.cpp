@@ -760,6 +760,29 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         triangleHelpers.find("x.x+y.x!=1.0")!=std::string::npos&&
         triangleHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
         triangleHelpers.find("q.reserve+hit.normal.w+0.0000001")!=std::string::npos);
+    // Stage 20P5b: immutable logical node identity survives an actual
+    // sidecar range relocation; never author an exact-grid or approximate
+    // history row from it. A different patch owner is not a match.
+    auto sc=fc,sp=fp;
+    for(auto* s:{&sc,&sp}){s->key.strataCluster=true;s->graphHistory.strataPairedOnly=true;}
+    sc.graphHistory.index.id=31;sc.graphHistory.firstIndex=123;
+    sp.graphHistory.index.id=32;sp.graphHistory.firstIndex=567;
+    assert(sameSurfaceRayTriangleSource(sp,sc));
+    float2 noGrid;
+    assert(!surfaceRayHistoryPixelShift(sp.graphHistory,sc.graphHistory,sp.world,sc.world,noGrid));
+    auto otherCluster=sp;otherCluster.graphHistory.trianglePatch=std::make_shared<const SurfaceRayTrianglePatch>(patch);
+    assert(!sameSurfaceRayTriangleSource(otherCluster,sc));
+    assert(!sameSurfaceRayHistoryGeneration(fc.graphHistory,sc.graphHistory));
+    const std::array<TemporalReceiverSource,1> strataCurrent{{sc}},strataPrevious{{sp}};
+    const GraphReceiverMappingContext strataGraph{sc.graphHistory.projection,96,96,true};
+    ReceiverMotionMappings strataRows{};
+    assert(buildReceiverMotionMappings(strataCurrent,strataPrevious,sp.graphHistory.projection,
+        strataRows,&strataGraph,&graphs,&points)==1&&points==1);
+    SurfaceRayTriangleResolvePlan strataPlan;
+    assert(makeSurfaceRayTriangleResolvePlan(strataCurrent,strataPrevious,strataRows,96,96,strataPlan));
+    auto deniedRows=strataRows;
+    assert(restrictSurfaceRayStrataPointRows(deniedRows,strataCurrent,{})==1&&deniedRows[0].owners[0]==0.f);
+    assert(restrictSurfaceRayStrataPointRows(strataRows,strataCurrent,strataPlan.base)==0);
     SurfaceRayTriangleReplayView fcv,fpv;
     assert(makeSurfaceRayTriangleReplayView(fc,fcv)&&makeSurfaceRayTriangleReplayView(fp,fpv));
     std::array<uint32_t,2> hits{};uint32_t rejectedSeam=0;

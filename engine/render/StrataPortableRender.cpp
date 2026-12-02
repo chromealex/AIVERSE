@@ -673,13 +673,14 @@ bool PortableSource::prepareModel(
             }else{
                 if(macroAlias){
                     const auto found=macroClusterPatches_.find({uint32_t(i),n});
-                    if(found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount){
-                        // This certificate describes exactly this unmerged
-                        // selected draw, including its current resident span.
-                        if(macroAlias->records_.size()>=128)macroAlias.reset();
-                        else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
-                            prim.indexCount,entry.material,uint32_t(i),n,found->second});}catch(...){macroAlias.reset();}
-                    }
+                    const auto patch=found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount?
+                        found->second:std::shared_ptr<const macro::SurfaceRayTrianglePatch>{};
+                    // Exact current selected span, even for an uncertified
+                    // simplified neighbour. Only the optional patch can
+                    // authorize a later paired history candidate.
+                    if(macroAlias->records_.size()>=128)macroAlias.reset();
+                    else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
+                        prim.indexCount,entry.material,uint32_t(i),n,patch});}catch(...){macroAlias.reset();}
                 }
                 out.push_back(std::move(prim));
                 mergeEntry=i;

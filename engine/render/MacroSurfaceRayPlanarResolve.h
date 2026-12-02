@@ -159,6 +159,25 @@ inline uint32_t restrictSurfaceRayPlanarPointRows(ReceiverMotionMappings& mappin
     }
     return removed;
 }
+// Portable point mappings are provisional until the exact triangle
+// specialization has selected that current/prior owner pair. This guard
+// applies even when the triangle runtime flag was disabled after storage.
+inline uint32_t restrictSurfaceRayStrataPointRows(ReceiverMotionMappings& mappings,
+        std::span<const TemporalReceiverSource> sources,const SurfaceRayPlanarResolvePlan& selected)noexcept{
+    uint32_t removed=0;
+    for(size_t i=0;i+1<mappings.size();++i){
+        auto& row=mappings[i];
+        if(!(row.owners[0]>=1.f&&row.owners[0]<=float(maxTemporalReceiverSources)&&
+             row.owners[1]==0.f&&row.owners[2]<=-1.f&&row.owners[3]<0.f))continue;
+        const auto* s=temporalReceiverByOwner(sources,uint32_t(row.owners[0]));
+        if(s&&s->graphHistory.strataPairedOnly&&
+           !(selected.program&&row.owners[0]==selected.uniforms.gate.x&&row.owners[2]==-selected.uniforms.gate.y)){
+            row={};mappings[i+1]={};++removed;
+        }
+        ++i;
+    }
+    return removed;
+}
 inline void appendSurfaceRayPlanarResolveFields(std::vector<std::string>& names,bool second=false){
     const std::string base=second?"pair2":"pair";
     for(const auto* name:{"Gate","Origin","U","V","N","Metric","Corners0","Corners1",
