@@ -107,7 +107,7 @@ reserves the occlusion texture slot for its authored thickness image.
 | Albedo | overlapping faceted aggregate proxy and mineral pigment | irregular epidermal cells, fibres and midrib |
 | Normal | periodic substrate relief | longitudinal fibres |
 | ORM | rough dry dielectric | less rough leaf dielectric |
-| Height | diagnostic; granular derives substrate from normal | bound normalHeight, +/-40 micrometres plus bounded fine relief |
+| Height | bound signed height, shared quantized slope and shallow quartz substrate | bound normalHeight, +/-40 micrometres plus bounded fine relief |
 | Density | scalar 1.0 in granular profile | CPU root distribution |
 | Thickness | not required | bound existing subsurface thickness input |
 | Direction | not required | authoring only; dedicated anisotropic BRDF not implemented |

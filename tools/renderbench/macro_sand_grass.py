@@ -199,7 +199,7 @@ def maps(out):
     # The base texture represents packed grains, not clouds of smooth
     # value noise. Mips aggregate this pattern as real grain detail fades.
     sand_color,sand_h,sand_rough=sand_bed(rng)
-    sand=pbr("sand",sand_color,sand_h,sand_rough,SAND_TILE,SAND_RELIEF,False)
+    sand=pbr("sand",sand_color,sand_h,sand_rough,SAND_TILE,SAND_RELIEF,True)
     # Keep the authored wind/leaf map sequence across soil material revisions.
     noise(rng,37,41)
     noise(rng,83,79)
@@ -350,10 +350,11 @@ def build(out):
 
     sand_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
                         maxDisplacementMetres=SAND_RELIEF,maxDetail=3,density=1.,
+                        heightTexture=tex(sand["height"]),
                         grain=dict(seed=6968129,cellMetres=SAND_CELL,minDiameter=SAND_DIAMETER[0],
                                    maxDiameter=SAND_DIAMETER[1],maxHeight=SAND_GRAIN_HEIGHT,minAspect=.78,
                                    layoutVersion=10,microShadowStrength=.86),
-                        appearance=dict(pattern="sedimentLight",strength=.48,chroma=.10,firstScaleMetres=.050,
+                        appearance=dict(pattern="sedimentLight",strength=.48,chroma=.10,firstScaleMetres=.037,
                                         minScaleMetres=.0000005,maxOctaves=19,persistence=.72,
                                         grainTint=.84,grainMix=.93,roughnessVariation=.18))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
@@ -670,8 +671,7 @@ def build(out):
                     shoulderParticleMix=particle_mix,
                     sandSitesPerSquareMetre=1./(SAND_CELL*SAND_CELL),
                     soilSitesPerSquareMetre=soil_profile["density"]/(SOIL_CELL*SOIL_CELL),
-                    maps=records, unboundAuthoringMaps=["sand_height",
-                                                         "grass_direction","grass_density"],
+                    maps=records, unboundAuthoringMaps=["grass_direction","grass_density"],
                     densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
     dump(out/"asset-manifest.json", manifest)
     return manifest

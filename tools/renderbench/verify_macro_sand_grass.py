@@ -297,7 +297,10 @@ def assets(scene):
     for profile in profiles:
         if profile==m["sandProfile"]:
             grain=profile["grain"]
-            require("heightTexture" not in profile and grain["layoutVersion"]==10
+            sand_height=g["textures"][profile["heightTexture"]["index"]]["source"]
+            require(m["maps"]["sand_height"]["runtimeBound"]
+                    and g["images"][sand_height]["uri"]==m["maps"]["sand_height"]["uri"]
+                    and grain["layoutVersion"]==10
                     and profile["density"]==1. and 1.4*grain["cellMetres"]<=grain["minDiameter"]
                     <=grain["maxDiameter"]<=2.*grain["cellMetres"]
                     and m["sandSitesPerSquareMetre"]>=3.8e7,
@@ -319,19 +322,23 @@ def assets(scene):
                     and fine["twoSided"] and fine["subdivisionsU"]==4 and fine["subdivisionsV"]==2
                     and 0<fine["amplitudeMetres"]<=profile["maxDisplacementMetres"]*.5,
                     "leaf fine procedural height binding")
-    soil = m["soilProfile"]
-    relief = soil["maxDisplacementMetres"]
-    with Image.open(scene/m["maps"]["soil_height"]["uri"]) as im:
-        h = (np.asarray(im)[...,0].astype(np.float64)/255.*2.-1.)*relief
-    require((h>0).mean()>.95 and np.ptp(h)>.00040 and h.max()+soil["grain"]["maxHeight"]<=relief,
-            "earth substrate exposes fine aggregates and stays inside the root clearance")
-    dx=(np.roll(h,-1,1)-np.roll(h,1,1))*h.shape[1]/(2*soil["tileMetres"][0])
-    dy=(np.roll(h,-1,0)-np.roll(h,1,0))*h.shape[0]/(2*soil["tileMetres"][1])
-    n=np.stack((-dx,-dy,np.ones_like(h)),axis=-1)
-    expected=np.rint((.5+.5*n/np.linalg.norm(n,axis=-1,keepdims=True))*255)
-    with Image.open(scene/m["maps"]["soil_normal"]["uri"]) as im:
-        require(np.abs(np.asarray(im,dtype=np.float64)-expected).max()<=1,
-                "gravel normal and signed height disagree at a chip edge")
+    for name in ("sand","soil"):
+        profile=m[name+"Profile"]
+        relief=profile["maxDisplacementMetres"]
+        with Image.open(scene/m["maps"][name+"_height"]["uri"]) as im:
+            h=(np.asarray(im)[...,0].astype(np.float64)/255.*2.-1.)*relief
+        require(h.max()+profile["grain"]["maxHeight"]<=relief,"grain and substrate exceed the camera envelope")
+        if name=="soil":
+            require((h>0).mean()>.95 and np.ptp(h)>.00040,"compacted earth does not expose the fine aggregates")
+        else:
+            require(.000025<np.ptp(h)<.000055,"quartz substrate must remain shallower than the analytical grains")
+        dx=(np.roll(h,-1,1)-np.roll(h,1,1))*h.shape[1]/(2*profile["tileMetres"][0])
+        dy=(np.roll(h,-1,0)-np.roll(h,1,0))*h.shape[0]/(2*profile["tileMetres"][1])
+        n=np.stack((-dx,-dy,np.ones_like(h)),axis=-1)
+        expected=np.rint((.5+.5*n/np.linalg.norm(n,axis=-1,keepdims=True))*255)
+        with Image.open(scene/m["maps"][name+"_normal"]["uri"]) as im:
+            require(np.abs(np.asarray(im,dtype=np.float64)-expected).max()<=1,
+                    name+" normal disagrees with the bound signed height")
     track = read(scene/"tour.json")
     require(.001 <= track["minDistanceMetres"] <= .01, "millimetre-scale tour opt-in")
     for camera in auto["cameras"]:
