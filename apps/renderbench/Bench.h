@@ -1050,13 +1050,15 @@ struct Bench {
             walkEye=walk.flyEye;
             streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("AIVERSE_METAL_SOURCE_CAPTURE");
             report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
-#ifdef AIVERSE_BENCH_RANGE
-            range.initialize(d,config,content.contentRoot);
-            range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
-#endif
             walk.attach(d,config["walk"],additions);
             if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
         }
+#ifdef AIVERSE_BENCH_RANGE
+        if(options.walk || !options.tourPath.empty() || !options.captureEach.empty()) {
+            range.initialize(d,config,content.contentRoot);
+            range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
+        }
+#endif
         if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
             // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
             std::string text;const auto file=config.getStr("geometryScene");

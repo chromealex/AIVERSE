@@ -32,7 +32,10 @@
     "tools/renderbench/museum_arch.py",
     "tools/renderbench/museum_macro.py",
     "tools/renderbench/museum_terra.py",
-    "tools/renderbench/verify_museum_macro.py"
+    "tools/renderbench/verify_museum_macro.py",
+    "demos/museum/macro/specimens/oak-leaf.gltf",
+    "demos/museum/macro/specimens/oak-leaf.bin",
+    "demos/museum/macro/specimens/oak_thickness.png"
   ],
   "traits": {
     "editable": false,
@@ -46,7 +49,9 @@
       "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Calibrate oak trunk texture density at museum scale.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json",
-        "docs/evidence/museum-review-20261203/review.json"
+        "docs/evidence/museum-review-20261203/review.json",
+        "docs/evidence/museum-review-20261203/gallery-edit.json",
+        "docs/evidence/museum-review-20261203/macro-display-cut.jpg"
       ]
     },
     "architecture": {

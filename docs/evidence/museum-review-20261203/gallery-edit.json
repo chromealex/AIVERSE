@@ -1,0 +1,88 @@
+{
+  "width": 1280,
+  "height": 720,
+  "fps": 24,
+  "frames": 2136,
+  "shots": [
+    {
+      "clip": "first/0.mp4",
+      "startFrame": 0,
+      "frames": 120
+    },
+    {
+      "clip": "specimen-cut/leaf.mp4",
+      "startFrame": 120,
+      "frames": 240
+    },
+    {
+      "clip": "specimen-cut/grass.mp4",
+      "startFrame": 360,
+      "frames": 192
+    },
+    {
+      "clip": "specimen-cut/soil.mp4",
+      "startFrame": 552,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/0.mp4",
+      "startFrame": 672,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/1.mp4",
+      "startFrame": 792,
+      "frames": 144
+    },
+    {
+      "clip": "rooms-final/2.mp4",
+      "startFrame": 936,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/3.mp4",
+      "startFrame": 1056,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/4.mp4",
+      "startFrame": 1176,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/5.mp4",
+      "startFrame": 1296,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/6.mp4",
+      "startFrame": 1416,
+      "frames": 120
+    },
+    {
+      "clip": "rooms-final/7.mp4",
+      "startFrame": 1536,
+      "frames": 96
+    },
+    {
+      "clip": "rooms-final/8.mp4",
+      "startFrame": 1632,
+      "frames": 96
+    },
+    {
+      "clip": "rooms-final/9.mp4",
+      "startFrame": 1728,
+      "frames": 144
+    },
+    {
+      "clip": "specimen-cut/weapons.mp4",
+      "startFrame": 1872,
+      "frames": 168
+    },
+    {
+      "clip": "rooms-final/10.mp4",
+      "startFrame": 2040,
+      "frames": 96
+    }
+  ]
+}
