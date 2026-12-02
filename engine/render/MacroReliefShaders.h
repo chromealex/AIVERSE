@@ -81,7 +81,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     if(abs(jac)<denom*1e-4)return result;
     vec3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
     if(!macroFinite3(U)||!macroFinite3(V))return result;
-    float tolerance=fineChart?0.25:0.02;
+    float tolerance=fineChart?0.25:macroChartTolerance(position,uv*metric.xy,mx,my,jac);
     if(abs(dot(U,U)-1.0)>tolerance||abs(dot(V,V)-1.0)>tolerance||
        abs(dot(U,V))>tolerance)return result;
     // Solve the actual deformed chart metric instead of discarding its shear.
@@ -269,7 +269,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     if(abs(jac)<denom*1e-4f)return result;
     float3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
     if(!macroFinite3(U)||!macroFinite3(V))return result;
-    float tolerance=fineChart?0.25f:0.02f;
+    float tolerance=fineChart?0.25f:macroChartTolerance(position,uv*metric.xy,mx,my,jac);
     if(abs(dot(U,U)-1.0f)>tolerance||abs(dot(V,V)-1.0f)>tolerance||
        abs(dot(U,V))>tolerance)return result;
     // Solve the actual deformed chart metric instead of discarding its shear.
