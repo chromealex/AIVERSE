@@ -1,0 +1,27 @@
+{
+  "times": [
+    [
+      "cold",
+      1797
+    ],
+    [
+      "repeat",
+      446
+    ]
+  ],
+  "errors": [],
+  "changedPixelsOverTwoCodes": {
+    "on_rotated": 164375,
+    "rotated_near": 322854,
+    "near_no-cone": 294250
+  },
+  "groupTriangles": {
+    "Terra larch branch bark": 16,
+    "Terra larch shoot bark": 168,
+    "Terra larch spur bark": 96,
+    "Terra larch leaf lamina": 1148,
+    "Terra larch leaf sunlit growth": 644,
+    "Terra larch leaf mature": 392,
+    "Terra_larch_seed_cone": 368
+  }
+}

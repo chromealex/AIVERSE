@@ -3,20 +3,27 @@
   "id": "terraweave-arbor-shoots",
   "owner": "terraweave",
   "changed_paths": [
-    "demos/macro-sand-grass/README.md",
     "apps/renderbench/ModelWindRigHost.h",
+    "demos/arbor-shoot/web/.gitattributes",
+    "demos/arbor-shoot/web/build.py",
+    "demos/arbor-shoot/web/index.html",
+    "demos/arbor-shoot/web/viewer.js",
+    "demos/macro-sand-grass/README.md",
     "docs/agent-handoffs/arbor-crown-architecture.md",
     "docs/agent-handoffs/pr276-cone-platform.md",
     "docs/agent-handoffs/terraweave-arbor-shoots.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-02-render-macro-field.json",
     "docs/devlog/systems.json",
+    "docs/evidence/arbor-shoot-web/browser.json",
+    "docs/evidence/arbor-shoot-web/shoot.jpg",
     "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
     "docs/evidence/terra-cone-reference-native.json",
     "docs/evidence/terra-cone-reference-native.log.txt",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-comparison.jpg",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-profile.json",
     "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg",
     "docs/evidence/terra-seed-cones/platform/iphone.jpg",
-    "docs/evidence/terra-seed-cones/platform/iphone-gpu-profile.json",
-    "docs/evidence/terra-seed-cones/platform/iphone-gpu-comparison.jpg",
     "docs/evidence/terra-seed-cones/platform/mac.jpg",
     "docs/evidence/terra-seed-cones/platform/measurements.json",
     "docs/evidence/terraweave-arbor-shoots-mac.json",
@@ -28,6 +35,7 @@
     "engine/world/TerraWeaveArborMesh.h",
     "engine/world/TerraWeaveArborShoots.h",
     "engine/world/TerraWeaveTreePresets.h",
+    "site/manifest.json",
     "skills/world/aiverse-terra-vegetation/SKILL.md",
     "tests/extra-test-suites.txt",
     "tests/terraweave_arbor_test.cpp",
@@ -186,9 +194,14 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Awaiting integrated gallery and publication evidence.",
-      "evidence": []
+      "status": "pass",
+      "note": "The bilingual field article pairs native captures with a browser orbit around the same larch cone and attached shoot. The viewer uses actual exported geometry and colour textures with simple directional lighting. Cold/repeat, rotation, zoom and individual cone visibility exercised in Chrome WebGL2; live deployment follows main.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-render-macro-field.json",
+        "docs/evidence/arbor-shoot-web/browser.json",
+        "docs/evidence/arbor-shoot-web/shoot.jpg",
+        "site/manifest.json"
+      ]
     }
   },
   "integrations": {
