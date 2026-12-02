@@ -188,7 +188,7 @@ class Geometry:
                 # A woody larch spur retains scale bases from several seasons.
                 # Its mm-scale node can be much wider than this year's shoot.
                 radius[index]=np.maximum(radius[index],.00062)*scale*(1+.12*np.cos(2*theta+phase))
-                wood[index,:,:3]=(.24,.18,.13) if scale>2.3 else (.40,.31,.22)
+                wood[index,:,:3]=(.72,.65,.56) if scale>2.3 else (.90,.80,.69)
             radius[2]=np.maximum(radius[2]*1.28,.00049)
             wood[2,:,:3]=(.71,.57,.45)
         pos=centre[:,None]+n*radius[:,:,None]
@@ -215,21 +215,29 @@ class Geometry:
             length=np.clip(4.1*shoot["r0"],.0022,.0055)
             direction=tangents[1]
             last=start+14
-            for fraction,scale,tint in ((.21,1.9,(.70,.47,.35)),(.64,1.55,(.65,.29,.26))):
-                width=max(shoot["r1"],length*.18)*scale*(1+.10*np.cos(2*theta+phase))
+            phi=np.arange(13)*np.pi/6.
+            radial=np.cos(phi)[:,None]*side[2]+np.sin(phi)[:,None]*cross[2]
+            for ring_index,(fraction,scale,tint) in enumerate(((.21,1.9,(.86,.75,.66)),(.64,1.55,(1.,.91,.86)),(.84,.9,(1.,.93,.89)))):
+                width=max(shoot["r1"],length*.18)*scale*(1+.07*np.cos(2*phi+phase))
                 base=path[2]+direction*length*fraction
-                ring=base+n[2]*width[:,None]
+                ring=base+radial*width[:,None]
                 at=len(self.p)
-                self.p.extend(ring);self.n.extend(unit(n[2]+direction*(fraction-.3)))
-                self.uv.extend(np.stack((width*theta/tile[0],np.full(7,(distance[2]+fraction*length)/tile[1])),axis=1))
-                colours=np.vstack((colours,np.tile((*tint,1.),(7,1))))
-                for k in range(6):self.i.extend(((last+k,last+k+1,at+k),(last+k+1,at+k+1,at+k)))
+                self.p.extend(ring);self.n.extend(unit(radial+direction*(fraction-.3)))
+                self.uv.extend(np.stack((phi/(2*np.pi),np.full(13,fraction)),axis=1))
+                colours=np.vstack((colours,np.tile((*tint,1.),(13,1))))
+                if ring_index==0:
+                    for k in range(6):
+                        a=last+k;b=at+2*k
+                        self.i.extend(((a,a+1,b+1),(a,b+1,b),(a+1,b+2,b+1)))
+                    woody_scales.extend([True]*18)
+                else:
+                    for k in range(12):self.i.extend(((last+k,last+k+1,at+k),(last+k+1,at+k+1,at+k)))
+                    woody_scales.extend([True]*24)
                 last=at
-            woody_scales.extend([True]*30)
             tip=len(self.p);self.p.append(path[2]+direction*length);self.n.append(direction)
-            self.uv.append([.5,(distance[2]+length)/tile[1]])
-            colours=np.vstack((colours,[.70,.37,.31,1.]))
-            self.i.extend((last+k,last+k+1,tip) for k in range(6))
+            self.uv.append([.5,1.]);colours=np.vstack((colours,[1.,.88,.82,1.]))
+            self.i.extend((last+k,last+k+1,tip) for k in range(12))
+            woody_scales.extend([True]*12)
         return start,colours,woody_scales
 
     def blade(self, joint, base, forward, side, length, width, collar_v, species, envelope):
@@ -495,7 +503,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
     # laterals for close collar detail. Their selection is seed-stable.
     laterals=np.flatnonzero(shoots["parent"]>=0)
     if species=="maple":
-        laterals=laterals[np.argsort(shoots["id"][laterals],kind="stable")[:112]]
+        laterals=laterals[np.argsort(shoots["id"][laterals],kind="stable")[:64]]
     detailed=set(map(int,laterals)) if species in ("larch","maple") else set()
     # A true larch whorl comes from the native short-shoot attachment
     # inventory. Long extensions carry separated solitary needles.

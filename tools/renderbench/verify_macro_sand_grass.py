@@ -187,7 +187,7 @@ def check_tree(scene, model, recipe, manifest, array):
                 wood=model["materials"][part["material"]]
                 role=wood["name"].split()[-2]
                 chart=wood["extras"]["aiverseMacro"]
-                tile=WOOD_TILES[1 if role=="branch" else 2]
+                tile=(.006,.0035) if role=="bud" else WOOD_TILES[1 if role=="branch" else 2]
                 require(tuple(chart["tileMetres"])==tile and
                         0<chart["maxDisplacementMetres"]<=.00032,"young wood metric calibration")
                 def texture(info):

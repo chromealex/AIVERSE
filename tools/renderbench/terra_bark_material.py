@@ -200,12 +200,19 @@ def build_shoot_materials(out, tex, species):
         h=np.rint(255*np.clip(.5+.18*axial+.12*pore+(.20 if young else .78)*(light-light.mean()),0,1))/255
         if role=="spur":
             # Mature scale bases on larch spurs are dark, ridged cork.
-            color=mature*np.array([.58,.44,.33])
+            color=mature*np.array([.81,.69,.56])
             bound=.00012
             h=np.rint(255*np.clip(.50+(light-light.mean())*1.1,0,1))/255
         if role=="bud":
             # Dormant/terminal maple scales carry anthocyanin under their wax.
             color=np.array([.36,.14,.12])*(.80+.42*light[...,None])
+            tile=(.006,.0035)
+            first=.24+.37*np.maximum(0,np.cos(2*np.pi*(u-.27)))**2
+            second=.54+.29*np.maximum(0,np.cos(2*np.pi*(u-.72)))**2
+            lip=np.maximum(np.exp(-((v-first)/.020)**2),np.exp(-((v-second)/.020)**2))
+            groove=np.maximum(np.exp(-((v-first-.021)/.013)**2),np.exp(-((v-second-.021)/.013)**2))
+            color=color*(1-.27*groove[...,None])+lip[...,None]*np.array([.18,.16,.12])
+            h=np.rint(255*np.clip(.46+.25*lip-.13*groove+.08*axial,0,1))/255
             bound=.000026
         height=(h*2-1)*bound
         dx=(np.roll(height,1,1)-np.roll(height,-1,1))*512/(2*tile[0])
