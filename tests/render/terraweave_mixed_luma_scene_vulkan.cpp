@@ -359,6 +359,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         if(flatCave){
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+            dev.endFrame();
             const auto submissionEnd=std::chrono::steady_clock::now();
             CHECK(post.stats().checkedReceiversRequested);
             CHECK(post.stats().composited==expectBound&&!post.stats().reusedPrevious);
