@@ -2,6 +2,7 @@
 #include "engine/render/GiModelGeometry.h"
 #include "engine/data/Json.h"
 #include <string>
+#include <span>
 #include <stdexcept>
 namespace aiverse::bench {
 inline void appendShadowGeometry(render::StaticShadowGeometry& out,const render::Model& model,
@@ -24,12 +25,15 @@ inline void dropEmissiveCasters(render::Model& model) {
         if(m.emissiveStrength>0&&(m.emissive.x>0||m.emissive.y>0||m.emissive.z>0||m.emissiveTex>=0))m.castShadow=false;
 }
 // World triangles of every rigid primitive (any material) for collision; skinned / morphed primitives are skipped.
-inline void appendCollisionGeometry(render::StaticShadowGeometry& out, const render::Model& model, const render::mat4& transform = {}) {
+inline void appendCollisionGeometry(render::StaticShadowGeometry& out, const render::Model& model, const render::mat4& transform = {},
+                                    std::span<const std::string> materials = {}) {
     if(model.bindWorld.size() != model.nodes.size()) throw std::runtime_error("collision: model hierarchy not finalized");
     for(size_t i = 0; i < model.nodes.size(); ++i) {
         const auto& node = model.nodes[i];
         if(node.mesh < 0) continue;
         for(const auto& p : model.meshes.at(size_t(node.mesh)).primitives) {
+            if(!materials.empty() && (p.material < 0 || size_t(p.material) >= model.materials.size() ||
+               std::find(materials.begin(), materials.end(), model.materials[size_t(p.material)].name) == materials.end())) continue;
             if(p.morphTargets > 0 || (node.skin >= 0 && !p.jointPalette.empty())) continue;
             const auto at = [&](uint32_t k) { return transform.transformPoint(model.bindWorld[i].transformPoint(model.vertices.at(model.indices.at(size_t(p.firstIndex) + k)).pos)); };
             for(uint32_t k = 0; k + 2 < p.indexCount; k += 3) out.triangles.push_back({at(k), at(k + 1), at(k + 2), 0});

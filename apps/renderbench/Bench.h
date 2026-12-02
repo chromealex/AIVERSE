@@ -476,6 +476,23 @@ struct Bench {
                     [](const Material& m){return m.macro.mode!=macro::MaterialMode::Off;});
                 if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
                 if(options.macroReview){
+                    if(config.has("reviewGround")){
+                        const auto& ground=config["reviewGround"];
+                        std::vector<std::string> materials;
+                        for(const auto& item:ground["materials"].items()){
+                            if(!item.isString()||item.str().empty())
+                                throw std::runtime_error("invalid review ground material");
+                            materials.push_back(item.str());
+                        }
+                        const double clearance=ground["clearanceMetres"].toDouble(-1);
+                        if(materials.empty()||!std::isfinite(clearance)||clearance<0||clearance>1)
+                            throw std::runtime_error("invalid review ground settings");
+                        StaticShadowGeometry mesh;
+                        appendCollisionGeometry(mesh,*model,mat4::identity(),materials);
+                        report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
+                        reviewFly.setTerrain(std::move(mesh),float(clearance));
+                        reviewCamera=reviewFly.camera();
+                    }
                     if(!macroHud.snapshot(*model))
                         std::fprintf(stderr,"[macro-hud] %s\n",macroHud.reason.c_str());
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS
