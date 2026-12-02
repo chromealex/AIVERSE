@@ -3,6 +3,8 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/evidence/macro-sand-grass-20261202/close-particle-shoulder-performance.json",
+    "docs/evidence/macro-sand-grass-20261202/close-particle-shoulder.webp",
     "docs/handoffs/pr276-close-seam-performance.md",
     "docs/handoffs/pr276-ground-shadow.md",
     "docs/handoffs/pr276-terra-tree.md",
