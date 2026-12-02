@@ -4,6 +4,7 @@
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
 #include <bit>
 #include <cstdint>
+#include "engine/world/TerraWeaveArborCones.h"
 #include <cstdio>
 #include <vector>
 
@@ -22,7 +23,8 @@ template<class Point> void xyz(const Point& point,float scale) {
 
 int main(int argc,char** argv) {
     using namespace aiverse::terraweave;
-    if(argc>2)return 2;
+    const bool cones=argc==3 && std::string_view(argv[1])=="--cones";
+    if(argc>2 && !cones)return 2;
     if(argc==2 && std::string_view(argv[1])=="--seasons"){
         std::printf("{\n");bool firstTree=true;
         for(const auto& tree:botanicalTreePresets()){
@@ -39,7 +41,7 @@ int main(int argc,char** argv) {
         }
         std::printf("\n}\n");return 0;
     }
-    const auto* preset=findBotanicalPreset(argc==2?argv[1]:"apple");
+    const auto* preset=findBotanicalPreset(cones?argv[2]:argc==2?argv[1]:"apple");
     if(!preset)return 2;
     PlantEnvironment environment;
     environment.ageTicks=55;environment.matureTicks=100;
@@ -47,6 +49,16 @@ int main(int argc,char** argv) {
     const auto settings=botanicalArborMeshSettings(*preset);
     const auto mesh=buildArborMesh(skeleton,settings);
     const auto layout=buildArborShootLayout(skeleton,*preset,settings);
+    if(cones){
+        std::puts("[");bool first=true;
+        for(const auto& q:buildArborSeedCones(layout,*preset,environment)){
+            std::printf("%s[%u,%.9g,[%.9g,%.9g,%.9g],[%.9g,%.9g,%.9g],%.9g,%.9g,%u]",first?"":",\n",
+                q.ownerShoot,q.station,q.rootCm.x*.01,q.rootCm.y*.01,q.rootCm.z*.01,
+                q.axis.x,q.axis.y,q.axis.z,q.lengthCm*.01,q.radiusCm*.01,q.scaleCount);
+            first=false;
+        }
+        std::puts("\n]");return std::ferror(stdout)?1:0;
+    }
     std::vector<uint32_t> remap(mesh.vertices.size(),UINT32_MAX),indices;
     uint32_t woodCount=0;
     for(size_t i=0;i<mesh.vertices.size();++i)

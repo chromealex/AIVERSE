@@ -340,6 +340,28 @@ def check_tree(scene, model, recipe, manifest, array):
                     np.allclose(m[:3,:3].T@m[:3,:3],np.eye(3),atol=.00001),
                     "stretched or detached conifer occurrence")
         require(resolved==sprigs["count"],"missing native sprig placements")
+    cones=tree.get("seedCones")
+    if cones:
+        primitive=model["meshes"][nodes[cones["node"]]["mesh"]]["primitives"][0]
+        cone_vertices=array(primitive["attributes"]["POSITION"])
+        require(len(cone_vertices)==3*cones["triangles"] and np.all(np.isfinite(cone_vertices)) and
+                0<len(cones["subjects"])<=24,"invalid conifer reproductive geometry")
+        shoot_slots=np.asarray([r[3] for r in tree["geometryProof"]["shoots"]])
+        wood=model["meshes"][nodes[tree["parts"]["bark"]["node"]]["mesh"]]["primitives"][0]
+        wood_vertices=array(wood["attributes"]["POSITION"])
+        rings=wood_vertices[shoot_slots[:,None,None]+np.array([0,7,14])[None,:,None]+np.arange(6)[None,None,:]].mean(2)
+        cursor=0
+        for subject in cones["subjects"]:
+            owner=subject["owner"];t=subject["station"];half=int(t>.5);u=2*t-half
+            root=np.asarray(subject["root"]);axis=np.asarray(subject["axis"])
+            require(np.linalg.norm(root-(rings[owner,half]*(1-u)+rings[owner,half+1]*u))<.000006,
+                    "seed cone owner contact")
+            collar=cone_vertices[cursor:cursor+60]
+            low=collar[np.abs((collar-root)@axis)<.000003]
+            require(len(low)>=20 and np.linalg.norm(np.unique(low,axis=0).mean(0)-root)<.000006,
+                    "seed cone peduncle does not meet its rendered shoot")
+            cursor+=(15*20+subject["scales"]*16)*3
+        require(cursor==len(cone_vertices),"seed cone triangle accounting")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
@@ -500,6 +522,13 @@ def assets(scene):
             if mesh["name"].startswith("Terra_"):
                 far=g["meshes"][level["mesh"]]["primitives"][0]
                 material=g["materials"][far["material"]]
+                if mesh["name"].endswith("_seed_cones"):
+                    require(level["mesh"] not in drawn and level["maxPixels"]>0 and
+                            far["material"]==mesh["primitives"][0]["material"] and
+                            len(array(far["indices"]))==3*m["tree"]["seedCones"]["farTriangles"] and
+                            len(array(far["indices"]))<len(array(mesh["primitives"][0]["indices"])),
+                            "seed cone silhouette LOD")
+                    continue
                 require(level["mesh"] not in drawn and level["maxPixels"]>0 and
                         material["alphaMode"]=="MASK" and material["doubleSided"] and
                         len(array(far["indices"]))<len(array(mesh["primitives"][0]["indices"])),
