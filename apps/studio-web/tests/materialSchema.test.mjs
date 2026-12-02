@@ -108,7 +108,9 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(flake.find(f=>f.key==='aiverseMacro.grain.minAspect').value,1);
  const fibres=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':6,'aiverseMacro.appearance.pattern':'fibresV'}));
  assert.equal(fibres.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,6);
- assert.equal(fibres.find(f=>f.key==='aiverseMacro.appearance.pattern').value,'fibresV');
+ const pattern=fibres.find(f=>f.key==='aiverseMacro.appearance.pattern');
+ assert.equal(pattern.value,'fibresV');
+ assert.ok(['sedimentLight','sedimentDark'].every(id=>pattern.options.some(option=>option.value===id)));
  const optics=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'normal','aiverseMacro.appearance.roughnessVariation':.5,'aiverseMacro.appearance.anisotropy':.8}));
  assert.equal(optics.find(f=>f.key==='aiverseMacro.appearance.roughnessVariation').value,.5);
  assert.equal(optics.find(f=>f.key==='aiverseMacro.appearance.anisotropy').value,.8);

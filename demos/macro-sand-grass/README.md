@@ -150,8 +150,7 @@ make the thin diffuse fraction vary spatially by itself.
 
 PRISMA HDR, AO, auto exposure, temporal resolve, restrained bloom,
 color grading and SMAA run at full native resolution. Temporal history uses fixed
-sample centres so the grain facets and their microshadows stay still when the camera rests. No DOF or motion blur
-in the microscopic review, to avoid hiding detail. No competing legacy
+sample centres so the grain facets and their microshadows stay still when the camera rests. Close-up views use the shared MACRO lens and metric focus plane. Pinhole controls isolate material detail for verification. No competing legacy
 sunShafts/volumetric screen lighting. No direct LUMA MRT, SSR, RT
 reflections, or reflection probes in this recipe.
 

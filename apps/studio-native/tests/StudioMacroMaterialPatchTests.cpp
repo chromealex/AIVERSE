@@ -55,6 +55,11 @@ int main(){
     rejects(flake,R"({"grain.layoutVersion":11})");
     rejects(flake,R"({"grain.minAspect":0.8})");
     rejects(pore,R"({"grain.maxDiameter":0.001})");
+    for(const auto* name:{"sedimentLight","sedimentDark"}){
+        const std::string patch="{\"appearance.pattern\":\""+std::string(name)+"\"}";
+        const auto sediment=edit(granular,patch.c_str());
+        AIVERSE_TEST_CHECK(sediment["appearance"].getStr("pattern")==name);
+    }
     rejects(fibre,R"({"appearance.pattern":"unknown"})");
     const auto optical=edit(fibreV,R"({"appearance.roughnessVariation":0.5,"appearance.anisotropy":0.8})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(optical,profile,&error)&&

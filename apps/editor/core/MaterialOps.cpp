@@ -168,7 +168,7 @@ const char* kMaterialDoc =
     "aiverseMacro: version 1 profile {mode off|normal|normalHeight|granular, tileMetres [u,v], maxDetail 1..3, "
     "maxDisplacementMetres, density, heightTexture (project-relative path, required for normalHeight, optional substrate for granular), "
     "grain {seed (decimal uint64 string), cellMetres,minDiameter,maxDiameter,maxHeight,minAspect}, "
-    "appearance {strength,chroma,firstScaleMetres,minScaleMetres,persistence,maxOctaves,grainMix,grainTint}}. "
+    "appearance {strength,chroma,firstScaleMetres,minScaleMetres,persistence,maxOctaves,grainMix,grainTint,pattern (isotropic|fibresU|fibresV|brushedU|brushedV|sedimentLight|sedimentDark)}}. "
     "Physical bounds are validated by the engine; off preserves ordinary rendering. Runtime support depends on source/backend.";
 
 } // namespace
