@@ -13,6 +13,10 @@ on:
         description: Run native Vulkan clipmap receiver and Arbor acceptance on Linux x64 GCC
         type: boolean
         default: false
+      graph_materials:
+        description: Run native Vulkan graph and mapped subsurface frame tests on Linux x64 GCC
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -57,6 +61,20 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev xvfb mesa-vulkan-drivers
       - name: Configure
         run: cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Native graph and subsurface materials on Mesa
+        if: inputs.graph_materials && matrix.arch == 'x64' && matrix.cc == 'gcc'
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: |
+          cmake -S . -B build/linux-release -DAIVERSE_TEXTURE_GRAPH_GPU_TESTS=ON -DAIVERSE_VULKAN=ON
+          cmake --build build/linux-release --parallel 3 --target aiverse_texture_graph_vulkan_gpu_test aiverse_subsurface_tests aiverse_subsurface_frame
+          build/linux-release/aiverse_texture_graph_vulkan_gpu_test
+          build/linux-release/aiverse_texture_graph_vulkan_gpu_test --offscreen
+          build/linux-release/aiverse_subsurface_tests "$GITHUB_WORKSPACE"
+          build/linux-release/aiverse_subsurface_frame gles3
+          build/linux-release/aiverse_subsurface_frame vulkan
+
       - name: Native TerraWeave receiver and Arbor acceptance
         if: inputs.terrain_receivers && matrix.arch == 'x64' && matrix.cc == 'gcc'
         run: |
