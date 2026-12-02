@@ -55,7 +55,15 @@ jobs:
       - name: Build
         run: cmake --build build/linux-release
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
+        id: linux_tests
         run: xvfb-run -a ctest --test-dir build/linux-release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
+      - name: Collect arm64 ray-query backtrace after failed tests
+        if: failure() && matrix.arch == 'arm64' && steps.linux_tests.outcome == 'failure'
+        run: |
+          if grep -Fq ':rt_dynamic_geometry_vulkan' build/linux-release/Testing/Temporary/LastTestsFailed.log; then
+            sudo apt-get install -y -q gdb
+            xvfb-run -a gdb --batch -ex run -ex 'thread apply all bt' --args build/linux-release/aiverse_rt_dynamic_geometry_vulkan_test
+          fi
       - name: Third-party notices
         run: python3 tests/notices/notices_test.py
       - name: Bot matches
