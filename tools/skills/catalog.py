@@ -213,7 +213,7 @@ WORKFLOW_ALIASES={
  'aiverse-lens':'lens camera cameras capture offscreen minimap камер захват линз',
  'aiverse-lens-native':'lens native camera replay snapshot gpu capture натив камер захват',
 
- 'aiverse-macro':'macro microgeometry grains sand snow soil gravel surfel splat virtual material микрогеометрия песок песчинки снег грунт гравий',
+ 'aiverse-macro':'macro microgeometry grains sand snow soil gravel surfel splat virtual material bark cone scale physical height MCP макро кора шишки микрогеометрия песок песчинки снег грунт гравий',
  'aiverse-strata':'strata страта virtual geometry meshlet streaming lod batching батчинг геометрия',
  'aiverse-physis-authoring':'physis authoring mcp map config validate weather wind gravity настройка погода карта',
  'aiverse-physis':'physis nature weather wind gust storms tornado hurricane gravity force physical fields ecs climate environment box3d diagnostics terra water природ природные явления ветер смерч ураган гравитац климат',
