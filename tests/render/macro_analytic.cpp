@@ -43,6 +43,11 @@ static void testGrainPrefilter(){
     // A wide but thin grain must disappear before a round grain of the
     // same major diameter. Fully resolved geometry and colour remain.
     assert(analyticGrainVisibility(.04f,.05f,1.f)==0.f);
+    assert(analyticGrainVisibility(.2f,.09f,.2f,2,true)==0.f);
+    assert(analyticGrainVisibility(.2f,.09f,.24f,2,true)>.45f);
+    assert(analyticGrainVisibility(.2f,.09f,.28f,2,true)==1.f);
+    assert(analyticGrainVisibility(.2f,.09f,.28f,2,false)<.1f);
+    assert(analyticGrainVisibility(.01f,.09f,.28f,2,true)==0.f);
     assert(analyticGrainVisibility(.4f,.05f,1.f)==1.f);
     assert(near(analyticGrainVisibility(.125f,.05f,1.f),.5f));
     float prev=1.f;
