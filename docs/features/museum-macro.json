@@ -4,6 +4,7 @@
   "owner": "render",
   "changed_paths": [
     "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
     "apps/renderbench/main.cpp",
     "demos/museum/README.md",
     "demos/museum/macro/grass_height.png",
