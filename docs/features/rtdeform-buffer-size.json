@@ -13,14 +13,18 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integrated and reviewed the source change from PR #283 at 43cb6f5e7.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -28,33 +32,33 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
       "evidence": []
     },
     "performance": {
@@ -63,23 +67,27 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The author verified Linux clang and GCC, MinGW and Android; the Linux rt_dynamic_geometry_vulkan workload passed.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
       "evidence": []
     },
     "tests": {
@@ -88,18 +96,22 @@
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The delivery record describes the corrected behavior and its platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/rtdeform-buffer-size-initial.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
       "evidence": []
     }
   },

@@ -14,14 +14,18 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integrated and reviewed the source change from PR #282 at e68d7b636.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -29,33 +33,33 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
       "evidence": []
     },
     "performance": {
@@ -64,14 +68,18 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The author ran voxel_bot_match, voxel_bot_match_dump and voxel_bench_refused on Linux x64; all three passed. Voxel sandbox remains in the cross-platform checksum workload, including matches reaching the time limit. Crash fixes under the covered paths require a manifest and handoff.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "headless": {
       "status": "not_run",
@@ -79,8 +87,8 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
       "evidence": []
     },
     "tests": {
@@ -89,18 +97,22 @@
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The delivery record describes the corrected behavior and its platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
       "evidence": []
     }
   },

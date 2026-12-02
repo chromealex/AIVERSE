@@ -5,3 +5,5 @@ PR 286, issue 260. Overlapping IndexedDB flush requests schedule a single follow
 Implementation paths: apps/client/ClientFx.cpp, engine/platform/web/PlatformWeb.cpp, platform/web/smoke.mjs.
 
 Combined native and platform verification is pending.
+
+Source verification for https://github.com/chromealex/AIVERSE/pull/286 at 1a40cac60. The author verified the Web smoke in Chromium on SwiftShader with 2639 distinct sampled colours. A local Node VM check on macOS exercised the actual EM_JS body with deferred FS callbacks: timer, visibility and pagehide coalesced, the trailing flush ran after an error and a later request completed. Browser persistence across a page reload remains unverified.
