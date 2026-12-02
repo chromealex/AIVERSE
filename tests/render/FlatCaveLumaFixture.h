@@ -1,6 +1,15 @@
 #pragma once
 #include "engine/world/TerraWeaveCavernsLumaSceneOwner.h"
+#include "tests/AlwaysCheck.h"
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <mutex>
+#include <thread>
+
+namespace aiverse::test {
 
 // A sealed subsurface chunk. The owning thread excludes simulation, scene
 // queries and draw submissions while committing the native physics/GPU group.
@@ -17,7 +26,7 @@ struct FlatCaveLumaFixture {
 
     void open(aiverse::gfx::Device& dev,aiverse::terraweave::TerrainMutationCoordinator& terrain){
         using namespace aiverse::terraweave::caverns;
-        CHECK(!makeCaveLumaSceneOwner(frame,terrain));
+        AIVERSE_TEST_CHECK(!makeCaveLumaSceneOwner(frame,terrain));
         frame.configureLumaCasterGeometry(true);
         snapshot=std::make_shared<CaveVolumeSnapshot>();
         snapshot->sourceRevision=1;
@@ -27,7 +36,7 @@ struct FlatCaveLumaFixture {
         canonicalizeCaveSnapshot(*snapshot);
         frame.openWorld(bounds,snapshot);
         auto pending=makeCaveLumaSceneOwner(frame,terrain);
-        CHECK(pending&&!pending->current());
+        AIVERSE_TEST_CHECK(pending&&!pending->current());
         publish(dev);
     }
     void publish(aiverse::gfx::Device& dev){
@@ -43,21 +52,21 @@ struct FlatCaveLumaFixture {
                     return first;
                 },snapshot->sourceRevision);
             if(frame.stats().prepared)break;
-            CHECK(std::chrono::steady_clock::now()<until);
+            AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()<until);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         std::unique_lock paused(readers);
-        CHECK(frame.publishWithExclusiveWorld(physics,spatial,[&]{return paused.owns_lock();}));
-        CHECK(frame.lumaCasterSourcesCurrent());
+        AIVERSE_TEST_CHECK(frame.publishWithExclusiveWorld(physics,spatial,[&]{return paused.owns_lock();}));
+        AIVERSE_TEST_CHECK(frame.lumaCasterSourcesCurrent());
         const auto memory=frame.gpuMemoryStats();
-        CHECK(memory.liveScenes && memory.activeSourceBytes);
+        AIVERSE_TEST_CHECK(memory.liveScenes && memory.activeSourceBytes);
         std::cout<<"flat-cave volume revision="<<frame.stats().committedRevision
                  <<" retained-source-bytes="<<memory.activeSourceBytes
                  <<" live-shard-scenes="<<memory.liveScenes<<"\n";
     }
     aiverse::render::LumaMixedSceneOwner owner(aiverse::terraweave::TerrainMutationCoordinator& terrain){
         auto borrowed=aiverse::terraweave::caverns::makeCaveLumaSceneOwner(frame,terrain);
-        CHECK(borrowed&&borrowed->current());
+        AIVERSE_TEST_CHECK(borrowed&&borrowed->current());
         auto direct=borrowed->submit;auto mixed=borrowed->submitChecked;
         borrowed->submit=[this,direct](auto& renderer,auto origin){++ordinary;direct(renderer,origin);};
         borrowed->submitChecked=[this,mixed](auto& renderer,auto origin,auto& roster){
@@ -73,30 +82,38 @@ struct FlatCaveLumaFixture {
         canonicalizeCaveSnapshot(*snapshot);
         frame.onEditedVolume(bounds,snapshot);
     }
-    std::vector<uint8_t> raster(gfx::Device& dev,Renderer3D& renderer,
-                                const LumaMixedSceneOwner& source,bool visible) {
+    std::vector<uint8_t> raster(gfx::Device& dev,render::Renderer3D& renderer,
+                                const render::LumaMixedSceneOwner& source,bool visible) {
         constexpr int size=128;
         gfx::TextureDesc desc;desc.width=desc.height=size;desc.renderTarget=true;
         const auto color=dev.createTexture(desc);desc.format=gfx::PixelFormat::Depth;
-        const auto depth=dev.createTexture(desc);CHECK(color.valid()&&depth.valid());
+        const auto depth=dev.createTexture(desc);AIVERSE_TEST_CHECK(color.valid()&&depth.valid());
         gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;
         pass.clearColor[0]=1;pass.clearColor[1]=0;pass.clearColor[2]=1;
-        Camera camera;camera.target={2,-6,2};camera.distance=.1f;
+        render::Camera camera;camera.target={2,-6,2};camera.distance=.1f;
         camera.yaw=1.5f;camera.pitch=.1f;camera.zNear=.01f;camera.zFar=10;
         dev.beginFrame(size,size);renderer.beginScene(camera,size,size);
         if(visible)source.submit(renderer,{});
         renderer.render(pass);renderer.resolvePrisma();dev.endPass();
         std::vector<uint8_t> result;
-        CHECK(dev.captureTexture(color,[&](int w,int h,std::vector<uint8_t> pixels){
-            CHECK(w==size&&h==size);result=std::move(pixels);
+        AIVERSE_TEST_CHECK(dev.captureTexture(color,[&](int w,int h,std::vector<uint8_t> pixels){
+            AIVERSE_TEST_CHECK(w==size&&h==size);result=std::move(pixels);
         }));
-        dev.endFrame();CHECK(dev.waitForResourceIdle());
+        dev.endFrame();AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
         for(int i=0;i<12 && result.empty();++i){
-            dev.beginFrame(size,size);dev.endFrame();CHECK(dev.waitForResourceIdle());
+            dev.beginFrame(size,size);dev.endFrame();AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
         }
-        CHECK(result.size()==size*size*4);
+        AIVERSE_TEST_CHECK(result.size()==size*size*4);
         dev.destroyTexture(color);dev.destroyTexture(depth);
         return result;
+    }
+    static void saveCapture(const char* name,const std::vector<uint8_t>& pixels){
+        const auto* directory=std::getenv("AIVERSE_CAVE_LUMA_CAPTURE_DIR");
+        if(!directory)return;
+        std::ofstream out(std::filesystem::path(directory)/(std::string(name)+".ppm"),std::ios::binary);
+        out<<"P6\n128 128\n255\n";
+        for(size_t i=0;i<pixels.size();i+=4)out.write(reinterpret_cast<const char*>(pixels.data()+i),3);
+        AIVERSE_TEST_CHECK(bool(out));
     }
     void checkMissingRimGroup(){
         using namespace aiverse::terraweave;
@@ -104,12 +121,13 @@ struct FlatCaveLumaFixture {
         TerrainMutationCoordinator cut(ground,16,3);
         cut.setSurfaceTopology(1,[](TerrainPatch tile){return tile;});
         const auto missing=caverns::makeCaveLumaSceneOwner(frame,cut);
-        CHECK(missing && !missing->current() && missing->surfaceGroupCurrent);
-        CHECK(!missing->surfaceGroupCurrent(cut.surfaceEpoch(),cut.soilRevision()));
+        AIVERSE_TEST_CHECK(missing && !missing->current() && missing->surfaceGroupCurrent);
+        AIVERSE_TEST_CHECK(!missing->surfaceGroupCurrent(cut.surfaceEpoch(),cut.soilRevision()));
     }
     void close(aiverse::gfx::Device& dev){
-        CHECK(dev.waitForResourceIdle());
+        AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
         std::unique_lock paused(readers);
-        CHECK(frame.closeWorldAfterGpuIdle(dev,physics,spatial,[&]{return paused.owns_lock();},[]{return true;}));
+        AIVERSE_TEST_CHECK(frame.closeWorldAfterGpuIdle(dev,physics,spatial,[&]{return paused.owns_lock();},[]{return true;}));
     }
 };
+} // namespace aiverse::test

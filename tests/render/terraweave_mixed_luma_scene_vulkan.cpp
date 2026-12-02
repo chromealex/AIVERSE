@@ -12,8 +12,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
-#include "engine/world/TerraWeaveCavernsLumaSceneOwner.h"
-#include <mutex>
+#include "FlatCaveLumaFixture.h"
 #endif
 #include "tests/AlwaysCheck.h"
 #include "tests/render/TerraWeaveReceiverPixels.h"
@@ -96,9 +95,6 @@ void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
     if(gpu)CHECK(completion.gpuCasterStatusKnown);
 }
 
-#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
-#include "FlatCaveLumaFixture.h"
-#endif
 void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     Renderer3D renderer;CHECK(renderer.init(dev));
     renderer.setModelLodEnabled(false);renderer.setTraceEnabled(false);
@@ -279,9 +275,9 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
 #if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
-    std::unique_ptr<FlatCaveLumaFixture> cave;
+    std::unique_ptr<test::FlatCaveLumaFixture> cave;
     if(flatCave){
-        cave=std::make_unique<FlatCaveLumaFixture>();
+        cave=std::make_unique<test::FlatCaveLumaFixture>();
         cave->open(dev,terrain);
         owners.push_back(cave->owner(terrain));
     }
@@ -348,6 +344,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         embedded.modelDisplacedReceivers=modelDisplacedReceivers;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
             refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
+        const auto submissionStart=std::chrono::steady_clock::now();
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
             post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
@@ -358,13 +355,12 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
             CHECK(post.stats().checkedReceiversRequested);
             CHECK(post.stats().composited==expectBound&&!post.stats().reusedPrevious);
             CHECK(dev.waitForResourceIdle());
-            const double frameMs=dev.gpuFrameMs();
             if(expectBound)waitPost(dev,post,false);
             else CHECK(!post.stats().submission.encoded&&!post.screen().busy());
             CHECK(dev.waitForResourceIdle());
             std::cout<<"flat-cave current="<<expectBound<<" roster triangles="<<result.casterStats.triangles
                      <<" external triangles="<<result.casterStats.externalCpuTriangles
-                     <<" gpu_ms="<<frameMs<<"\n";
+                     <<" submit_to_idle_wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-submissionStart).count()<<"\n";
             if(expectBound)CHECK(result.casterStats.externalCpuTriangles>4);
             ++revision;
             return true;
@@ -486,15 +482,21 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         for(size_t i=0;i<before.size();i+=4)
             if(before[i]!=empty[i]||before[i+1]!=empty[i+1]||before[i+2]!=empty[i+2])++visiblePixels;
         CHECK(visiblePixels>128);
+        cave->saveCapture("empty",empty);cave->saveCapture("committed",before);
         std::cout<<"flat-cave actual raster pixels="<<visiblePixels<<"/16384\n";
         cave->edit();CHECK(!owners.back().current());
         frame(0,true,false,8192,false,false,true);
         CHECK(cave->checked==1 && cave->ordinary==1);
-        CHECK(cave->raster(dev,renderer,*rasterOwner,true)==before);
+        const auto fallback=cave->raster(dev,renderer,*rasterOwner,true);
+        CHECK(fallback==before);cave->saveCapture("stale-fallback",fallback);
         cave->publish(dev);CHECK(!owners.back().current());
         owners.back()=cave->owner(terrain);
         frame(0,true,false,8192,true,true);
         CHECK(cave->checked==2 && cave->ordinary==1);
+        const auto updated=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
+        CHECK(updated&&updated->current());
+        const auto edited=cave->raster(dev,renderer,*updated,true);
+        cave->saveCapture("recommitted",edited);
         cave->checkMissingRimGroup();
         owners.pop_back();cave->close(dev);
     }else
