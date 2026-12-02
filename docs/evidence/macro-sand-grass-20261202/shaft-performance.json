@@ -372,5 +372,34 @@
         "ab3732487f6ada381e70c9879293d3cd2efa3afd5f6762ffcc4aeff6fd83ff2b"
       ]
     }
+  },
+  "integrated": {
+    "sourceCommit": "2269b6d48241685ffb0e97204ec0b07a0371ee76",
+    "measuredFrames": 225,
+    "worstGpuFrame": {
+      "sample": 223,
+      "eye": [
+        -0.25684458,
+        0.31995669,
+        1.67974877
+      ],
+      "gpuMs": 40.377625
+    },
+    "cpuFrameMs": {
+      "p50": 0.8352,
+      "p95": 1.6269,
+      "p99": 1.7127
+    },
+    "gpuMs": {
+      "p50": 20.5166,
+      "p95": 32.9108,
+      "p99": 37.7501
+    },
+    "sha256": {
+      "aiverse_renderbench": "68564941dc33a2beacd8527cf233e4fc15080d89d5e0d3143b929f7edc9913ab",
+      "scene/scene.json": "1d448035cb7f96ff6cb1be17e68c87d37c9c94cfeb66c27aabe415292d57708c",
+      "scene/scene.gltf": "85ef88e0c8847f47aad11e3d9fbde28592914b3e8f40b9a8528ee31f8464f520",
+      "scene/scene.bin": "6d4f459f9ae6cec488e7e9e14f2fe690b3efd9656ace9d4ce38b8f276abe90b7"
+    }
   }
 }
