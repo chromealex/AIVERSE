@@ -145,15 +145,30 @@ def check_tree(scene, model, recipe, manifest, array):
             from terra_apple_geometry import COLLAR_V
             uv=array(attrs["TEXCOORD_0"])
             basal=np.isclose(uv[:,1],COLLAR_V,atol=1.e-7)
-            # Actual shared indices between the tube and the lamina, not merely
-            # coincident coordinates. Each blade has two upper collar edges.
-            basal_edges=[]
-            for a,b,c in verts[np.count_nonzero(basal[verts],axis=1)==2]:
-                edge=sorted(i for i in (a,b,c) if basal[i])
-                if uv[edge[0],0]!=uv[edge[1],0]:basal_edges.append(edge)
-            edges,counts=np.unique(np.asarray(basal_edges),axis=0,return_counts=True)
-            require(len(edges)>0 and np.all(counts==2),"open index seam at petiole "+kind)
-            collars+=len(edges)//4
+            # Every cross-section is sewn to both adjacent rows, with
+            # opposite edge winding. Only the twig attachment is open.
+            normals=array(attrs["NORMAL"])
+            tri=pos[verts].astype(float)
+            face=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+            area=np.linalg.norm(face,axis=1)
+            require(np.all(area>1.e-12),"degenerate leaf face "+kind)
+            alignment=np.sum((face/area[:,None])[:,None,:]*normals[verts],axis=2)
+            collar_faces=np.max(uv[verts,1],axis=1)<COLLAR_V+.09
+            require(alignment.min()>0 and alignment[collar_faces].min()>.4,
+                    "inverted or discontinuous leaf normal "+kind)
+            edges=verts[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+            low=edges.min(axis=1).astype(np.int64)
+            high=edges.max(axis=1).astype(np.int64)
+            key=low*len(pos)+high
+            values,inverse,counts=np.unique(key,return_inverse=True,return_counts=True)
+            signed=np.bincount(inverse,weights=np.where(edges[:,0]==low,1,-1))
+            require(np.all(counts<=2) and np.all(signed[counts==2]==0),"folded leaf edge "+kind)
+            lo,hi=values//len(pos),values%len(pos)
+            require(np.all((counts==1)==((uv[lo,1]==0)&(uv[hi,1]==0))),"open blade "+kind)
+            ring=basal[lo]&basal[hi]
+            require(np.all(counts[ring]==2) and not np.any(np.all(basal[verts],axis=1)),
+                    "open collar or transverse cap "+kind)
+            collars+=np.count_nonzero(uv[:,1]==1.)
         vertices.append(pos)
     require(collars==tree["individualLeaves"],"petiole coverage across all blades")
     points = np.concatenate(vertices)

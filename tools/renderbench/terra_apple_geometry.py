@@ -136,68 +136,95 @@ class Geometry:
             self.i.extend([(i,i+1,i+7),(i+1,i+8,i+7)])
 
     def blade(self, joint, base, forward, side):
-        # Elliptic ovate outline with a small folded midrib, pointed apex and
-        # asymmetric taper. V=0 is the joint with the actual woody petiole.
         side=unit(side-forward*np.dot(side,forward))
         normal=unit(np.cross(side,forward))
-        first=len(self.p)
-        # Deterministic per-blade variation follows the native branch attachment.
         phase=float(np.dot(base,[17.3,53.1,29.7]))
         length=LEAF_LENGTH*(1.+.12*np.sin(phase))
         width=LEAF_WIDTH*(1.+.11*np.cos(phase*1.7))
+
+        def morph(x):
+            x=np.clip(x,0.,1.)
+            return x*x*(3.-2.*x)
+
         def centre(t):
-            return (base+forward*(t*length)+side*(.003*np.sin(phase)*t*t)+
-                    normal*(.0024*np.sin(np.pi*t)-.0024*np.cos(phase)*t*t))
-        rows=[]
-        start_triangle=len(self.i)
-        for j in range(33):
-            t=j/32
-            w=leaf_half_width(t) if j else .00065/width
-            row=[]
-            for x in ((0.,) if j==32 else (-w,0.,w)):
-                serration=1.-(.027 if j%2 else 0.)*abs(np.sign(x))
-                # A shallow marginal notch on a subset of blades, independent
-                # of the central rib and of the opposite edge.
-                if np.sin(phase*3.1)>.38 and x*np.cos(phase)>0:
-                    notch=.26+.45*(.5+.5*np.sin(phase*2.7))
-                    serration-=.145*np.exp(-((t-notch)/.037)**2)
-                arch=.0018*np.sin(t*np.pi)*(1.-abs(x)/max(w,1e-8))
-                if j==0 and x==0:arch=.00032
-                twist=x*(.006*t*np.sin(phase+t)+.003*np.sin(2*np.pi*t+phase))
-                arch+=.0012*(abs(x)/max(w,1e-8))**2*np.sin(t*np.pi)*np.sin(12*t+phase)
-                row.append(len(self.p))
-                self.p.append(centre(t)+side*(x*width*serration)+normal*(arch+twist))
-                self.n.append(np.zeros(3))
-                self.uv.append((.5+x,COLLAR_V+(1.-COLLAR_V)*t))
-            rows.append(row)
-        for lo,hi in zip(rows,rows[1:]):
-            if len(lo)==1:
-                self.i.extend([(lo[0],hi[1],hi[0]),(lo[0],hi[2],hi[1])])
-            elif len(hi)==1:
-                self.i.extend([(lo[0],lo[1],hi[0]),(lo[1],lo[2],hi[0])])
-            else:
-                for k in range(2):
-                    self.i.extend([(lo[k],lo[k+1],hi[k+1]),(lo[k],hi[k+1],hi[k])])
-        # The distal ring uses the blade's own three basal vertices. Its lower
-        # lip continues under the midrib, so both faces share a physical collar.
-        left,rib,right=rows[0]
-        bottom=len(self.p)
-        self.p.append(base-normal*.00028);self.n.append(np.zeros(3));self.uv.append((.5,COLLAR_V))
-        distal=(left,rib,right,bottom)
-        ring=[]
-        for axis,radius,u in ((-side,.00061,.482),(normal,.00049,.5),(side,.00061,.518),(-normal,.00049,.5)):
-            ring.append(len(self.p));self.p.append(joint+axis*radius)
-            self.n.append(np.zeros(3));self.uv.append((u,0.))
-        for i in range(4):
-            k=(i+1)%4
-            self.i.extend([(ring[i],ring[k],distal[k]),(ring[i],distal[k],distal[i])])
-        self.i.extend([(bottom,right,rows[1][1]),(left,bottom,rows[1][1])])
-        for a,b,c in self.i[start_triangle:]:
-            if min(a,b,c)<first:continue
-            face=np.cross(self.p[b]-self.p[a],self.p[c]-self.p[a])
-            for i in [a,b,c]: self.n[i]+=face
-        self.n[first:]=list(unit(np.asarray(self.n[first:])))
+            positive=np.maximum(t,0.)
+            lift=.0024*np.sin(np.pi*positive)-.0024*np.cos(phase)*positive**2
+            # Start the blade's curvature over several sections of the collar.
+            return (base+forward*(t*length)+side*(.003*np.sin(phase)*positive**2)+
+                    normal*(lift*morph((t+.04)/.12)))
+
+        # One oriented shell from the open twig attachment all the way to its
+        # pointed apex. The ellipse flattens progressively into a two-sided
+        # blade. There is no transverse face, duplicated sleeve or internal cap.
+        stem=-PETIOLE_LENGTH/length
+        levels=np.r_[stem,stem*.27,0.,.023,.053,.095,
+                     np.linspace(.15,.92,12),.965,.985]
+        angles=np.array([1.,2.4,4.,5.6,7.,9.,10.4,12.,13.6,15.])*np.pi/8.
+        u,v=-np.cos(angles)/np.cos(np.pi/8.),np.sin(angles)
+        u[np.abs(u)<1e-10]=0.;v[np.abs(v)<1e-10]=0.
+        grid=np.empty((len(levels),len(u),3))
+        uv=np.empty((len(levels),len(u),2))
+        for j,t in enumerate(levels):
+            blade=max(0.,t)
+            # Width and thickness, and their rates of change, cross the old
+            # collar continuously. The lower rib becomes part of the lamina.
+            flare=morph((t+.045)/.17)
+            stemWidth=.00055+.00032*morph((t-stem)/(.12-stem))
+            span=stemWidth*(1.-morph(t/.17))+flare*width*leaf_half_width(blade)
+            thin=morph((t+.018)/.23)
+            halfDepth=(1.-thin)*.00046+thin*(.000065+.00012*(1.-blade))
+            notch=np.zeros_like(u)
+            if np.sin(phase*3.1)>.38:
+                where=.26+.45*(.5+.5*np.sin(phase*2.7))
+                notch=(u*np.cos(phase)>0)*.145*np.exp(-((t-where)/.037)**2)
+            serration=(.027 if j%2 else 0.)*morph((t-.05)/.12)
+            x=span*u*(1.-(notch+serration)*abs(u)**3)
+            bow=.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
+            twist=x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
+            edge=.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
+            grid[j]=centre(t)+x[:,None]*side+(v*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
+            uv[j,:,0]=.5+x/width
+            uv[j,:,1]=COLLAR_V+(1.-COLLAR_V)*t if t>=0 else COLLAR_V*(1.-t/stem)
+        # Opposite sides use the same material-space cell diagonal. This
+        # keeps folded thin sheets nested even where a quad is nonplanar.
+        apex=centre(1.)
+        flat=grid.reshape(-1,3)
+        tip=len(flat)
+        points=np.vstack((flat,apex))
+        cols=len(u)
+        a=np.arange((len(levels)-1)*cols).reshape(-1,cols)
+        b=np.roll(a,-1,axis=1)
+        reverse=(v+np.roll(v,-1)<0.)[None,:]
+        lo=np.stack((a,b,np.where(reverse,a+cols,b+cols)),axis=-1)
+        hi=np.stack((np.where(reverse,b,a),b+cols,a+cols),axis=-1)
+        last=np.arange(tip-cols,tip)
+        faces=np.vstack((lo.reshape(-1,3),hi.reshape(-1,3),
+                         np.stack((last,np.roll(last,-1),np.full(cols,tip)),axis=-1)))
+        # Beyond the collar the blade is a shallow sheet. Keep both surfaces
+        # and their narrow rim, while dropping intermediate round-stem samples.
+        remap=np.arange(len(points))
+        distal=np.flatnonzero(levels>=.12)[:,None]*cols
+        remap[distal+[1,3,6,8]] = distal+[0,4,5,9]
+        faces=remap[faces]
+        faces=faces[(faces[:,0]!=faces[:,1])&(faces[:,1]!=faces[:,2])&(faces[:,2]!=faces[:,0])]
+        keep,compact=np.unique(faces,return_inverse=True)
+        faces=compact.reshape(-1,3)
+        points=points[keep]
+        chart=np.vstack((uv.reshape(-1,2),[.5,1.]))[keep]
+        tri=points[faces]
+        faceNormal=unit(np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]))
+        normals=np.zeros_like(points)
+        for corner in range(3):
+            along=unit(tri[:,(corner+1)%3]-tri[:,corner])
+            back=unit(tri[:,(corner+2)%3]-tri[:,corner])
+            angle=np.arccos(np.clip(np.sum(along*back,axis=1),-1.,1.))
+            np.add.at(normals,faces[:,corner],faceNormal*angle[:,None])
+        normals[-1]=unit(apex-centre(levels[-1]))
+        self.i.extend(faces+len(self.p))
+        self.p.extend(points);self.n.extend(unit(normals))
+        self.uv.extend(chart)
         return centre(.5)+normal*.0018,normal
+
 
 
 def camera(point, normal, distance, fov=40., near=.000025):
