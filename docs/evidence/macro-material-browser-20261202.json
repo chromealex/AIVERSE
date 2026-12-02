@@ -1,0 +1,24 @@
+{
+  "times": [
+    {
+      "phase": "cold",
+      "firstDrawMs": 388
+    },
+    {
+      "phase": "repeat",
+      "firstDrawMs": 69
+    }
+  ],
+  "errors": [],
+  "rgbPixelsChangedOverTwoCodesPercent": {
+    "sand-on / sand-off": 35.21,
+    "sand-on / snow": 99.8,
+    "snow / stone": 99.8,
+    "stone / wide": 82.89,
+    "wide / changed-light": 52.52
+  },
+  "wasmBytes": 93654,
+  "bundleBytesIncludingNotices": 132309,
+  "compiler": "Emscripten 7.0.1",
+  "host": "Chrome, WebGL 2, local HTTP on macOS"
+}
