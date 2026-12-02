@@ -134,7 +134,7 @@ class Geometry:
             i=start+k
             self.i.extend([(i,i+1,i+7),(i+1,i+8,i+7)])
 
-    def blade(self, base, forward, side):
+    def blade(self, joint, base, forward, side):
         # Elliptic ovate outline with a small folded midrib, pointed apex and
         # asymmetric taper. V=0 is the joint with the actual woody petiole.
         side=unit(side-forward*np.dot(side,forward))
@@ -151,12 +151,19 @@ class Geometry:
         start_triangle=len(self.i)
         for j in range(33):
             t=j/32
-            w=leaf_half_width(t)
+            w=leaf_half_width(t) if j else .00065/width
             row=[]
-            for x in ((0.,) if j in (0,32) else (-w,0.,w)):
+            for x in ((0.,) if j==32 else (-w,0.,w)):
                 serration=1.-(.027 if j%2 else 0.)*abs(np.sign(x))
+                # A shallow marginal notch on a subset of blades, independent
+                # of the central rib and of the opposite edge.
+                if np.sin(phase*3.1)>.38 and x*np.cos(phase)>0:
+                    notch=.26+.45*(.5+.5*np.sin(phase*2.7))
+                    serration-=.145*np.exp(-((t-notch)/.037)**2)
                 arch=.0018*np.sin(t*np.pi)*(1.-abs(x)/max(w,1e-8))
-                twist=x*.004*t*np.sin(phase+t)
+                if j==0 and x==0:arch=.00032
+                twist=x*(.006*t*np.sin(phase+t)+.003*np.sin(2*np.pi*t+phase))
+                arch+=.0012*(abs(x)/max(w,1e-8))**2*np.sin(t*np.pi)*np.sin(12*t+phase)
                 row.append(len(self.p))
                 self.p.append(centre(t)+side*(x*width*serration)+normal*(arch+twist))
                 self.n.append(np.zeros(3))
@@ -170,6 +177,20 @@ class Geometry:
             else:
                 for k in range(2):
                     self.i.extend([(lo[k],lo[k+1],hi[k+1]),(lo[k],hi[k+1],hi[k])])
+        # The distal ring uses the blade's own three basal vertices. Its lower
+        # lip continues under the midrib, so both faces share a physical collar.
+        left,rib,right=rows[0]
+        bottom=len(self.p)
+        self.p.append(base-normal*.00028);self.n.append(np.zeros(3));self.uv.append((.5,0.))
+        distal=(left,rib,right,bottom)
+        ring=[]
+        for axis,radius,u in ((-side,.00061,.482),(normal,.00049,.5),(side,.00061,.518),(-normal,.00049,.5)):
+            ring.append(len(self.p));self.p.append(joint+axis*radius)
+            self.n.append(np.zeros(3));self.uv.append((u,.002))
+        for i in range(4):
+            k=(i+1)%4
+            self.i.extend([(ring[i],ring[k],distal[k]),(ring[i],distal[k],distal[i])])
+        self.i.extend([(bottom,right,rows[1][1]),(left,bottom,rows[1][1])])
         for a,b,c in self.i[start_triangle:]:
             if min(a,b,c)<first:continue
             face=np.cross(self.p[b]-self.p[a],self.p[c]-self.p[a])
@@ -197,7 +218,8 @@ def load_terra_apple():
     # Choose one side of the tree and distributed terminal twigs elsewhere.
     # Each retained source quad starts exactly on its curved Arbor owner.
     cards=np.flatnonzero(mat==1).reshape(-1,4)
-    stems=Geometry();leaves=Geometry()
+    stems=Geometry();leaves=[Geometry() for _ in range(3)]
+    foliage_rng=np.random.default_rng(2718)
     targets=[];attachments=[]
     for branch in np.unique(owner[cards[:,0]]):
         local=cards[owner[cards[:,0]]==branch]
@@ -214,8 +236,8 @@ def load_terra_apple():
                 joint=anchor+(shootEnd-anchor)*t
                 direction=unit(.53*forward+sign*.83*side+np.array([0.,-.12,0.]))
                 base=joint+direction*.012
-                stems.shoot(joint,base,.00065)
-                point,normal=leaves.blade(base,direction,unit(np.cross(forward,side))*.38+forward*.92)
+                variant=foliage_rng.choice(3,p=[.49,.33,.18])
+                point,normal=leaves[variant].blade(joint,base,direction,unit(np.cross(forward,side))*.38+forward*.92)
                 targets.append((point,normal,base,joint,int(branch)))
     stem=stems.data()
     stem['indices']+=len(bark['position'])
@@ -231,9 +253,11 @@ def load_terra_apple():
     # a clear view past the canopy. Frame multiple bark fissures at once.
     face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([.167,.367,.059])))
     barkPoint=p[face].mean(0);barkNormal=unit(np.cross(p[face[1]]-p[face[0]],p[face[2]]-p[face[0]]))
-    return dict(bark=bark,leaf=leaves.data(),
+    return dict(bark=bark,leaf=leaves[0].data(),leafLight=leaves[1].data(),leafMature=leaves[2].data(),
                 cameras=dict(bark=camera(barkPoint,barkNormal,.036,47.,.0001),
                              leaf=camera(point,normal,.006),
+                             blade=camera(point,normal,.078),
+                             collar=camera(base,normal,.012,42.,.00005),
                              backlight=camera(lit[0],-sun,.089,47.,.00015),
                              petiole=camera((base+joint)*.5,-normal,.095,48.,.00015)),
                 leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),

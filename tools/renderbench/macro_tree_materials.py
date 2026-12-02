@@ -61,7 +61,7 @@ def _bark_scales(source):
     return color, _resize(elevation.astype(np.float32), RELIEF_SIZE)
 
 
-def _leaf_lamina():
+def _leaf_lamina(variant):
     from terra_apple_geometry import leaf_half_width
     axis=(np.arange(RELIEF_SIZE)+.5)/RELIEF_SIZE
     u,v=np.meshgrid(axis,axis)
@@ -73,7 +73,7 @@ def _leaf_lamina():
     for side in (-1, 1):
         across = np.maximum(lateral * side, 0)
         for i in range(10):
-            base = .044 + i*.087 + .009*np.sin(i*2.7+side) + (.022 if side == 1 else 0)
+            base = .044 + i*.087 + .009*np.sin(i*2.7+side+.8*variant) + (.022 if side == 1 else 0)
             curve = base + (1.-.52*base)*(.228*across - .073*across**2)
             distance = (v-curve)*LEAF_TILE[1]
             ridge = np.exp(-(distance/(.000115+.00016*(1-across)))**2)
@@ -89,7 +89,7 @@ def _leaf_lamina():
                 veinlets = np.maximum(veinlets,twig)
     fade = np.minimum(1, v/.025) * np.minimum(1, (1-v)/.035)
     # Irregular epidermal cells share one metric field for pigment and relief.
-    rng=np.random.default_rng(92653)
+    rng=np.random.default_rng(92653+619*variant)
     def cell_boundaries(gx,gy):
         ix,iy=np.floor(gx).astype(int),np.floor(gy).astype(int)
         ix-=ix.min();iy-=iy.min()
@@ -115,11 +115,35 @@ def _leaf_lamina():
     green=np.stack((.32+.17*pigment,.43+.21*pigment,.13+.10*pigment),axis=-1)
     vascular=np.clip(midrib+.76*veins+.42*veinlets,0,1)
     albedo=green*(1.-.13*vascular[...,None]-.09*capillary[...,None])
-    roughness=.51+.14*(1.-cells)+.12*vascular
+    # Chlorophyll varies in broad patches between the ribs. Smaller patches
+    # concentrate along the margin, and local tissue damage affects all maps.
+    def patch_noise(rows,cols):
+        field=rng.random((rows,cols),dtype=np.float32)
+        return np.asarray(Image.fromarray(field).resize((RELIEF_SIZE,RELIEF_SIZE),Image.Resampling.BICUBIC))
+    patches=.64*patch_noise(10,7)+.36*patch_noise(27,16)
+    edge_band=np.clip((np.abs(lateral)-.68)/.31,0,1)
+    pale=np.clip((patches-.39)*1.95+.17*edge_band,0,1)*(1.-.52*vascular)
+    age=(.60,.85,1.15)[variant]
+    pale*=age
+    albedo+=pale[...,None]*np.array([.22,.075,-.048])
+    albedo*=1.+(.16*(patches-.48))[...,None]
+    dry=np.clip((patches-.45)*3.1,0,1)*edge_band**4*age
+    scar=np.zeros_like(v)
+    for _ in range((5,9,16)[variant]):
+        cy=rng.uniform(.09,.92);cx=.5+leaf_half_width(cy)*rng.uniform(-.98,.98)
+        rx=rng.uniform(.00024,.00105);ry=rx*rng.uniform(.75,1.65)
+        d=((u-cx)*LEAF_TILE[0]/rx)**2+((v-cy)*LEAF_TILE[1]/ry)**2
+        scar=np.maximum(scar,np.exp(-1.6*d)*(1.-.18*vascular))
+        pale+=.16*np.exp(-.60*d)
+    injury=np.clip(.53*dry+.81*scar,0,.92)
+    albedo=albedo*(1.-injury[...,None])+np.array([.44,.29,.12])*injury[...,None]
+    roughness=.51+.14*(1.-cells)+.12*vascular+.13*injury
     orm=np.stack((np.ones_like(v),roughness,np.zeros_like(v)),axis=-1)
     height=.000038+fade*(.00018*midrib+.000074*veins+.000032*veinlets+
                          .000019*cells+.000028*dome+.000015*capillary+.000014*np.cos(lateral*np.pi))
     thickness = np.clip(.185 + .65*midrib + .50*veins + .29*veinlets + .13*capillary + .08*dome + .035*cells, 0, 1)
+    height+=fade*(.000028*(patches-.5)-.000024*scar)
+    thickness=np.clip(thickness*(1.-.31*pale)+.26*scar+.08*dry,0,1)
     return albedo, orm, height, thickness
 
 
@@ -173,16 +197,21 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         grain=dict(seed=17829), fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004),
         appearance=dict(pattern="fibresV", strength=.22, chroma=.045, firstScaleMetres=.0009))
 
-    color, orm, lamina, thickness = _leaf_lamina()
-    leaf_bound = .00027
-    leaf_n, leaf_h = relief("leaf",lamina, LEAF_TILE, leaf_bound)
-    leaf = pbr("Terra apple leaf lamina",image("leaf_basecolor",color),image("leaf_orm",orm),leaf_n,True)
-    leaf["extras"]["aiverseMacro"] = dict(version=1, mode="normalHeight", maxDetail=3,
-        tileMetres=list(LEAF_TILE), maxDisplacementMetres=leaf_bound, heightTexture=leaf_h,
-        grain=dict(seed=92653), fineRelief=dict(subdivisionsU=2, subdivisionsV=2,
-            amplitudeMetres=.000001, twoSided=True),
-        appearance=dict(strength=.06, chroma=.02, firstScaleMetres=.00016))
-    leaf["extras"]["aiverseSubsurface"] = dict(preset="foliage", mode="thin", thinTransmission=.59, mfp=[.00018,.00025,.00012],
-        strength=.09, wrap=.20, backlight=.46, color=[.65,.80,.27], thickness=.00024,
-        thicknessChannel="r", thicknessTexture=image("leaf_thickness",thickness))
-    return bark, leaf
+    leaves=[]
+    labels=("Terra apple leaf lamina","Terra apple leaf sunlit growth","Terra apple leaf mature")
+    for variant,label in enumerate(labels):
+        key=("leaf","leaf_light","leaf_mature")[variant]
+        color, orm, lamina, thickness = _leaf_lamina(variant)
+        leaf_bound = .00027
+        leaf_n, leaf_h = relief(key,lamina, LEAF_TILE, leaf_bound)
+        leaf = pbr(label,image(key+"_basecolor",color),image(key+"_orm",orm),leaf_n,True)
+        leaf["extras"]["aiverseMacro"] = dict(version=1, mode="normalHeight", maxDetail=3,
+            tileMetres=list(LEAF_TILE), maxDisplacementMetres=leaf_bound, heightTexture=leaf_h,
+            grain=dict(seed=92653+619*variant), fineRelief=dict(subdivisionsU=2, subdivisionsV=2,
+                amplitudeMetres=.000001, twoSided=True),
+            appearance=dict(strength=.06, chroma=.02, firstScaleMetres=.00016))
+        leaf["extras"]["aiverseSubsurface"] = dict(preset="foliage", mode="thin", thinTransmission=.59, mfp=[.00018,.00025,.00012],
+            strength=.09, wrap=.20, backlight=.46, color=[.65,.80,.27], thickness=.00024,
+            thicknessChannel="r", thicknessTexture=image(key+"_thickness",thickness))
+        leaves.append(leaf)
+    return (bark,*leaves)

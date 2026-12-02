@@ -529,7 +529,7 @@ def build(out):
     from terra_apple_geometry import load_terra_apple
     from macro_tree_materials import build_tree_materials
     apple = load_terra_apple()
-    kinds = ("bark", "leaf")
+    kinds = ("bark", "leaf", "leafLight", "leafMature")
     first_tree_image = len(images)
     tree_materials = build_tree_materials(out, tex)
     if len(tree_materials) != len(kinds):
@@ -613,7 +613,7 @@ def build(out):
                   reviewGrainGroups=[dict(label="Sand", materials=[materials[sm]["name"],materials[mixed]["name"]]),
                                      dict(label="Soil", materials=[materials[soil]["name"]]),
                                      dict(label="Bark", materials=[tree["materials"]["bark"]]),
-                                     dict(label="Leaves", materials=[tree["materials"]["leaf"]])],
+                                     dict(label="Leaves", materials=[tree["materials"][k] for k in kinds if k.startswith("leaf")])],
                   reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
                   macroShadowSurfaces=list(tree["materials"].values()),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
@@ -669,7 +669,8 @@ def build(out):
     crown = (lower + upper) * .5
     height = upper[1] - lower[1]
     tree_views = [cam("01_terra_apple", crown + height*np.array([-.65,.04,1.35]), crown, 46)]
-    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch"), ("backlight","05_apple_leaf_transmission")):
+    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch"), ("backlight","05_apple_leaf_transmission"),
+                        ("blade","06_apple_leaf_surface"), ("collar","07_apple_petiolar_junction")):
         pose = apple["cameras"][kind]
         view = cam(label,
                    tree_origin + pose["eye"], tree_origin + pose["target"],

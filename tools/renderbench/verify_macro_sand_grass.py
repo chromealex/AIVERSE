@@ -103,8 +103,8 @@ def check_root_ground(gltf, array, manifest, rig):
 def check_tree(scene, model, recipe, manifest, array):
     tree = manifest["tree"]
     groups = tree["materials"]
-    require(tree["preset"] == "apple" and set(groups)=={"bark","leaf"}
-            and len(set(groups.values()))==2, "Terra apple material roles")
+    require(tree["preset"] == "apple" and set(groups)=={"bark","leaf","leafLight","leafMature"}
+            and len(set(groups.values()))==4, "Terra apple material roles")
     require(tree["individualLeaves"]>0 and 0<tree["supportingBranches"]<=tree["individualLeaves"],
             "missing native apple branch and leaf counts")
     for uri, digest in tree["maps"].items():
@@ -113,13 +113,15 @@ def check_tree(scene, model, recipe, manifest, array):
             "tree must be excluded from free-flight ground collision")
     review = read(scene/"scene-tree-review.json")
     poses = review["cameras"]
-    require(len(poses)==5 and review==dict(recipe,cameras=poses) and
-            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch","05_apple_leaf_transmission"],
+    require(len(poses)==7 and review==dict(recipe,cameras=poses) and
+            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch","05_apple_leaf_transmission",
+            "06_apple_leaf_surface","07_apple_petiolar_junction"],
             "tree review must share the ordinary trail scene and lighting")
     nodes = {node["name"]:node for node in model["nodes"]}
     visible = set(model["scenes"][model["scene"]]["nodes"])
     origin = np.asarray(tree["originMetres"])
     vertices = []
+    collars = 0
     for kind, name in groups.items():
         spec = tree["parts"][kind]
         node = nodes[spec["node"]]
@@ -129,7 +131,7 @@ def check_tree(scene, model, recipe, manifest, array):
         mat = model["materials"][prim["material"]]
         require(mat["name"]==name and "normalTexture" in mat and
                 "baseColorTexture" in mat["pbrMetallicRoughness"], "tree PBR material "+kind)
-        if kind in ("bark","leaf"):
+        if kind=="bark" or kind.startswith("leaf"):
             require("heightTexture" in mat["extras"]["aiverseMacro"] and
                     mat["extras"]["aiverseMacro"]["maxDetail"]==3, "tree close relief "+kind)
         attrs = prim["attributes"]
@@ -139,7 +141,19 @@ def check_tree(scene, model, recipe, manifest, array):
                 and np.isfinite(pos).all() and np.isfinite(array(attrs["TEXCOORD_0"])).all()
                 and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
                 "native tree mesh attributes "+kind)
+        if kind.startswith("leaf"):
+            uv=array(attrs["TEXCOORD_0"])
+            # Actual shared indices between the tube and the lamina, not merely
+            # coincident coordinates. Each blade has two upper collar edges.
+            basal_edges=[]
+            for a,b,c in verts[np.count_nonzero(uv[verts,1]==0,axis=1)==2]:
+                edge=sorted(i for i in (a,b,c) if uv[i,1]==0)
+                if uv[edge[0],0]!=uv[edge[1],0]:basal_edges.append(edge)
+            edges,counts=np.unique(np.asarray(basal_edges),axis=0,return_counts=True)
+            require(len(edges)>0 and np.all(counts==2),"open index seam at petiole "+kind)
+            collars+=len(edges)//4
         vertices.append(pos)
+    require(collars==tree["individualLeaves"],"petiole coverage across all blades")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
@@ -355,7 +369,8 @@ def assets(scene):
     quartz_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["sandProfile"]]
     earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
     require(groups[:2]==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
-            and groups[2:]==[dict(label=label,materials=[m["tree"]["materials"][key]]) for label,key in (("Bark","bark"),("Leaves","leaf"))]
+            and groups[2:]==[dict(label="Bark",materials=[m["tree"]["materials"]["bark"]]),
+                            dict(label="Leaves",materials=[m["tree"]["materials"][k] for k in ("leaf","leafLight","leafMature")])]
             and off["reviewGrainGroups"]==groups,"real granular review groups")
     for profile,pattern in ((m["sandProfile"],"sedimentLight"),(m["soilProfile"],"sedimentDark")):
         appearance=profile["appearance"]
