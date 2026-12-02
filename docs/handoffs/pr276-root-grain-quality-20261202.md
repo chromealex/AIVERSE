@@ -1,3 +1,7 @@
 # Ground quality below a grass blade
 
 The root view previously used four 512-pixel M2 soil maps across 31.25 mm. At this viewing distance the repeating texture and its finite height samples became directly visible. Check true M3 soil detail on grazing 1–3 mm views with the lens enabled and with the pinhole control. Verify root burial, shadowing, and free-flight reports of the chart under the centre ray and actual per-material draw tiers.
+
+The M3 authoring and explicit substrate landed in `409ef0c2a` and `db6dbaa2f`. The correction for derivative precision at 1 mm is `f63922612`. Studio Web passed all 15 material schema tests, and the standalone native `StudioMacroMaterialPatchTests` passed. Terrain and analytical grains both contribute metric depth. [Matched ground views and D32 results](pr276-soil-aggregates.md).
+
+The demo retains native physical-sky volumetric sunlight and cloud attenuation, with a haze coefficient of 0.000010/m and solar radiance 6.5. A fixed 1080p view below the cloud bank shows an average absolute channel change of 22.87/255 when toggling only volumetric lighting. At fixed exposure the backlit leaf gained 103.6/255, the solar disc exceeded its surrounding ring by 11.9/255, and the grass shadow retained 99/255 of green-channel darkening. The `scene-volumetric-light.json` recipe reproduces the [paired capture](../evidence/macro-sand-grass-20261202/volumetric-light.jpg). [Upward sky timing and motion controls](pr276-upward-physical-sky-20261202.md).

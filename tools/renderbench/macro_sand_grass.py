@@ -592,7 +592,7 @@ def build(out):
                       sunIntensity=1.65, skyColor=[.44,.52,.65], skyIntensity=.30),
                   postfx=dict(hdr="on", physicalSky=dict(
                       enabled=True, clouds=True, godRays=True, metersPerUnit=1,
-                      rayleigh=1.18, mie=.22, sunRadiance=12., cloudBase=1300.,
+                      rayleigh=1.18, mie=.22, sunRadiance=6.5, cloudBase=1300.,
                       cloudThickness=950., cloudScale=1800., coverage=.30,
                       extinction=.0025, anisotropy=.65, windX=5., windZ=1.5,
                       haze=.000010, rayDistance=8000.),
