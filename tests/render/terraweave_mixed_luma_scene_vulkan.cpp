@@ -289,6 +289,8 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     float expectedDynamicX=984.f;
+    const char* cavePhase="";
+    unsigned caveSample=0;
     const auto frameOnce=[&](bool allowWarmup,unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
             bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
             uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false,
@@ -348,6 +350,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         embedded.modelDisplacedReceivers=modelDisplacedReceivers;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
             refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
+        if(flatCave)CHECK(dev.timeGpuFrame(token));
         const auto submissionStart=std::chrono::steady_clock::now();
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
@@ -356,14 +359,21 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         if(flatCave){
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+            const auto submissionEnd=std::chrono::steady_clock::now();
             CHECK(post.stats().checkedReceiversRequested);
             CHECK(post.stats().composited==expectBound&&!post.stats().reusedPrevious);
             CHECK(dev.waitForResourceIdle());
             if(expectBound)waitPost(dev,post,false);
             else CHECK(!post.stats().submission.encoded&&!post.screen().busy());
             CHECK(dev.waitForResourceIdle());
-            std::cout<<"flat-cave current="<<expectBound<<" roster triangles="<<result.casterStats.triangles
-                     <<" external triangles="<<result.casterStats.externalCpuTriangles
+            const auto timings=dev.takeGpuTimings();
+            const auto gpuTime=std::find_if(timings.begin(),timings.end(),[token](const auto& t){return t.valid&&t.tag==token;});
+            CHECK(gpuTime!=timings.end() && gpuTime->milliseconds>0);
+            std::cout<<"flat-cave phase="<<cavePhase<<" sample="<<caveSample
+                     <<" current="<<expectBound<<" triangles="<<result.casterStats.triangles
+                     <<" external="<<result.casterStats.externalCpuTriangles
+                     <<" gpu_ms="<<gpuTime->milliseconds
+                     <<" cpu_submit_ms="<<std::chrono::duration<double,std::milli>(submissionEnd-submissionStart).count()
                      <<" submit_to_idle_wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-submissionStart).count()<<"\n";
             if(expectBound)CHECK(result.casterStats.externalCpuTriangles>4);
             ++revision;
@@ -476,8 +486,14 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     };
 #if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
     if(flatCave){
-        frame(0,true,false,8192,true,true);
-        CHECK(cave->checked==1 && cave->ordinary==0);
+        constexpr unsigned samples=27; // three warm-up frames, 24 measured
+        const auto runCohort=[&](const char* name,bool checked){
+            cavePhase=name;
+            for(caveSample=0;caveSample<samples;++caveSample)
+                frame(0,true,false,8192,checked,checked,!checked);
+        };
+        runCohort("committed",true);
+        CHECK(cave->checked==samples && cave->ordinary==0);
         const auto rasterOwner=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
         CHECK(rasterOwner);
         const auto empty=cave->raster(dev,renderer,*rasterOwner,false);
@@ -489,14 +505,14 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         cave->saveCapture("empty",empty);cave->saveCapture("committed",before);
         std::cout<<"flat-cave actual raster pixels="<<visiblePixels<<"/16384\n";
         cave->edit();CHECK(!owners.back().current());
-        frame(0,true,false,8192,false,false,true);
-        CHECK(cave->checked==1 && cave->ordinary==1);
+        runCohort("stale-fallback",false);
+        CHECK(cave->checked==samples && cave->ordinary==samples);
         const auto fallback=cave->raster(dev,renderer,*rasterOwner,true);
         CHECK(fallback==before);cave->saveCapture("stale-fallback",fallback);
         cave->publish(dev);CHECK(!owners.back().current());
         owners.back()=cave->owner(terrain);
-        frame(0,true,false,8192,true,true);
-        CHECK(cave->checked==2 && cave->ordinary==1);
+        runCohort("recommitted",true);
+        CHECK(cave->checked==2*samples && cave->ordinary==samples);
         const auto updated=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
         CHECK(updated&&updated->current());
         const auto edited=cave->raster(dev,renderer,*updated,true);
