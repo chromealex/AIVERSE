@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 
@@ -48,8 +49,50 @@ def verify(directory):
     return summary
 
 
+def verify_assets(scene):
+    import hashlib
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
+    from autolod import Asset
+
+    def triangles(asset):
+        # Preserve vertex attributes and winding. Ignore only the submit order
+        # and re-indexing introduced by partitioning the primary mesh.
+        parts = {}
+        for node in asset.doc["nodes"]:
+            for primitive in asset.doc["meshes"][node["mesh"]]["primitives"]:
+                streams = [np.asarray(asset.values(index), dtype="<f4")
+                           for name, index in sorted(primitive["attributes"].items())]
+                faces = np.asarray(asset.values(primitive["indices"])).reshape(-1, 3)
+                vertices = np.concatenate(streams, axis=1)[faces].reshape(len(faces), -1)
+                records = vertices.view(np.dtype((np.void, vertices.strides[0]))).ravel()
+                parts.setdefault(primitive["material"], []).append(records)
+        return {key: hashlib.sha256(np.sort(np.concatenate(value)).tobytes()).hexdigest()
+                for key, value in parts.items()}
+
+    result = {}
+    for species in ("moss","vine"):
+        source = Asset(scene/(species+".gltf"))
+        mobile = Asset(scene/(species+"-mobile.gltf"))
+        assert triangles(source) == triangles(mobile), species
+        doc = mobile.doc
+        counts = []
+        for node in doc["nodes"]:
+            mesh = doc["meshes"][node["mesh"]]
+            chain = [mesh]+[doc["meshes"][level["mesh"]] for level in mesh["extras"]["rtsLods"]]
+            sizes = [sum(doc["accessors"][p["indices"]]["count"]//3 for p in level["primitives"]) for level in chain]
+            assert all(a>b for a,b in zip(sizes,sizes[1:])), sizes
+            counts.append(sizes)
+        result[species] = {"sectionTriangles": counts, "lod0AttributesAndWindingMatch": True}
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
+    parser.add_argument("--scene", type=Path)
     args = parser.parse_args()
-    print(json.dumps({p.name: verify(p) for p in args.reports}, indent=2))
+    results = {p.name: verify(p) for p in args.reports}
+    if args.scene:
+        results["assets"] = verify_assets(args.scene)
+    print(json.dumps(results, indent=2))
