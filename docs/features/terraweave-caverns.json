@@ -315,10 +315,12 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
+      "status": "pass",
+      "note": "Flat checked mixed-scene Metal route on M3 Ultra, 128x128, three warm-ups and 24 samples per phase. GPU p50/p95 in ms: committed 0.358/0.581, stale raster fallback 0.070/0.088, fresh recommit 0.297/0.469. CPU submit p50/p95 0.499/0.587, 0.078/0.175, 0.533/0.652. Scope is the measured flat workload.",
       "evidence": [
-        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
+        "docs/evidence/flat-caverns-luma-metal/measurements.json",
+        "docs/evidence/caverns-flat-mixed-scene-metal-20261202.json",
+        "docs/agent-handoffs/flat-caverns-luma-metal-20261202.md"
       ]
     },
     "platforms": {
