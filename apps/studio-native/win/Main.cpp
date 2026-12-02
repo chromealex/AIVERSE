@@ -617,6 +617,24 @@ public:
             s->closeAllFloats(); // reparent Scene/Game back before the owned windows are destroyed
             DestroyWindow(h);
             return 0;
+        case WM_QUERYENDSESSION:
+            // A critical end session cannot be refused, so asking would only lose the answer.
+            if (!(lp & ENDSESSION_CRITICAL) && s->core_) {
+                // Set before the prompt: Windows lists blocking apps after a few seconds, while it may still be open.
+                ShutdownBlockReasonCreate(h, L"Studio has unsaved changes.");
+                if (!s->core_->confirmClose()) return FALSE;
+            }
+            ShutdownBlockReasonDestroy(h);
+            return TRUE;
+        case WM_ENDSESSION:
+            // The process ends as soon as this returns, so run the WM_CLOSE teardown without asking again.
+            if (wp) {
+                s->closeAllFloats();
+                DestroyWindow(h);
+            } else {
+                ShutdownBlockReasonDestroy(h);
+            }
+            return 0;
         case WM_DESTROY:
             KillTimer(h, kTickTimer);
             // Hosted game and Scene release their GPU devices before the child windows go away.
