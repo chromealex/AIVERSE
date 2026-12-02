@@ -139,7 +139,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented.",
+      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented. Track reference-matched cone scale margins, surface grain and native device verification.",
       "evidence": [
         "docs/terrain/TERRAWEAVE.md"
       ]
