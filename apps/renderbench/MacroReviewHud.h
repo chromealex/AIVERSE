@@ -162,6 +162,15 @@ struct MacroReviewHud {
         static const char* names[]={"Base","MACRO 1","MACRO 2","MACRO 3"};
         return t>=0&&t<4?names[t]:"No draw";
     }
+    static std::string submittedTiers(const std::array<uint64_t,4>& counts){
+        std::string result;
+        for(int tier=0;tier<4;++tier){
+            if(!counts[size_t(tier)])continue;
+            if(!result.empty())result+=" + ";
+            result+=tierName(tier);
+        }
+        return result.empty()?"No draw":result;
+    }
     void frame(const render::Camera& camera,int w,int h,const render::Renderer3D& renderer,
                const render::Prisma& post,float flySpeed,bool enabled,bool staticSource){
         const auto now=Clock::now();
@@ -212,7 +221,7 @@ struct MacroReviewHud {
                 ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
             }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());
             ImGui::Separator();
-            ImGui::Text("Peak draw tier  |  Sand: %s  |  Scene: %s",macroOn?tierName(highest(sandTiers)):"Off",
+            ImGui::Text("Sand draw tiers: %s  |  Scene peak: %s",macroOn?submittedTiers(sandTiers).c_str():"Off",
                 macroOn?tierName(highest(allTiers)):"Off");
             ImGui::TextDisabled("Encoded submissions  Base / M1 / M2 / M3");
             ImGui::Text("Sand  %llu / %llu / %llu / %llu",(unsigned long long)sandTiers[0],
@@ -246,6 +255,7 @@ struct MacroReviewHud {
         Json sand=Json::array(),all=Json::array();
         for(auto n:sandTiers)sand.push(Json::number(int64_t(n)));
         for(auto n:allTiers)all.push(Json::number(int64_t(n)));
+        j.set("sandDrawTierSummary",Json::string(macroOn?submittedTiers(sandTiers):"Off"));
         j.set("sandDetailDraws",sand);j.set("allDetailDraws",all);
         j.set("drawCalls",Json::number(int64_t(drawCalls)));
         j.set("submittedModelTriangles",Json::number(int64_t(submittedModelTriangles)));

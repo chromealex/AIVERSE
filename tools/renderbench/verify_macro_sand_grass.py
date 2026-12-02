@@ -379,6 +379,9 @@ def distance_captures(folder, scene):
                 "free-flight centre ray missed the reference sand chart")
         tiers=hud["sandDetailDraws"]
         require(sum(tiers)>0,"no granular submissions")
+        names=("Base","MACRO 1","MACRO 2","MACRO 3")
+        require(hud["sandDrawTierSummary"]==" + ".join(n for n,v in zip(names,tiers) if v),
+                "HUD omitted a submitted granular tier")
         if expected<.2:
             require(tiers[3]>0,"nearby sand lost analytical grains")
         if expected>=4:
