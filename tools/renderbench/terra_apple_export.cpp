@@ -1,27 +1,66 @@
-// Bake the example from TerraWeave's native apple preset and organic branch curves.
-// Emit little-endian 32-bit words for the standalone Python scene generator.
+// Bake an inspectable native Terra Arbor preset for the offline scene generator.
+// TAR2 stores metres, little-endian words, immutable shoot/leaf IDs and their owners.
+#include "engine/world/TerraWeaveArborShoots.h"
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
 #include <bit>
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 
-int main() {
+namespace {
+void word(uint32_t x) {
+    const unsigned char bytes[]={static_cast<unsigned char>(x),static_cast<unsigned char>(x>>8),
+        static_cast<unsigned char>(x>>16),static_cast<unsigned char>(x>>24)};
+    std::fwrite(bytes,1,4,stdout);
+}
+void scalar(float f) { word(std::bit_cast<uint32_t>(f)); }
+void id64(uint64_t id) { word(uint32_t(id));word(uint32_t(id>>32)); }
+template<class Point> void xyz(const Point& point,float scale) {
+    scalar(point.x*scale);scalar(point.y*scale);scalar(point.z*scale);
+}
+}
+
+int main(int argc,char** argv) {
     using namespace aiverse::terraweave;
-    const auto& preset=*findBotanicalPreset("apple");
+    if(argc>2)return 2;
+    const auto* preset=findBotanicalPreset(argc==2?argv[1]:"apple");
+    if(!preset)return 2;
     PlantEnvironment environment;
-    environment.ageTicks=55; environment.matureTicks=100;
-    const auto skeleton=generateTree(treeProfileAtAge(preset,environment),2718,TreeLOD::High);
-    const auto mesh=buildArborMesh(skeleton,botanicalArborMeshSettings(preset));
-    auto word=[](uint32_t x){
-        const unsigned char bytes[]={static_cast<unsigned char>(x),static_cast<unsigned char>(x>>8),
-            static_cast<unsigned char>(x>>16),static_cast<unsigned char>(x>>24)};
-        std::fwrite(bytes,1,4,stdout);
-    };
-    word(uint32_t(mesh.vertices.size()));word(uint32_t(mesh.indices.size()));
-    for(const auto& v:mesh.vertices){
-        for(float x:{v.x*.01f,v.y*.01f,v.z*.01f,v.nx,v.ny,v.nz,v.u,v.v})word(std::bit_cast<uint32_t>(x));
-        word(v.material);word(uint32_t(v.owner));
+    environment.ageTicks=55;environment.matureTicks=100;
+    const auto skeleton=generateTree(treeProfileAtAge(*preset,environment),2718,TreeLOD::High);
+    const auto settings=botanicalArborMeshSettings(*preset);
+    const auto mesh=buildArborMesh(skeleton,settings);
+    const auto layout=buildArborShootLayout(skeleton,*preset,settings);
+    std::vector<uint32_t> remap(mesh.vertices.size(),UINT32_MAX),indices;
+    uint32_t woodCount=0;
+    for(size_t i=0;i<mesh.vertices.size();++i)
+        if(mesh.vertices[i].material==0)remap[i]=woodCount++;
+    for(size_t i=0;i<mesh.indices.size();i+=3){
+        if(remap[mesh.indices[i]]==UINT32_MAX)continue;
+        for(unsigned j=0;j<3;++j)indices.push_back(remap[mesh.indices[i+j]]);
     }
-    for(auto i:mesh.indices)word(i);
+
+    std::fwrite("TAR2",1,4,stdout);word(skeleton.speciesId);
+    word(woodCount);word(uint32_t(indices.size()));word(uint32_t(skeleton.branches.size()));
+    word(uint32_t(layout.shoots.size()));word(uint32_t(layout.leaves.size()));
+    for(size_t i=0;i<mesh.vertices.size();++i){
+        if(remap[i]==UINT32_MAX)continue;
+        const auto& v=mesh.vertices[i];
+        for(float x:{v.x*.01f,v.y*.01f,v.z*.01f,v.nx,v.ny,v.nz,v.u,v.v})scalar(x);
+        word(uint32_t(v.owner));
+    }
+    for(auto i:indices)word(i);
+    for(const auto& branch:skeleton.branches)word(uint32_t(branch.parent));
+    for(const auto& s:layout.shoots){
+        id64(s.id);word(uint32_t(s.ownerBranch));word(uint32_t(s.parentShoot));
+        scalar(s.branchT);scalar(s.parentStation);
+        xyz(s.baseCm,.01f);xyz(s.midCm,.01f);xyz(s.tipCm,.01f);
+        scalar(s.baseRadiusCm*.01f);scalar(s.tipRadiusCm*.01f);
+    }
+    for(const auto& l:layout.leaves){
+        id64(l.id);word(l.shootIndex);scalar(l.station);
+        xyz(l.baseCm,.01f);xyz(l.direction,1.f);xyz(l.side,1.f);
+        scalar(l.lengthCm*.01f);scalar(l.widthCm*.01f);scalar(l.petioleCm*.01f);
+    }
     return std::ferror(stdout)?1:0;
 }

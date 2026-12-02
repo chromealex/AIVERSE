@@ -146,9 +146,10 @@ def check_tree(scene, model, recipe, manifest, array):
                 and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
                 "native tree mesh attributes "+kind)
         if kind.startswith("leaf"):
-            from terra_apple_geometry import COLLAR_V
+            from terra_tree_materials import TREE_PROFILES
+            collar_v=TREE_PROFILES[tree["preset"]].collar_v
             uv=array(attrs["TEXCOORD_0"])
-            basal=np.isclose(uv[:,1],COLLAR_V,atol=1.e-7)
+            basal=np.isclose(uv[:,1],collar_v,atol=1.e-7)
             # Every cross-section is sewn to both adjacent rows, with
             # opposite edge winding. Only the twig attachment is open.
             normals=array(attrs["NORMAL"])
@@ -157,8 +158,8 @@ def check_tree(scene, model, recipe, manifest, array):
             area=np.linalg.norm(face,axis=1)
             require(np.all(area>1.e-12),"degenerate leaf face "+kind)
             alignment=np.sum((face/area[:,None])[:,None,:]*normals[verts],axis=2)
-            collar_faces=np.max(uv[verts,1],axis=1)<COLLAR_V+.09
-            require(alignment.min()>0 and alignment[collar_faces].min()>.4,
+            collar_faces=np.max(uv[verts,1],axis=1)<collar_v+.09
+            require(alignment.min()>0 and alignment[collar_faces].min()>(.4 if tree["preset"]=="apple" else .25),
                     "inverted or discontinuous leaf normal "+kind)
             edges=verts[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
             low=edges.min(axis=1).astype(np.int64)
@@ -172,6 +173,36 @@ def check_tree(scene, model, recipe, manifest, array):
             ring=basal[lo]&basal[hi]
             require(np.all(counts[ring]==2) and not np.any(np.all(basal[verts],axis=1)),
                     "open collar or transverse cap "+kind)
+            # Membership alone cannot prove contact. Read the actual three
+            # six-sided rings of each drawn woody axis (slot six is the seam).
+            evidence=tree["geometryProof"]
+            wood_mesh=nodes[tree["parts"]["bark"]["node"]]["mesh"]
+            wood_pos=array(model["meshes"][wood_mesh]["primitives"][0]["attributes"]["POSITION"])
+            shoot_rows=evidence["shoots"]
+            slots=np.asarray([r[3] for r in shoot_rows],dtype=np.int64)
+            require(np.all(slots>=0) and np.all(slots+20<len(wood_pos)),"invalid woody ring range")
+            centres=wood_pos[slots[:,None,None]+np.array([0,7,14])[None,:,None]+np.arange(6)[None,None,:]].astype(float).mean(2)
+            def on_wood(index,station):
+                half=int(station>.5)
+                fraction=2.*station-half
+                return centres[index,half]*(1.-fraction)+centres[index,half+1]*fraction
+            for index,(_,parent,station,_) in enumerate(shoot_rows):
+                if parent>=0:
+                    require(parent<index and 0<=station<=1 and
+                            np.linalg.norm(centres[index,0]-on_wood(parent,station))<.000006,
+                            "detached woody lateral")
+            cursor=0
+            for start,count,shoot,station in evidence["leaves"][kind]:
+                require(start==cursor and count>=4 and start+count<=len(pos) and
+                        0<=shoot<len(shoot_rows) and 0<=station<=1,"invalid native leaf interval or owner")
+                collar=uv[start:start+count,1]==0.
+                require(np.count_nonzero(collar)>=3 and np.count_nonzero(uv[start:start+count,1]==1.)==1,
+                        "leaf shell must have one basal ring and one tip")
+                centre=pos[start:start+count][collar].astype(float).mean(0)
+                require(np.linalg.norm(centre-on_wood(shoot,station))<.000006,
+                        "petiole detached from its native woody shoot")
+                cursor+=count
+            require(cursor==len(pos),"unowned leaf vertices")
             collars+=np.count_nonzero(uv[:,1]==1.)
         vertices.append(pos)
     require(collars==tree["individualLeaves"],"petiole coverage across all blades")

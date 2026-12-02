@@ -1,4 +1,4 @@
-"""TerraWeave apple in metres. Regenerate its native source with --bake NATIVE_EXPORTER."""
+"""Native Terra Arbor renderbench geometry, in local Y-up metres."""
 from pathlib import Path
 import argparse
 import gzip
@@ -119,28 +119,33 @@ class Geometry:
     def data(self):
         return group(self.p,self.n,self.uv,self.i)
 
-    def shoot(self, a, b, radius):
-        axis=unit(b-a)
-        side=unit(np.cross(axis,[1,0,0] if abs(axis[0])<.9 else [0,1,0]))
-        across=np.cross(axis,side)
+    def shoot(self, shoot):
+        path=np.stack((shoot["base"],shoot["mid"],shoot["tip"]))
+        tangents=unit(np.diff(path,axis=0))
+        tangent=unit(np.stack((tangents[0],tangents.sum(0),tangents[1])))
+        reference=np.eye(3)[np.argmin(abs(tangent[1]))]
+        side=unit(np.cross(tangent,reference))
+        cross=np.cross(tangent,side)
+        theta=np.arange(7)*np.pi/3.
+        n=np.cos(theta)[None,:,None]*side[:,None]+np.sin(theta)[None,:,None]*cross[:,None]
+        radii=np.linspace(shoot["r0"],shoot["r1"],3)
+        pos=path[:,None]+n*radii[:,None,None]
+        distance=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
+        uv=np.stack((radii[:,None]*theta/BARK_TILE[0],
+                     np.broadcast_to(distance[:,None]/BARK_TILE[1],(3,7))),axis=2)
         start=len(self.p)
-        for t in (0,1):
-            for k in range(7):
-                angle=2*np.pi*k/6
-                normal=np.cos(angle)*side+np.sin(angle)*across
-                self.p.append(a+(b-a)*t+normal*radius*(1.-.18*t))
-                self.n.append(normal)
-                self.uv.append([k*radius/BARK_TILE[0],t*np.linalg.norm(b-a)/BARK_TILE[1]])
-        for k in range(6):
-            i=start+k
-            self.i.extend([(i,i+1,i+7),(i+1,i+8,i+7)])
+        self.p.extend(pos.reshape(-1,3));self.n.extend(n.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
+        for ring in range(2):
+            for i in range(start+ring*7,start+ring*7+6):
+                self.i.extend(((i,i+1,i+7),(i+1,i+8,i+7)))
+        return start
 
-    def blade(self, joint, base, forward, side):
+    def blade(self, joint, base, forward, side, length, width, collar_v, species, envelope):
         side=unit(side-forward*np.dot(side,forward))
         normal=unit(np.cross(side,forward))
         phase=float(np.dot(base,[17.3,53.1,29.7]))
-        length=LEAF_LENGTH*(1.+.12*np.sin(phase))
-        width=LEAF_WIDTH*(1.+.11*np.cos(phase*1.7))
+        petiole=np.linalg.norm(base-joint)
+        size=width/LEAF_WIDTH
 
         def morph(x):
             x=np.clip(x,0.,1.)
@@ -148,17 +153,17 @@ class Geometry:
 
         def centre(t):
             positive=np.maximum(t,0.)
-            lift=.0024*np.sin(np.pi*positive)-.0024*np.cos(phase)*positive**2
+            lift=size*.0024*np.sin(np.pi*positive)-size*.0024*np.cos(phase)*positive**2
             # Start the blade's curvature over several sections of the collar.
-            return (base+forward*(t*length)+side*(.003*np.sin(phase)*positive**2)+
+            return (base+forward*(t*length)+side*(size*.003*np.sin(phase)*positive**2)+
                     normal*(lift*morph((t+.04)/.12)))
 
         # One oriented shell from the open twig attachment all the way to its
         # pointed apex. The ellipse flattens progressively into a two-sided
         # blade. There is no transverse face, duplicated sleeve or internal cap.
-        stem=-PETIOLE_LENGTH/length
+        stem=-petiole/length
         levels=np.r_[stem,stem*.27,0.,.023,.053,.095,
-                     np.linspace(.15,.92,12),.965,.985]
+                     np.linspace(.15,.92,36 if species in ("maple","oak") else 12),.965,.985]
         angles=np.array([1.,2.4,4.,5.6,7.,9.,10.4,12.,13.6,15.])*np.pi/8.
         u,v=-np.cos(angles)/np.cos(np.pi/8.),np.sin(angles)
         u[np.abs(u)<1e-10]=0.;v[np.abs(v)<1e-10]=0.
@@ -169,22 +174,22 @@ class Geometry:
             # Width and thickness, and their rates of change, cross the old
             # collar continuously. The lower rib becomes part of the lamina.
             flare=morph((t+.045)/.17)
-            stemWidth=.00055+.00032*morph((t-stem)/(.12-stem))
-            span=stemWidth*(1.-morph(t/.17))+flare*width*leaf_half_width(blade)
+            stemWidth=size*(.00055+.00032*morph((t-stem)/(.12-stem)))
+            span=stemWidth*(1.-morph(t/.17))+flare*width*envelope(species,blade)
             thin=morph((t+.018)/.23)
-            halfDepth=(1.-thin)*.00046+thin*(.000065+.00012*(1.-blade))
+            halfDepth=size*((1.-thin)*.00046+thin*(.000065+.00012*(1.-blade)))
             notch=np.zeros_like(u)
             if np.sin(phase*3.1)>.38:
                 where=.26+.45*(.5+.5*np.sin(phase*2.7))
                 notch=(u*np.cos(phase)>0)*.145*np.exp(-((t-where)/.037)**2)
             serration=(.027 if j%2 else 0.)*morph((t-.05)/.12)
             x=span*u*(1.-(notch+serration)*abs(u)**3)
-            bow=.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
-            twist=x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
-            edge=.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
+            bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
+            twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
+            edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
             grid[j]=centre(t)+x[:,None]*side+(v*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
             uv[j,:,0]=.5+x/width
-            uv[j,:,1]=COLLAR_V+(1.-COLLAR_V)*t if t>=0 else COLLAR_V*(1.-t/stem)
+            uv[j,:,1]=collar_v+(1.-collar_v)*t if t>=0 else collar_v*(1.-t/stem)
         # Opposite sides use the same material-space cell diagonal. This
         # keeps folded thin sheets nested even where a quad is nonplanar.
         apex=centre(1.)
@@ -219,11 +224,22 @@ class Geometry:
             back=unit(tri[:,(corner+2)%3]-tri[:,corner])
             angle=np.arccos(np.clip(np.sum(along*back,axis=1),-1.,1.))
             np.add.at(normals,faces[:,corner],faceNormal*angle[:,None])
+        # At a deep oak or maple notch, the flat rim and blade can carry
+        # very different face areas. Keep the shared shading normal in
+        # every incident face's outward hemisphere.
+        normals=unit(normals)
+        for _ in range(96):
+            agreement=np.sum(normals[faces]*faceNormal[:,None],axis=2)
+            correction=np.maximum(.012-agreement,0.)
+            if correction.max()<.0001:break
+            for c in range(3):
+                np.add.at(normals,faces[:,c],correction[:,c,None]*faceNormal)
+            normals=unit(normals)
         normals[-1]=unit(apex-centre(levels[-1]))
         self.i.extend(faces+len(self.p))
         self.p.extend(points);self.n.extend(unit(normals))
         self.uv.extend(chart)
-        return centre(.5)+normal*.0018,normal
+        return centre(.5)+normal*size*.0018,normal
 
 
 
@@ -233,67 +249,175 @@ def camera(point, normal, distance, fov=40., near=.000025):
                 fovYDegrees=fov,near=near)
 
 
-def load_terra_apple():
-    raw=gzip.decompress(SOURCE.read_bytes())
-    nv,ni=map(int,np.frombuffer(raw,"<u4",2))
-    vertices=np.frombuffer(raw,"<f4",nv*10,8).reshape(-1,10)
-    p,n,uv=vertices[:,:3].astype(float),vertices[:,3:6].astype(float),vertices[:,6:8].astype(float)
-    mat,owner=vertices.view("<i4")[:,8:].T
-    triangles=np.frombuffer(raw,"<u4",ni,8+nv*40).reshape(-1,3)
-    settle_root_flare(p,n,(mat==0)&(owner==0))
-    wood=triangles[mat[triangles[:,0]]==0]
-    bark=bark_chart(p,n,uv,wood,owner)
-    # Choose one side of the tree and distributed terminal twigs elsewhere.
-    # Each retained source quad starts exactly on its curved Arbor owner.
-    cards=np.flatnonzero(mat==1).reshape(-1,4)
-    stems=Geometry();leaves=[Geometry() for _ in range(3)]
-    foliage_rng=np.random.default_rng(2718)
-    targets=[];attachments=[]
-    for branch in np.unique(owner[cards[:,0]]):
-        local=cards[owner[cards[:,0]]==branch]
-        # All close-visible foliage shares the metric leaf and its connected woody shoot.
-        for card in local[::max(2,len(local)//3)][:3]:
-            q=p[card]
-            anchor=(q[0]+q[1])*.5
-            forward=unit(q[2]+q[3]-q[0]-q[1])
-            side=unit(q[1]-q[0])
-            shootEnd=anchor+forward*.115
-            stems.shoot(anchor,shootEnd,.00155)
-            attachments.append((int(branch),anchor.tolist()))
-            for t,sign in ((.42,-1),(.61,1),(.81,-1),(1.,1)):
-                joint=anchor+(shootEnd-anchor)*t
-                direction=unit(.53*forward+sign*.83*side+np.array([0.,-.12,0.]))
-                base=joint+direction*PETIOLE_LENGTH
-                variant=foliage_rng.choice(3,p=[.49,.33,.18])
-                point,normal=leaves[variant].blade(joint,base,direction,unit(np.cross(forward,side))*.38+forward*.92)
-                targets.append((point,normal,base,joint,int(branch)))
+SHOOT=np.dtype([("id","<u8"),("owner","<i4"),("parent","<i4"),("branchT","<f4"),
+                ("parentStation","<f4"),("base","<f4",3),("mid","<f4",3),
+                ("tip","<f4",3),("r0","<f4"),("r1","<f4")])
+LEAF=np.dtype([("id","<u8"),("shoot","<u4"),("station","<f4"),("base","<f4",3),
+               ("forward","<f4",3),("side","<f4",3),("length","<f4"),
+               ("width","<f4"),("petiole","<f4")])
+ROLES=("leaf","leafLight","leafMature")
+TREE_TRIANGLE_LIMIT=375000
+
+
+def native_tree(species):
+    raw=gzip.decompress(SOURCE.with_name(f"terra-{species}-2718.bin.gz").read_bytes())
+    if raw[:4]!=b"TAR2":raise ValueError("expected native Terra Arbor TAR2 bake")
+    _,nv,ni,nb,ns,nl=map(int,np.frombuffer(raw,"<u4",6,4))
+    offset=28
+    def read(dtype,count):
+        nonlocal offset
+        a=np.frombuffer(raw,dtype,count,offset)
+        offset+=a.nbytes
+        return a
+    v=read("<f4",nv*9).reshape(nv,9)
+    faces=read("<u4",ni).reshape(-1,3)
+    parents=read("<i4",nb)
+    shoots=read(SHOOT,ns);leaves=read(LEAF,nl)
+    if offset!=len(raw):raise ValueError("invalid native tree extent")
+    return v,faces,parents,shoots,leaves
+
+
+def compact_blades(part, rows, species, profile, envelope):
+    """Batch closed low-detail leaves. One open ring seats the petiole inside wood."""
+    if not len(rows):return
+    axis=unit(rows["forward"].astype(float));side=unit(rows["side"].astype(float))
+    normal=unit(np.cross(side,axis))
+    length,width,petiole=(rows[key].astype(float)[:,None] for key in ("length","width","petiole"))
+    blade=np.array([0.,.32,.72]) if species not in ("oak","maple") else np.array([0.,.22,.39,.64])
+    distance=np.concatenate((-petiole,length*blade),axis=1)
+    phases=np.r_[-1.,blade]
+    span=np.broadcast_to(width*envelope(species,np.maximum(0,phases)),distance.shape).copy()
+    span[:,0]=width[:,0]*.032;span[:,1]=width[:,0]*.04
+    thick=width*(.16 if profile.needle else .027)*np.ones_like(distance)
+    thick[:,0]=span[:,0];thick[:,1]=span[:,1]
+    across=np.array([-1.,0.,1.,0.]);above=np.array([0.,1.,0.,-1.])
+    centre=rows["base"].astype(float)[:,None]+(distance+petiole)[:,:,None]*axis[:,None]
+    p=centre[:,:,None]+(span[:,:,None]*across)[:,:,:,None]*side[:,None,None]+(thick[:,:,None]*above)[:,:,:,None]*normal[:,None,None]
+    apex=rows["base"]+(length+petiole)*axis
+    points=np.concatenate((p.reshape(len(rows),-1,3),apex[:,None]),axis=1)
+    top=points.shape[1]-1
+    v=np.r_[0.,profile.collar_v+(1-profile.collar_v)*blade]
+    uv=np.empty((len(rows),len(v),4,2))
+    uv[:,:,:,0]=.5+span[:,:,None]/width[:,:,None]*across
+    uv[:,:,:,1]=v[None,:,None]
+    uv=np.concatenate((uv.reshape(len(rows),-1,2),np.broadcast_to([.5,1.],(len(rows),1,2))),axis=1)
+    faces=[]
+    for i in range(top-4):
+        j=i//4*4+(i+1)%4
+        faces.extend(((i,j,j+4),(i,j+4,i+4)))
+    for i in range(top-4,top):faces.append((i,top-4+(i+1)%4,top))
+    faces=np.asarray(faces)
+    tri=points[:,faces]
+    normals=np.zeros_like(points)
+    fn=unit(np.cross(tri[:,:,1]-tri[:,:,0],tri[:,:,2]-tri[:,:,0]))
+    for c in range(3):
+        a=unit(tri[:,:,(c+1)%3]-tri[:,:,c]);b=unit(tri[:,:,(c+2)%3]-tri[:,:,c])
+        angle=np.arccos(np.clip((a*b).sum(2),-1.,1.))
+        for f,vertex in enumerate(faces[:,c]):normals[:,vertex]+=fn[:,f]*angle[:,f,None]
+    normals=unit(normals)
+    # The outer corner of a wide lobed blade can be almost tangent
+    # to an upper face. Its radial rim normal bisects both surfaces.
+    smooth=np.sum(normals[:,faces]*fn[:,:,None],axis=3)
+    batch,face,corner=np.nonzero(smooth<.01)
+    vertex=faces[face,corner]
+    lateral=vertex%4
+    keep=vertex<top
+    normals[batch[keep],vertex[keep]]=(across[lateral[keep],None]*side[batch[keep]]+
+                                       above[lateral[keep],None]*normal[batch[keep]])
+    normals[:,-1]=axis
+    start=len(part.p);nv=points.shape[1]
+    part.i.extend((faces[None]+(start+np.arange(len(rows))*nv)[:,None,None]).reshape(-1,3))
+    part.p.extend(points.reshape(-1,3));part.n.extend(unit(normals).reshape(-1,3));part.uv.extend(uv.reshape(-1,2))
+    return start,nv
+
+
+def load_terra_tree(species="apple", *, detail="hero"):
+    from terra_tree_materials import TREE_PROFILES, leaf_half_width as envelope
+    profile=TREE_PROFILES[species]
+    if detail not in ("hero","canopy"):raise ValueError("tree detail must be hero or canopy")
+    v,wood,parents,shoots,rows=native_tree(species)
+    pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
+    owner=v[:,8].view("<i4")
+    if species=="apple":settle_root_flare(pos,n,owner==0)
+    bark=bark_chart(pos,n,uv,wood,owner)
+    stems=Geometry();offset=len(bark["position"])
+    wood_proof=[]
+    for s in shoots:
+        start=stems.shoot(s)
+        wood_proof.append([int(s["owner"]),int(s["parent"]),float(s["parentStation"]),offset+start])
     stem=stems.data()
-    stem['indices']+=len(bark['position'])
+    stem["indices"]+=offset
     for k in bark:bark[k]=np.concatenate((bark[k],stem[k]))
-    # Front/lower canopy on the open side of the tree; prefer a blade facing
-    # that side so the selected view has an unobstructed approach.
-    point,normal,base,joint,branch=max(targets,key=lambda t:t[0][2]+.35*abs(t[1][2])-.8*abs(t[0][1]-1.15))
-    if normal[2]<0:normal=-normal
+    joint=rows["base"].astype(float);axis=unit(rows["forward"].astype(float))
+    side=unit(rows["side"].astype(float));norm=unit(np.cross(side,axis))
+    base=joint+axis*rows["petiole"][:,None]
+    centres=base+axis*rows["length"][:,None]*.5
+    # Prefer exterior leaves near the viewer's height; keep the two closeup
+    # shoots and the transmission subject fully detailed even in a large crown.
+    hero=int(np.argmax(centres[:,2]+.35*abs(norm[:,2])-.8*abs(centres[:,1]-1.15)))
     sun=unit(np.array([.64,.72,.24]))
-    lit=max(targets,key=lambda t: np.dot(t[0],sun)+.7*abs(np.dot(t[1],sun)))
+    lit=int(np.argmax(centres@sun+.7*abs(norm@sun)))
+    hero_shoot=int(rows[hero]["shoot"]);lit_shoot=int(rows[lit]["shoot"])
+    fine=np.isin(rows["shoot"],[hero_shoot,lit_shoot]) if detail=="hero" else np.zeros(len(rows),bool)
+    palette=rows["id"]%100
+    variants=np.where(palette<49,0,np.where(palette<82,1,2))
+    parts={};proof={}
+    for variant,key in enumerate(ROLES):
+        part=Geometry();records=[]
+        coarse=np.flatnonzero((variants==variant)&~fine)
+        if len(coarse):
+            start,nv=compact_blades(part,rows[coarse],species,profile,envelope)
+            for i,idx in enumerate(coarse):records.append([start+i*nv,nv,int(rows[idx]["shoot"]),float(rows[idx]["station"])])
+        for idx in np.flatnonzero((variants==variant)&fine):
+            start=len(part.p)
+            centres[idx],norm[idx]=part.blade(joint[idx],base[idx],axis[idx],side[idx],float(rows[idx]["length"]),
+                    float(rows[idx]["width"]),profile.collar_v,species,envelope)
+            records.append([start,len(part.p)-start,int(rows[idx]["shoot"]),float(rows[idx]["station"])])
+        parts[key]=part.data();proof[key]=records
+    s=shoots[hero_shoot];parent=int(s["parent"])
+    if parent<0:
+        siblings=np.flatnonzero(shoots["parent"]==hero_shoot)
+        child=int(siblings[0]) if len(siblings) else hero_shoot
+        principal=hero_shoot
+    else:child,principal=hero_shoot,parent
+    leader=shoots[principal]
+    cluster_rows=rows["shoot"]==hero_shoot
+    cluster_points=np.concatenate((joint[cluster_rows],base[cluster_rows]+axis[cluster_rows]*rows["length"][cluster_rows,None]))
+    cluster=cluster_points.mean(0);span=np.ptp(cluster_points,axis=0).max()
+    # Aim at the child-to-main-shoot fork and include both orders of wood.
+    fork=shoots[child]["base"].astype(float)
+    facing=unit(np.cross(leader["tip"]-leader["base"],shoots[child]["tip"]-fork))
+    if np.linalg.norm(facing)<.5:facing=norm[hero]
+    if facing[2]<0:facing=-facing
+    outward=norm[hero]*(-1 if norm[hero,2]<0 else 1)
     trunk=wood[owner[wood[:,0]]==0]
-    # The outward-facing lower trunk has a continuous longitudinal chart and
-    # a clear view past the canopy. Frame multiple bark fissures at once.
-    face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([.167,.367,.059])))
-    barkPoint=p[face].mean(0);barkNormal=unit(np.cross(p[face[1]]-p[face[0]],p[face[2]]-p[face[0]]))
-    return dict(bark=bark,leaf=leaves[0].data(),leafLight=leaves[1].data(),leafMature=leaves[2].data(),
-                cameras=dict(bark=camera(barkPoint,barkNormal,.036,47.,.0001),
-                             leaf=camera(point,normal,.006),
-                             blade=camera(point,normal,.078),
-                             collar=camera(base,normal,.012,42.,.00005),
-                             backlight=camera(lit[0],-sun,.089,47.,.00015),
-                             petiole=camera((base+joint)*.5,-normal,.095,48.,.00015)),
-                leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),
-                heroOwner=branch,attachments=attachments)
+    target=np.array([.167,.367,.059]) if species=="apple" else np.array([0.,min(.8,pos[:,1].max()*.17),.3])
+    face=trunk[np.argmin(np.linalg.norm(pos[trunk].mean(1)-target,axis=1))]
+    bp=pos[face].mean(0);bn=unit(np.cross(pos[face[1]]-pos[face[0]],pos[face[2]]-pos[face[0]]))
+    height=rows[hero]["length"];distance=max(.0025,height*.084)
+    cams=dict(bark=camera(bp,bn,.036,47.,.0001),leaf=camera(centres[hero],outward,distance),
+              blade=camera(centres[hero],outward,height*1.12),
+              collar=camera(base[hero],outward,max(.002,height*.17),42.),
+              backlight=camera(centres[lit],-sun,rows[lit]["length"]*1.28,47.),
+              petiole=camera((base[hero]+joint[hero])*.5,-outward,height*1.32,48.),
+              cluster=camera(cluster,outward,max(.065,span*1.65),48.),
+              branch=camera(fork,facing,max(.22,np.linalg.norm(leader["tip"]-leader["base"])*2.1),54.))
+    triangles=sum(len(p["indices"]) for p in (bark,*parts.values()))
+    if triangles>TREE_TRIANGLE_LIMIT:raise ValueError(f"{species} exceeds triangle budget: {triangles}")
+    return dict(bark=bark,**parts,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+                species=species,triangles=triangles,heroOwner=int(s["owner"]),
+                attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
+                geometryProof=dict(shoots=wood_proof,leaves=proof),shootCount=len(shoots))
+
+
+def load_terra_apple():
+    return load_terra_tree("apple")
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bake",type=Path,required=True,help="compiled terra_apple_export.cpp binary")
+    parser.add_argument("--species",default="apple")
     args=parser.parse_args()
-    SOURCE.write_bytes(gzip.compress(subprocess.check_output([args.bake.resolve()]),compresslevel=9,mtime=0))
+    raw=subprocess.check_output([args.bake.resolve(),args.species])
+    SOURCE.with_name(f"terra-{args.species}-2718.bin.gz").write_bytes(gzip.compress(raw,compresslevel=9,mtime=0))
