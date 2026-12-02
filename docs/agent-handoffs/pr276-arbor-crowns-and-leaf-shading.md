@@ -1,0 +1,12 @@
+# Arbor rendering of ten botanical presets
+
+Native export/import and attachment oracle: `9c2bfb9ad`. Native cluster envelope, full-axis sprouts and screen-size LOD: `1e2fce9c0`. Continuous two-sided chart frames and shaped blades: `1e8499892`. Radial spruce, forward pine fascicles and raised larch rosettes: `4a78e9577`. The latter two stages were tested together with the common botanical leaf and metric bark materials. Geometry lives in `engine/world/TerraWeaveArborShoots.h`, `tools/renderbench/terra_apple_geometry.py` and the TAR3 assets. The GLTF exporter writes tangent parity, and the verifier checks orthogonality, both handedness signs, positive vertex/face alignment, closed edges and reconnection of every petiole to actual support geometry.
+
+Native Metal evidence under `/Volumes/KINGSTON/AIVERSE-builds/pr276-arbor-adapter`:
+
+- `gallery-final/spruce` includes overview/group camera comparisons against the identical scene with the tree LOD links removed. Native overview changed in 306,750 pixels by more than five 8-bit levels. Group images matched byte-for-byte.
+- `leaf-smooth-review/paired-geometry.jpg` compares each of ten generated specimens against its old geometry with identical new material, light, exposure settings and camera. Each directory includes source glTF, native result JSON and full-size PPM. The formerly angular willow and poplar highlights are continuous. Individual fir needles retain their longitudinal wax lines and have rounded shoulders. Maple and oak still have broad glossy highlights.
+- `gallery-leaf-smooth/{species}/{overview,fork,group}.ppm` contains 30 Metal scene views. The ten material, topology and geometry checks each passed with at most 1,646,762 scene triangles. `conifer-shoots/{species}` supersedes the four conifer group captures after the final attachment-layout stage. All four glTF verifiers passed. Spruce has 9,310 individually attached needles in the native bake and 370,532 tree triangles.
+- For the original 60 × 90 mm bark chart, the median V-to-world metric over lower trunk triangles ranged from 0.994 to 1.033 across the ten trees. U ranged from 0.864 to 0.975. The newer 240 × 360 mm texture chart scales both UV coordinates by one fourth. This preserves the local UV derivative in metres.
+
+The standalone C++ `tests/terraweave_arbor_test.cpp` passed. The merged-tree Mac quick gate remains with integration. Following work reviews maple opposite buds and differentiation of long and short larch shoots.
