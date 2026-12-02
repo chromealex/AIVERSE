@@ -9,6 +9,7 @@
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
+#include "engine/render/MacroSedimentSampling.h"
 #include "engine/render/MacroFocus.h"
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/ModelMerge.h"
@@ -244,6 +245,9 @@ static void testProjectedDetail(){
     const auto scale=[&](int size){return projectedDetailPixelsPerMetre(ortho,mat4::identity(),
         {-.02f,-.02f,-1.f},{.02f,.02f,-1.f},size,size);};
     assert(projectedDetailMask(p,scale(8),32,32)==0);
+    auto sediment=p;sediment.appearance.pattern=AppearancePattern::SedimentDark;
+    assert(projectedDetailMask(sediment,scale(8),32,32)==screenDetailColour);
+    assert(projectedDetailMask(sediment,10.,32,32)==0);
     assert(projectedDetailMask(p,scale(16),32,32)==screenDetailColour);
     assert(projectedDetailMask(p,scale(48),32,32)==(screenDetailColour|screenDetailHeight));
     assert(projectedDetailMask(p,scale(96),32,32)==screenDetailAll);
@@ -287,6 +291,9 @@ static void testThinMacroShaderComposition(){
         std::string g=shaders::kModelFS,m=shaders::kModelMSL;
         assert(subsurface::injectGlsl(g)&&subsurface::injectMsl(m));
         assert(modes[i](g,m));
+        assert(injectSedimentSampling(g,m));
+        assert(g.find("textureGrad(t,p,x,y)")!=std::string::npos);
+        assert(m.find("t.sample(smp,p,gradient2d(x,y))")!=std::string::npos);
         assert(g.find("AiverseSss sss =")!=std::string::npos);
         assert(m.find("AiverseSss sss =")!=std::string::npos);
         if(i>0){
