@@ -8,7 +8,9 @@ void path(const std::string& s){if(s.empty()||s.front()=='/'||s.find(':')!=std::
 }
 void GeometryScene::validate(const Json& j){
     if(!j.isObject()||j.getInt("version")!=1||!j["instances"].isArray()||j["instances"].size()>4096)throw std::runtime_error("geometry scene: version 1 and up to 4096 instances required");
-    for(auto& [k,v]:j.members())if(k!="version"&&k!="instances"&&k!="hlod"&&k!="strata")throw std::runtime_error("geometry scene: unknown key '"+k+"'");
+    for(auto& [k,v]:j.members())if(k!="version"&&k!="instances"&&k!="hlod"&&k!="strata"&&k!="retainLumaCasterGeometry")throw std::runtime_error("geometry scene: unknown key '"+k+"'");
+    if(j.has("retainLumaCasterGeometry")&&j["retainLumaCasterGeometry"].type()!=Json::Type::Bool)
+        throw std::runtime_error("geometry scene: retainLumaCasterGeometry must be boolean");
     // Opt-in STRATA virtual geometry for this scene (presentation only).
     const auto& st=j["strata"];
     if(!st.isNull()){

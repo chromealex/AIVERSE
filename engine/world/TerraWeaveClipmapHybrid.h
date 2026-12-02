@@ -329,7 +329,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
             // One U6 for ray publication and the optional displaced
             // receiver group. Use the actual camera, not a placeholder.
             const auto cameraView=renderer.camera().view();
-            const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
+            const auto toward=render::normalize(render::float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
             terrainGrain=gpu->prepareMacroGrains(selectedView,material,presentation,
                 render::geometryClipmapMatrix(renderer.viewProj()),toward,renderer.camera().ortho,!mask->transition.empty());
             if(!terrainGrain)return fallback();

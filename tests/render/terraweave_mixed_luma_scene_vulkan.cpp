@@ -1,4 +1,4 @@
-// Native Vulkan integration: actual loaded WorldScene, selected GeometryScene,
+// Native mixed-scene integration: actual loaded WorldScene, selected GeometryScene,
 // hierarchy-derived ECS ModelDraw, masked terrain and the checked Luma receiver.
 // NOT a raster/pixel parity certificate. Test-only STRATA gates are explicit.
 #include "engine/world/TerraWeaveMixedLumaScene.h"
@@ -8,7 +8,9 @@
 #include "engine/render/TerrainControlMacroAssetPublication.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
+#if !defined(AIVERSE_TERRAIN_TEST_METAL)
 #include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <chrono>
@@ -57,7 +59,7 @@ Json worldManifest(){
 Json geometryManifest(){
     // GeometryScene instance matrices are in the presentation origin's
     // coordinates, including the deliberately off-camera second instance.
-    return Json::parse(R"({"retainLumaCasterGeometry":true,
+    return Json::parse(R"({"version":1,"retainLumaCasterGeometry":true,
       "strata":{"enabled":true,"select":"all"},
       "instances":[{"id":"near","model":"probe","position":[4,2,5]},
                    {"id":"offcamera","model":"probe","position":[900,2,5]}]})");
@@ -270,7 +272,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     float expectedDynamicX=984.f;
-    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
+    const auto frameOnce=[&](bool allowWarmup,unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
             bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
             uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false,
             bool modelDisplacedReceivers=false,bool lateModelStale=false){
@@ -334,6 +336,21 @@ void run(gfx::Device& dev,bool gpuRoute){
             post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
+        // Metal prepares the colour and two receiver PSOs asynchronously. A cold
+        // PSO leaves a complete ordinary draw list for retry on a new view token.
+        if(allowWarmup&&expectTerrain&&modelDisplacedReceivers&&result.rosterBound&&
+           result.terrain==TerraWeaveClipmapDiagnosticResult::Fallback&&!result.modelDisplacedReceiversBound){
+            renderer.discardSceneSubmission();dev.endFrame();CHECK(dev.waitForResourceIdle());
+            ++revision;
+            return false;
+        }
+        if(result.modelDisplacedReceiversBound!=(modelDisplacedReceivers&&expectTerrain))
+            std::cerr<<"[mixed-luma-scene] receiver preflight revision="<<revision<<" view="<<viewIndex
+                     <<" modelX="<<expectedDynamicX<<" terrainMode="<<unsigned(terrainMacro)
+                     <<" expected="<<(modelDisplacedReceivers&&expectTerrain)
+                     <<" actual="<<result.modelDisplacedReceiversBound
+                     <<" terrain="<<int(result.terrain)<<" refusals="<<renderer.modelStats().macroReceiverRefusals
+                     <<" shaderError="<<renderer.modelError()<<'\n';
         CHECK(result.terrainReliefVisibilityBound==(terrainMacro!=0&&expectTerrain));
         CHECK(result.modelDisplacedReceiversBound==(modelDisplacedReceivers&&expectTerrain));
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
@@ -404,6 +421,17 @@ void run(gfx::Device& dev,bool gpuRoute){
         if(expectTerrain&&!lateModelStale)waitPost(dev,post,gpuRoute);
         else CHECK(dev.waitForResourceIdle());
         ++revision;
+        return true;
+    };
+    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
+            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
+            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false,
+            bool modelDisplacedReceivers=false,bool lateModelStale=false){
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!frameOnce(dev.info().backend==gfx::Backend::Metal&&std::chrono::steady_clock::now()<deadline,
+                         viewIndex,complete,stale,budget,expectBound,expectTerrain,renderRefusal,bakeBudget,
+                         relief,terrainMacro,refuseTerrainReceipt,displacedReceivers,modelDisplacedReceivers,lateModelStale))
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
     };
     frame(0,false,false,8192,false,false,true); // old ordinary BVH must not composite
     frame(0,true,false,8192,true,true);
@@ -505,16 +533,27 @@ void run(gfx::Device& dev,bool gpuRoute){
 }
 } // namespace
 
+#if defined(AIVERSE_TERRAIN_TEST_METAL)
+int aiverseMain(int argc,char** argv){
+#else
 int main(int argc,char** argv){
+#endif
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     if(argc>2||(argc==2&&!requireDevice))return 2;
-    std::string error;auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
-    if(!device||!device->supportsCompute()||!device->supportsComputeGeometryRead()||
-       !device->supportsMultiDrawIndirect()||!device->supportsBufferPushConstantCompute(6)||
-       !device->supportsStorageBufferCopy()||!device->supports(gfx::PixelFormat::RGBA16F)){
+    std::string error;
+#if defined(AIVERSE_TERRAIN_TEST_METAL)
+    auto device=gfx::createMetalDevice(nullptr);
+    const bool runGpuStrata=false; // GPU-selected route in this fixture uses Vulkan indirect pages.
+#else
+    const bool runGpuStrata=true;
+    auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
+#endif
+    if(!device||!device->supportsCompute()||!device->supports(gfx::PixelFormat::RGBA16F)||
+       (runGpuStrata&&(!device->supportsComputeGeometryRead()||!device->supportsMultiDrawIndirect()||
+                       !device->supportsBufferPushConstantCompute(6)||!device->supportsStorageBufferCopy()))){
         std::cout<<"[mixed-luma-scene] "<<(requireDevice?"FAIL":"SKIP")<<" native device/capabilities: "<<error<<'\n';
         return requireDevice?1:77;
     }
-    try{run(*device,false);run(*device,true);return 0;}
+    try{run(*device,false);if(runGpuStrata)run(*device,true);return 0;}
     catch(const std::exception& e){std::cerr<<"[mixed-luma-scene] FAIL "<<e.what()<<'\n';return 1;}
 }

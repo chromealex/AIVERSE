@@ -64,8 +64,8 @@
           "status": "in-progress",
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
-          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации.",
-          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions."
+          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac.",
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native verification of displaced receivers is in progress."
         },
         {
           "id": "terraweave-impostor-contour",

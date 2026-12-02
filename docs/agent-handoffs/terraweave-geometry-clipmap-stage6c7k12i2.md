@@ -21,3 +21,7 @@ Source-level review and branch publication only. Rechecked git access in this co
 ## Next
 
 Native Pixel Parity: measure actual scene/material/surface depth, albedo/metallic and signed normal/roughness for visible MACRO2/MACRO3 models and selected terrain on Metal and Vulkan; test failure/ordinary recovery. Complete remaining fallback/residual/directional shadow contracts and consolidated build/test acceptance before production.
+
+## Mac verification in progress
+
+On 72e888a518f04c65d97548f8d25cb1311470b635 AppleClang rejected the unqualified Primitive in the clipmap GPU-contract test because both the RHI and model owners declare that name. Qualify the mesh primitive and rerun before native pixel measurements.

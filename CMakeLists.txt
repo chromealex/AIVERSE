@@ -5806,6 +5806,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_rt_deform_visibility_caster_test PRIVATE aiverse_runtime)
     add_test(NAME rt_deform_visibility_caster COMMAND aiverse_rt_deform_visibility_caster_test)
     set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
+    if(AIVERSE_PLATFORM STREQUAL "macos" AND AIVERSE_BUILD_STRATA)
+        add_executable(aiverse_terraweave_mixed_luma_scene_metal_test tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+        target_compile_definitions(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE_TERRAIN_TEST_METAL=1)
+        target_include_directories(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu)
+        add_test(NAME terraweave_mixed_luma_scene_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test)
+        set_tests_properties(terraweave_mixed_luma_scene_metal PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Metal;GPU")
+    endif()
     if(AIVERSE_VULKAN)
         add_executable(aiverse_rt_deform_visibility_vulkan_test tests/render/rt_deform_visibility_vulkan.cpp)
         target_include_directories(aiverse_rt_deform_visibility_vulkan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -5825,7 +5836,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_include_directories(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
             target_link_libraries(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
-                aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_gfx_vulkan)
+                aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu aiverse_gfx_vulkan)
             add_test(NAME terraweave_mixed_luma_scene_vulkan
                 COMMAND aiverse_terraweave_mixed_luma_scene_vulkan_test)
             set_tests_properties(terraweave_mixed_luma_scene_vulkan PROPERTIES

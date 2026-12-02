@@ -36,7 +36,7 @@ void posedDrawCasterSource(){
     model.indices={0,1,2};
     model.materials.resize(1);model.nodes.resize(3);model.nodes[0].mesh=0;model.nodes[0].skin=0;
     model.bindWorld.resize(3);model.meshes.resize(1);model.meshes[0].deformable=true;
-    Primitive p;p.indexCount=p.vertexCount=3;p.material=0;p.jointPalette={0,1};
+    aiverse::render::Primitive p;p.indexCount=p.vertexCount=3;p.material=0;p.jointPalette={0,1};
     p.morphTargets=1;p.morphDeltas.resize(18);
     for(size_t i=0;i<3;++i)p.morphDeltas[i*6+2]=2.f;
     model.meshes[0].primitives.push_back(p);
