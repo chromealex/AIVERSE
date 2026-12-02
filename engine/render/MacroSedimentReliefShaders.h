@@ -94,7 +94,7 @@ SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
     bool dark=pattern==6u;
     SR2 slope;
     if(dark){
-        SR2 slope=macroSedimentSlope(chart,metric.z,footprint,keys.x,dark);
+        slope=macroSedimentSlope(chart,metric.z,footprint,keys.x,dark);
         SR2 rotated=SR2(0.8*chart.x+0.6*chart.y,-0.6*chart.x+0.8*chart.y);
         SR2 fine=macroSedimentSlope(rotated+SR2(0.31,0.57)*metric.z,metric.z*0.49,
                                    footprint,keys.x^0x73a92f5du,dark);
