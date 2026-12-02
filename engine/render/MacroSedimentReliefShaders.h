@@ -92,12 +92,30 @@ SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
     float footprint=max(max(length(du),length(dv)),max(abs(chart.x),abs(chart.y))*0.00000024);
     if(footprint>=metric.z*0.19)return n;
     bool dark=pattern==6u;
-    SR2 slope=macroSedimentSlope(chart,metric.z,footprint,keys.x,dark);
-    SR2 rotated=SR2(0.8*chart.x+0.6*chart.y,-0.6*chart.x+0.8*chart.y);
-    SR2 fine=macroSedimentSlope(rotated+SR2(0.31,0.57)*metric.z,metric.z*0.49,
-                               footprint,keys.x^0x73a92f5du,dark);
-    slope+=0.7*SR2(0.8*fine.x-0.6*fine.y,0.6*fine.x+0.8*fine.y);
-    slope+=macroSedimentBedform(chart,metric.z*2.5,footprint,keys.x^0x2479ccafu,dark);
+    SR2 slope;
+    if(dark){
+        SR2 slope=macroSedimentSlope(chart,metric.z,footprint,keys.x,dark);
+        SR2 rotated=SR2(0.8*chart.x+0.6*chart.y,-0.6*chart.x+0.8*chart.y);
+        SR2 fine=macroSedimentSlope(rotated+SR2(0.31,0.57)*metric.z,metric.z*0.49,
+                                   footprint,keys.x^0x73a92f5du,dark);
+        slope+=0.7*SR2(0.8*fine.x-0.6*fine.y,0.6*fine.x+0.8*fine.y);
+        slope+=macroSedimentBedform(chart,metric.z*2.5,footprint,keys.x^0x2479ccafu,dark);
+    }else{
+        // Sand is compacted in irregular patches. Two near-isotropic fields
+        // give it rounded hollows without a common ridge direction.
+        SR2 p=chart/metric.z;
+        if(max(abs(p.x),abs(p.y))>=262144.0)return n;
+        SR2 u=SR2(0.94,0.38),v=SR2(-0.41,1.02);
+        SR3 hollows=macroSedimentHeight(SR2(dot(p,u),dot(p,v)),keys.x);
+        slope=0.22*(hollows.y*u+hollows.z*v);
+        float fine=1.0-smoothstep(0.028,0.11,footprint/metric.z);
+        if(fine>0.0){
+            SR2 a=SR2(4.67,-3.22),b=SR2(3.41,4.80);
+            SR3 grit=macroSedimentHeight(SR2(dot(p,a),dot(p,b)),keys.x^0xfa619567u);
+            slope+=fine*0.066*(grit.y*a+grit.z*b);
+        }
+        slope*=1.0-smoothstep(0.10,0.19,footprint/metric.z);
+    }
     SR3 area=cross(dx,dy);
     float area2=dot(area,area);
     if(area2<=1e-32)return n;
