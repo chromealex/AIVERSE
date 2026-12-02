@@ -102,9 +102,16 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
             longitudinal=unit(grid[2][len(cols)//2]-grid[0][len(cols)//2])
             longitudinal=unit(longitudinal-lateral*(longitudinal@lateral))
             offset=np.array([((owner*53+j*137)%997)/997.,((owner*31+j*281)%991)/991.])
-            for row in (0,1):
-                for i in range(len(cols)-1):
-                    for fan in (((row,i),(row,i+1),(row+1,i+1)),((row,i),(row+1,i+1),(row+1,i))):
+            # Concentrate triangles on the visible curved lip: three buried
+            # root vertices feed five shoulder samples and nine edge samples.
+            for row,stride in enumerate((4,2)):
+                for i in range(0,len(cols)-1,stride):
+                    mid=i+stride//2
+                    end=i+stride
+                    strip=(((row,i),(row,end),(row+1,mid)),
+                           ((row,end),(row+1,end),(row+1,mid)),
+                           ((row,i),(row+1,mid),(row+1,i)))
+                    for segment,fan in enumerate(strip):
                         tri=[grid[v][u] for v,u in fan]
                         n=unit(np.cross(tri[1]-tri[0],tri[2]-tri[0]))
                         if n@radial(a)<0:fan=fan[::-1];tri=tri[::-1];n=-n
@@ -117,7 +124,7 @@ def emit_seed_cones(species,origin,materials,nodes,meshes,add_mesh,push,out,tex)
                             # the wood and paler at its exposed free margin.
                             light=(.51,.83,1.09)[v]*shade
                             colors.append((light,light*(.96+.025*v),light*(.87+.05*v),1.))
-                        if row==1 and i==len(cols)//2 and fan[0][1]==i:
+                        if row==1 and i==len(cols)//2 and segment==0:
                             samples.append([np.mean(tri,axis=0).tolist(),n.tolist()])
         subjects.append(dict(owner=owner,station=station,root=base.tolist(),axis=axis.tolist(),
                              length=length,radius=radius,scales=count,surfaceSamples=samples))
