@@ -79,6 +79,9 @@ if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
       --scene "$SCENE/scene-backlight-$side.json" --profile hdr --camera 0 \
       --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/$side.json" --capture "$SSS_CAP/$side.ppm"
   done
+  AIVERSE_SHADOW_SAMPLE=0 AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
+    --scene "$SCENE/scene-backlight-on.json" --profile hdr --camera 0 \
+    --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/unshadowed.json" --capture "$SSS_CAP/unshadowed.ppm"
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"
 fi
 if [ "$MODE" = backlight ]; then

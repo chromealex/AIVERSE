@@ -434,6 +434,23 @@ namespace aiverse::render::shaders {
     "    vec2(-0.29853255, 0.78175370), vec2(-0.31085520, -0.78546678), vec2(0.76719649, 0.37279801), vec2(-0.82576636, 0.24579628),\n" \
     "    vec2(0.44750035, -0.74678107), vec2(0.17638381, 0.86228870), vec2(-0.72078458, -0.52266675), vec2(0.89551311, -0.10274371),\n" \
     "    vec2(-0.59891828, 0.68988219), vec2(-0.02475624, -0.92716389), vec2(0.65623978, 0.67904063), vec2(-0.96645424, -0.05887443));\n" \
+    "// Subtexel contact: a sloping receiver has a different comparison depth\n" \
+    "// at each stored texel centre. Interpolate the four tested coverages.\n" \
+    "float sunPlaneCoverage(vec2 uv, float depth, vec2 gradient) {\n" \
+    "#if defined(AIVERSE_HW_SHADOW)\n" \
+    "    return sunCompare(uv, depth);\n" \
+    "#else\n" \
+    "    vec2 size = vec2(textureSize(tex0, 0));\n" \
+    "    vec2 p = uv * size - 0.5;\n" \
+    "    vec2 f = fract(p), base = floor(p);\n" \
+    "    vec4 coverage;\n" \
+    "    for (int i = 0; i < 4; ++i) {\n" \
+    "        vec2 tap = (clamp(base + vec2(i & 1, i >> 1), vec2(0), size - 1.0) + 0.5) / size;\n" \
+    "        coverage[i] = step(depth + dot(gradient, tap - uv), sunDepth(tap));\n" \
+    "    }\n" \
+    "    return mix(mix(coverage.x, coverage.y, f.x), mix(coverage.z, coverage.w, f.x), f.y);\n" \
+    "#endif\n" \
+    "}\n" \
     "float shadowAtSurfaceMetric(vec3 wpos, vec3 n, float diffusion, bool stablePlane) {\n" \
     "    if (u_quality.y < 0.5) return 1.0;\n" \
     "    vec3 L = normalize(u_sunDir.xyz);\n" \
@@ -497,14 +514,21 @@ namespace aiverse::render::shaders {
     "        float gap = 0.0, blockers = 0.0;\n" \
     "        for (int i = -1; i < 8; ++i) {\n" \
     "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * r;\n" \
-    "            float delta = d + dot(gradient, o) - sunDepth(uv + o);\n" \
+    "            vec2 tap = uv + o;\n" \
+    "            if (stablePlane) {\n" \
+    "                // Raw blocker depth belongs to the nearest stored sample.\n" \
+    "                tap = clamp((floor(tap / u_shadow.w) + 0.5) * u_shadow.w,\n" \
+    "                            vec2(0.5 * u_shadow.w), vec2(1.0 - 0.5 * u_shadow.w));\n" \
+    "            }\n" \
+    "            float delta = d + dot(gradient, tap - uv) - sunDepth(tap);\n" \
     "            if (delta > 0.000001) { gap += delta; blockers += 1.0; }\n" \
     "        }\n" \
-    "        if (blockers == 0.0 && diffusion <= 0.0) return 1.0;\n" \
+    "        if (blockers == 0.0 && diffusion <= 0.0) return stablePlane ? sunPlaneCoverage(uv, d, gradient) : 1.0;\n" \
     "        float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(vec3(u_lightViewProj[0].x, u_lightViewProj[1].x, u_lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
     "        r = clamp(penumbra, min(r, u_shadow.w * 0.5), r);\n" \
+    "        if (stablePlane && diffusion <= 0.0 && r <= u_shadow.w) return sunPlaneCoverage(uv, d, gradient);\n" \
     "    }\n" \
     "    // Per-pixel rotation requires temporal resolve; without it the noise remains visible as stipple.\n" \
     "    // Without TAA use a denser tapered disk; small temporal kernels keep a fixed disk.\n" \
@@ -588,6 +612,19 @@ namespace aiverse::render::shaders {
     "    float2(-0.29853255, 0.78175370), float2(-0.31085520, -0.78546678), float2(0.76719649, 0.37279801), float2(-0.82576636, 0.24579628),\n" \
     "    float2(0.44750035, -0.74678107), float2(0.17638381, 0.86228870), float2(-0.72078458, -0.52266675), float2(0.89551311, -0.10274371),\n" \
     "    float2(-0.59891828, 0.68988219), float2(-0.02475624, -0.92716389), float2(0.65623978, 0.67904063), float2(-0.96645424, -0.05887443)};\n" \
+    "// Subtexel contact: a sloping receiver has a different comparison depth\n" \
+    "// at each stored texel centre. Interpolate the four tested coverages.\n" \
+    "static float sunPlaneCoverage(depth2d<float> sm, float2 uv, float depth, float2 gradient) {\n" \
+    "    float2 size = float2(sm.get_width(), sm.get_height());\n" \
+    "    float2 p = uv * size - 0.5;\n" \
+    "    float2 f = fract(p), base = floor(p);\n" \
+    "    float4 coverage;\n" \
+    "    for (int i = 0; i < 4; ++i) {\n" \
+    "        float2 tap = (clamp(base + float2(i & 1, i >> 1), float2(0), size - 1.0) + 0.5) / size;\n" \
+    "        coverage[i] = step(depth + dot(gradient, tap - uv), sunDepth(sm, tap));\n" \
+    "    }\n" \
+    "    return mix(mix(coverage.x, coverage.y, f.x), mix(coverage.z, coverage.w, f.x), f.y);\n" \
+    "}\n" \
     "static float shadowAtSurfaceMetric(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, bool stablePlane) {\n" \
     "    if (f.quality.y < 0.5) return 1.0;\n" \
     "    float3 L = normalize(f.sunDir.xyz);\n" \
@@ -643,14 +680,21 @@ namespace aiverse::render::shaders {
     "        float gap = 0.0, blockers = 0.0;\n" \
     "        for (int i = -1; i < 8; ++i) {\n" \
     "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * r;\n" \
-    "            float delta = d + dot(gradient, o) - sunDepth(sm, uv + o);\n" \
+    "            float2 tap = uv + o;\n" \
+    "            if (stablePlane) {\n" \
+    "                // Raw blocker depth belongs to the nearest stored sample.\n" \
+    "                tap = clamp((floor(tap / f.shadow.w) + 0.5) * f.shadow.w,\n" \
+    "                            float2(0.5 * f.shadow.w), float2(1.0 - 0.5 * f.shadow.w));\n" \
+    "            }\n" \
+    "            float delta = d + dot(gradient, tap - uv) - sunDepth(sm, tap);\n" \
     "            if (delta > 0.000001) { gap += delta; blockers += 1.0; }\n" \
     "        }\n" \
-    "        if (blockers == 0.0 && diffusion <= 0.0) return 1.0;\n" \
+    "        if (blockers == 0.0 && diffusion <= 0.0) return stablePlane ? sunPlaneCoverage(sm, uv, d, gradient) : 1.0;\n" \
     "        float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
     "        r = clamp(penumbra, min(r, f.shadow.w * 0.5), r);\n" \
+    "        if (stablePlane && diffusion <= 0.0 && r <= f.shadow.w) return sunPlaneCoverage(sm, uv, d, gradient);\n" \
     "    }\n" \
     "    // Receiver-only spread approximates surface fibres; it never changes caster geometry.\n" \
     "    if (diffusion > 0.0) {\n" \
