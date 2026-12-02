@@ -497,6 +497,8 @@ struct Bench {
                         reviewFly.setTerrain(std::move(mesh),float(clearance));
                         reviewCamera=reviewFly.camera();
                     }
+                    macroHud.setMaterialGroups(*model, config["reviewGrainGroups"]);
+                    if(!macroHud.groups.empty())renderer.inspectMacroMaterials(*model);
                     if(!macroHud.snapshot(*model))
                         std::fprintf(stderr,"[macro-hud] %s\n",macroHud.reason.c_str());
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS

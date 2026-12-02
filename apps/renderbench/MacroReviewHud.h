@@ -20,7 +20,34 @@ struct MacroReviewHud {
     render::ImGuiLayer ui;
     bool ready=false,shown=true,sourceValid=false;
     std::string reason="no granular chart snapshot";
+    struct MaterialGroup {
+        std::string label;
+        std::vector<size_t> materials;
+        std::array<uint64_t,4> tiers{};
+    };
+    std::vector<MaterialGroup> groups;
+    std::vector<std::string> materialNames;
+    std::vector<size_t> sourceMaterials;
     std::vector<render::macro::GrainEstimateTriangle> source;
+    void setMaterialGroups(const render::Model& model,const Json& definitions){
+        groups.clear();materialNames.clear();
+        for(const auto& mat:model.materials)materialNames.push_back(mat.name);
+        for(const auto& definition:definitions.items()){
+            MaterialGroup group;group.label=definition.getStr("label");
+            for(const auto& value:definition["materials"].items()){
+                auto it=std::find(materialNames.begin(),materialNames.end(),value.str());
+                if(it==materialNames.end())throw std::runtime_error("unknown review grain material");
+                group.materials.push_back(size_t(it-materialNames.begin()));
+            }
+            if(group.label.empty()||group.materials.empty())throw std::runtime_error("empty review grain group");
+            groups.push_back(std::move(group));
+        }
+    }
+    std::string centreMaterial()const{
+        if(!estimate.centreTriangle || *estimate.centreTriangle>=sourceMaterials.size())return {};
+        auto index=sourceMaterials[*estimate.centreTriangle];
+        return index<materialNames.size()?materialNames[index]:std::string{};
+    }
     render::macro::GrainFrustumEstimate estimate;
     std::array<uint64_t,4> sandTiers{},allTiers{};
     uint64_t frames=0,drawCalls=0,submittedModelTriangles=0;
@@ -42,7 +69,7 @@ struct MacroReviewHud {
     // is malformed, animated, or exceeds the diagnostic CPU budget.
     bool snapshot(const render::Model& model){
         using namespace render;
-        source.clear();sourceValid=false;estimate={};
+        source.clear();sourceMaterials.clear();sourceValid=false;estimate={};
         if(model.bindWorld.size()!=model.nodes.size())return reject("unfinalized model");
         for(size_t n=0;n<model.nodes.size();++n){
             const auto& node=model.nodes[n];
@@ -108,7 +135,7 @@ struct MacroReviewHud {
                     if(t.mixedSitesPerChartM2&&std::all_of(t.mixedSitesPerChartM2->begin(),
                        t.mixedSitesPerChartM2->end(),[](double rate){return rate==0.;}))continue;
                     if(!std::isfinite(t.chartArea))return reject("nonfinite chart area");
-                    if(t.chartArea>0)source.push_back(t);
+                    if(t.chartArea>0){source.push_back(t);sourceMaterials.push_back(size_t(primitive.material));}
                 }
             }
         }
@@ -211,6 +238,13 @@ struct MacroReviewHud {
         speed=flySpeed;nearMetres=camera.zNear;macroOn=enabled;
         shadowTexel=renderer.shadowWorldTexelMetres();
         sandTiers=renderer.macroGranularDetailDraws();allTiers=renderer.macroDetailDraws();
+        const auto& materialTiers=renderer.inspectedMacroTiers();
+        for(auto& group:groups){
+            group.tiers={};
+            for(auto index:group.materials)if(index<materialTiers.size())
+                for(size_t t=0;t<4;++t)group.tiers[t]+=materialTiers[index][t];
+            if(group.label=="Sand")sandTiers=group.tiers; // compatibility for earlier review reports
+        }
         drawCalls=renderer.drawCalls();submittedModelTriangles=renderer.modelStats().triangles;
         sky=post.stats().physicalSkyEncoded;temporal=post.stats().temporalResolved;
         focus=post.stats().macroFocusEncoded;gi=renderer.dynamicGiOverlayEnabled();
@@ -240,16 +274,20 @@ struct MacroReviewHud {
                 else ImGui::Text("Surface: %.4f m2",estimate.worldAreaM2);
                 ImGui::Text("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
                 if(estimate.centreChartMetres>0)
-                    ImGui::Text("Centre ray to sand: %.4f m",estimate.centreChartMetres);
-                else ImGui::TextDisabled("Centre ray to sand: no chart");
+                    ImGui::Text("Centre chart: %s (%.2f mm)",centreMaterial().c_str(),estimate.centreChartMetres*1000.);
+                else ImGui::TextDisabled("Centre ray: no granular chart");
                 ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
             }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());
             ImGui::Separator();
-            ImGui::Text("Sand draw tiers: %s  |  Scene peak: %s",macroOn?submittedTiers(sandTiers).c_str():"Off",
-                macroOn?tierName(highest(allTiers)):"Off");
+            ImGui::Text("Scene peak: %s",macroOn?tierName(highest(allTiers)):"Off");
             ImGui::TextDisabled("Encoded submissions  Base / M1 / M2 / M3");
-            ImGui::Text("Sand  %llu / %llu / %llu / %llu",(unsigned long long)sandTiers[0],
-                (unsigned long long)sandTiers[1],(unsigned long long)sandTiers[2],(unsigned long long)sandTiers[3]);
+            if(groups.empty())ImGui::Text("Granular draws: %s",submittedTiers(sandTiers).c_str());
+            for(const auto& group:groups){
+                const auto& t=group.tiers;
+                ImGui::Text("%s  %llu / %llu / %llu / %llu  (%s)",group.label.c_str(),
+                    (unsigned long long)t[0],(unsigned long long)t[1],(unsigned long long)t[2],
+                    (unsigned long long)t[3],macroOn?submittedTiers(t).c_str():"Off");
+            }
             ImGui::Text("All      %llu / %llu / %llu / %llu",(unsigned long long)allTiers[0],
                 (unsigned long long)allTiers[1],(unsigned long long)allTiers[2],(unsigned long long)allTiers[3]);
             ImGui::Text("Draw calls: %s | model tris: %s",count(double(drawCalls)).c_str(),count(double(submittedModelTriangles)).c_str());
@@ -276,6 +314,14 @@ struct MacroReviewHud {
         j.set("gpuWholeFrameMs",freshGpu()?Json::number(gpuMs,6):Json());
         j.set("gpuSamples",Json::number(int64_t(gpuSamples)));j.set("gpuRejected",Json::number(int64_t(gpuRejected)));
         j.set("uiReady",Json::fromBool(ready));j.set("width",Json::number(int64_t(width)));j.set("height",Json::number(int64_t(height)));
+        j.set("centreChartMaterial",Json::string(centreMaterial()));
+        Json groupCounts=Json::object();
+        for(const auto& group:groups){
+            Json counts=Json::array();
+            for(auto n:group.tiers)counts.push(Json::number(int64_t(n)));
+            groupCounts.set(group.label,counts);
+        }
+        j.set("materialGroupDetailDraws",groupCounts);
         Json sand=Json::array(),all=Json::array();
         for(auto n:sandTiers)sand.push(Json::number(int64_t(n)));
         for(auto n:allTiers)all.push(Json::number(int64_t(n)));

@@ -31,6 +31,7 @@ struct GrainFrustumEstimate {
     bool valid=false;
     double chartAreaM2=0,worldAreaM2=0,expectedSites=0,projectedPixels=0;
     size_t clippedTriangles=0;
+    std::optional<size_t> centreTriangle;
     double centreChartMetres=0; // nearest chart on the centre ray, before other geometry
 };
 namespace estimate_detail {
@@ -122,8 +123,10 @@ inline GrainFrustumEstimate estimateGrainsInFrustum(std::span<const GrainEstimat
             if(denom!=0){
                 const double depth=estimateDot(n,t.points[0]-v.eye)/denom;
                 if(depth>=v.nearMetres&&depth<=v.farMetres&&
-                   (result.centreChartMetres==0||depth<result.centreChartMetres))
+                   (result.centreChartMetres==0||depth<result.centreChartMetres)){
                     result.centreChartMetres=depth;
+                    result.centreTriangle=size_t(&t-triangles.data());
+                }
             }
         }
         const double area=t.chartArea*fraction;

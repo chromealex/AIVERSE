@@ -48,6 +48,9 @@ int main(){
     assert(estimateGrainsInFrustum(std::span(&beside,1),v).centreChartMetres==0);
     std::array layered={square[0],micro[1],beside};
     assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
+    assert(estimateGrainsInFrustum(layered,v).centreTriangle==1);
+    std::swap(layered[0],layered[1]);
+    assert(estimateGrainsInFrustum(layered,v).centreTriangle==0);
     std::reverse(layered.begin(),layered.end());
     assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
     // Near clipping removes a low-density corner. Simply averaging the

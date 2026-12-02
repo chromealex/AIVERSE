@@ -1694,6 +1694,13 @@ public:
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
     const std::array<uint64_t,4>& macroWindDetailDraws()const noexcept{return macroWindDetailDraws_;}
     const std::array<uint64_t,4>& macroThinDetailDraws()const noexcept{return macroThinDetailDraws_;}
+    // Optional per-material counters for the inspected model, using the same
+    // encoded draw events as the aggregate counters. No per-draw allocation.
+    void inspectMacroMaterials(const Model& model){
+        macroInspectedModel_=&model;
+        macroInspectedTiers_.assign(model.materials.size(),{});
+    }
+    const auto& inspectedMacroTiers()const noexcept{return macroInspectedTiers_;}
     const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macroGranularDetailDraws_;}
     uint64_t macroSlabDraws()const noexcept{return macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
@@ -2744,6 +2751,8 @@ private:
     macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
+    const Model* macroInspectedModel_=nullptr;
+    std::vector<std::array<uint64_t,4>> macroInspectedTiers_;
     std::array<uint64_t,4> macroDetailDraws_{},macroThinDetailDraws_{},macroGranularDetailDraws_{},macroWindDetailDraws_{};
     bool macroSlabCaptureReady_=false;
     uint64_t macroSlabDraws_=0;

@@ -3081,6 +3081,8 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
     const uint32_t tier=macro::logicalScreenDetail(appliedMacro);
     if(item.mat->macro.mode!=macro::MaterialMode::Off){
         ++macroDetailDraws_[tier];
+        if(item.model==macroInspectedModel_ && size_t(item.materialIndex)<macroInspectedTiers_.size())
+            ++macroInspectedTiers_[size_t(item.materialIndex)][tier];
         if(item.mat->macro.mode==macro::MaterialMode::Granular)++macroGranularDetailDraws_[tier];
         if(item.mat->shaderGraph==wind::windRigGraph())++macroWindDetailDraws_[tier];
         if(subsurfaceShaderActive(*item.mat)&&effectiveSubsurface(*item.mat).mode==SubsurfaceMode::Thin)
