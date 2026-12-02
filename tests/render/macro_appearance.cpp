@@ -245,6 +245,8 @@ static void testSedimentPigments(){
     assert(greatestLight>.08&&greatestDark>.015);
     sample.footprintMetres=.000001;AppearanceResult fine;
     assert(evaluateAppearance(p,sample,fine)&&fine.evaluatedBands==1);
+    auto oneBand=p;oneBand.appearance.maxOctaves=1;
+    assert(evaluateAppearance(oneBand,sample,fine)&&fine.evaluatedBands==0&&same(fine.baseLinear,sample.baseLinear));
     for(double limit:{.00055,.0025}){
         AppearanceResult below,above;
         sample.footprintMetres=p.appearance.firstScaleMetres*limit*(1.-1.e-5);

@@ -78,10 +78,11 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
     const double meso=sediment?smooth(std::clamp((ratio-.00055)/(.0025-.00055),0.,1.)):1.;
     double fine=0.;
     if(meso<1.){
-        const double fineScale=std::min(double(p.firstScaleMetres),32.*p.minScaleMetres);
+        const double lastBand=std::ldexp(double(p.firstScaleMetres),1-int(p.maxOctaves));
+        const double fineScale=std::min(double(p.firstScaleMetres),std::max(lastBand,32.*p.minScaleMetres));
         const double fineRatio=s.footprintMetres/fineScale;
         Cell local;
-        if(fineRatio<.5&&cell(s.uMetres,s.vMetres,fineScale,local)){
+        if(fineScale<p.firstScaleMetres*.125&&fineRatio<.5&&cell(s.uMetres,s.vMetres,fineScale,local)){
             fine=.16*p.strength*s.mask*(1.-smooth(std::clamp((fineRatio-.125)/.375,0.,1.)))*
                 noise(local,seed^0x23ccb491u,0);
             next.evaluatedBands=1;

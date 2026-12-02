@@ -62,9 +62,10 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     float meso=sediment?smoothstep(0.00055,0.0025,footprint/metric.z):1.0;
     float fine=0.0;
     if(meso<1.0){
-        float fineScale=min(metric.z,metric.w*32.0);
+        float lastBand=metric.z*exp2(1.0-float(bands));
+        float fineScale=min(metric.z,max(lastBand,metric.w*32.0));
         vec2 q=p/fineScale;
-        if(footprint<0.5*fineScale&&max(abs(q.x),abs(q.y))<1048576.0){
+        if(fineScale<metric.z*0.125&&footprint<0.5*fineScale&&max(abs(q.x),abs(q.y))<1048576.0){
             vec2 t=q-floor(q);t=t*t*(3.0-2.0*t);
             fine=0.16*detail.x*(1.0-smoothstep(0.125,0.5,footprint/fineScale))*
                 macroNoise(keys.x^0x23ccb491u,ivec2(floor(q)),t,0u);
@@ -321,9 +322,10 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     float meso=sediment?smoothstep(0.00055f,0.0025f,footprint/metric.z):1.0f;
     float fine=0.0f;
     if(meso<1.0f){
-        float fineScale=min(metric.z,metric.w*32.0f);
+        float lastBand=metric.z*exp2(1.0f-float(bands));
+        float fineScale=min(metric.z,max(lastBand,metric.w*32.0f));
         float2 q=p/fineScale;
-        if(footprint<0.5f*fineScale&&max(abs(q.x),abs(q.y))<1048576.0f){
+        if(fineScale<metric.z*0.125f&&footprint<0.5f*fineScale&&max(abs(q.x),abs(q.y))<1048576.0f){
             float2 t=q-floor(q);t=t*t*(3.0f-2.0f*t);
             fine=0.16f*detail.x*(1.0f-smoothstep(0.125f,0.5f,footprint/fineScale))*
                 macroNoise(keys.x^0x23ccb491u,int2(floor(q)),t,0u);
