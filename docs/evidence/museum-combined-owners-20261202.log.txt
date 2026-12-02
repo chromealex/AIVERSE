@@ -1,0 +1,442 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+      Start 124: rt_scene_contract
+ 1/21 Test #124: rt_scene_contract .......................   Passed    0.19 sec
+      Start 164: splash_boot_steps
+ 2/21 Test #164: splash_boot_steps .......................   Passed    0.26 sec
+      Start 315: reflection_probes_unit
+ 3/21 Test #315: reflection_probes_unit ..................   Passed    0.17 sec
+      Start 319: virtual_texture_pack
+ 4/21 Test #319: virtual_texture_pack ....................   Passed    0.83 sec
+      Start 331: virtual_texture_pages
+ 5/21 Test #331: virtual_texture_pages ...................   Passed    0.16 sec
+      Start 332: virtual_texture_page_table
+ 6/21 Test #332: virtual_texture_page_table ..............   Passed    0.16 sec
+      Start 333: virtual_texture_streamer
+ 7/21 Test #333: virtual_texture_streamer ................   Passed    0.19 sec
+      Start 334: virtual_texture_mip_pipeline
+ 8/21 Test #334: virtual_texture_mip_pipeline ............   Passed    0.29 sec
+      Start 335: virtual_texture_disk_queue
+ 9/21 Test #335: virtual_texture_disk_queue ..............   Passed    0.20 sec
+      Start 336: virtual_texture_file_streamer
+10/21 Test #336: virtual_texture_file_streamer ...........   Passed    0.27 sec
+      Start 337: virtual_texture_prefetch
+11/21 Test #337: virtual_texture_prefetch ................   Passed    0.18 sec
+      Start 338: virtual_texture_feedback
+12/21 Test #338: virtual_texture_feedback ................   Passed    0.16 sec
+      Start 339: virtual_texture_feedback_pass
+13/21 Test #339: virtual_texture_feedback_pass ...........   Passed    0.17 sec
+      Start 341: virtual_texture_feedback_shaders
+14/21 Test #341: virtual_texture_feedback_shaders ........   Passed    0.29 sec
+      Start 342: virtual_texture_sampling_glsl
+15/21 Test #342: virtual_texture_sampling_glsl ...........   Passed    0.31 sec
+      Start 343: virtual_texture_sampling_vulkan_spirv
+16/21 Test #343: virtual_texture_sampling_vulkan_spirv ...   Passed    0.32 sec
+      Start 344: virtual_texture_feedback_msl
+17/21 Test #344: virtual_texture_feedback_msl ............   Passed    0.80 sec
+      Start 345: virtual_texture_sampling_msl
+18/21 Test #345: virtual_texture_sampling_msl ............   Passed    1.21 sec
+      Start 430: terraweave_forest_scene
+19/21 Test #430: terraweave_forest_scene .................   Passed    7.06 sec
+      Start 468: lighting_model_vt_shader_injection
+20/21 Test #468: lighting_model_vt_shader_injection ......   Passed    0.16 sec
+      Start 485: lighting_lumaweave_exact
+21/21 Test #485: lighting_lumaweave_exact ................   Passed    0.21 sec
+
+100% tests passed, 0 tests failed out of 21
+
+Label Time Summary:
+Lighting      =   0.55 sec*proc (3 tests)
+Render        =   0.19 sec*proc (1 test)
+Renderer3D    =   0.17 sec*proc (1 test)
+
+Total Test time (real) =  13.63 sec
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration
+    Start 664: studio_metal_lighting
+1/2 Test #664: studio_metal_lighting ............   Passed   15.34 sec
+    Start 667: studio_render_lighting
+2/2 Test #667: studio_render_lighting ...........   Passed    0.93 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+EDITOR      =  16.27 sec*proc (2 tests)
+LIGHTING    =  15.34 sec*proc (1 test)
+
+Total Test time (real) =  16.31 sec
+range_pickup peak 0.221
+range_putdown peak 0.259
+switch_on peak 0.187
+switch_off peak 0.175
+range_shot peak 0.514
+range_shot peak 0.514
+museum_range_content_test: all checks passed
+== /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb
+ nodes 99 meshes 4 materials 2 images 7 skins 1 clips 5 vertices 24386
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: material 'arms': specular-glossiness texture approximated by factors
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: material 'Material': specular-glossiness texture approximated by factors
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: mesh 'arms_arms_0': TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: mesh 'xd_frame_Material_0': TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: mesh 'xd_frame.001_Material_0': TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/fps_pistol_animations.glb: mesh 'xd_frame.002_Material_0': TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)
+ bounds bind [-0.395 -0.127 -0.368] .. [0.492 0.337 0.522]
+ material arms base 1.00 1.00 1.00 metal 0.00 rough 0.00 tex 0/-1/2 alpha 0
+ material Material base 1.00 1.00 1.00 metal 0.00 rough 0.00 tex 4/-1/6 alpha 0
+ skin 0 joints 81
+ mesh 0 arms_arms_0: 14852 tris, palette 50, material 0
+ mesh 1 xd_frame_Material_0: 8139 tris, palette 1, material 1
+ mesh 2 xd_frame.001_Material_0: 4697 tris, palette 1, material 1
+ mesh 3 xd_frame.002_Material_0: 4982 tris, palette 1, material 1
+ node   0 Sketchfab_model                          parent  -1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 -0.00] z[0.00 1.00 -0.00]
+ node   1 3ab9f780f2294ec8ba398c31f25c6b54.fbx     parent   0 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   2 Object_2                                 parent   1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   3 RootNode                                 parent   2 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   4 arms                                     parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   5 Armature                                 parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   6 Object_6                                 parent   5 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   7 _rootJoint                               parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   8 Object_8                                 parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 -0.00 -1.00]
+ node   9 Object_9                                 parent   6 mesh  0 skin  0 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  10 Root_01                                  parent   7 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 -0.00 1.00]
+ node  11 Arm_L_02                                 parent  10 mesh -1 skin -1 at [0.000 0.216 0.000] x[0.06 0.24 0.97] z[0.24 0.94 -0.25]
+ node  12 UpArm_L_03                               parent  11 mesh -1 skin -1 at [0.189 0.167 0.000] x[0.65 -0.44 0.62] z[0.63 -0.14 -0.76]
+ node  13 Forearm_L_04                             parent  12 mesh -1 skin -1 at [0.105 -0.010 -0.037] x[0.75 -0.55 0.36] z[-0.44 -0.83 -0.35]
+ node  14 BoneTwist_03.L_05                        parent  13 mesh -1 skin -1 at [0.105 -0.010 -0.037] x[0.75 -0.55 0.36] z[-0.44 -0.83 -0.35]
+ node  15 BoneTwist_02.L_06                        parent  14 mesh -1 skin -1 at [0.056 -0.020 0.048] x[0.21 -0.98 0.00] z[-0.85 -0.18 -0.50]
+ node  16 BoneTwist_01.L_07                        parent  15 mesh -1 skin -1 at [0.008 -0.030 0.134] x[-0.64 -0.63 -0.44] z[-0.59 0.77 -0.24]
+ node  17 BoneTwist_01.L_end_062                   parent  16 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[-0.64 -0.63 -0.44] z[-0.59 0.77 -0.24]
+ node  18 Arm_R_08                                 parent  10 mesh -1 skin -1 at [0.000 0.216 0.000] x[0.06 -0.24 -0.97] z[-0.24 0.94 -0.25]
+ node  19 UpArm_R_09                               parent  18 mesh -1 skin -1 at [-0.189 0.167 0.000] x[0.63 -0.18 -0.76] z[-0.70 0.30 -0.65]
+ node  20 Forearm_R_010                            parent  19 mesh -1 skin -1 at [-0.258 -0.020 -0.013] x[0.80 -0.15 -0.59] z[-0.03 -0.98 0.22]
+ node  21 BoneTwist_03.R_011                       parent  20 mesh -1 skin -1 at [-0.258 -0.020 -0.013] x[0.80 -0.15 -0.59] z[-0.03 -0.98 0.21]
+ node  22 BoneTwist_02.R_012                       parent  21 mesh -1 skin -1 at [-0.198 -0.005 0.065] x[0.78 -0.33 -0.54] z[-0.18 -0.93 0.32]
+ node  23 BoneTwist_01.R_013                       parent  22 mesh -1 skin -1 at [-0.138 0.010 0.142] x[0.71 -0.55 -0.44] z[-0.36 -0.82 0.44]
+ node  24 BoneTwist_01.R_end_063                   parent  23 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.71 -0.55 -0.44] z[-0.36 -0.82 0.44]
+ node  25 Head_Cam_014                             parent  10 mesh -1 skin -1 at [0.000 0.216 0.000] x[1.00 0.00 -0.00] z[0.00 -0.00 1.00]
+ node  26 Head_Cam_end_064                         parent  25 mesh -1 skin -1 at [0.000 0.260 0.000] x[1.00 0.00 -0.00] z[0.00 -0.00 1.00]
+ node  27 IK_Hand_Cntrl_L_015                      parent  10 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[-0.94 -0.33 -0.08] z[-0.10 0.04 0.99]
+ node  28 Hand_L_016                               parent  27 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[0.47 -0.88 0.07] z[-0.86 -0.48 -0.15]
+ node  29 Bone_L.004_017                           parent  28 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[0.52 -0.85 -0.01] z[-0.85 -0.52 0.12]
+ node  30 Bone_L.005_018                           parent  29 mesh -1 skin -1 at [-0.024 -0.033 0.373] x[0.42 -0.65 0.64] z[-0.84 -0.54 0.01]
+ node  31 Bone_L.006_019                           parent  30 mesh -1 skin -1 at [-0.041 -0.005 0.413] x[0.21 -0.29 0.93] z[-0.85 -0.53 0.03]
+ node  32 Bone_L.007_020                           parent  31 mesh -1 skin -1 at [-0.056 0.019 0.424] x[-0.21 0.37 0.90] z[-0.84 -0.53 0.02]
+ node  33 Bone_L.007_end_065                       parent  32 mesh -1 skin -1 at [-0.075 0.049 0.407] x[-0.21 0.37 0.90] z[-0.84 -0.53 0.02]
+ node  34 Bone_L.008_021                           parent  28 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[0.42 -0.91 0.00] z[-0.90 -0.42 -0.10]
+ node  35 Bone_L.009_022                           parent  34 mesh -1 skin -1 at [-0.055 -0.047 0.371] x[0.26 -0.83 0.50] z[-0.92 -0.37 -0.14]
+ node  36 Bone_L.010_023                           parent  35 mesh -1 skin -1 at [-0.069 -0.026 0.412] x[0.05 -0.40 0.92] z[-0.91 -0.40 -0.13]
+ node  37 Bone_L.011_024                           parent  36 mesh -1 skin -1 at [-0.084 0.003 0.425] x[-0.21 0.29 0.93] z[-0.91 -0.41 -0.07]
+ node  38 Bone_L.011_end_066                       parent  37 mesh -1 skin -1 at [-0.096 0.033 0.413] x[-0.21 0.29 0.93] z[-0.91 -0.41 -0.07]
+ node  39 Bone_L.012_025                           parent  28 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[0.39 -0.92 -0.03] z[-0.88 -0.36 -0.29]
+ node  40 Bone_L.013_026                           parent  39 mesh -1 skin -1 at [-0.080 -0.062 0.366] x[0.14 -0.89 0.42] z[-0.93 -0.27 -0.26]
+ node  41 Bone_L.014_027                           parent  40 mesh -1 skin -1 at [-0.094 -0.047 0.401] x[-0.21 -0.31 0.93] z[-0.92 -0.26 -0.29]
+ node  42 Bone_L.015_028                           parent  41 mesh -1 skin -1 at [-0.106 -0.014 0.409] x[-0.40 0.53 0.75] z[-0.91 -0.31 -0.26]
+ node  43 Bone_L.015_end_067                       parent  42 mesh -1 skin -1 at [-0.109 0.011 0.389] x[-0.40 0.53 0.75] z[-0.91 -0.31 -0.26]
+ node  44 Bone_L.016_029                           parent  28 mesh -1 skin -1 at [-0.041 -0.041 0.219] x[0.89 -0.14 0.43] z[-0.06 -0.98 -0.20]
+ node  45 Bone_L.017_030                           parent  44 mesh -1 skin -1 at [-0.110 -0.065 0.355] x[-0.26 -0.90 0.35] z[-0.85 0.05 -0.52]
+ node  46 Bone_L.018_031                           parent  45 mesh -1 skin -1 at [-0.124 -0.051 0.379] x[-0.51 -0.38 0.77] z[-0.84 0.01 -0.55]
+ node  47 Bone_L.019_032                           parent  46 mesh -1 skin -1 at [-0.130 -0.023 0.389] x[-0.48 0.32 0.81] z[-0.86 -0.01 -0.51]
+ node  48 Bone_L.019_end_068                       parent  47 mesh -1 skin -1 at [-0.126 0.002 0.381] x[-0.48 0.32 0.81] z[-0.86 -0.01 -0.51]
+ node  49 Bone_L.020_033                           parent  28 mesh -1 skin -1 at [-0.042 -0.005 0.283] x[0.68 0.06 -0.73] z[0.44 -0.83 0.35]
+ node  50 Bone_L.021_034                           parent  49 mesh -1 skin -1 at [-0.013 0.023 0.313] x[0.89 0.30 -0.35] z[0.42 -0.84 0.34]
+ node  51 Bone_L.022_035                           parent  50 mesh -1 skin -1 at [-0.005 0.043 0.350] x[0.85 0.50 0.19] z[0.42 -0.84 0.34]
+ node  52 Bone_L.022_end_069                       parent  51 mesh -1 skin -1 at [-0.019 0.052 0.390] x[0.85 0.50 0.19] z[0.42 -0.84 0.34]
+ node  53 IK_PoleTrgt_L_036                        parent  10 mesh -1 skin -1 at [0.358 -0.060 -0.447] x[-0.33 0.58 -0.74] z[-0.82 -0.57 -0.08]
+ node  54 IK_PoleTrgt_L_end_070                    parent  53 mesh -1 skin -1 at [0.405 -0.118 -0.513] x[-0.33 0.58 -0.74] z[-0.82 -0.57 -0.08]
+ node  55 IK_Hand_Cntrl_R_037                      parent  10 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.43 0.90 -0.07] z[-0.04 0.10 0.99]
+ node  56 Hand_R_038                               parent  55 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.82 -0.56 0.10] z[-0.57 -0.82 -0.02]
+ node  57 Bone_R.004_039                           parent  56 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.78 -0.57 0.26] z[-0.62 -0.75 0.23]
+ node  58 Bone_R.005_040                           parent  57 mesh -1 skin -1 at [-0.088 0.078 0.365] x[0.85 -0.46 -0.25] z[-0.46 -0.89 0.05]
+ node  59 Bone_R.006_00                            parent  58 mesh -1 skin -1 at [-0.076 0.075 0.415] x[0.73 -0.42 -0.54] z[-0.46 -0.89 0.07]
+ node  60 Bone_R.007_041                           parent  59 mesh -1 skin -1 at [-0.061 0.069 0.440] x[0.05 -0.09 -0.99] z[-0.46 -0.89 0.06]
+ node  61 Bone_R.007_end_071                       parent  60 mesh -1 skin -1 at [-0.025 0.051 0.444] x[0.05 -0.09 -0.99] z[-0.46 -0.89 0.06]
+ node  62 Bone_R.008_042                           parent  56 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.85 -0.48 0.21] z[-0.50 -0.86 0.06]
+ node  63 Bone_R.009_043                           parent  62 mesh -1 skin -1 at [-0.101 0.049 0.368] x[0.75 -0.23 -0.62] z[-0.35 -0.93 -0.07]
+ node  64 Bone_R.010_044                           parent  63 mesh -1 skin -1 at [-0.074 0.036 0.406] x[-0.07 0.09 -0.99] z[-0.38 -0.92 -0.06]
+ node  65 Bone_R.011_045                           parent  64 mesh -1 skin -1 at [-0.041 0.023 0.402] x[-0.87 0.34 -0.36] z[-0.36 -0.93 -0.00]
+ node  66 Bone_R.011_end_072                       parent  65 mesh -1 skin -1 at [-0.030 0.019 0.370] x[-0.87 0.34 -0.36] z[-0.36 -0.93 -0.00]
+ node  67 Bone_R.012_046                           parent  56 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.88 -0.44 0.18] z[-0.43 -0.90 -0.10]
+ node  68 Bone_R.013_047                           parent  67 mesh -1 skin -1 at [-0.110 0.024 0.369] x[0.84 -0.18 -0.51] z[-0.31 -0.93 -0.18]
+ node  69 Bone_R.014_048                           parent  68 mesh -1 skin -1 at [-0.092 0.012 0.403] x[-0.01 0.22 -0.97] z[-0.30 -0.93 -0.21]
+ node  70 Bone_R.015_049                           parent  69 mesh -1 skin -1 at [-0.058 0.002 0.400] x[-0.53 0.19 -0.82] z[-0.20 -0.98 -0.10]
+ node  71 Bone_R.015_end_073                       parent  70 mesh -1 skin -1 at [-0.031 -0.002 0.382] x[-0.53 0.19 -0.82] z[-0.20 -0.98 -0.10]
+ node  72 Bone_R.016_050                           parent  56 mesh -1 skin -1 at [-0.079 0.026 0.219] x[0.92 -0.38 0.14] z[-0.33 -0.90 -0.27]
+ node  73 Bone_R.017_051                           parent  72 mesh -1 skin -1 at [-0.114 -0.006 0.367] x[0.88 -0.10 -0.45] z[-0.20 -0.97 -0.17]
+ node  74 Bone_R.018_052                           parent  73 mesh -1 skin -1 at [-0.102 -0.013 0.393] x[0.35 0.11 -0.93] z[-0.23 -0.95 -0.20]
+ node  75 Bone_R.019_053                           parent  74 mesh -1 skin -1 at [-0.074 -0.022 0.402] x[-0.38 0.24 -0.89] z[-0.25 -0.96 -0.15]
+ node  76 Bone_R.019_end_074                       parent  75 mesh -1 skin -1 at [-0.051 -0.026 0.391] x[-0.38 0.24 -0.89] z[-0.25 -0.96 -0.15]
+ node  77 Bone_R.020_054                           parent  56 mesh -1 skin -1 at [-0.047 0.033 0.285] x[-0.59 -0.18 0.79] z[-0.50 0.85 -0.18]
+ node  78 Bone_R.021_055                           parent  77 mesh -1 skin -1 at [-0.016 0.058 0.315] x[-0.81 -0.41 0.42] z[-0.52 0.83 -0.19]
+ node  79 Bone_R.022_056                           parent  78 mesh -1 skin -1 at [-0.004 0.074 0.353] x[-0.83 -0.55 -0.11] z[-0.52 0.83 -0.19]
+ node  80 Bone_R.022_end_075                       parent  79 mesh -1 skin -1 at [-0.012 0.079 0.396] x[-0.83 -0.55 -0.11] z[-0.52 0.83 -0.19]
+ node  81 IK_PoleTrgt_R_057                        parent  10 mesh -1 skin -1 at [-0.669 -0.060 -0.447] x[-0.33 -0.58 0.74] z[0.82 -0.57 -0.08]
+ node  82 IK_PoleTrgt_R_end_076                    parent  81 mesh -1 skin -1 at [-0.716 -0.118 -0.513] x[-0.33 -0.58 0.74] z[0.82 -0.57 -0.08]
+ node  83 PBody_058                                parent  10 mesh -1 skin -1 at [-0.074 -0.033 0.350] x[0.97 -0.23 -0.09] z[0.02 -0.28 0.96]
+ node  84 Rif_059                                  parent  83 mesh -1 skin -1 at [-0.020 0.113 0.366] x[0.11 -0.01 0.99] z[-0.23 -0.97 0.01]
+ node  85 Rif_end_077                              parent  84 mesh -1 skin -1 at [-0.051 0.121 0.369] x[0.11 -0.01 0.99] z[-0.23 -0.97 0.01]
+ node  86 Trigger_060                              parent  83 mesh -1 skin -1 at [-0.039 0.083 0.428] x[0.97 -0.23 -0.09] z[-0.09 0.00 -1.00]
+ node  87 Trigger_end_078                          parent  86 mesh -1 skin -1 at [-0.048 0.044 0.429] x[0.97 -0.23 -0.09] z[-0.09 0.00 -1.00]
+ node  88 Pmag_061                                 parent  10 mesh -1 skin -1 at [-0.078 -0.036 0.357] x[0.97 -0.25 -0.05] z[0.05 -0.02 1.00]
+ node  89 Pmag_end_079                             parent  88 mesh -1 skin -1 at [-0.059 0.037 0.357] x[0.97 -0.25 -0.05] z[0.05 -0.02 1.00]
+ node  90 Object_90                                parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 -0.00 -1.00]
+ node  91 Object_91                                parent   6 mesh  1 skin  0 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  92 Object_92                                parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 -0.00 -1.00]
+ node  93 Object_93                                parent   6 mesh  2 skin  0 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  94 Object_94                                parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 -0.00 -1.00]
+ node  95 Object_95                                parent   6 mesh  3 skin  0 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  96 xd_frame                                 parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  97 xd_frame.001                             parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  98 xd_frame.002                             parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ clip Armature|FPS_Pistol_Idle             1.983 s, 70 channels, joints [-0.716 -0.118 -0.513] .. [0.405 0.260 0.443]
+ clip Armature|FPS_Pistol_Walk             0.650 s, 73 channels, joints [-0.716 -0.118 -0.513] .. [0.405 0.260 0.444]
+ clip Armature|FPS_Pistol_Fire             0.233 s, 71 channels, joints [-0.716 -0.118 -0.513] .. [0.405 0.260 0.443]
+ clip Armature|FPS_Pistol_Reload_easy      1.317 s, 71 channels, joints [-0.716 -0.562 -0.513] .. [0.405 0.260 0.543]
+ clip Armature|FPS_Pistol_Reload_full      1.650 s, 72 channels, joints [-0.716 -0.399 -0.513] .. [0.405 0.260 0.517]
+ skinned arms_arms_0 @clip0: [-0.326 -0.101 -0.116] .. [0.261 0.196 0.452] front-most [-0.060 0.073 0.452] palette0 joint Bone_R.009_043
+ skinned xd_frame_Material_0 @clip0: [-0.091 -0.006 0.320] .. [-0.015 0.138 0.518] front-most [-0.039 0.100 0.518] palette0 joint PBody_058
+ skinned xd_frame.001_Material_0 @clip0: [-0.066 0.090 0.324] .. [-0.009 0.144 0.517] front-most [-0.045 0.113 0.517] palette0 joint Rif_059
+ skinned xd_frame.002_Material_0 @clip0: [-0.102 -0.039 0.314] .. [-0.037 0.112 0.402] front-most [-0.052 0.097 0.402] palette0 joint Pmag_061
+ clip0 node   0 Sketchfab_model                          [0.000 0.000 0.000]
+ clip0 node   1 3ab9f780f2294ec8ba398c31f25c6b54.fbx     [0.000 0.000 0.000]
+ clip0 node   2 Object_2                                 [0.000 0.000 0.000]
+ clip0 node   3 RootNode                                 [0.000 0.000 0.000]
+ clip0 node   4 arms                                     [0.000 0.000 0.000]
+ clip0 node   5 Armature                                 [0.000 0.000 0.000]
+ clip0 node   6 Object_6                                 [0.000 0.000 0.000]
+ clip0 node   7 _rootJoint                               [0.000 0.000 0.000]
+ clip0 node   8 Object_8                                 [0.000 0.000 0.000]
+ clip0 node   9 Object_9                                 [0.000 0.000 0.000]
+ clip0 node  10 Root_01                                  [0.000 0.000 0.000]
+ clip0 node  11 Arm_L_02                                 [0.000 0.216 0.000]
+ clip0 node  12 UpArm_L_03                               [0.189 0.167 0.000]
+ clip0 node  13 Forearm_L_04                             [0.102 -0.009 -0.036]
+ clip0 node  14 BoneTwist_03.L_05                        [0.102 -0.009 -0.036]
+ clip0 node  15 BoneTwist_02.L_06                        [0.053 -0.018 0.049]
+ clip0 node  16 BoneTwist_01.L_07                        [0.003 -0.028 0.134]
+ clip0 node  17 BoneTwist_01.L_end_062                   [-0.046 -0.037 0.219]
+ clip0 node  18 Arm_R_08                                 [0.000 0.216 0.000]
+ clip0 node  19 UpArm_R_09                               [-0.189 0.167 0.000]
+ clip0 node  20 Forearm_R_010                            [-0.261 -0.018 -0.013]
+ clip0 node  21 BoneTwist_03.R_011                       [-0.261 -0.018 -0.013]
+ clip0 node  22 BoneTwist_02.R_012                       [-0.202 -0.003 0.064]
+ clip0 node  23 BoneTwist_01.R_013                       [-0.142 0.013 0.141]
+ clip0 node  24 BoneTwist_01.R_end_063                   [-0.083 0.029 0.218]
+ clip0 node  25 Head_Cam_014                             [0.000 0.216 0.000]
+ clip0 node  26 Head_Cam_end_064                         [0.000 0.260 0.000]
+ clip0 node  27 IK_Hand_Cntrl_L_015                      [-0.046 -0.037 0.219]
+ clip0 node  28 Hand_L_016                               [-0.046 -0.037 0.219]
+ clip0 node  29 Bone_L.004_017                           [-0.046 -0.037 0.219]
+ clip0 node  30 Bone_L.005_018                           [-0.029 -0.028 0.374]
+ clip0 node  31 Bone_L.006_019                           [-0.046 0.000 0.413]
+ clip0 node  32 Bone_L.007_020                           [-0.061 0.024 0.424]
+ clip0 node  33 Bone_L.007_end_065                       [-0.080 0.054 0.406]
+ clip0 node  34 Bone_L.008_021                           [-0.046 -0.037 0.219]
+ clip0 node  35 Bone_L.009_022                           [-0.060 -0.042 0.371]
+ clip0 node  36 Bone_L.010_023                           [-0.075 -0.021 0.412]
+ clip0 node  37 Bone_L.011_024                           [-0.089 0.009 0.425]
+ clip0 node  38 Bone_L.011_end_066                       [-0.101 0.039 0.413]
+ clip0 node  39 Bone_L.012_025                           [-0.046 -0.037 0.219]
+ clip0 node  40 Bone_L.013_026                           [-0.086 -0.057 0.366]
+ clip0 node  41 Bone_L.014_027                           [-0.100 -0.042 0.401]
+ clip0 node  42 Bone_L.015_028                           [-0.112 -0.009 0.409]
+ clip0 node  43 Bone_L.015_end_067                       [-0.114 0.017 0.389]
+ clip0 node  44 Bone_L.016_029                           [-0.046 -0.037 0.219]
+ clip0 node  45 Bone_L.017_030                           [-0.116 -0.059 0.356]
+ clip0 node  46 Bone_L.018_031                           [-0.129 -0.046 0.379]
+ clip0 node  47 Bone_L.019_032                           [-0.135 -0.018 0.389]
+ clip0 node  48 Bone_L.019_end_068                       [-0.131 0.007 0.381]
+ clip0 node  49 Bone_L.020_033                           [-0.047 -0.001 0.283]
+ clip0 node  50 Bone_L.021_034                           [-0.018 0.027 0.313]
+ clip0 node  51 Bone_L.022_035                           [-0.009 0.047 0.350]
+ clip0 node  52 Bone_L.022_end_069                       [-0.024 0.057 0.390]
+ clip0 node  53 IK_PoleTrgt_L_036                        [0.358 -0.060 -0.447]
+ clip0 node  54 IK_PoleTrgt_L_end_070                    [0.405 -0.118 -0.513]
+ clip0 node  55 IK_Hand_Cntrl_R_037                      [-0.083 0.029 0.218]
+ clip0 node  56 Hand_R_038                               [-0.083 0.029 0.218]
+ clip0 node  57 Bone_R.004_039                           [-0.083 0.029 0.218]
+ clip0 node  58 Bone_R.005_040                           [-0.092 0.084 0.364]
+ clip0 node  59 Bone_R.006_00                            [-0.080 0.080 0.414]
+ clip0 node  60 Bone_R.007_041                           [-0.065 0.074 0.439]
+ clip0 node  61 Bone_R.007_end_071                       [-0.030 0.056 0.443]
+ clip0 node  62 Bone_R.008_042                           [-0.083 0.029 0.218]
+ clip0 node  63 Bone_R.009_043                           [-0.106 0.054 0.367]
+ clip0 node  64 Bone_R.010_044                           [-0.079 0.042 0.405]
+ clip0 node  65 Bone_R.011_045                           [-0.046 0.028 0.402]
+ clip0 node  66 Bone_R.011_end_072                       [-0.035 0.023 0.369]
+ clip0 node  67 Bone_R.012_046                           [-0.083 0.029 0.218]
+ clip0 node  68 Bone_R.013_047                           [-0.115 0.030 0.368]
+ clip0 node  69 Bone_R.014_048                           [-0.097 0.017 0.403]
+ clip0 node  70 Bone_R.015_049                           [-0.063 0.007 0.400]
+ clip0 node  71 Bone_R.015_end_073                       [-0.036 0.003 0.382]
+ clip0 node  72 Bone_R.016_050                           [-0.083 0.029 0.218]
+ clip0 node  73 Bone_R.017_051                           [-0.119 -0.000 0.366]
+ clip0 node  74 Bone_R.018_052                           [-0.107 -0.007 0.393]
+ clip0 node  75 Bone_R.019_053                           [-0.080 -0.016 0.402]
+ clip0 node  76 Bone_R.019_end_074                       [-0.056 -0.021 0.391]
+ clip0 node  77 Bone_R.020_054                           [-0.052 0.037 0.285]
+ clip0 node  78 Bone_R.021_055                           [-0.020 0.062 0.314]
+ clip0 node  79 Bone_R.022_056                           [-0.008 0.079 0.352]
+ clip0 node  80 Bone_R.022_end_075                       [-0.017 0.083 0.395]
+ clip0 node  81 IK_PoleTrgt_R_057                        [-0.669 -0.060 -0.447]
+ clip0 node  82 IK_PoleTrgt_R_end_076                    [-0.716 -0.118 -0.513]
+ clip0 node  83 PBody_058                                [-0.079 -0.028 0.350]
+ clip0 node  84 Rif_059                                  [-0.024 0.118 0.364]
+ clip0 node  85 Rif_end_077                              [-0.054 0.126 0.367]
+ clip0 node  86 Trigger_060                              [-0.043 0.089 0.427]
+ clip0 node  87 Trigger_end_078                          [-0.053 0.050 0.428]
+ clip0 node  88 Pmag_061                                 [-0.083 -0.031 0.357]
+ clip0 node  89 Pmag_end_079                             [-0.063 0.042 0.357]
+ clip0 node  90 Object_90                                [0.000 0.000 0.000]
+ clip0 node  91 Object_91                                [0.000 0.000 0.000]
+ clip0 node  92 Object_92                                [0.000 0.000 0.000]
+ clip0 node  93 Object_93                                [0.000 0.000 0.000]
+ clip0 node  94 Object_94                                [0.000 0.000 0.000]
+ clip0 node  95 Object_95                                [0.000 0.000 0.000]
+ clip0 node  96 xd_frame                                 [0.000 0.000 0.000]
+ clip0 node  97 xd_frame.001                             [0.000 0.000 0.000]
+ clip0 node  98 xd_frame.002                             [0.000 0.000 0.000]
+== /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/t77_handgun.glb
+ nodes 18 meshes 1 materials 1 images 3 skins 1 clips 1 vertices 13447
+ warning: /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/t77_handgun.glb: mesh 'preview_t77_T77_0': TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)
+ bounds bind [-0.092 -0.182 -0.131] .. [0.016 0.065 0.167]
+ material material base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 0/1/2 alpha 0
+ skin 0 joints 9
+ mesh 0 preview_t77_T77_0: 20014 tris, palette 6, material 0
+ node   0 Sketchfab_model                          parent  -1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 -0.00] z[0.00 1.00 -0.00]
+ node   1 9eeb3bf23fc94df38e1c58f3ef6b6171.fbx     parent   0 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   2 Object_2                                 parent   1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   3 RootNode                                 parent   2 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 0.00 1.00]
+ node   4 preview_t77                              parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   5 t77_rig                                  parent   3 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   6 Object_6                                 parent   5 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   7 _rootJoint                               parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node   8 Object_8                                 parent   6 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 -0.00 0.00] z[0.00 -0.00 -1.00]
+ node   9 Object_9                                 parent   6 mesh  0 skin  0 at [0.000 0.000 0.000] x[1.00 0.00 0.00] z[0.00 1.00 -0.00]
+ node  10 bn_t77_main_00                           parent   7 mesh -1 skin -1 at [0.000 0.000 0.000] x[0.00 -0.00 -1.00] z[-1.00 -0.00 0.00]
+ node  11 bn_t77_handle_01                         parent  10 mesh -1 skin -1 at [-0.000 -0.022 -0.082] x[0.00 -0.00 -1.00] z[-1.00 -0.00 0.00]
+ node  12 bn_t77_trigger_02                        parent  11 mesh -1 skin -1 at [-0.000 0.014 -0.023] x[0.00 -0.12 -0.99] z[-1.00 -0.00 0.00]
+ node  13 bn_t77_bullet_03                         parent  11 mesh -1 skin -1 at [-0.000 0.030 -0.052] x[-0.00 1.00 0.00] z[1.00 0.00 -0.00]
+ node  14 bn_t77_slide_04                          parent  11 mesh -1 skin -1 at [-0.000 0.047 0.045] x[1.00 0.00 -0.00] z[-0.00 1.00 0.00]
+ node  15 bn_t77_selectfire_05                     parent  14 mesh -1 skin -1 at [0.012 0.051 -0.053] x[-0.00 1.00 0.00] z[1.00 0.00 -0.00]
+ node  16 bn_t77_mag_06                            parent  11 mesh -1 skin -1 at [-0.000 -0.019 -0.073] x[-0.00 1.00 0.00] z[1.00 0.00 -0.00]
+ node  17 bn_t77_barrel_07                         parent  11 mesh -1 skin -1 at [-0.000 0.047 -0.022] x[-0.00 1.00 0.00] z[1.00 0.00 -0.00]
+ clip Firing                               0.800 s, 6 channels, joints [-0.000 -0.022 -0.095] .. [0.012 0.051 0.045]
+ skinned preview_t77_T77_0 @clip0: [-0.092 -0.182 -0.131] .. [0.016 0.065 0.167] front-most [-0.079 -0.178 0.167] palette0 joint bn_t77_barrel_07
+ clip0 node   0 Sketchfab_model                          [0.000 0.000 0.000]
+ clip0 node   1 9eeb3bf23fc94df38e1c58f3ef6b6171.fbx     [0.000 0.000 0.000]
+ clip0 node   2 Object_2                                 [0.000 0.000 0.000]
+ clip0 node   3 RootNode                                 [0.000 0.000 0.000]
+ clip0 node   4 preview_t77                              [0.000 0.000 0.000]
+ clip0 node   5 t77_rig                                  [0.000 0.000 0.000]
+ clip0 node   6 Object_6                                 [0.000 0.000 0.000]
+ clip0 node   7 _rootJoint                               [0.000 0.000 0.000]
+ clip0 node   8 Object_8                                 [0.000 0.000 0.000]
+ clip0 node   9 Object_9                                 [0.000 0.000 0.000]
+ clip0 node  10 bn_t77_main_00                           [0.000 0.000 0.000]
+ clip0 node  11 bn_t77_handle_01                         [-0.000 -0.022 -0.082]
+ clip0 node  12 bn_t77_trigger_02                        [-0.000 0.014 -0.023]
+ clip0 node  13 bn_t77_bullet_03                         [-0.000 0.030 -0.052]
+ clip0 node  14 bn_t77_slide_04                          [-0.000 0.047 0.045]
+ clip0 node  15 bn_t77_selectfire_05                     [0.012 0.051 -0.053]
+ clip0 node  16 bn_t77_mag_06                            [-0.000 -0.019 -0.073]
+ clip0 node  17 bn_t77_barrel_07                         [-0.000 0.047 -0.022]
+== /Volumes/KINGSTON/aiverse-worktrees/museum-final-integration/demos/museum/scene/weapons/akm.glb
+ nodes 43 meshes 22 materials 9 images 27 skins 0 clips 0 vertices 136832
+ bounds bind [-0.456 -0.011 -0.596] .. [0.026 0.472 0.424]
+ material barrel base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 0/1/2 alpha 0
+ material receiver base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 3/4/5 alpha 0
+ material AK_cover_PDC base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 6/7/8 alpha 0
+ material pmag7 base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 9/10/11 alpha 0
+ material agr47 base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 12/13/14 alpha 0
+ material cmrd base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 15/16/17 alpha 0
+ material material base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 18/19/20 alpha 0
+ material foxarmsTube base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 21/22/23 alpha 0
+ material raps base 1.00 1.00 1.00 metal 1.00 rough 1.00 tex 24/25/26 alpha 0
+ mesh 0 barrel.001_barrel_0: 10757 tris, palette 0, material 0
+ mesh 1 barrel.001_receiver_0: 260 tris, palette 0, material 1
+ mesh 2 pdc.001_AK_cover_PDC_0: 1812 tris, palette 0, material 2
+ mesh 3 pmag.001_pmag7_0: 2106 tris, palette 0, material 3
+ mesh 4 receiver.001_receiver_0: 21879 tris, palette 0, material 1
+ mesh 5 agr47.001_agr47_0: 2396 tris, palette 0, material 4
+ mesh 6 cmrd.001_cmrd_0: 15308 tris, palette 0, material 5
+ mesh 7 rrd.001_rrd_0: 1638 tris, palette 0, material 6
+ mesh 8 foxArms.001_foxarmsTube_0: 1592 tris, palette 0, material 7
+ mesh 9 foxArms.001_raps_0: 64 tris, palette 0, material 8
+ mesh 10 raps.001_raps_0: 11211 tris, palette 0, material 8
+ mesh 11 barrel.002_barrel_0: 10757 tris, palette 0, material 0
+ mesh 12 barrel.002_receiver_0: 260 tris, palette 0, material 1
+ mesh 13 pdc.002_AK_cover_PDC_0: 1812 tris, palette 0, material 2
+ mesh 14 pmag.002_pmag7_0: 2106 tris, palette 0, material 3
+ mesh 15 receiver.002_receiver_0: 21879 tris, palette 0, material 1
+ mesh 16 agr47.002_agr47_0: 2396 tris, palette 0, material 4
+ mesh 17 cmrd.002_cmrd_0: 15308 tris, palette 0, material 5
+ mesh 18 rrd.002_rrd_0: 1638 tris, palette 0, material 6
+ mesh 19 foxArms.002_foxarmsTube_0: 1592 tris, palette 0, material 7
+ mesh 20 foxArms.002_raps_0: 64 tris, palette 0, material 8
+ mesh 21 raps.002_raps_0: 11211 tris, palette 0, material 8
+ node   0 Sketchfab_model                          parent  -1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 -0.00 0.00] z[0.00 1.00 -0.00]
+ node   1 akm.fbx                                  parent   0 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 -0.00 0.00] z[-0.00 0.00 1.00]
+ node   2 RootNode                                 parent   1 mesh -1 skin -1 at [0.000 0.000 0.000] x[1.00 -0.00 0.00] z[-0.00 0.00 1.00]
+ node   3 barrel.001                               parent   2 mesh -1 skin -1 at [0.000 0.208 -0.014] x[1.00 -0.00 -0.00] z[-0.00 -0.39 0.92]
+ node   4 barrel.001_barrel_0                      parent   3 mesh  0 skin -1 at [0.000 0.208 -0.014] x[1.00 -0.00 -0.00] z[-0.00 -0.39 0.92]
+ node   5 barrel.001_receiver_0                    parent   3 mesh  1 skin -1 at [0.000 0.208 -0.014] x[1.00 -0.00 -0.00] z[-0.00 -0.39 0.92]
+ node   6 pdc.001                                  parent   2 mesh -1 skin -1 at [-0.000 0.260 -0.021] x[-1.00 0.00 -0.00] z[0.00 0.92 0.39]
+ node   7 pdc.001_AK_cover_PDC_0                   parent   6 mesh  2 skin -1 at [-0.000 0.260 -0.021] x[-1.00 0.00 -0.00] z[0.00 0.92 0.39]
+ node   8 pmag.001                                 parent   2 mesh -1 skin -1 at [-0.000 0.213 -0.118] x[-1.00 -0.00 -0.00] z[-0.00 0.92 0.39]
+ node   9 pmag.001_pmag7_0                         parent   8 mesh  3 skin -1 at [-0.000 0.213 -0.118] x[-1.00 -0.00 -0.00] z[-0.00 0.92 0.39]
+ node  10 receiver.001                             parent   2 mesh -1 skin -1 at [0.000 0.103 0.015] x[1.00 -0.00 -0.00] z[-0.00 -0.39 0.92]
+ node  11 receiver.001_receiver_0                  parent  10 mesh  4 skin -1 at [0.000 0.103 0.015] x[1.00 -0.00 -0.00] z[-0.00 -0.39 0.92]
+ node  12 agr47.001                                parent   2 mesh -1 skin -1 at [0.000 0.190 -0.162] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  13 agr47.001_agr47_0                        parent  12 mesh  5 skin -1 at [0.000 0.190 -0.162] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  14 cmrd.001                                 parent   2 mesh -1 skin -1 at [0.000 0.191 -0.163] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  15 cmrd.001_cmrd_0                          parent  14 mesh  6 skin -1 at [0.000 0.191 -0.163] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  16 rrd.001                                  parent   2 mesh -1 skin -1 at [0.000 0.054 0.351] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  17 rrd.001_rrd_0                            parent  16 mesh  7 skin -1 at [0.000 0.054 0.351] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  18 foxArms.001                              parent   2 mesh -1 skin -1 at [0.000 0.209 -0.204] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  19 foxArms.001_foxarmsTube_0                parent  18 mesh  8 skin -1 at [0.000 0.209 -0.204] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  20 foxArms.001_raps_0                       parent  18 mesh  9 skin -1 at [0.000 0.209 -0.204] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  21 raps.001                                 parent   2 mesh -1 skin -1 at [0.000 0.200 -0.183] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  22 raps.001_raps_0                          parent  21 mesh 10 skin -1 at [0.000 0.200 -0.183] x[1.00 -0.00 -0.00] z[0.00 0.92 0.39]
+ node  23 barrel.002                               parent   2 mesh -1 skin -1 at [-0.243 0.028 -0.016] x[0.00 -1.00 0.00] z[0.00 0.00 1.00]
+ node  24 barrel.002_barrel_0                      parent  23 mesh 11 skin -1 at [-0.243 0.028 -0.016] x[0.00 -1.00 0.00] z[0.00 0.00 1.00]
+ node  25 barrel.002_receiver_0                    parent  23 mesh 12 skin -1 at [-0.243 0.028 -0.016] x[0.00 -1.00 0.00] z[0.00 0.00 1.00]
+ node  26 pdc.002                                  parent   2 mesh -1 skin -1 at [-0.198 0.028 -0.042] x[0.00 1.00 0.00] z[1.00 -0.00 -0.00]
+ node  27 pdc.002_AK_cover_PDC_0                   parent  26 mesh 13 skin -1 at [-0.198 0.028 -0.042] x[0.00 1.00 0.00] z[1.00 -0.00 -0.00]
+ node  28 pmag.002                                 parent   2 mesh -1 skin -1 at [-0.278 0.028 -0.113] x[-0.00 1.00 0.00] z[1.00 -0.00 0.00]
+ node  29 pmag.002_pmag7_0                         parent  28 mesh 14 skin -1 at [-0.278 0.028 -0.113] x[-0.00 1.00 0.00] z[1.00 -0.00 0.00]
+ node  30 receiver.002                             parent   2 mesh -1 skin -1 at [-0.328 0.028 0.052] x[0.00 -1.00 0.00] z[0.00 0.00 1.00]
+ node  31 receiver.002_receiver_0                  parent  30 mesh 15 skin -1 at [-0.328 0.028 0.052] x[0.00 -1.00 0.00] z[0.00 0.00 1.00]
+ node  32 agr47.002                                parent   2 mesh -1 skin -1 at [-0.316 0.028 -0.145] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  33 agr47.002_agr47_0                        parent  32 mesh 16 skin -1 at [-0.316 0.028 -0.145] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  34 cmrd.002                                 parent   2 mesh -1 skin -1 at [-0.316 0.028 -0.146] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  35 cmrd.002_cmrd_0                          parent  34 mesh 17 skin -1 at [-0.316 0.028 -0.146] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  36 rrd.002                                  parent   2 mesh -1 skin -1 at [-0.243 0.028 0.381] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  37 rrd.002_rrd_0                            parent  36 mesh 18 skin -1 at [-0.243 0.028 0.381] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  38 foxArms.002                              parent   2 mesh -1 skin -1 at [-0.315 0.028 -0.192] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  39 foxArms.002_foxarmsTube_0                parent  38 mesh 19 skin -1 at [-0.315 0.028 -0.192] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  40 foxArms.002_raps_0                       parent  38 mesh 20 skin -1 at [-0.315 0.028 -0.192] x[0.00 -1.00 -0.00] z[1.00 0.00 -0.00]
+ node  41 raps.002                                 parent   2 mesh -1 skin -1 at [-0.316 0.028 -0.168] x[0.00 -1.00 0.00] z[1.00 0.00 -0.00]
+ node  42 raps.002_raps_0                          parent  41 mesh 21 skin -1 at [-0.316 0.028 -0.168] x[0.00 -1.00 0.00] z[1.00 0.00 -0.00]
+rts: MCP entity/component/GI/save/reopen PASS
+fps: MCP entity/component/GI/save/reopen PASS
+Scene entity MCP PASS
+/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/tmpns477mii/PreviewTest.app/Contents/MacOS/aiversemcp: replacing existing signature
+/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/tmpns477mii/PreviewTest.app: replacing existing signature
+2026-12-02 17:54:23.495 AiverseStudioHTML5[8801:104245178] [studio-web] JS: CROSS main VERIFIED native Post FX add, disable and re-enable screenSpaceReflections
+2026-12-02 17:54:23.947 AiverseStudioHTML5[8801:104245178] [studio-web] JS: CROSS main VERIFIED native Post FX add, disable and re-enable rayTracedReflections
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+    Start 125: render_cpu_device
+1/2 Test #125: render_cpu_device ................   Passed    0.03 sec
+    Start 365: additive_blend_frame
+2/2 Test #365: additive_blend_frame .............   Passed    6.06 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+GPU          =   6.06 sec*proc (1 test)
+Material     =   6.06 sec*proc (1 test)
+Metal        =   6.06 sec*proc (1 test)
+SpectraFX    =   6.06 sec*proc (1 test)
+
+Total Test time (real) =   6.13 sec
