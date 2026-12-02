@@ -59,7 +59,8 @@ SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool da
     SR3 bank=macroSedimentHeight(p*0.68,seed);
     float t=clamp((bank.x-0.30)*2.5,0.0,1.0);
     float mask=t*t*(3.0-2.0*t);
-    if(mask<=0.0)return SR2(0.0);
+    // Compacted banks still retain a shallow relief floor.
+    mask=0.20+0.80*mask;
     SR2 drift=SR2(0.87,-0.83),shear=bank.yz*0.68;
     SR2 offset=p+drift*bank.x;
     SR2 u=SR2(1.48,0.63),v=SR2(-2.87,6.52);
@@ -68,10 +69,19 @@ SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool da
     SR3 crossField=macroSedimentHeight(SR2(dot(offset,u2),dot(offset,v2)),seed^0xb65129eau);
     float h=(longField.x-0.5)+0.4*(crossField.x-0.5);
     SR2 gradient=longField.y*u+longField.z*v+0.4*(crossField.y*u2+crossField.z*v2);
+    // Short, oblique cuts break the smooth faces. Their physical spacing
+    // is finer, so attenuate this band before the wider banks disappear.
+    float fineWeight=0.26*(1.0-smoothstep(0.009,0.041,ratio));
+    if(fineWeight>0.0){
+        SR2 u3=SR2(5.2,2.1),v3=SR2(-3.9,14.4);
+        SR3 cuts=macroSedimentHeight(SR2(dot(offset,u3),dot(offset,v3)),seed^0xfa619567u);
+        h+=fineWeight*(cuts.x-0.5);
+        gradient+=fineWeight*(cuts.y*u3+cuts.z*v3);
+    }
     gradient+=dot(gradient,drift)*shear;
-    float amplitude=dark?0.035:0.135;
+    float amplitude=dark?0.049:0.40;
     return amplitude*(1.0-smoothstep(0.018,0.075,ratio))*
-           (mask*gradient+h*(15.0*t*(1.0-t))*shear);
+           (mask*gradient+h*(12.0*t*(1.0-t))*shear);
 }
 SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
                         SR4 metric,SR4 detail,SRU keys){
