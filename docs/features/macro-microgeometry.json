@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/handoffs/pr276-soil-contact-20261202.md",
     "engine/render/Shaders.h",
     "demos/macro-sand-grass/run.command",
     "apps/renderbench/Bench.h",
