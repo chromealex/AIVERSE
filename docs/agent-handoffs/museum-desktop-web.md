@@ -48,3 +48,12 @@ site output directory, --mac archive and optional --windows archive.
 Windows packaging and the merged-tree Mac quick gate require separate evidence.
 
 Oak bark follow-up: compare a side view at trunk height before and after calibrating the bark texture density.
+
+Oak bark correction, e292cd916 (following cd63d6abd). The earlier detail camera
+was 3.5 cm from a basal root. The shared bark UV now repeats seven times around
+the mature trunk and 1.6 times per source axial unit. The height binding inherits
+that transform. An independently transformed height binding failed validation
+on cd63d6abd, which is recorded in its negative test receipt. After correction,
+Metal again records oak tier 2. See docs/evidence/museum-oak-density-metal-final.json
+and docs/evidence/museum-oak-trunk-comparison.jpg (same lateral camera and light).
+The local Apple Silicon archive passed unzip integrity after the material update.
