@@ -147,13 +147,21 @@ public:
     // The sqrt ellipsoid edge is Holder-continuous, NOT Lipschitz.
     // Smooth distance-difference cells and periodic ridge/gate branches have
     // bounded slopes. Treat numeric error separately at the ray interval.
-    static float morphError(const texture_graph::MacroMorphSpec& s,float2 radius,float fade)noexcept{
+    static float morphError(const texture_graph::MacroMorphSpec& s,float2 radius,float fade,float value=0.f)noexcept{
         using texture_graph::MacroMorph;
         const float dx=std::abs(radius.x)*s.periodU,dy=std::abs(radius.y)*s.periodV;
         const float d=std::sqrt(dx*dx+dy*dy),r=.6f*s.width;
         float e=0;
         switch(MacroMorph(s.kind)){
-            case MacroMorph::Grains:e=std::sqrt(std::min(1.f,2.f*d/r));break;
+            case MacroMorph::Grains:{
+                // The squared grain cap is Lipschitz even at the rim. Away
+                // from zero, |a-b|=|a²-b²|/(a+b) <= |a²-b²|/a.
+                // Taking the maximum over sites preserves the squared bound.
+                const float squared=std::min(1.f,2.f*d/r);
+                e=std::sqrt(squared);
+                if(value>0.f)e=std::min(e,squared*fade/value);
+                break;
+            }
             case MacroMorph::Pores:e=2.f*d/r;break;
             case MacroMorph::Flakes:e=1.414214f*d/r;break;
             case MacroMorph::Cells:case MacroMorph::Cracks:e=3.f*d/s.width;break;
@@ -170,7 +178,8 @@ public:
             switch(n.op){
                 case SurfaceRayOp::Morph:{
                     const float fade=texture_graph::macroMorphFootprintFade(n.morph,footprint);
-                    r={texture_graph::sampleMacroMorphFiltered(n.morph,uv.x,uv.y,fade),morphError(n.morph,radius,fade)};break;
+                    r.value=texture_graph::sampleMacroMorphFiltered(n.morph,uv.x,uv.y,fade);
+                    r.error=morphError(n.morph,radius,fade,r.value);break;
                 }
                 case SurfaceRayOp::Constant:r={n.a,0};break;
                 case SurfaceRayOp::Height:r={.5f+a.value*n.a,a.error*std::abs(n.a)};break;

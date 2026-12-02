@@ -1122,13 +1122,13 @@ static void testSurfaceRayProgram(){
     // including periodic boundaries and narrow pores.
     for(auto name:tg::macroMorphNames){
         const auto s=tg::macroMorphSpec(name,Json::object());
-        for(int i=0;i<64;++i){
+        for(float fade:{.25f,1.f})for(int i=0;i<64;++i){
             const float u=float(i)*.037f-.25f,v=float(i)*.019f-.1f;
             const float2 radius{.0002f,.0003f};
-            const float centre=tg::sampleMacroMorphFiltered(s,u,v,1.f);
-            const float variation=SurfaceRayProgram::morphError(s,radius,1.f);
+            const float centre=tg::sampleMacroMorphFiltered(s,u,v,fade);
+            const float variation=SurfaceRayProgram::morphError(s,radius,fade,centre);
             for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){
-                const float val=tg::sampleMacroMorphFiltered(s,u+radius.x*x*.5f,v+radius.y*y*.5f,1.f);
+                const float val=tg::sampleMacroMorphFiltered(s,u+radius.x*x*.5f,v+radius.y*y*.5f,fade);
                 assert(std::abs(val-centre)<=variation+2e-5f);
             }
         }

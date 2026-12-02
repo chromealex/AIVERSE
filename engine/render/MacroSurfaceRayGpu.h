@@ -19,7 +19,11 @@ float2 srMorph(float2 uv,float2 radius,float footprint,int kind,int pu,int pv,
  float v=mgMorphField(uv,kind,pu,pv,width,jitter,density,seed,alongU,fade);
  float dx=abs(radius.x)*float(pu),dy=abs(radius.y)*float(pv);
  float d=sqrt(dx*dx+dy*dy),r=.6f*width,e=0.0f;
- if(kind==0)e=sqrt(min(1.0f,2.0f*d/r));
+ if(kind==0){
+  float squared=min(1.0f,2.0f*d/r);
+  e=sqrt(squared);
+  if(v>0.0f)e=min(e,squared*fade/v);
+ }
  else if(kind==5)e=2.0f*d/r;
  else if(kind==6)e=1.414214f*d/r;
  else if(kind==2||kind==4)e=3.0f*d/width;
