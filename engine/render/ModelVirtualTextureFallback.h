@@ -119,9 +119,12 @@ inline bool configureModelVirtualMaskedFallback(
     const gfx::VirtualTextureArchiveVersion& publishedArchive,
     int maxDimension = 64,
     VirtualFallbackSavings* savings = nullptr,
-    std::string* reason = nullptr) {
-    return configureModelVirtualFallback(model,imageIndex,publishedArchive,
-                                         maxDimension,savings,reason,true);
+    std::string* reason = nullptr,
+    bool explicitAlphaMips = false) {
+    if(!configureModelVirtualFallback(model,imageIndex,publishedArchive,
+                                      maxDimension,savings,reason,true))return false;
+    model.images[imageIndex].virtualAlphaExplicitMips=explicitAlphaMips;
+    return true;
 }
 
 } // namespace aiverse::render

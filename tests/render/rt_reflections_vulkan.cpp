@@ -807,9 +807,17 @@ int aiverseMain(int, char**) {
 
     // ================================================================ D) device without ray tracing
     {
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_RAYTRACING", "0");
+#else
         setenv("AIVERSE_VK_RAYTRACING", "0", 1);
+#endif
         auto plainDev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_RAYTRACING", "");   // an empty value removes it on Windows
+#else
         unsetenv("AIVERSE_VK_RAYTRACING");
+#endif
         CHECK(plainDev && !plainDev->info().rayTracing);
         if (plainDev) {
             gfx::Device& p = *plainDev;
@@ -847,8 +855,9 @@ int aiverseMain(int, char**) {
             };
             PrismaStats st;
             std::string reason;
-            const auto without = run(R"([{"type":"screenSpaceReflections","intensity":0.8}])", nullptr, nullptr);
-            const auto with = run(R"([{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"full"}])", &st, &reason);
+            // surfaceGBuffer 0: the SSR default (1) requests the surface G-buffer on any device; this checks RT alone.
+            const auto without = run(R"([{"type":"screenSpaceReflections","intensity":0.8,"surfaceGBuffer":0}])", nullptr, nullptr);
+            const auto with = run(R"([{"type":"screenSpaceReflections","intensity":0.8,"surfaceGBuffer":0},{"type":"rayTracedReflections","mode":"full"}])", &st, &reason);
             std::printf("  no-RT device: rt %d reason '%s' report '%s', frames %zu / %zu bytes\n", int(st.rtReflections),
                         st.rtReason.c_str(), reason.c_str(), without.size(), with.size());
             CHECK(!st.rtReflections && st.rtReason == "device has no ray tracing" && reason == st.rtReason);

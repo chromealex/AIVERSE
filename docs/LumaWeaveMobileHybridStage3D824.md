@@ -1,0 +1,3 @@
+# Stage 3D.8.2.4
+
+Commit 20f5a13b9f9305a4c0952f9b7a0c0cb41d2972b1 adapts actual StrataBuilder.h Asset/BuildInput and StrataGeometry.h ClusterNode hierarchy. Validates topology, CPU index ranges, vertex stride/index, residency, triangle and visit budgets; transforms vertices through host callback. Requires conservative two-sided error certificate in region metres; STRATA raster geometricError and seamCertified alone are insufficient. CPU indices may be discarded by STRATA archive owner; adapter rejects absent payload. Native scene call site, archive restoration, certificate producer and tests remain pending. No main merge.

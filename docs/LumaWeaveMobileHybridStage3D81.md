@@ -1,0 +1,3 @@
+# Stage 3D.8.1
+
+Commit 7a961845fce46b22576aeedd6233255a21fab143 adds immutable completed-tick ECS geometry snapshot ingestion and diff into the geometry journal. Validates world, tick, bounds, duplicate entity identity and monotonic generation/mesh revision. Emits spawn/despawn/update including reused entity generations. Host must bump mesh revision for transforms/deformations even if AABB unchanged, supply full snapshots and region coverage. Current lookup is quadratic; not suitable for large ECS populations until indexed. No actual ECS producer or renderer call site yet. No builds/tests or main merge.

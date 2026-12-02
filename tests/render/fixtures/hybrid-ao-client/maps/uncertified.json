@@ -1,0 +1,77 @@
+{
+  "name": "Finite AO fixture",
+  "size": [
+    24,
+    16
+  ],
+  "players": [
+    {
+      "name": "Local",
+      "team": 1
+    },
+    {
+      "name": "Other",
+      "team": 2
+    }
+  ],
+  "terrain": {
+    "rows": [
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................"
+    ]
+  },
+  "entities": [
+    {
+      "type": "marker",
+      "owner": 1,
+      "pos": [
+        5,
+        5
+      ]
+    },
+    {
+      "type": "marker",
+      "owner": 2,
+      "pos": [
+        20,
+        12
+      ]
+    }
+  ],
+  "renderLighting": {
+    "hybridAo": {
+      "mode": "software",
+      "certified": false,
+      "customSourcesCertified": false,
+      "alpha": "opaque",
+      "divisor": 4,
+      "samples": 2,
+      "maxVisits": 128,
+      "triangles": 4096,
+      "nodes": 4096,
+      "instances": 64,
+      "maxPrimitives": 64,
+      "geometryMiB": 8,
+      "scratchMiB": 16,
+      "targetMiB": 16,
+      "poseMiB": 0,
+      "traceMegaWork": 128,
+      "buildMegaWork": 64,
+      "radius": 2
+    }
+  }
+}

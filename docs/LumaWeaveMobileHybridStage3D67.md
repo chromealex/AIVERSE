@@ -1,0 +1,3 @@
+# Stage 3D.6.7
+
+Commit 1823daad267a7ff7004ab67b8b4089fe954dc189 adds one 64-lane threadgroup per brick, strided maximum/invalid count reduction using 512 bytes shared memory, GPU-computed scale and 16-byte metadata (scale bits, input error bits, invalid count, sample count). Metal/Vulkan checked RHI dispatch. Requires exactly one full 64-lane group and ordered producer/consumer barriers. Quantizer does not yet consume GPU metadata; automatic end-to-end quantization and publication remain pending. Input error excludes quantization and shader arithmetic unless caller includes them. No builds/tests or main merge.

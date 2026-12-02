@@ -291,4 +291,183 @@ inline std::string prismaSsrBody(const std::string& ssr) {
     return body;
 }
 
+// Optional third MRT: exact ordinary PBR ambient diffuse (before AO),
+// attenuated by the SAME fog transmittance as the visible HDR fragment.
+// Baked/probe GI and specialized BRDFs keep the invalid alpha sentinel.
+inline const char* kGlslIndirectDiffuseWrite = R"(
+#if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
+    if (m_uv1.y >= 0.0 && m_uv1.y < 0.5 && m_uv1.z <= 0.0 && thin == 0.0 && ao >= 0.0 && ao <= 1.0 &&
+        base.a * v_tint.a >= 0.99 && u_fog.w >= 0.0 && all(greaterThanEqual(col, vec3(0.0))) &&
+        all(lessThanEqual(col, vec3(65504.0)))) {
+        vec3 lobe = diff * amb * exp(-dist * u_fog.w);
+        if (all(greaterThanEqual(lobe, vec3(0.0))) && all(lessThanEqual(lobe, vec3(65504.0))))
+            o_indirectDiffuse = vec4(lobe, ao);
+    }
+#endif
+)";
+inline const char* kMslIndirectDiffuseWrite = R"(
+#if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
+    if (m.uv1.y >= 0.0f && m.uv1.y < 0.5f && m.uv1.z <= 0.0f && thin == 0.0f && ao >= 0.0f && ao <= 1.0f &&
+        base.a * in.tint.a >= 0.99f && f.fog.w >= 0.0f && all(col >= float3(0.0f)) &&
+        all(col <= float3(65504.0f))) {
+        float3 lobe = diff * amb * exp(-dist * f.fog.w);
+        if (all(lobe >= float3(0.0f)) && all(lobe <= float3(65504.0f)))
+            aiverseIndirectDiffuse_ = float4(lobe, ao);
+    }
+#endif
+)";
+inline bool injectIndirectDiffuseGlsl(std::string& fs, bool ordinaryBrdf) {
+    const std::string decl = "layout(location = 1) out vec4 o_gbuffer;\n";
+    const auto at=fs.find(decl);
+    if(at==std::string::npos)return false;
+    fs.insert(at+decl.size(),"layout(location = 2) out vec4 o_indirectDiffuse;\n");
+    const std::string clear="\n    o_gbuffer = vec4(0.0);";
+    const auto pos=fs.find(clear,at);
+    if(pos==std::string::npos)return false;
+    fs.insert(pos+clear.size()," o_indirectDiffuse = vec4(0.0,0.0,0.0,-1.0);");
+    return !ordinaryBrdf || detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",kGlslIndirectDiffuseWrite,pos);
+}
+inline bool injectIndirectDiffuseMsl(std::string& msl, bool ordinaryBrdf) {
+    const std::string decl="struct AiverseGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; };";
+    const auto at=msl.find(decl);
+    if(at==std::string::npos)return false;
+    msl.replace(at,decl.size(),"struct AiverseGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; float4 indirectDiffuse [[color(2)]]; };");
+    const std::string clear="\n    float4 aiverseGbuf_ = float4(0.0);";
+    const auto pos=msl.find(clear,at);
+    if(pos==std::string::npos)return false;
+    msl.insert(pos+clear.size()," float4 aiverseIndirectDiffuse_ = float4(0.0,0.0,0.0,-1.0);");
+    const std::string old="aiverseOut_.gbuffer = aiverseGbuf_; return aiverseOut_;";
+    const std::string next="aiverseOut_.gbuffer = aiverseGbuf_; aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; return aiverseOut_;";
+    size_t cursor=pos; unsigned replaced=0;
+    while((cursor=msl.find(old,cursor))!=std::string::npos){
+        msl.replace(cursor,old.size(),next);cursor+=next.size();++replaced;
+    }
+    return replaced && (!ordinaryBrdf || detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",kMslIndirectDiffuseWrite,pos));
+}
+
+// Fourth MRT is available only in the native diffuse variant. The tag is
+// emitted by the exact visible PBR fragment, not a second approximate draw.
+inline bool injectAoMotionIdentityGlsl(std::string& fs) {
+    const std::string decl="layout(location = 2) out vec4 o_indirectDiffuse;\n";
+    auto d=fs.find(decl);if(d==std::string::npos)return false;
+    fs.insert(d+decl.size(),"layout(location = 3) out vec4 o_aoMotionIdentity;\n");
+    const std::string clear="o_indirectDiffuse = vec4(0.0,0.0,0.0,-1.0);";
+    auto l=fs.find(clear,d);if(l==std::string::npos)return false;
+    fs.insert(l+clear.size()," o_aoMotionIdentity = vec4(0.0);");
+    return detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",R"AO(
+#if !defined(MATERIAL_INSTANCE_PALETTE)
+    if(o_indirectDiffuse.a>=0.0 && v_lod.z>=1.0 && v_lod.z<=1048575.0)
+        o_aoMotionIdentity=vec4(mod(v_lod.z,1024.0),floor(v_lod.z/1024.0),1.0,0.0);
+#endif
+)AO",l);
+}
+inline bool injectAoMotionIdentityMsl(std::string& msl) {
+    const std::string decl="float4 indirectDiffuse [[color(2)]]; };";
+    auto d=msl.find(decl);if(d==std::string::npos)return false;
+    msl.replace(d,decl.size(),"float4 indirectDiffuse [[color(2)]]; float4 aoMotionIdentity [[color(3)]]; };");
+    const std::string clear="float4 aiverseIndirectDiffuse_ = float4(0.0,0.0,0.0,-1.0);";
+    auto l=msl.find(clear,d);if(l==std::string::npos)return false;
+    msl.insert(l+clear.size()," float4 aiverseAoMotionIdentity_ = float4(0.0);");
+    const std::string old="aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; return aiverseOut_;";
+    const std::string next="aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; aiverseOut_.aoMotionIdentity = aiverseAoMotionIdentity_; return aiverseOut_;";
+    size_t cursor=l,count=0;while((cursor=msl.find(old,cursor))!=std::string::npos){msl.replace(cursor,old.size(),next);cursor+=next.size();++count;}
+    return count&&detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",R"AO(
+#if !defined(MATERIAL_INSTANCE_PALETTE)
+    if(aiverseIndirectDiffuse_.a>=0.0f && in.lod.z>=1.0f && in.lod.z<=1048575.0f)
+        aiverseAoMotionIdentity_=float4(fmod(in.lod.z,1024.0f),floor(in.lod.z/1024.0f),1.0f,0.0f);
+#endif
+)AO",l);
+}
+
+// Optional high precision fourth MRT: prior world XYZ plus an EXACT
+// numeric 24-bit integer (12-bit row, 2x6-bit oct normal). Negative row
+// means a seed/rigid row, zero invalid. Never bitcast NaNs into an RT.
+inline bool aoReplaceOne(std::string& s,const std::string& from,const std::string& to){
+    const auto p=s.find(from);if(p==std::string::npos||s.find(from,p+from.size())!=std::string::npos)return false;
+    s.replace(p,from.size(),to);return true;
+}
+inline void aoReplaceAll(std::string& s,const std::string& from,const std::string& to){
+    size_t p=0;while((p=s.find(from,p))!=std::string::npos){s.replace(p,from.size(),to);p+=to.size();}
+}
+inline bool injectAoMotionFloat32Glsl(std::string& vs,std::string& fs,bool deform){
+    const std::string output="o_aoMotionIdentity=vec4(mod(v_lod.z,1024.0),floor(v_lod.z/1024.0),1.0,0.0);";
+    if(!aoReplaceOne(fs,output,"o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);"))return false;
+    if(!deform)return true;
+    const auto fn=vs.find("void deform(Inst I, inout vec4 p, inout vec3 n, inout vec3 t) {");
+    if(fn==std::string::npos)return false;
+    const auto close=detail::matchingBrace(vs,vs.find('{',fn));if(close==std::string::npos)return false;
+    std::string prior=vs.substr(fn,close-fn+1);
+    aoReplaceAll(prior,"void deform(","void aoPreviousDeform(");aoReplaceAll(prior,"u_joints","aoPriorJoints");
+    aoReplaceAll(prior,"u_morphW","aoPriorWeights");aoReplaceAll(prior,"u_morphChannel","aoPriorChannels");
+    aoReplaceAll(prior,"u_morphInfo2","aoPriorInfo2");aoReplaceAll(prior,"u_morphInfo","aoPriorInfo");
+    // morphTexel uses the current atlas width, certified identical by CPU.
+    vs.insert(close+1,R"AO(
+layout(std140) uniform U6 {mat4 aoPriorWorld;vec4 aoPriorAnim;vec4 aoPriorFlags;vec4 aoPriorJoints[240];};
+layout(std140) uniform U7 {vec4 aoPriorWeights[16];vec4 aoPriorChannels[16];vec4 aoPriorInfo;vec4 aoPriorInfo2;};
+out vec3 v_aoPriorPosition;out vec3 v_aoPriorNormal;flat out float v_aoPriorValid;
+)AO"+prior+"\n");
+    if(!aoReplaceOne(vs,"    Inst I = INSTANCE;",R"AO(    Inst I = INSTANCE;
+    v_aoPriorPosition=vec3(0.0);v_aoPriorNormal=vec3(0.0);v_aoPriorValid=aoPriorFlags.x;
+    if(v_aoPriorValid==1.0){
+        Inst pi=I;pi.anim=aoPriorAnim;
+        vec4 pp=vec4(a_pos,1.0);vec3 pn=a_nrm,pt=a_tan.xyz;
+        aoPreviousDeform(pi,pp,pn,pt);
+        vec3 a=aoPriorWorld[0].xyz,b=aoPriorWorld[1].xyz,c=aoPriorWorld[2].xyz;
+        v_aoPriorPosition=(aoPriorWorld*pp).xyz;
+        v_aoPriorNormal=mat3(cross(b,c),cross(c,a),cross(a,b))*pn*(dot(a,cross(b,c))<0.0?-1.0:1.0);
+    }
+)AO"))return false;
+    if(!aoReplaceOne(fs,"flat in vec4 v_lod;","flat in vec4 v_lod;\nin vec3 v_aoPriorPosition;in vec3 v_aoPriorNormal;flat in float v_aoPriorValid;"))return false;
+    return aoReplaceOne(fs,"o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);",R"AO({
+        o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);
+        float len=length(v_aoPriorNormal);
+        if(v_aoPriorValid==1.0&&gl_FrontFacing&&len>1e-8&&len<1e10&&all(lessThanEqual(abs(v_aoPriorPosition),vec3(1e6)))){
+            vec3 pn=v_aoPriorNormal/len;pn/=abs(pn.x)+abs(pn.y)+abs(pn.z);
+            vec2 oct=pn.xy;
+            if(pn.z<0.0)oct=(1.0-abs(oct.yx))*vec2(oct.x>=0.0?1.0:-1.0,oct.y>=0.0?1.0:-1.0);
+            vec2 q=floor(clamp(oct*0.5+0.5,0.0,1.0)*63.0+0.5);
+            o_aoMotionIdentity=vec4(v_aoPriorPosition,v_lod.z+4096.0*(q.x+64.0*q.y));
+        }
+    })AO");
+}
+inline bool injectAoMotionFloat32Msl(std::string& msl,bool deform){
+    const std::string output="aiverseAoMotionIdentity_=float4(fmod(in.lod.z,1024.0f),floor(in.lod.z/1024.0f),1.0f,0.0f);";
+    if(!aoReplaceOne(msl,output,"aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);"))return false;
+    if(!deform)return true;
+    if(!aoReplaceOne(msl,"struct VOut {\n    float4 pos [[position]];","struct AoPreviousPose{float4x4 world;float4 anim,flags;MU3 joints;};\nstruct VOut {\n    float4 pos [[position]];\n    float3 aoPriorPosition,aoPriorNormal;float aoPriorValid [[flat]];"))return false;
+    if(!aoReplaceOne(msl,"vertex VOut vs_main(VERTEX_ARGS) {","vertex VOut vs_main(VERTEX_ARGS,constant AoPreviousPose& aoPrior [[buffer(7)]],constant MU4& aoMorph [[buffer(8)]]) {"))return false;
+    if(!aoReplaceOne(msl,"    VOut o;\n    float3 c0 = I.model[0].xyz",R"AO(    VOut o;
+    o.aoPriorPosition=float3(0.0f);o.aoPriorNormal=float3(0.0f);o.aoPriorValid=aoPrior.flags.x;
+    if(o.aoPriorValid==1.0f){
+        Inst pi=I;pi.anim=aoPrior.anim;
+        Deformed prev=deform(in,vid,pi
+#if defined(SKINNED)
+            ,aoPrior.joints
+#elif defined(BAKED)
+            ,sk
+#endif
+#if defined(BAKED)
+            ,tex7
+#endif
+#if defined(MORPH)
+            ,aoMorph,tex8
+#endif
+        );
+        float3 a=aoPrior.world[0].xyz,b=aoPrior.world[1].xyz,c=aoPrior.world[2].xyz;
+        o.aoPriorPosition=(aoPrior.world*prev.p).xyz;
+        o.aoPriorNormal=float3x3(cross(b,c),cross(c,a),cross(a,b))*prev.n*(dot(a,cross(b,c))<0.0f?-1.0f:1.0f);
+    }
+    float3 c0 = I.model[0].xyz)AO"))return false;
+    return aoReplaceOne(msl,"aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);",R"AO({
+        aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);
+        float len=length(in.aoPriorNormal);
+        if(in.aoPriorValid==1.0f&&frontFacing&&len>1e-8f&&len<1e10f&&all(abs(in.aoPriorPosition)<=float3(1e6f))){
+            float3 pn=in.aoPriorNormal/len;pn/=abs(pn.x)+abs(pn.y)+abs(pn.z);
+            float2 oct=pn.xy;
+            if(pn.z<0.0f)oct=(1.0f-abs(oct.yx))*float2(oct.x>=0.0f?1.0f:-1.0f,oct.y>=0.0f?1.0f:-1.0f);
+            float2 q=floor(clamp(oct*0.5f+0.5f,0.0f,1.0f)*63.0f+0.5f);
+            aiverseAoMotionIdentity_=float4(in.aoPriorPosition,in.lod.z+4096.0f*(q.x+64.0f*q.y));
+        }
+    })AO");
+}
 } // namespace aiverse::render::gbuffer

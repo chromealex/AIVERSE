@@ -16,6 +16,8 @@
 #include "../../game/MapGrid.h"
 #include "../../game/Sphere.h"
 #include "GamePlanetShaders.h"
+#include "engine/render/RtScene.h"
+#include <limits>
 
 namespace aiverse::game {
 
@@ -75,6 +77,9 @@ void PlanetRenderer::shutdown(gfx::Device& dev) {
             for (auto& p : pipes_[i][d]) { if (p.valid()) dev.destroyPipeline(p); p = {}; }
             if (shaders_[i][d].valid()) dev.destroyShader(shaders_[i][d]);
             shaders_[i][d] = {}; shaderFailed_[i][d] = false;
+            if(aoReplayPipes_[i][d].valid())dev.destroyPipeline(aoReplayPipes_[i][d]);
+            if(aoReplayShaders_[i][d].valid())dev.destroyShader(aoReplayShaders_[i][d]);
+            aoReplayPipes_[i][d]={};aoReplayShaders_[i][d]={};aoReplayFailed_[i][d]=false;
         }
     for (auto p : {skyPipe_, atmoPipe_}) if (p.valid()) dev.destroyPipeline(p);
     for (auto s : {skyShader_, atmoShader_}) if (s.valid()) dev.destroyShader(s);
@@ -814,6 +819,75 @@ gfx::PipelineHandle PlanetRenderer::terrainPipe(gfx::Device& dev, int tier, bool
     return {};
 }
 
+gfx::PipelineHandle PlanetRenderer::terrainAoReplayPipe(gfx::Device& dev,int tier,bool detail){
+    if(tier<0||tier>=3||!dev.supportsExactDepthReplay())return {};
+    const int dt=detail?1:0;
+    auto& pipe=aoReplayPipes_[tier][dt];auto& shader=aoReplayShaders_[tier][dt];
+    if(pipe.valid()||aoReplayFailed_[tier][dt])return pipe;
+    const std::string def="#define PLANET_AO_REPLAY 1\n#define PLANET_TIER "+std::to_string(tier)+
+        "\n#define PLANET_DETAIL "+std::to_string(dt)+"\n";
+    const auto vs=def+shaders::kPlanetVS,fs=def+shaders::kPlanetFS,msl=def+shaders::kPlanetMSL;
+    gfx::ShaderDesc sd{};sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+    sd.uniformSlots=3;sd.textureSlots=14;sd.linearTarget=true;sd.label="planet exact AO diffuse";
+    shader=dev.createShader(sd);
+    if(shader.valid()){
+        gfx::PipelineDesc p{};p.shader=shader;
+        p.attrs[0]={0,gfx::VertexFormat::Float3,0};p.attrs[1]={1,gfx::VertexFormat::Float3,12};
+        p.attrs[2]={2,gfx::VertexFormat::UByte4N,24};p.attrs[3]={3,gfx::VertexFormat::Float3,28};
+        p.attrs[4]={4,gfx::VertexFormat::Float2,40};p.attrs[5]={5,gfx::VertexFormat::UByte4N,48};
+        p.attrs[6]={6,gfx::VertexFormat::Float2,52};p.attrCount=dt?7:6;p.stride=sizeof(PV);
+        p.indexType=gfx::IndexType::UInt32;p.depthTest=true;p.depthWrite=false;p.depthEqualOnly=true;
+        p.colorAttachmentCount=3;
+        p.colorFormat=p.additionalColorFormats[0]=p.additionalColorFormats[1]=gfx::PixelFormat::RGBA16F;
+        p.label="planet exact AO diffuse replay";
+        pipe=dev.createPipeline(p);
+    }
+    if(!pipe.valid()){
+        std::fprintf(stderr,"[planet hybrid-ao] replay shader/pipeline: %s\n",dev.lastError().c_str());
+        aoReplayFailed_[tier][dt]=true;
+    }
+    return pipe;
+}
+
+bool PlanetRenderer::completeHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget,bool requireResident)const{
+    // Initial bounded domain: one actual dry, non-vegetated surface body,
+    // no cave-cut replacement. Other bodies/atmosphere/ocean remain on
+    // the legacy CDLOD path. This is full geometry, not a local proxy.
+    if(!dev_||!dev_->gpuHealthy()||!dev_->supportsExactDepthReplay()||
+       world_.bodies.size()!=1||bodies_.size()!=1||!primitiveBudget||primitiveBudget>1024||
+       !triangleBudget||triangleBudget>4000000)return false;
+    const auto& pb=world_.bodies[0];const auto& b=bodies_[0];
+    if(!pb.surface()||!b.surf||b.caveCutEpoch||pb.floraDensity!=0||pb.seaLevel> -1e8f||
+       pb.atmosphere||!std::isfinite(pb.radius)||pb.radius<=0||pb.radius>100000.f)return false;
+    const int G=b.surf->gridSize();
+    if(G<=0||G>512||(G>kGrid&&(G&(G-1))))return false;
+    uint64_t area[6]{},triangles=0;uint32_t leaves=0;
+    for(const auto& c:b.chunks){
+        if(c.child>=0)continue;
+        if(c.face<0||c.face>=6||c.level!=0||c.x0<0||c.y0<0||
+           c.x0>=G||c.y0>=G||c.size<=0||c.size>kGrid||c.caveCut||c.caveDescendant)return false;
+        const int nx=std::min(c.size,G-c.x0),ny=std::min(c.size,G-c.y0);
+        area[c.face]+=uint64_t(nx)*ny;
+        // Exact finest grid including the existing visual skirts.
+        const uint64_t count=2ull*nx*ny+4ull*(nx+ny);
+        if(++leaves>primitiveBudget||(triangles+=count)>triangleBudget)return false;
+        if(requireResident&&(!c.built||!c.vb.valid()||!c.ib.valid()||c.indexCount!=count*3))return false;
+    }
+    for(auto count:area)if(count!=uint64_t(G)*G)return false;
+    return leaves!=0;
+}
+bool PlanetRenderer::prepareHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget){
+    if(!completeHybridAoCoverage(primitiveBudget,triangleBudget,false))return false;
+    auto& b=bodies_[0];int uploads=24;
+    for(auto& c:b.chunks){
+        if(c.child>=0||(c.built&&c.vb.valid()&&c.ib.valid()))continue;
+        if(uploads--<=0)break;
+        buildChunk(*dev_,world_.bodies[0],b,c);
+        if(!c.vb.valid()||!c.ib.valid())return false;
+    }
+    return completeHybridAoCoverage(primitiveBudget,triangleBudget,true);
+}
+
 void PlanetRenderer::initSpace(gfx::Device& dev) {
     if (!skyShader_.valid()) {
         gfx::ShaderDesc sd; sd.glslVertex = shaders::kSkyVS; sd.glslFragment = shaders::kSkyFS; sd.msl = shaders::kSkyMSL;
@@ -881,21 +955,34 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     struct Sphere { float3 center; float radius; float4 color; bool emissive; };
     std::vector<Sphere> spheres;
     int buildBudget = 24;   // lazily built chunks per frame (first frames / fast zoom), coarse parents stand in
+    const bool wantsAo=r.wantsAutomaticOpaqueAoGeometry();
+    const bool exactAo=wantsAo&&lightBody==0&&planetBlend<0.5f&&
+        completeHybridAoCoverage(1024,4000000,true)&&!bodies_[0].fog;
+    if(wantsAo&&!exactAo)r.rejectAutomaticOpaqueAoSource();
 
     for (size_t bi = 0; bi < world_.bodies.size(); ++bi) {
         const PlanetBody& pb = world_.bodies[bi];
         const float3 C = centers[bi];
         const float camD = length(eye - C);
         const float projR = pb.radius / std::max(camD, 1.0f) * pxScale;   // body radius in pixels
-        if (!frustum.visibleSphere(C, pb.radius * 1.2f + 2)) continue;
+        if (!exactAo&&!frustum.visibleSphere(C, pb.radius * 1.2f + 2)) continue;
         if (pb.star()) { spheres.push_back({C, pb.radius, {pb.color.x * 1.6f, pb.color.y * 1.6f, pb.color.z * 1.5f, 1}, true}); continue; }
         Body& b = bodies_[bi];
-        if (!b.surf || (projR < 3.0f&&!b.caveCutEpoch)) { // a few pixels: a plain sphere is enough
+        if (!b.surf || (!exactAo&&projR < 3.0f&&!b.caveCutEpoch)) { // a few pixels: a plain sphere is enough
             spheres.push_back({C, pb.radius, {0.5f, 0.55f, 0.5f, 1}, false});
             continue;
         }
         stats_.chunks += int(b.chunks.size());
         bodyDraws->push_back({int(bi), C, pb.radius + pb.seaLevel, b.fog});
+        if(exactAo){
+            // Exact source is the very same visible terrain buffers. Never
+            // omit a leaf due to horizon/frustum or apply a shader morph.
+            for(auto& c:b.chunks)if(c.child<0){
+                items->push_back({&c,1e9f,2e9f,int(bi)});
+                ++stats_.drawn;stats_.triangles+=c.indexCount/3;
+            }
+            continue;
+        }
         // eye in body-local coordinates (rotation of the frame)
         const float3 eyeL = fr.dirToWorld(eye - C);
         const float occR = pb.radius + std::min(b.surf->minHeight(), 0.0f) - 1.0f;
@@ -986,7 +1073,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     }
     // ---- terrain (opaque, before meshes and models)
     if (pipe.valid() && !items->empty()) {
-        r.drawCustomOpaque([this, &r, items, bodyU, pipe, pipeDetail](gfx::Device& d) {
+        auto drawTerrain=[this,&r,items,bodyU](gfx::Device& d,gfx::PipelineHandle pipe,gfx::PipelineHandle pipeDetail) {
             d.setPipeline(pipe);
             bool detailBound = false;
             r.bindLitFrame();
@@ -1027,8 +1114,42 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
                     d.setVertexBuffer(it.c->vb);d.setIndexBuffer(it.c->ib);d.drawIndexed(it.c->indexCount);
                 }
             }
-        });
-    }
+        };
+        auto ordinary=[drawTerrain,pipe,pipeDetail](gfx::Device& d){drawTerrain(d,pipe,pipeDetail);};
+        if(exactAo){
+            std::vector<RtSourceItem> sources;sources.reserve(items->size());
+            bool valid=pipe==pipes_[tier][0][false]&&bodyU->size()==1;
+            const bool detail=bodies_[0].surf->detailScale()&&bodies_[0].detailTex.valid()&&pipeDetail.valid();
+            if(detail&&pipeDetail!=pipes_[tier][1][false])valid=false;
+            const auto replay=valid?terrainAoReplayPipe(dev,tier,false):gfx::PipelineHandle{};
+            const auto replayDetail=valid&&detail?terrainAoReplayPipe(dev,tier,true):gfx::PipelineHandle{};
+            valid=valid&&replay.valid()&&(!detail||replayDetail.valid());
+            const uint64_t sourceRevision=caveSurfaceRevision_;
+            for(const auto& it:*items){
+                if(!valid)break;
+                const auto& c=*it.c;gfx::BufferInfo info{};
+                if(!dev.bufferInfo(c.vb,info)||info.logicalBytes%sizeof(PV)||
+                   !info.logicalBytes||info.logicalBytes/sizeof(PV)>UINT32_MAX){valid=false;break;}
+                RtSourceItem s{};s.owner=&c;s.ownerRevision=sourceRevision;
+                s.primitive=(uint64_t(c.vb.id)<<32)|c.ib.id;
+                s.geometry.vertexBuffer=c.vb;s.geometry.indexBuffer=c.ib;
+                s.geometry.vertexStride=sizeof(PV);s.geometry.vertexCount=uint32_t(info.logicalBytes/sizeof(PV));
+                s.geometry.indexCount=c.indexCount;s.geometry.opaque=true;s.mask=gfx::kAccelMaskOpaque;
+                mat4 m=rot;const auto off=centers[0]+rot.transformDir(c.center);
+                m.at(0,3)=off.x;m.at(1,3)=off.y;m.at(2,3)=off.z;
+                std::memcpy(s.world,m.m,sizeof s.world);sources.push_back(s);
+            }
+            if(valid){
+                r.drawCustomOpaqueAo(ordinary,sources,[this,drawTerrain,replay,replayDetail,sourceRevision](gfx::Device& d){
+                    if(caveSurfaceRevision_!=sourceRevision)return false;
+                    drawTerrain(d,replay,replayDetail);
+                    return d.gpuHealthy();
+                });
+            }else{
+                r.rejectAutomaticOpaqueAoSource();r.drawCustomOpaque(ordinary);
+            }
+        }else r.drawCustomOpaque(ordinary);
+    }else if(wantsAo)r.rejectAutomaticOpaqueAoSource();
     // ---- space: sky first (behind), stars + far bodies as meshes, atmosphere + ocean blended
     const bool atmoTier = r.materialQuality() != MaterialQuality::Low && options.atmosphere;
     if (options.sky && skyPipe_.valid()) {
@@ -1046,7 +1167,8 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         // drawn first in the opaque list (depth 0.9999, no depth write): everything else covers it
         auto skyPipe = skyPipe_;
         const gfx::BufferHandle anyVb = sphere_.vb;   // GL: keep a buffer bound for the attribute-less draw
-        r.drawCustomOpaque([su, skyPipe, anyVb](gfx::Device& d) { d.setPipeline(skyPipe); d.setVertexBuffer(anyVb); d.setUniforms(0, &su, sizeof su); d.draw(3); });
+        auto drawSky=[su,skyPipe,anyVb](gfx::Device& d){d.setPipeline(skyPipe);d.setVertexBuffer(anyVb);d.setUniforms(0,&su,sizeof su);d.draw(3);};
+        if(exactAo)r.drawCustomAoBackground(drawSky);else r.drawCustomOpaque(drawSky);
     }
     for (auto& s : spheres) r.drawMesh(sphere_, mat4::translate(s.center) * mat4::scale({s.radius, s.radius, s.radius}), s.color, s.emissive ? kDrawUnlit | kDrawNoCastShadow : kDrawNoCastShadow, 0.1f, s.emissive ? 1.5f : 0.0f);
     // ocean + atmosphere after the opaque scene (custom draws run after translucent meshes)

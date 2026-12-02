@@ -1,0 +1,3 @@
+# Stage 4.6C
+
+c1ac282adb5741f74e9c3447beef67383d3bc326 adds per-volume metadata buffer owner, CPU shadow comparison, contiguous dirty range upload under byte budget, grid/volume/revision validation, conservative full history invalidation and fence-gated overwrite/shutdown. Initial upload requires full buffer budget; sparse changes may span a large range. Single-buffer fence gating can stall updates; caller must retry, acquire only for immediate encoding and call sync before use. No automatic relocation loop, classification, per-probe history invalidation or native integration. No builds/tests or main merge.

@@ -1,0 +1,3 @@
+# Stage 4.11F.3D
+
+922fe3467b77c1014d65ab21d7e4d3fd8802488e adds Metal/GLSL spatial query lookup, bounded 32-step hash probing, candidate cap, bounds checks, oriented surfel scoring and zero-confidence fallback. Uses five storage buffers and Vulkan storage-only ABI bindings 0..4, uniform 8; RHI layout selection and Metal/GLSL compilation require validation. Caller must supply validated power-of-two table, positive cell size, normalized normals, matching geometry and lighting snapshot. GPU resource owner/upload, dispatch, SDF query generation and real lighting producer remain pending. No builds/tests or main merge.

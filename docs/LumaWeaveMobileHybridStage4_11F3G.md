@@ -1,0 +1,3 @@
+# Stage 4.11F.3G
+
+d81b8f8e9421e4e42a7147d1e856951f448e3c20 adds bounded deterministic triangle surfel generation from GiChunkedGeometrySnapshot, chunk/material identity passed to lighting callback, grid-local transform, degenerate rejection and transactional output. Uniform barycentric lattice is approximate; support radius may cross adjacent surfaces. Full snapshot regeneration, no incremental chunk cache yet. Caller provides rigid transform, actual material/direct/emissive evaluation and validates snapshot through DdgiSpatialMaterials::publish. No native ECS call site, GPU upload orchestration, builds/tests or main merge.

@@ -419,7 +419,7 @@ void sceneVolumeLifecycle(gfx::Device& d){
     require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"retrigger complete");
     vol::SceneVolumeWorld world;
     std::vector<vol::SceneVolumeSource> rows;
-    for(int i=0;i<5;++i)rows.push_back({std::to_string(i),"explosion",1,{float(i)*3,0,0},&asset});
+    for(int i=0;i<5;++i)rows.push_back({.identity=std::to_string(i),.effect="explosion",.revision=1,.anchor={float(i)*3,0,0},.asset=&asset,.parameters={}});
     world.synchronize(d,rows,{});
     require(world.size()==vol::SceneVolumeWorld::capacity&&!world.error().empty(),"scene volume admission cap");
     {Frame frame(d);world.step(vol::kTick);require(world.renderable(),"scene volume published");}

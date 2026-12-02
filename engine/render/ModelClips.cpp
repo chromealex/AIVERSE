@@ -19,7 +19,8 @@ std::vector<std::string> split(const std::string& path) {
     }
     return out;
 }
-std::string normalizePath(const std::string& p) {   // "a/b/../c" -> "a/c" (pack and asset readers expect clean paths)
+std::string normalizePath(std::string p) {   // "a/b/../c" -> "a/c" (pack and asset readers expect clean paths)
+    std::replace(p.begin(), p.end(), '\\', '/');   // Windows sidecar dirs use '\' ("C:\out\models\Bot\")
     std::vector<std::string> out;
     const bool abs = !p.empty() && p[0] == '/';
     for (auto& s : split(p)) {

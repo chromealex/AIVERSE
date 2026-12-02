@@ -1,0 +1,3 @@
+# Stage 3D.8.4.14
+
+Commit 470a4ff06fd1990d3ce0e109f149304fa0216d6d adds fixed-capacity persistent CSG storage buffer, CPU mirror, changed contiguous range uploads, preflight logical transfer and allocation budgets, variable active count and explicit fence lifetime. Initial allocation uploads full capacity; shrink leaves inactive tail ignored by count. Failed partial upload invalidates handle. Host must mark every use, order uploads and dispatch, submit pending work and ensure initial data is copied by RHI. No automatic resizing, native integration, signed atlas or hardware validation. No builds/tests or main merge.

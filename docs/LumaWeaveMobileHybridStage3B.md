@@ -1,0 +1,3 @@
+# Stage 3B
+
+Commit 1b423c92933aba0bd69057ae671e3b882b33cd0f adds CPU SdfBrickPool with bounded contiguous INT16 storage, per-brick scale/error, generation handles, reserve/publish/invalidate/release and revision-aware samples. Quantization rejects overflow rather than clipping. Error includes caller generation error plus one quantization unit; interpolation error must be accounted separately. CPU lookup is linear and pool is single-owner, not thread safe. GPU snapshots must copy or fence-retire before reuse. No GPU page table, upload or sampling yet. Next GPU page table and clipmap residency for Metal/Vulkan. No builds/tests or main merge.

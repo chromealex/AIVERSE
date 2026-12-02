@@ -1,0 +1,3 @@
+# Stage 4.5
+
+bac068ada4f13b97e334ce25efbff44683d507c8 adds Metal/GLSL temporal blend kernels for irradiance and visibility, confidence-weighted history, adaptive hysteresis, unknown confidence decay, reset and preservation of untouched tiles. Visibility moments are constrained after blending. Requires distinct destination/history/fresh textures, initialized history or reset, validated parameters in range and ordered GPU barriers. Full atlas pass costs bandwidth; future tile-local optimization possible. Revision/light change reset is caller-controlled, no resource owner or dispatch yet. No builds/tests or main merge.

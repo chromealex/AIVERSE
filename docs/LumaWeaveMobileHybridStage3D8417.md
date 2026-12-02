@@ -1,0 +1,3 @@
+# Stage 3D.8.4.17
+
+Commit 79890dae4ae2fdafa59de8be9dbf916eb487956e adds separate signed GPU page publication MSL/GLSL and checked RHI dispatch, using existing 32-byte page and 48-byte publish parameter ABI. Signed reservation flag 4, resident flag 5; unsigned flags unchanged. Validates generation/revision/slot, metadata and signed packed range, rejects unknown samples, adds scale error margin. Host must reserve signed pages explicitly and keep unsigned consumers from reading signed pages. Arena reservation, signed sampling, retention and tracing integration pending. No builds/tests or main merge.

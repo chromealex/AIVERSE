@@ -1,0 +1,3 @@
+# Stage 3D.8.4.39
+
+Commit 71a2b7bb65712f3f7d3d9deb950fab4f87a073e4 adds Metal/GLSL surface hit kernel with signed-only cross-brick sampling, opposite-sign bracket around candidate, bounded bisection and six-sample normal. Reuses 32-byte hit buffer in place: distanceValue becomes t and normal.xyz; status.z flags bracket=1, tolerance=2, normal=4. settings.z bracket radius, settings.w normal spacing, limits.z iteration budget. Relative normal uncertainty threshold 0.25. Requires consistent continuous signed field across levels and conservative error. No first-hit certification from bracket alone. RHI dispatch and lighting integration pending; shader compilation unverified. No builds/tests or main merge.

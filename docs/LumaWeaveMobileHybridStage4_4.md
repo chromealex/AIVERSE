@@ -1,0 +1,3 @@
+# Stage 4.4
+
+33a8417c713e2254476d56e22eee7222941b6c14 adds Metal/GLSL directional normalized first/second distance moments, known directional weight fraction, mirrored octahedral borders and Chebyshev-style visibility weighting. Clear samples use normalized trace limit; unknown samples reduce confidence. Caller must validate positive trace distance, exponent and minimum variance, matching trace range, capacities and finite data. FP16 quantization and variance floor can leak light; no guarantee of exact occlusion. No RHI dispatch, temporal blending or final sampling integration yet. No builds/tests or main merge.

@@ -1,0 +1,3 @@
+# Stage 3D.8.4.24
+
+Commit c23faef358d1fe37a92e498b554f37dfde141dac adds shared Metal/Vulkan multi-level clipmap ray kernel with finest-first resident page selection, coarser fallback, revision checks, eight-sample interpolation and bounded steps. Requires globally conservative distance bounds (not local-only terrain estimates), common expected revision, uniform brick cell count and immutable slot ownership. Missing coverage returns unknown. CPU descriptor packing, RHI dispatch, per-page expected revisions, normal/refinement and native lighting integration pending. No builds/tests or main merge.

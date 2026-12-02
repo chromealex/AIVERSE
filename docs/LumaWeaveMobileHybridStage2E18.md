@@ -1,0 +1,3 @@
+# Stage 2E.18
+
+Commit 8a4d812fc7632ca32db58c2cfe25c29813a81784 adds HybridCoordinator. Shared Metal/Vulkan pipelines, up to 32 view owners, logical aggregate allocation budget, matching-key reuse, completion-gated resize/removal/shutdown. Resize rejects while GPU use is unconfirmed instead of accumulating retired allocations. Host must supply actual completed fence, mark all submitted uses, avoid unsubmitted work during removal, and explicitly shut down before device destruction. Global gate is conservative and may block unrelated view resize. Budget excludes driver alignment and external G-buffer resources. Native LENS coordinator call sites, automatic matrices, PBR composite and active-mode allocation remain pending. No builds/tests or main merge.

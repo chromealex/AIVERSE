@@ -40,6 +40,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/HybridAoScenePolicy.h"
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
 #include "engine/render/Renderer3D.h"
@@ -74,6 +75,7 @@ typedef struct lua_State lua_State;
 
 namespace aiverse::terraweave::caverns {class CaveClientVisualHost;}
 
+namespace aiverse::render {struct LumaHost; namespace hybrid {class SceneAoController;}}
 namespace aiverse::client {
 
 using namespace aiverse::render;
@@ -192,6 +194,41 @@ public:
     }
     const render::GeometryScene& staticGeometry() const { return view_.geometryScene(); }
     const render::Prisma& prismaDiagnostics() const { return prisma_; }
+    // Owner-thread, read-only snapshot of the last resolved PRIMARY scene.
+    // Submission is not completion: compare submissionFence with the device's
+    // completed fence before claiming a completed physical GPU result.
+    // No GPU handles, ECS mutation, or secondary-view status aliasing.
+    struct HybridAoFrameDiagnostics {
+        uint64_t serial{},submissionFence{};
+        size_t mapIndex{};
+        uint32_t width{},height{},divisor{},primitives{},uniqueGeometry{};
+        bool requested{},invalidPolicy{},admitted{},published{},rejected{};
+        bool encoded{},consumed{},fenced{},software{},legacyDirect{true};
+        uint64_t staticSceneRevision{};
+        bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
+        uint64_t reactiveHistoryRevision{};
+        uint32_t reactiveBoxes{},reactivePoseSources{};
+        bool nativeOpaquePlanReady{}; // CPU geometry preflight, not a native GPU result
+        uint32_t nativeOpaqueTriangles{},nativeOpaqueInstances{};
+        bool nativeValidationRequested{},nativeValidationSceneReady{},nativeValidationSubmitted{},nativeValidationCompleted{},nativeValidationGeometryValid{};
+        uint64_t nativeValidationSubmittedView{},nativeValidationSubmittedFence{},nativeValidationCompletedView{},nativeValidationCompletedFence{},nativeValidationCompletedRevision{};
+        uint32_t nativeValidationSubmittedRays{},nativeValidationAgreedHits{},nativeValidationAgreedMisses{},nativeValidationConflicts{},nativeValidationUnknown{};
+        bool nativeAssistRequested{},nativeAssistSceneReady{},nativeAssistEncoded{};
+        uint64_t nativeAssistView{},nativeAssistFence{};
+        uint32_t nativeAssistRays{};
+        bool nativeAssistAdaptive{},nativeAssistComparable{},nativeAssistSelected{},nativeAssistWarmGeometry{},nativeAssistPreferred{};
+        double nativeAssistSoftwareTraceMs{},nativeAssistHardwareTraceMs{};
+        uint32_t nativeAssistSoftwareTimingSamples{},nativeAssistHardwareTimingSamples{};
+        bool nativeAssistCountsSubmitted{},nativeAssistCountsCompleted{};
+        uint64_t nativeAssistCountsView{},nativeAssistCountsFence{},nativeAssistCountsRevision{};
+        uint32_t nativeAssistCountsRays{},nativeAssistPrefixAccepted{},nativeAssistNoPrefixFallback{},nativeAssistPrefixFallback{},nativeAssistInvalid{};
+        bool regionalCoverage{},planetaryCoverage{};
+        std::array<float,4> receiverRegion{};
+        bool receiverYBounded{};
+        std::array<float,2> receiverYBounds{};
+        std::string status{"no primary frame"};
+    };
+    HybridAoFrameDiagnostics hybridAoDiagnostics() const { return hybridAoFrame_; }
     void setHostPostQuality(render::PrismaQuality quality) {
         hostPostQuality_=quality;
         prisma_.setQuality(quality);
@@ -207,6 +244,9 @@ public:
     }
     bool lensTargetInfo(uint64_t key,int& w,int& h,bool& hdr) const {
         return lensCamerasActive_&&lensCameras_.targetInfo(key,w,h,hdr);
+    }
+    std::string lensHybridAoStatus(uint64_t cameraEntity)const{
+        return lensCamerasActive_?lensCameras_.host().postFx().hybridAoStatus(Entity::fromPacked(cameraEntity)):"off";
     }
     bool bindLensColorTarget(int slot,uint64_t key) const {
         return lensCamerasActive_&&dev_&&lensCameras_.bindColorTarget(*dev_,slot,key);
@@ -497,6 +537,15 @@ private:
     int worldRadius_ = 2;
     render::PrismaVolumeStack prismaVolumes_; // camera-local PRISMA presentation profiles, nonauthoritative
     render::Prisma prisma_;               // post-processing: game.json / map "postfx" (engine/render/Prisma.h)
+    std::unique_ptr<render::LumaHost> hybridAoHost_;
+    std::unique_ptr<render::hybrid::SceneAoController> hybridAoController_;
+    std::string hybridAoLastStatus_;
+    HybridAoFrameDiagnostics hybridAoFrame_{};
+    uint64_t hybridAoPrimarySerial_{};
+    bool hybridAoPolicyInvalid_{};
+    void configureHybridAo(const Json& map);
+    render::PostProcess* beginHybridAo(uint32_t width,uint32_t height,bool coverageReady);
+    void finishHybridAo();
     std::optional<render::PrismaQuality> hostPostQuality_;
     render::PrismaQuality prismaBase_ = render::PrismaQuality::Medium;   // tier before the governor stepped down
     void configurePrisma(const Json& map);

@@ -1,0 +1,3 @@
+# Stage 3A.5
+
+Commit a0bec125495af6fd66b31b570b3c27a55d541570 adds AABB-based dirty brick planning over caller-provided tracked keys, before/after geometry bounds, influence radius and revision-safe job replacement plus resident erasure. Local invalidation is valid for truncated distance fields only, with influence covering truncation and error; untruncated fields need global invalidation. Caller must handle admission failure, all tracked keys, monotonic revisions and GPU invalidation before use. ECS/TerraWeave/PHYSIS events not wired. No builds/tests or main merge. Next: actual distance generation and snapshot integration.

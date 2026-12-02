@@ -19,6 +19,10 @@
 //   * render-to-texture: when sampling a target in a shader, Metal needs v flipped (DeviceInfo::renderTargetFlipY);
 //   * vertex buffer: one interleaved stream; GLSL attribute location = VertexAttr::location,
 //     MSL [[attribute(location)]] via [[stage_in]] at buffer(0).
+// A macro guard also protects against path aliases on external volumes
+// where a compiler may not identify the same file for #pragma once.
+#ifndef AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
+#define AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
 #pragma once
 #include "BufferTextureCopy.h"
 #include <algorithm>
@@ -217,6 +221,7 @@ struct GpuIcbPbrMaterial {
 struct BufferInfo {
     size_t logicalBytes = 0; // lower bound: excludes ring snapshots/driver padding
     uint32_t versions = 1;   // dynamic GPU versions may occupy more VRAM
+    bool computeStorageBindable = false; // exact whole-buffer compute storage binding supported
 };
 
 struct BufferDesc {
@@ -599,6 +604,8 @@ struct ComputeDesc {
     const char* glsl=nullptr;
     const char* label=nullptr;
     VulkanComputeLayout vulkanLayout=VulkanComputeLayout::TextureResources;
+    uint32_t localSizeX=64,localSizeY=1; // Vulkan dispatch thread extent ABI
+    uint32_t sampledTextureSlots=8; // Vulkan mixed layout: slots 8..11 map to bindings 18..21.
     uint32_t storageUniformSlots=19; // slots [0,N), binding 8 reserved for uniform block
     // Opt-in bindless texture table (TextureResources layout only). 0 = none (unchanged layout).
     // Vulkan: set = 1, binding = 0, `uniform sampler2D aiverseTextureTable[N]` (partially bound,
@@ -606,6 +613,13 @@ struct ComputeDesc {
     // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
     // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
     uint32_t textureTableCapacity=0;
+    // Opt-in native GLES 3.1 portable subset of the GLSL above. Only
+    // SSBOs, one UBO and sampler2D inputs; no implicit Vulkan translation.
+    bool glesPortable=false;
+    uint32_t glesBufferMask=0,glesSampledMask=0; // logical slots 0..7, compacted by backend
+    // Restricted optional write-only RGBA16F image2D at image binding 0.
+    // Requires an immutable storage texture, never a sampled alias.
+    bool glesRgba16fOutput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -650,6 +664,9 @@ struct PipelineDesc {
         PixelFormat::RGBA8, PixelFormat::RGBA8, PixelFormat::RGBA8
     };
     bool vertexPerInstance=false; // optional single binding instance-rate stream
+    // Exact read-only depth replay, currently native Metal/Vulkan only.
+    // Callers must gate by supportsExactDepthReplay() and disable depth writes.
+    bool depthEqualOnly=false;
 };
 
 // Default: render to the screen. With targets: render into textures (both must match in size).
@@ -784,11 +801,17 @@ struct BottomLevelAccelDesc {
     uint32_t geometryCount = 0;
     uint32_t flags = kAccelPreferFastTrace | kAccelAllowCompaction;
     const char* label = nullptr;
+    // Optional one-shot build envelope (AS + scratch; no update/compaction).
+    // Zero retains the existing unrestricted RHI contract.
+    uint64_t initialBuildByteLimit = 0;
 };
 struct TopLevelAccelDesc {
     uint32_t maxInstances = 0;   // capacity; builds with more instances are refused
     uint32_t flags = kAccelPreferFastTrace | kAccelAllowUpdate;
     const char* label = nullptr;
+    // Optional exact-capacity, single-build envelope: AS, scratch, instance
+    // descriptors. Rebuilding/refitting a capped TLAS is not supported.
+    uint64_t initialBuildByteLimit = 0;
 };
 // One TLAS instance. transform: row-major 3x4 object->world (rows 0..2 of the 4x4).
 // userId: 24 bits = Vulkan instanceCustomIndex / Metal userID (index into RtInstanceTable).
@@ -808,6 +831,7 @@ struct AccelStructureInfo {
     size_t uncompactedBytes = 0;
     uint64_t primitives = 0;   // BLAS triangles / TLAS instances of the last build
     uint64_t buildFence = 0;   // gpuSubmissionFence() of the last build/compaction
+    uint64_t initialBuildBytes = 0; // conservative requested bytes of capped initial build
 };
 // Cumulative backend counters; byte gauges are point in time.
 struct RayTracingStats {
@@ -1054,6 +1078,15 @@ public:
     virtual bool beginGpuScope(uint64_t tag) { (void)tag; return false; }
     virtual void endGpuScope() {}
     virtual std::vector<GpuTiming> takeGpuScopeTimings() { return {}; }
+    // Shared-device clients must route scope results instead of draining
+    // raw backend results. The legacy editor still receives its raw tags.
+    GpuScopeTimingRouter& gpuScopeTimingRouter(){return gpuScopeTimingRouter_;}
+    std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
+        gpuScopeTimingRouter_.poll(*this);
+        std::vector<GpuTiming> out;
+        for(const auto& s:gpuScopeTimingRouter_.takeLegacy())out.push_back({s.tag,s.milliseconds,s.valid});
+        return out;
+    }
     // Diagnostic, opt-in: GPU hardware counter timestamp deltas across
     // renderModels shadow/opaque spans. Deltas are raw GPU counter ticks,
     // NOT milliseconds without a validated device clock calibration.
@@ -1073,6 +1106,9 @@ public:
     // Commands are between beginFrame/endFrame and outside render passes.
     virtual bool supportsCompute() const { return false; }
     virtual bool supportsStorageUniformCompute(uint32_t) const {return false;}
+    virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
+        (void)storageBlocks;(void)sampledTextures;return false;
+    }
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
@@ -1260,6 +1296,7 @@ public:
     // Success opens a regular render pass; finish with endPass(). Failure must
     // leave the active pass unchanged and never begin a reduced/silent fallback.
     virtual bool supportsRenderTargetPasses() const { return false; }
+    bool supportsExactDepthReplay() const {return info().backend==Backend::Metal||info().backend==Backend::Vulkan;}
     virtual bool beginRenderTargets(const RenderTargetPassDesc&) { return false; }
     virtual void endPass() = 0;
     // Diagnostic GPU frame-capture grouping. Other backends are harmless
@@ -1419,6 +1456,7 @@ protected:
     int fbW_ = 0, fbH_ = 0;
 private:
     GpuTimingRouter gpuTimingRouter_{};
+    GpuScopeTimingRouter gpuScopeTimingRouter_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };
@@ -1430,3 +1468,5 @@ std::unique_ptr<Device> createGLDevice(Backend glFlavor);
 std::unique_ptr<Device> createCpuDevice(); // headless, top-down RGBA8
 
 } // namespace aiverse::gfx
+
+#endif // AIVERSE_ENGINE_GFX_GFX_H_INCLUDED

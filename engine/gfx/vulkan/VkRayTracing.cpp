@@ -291,6 +291,12 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
     auto sizes = vkStruct<VkAccelerationStructureBuildSizesInfoKHR>(
         VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR);
     rt_.getBuildSizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, counts.data(), &sizes);
+    const uint64_t scratchAlign=std::max<uint64_t>(rtAccelProps_.minAccelerationStructureScratchOffsetAlignment,1);
+    const uint64_t scratchCharge=sizes.buildScratchSize<=UINT64_MAX-scratchAlign?
+        accelRoundedBytes(sizes.buildScratchSize+scratchAlign,1ull<<20):0;
+    if(desc.initialBuildByteLimit&&(!scratchCharge||!accelInitialBuildFits(desc.initialBuildByteLimit,sizes.accelerationStructureSize,scratchCharge))){
+        error_="Vulkan: BLAS initial build budget";++rtStats_.refusedBuilds;return {};
+    }
     if (!sizes.accelerationStructureSize || !ensureBlasScratch(size_t(sizes.buildScratchSize))) {
         error_ = "Vulkan: BLAS storage/scratch allocation failed"; ++rtStats_.refusedBuilds; return {};
     }
@@ -346,6 +352,7 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
     a.primitiveCounts = counts;
     a.primitives = triangles;
     a.buildSerial = serial_;
+    if(desc.initialBuildByteLimit)a.initialBuildBytes=sizes.accelerationStructureSize+scratchCharge;
     ++rtStats_.bottomLevelBuilds;
     ++rtStats_.liveBottomLevel;
     rtStats_.accelBytes += a.bytes;
@@ -356,6 +363,7 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
 AccelerationStructureHandle VulkanDevice::createTopLevelAccel(const TopLevelAccelDesc& desc) {
     if (!rayTracing_ || !healthy_) { error_ = "Vulkan: device has no ray tracing"; return {}; }
     if (!desc.maxInstances || (info_.rayTracingLimits.maxInstances && desc.maxInstances > info_.rayTracingLimits.maxInstances) ||
+        (desc.initialBuildByteLimit&&(desc.flags&(kAccelAllowUpdate|kAccelAllowCompaction)))||
         ((desc.flags & kAccelPreferFastTrace) && (desc.flags & kAccelPreferFastBuild))) {
         error_ = "Vulkan: invalid top-level acceleration structure description"; return {};
     }
@@ -378,7 +386,15 @@ AccelerationStructureHandle VulkanDevice::createTopLevelAccel(const TopLevelAcce
     a.flags = desc.flags & ~kAccelAllowCompaction;
     a.capacity = capacity;
     const VkDeviceSize align = std::max<VkDeviceSize>(rtAccelProps_.minAccelerationStructureScratchOffsetAlignment, 1);
-    const VkDeviceSize scratch = std::max(sizes.buildScratchSize, sizes.updateScratchSize) + align;
+    const VkDeviceSize scratchRaw=std::max(sizes.buildScratchSize,sizes.updateScratchSize);
+    if(scratchRaw>UINT64_MAX-align)return {};
+    const VkDeviceSize scratch = scratchRaw + align;
+    const uint64_t ringCharge=accelRoundedBytes(uint64_t(capacity)*sizeof(PackedVkAccelInstance),4096);
+    if(desc.initialBuildByteLimit&&(!ringCharge||!accelInitialBuildFits(desc.initialBuildByteLimit,sizes.accelerationStructureSize,scratch,ringCharge))){
+        error_="Vulkan: TLAS initial build budget";++rtStats_.refusedBuilds;return {};
+    }
+    a.initialBuildByteLimit=desc.initialBuildByteLimit;
+    if(desc.initialBuildByteLimit)a.initialBuildBytes=sizes.accelerationStructureSize+scratch+ringCharge;
     if (!createBufferObject(size_t(sizes.accelerationStructureSize),
                             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                             false, a.buffer, a.alloc) ||
@@ -411,6 +427,12 @@ bool VulkanDevice::buildTopLevelAccel(AccelerationStructureHandle tlas, const Ac
     if (!t || !t->topLevel || count > t->capacity || (count && !instances)) {
         error_ = "Vulkan: TLAS build exceeds capacity or handle is not a TLAS";
         ++rtStats_.refusedBuilds; return false;
+    }
+    if(t->initialBuildByteLimit){
+        if(t->initialBuildAttempted||refit||count!=t->capacity){
+            error_="Vulkan: capped TLAS is single-build";++rtStats_.refusedBuilds;return false;
+        }
+        t->initialBuildAttempted=true;
     }
     std::vector<VkDeviceAddress> addresses(count);
     for (uint32_t i = 0; i < count; ++i) {
@@ -621,6 +643,7 @@ bool VulkanDevice::accelInfo(AccelerationStructureHandle h, AccelStructureInfo& 
     out.uncompactedBytes = a->uncompactedBytes;
     out.primitives = a->primitives;
     out.buildFence = a->buildSerial;
+    out.initialBuildBytes=a->initialBuildBytes;
     return true;
 }
 

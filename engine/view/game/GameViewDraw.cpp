@@ -81,7 +81,10 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         if (o.build >= 1 && sg.hp >= 0 && o.hp <= sg.hp && (!stage || sg.hp < stage->hp)) stage = &sg;
     }
     const ModelChoice* lod = nullptr;
-    if (!stage && st.choice == 0 && !L.lods.empty() && !tintOverride) {
+    // The complete presentation capture uses the authored source model.
+    // The renderer's own per-node/STRATA camera LOD remains independent.
+    if (!stage && st.choice == 0 && !L.lods.empty() && !tintOverride &&
+        !r.wantsAutomaticOpaqueAoGeometry()) {
         const float camDist = length(camPos_ - (placement ? placement->transformPoint({0, 0, 0}) : o.pos));
         for (const auto& lc : L.lods) if (camDist >= lc.lodDistance) lod = &lc;
     }

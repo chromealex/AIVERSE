@@ -60,3 +60,16 @@ for name in ["aiverse-building-alien-civilization","aiverse-building-ancient-civ
     assert sum(e['target']=='AIVERSE::lib_building_style' for e in selected['selection'])==1
 for name in ('aiverse-persistent-world','aiverse-region-lifecycle'):
     assert entries[name]['runtime']=='none' and entries[name]['target'] is None
+
+# A legitimate Workspace registration may place its name on the next line.
+# Do not hide a missing MCP tool through a skill-specific exemption.
+audit_spec=importlib.util.spec_from_file_location('skill_audit',ROOT/'tools/skills/audit.py')
+audit_m=importlib.util.module_from_spec(audit_spec);audit_spec.loader.exec_module(audit_m)
+assert audit_m.REG.findall('ws.registerOp({\n    "building_generate",\n')==['building_generate']
+assert audit_m.REG.findall('ws.registerOp( { \n "building_list_styles",')==['building_list_styles']
+assert audit_m.REG.findall('add("map_get", handler);')==['map_get']
+assert audit_m.REG.findall('addForest(\n "forest_probe", handler);')==['forest_probe']
+assert audit_m.REG.findall('registerNativeSimulationCheck(ws, {\n "sim_check",')==['sim_check']
+assert audit_m.REG.findall('ws.registerOp({\n name,')==[]
+assert {'building_generate','building_list_styles'} <= audit_m.mcp_tools(ROOT)
+print('Skill audit multiline registration regression passed')

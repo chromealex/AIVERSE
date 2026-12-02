@@ -84,7 +84,8 @@ public:
     CameraExecutionResult executeWithPostAndModifier(const World& world,uint64_t frame,
              double seconds,Submit&& submit,PostProvider&& postFor,
              Modifier&& modify,Vec3 renderOrigin={},
-             AfterScene&& afterScene=nullptr) {
+             AfterScene&& afterScene=nullptr,CameraPostFxPool* managedAo=nullptr,
+             bool aoCoverageReady=false) {
         CameraExecutionResult result;
         result.plan=scheduler_.buildPlan(world,frame,seconds,renderOrigin);
         // A full-screen view plus explicit viewports/overlays uses isolated
@@ -174,6 +175,7 @@ public:
             // Camera LOD state remains scoped by the prepared-frame adapter.
             renderer_.beginScene(view.camera,width,height);
             renderer_.setVisibilityMask(view.visibilityMask);
+            if(managedAo)post=managedAo->beginHybridAo(view,renderer_,post,width,height,frame,aoCoverageReady);
             submit(view,renderer_); // renderer must be initialized by the host
             renderer_.render(pass,post);
             // Particle and other forward overlays draw into the live pass
@@ -181,6 +183,7 @@ public:
             if constexpr(!std::is_same_v<std::decay_t<AfterScene>,std::nullptr_t>)
                 afterScene(view,renderer_,width,height);
             renderer_.resolvePostFx(); // no-op without an active post chain
+            if(managedAo)managedAo->finishHybridAo(view.entity,renderer_);
             device_.endPass();
             if (!device_.gpuHealthy()) {
                 ++result.skipped;
@@ -228,7 +231,7 @@ public:
     CameraExecutionResult executeManaged(const World& world,uint64_t frame,
              double seconds,float dt,Submit&& submit,
              CameraRigEvaluator& rigs,CameraPostFxPool& post,
-             Vec3 renderOrigin={},AfterScene&& afterScene=nullptr) {
+             Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
         post.bindWorld(world);
         return executeWithPostAndModifier(world,frame,seconds,
             std::forward<Submit>(submit),
@@ -242,7 +245,7 @@ public:
             [&](EcsCameraView& camera,int width,int height) {
                 rigs.apply(world,camera,seconds,dt,renderOrigin);
                 camera.camera=post.prepare(camera,width,height);
-            },renderOrigin,std::forward<AfterScene>(afterScene));
+            },renderOrigin,std::forward<AfterScene>(afterScene),&post,aoCoverageReady);
     }
     // Explicit non-ECS captures for cubemap faces, stereo eyes, portals,
     // mirrors and one-shot scene previews. The host supplies distinct keys

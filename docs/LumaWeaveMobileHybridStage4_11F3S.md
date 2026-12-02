@@ -1,0 +1,3 @@
+# Stage 4.11F.3S
+
+5aa4dedefcb5d9ac6553acf24201ee9a51023ef0 adds explicit begin/step/publish/cancel lighting runtime, one surfel/light tile per step, candidate generation, compact SDF shadows, visibility scatter, reduction and accumulation. Publication is deferred until all tiles encode and cache fence gate permits. Caller owns stable matching snapshots, actual buffer capacities (including visibility), pipelines, ordered submissions and invalidation on submission failure. No zero-light path, spatial light index, resource owner or native frame invocation yet. Pair budget is per step, not enforced across repeated calls per frame. No builds/tests or main merge.

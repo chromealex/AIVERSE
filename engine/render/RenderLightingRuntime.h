@@ -1,18 +1,20 @@
 #pragma once
 #include "RenderLightingSettings.h"
 #include "DynamicGiHost.h"
-#include "LumaHost.h"
+#include "HybridAoSceneHost.h"
 namespace aiverse::render {
 // One presentation owner for editor and other native hosts. Reconfigure between
 // GPU frames; caller retains geometry and downstream until shutdown succeeds.
 struct RenderLightingRuntime {
     std::unique_ptr<DynamicGiHost> indirect;
     std::unique_ptr<LumaHost> direct;
+    hybrid::SceneAoController hybridAo;
     void initialize(gfx::Device& device, Renderer3D& renderer, PostProcess& downstream,
                     const Json& input, const StaticShadowGeometry& geometry,
                     const std::vector<PointLight>& sources, float3 center,
                     const Lighting& environment) {
         const Json settings=renderLightingSettings(input);
+        hybridAo.configure(sceneAoPolicy(settings["hybridAo"]));
         if(settings.getStr("indirect")!="off") {
             indirect=std::make_unique<DynamicGiHost>();
             Json cfg=settings;
@@ -47,8 +49,17 @@ struct RenderLightingRuntime {
     bool setDynamicLights(std::vector<LumaLight> lights) {
         return direct && direct->setDynamicLights(std::move(lights));
     }
+    // Called after beginScene and before any geometry submission. Only an
+    // admitted view installs the optional AO-only wrapper.
+    bool beginHybridAo(gfx::Device& device,Renderer3D& renderer,PostProcess& downstream,
+                       uint32_t width,uint32_t height,bool coverageReady) {
+        if(!hybridAo.requested())return false;
+        if(!direct)direct=std::make_unique<LumaHost>();
+        return hybridAo.begin(*direct,device,renderer,downstream,width,height,coverageReady);
+    }
+    void finishHybridAo(Renderer3D& renderer){if(direct)hybridAo.finish(*direct,renderer);}
     PostProcess* pipeline(PostProcess& downstream) {
-        return direct && direct->enabled ? direct->pipeline.get() : &downstream;
+        return direct && direct->pipeline && (direct->enabled||hybridAo.admitted()) ? direct->pipeline.get() : &downstream;
     }
     void presented(){if(direct)direct->presented();}
     std::string status() const {
@@ -58,13 +69,14 @@ struct RenderLightingRuntime {
         out+=" · Direct: ";out+=direct&&direct->enabled?"Luma":"standard";
         if(indirect&&!indirect->fallback.empty())out+=" · "+indirect->fallback;
         if(direct&&!direct->fallback.empty())out+=" · "+direct->fallback;
+        if(hybridAo.requested())out+=" · Hybrid AO: "+hybridAo.status();
         return out;
     }
     bool shutdown(gfx::Device& device,Renderer3D& renderer) {
         renderer.clearDynamicGiOverlay();
         if(direct && !direct->shutdown(device))return false;
         if(indirect && !indirect->shutdownAfterGpuIdle(device,renderer))return false;
-        direct.reset();indirect.reset();return true;
+        direct.reset();indirect.reset();hybridAo.configure({});return true;
     }
 };
 }

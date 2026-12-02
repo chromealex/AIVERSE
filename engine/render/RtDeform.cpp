@@ -25,10 +25,16 @@ static_assert(sizeof(DeformUniforms) == 80);
 
 // ModelVertex = 15 words: pos 0..2, nrm 3..5, uv 6..7, tangent 8..11, colour 12, joints 13, weights 14.
 const char* kGlsl = R"(
+#ifndef AIVERSE_DEFORM_STORAGE_SOURCE
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+#ifdef AIVERSE_DEFORM_STORAGE_SOURCE
+layout(set = 0, binding = 14, std430) readonly buffer RtdSrc { uint v[]; } src;
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtdSrc { uint v[]; };
+#endif
 layout(set = 0, binding = 12, std430) writeonly buffer RtdOut { uint o[]; };
 layout(set = 0, binding = 13, std430) readonly buffer RtdParams { vec4 P[]; };
 layout(set = 0, binding = 4) uniform highp sampler2D bakedTex;
@@ -40,10 +46,16 @@ void main() {
     uint k = gl_GlobalInvocationID.x;
     if (k >= u.a.w) return;
     uint vi = u.a.z + k;
+#ifndef AIVERSE_DEFORM_STORAGE_SOURCE
     RtdSrc src = RtdSrc(u.a.xy);
+#endif
     uint base = vi * 15u;
     uint w[15];
+#ifdef AIVERSE_DEFORM_STORAGE_SOURCE
+    for (uint i = 0u; i < 15u; ++i) w[i] = src.v[u.a.x + base + i];
+#else
     for (uint i = 0u; i < 15u; ++i) w[i] = src.v[base + i];
+#endif
     vec4 p = vec4(uintBitsToFloat(w[0]), uintBitsToFloat(w[1]), uintBitsToFloat(w[2]), 1.0);
     vec3 n = vec3(uintBitsToFloat(w[3]), uintBitsToFloat(w[4]), uintBitsToFloat(w[5]));
     vec3 t = vec3(uintBitsToFloat(w[8]), uintBitsToFloat(w[9]), uintBitsToFloat(w[10]));
@@ -163,13 +175,17 @@ kernel void cs_main(device uint* o [[buffer(0)]], device const float4* P [[buffe
 
 const char* rtDeformKernelGlsl() { return kGlsl; }
 const char* rtDeformKernelMsl() { return kMsl; }
+const char* rtDeformStorageKernelGlsl() {
+    static const std::string source=std::string("#define AIVERSE_DEFORM_STORAGE_SOURCE 1\n")+kGlsl;
+    return source.c_str();
+}
 
 RtDeform::~RtDeform() = default;   // GPU objects are released by releaseAll on the render thread
 
 void RtDeform::beginFrame() {
     jobs_.clear();
     params_.clear();
-    paramsUploaded_ = false;
+    paramsUploaded_ = paramsUploadChecked_ = false;
     ++frame_;
     stats_.jobs = stats_.dispatches = stats_.failed = 0;
 }
@@ -177,7 +193,7 @@ void RtDeform::beginFrame() {
 uint32_t RtDeform::addParams(const float* vec4s, uint32_t count) {
     const uint32_t first = uint32_t(params_.size() / 4);
     params_.insert(params_.end(), vec4s, vec4s + size_t(count) * 4);
-    paramsUploaded_ = false;
+    paramsUploaded_ = paramsUploadChecked_ = false;
     return first;
 }
 
@@ -187,10 +203,11 @@ uint32_t RtDeform::addJob(const RtDeformJob& job) {
     return uint32_t(jobs_.size() - 1);
 }
 
-bool RtDeform::supported(const gfx::Device& dev) const {
+bool RtDeform::supported(const gfx::Device& dev, bool storageSource) const {
     const auto& info = dev.info();
-    return info.rayTracing && dev.supportsCompute() &&
-           (info.backend == gfx::Backend::Vulkan || info.backend == gfx::Backend::Metal);
+    return dev.supportsCompute() && (info.backend == gfx::Backend::Metal ||
+           (info.backend == gfx::Backend::Vulkan && (storageSource || info.rayTracing))||
+           (info.backend == gfx::Backend::GLES3 && storageSource && dev.supportsGlesComputeResources(3,2)));
 }
 
 void RtDeform::retire(gfx::Device& dev, Pose& p) {
@@ -202,7 +219,7 @@ void RtDeform::retire(gfx::Device& dev, Pose& p) {
 }
 
 gfx::BufferHandle RtDeform::poseBuffer(gfx::Device& dev, uint64_t poseKey, uint32_t vertices) {
-    if (!vertices) return {};
+    if (!vertices||vertices>SIZE_MAX/sizeof(ModelVertex)) return {};
     if (!budget_) budget_ = dev.acquireGpuAllocationBudget();
     Pose& p = poses_[poseKey];
     p.lastUsed = frame_;
@@ -238,20 +255,25 @@ gfx::BufferHandle RtDeform::existingPose(uint64_t poseKey, uint32_t vertices) {
     return it->second.buffer;
 }
 
-bool RtDeform::ensurePipeline(gfx::Device& dev) {
-    if (compute_.valid()) return true;
-    if (pipelineFailed_ || !supported(dev)) return false;
-    gfx::ComputeDesc cd;
-    cd.glsl = kGlsl;
-    cd.msl = kMsl;
-    cd.label = "RtDeform";
-    cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
-    compute_ = dev.createCompute(cd);
-    if (!compute_.valid()) {
-        pipelineFailed_ = true;
-        error_ = "deform kernel: " + dev.lastError();
-        return false;
+bool RtDeform::ensurePipeline(gfx::Device& dev, bool storageSource) {
+    auto& pipeline=storageSource?storageCompute_:compute_;
+    auto& failed=storageSource?storagePipelineFailed_:pipelineFailed_;
+    if (failed || !supported(dev,storageSource)) return false;
+    if (!pipeline.valid()) {
+        gfx::ComputeDesc cd;
+        cd.glsl = storageSource?rtDeformStorageKernelGlsl():kGlsl;
+        cd.msl = kMsl;
+        cd.label = storageSource?"RtDeform storage":"RtDeform";
+        cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
+        cd.glesPortable=storageSource;cd.glesBufferMask=7u;cd.glesSampledMask=3u;
+        pipeline = dev.createCompute(cd);
+        if (!pipeline.valid()) {
+            failed = true;
+            error_ = "deform kernel: " + dev.lastError();
+            return false;
+        }
     }
+    if(dummy_.valid())return true;
     const uint32_t white = 0xFFFFFFFFu;
     gfx::TextureDesc td;
     td.width = td.height = 1;
@@ -260,11 +282,11 @@ bool RtDeform::ensurePipeline(gfx::Device& dev) {
     td.data = &white;
     td.label = "RtDeform dummy";
     dummy_ = dev.createTexture(td);
-    return true;
+    return dummy_.valid();
 }
 
-bool RtDeform::uploadParams(gfx::Device& dev) {
-    if (paramsUploaded_) return paramsBuffer_.valid();
+bool RtDeform::uploadParams(gfx::Device& dev, bool checkedUpload) {
+    if (paramsUploaded_&&(!checkedUpload||paramsUploadChecked_)) return paramsBuffer_.valid();
     std::vector<float> zero;
     const std::vector<float>& data = params_.empty() ? (zero.assign(4, 0.0f), zero) : params_;
     const size_t bytes = data.size() * sizeof(float);
@@ -275,34 +297,50 @@ bool RtDeform::uploadParams(gfx::Device& dev) {
         gfx::BufferDesc bd;
         bd.type = gfx::BufferType::Storage;
         bd.usage = gfx::Usage::Dynamic;
+        bd.snapshotUpdates = true;
         bd.size = capacity;
         bd.label = "RtDeform params";
         paramsBuffer_ = dev.createBuffer(bd);
         paramsCapacity_ = paramsBuffer_.valid() ? capacity : 0;
         if (!paramsBuffer_.valid()) { error_ = "deform params: " + dev.lastError(); return false; }
     }
-    dev.updateBuffer(paramsBuffer_, data.data(), bytes, 0);
-    paramsUploaded_ = true;
+    if(checkedUpload){
+        if(!dev.updateStorageBufferChecked(paramsBuffer_,data.data(),bytes,0))return false;
+    }else dev.updateBuffer(paramsBuffer_, data.data(), bytes, 0);
+    paramsUploaded_ = true;paramsUploadChecked_=checkedUpload;
     return true;
 }
 
-bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex) {
+bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex, bool checkedUpload) {
     const RtDeformJob* j = job(jobIndex);
     const auto fail = [&](const char* why) { error_ = why; ++stats_.failed; return false; };
     if (!j || !j->source.valid() || !j->vertexCount) return fail("deform job invalid");
-    if (!ensurePipeline(dev)) return fail(error_.empty() ? "deform kernel unavailable" : error_.c_str());
+    const bool metal=dev.info().backend==gfx::Backend::Metal;
+    const bool storageSource=!metal&&j->sourceStorageBindable;
+    if(!ensurePipeline(dev,storageSource)){++stats_.failed;return false;}
+    const uint64_t endVertex=uint64_t(j->firstVertex)+j->vertexCount;
+    if(endVertex>j->bufferVertices||endVertex>UINT32_MAX/15u||
+       j->sourceOffset%4||j->sourceOffset/4>UINT32_MAX||
+       ((metal||storageSource)&&endVertex*15>UINT32_MAX-j->sourceOffset/4))
+        return fail("deform source range invalid");
+    gfx::BufferInfo sourceInfo{};
+    if(!dev.bufferInfo(j->source,sourceInfo)||
+       (dev.info().backend==gfx::Backend::GLES3&&!sourceInfo.computeStorageBindable)||j->sourceOffset>sourceInfo.logicalBytes||
+       endVertex*60>sourceInfo.logicalBytes-j->sourceOffset)
+        return fail("deform source buffer too small");
     auto it = poses_.find(j->poseKey);
     if (it == poses_.end() || !it->second.buffer.valid() ||
         uint64_t(j->firstVertex) + j->vertexCount > it->second.vertices) return fail("deform job: no pose buffer");
     it->second.lastUsed = frame_;
-    if (!uploadParams(dev)) return fail("deform params upload failed");
+    if(checkedUpload&&it->second.buffer.id==j->source.id)return fail("deform output aliases source");
+    if (!uploadParams(dev,checkedUpload)) return fail("deform params upload failed");
     DeformUniforms u{};
-    const bool metal = dev.info().backend == gfx::Backend::Metal;
-    if (metal) {
+    if (metal||storageSource) {
         u.a[0] = uint32_t(j->sourceOffset / 4);
     } else {
         const uint64_t address = dev.bufferDeviceAddress(j->source);
         if (!address) return fail("deform source has no device address");
+        if(j->sourceOffset>UINT64_MAX-address)return fail("deform source address overflow");
         const uint64_t at = address + j->sourceOffset;
         u.a[0] = uint32_t(at & 0xFFFFFFFFull);
         u.a[1] = uint32_t(at >> 32);
@@ -313,10 +351,10 @@ bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex) {
     u.c[0] = j->morphFirstVertex; u.c[1] = j->morphVertexCount; u.c[2] = j->morphTargets; u.c[3] = j->morphTexWidth;
     u.d[0] = j->bakedRowA; u.d[1] = j->bakedRowB; u.d[2] = j->bakedMix;
     u.e[0] = j->morphParams;
-    if (!dev.beginCompute(compute_)) return fail("deform: beginCompute refused");
+    if (!dev.beginCompute(storageSource?storageCompute_:compute_)) return fail("deform: beginCompute refused");
     dev.setComputeBuffer(0, it->second.buffer);
     dev.setComputeBuffer(1, paramsBuffer_);
-    if (metal) {
+    if (metal||storageSource) {
         dev.setComputeBuffer(2, j->source);
     }
     dev.setComputeTexture(0, j->bakedTex.valid() ? j->bakedTex : dummy_);
@@ -348,9 +386,10 @@ void RtDeform::releaseAll(gfx::Device& dev) {
     // Device destruction is deferred by the backend: hand everything over now.
     retired_.drainAfterGpuIdle([&](gfx::BufferHandle h) { dev.destroyBuffer(h); });
     if (compute_.valid()) dev.destroyCompute(compute_);
+    if (storageCompute_.valid()) dev.destroyCompute(storageCompute_);
     if (dummy_.valid()) dev.destroyTexture(dummy_);
-    compute_ = {}; dummy_ = {};
-    pipelineFailed_ = false;
+    compute_ = {}; storageCompute_ = {}; dummy_ = {};
+    pipelineFailed_ = storagePipelineFailed_ = false;
     stats_ = {};
 }
 

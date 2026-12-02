@@ -1,9 +1,11 @@
 import { AlertTriangle, CircleX, Dot } from 'lucide-react';
 import type { StudioGameState, StudioSnapshot } from '../types';
+import BuildStatus from './BuildStatus';
 
-/** Status bar: problems (opens Console), unsaved map, selection, simulation state, host. */
-export default function StudioStatusBar({ snapshot, connected, game, action = '', onOpenConsole }: {
+/** Status bar: problems (opens Console), unsaved map, build progress, selection, simulation state, host. */
+export default function StudioStatusBar({ snapshot, connected, game, action = '', onOpenConsole, onOpenBuild }: {
   snapshot: StudioSnapshot | null; connected: boolean; game: StudioGameState | null; action?: string; onOpenConsole: () => void;
+  onOpenBuild: () => void;
 }) {
   const logs = snapshot?.logs ?? [];
   const errors = logs.filter(l => l.level === 'error').length + (game?.scriptErrors?.length ?? 0);
@@ -18,6 +20,7 @@ export default function StudioStatusBar({ snapshot, connected, game, action = ''
     {map && <span className="studio-statusbar__map">{map}{snapshot?.project.dirty
       ? <b className="studio-statusbar__dirty"><Dot size={16}/>unsaved</b> : <span className="studio-statusbar__saved"> · saved</span>}</span>}
     {action && <span className="studio-statusbar__action" aria-live="polite">{action}</span>}
+    {connected && snapshot?.project.path && <BuildStatus project={snapshot.project.path} onOpenBuild={onOpenBuild}/>}
     <span className="studio-statusbar__spacer"/>
     {snapshot?.selectedId && <span>Selected: {snapshot.scene.entities.find(e => e.id === snapshot.selectedId)?.name ?? snapshot.selectedId}</span>}
     {game?.active

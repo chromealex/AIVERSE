@@ -238,7 +238,7 @@ bool GeometryScene::planStrataView(const std::string& sourceKey,
 #endif
 }
 
-void GeometryScene::retireResident(gfx::Device& dev,bool completedSubmission) {
+void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool completedSubmission) {
     // Without a covering completed-submission fence, STRATA sidecars
     // require the existing idle barrier before destruction.
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -817,8 +817,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         const auto uploadStart=std::chrono::steady_clock::now();
         for(auto& [k,m]:models_)if(!uploadModel(dev,*m)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
         stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
-        const auto portableStart=std::chrono::steady_clock::now();
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        const auto portableStart=std::chrono::steady_clock::now();
         if (strataPortableRenderingEnabled_ && strataStaging_) {
             // Budget zero preserves the original Stage 14 eager path. A
             // scene budget (even with no per-source cap) enables streaming.
@@ -1331,6 +1331,31 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
 #else
     (void)r;
 #endif
+}
+bool GeometryScene::completeRigidAoSources(size_t expected)const{
+    if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_||
+       !warnings_.empty()||instances_.size()!=expected||expected>1024)return false;
+    for(const auto& instance:instances_){
+        const auto* model=instance.model;
+        if(!model||instance.surfaceProxy||!model->vb.valid()||!model->ib.valid()||
+           model->bspVisibility||!model->skins.empty()||!model->clips.empty()||
+           model->nodes.size()!=model->bindWorld.size()||model->nodes.empty()||
+           model->nodes.size()>64)return false;
+        size_t count=0;
+        for(const auto& node:model->nodes){
+            if(node.runtimeMutable||node.skin>=0)return false;
+            if(node.mesh<0)continue;
+            if(size_t(node.mesh)>=model->meshes.size())return false;
+            const auto& mesh=model->meshes[size_t(node.mesh)];
+            if(!mesh.lods.empty())return false;
+            for(const auto& p:mesh.primitives){
+                if(!p.indexCount||p.indexCount%3||p.morphTargets||!p.jointPalette.empty()||++count>1)
+                    return false;
+            }
+        }
+        if(count!=1)return false;
+    }
+    return true;
 }
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)
@@ -1862,9 +1887,11 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
         // Source: triangles of the node meshes (LOD meshes appended to Model::meshes
         // are alternatives, not extra geometry). STRATA alias: its selected clusters.
         auto nodeTriangles=[](const Model* m){uint64_t n=0;if(m)for(const auto& node:m->nodes)if(node.mesh>=0)
-            for(const auto& p:m->meshes[size_t(node.mesh)].primitives)n+=p.indexCount/3;return n;};
+            for(const auto& p:m->meshes[size_t(node.mesh)].primitives)n+=p.indexCount/3;
+        return n;};
         auto meshTriangles=[](const Model* m){uint64_t n=0;if(m)for(const auto& mesh:m->meshes)
-            for(const auto& p:mesh.primitives)n+=p.indexCount/3;return n;};
+            for(const auto& p:mesh.primitives)n+=p.indexCount/3;
+        return n;};
         InstanceFrame f;f.id=i.id;f.strata=strataAlias;f.sourceTriangles=nodeTriangles(i.model);
         f.triangles=strataAlias?meshTriangles(d.model):nodeTriangles(d.model);
         if(depth)f.depth=*depth;

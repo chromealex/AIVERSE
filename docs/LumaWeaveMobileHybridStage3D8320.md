@@ -1,0 +1,3 @@
+# Stage 3D.8.3.20
+
+Commit 27038983e1043e5b9a6346d8845c822792387601 adds opt-in mesh BVH generation and interval composition to SdfTerrainPipeline. Shares reduction, quantization, copy, publication and fence ownership. Checks matching brick origin/voxel/counts and distinct scratch handles. Host must supply matching coordinate frames, certified errors and truncation consistency, complete source coverage, buffers, ordering and publication verification. Static/dynamic BVH composition remains upstream. Unsigned union only, no cavern subtraction. Native producers and GPU acceptance pending. No builds/tests or main merge.

@@ -1,0 +1,3 @@
+# Stage 3D.3
+
+Commit 000293ec0a1da68af16e4d3ebddfefed5bd49b2f adds FP64 solid-angle winding classification with compensated summation, surface epsilon, triangle budget and unknown sign fallback. Requires host-certified closed consistently oriented mesh; no topology certification implemented. Winding near zero is outside, near one inside, other values unknown. Nested/overlapping solids require separate union policy. Full triangle scan, no GPU acceleration. Unsigned fallback must not be interpreted as certified exterior. Next conservative brick generation and error bounds. No builds/tests or main merge.

@@ -186,7 +186,11 @@ int main() {
         d.waitIdle();
     }
     {   // Forced-unavailable device: caps false and every entry point refuses.
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_NO_BINDLESS", "1");
+#else
         setenv("AIVERSE_VK_NO_BINDLESS", "1", 1);
+#endif
         auto dev = createVulkanDevice(VulkanWindow{}, &err);
         CHECK(dev != nullptr);
         if (dev) {
@@ -195,7 +199,11 @@ int main() {
             ComputeDesc desc; desc.glsl = kSampleTable; desc.textureTableCapacity = 256;
             CHECK(!dev->createCompute(desc).valid());
         }
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_NO_BINDLESS", "");   // an empty value removes it on Windows
+#else
         unsetenv("AIVERSE_VK_NO_BINDLESS");
+#endif
     }
     std::printf("vulkan_texture_table: %s\n", g_errors ? "FAIL" : "PASS");
     return g_errors ? 1 : 0;

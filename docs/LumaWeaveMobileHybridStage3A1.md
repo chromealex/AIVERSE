@@ -1,0 +1,3 @@
+# Stage 3A.1
+
+Commit c507e7aab3914eef579903a330f6d20e7a6fabf1 adds sparse CPU brick storage, 8^3 float samples, world/level/int64 coordinate keys, finite sample validation, revision checks on resident bricks and payload budget. Missing bricks mean unknown space, not empty. Budget excludes map overhead; erase does not retain tombstones, so stale asynchronous publication must be prevented by caller until tombstones are implemented. No voxelization, sampling, clipmap transforms, planetary mapping, ECS or GPU integration yet. Next: coordinate transforms and conservative sampling, then generation and Metal/Vulkan streaming. No builds/tests or main merge.

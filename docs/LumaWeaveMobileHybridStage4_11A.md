@@ -1,0 +1,3 @@
+# Stage 4.11A
+
+37fcfb7c783598e22f6e5fbd9de318ec114ed8a2 adds noncopyable per-volume runtime owning metadata and history, checked logical GPU budget including remap storage, revision sync, scrolling, fresh atlas access, publication, sampling and explicit shutdown. Caller must encode fresh atlas passes, own pipelines and query buffers, provide lighting revision and invalidate on failed submission. CPU budget covers volume records only, not metadata shadow or temporary remap. Partial shutdown requires no further use and retry. No multi-view registry, update orchestration, native LENS or renderer binding yet. No builds/tests or main merge.

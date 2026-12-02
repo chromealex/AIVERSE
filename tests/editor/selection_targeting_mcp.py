@@ -29,7 +29,7 @@ def verify(binary, engine, project):
                          "params": {"name": name, "arguments": arguments}})
     response = subprocess.run([binary, "--engine", engine, "--no-editor", "--port", "0"],
                               input="".join(json.dumps(req) + "\n" for req in requests),
-                              capture_output=True, text=True, check=True, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", check=True, timeout=60)
     replies = {r["id"]: r["result"] for r in map(json.loads, response.stdout.splitlines())}
     payloads = {}
     for i, (name, _) in enumerate(calls, 1):

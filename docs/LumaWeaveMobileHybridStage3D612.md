@@ -1,0 +1,3 @@
+# Stage 3D.6.12
+
+Commit 691a7c769254d0074a6a35ae7144f9341f4952e0 adds budgeted storage arena, page table, reusable FP32/packed/metadata scratch buffers, checked reservation upload and explicit fence lease/shutdown. Initialization may encode work and requires submission even on partial failure. Host must ensure unique slot ownership, invalidate old mappings, track all tracing consumers, order passes and keep arena inactive during writes. Logical budget excludes backend allocations and BVH inputs. No automatic eviction, double arena swap, CPU fallback or native integration yet. No builds/tests or main merge.

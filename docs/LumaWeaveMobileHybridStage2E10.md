@@ -1,0 +1,3 @@
+# Stage 2E.10
+
+Commit 2ecf3871ab4b69dfd5d4a1d23028248e80ec65a5 adds fused Metal/Vulkan shader source builders. Inputs: packed atlas, raw depth, signed oct normal XY and roughness Z surface buffer. Output RGBA32F status, projected t, confidence, visits. Uses camera-relative matrices, normal bias, hash random sampling and arbitrary output extent. No endpoint textures. Host uniform ABI and dispatch still pending; actual PRISMA format must be verified. No clipping for rays crossing near/far planes, no blue noise, no GGX sampling, no world hit distance or radiance resolve. Native Metal depth texture binding may need adaptation. No shader compilation, builds or tests. Next: host ABI and dispatch, clipping and resolve contract. No main merge.

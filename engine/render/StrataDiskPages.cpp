@@ -46,7 +46,7 @@ bool get32(std::istream& in,uint32_t& value) {
     }
     return true;
 }
-bool get64(std::istream& in,uint64_t& value) {
+[[maybe_unused]] bool get64(std::istream& in,uint64_t& value) { // unused on Emscripten (no disk pages)
     value=0;
     for(unsigned i=0;i<8;++i) {
         const int b=in.get();

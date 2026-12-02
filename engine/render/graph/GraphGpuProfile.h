@@ -1,5 +1,6 @@
 // Scoped GPU diagnostics: accepts only actual completed RHI timing queries.
-// Host remains sole consumer of Device::takeGpuScopeTimings().
+// Shared host drains Device::takeLegacyGpuScopeTimings(); the Device scope
+// router preserves graph/viewport tags and separately routes scoped clients.
 #pragma once
 #include "engine/gfx/Gfx.h"
 #include "engine/data/Json.h"

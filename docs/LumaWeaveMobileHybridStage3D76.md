@@ -1,0 +1,3 @@
+# Stage 3D.7.6
+
+Commit 77545f390ca7a655df308dc2b335f32e050ef5bd adds CPU BVH refit preserving tree topology and triangle ordering. Validates all input coordinates and triangle count before mutation, recomputes leaf bounds and internal bounds in reverse node order. O(triangles + nodes), no sorting. Caller must ensure stable triangle identity/order and choose rebuild when topology changes or traversal quality degrades. Existing GPU export can export refitted tree, but partial upload, automatic rebuild policy, static/dynamic ownership and ECS integration remain pending. No builds/tests or main merge.

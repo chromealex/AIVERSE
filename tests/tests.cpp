@@ -17394,6 +17394,7 @@ TEST(lens_hdr_recorder_writes_linear_exr_frames) {
     CHECK(frames[1].writeExr(path));
     std::ifstream in(path,std::ios::binary);
     std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)),{});
+    in.close(); // Windows cannot remove a file that is still open
     CHECK(file.size()>8 && file[0]==0x76 && file[1]==0x2f && file[2]==0x31 && file[3]==0x01);
     std::filesystem::remove(path);
     // An 8-bit readback is never written as HDR.

@@ -1977,6 +1977,34 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             stats_.triangles += l.indexCount / 3;
         }
     }
+    // Generic software AO source uses the complete resident base geometry,
+    // never the visible/camera-selected cut or the native reflection proxy.
+    // The host still certifies the chosen base-surface AO representation,
+    // including shader morph/displacement accuracy and region coverage.
+    if(r.wantsAutomaticOpaqueAoGeometry()){
+        const auto addBase=[&](const Lod& l,uint64_t id,uint64_t revision){
+            if(!l.vb.valid()||!l.ib.valid()||!l.vertexCount||
+               l.indexCount<3||l.indexCount%3){r.rejectAutomaticOpaqueAoSource();return;}
+            RtSourceItem src;
+            src.owner=this;src.ownerRevision=revision;src.objectId=id;
+            src.primitive=(uint64_t(l.vb.id)<<32)|l.ib.id;
+            src.origin=RtSourceOrigin::Terrain;
+            src.geometry.vertexBuffer=l.vb;src.geometry.vertexStride=uint32_t(sizeof(TV));
+            src.geometry.vertexCount=l.vertexCount;src.geometry.indexBuffer=l.ib;
+            src.geometry.indexType=gfx::IndexType::UInt32;src.geometry.indexCount=l.indexCount;
+            src.mask=gfx::kAccelMaskOpaque;
+            r.addAutomaticOpaqueAoSource(src);
+        };
+        for(size_t ci=0;ci<chunks_.size();++ci){
+            auto& c=chunks_[ci];
+            if(!c.valid)continue;
+            if(c.lods.empty()||!c.lods[0].indexCount){r.rejectAutomaticOpaqueAoSource();continue;}
+            if(detailOn_&&!preparedOnly&&!c.lastUse.empty())c.lastUse[0]=frame_;
+            const uint64_t id=(uint64_t(reinterpret_cast<uintptr_t>(this))*0x9E3779B97F4A7C15ull)^(uint64_t(ci)<<8)^0x7e77a1u;
+            addBase(c.lods[0],id,c.geoHash);
+        }
+        if(apron_.indexCount)addBase(apron_,0,0);
+    }
     // Hardware ray tracing (RtScene, opt-in): every resident chunk, not only the visible ones, as a
     // COARSE LOD (reflections of hills out of the frame), streamed with the chunk geometry. Hit
     // material: the chunk vertex colours (cell-kind colours of the classic tier) lit with the
@@ -2018,7 +2046,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             src.hasBounds = true;
             src.boundsMin[0] = c.bmin.x; src.boundsMin[1] = c.bmin.y; src.boundsMin[2] = c.bmin.z;
             src.boundsMax[0] = c.bmax.x; src.boundsMax[1] = c.bmax.y; src.boundsMax[2] = c.bmax.z;
-            r.addRayTracingSource(src);   // world-space vertices: identity transform
+            r.addRayTracingSource(src,false);   // native coarse proxy only; software uses full base
         }
     }
     if(!preparedOnly)++frame_;

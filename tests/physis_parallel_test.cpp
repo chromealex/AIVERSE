@@ -137,7 +137,8 @@ void executorContract() {
     CHECK(once);
     bool threw = false;
     try {
-        pool.run(50000, 100, [](std::size_t b, std::size_t) { if (b >= 20000) throw std::runtime_error("lane"); });
+        // Range end, not begin: a single-lane pool (WebAssembly without pthreads) runs [0, count) in one call.
+        pool.run(50000, 100, [](std::size_t, std::size_t e) { if (e > 20000) throw std::runtime_error("lane"); });
     } catch (const std::runtime_error&) { threw = true; }
     CHECK(threw);
     // Usable again after an exception.

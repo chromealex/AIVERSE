@@ -1,6 +1,10 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/render/LumaWeavePostProcess.h"
+#include "engine/render/LumaWeaveHybridHost.h"
+#include "engine/render/LumaWeaveDdgiHost.h"
+#include "engine/render/LumaWeaveHybridAoGeometryCooker.h"
+#include "engine/render/LumaWeaveHybridAoRendererCapture.h"
 namespace aiverse::render {
 // Explicit native owner. Unsupported auto mode retains the existing LightSystem.
 // Settings (map/recipe "luma" block):
@@ -16,16 +20,20 @@ namespace aiverse::render {
 //             sources every publication and encloses all of them
 struct LumaHost {
     std::unique_ptr<render::LumaWeavePostProcess> pipeline;
+    hybrid::HybridHost mobileHybrid;
+    bool mobileHybridEnabled=false;
+    std::unique_ptr<hybrid::DdgiHost> mobileDdgi;
     render::LumaWeaveRegistry sources;
     render::LumaWeaveClusters clusters;
     render::GiGpuBvh geometry;
     render::LumaWeaveQuality quality=render::LumaWeaveQuality::High;
     bool enabled=false,published=false;
+    bool softwareAoOnlyEnabled=false; // does NOT transfer legacy direct-light ownership
     // Static sources from initialize() (keys < 2^32) plus per-frame dynamic
     // ones (particles, effects; keys >= 2^32, see fx/FxLumaBridge.h).
     std::vector<render::LumaLight> staticLights,dynamicLights;
     bool dynamicDirty=false;
-    std::string fallback;
+    std::string fallback,softwareAoSetupError;
     uint64_t composedFrames=0,geometryRevision=1;
     bool composeWithStaticGrid=false,hasRegion=false;
     render::float3 regionMin{},regionMax{};
@@ -168,6 +176,139 @@ struct LumaHost {
             published=true;
         }
     }
+    // Explicit standalone AO owner, useful on GLES where the screen direct
+    // producer is unavailable. The caller must install pipeline as the view
+    // PostProcess wrapper; keep routing lights through the existing legacy
+    // LightSystem (enabled remains false). No automatic host activation.
+    bool enableMobileSoftwareAoOnly(gfx::Device& d,PostProcess& downstream,LightSystem& legacy) {
+        softwareAoSetupError.clear();
+        if(pipeline||enabled||softwareAoOnlyEnabled){
+            softwareAoSetupError="existing lighting owner is not AO-ready";return false;
+        }
+        auto next=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
+        if(!next->initializeSoftwareAoOnly(d,&softwareAoSetupError))return false;
+        pipeline=std::move(next);softwareAoOnlyEnabled=true;return true;
+    }
+    bool mobileAoAvailable()const{return (enabled||softwareAoOnlyEnabled)&&pipeline&&pipeline->aoReady();}
+    // Opt-in native host bridge. Existing direct lighting remains unchanged.
+    bool enableMobileHybrid(gfx::Device& d,uint64_t budget) {
+        if(!pipeline||!enabled)return false;
+        mobileHybridEnabled=mobileHybrid.initialize(d,budget);
+        return mobileHybridEnabled;
+    }
+    bool beginMobileHybridFrame(float completedGpuMs,float targetMs,bool thermalPressure) {
+        return mobileHybridEnabled&&mobileHybrid.beginFrame(completedGpuMs,targetMs,thermalPressure);
+    }
+    bool configureMobileHybridView(const hybrid::ViewResourceKey& key,
+        hybrid::FusedUniforms uniforms,uint32_t steps,uint32_t modes,uint32_t textureLimit,
+        uint64_t completedFence,hybrid::CompositeInputs inputs,gfx::TextureHandle output) {
+        return mobileHybridEnabled&&pipeline&&mobileHybrid.configureView(*pipeline,key,
+            uniforms,steps,modes,textureLimit,completedFence,inputs,output);
+    }
+    bool configureMobileNativeAoPbr(const hybrid::HybridAoViewRequest& request,
+                                    const hybrid::HybridAoPbrSettings& settings) {
+        return mobileAoAvailable()&&pipeline->configureHybridNativeAoPbr(request,settings);
+    }
+    // Same PBR AO pipeline on non-RT Metal/Vulkan/GLES. Caller owns the existing
+    // certified BVH snapshot through the complete GPU fence.
+    bool configureMobileSoftwareAoPbr(const hybrid::HybridAoViewRequest& request,hybrid::HybridAoPbrSettings settings,
+                                      const hybrid::HybridAoSoftwareScene& scene) {
+        settings.software=scene;settings.softwareOnly=true;
+        return mobileAoAvailable()&&pipeline->configureHybridNativeAoPbr(request,settings);
+    }
+    // Existing SDF producer owns the upload; its managed AO borrow is
+    // protected against refit/replacement until the current GPU submission.
+    bool configureMobileSharedAoPbr(const hybrid::HybridAoViewRequest& request,
+                                    const hybrid::HybridAoPbrSettings& settings,
+                                    hybrid::SdfBvhUpload& upload,
+                                    const hybrid::HybridAoSoftwareCertificate& certificate) {
+        return mobileAoAvailable()&&pipeline->configureHybridSharedAoPbr(request,settings,upload,certificate);
+    }
+    // Request renderer-time publication. Install the per-scene provider on
+    // Renderer3D after beginScene; call this after pipeline->beginView(token).
+    // No geometry buffer allocation unless a complete snapshot is returned.
+    bool configureMobileRendererAoPbr(const hybrid::HybridAoViewRequest& request,
+                                      const hybrid::HybridAoPbrSettings& settings,
+                                      uint64_t geometryBudget) {
+        return mobileAoAvailable()&&pipeline->configureHybridRendererAoPbr(request,settings,geometryBudget);
+    }
+    // Convenience for a snapshot cooked off-thread or from a bounded world
+    // geometry source. The immutable CPU packet is retained by the callback.
+    // Install after beginScene and beginView; no GPU work until render().
+    bool configureMobileRendererAoPbr(Renderer3D& renderer,
+                                      const hybrid::HybridAoViewRequest& request,
+                                      const hybrid::HybridAoPbrSettings& settings,
+                                      const hybrid::HybridAoGeometrySnapshot& snapshot,
+                                      uint64_t geometryBudget) {
+        if(!snapshot.packet||!snapshot.sourceId||!snapshot.certificate.sceneToken||
+           !configureMobileRendererAoPbr(request,settings,geometryBudget))return false;
+        try{
+            renderer.setOpaqueAoGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGeometrySnapshot& out){
+                if(token!=snapshot.certificate.sceneToken)return false;
+                out=snapshot;return true;
+            });
+        }catch(...){pipeline->cancelHybridNativeAo();return false;}
+        return true;
+    }
+    // GPU producer runs in the pre-RT render hook: it may encode deformation
+    // and streaming preparation before supplying storage-bindable streams.
+    bool configureMobileRendererGpuAoPbr(const hybrid::HybridAoViewRequest& request,
+                                         const hybrid::HybridAoPbrSettings& settings,
+                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        return mobileAoAvailable()&&pipeline->configureHybridRendererGpuAoPbr(
+            request,settings,geometryBudget,buildWorkBudget);
+    }
+    bool configureMobileRendererGpuAoPbr(Renderer3D& renderer,
+                                         const hybrid::HybridAoViewRequest& request,
+                                         const hybrid::HybridAoPbrSettings& settings,
+                                         const hybrid::HybridAoGpuGeometrySnapshot& snapshot,
+                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        auto selected=settings;
+        if(snapshot.certificate.transmissionCertified||softwareAoOnlyEnabled)selected.softwareOnly=true;
+        if((snapshot.sources.empty()&&snapshot.chunks.empty())||!snapshot.sourceId||!snapshot.certificate.sceneToken||
+           !configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget))return false;
+        try{
+            renderer.setOpaqueAoGpuGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
+                if(token!=snapshot.certificate.sceneToken)return false;
+                out=snapshot;return true;
+            });
+        }catch(...){pipeline->cancelHybridNativeAo();return false;}
+        return true;
+    }
+    // Call after renderer.beginScene and pipeline.beginView, BEFORE draws.
+    // Automatically collects full-source models, meshes, registered objects
+    // and covered custom source providers. No manual BLAS/instance list.
+    bool configureMobileAutomaticAoPbr(Renderer3D& renderer,
+                                        const hybrid::HybridAoViewRequest& request,
+                                        const hybrid::HybridAoPbrSettings& settings,
+                                        const hybrid::HybridAoAutomaticCaptureSettings& capture,
+                                        uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        if(!mobileAoAvailable()||capture.certificate.sceneToken!=pipeline->currentViewToken()||
+           capture.receiverRegion!=settings.receiverRegion||
+           capture.trackReactiveHistory!=settings.automaticReactiveTemporal||
+           capture.trackDeformedHistory!=settings.automaticDeformedTemporal||
+           (capture.receiverRegion.enabled&&capture.receiverRegion.halo<hybrid::hybridAoRegionMinHalo(
+             request.radius,request.bias,request.epsilon,capture.certificate.distanceError,capture.certificate.boundsPadding))||
+           !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled,
+                                     capture.certificate.transmissionCertified)||
+           !renderer.beginAutomaticOpaqueAoGeometry(capture))return false;
+        auto selected=settings;
+        if(capture.certificate.transmissionCertified||softwareAoOnlyEnabled)selected.softwareOnly=true;
+        if(!configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget)){
+            renderer.cancelAutomaticOpaqueAoGeometry();return false;
+        }
+        return true;
+    }
+    bool endMobileHybridFrame(uint64_t submittedFence) {
+        return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
+    }
+    bool enableMobileDdgi(gfx::Device& d,uint64_t cpuBytes,uint64_t gpuBytes,uint64_t minRays,uint64_t maxRays) {
+        if(!enabled||!pipeline||mobileDdgi||!maxRays||minRays>maxRays)return false;
+        auto host=std::make_unique<hybrid::DdgiHost>(minRays,maxRays);
+        if(!host->initialize(d,cpuBytes,gpuBytes))return false;
+        mobileDdgi=std::move(host);return true;
+    }
+    hybrid::DdgiHost* ddgiHost(){return mobileDdgi.get();}
     void presented() {
         if(!enabled)return;
         if(!pipeline->stats().composited)throw std::runtime_error("Luma did not compose the requested view");
@@ -176,9 +317,12 @@ struct LumaHost {
     bool shutdown(gfx::Device& d) {
         if(!pipeline)return true;
         if(!d.waitForSubmittedGpuWork() || !d.waitForResourceIdle())return false;
+        if(mobileHybridEnabled&&!mobileHybrid.shutdown(lumaWeaveCompletedFence(d)))return false;
+        mobileHybridEnabled=false;
+        if(mobileDdgi){mobileDdgi->shutdownAfterGpuIdle();mobileDdgi.reset();}
         pipeline->pollGpu();
         if(!pipeline->drainRetiredAfterGpuIdle() || !pipeline->shutdown())return false;
-        pipeline.reset();enabled=false;return true;
+        pipeline.reset();enabled=softwareAoOnlyEnabled=published=false;return true;
     }
 };
 }

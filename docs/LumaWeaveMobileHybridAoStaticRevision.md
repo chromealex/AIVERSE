@@ -1,0 +1,9 @@
+# LumaWeave — exact static scene revision
+
+Base: 054e56916b50ab966b7938216bc92718478d4a4a. Features first; verification deferred at the owner's request. No main merge.
+
+Automatic capture now retains a geometry revision for identical ordered rigid opaque source sets. It compares exact generated source identities, full world transforms, material revision and geometric-normal-relevant state, source namespace, origin, numerical limits and visit bound. No probabilistic fingerprint, pointer dereference after capture, GPU readback or additional scene traversal. The bounded source list is at most 1024 entries. A new source set starts a new revision at the current view token; unchanged snapshots retain the previous revision, allowing the existing regional owner's exact TLAS reuse path. Raw/custom, alpha/cutout, deformed, excluded, or unknown normal sources retain the previous per-view revision behavior. A refusal or model invalidation discards the proof. Public/manual snapshot users retain existing behavior unless they opt in.
+
+The snapshot and diagnostics carry staticSceneRevision, zero when not eligible. The renderer emits a plain PBR material identity only for opaque rigid models without texture-dependent normal, graph, back-occlusion, baked or substituted geometry. This is a conservative static AO transport domain, not a certificate of streamed world coverage or identical color/lighting. No change to geometry acceptance, shader algorithms, resource ownership or native RT selection. Scene host requests exact revision tracking for all admitted primary views.
+
+Changed: LumaWeaveHybridAoRendererCapture.h, LumaWeaveHybridAoGpuBuild.h, Renderer3DRayTracing.cpp, HybridAoSceneHost.h. No tests run or newly claimed; next connect this proof to opt-in temporal policy and bounded history admission. Physical GPU parity, motion, complex world producers and secondary views remain unverified.

@@ -1,0 +1,3 @@
+# Stage 3A.6
+
+Commit d4151184a385f59ec8ef224329936ece6fbcdf95 adds reference CPU truncated unsigned mesh surface distance generation for 512 samples per brick. Triangle distance uses projected interior and segment candidates. Requires complete immutable geometry within truncation radius; no sign classification, BVH acceleration or ECS snapshot adapter yet. O(512*N) work; numerical error must be included in conservative tracing margin, especially for ill-conditioned triangles and float conversion. No builds/tests or main merge. Next: BVH acceleration and snapshot adapter, then GPU generation and tracing.

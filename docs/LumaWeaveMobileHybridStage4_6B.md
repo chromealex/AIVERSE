@@ -1,0 +1,3 @@
+# Stage 4.6B
+
+b342ff2f90110aab8b44a217677c26bf5d211eb5 adds bounded CPU offsets, metadata access and offset revision. 2e6e405487c86322c4b758fbb5f6bfc030d9cc8a adds GPU metadata input and applies offsets in Metal/GLSL ray generation. 7aa0cdc25954ef4e31f86439e47d385d9b7ad2bc forwards metadata through trace pass. Caller must allocate/upload matching 32-byte metadata records, synchronize and invalidate history when offset revision changes. Geometry revision resets offsets; caller must also track geometry revision. No automatic upload owner, relocation invocation or history integration yet. No builds/tests or main merge.

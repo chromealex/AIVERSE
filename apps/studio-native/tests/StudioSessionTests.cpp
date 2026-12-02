@@ -1510,6 +1510,8 @@ void authoredEntityWorkflow() {
        AIVERSE_TEST_CHECK(!session.workspace().building());
        buildDoc.dirty=wasDirty;
        AIVERSE_TEST_CHECK(call("studio.buildEstimate",R"({"target":"ios"})").has("error"));
+       const auto idleCancel=call("studio.buildCancel");   // nothing runs: no error, nothing cancelled
+       AIVERSE_TEST_CHECK(!idleCancel.has("error") && !idleCancel["result"]["cancelled"].boolean(true));
        const auto log=call("studio.buildLog",R"({"from":999999})");
        AIVERSE_TEST_CHECK(!log.has("error") && log["result"]["text"].str().empty());
        AIVERSE_TEST_CHECK(log["result"]["next"].integer()==log["result"]["size"].integer());
