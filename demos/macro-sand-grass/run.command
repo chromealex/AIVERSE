@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 MODE="${1:-review}"
-case "$MODE" in assets|review|backlight|transmission|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|backlight|transmission|tour|stills|shadows|all]"; exit 2;; esac
+case "$MODE" in assets|review|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
   if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
@@ -83,6 +83,17 @@ if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
     --scene "$SCENE/scene-backlight-on.json" --profile hdr --camera 0 \
     --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/unshadowed.json" --capture "$SSS_CAP/unshadowed.ppm"
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"
+fi
+if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
+  DIST="$OUT/distance-captures"
+  mkdir -p "$DIST"
+  index=0
+  for metres in 0.008 0.18 0.6 1.5 4.0 10.0 25.0; do
+    "$BIN" --scene "$SCENE/scene-distance.json" --profile hdr --camera "$index" --macro-review \
+      --preview-seconds 1.15 --warmup 15 --samples 30 --output "$DIST/trail_${metres}m.json"
+    index=$((index+1))
+  done
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --distance-captures "$DIST"
 fi
 if [ "$MODE" = backlight ]; then
   "$BIN" --scene "$SCENE/scene.json" --profile hdr --macro-review --camera 7 --warmup 60 --samples 30 --output "$OUT/backlight.json"

@@ -3138,8 +3138,13 @@ uint8_t Renderer3D::macroBatchScreenDetail(const uint32_t* items,uint32_t count,
            x.gpuIndexed.commands.valid()||x.vertexOverride.valid())
             return macro::screenDetailAll;
         float3 margin{};
-        if(x.displacedVertexSource){
-            if(x.mat->shaderGraph!=wind::windRigGraph())return macro::screenDetailAll;
+        // The culling flag covers the entire ModelDraw. A rigid primitive
+        // sharing the model with a wind graph still has its original bounds.
+        if(x.displacedVertexSource&&x.paletteMaterials)return macro::screenDetailAll;
+        const auto& graph=x.mat->shaderGraph;
+        if(x.displacedVertexSource&&graph&&int(matQuality_)>=graph->minQuality&&
+           graph->outputs.count("vertexOffset")){
+            if(graph!=wind::windRigGraph())return macro::screenDetailAll;
             // Keep the conservative wind bound in the shared screen policy.
             // GPU-selected/unknown deformed sources still retain the cap.
             const float extent=wind::windRigMaxOffsetMetres({x.anim.x,x.anim.y,x.anim.z,x.anim.w});

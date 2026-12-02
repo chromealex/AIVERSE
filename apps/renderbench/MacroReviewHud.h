@@ -162,6 +162,15 @@ struct MacroReviewHud {
         static const char* names[]={"Base","MACRO 1","MACRO 2","MACRO 3"};
         return t>=0&&t<4?names[t]:"No draw";
     }
+    static std::string submittedTiers(const std::array<uint64_t,4>& counts){
+        std::string result;
+        for(int tier=0;tier<4;++tier){
+            if(!counts[size_t(tier)])continue;
+            if(!result.empty())result+=" + ";
+            result+=tierName(tier);
+        }
+        return result.empty()?"No draw":result;
+    }
     void frame(const render::Camera& camera,int w,int h,const render::Renderer3D& renderer,
                const render::Prisma& post,float flySpeed,bool enabled,bool staticSource){
         const auto now=Clock::now();
@@ -206,10 +215,13 @@ struct MacroReviewHud {
                 if(estimate.worldAreaM2<.001)ImGui::Text("Surface: %.2f mm2",estimate.worldAreaM2*1.e6);
                 else ImGui::Text("Surface: %.4f m2",estimate.worldAreaM2);
                 ImGui::Text("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
+                if(estimate.centreChartMetres>0)
+                    ImGui::Text("Centre ray to sand: %.4f m",estimate.centreChartMetres);
+                else ImGui::TextDisabled("Centre ray to sand: no chart");
                 ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
             }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());
             ImGui::Separator();
-            ImGui::Text("Sand: %s  |  Scene: %s",macroOn?tierName(highest(sandTiers)):"Off",
+            ImGui::Text("Sand draw tiers: %s  |  Scene peak: %s",macroOn?submittedTiers(sandTiers).c_str():"Off",
                 macroOn?tierName(highest(allTiers)):"Off");
             ImGui::TextDisabled("Encoded submissions  Base / M1 / M2 / M3");
             ImGui::Text("Sand  %llu / %llu / %llu / %llu",(unsigned long long)sandTiers[0],
@@ -233,6 +245,7 @@ struct MacroReviewHud {
         j.set("surfaceM2",estimate.valid?Json::number(estimate.worldAreaM2,9):Json());
         j.set("chartAreaM2",estimate.valid?Json::number(estimate.chartAreaM2,9):Json());
         j.set("projectedFootprintPixels",estimate.valid?Json::number(estimate.projectedPixels,3):Json());
+        j.set("centreChartMetres",estimate.valid&&estimate.centreChartMetres>0?Json::number(estimate.centreChartMetres,7):Json());
         j.set("estimateCpuMs",Json::number(estimateMs,6));
         j.set("frames",Json::number(int64_t(frames)));j.set("fps",fps>0?Json::number(fps,3):Json());
         j.set("frameMs",frameMs>0?Json::number(frameMs,3):Json());
@@ -242,6 +255,7 @@ struct MacroReviewHud {
         Json sand=Json::array(),all=Json::array();
         for(auto n:sandTiers)sand.push(Json::number(int64_t(n)));
         for(auto n:allTiers)all.push(Json::number(int64_t(n)));
+        j.set("sandDrawTierSummary",Json::string(macroOn?submittedTiers(sandTiers):"Off"));
         j.set("sandDetailDraws",sand);j.set("allDetailDraws",all);
         j.set("drawCalls",Json::number(int64_t(drawCalls)));
         j.set("submittedModelTriangles",Json::number(int64_t(submittedModelTriangles)));

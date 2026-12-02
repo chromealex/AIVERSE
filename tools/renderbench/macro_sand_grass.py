@@ -584,6 +584,11 @@ def build(out):
     dump(out/"scene-backlight-on.json",exposure_control)
     dump(out/"scene-backlight-off.json",dict(exposure_control,model="scene-no-sss.gltf"))
     dump(out/"scene.json", recipe)
+    # Keep one chart point, view direction, lens and resolution fixed.
+    distances=(.008,.18,.6,1.5,4.,10.,25.)
+    distance_views=[dict(cam(f"trail_{d}m",(0,d,.10+.01*d),(0,0,.10),42),near=.0002)
+                    for d in distances]
+    dump(out/"scene-distance.json",dict(recipe,cameras=distance_views))
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Aim a separate shadow diagnostic at the actual projected hero-leaf
     # shadow on the sand. Fixed HDR exposure, no AO or temporal history;
