@@ -37,6 +37,8 @@ struct WalkBar {
     bool crosshair=true;                        // small dot in the centre while mouse-look is captured
     render::ImGuiLayer ui;
     bool ready=false, shown=true;
+    ImVec2 panelMin{}, panelMax{};
+    int64_t panelFinger=-1;
 
     bool init(gfx::Device& d,const std::string& fontPath) { ready=ui.init(d,fontPath.c_str(),17.0f);return ready; }
     void shutdown() { if(ready)ui.shutdown();ready=false; }
@@ -54,6 +56,19 @@ struct WalkBar {
             for(auto& g:groups)if(g.visible)for(auto& b:g.buttons)if(b.key==n&&b.press){b.press();return true;}
         }
         const bool mouse=e.type==EventType::MouseMove||e.type==EventType::MouseDown||e.type==EventType::MouseUp||e.type==EventType::MouseWheel;
+        const bool touch=e.type==EventType::TouchBegin||e.type==EventType::TouchMove||
+                         e.type==EventType::TouchEnd||e.type==EventType::TouchCancel;
+        if(touch) {
+            if(e.type==EventType::TouchBegin) {
+                if(panelFinger!=-1||e.x<panelMin.x||e.x>panelMax.x||e.y<panelMin.y||e.y>panelMax.y)return false;
+                panelFinger=e.touchId;
+            }
+            if(e.touchId!=panelFinger)return false;
+            ui.handleEvent(e);
+            if(e.type==EventType::TouchEnd||e.type==EventType::TouchCancel)panelFinger=-1;
+            return true;
+        }
+        if(e.type==EventType::FocusLost)panelFinger=-1;
         if(!mouse)return false;
         if(platform::pointerLocked())return false;   // mouse-look owns the pointer
         const bool wanted=ui.handleEvent(e);
@@ -65,15 +80,19 @@ struct WalkBar {
         ui.newFrame(dt);
         const ImGuiViewport* vp=ImGui::GetMainViewport();
         const bool locked=platform::pointerLocked();
-        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+vp->Size.x*0.5f,vp->Pos.y+vp->Size.y-10),ImGuiCond_Always,ImVec2(0.5f,1.0f));
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+vp->Size.x*0.5f,vp->Pos.y+vp->Size.y-10-platform::safeAreaInsets().bottom),ImGuiCond_Always,ImVec2(0.5f,1.0f));
         ImGui::SetNextWindowBgAlpha(locked?0.35f:0.6f);
         const ImGuiWindowFlags flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|
             ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoNav|(locked?ImGuiWindowFlags_NoInputs:0);
         if(ImGui::Begin("##walkbar",nullptr,flags)) {
+            panelMin=ImGui::GetWindowPos();
+            const auto size=ImGui::GetWindowSize();
+            panelMax={panelMin.x+size.x,panelMin.y+size.y};
             bool first=true;
             auto next=[&first]{if(!first)ImGui::SameLine();first=false;};   // one row of items
             for(auto& g:groups) {
                 if(!g.visible)continue;
+                if(platform::isTouchDevice()&&g.id!="quality")continue;
                 if(!first){ImGui::SameLine();ImGui::TextDisabled("|");}
                 ImGui::PushID(g.id.c_str());
                 if(!g.title.empty()){next();ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(g.title.c_str());}
@@ -96,8 +115,8 @@ struct WalkBar {
                 }
                 ImGui::PopID();
             }
-            if(extra)extra();
-            if(!help.empty())ImGui::TextDisabled("%s",help.c_str());
+            if(extra&&!platform::isTouchDevice())extra();
+            if(!platform::isTouchDevice()&&!help.empty())ImGui::TextDisabled("%s",help.c_str());
         }
         ImGui::End();
         if(locked&&crosshair)ImGui::GetForegroundDrawList()->AddCircleFilled(ImVec2(vp->Pos.x+vp->Size.x*.5f,vp->Pos.y+vp->Size.y*.5f),2.5f,IM_COL32(255,255,255,170));

@@ -3,9 +3,30 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#ifdef AIVERSE_MUSEUM_IOS
+std::string museumBundleScene();
+void museumMemorySample();
+#endif
 int aiverseMain(int argc,char** argv) {
     try {
-        aiverse::bench::Bench bench(aiverse::bench::Options::parse(argc,argv));
+#ifdef AIVERSE_MUSEUM_IOS
+        const std::string scene=museumBundleScene();
+        const auto report=(std::filesystem::temp_directory_path()/"museum-report.json").string();
+        const char* args[]={"Museum","--scene",scene.c_str(),"--walk","--profile","full","--output",report.c_str()};
+        auto options=aiverse::bench::Options::parse(8,args);
+        if(const char* trace=std::getenv("AIVERSE_FRAME_TRACE");trace && *trace) {
+            const std::filesystem::path target(trace);
+            if(target.is_relative()) {
+                const auto path=std::filesystem::temp_directory_path()/target;
+                setenv("AIVERSE_FRAME_TRACE",path.c_str(),1);
+            }
+        }
+        setenv("AIVERSE_BENCH_QUICK","1",0);
+        setenv("AIVERSE_RENDER_SCALE","0.333333",0);
+#else
+        auto options=aiverse::bench::Options::parse(argc,argv);
+#endif
+        aiverse::bench::Bench bench(options);
         bench.ownsFrame=false; // platform::run wraps the callback in beginFrame/endFrame
 #if defined(__APPLE__)
         {   // packaged Metal libraries / pipeline archive of the scene (museum_metal.py): read before any shader
@@ -36,6 +57,10 @@ int aiverseMain(int argc,char** argv) {
 #endif
             splash.init(d,bench);};   // without the screen: bench.init(d) here, as before
         cb.frame=[&](aiverse::gfx::Device& d,double dt){
+#ifdef AIVERSE_MUSEUM_IOS
+            static unsigned memoryFrames=0;
+            if(std::getenv("AIVERSE_MUSEUM_MEMORY")&&memoryFrames++%60==0)museumMemorySample();
+#endif
             if(splash.active)splash.frame(d,bench,dt);else bench.draw(d);
             if(bench.done)aiverse::platform::requestQuit();};
         cb.event=[&](const aiverse::platform::Event& e){

@@ -1798,6 +1798,13 @@ function(aiverse_package_app target)
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}/content"
                 COMMAND ${CMAKE_COMMAND} -E copy "${AIVERSE_CONTENT_PACK}" "${res_dir}/content/content.rpak"
                 COMMENT "Bundling content pack" VERBATIM)
+        elseif(IOS AND target STREQUAL "aiverse_renderbench" AND CMAKE_GENERATOR STREQUAL "Xcode")
+            # Xcode resolves the device/simulator suffix only at build time.
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} "-DPYTHON=${Python3_EXECUTABLE}" "-DSCENE=${AIVERSE_CONTENT_DIR}" "-DASSETS=${AIVERSE_ENGINE_ASSETS}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/demos/museum/BundleIOS.cmake"
+                VERBATIM)
         elseif(AIVERSE_CLIENT_BUNDLE_CONTENT)
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}"
@@ -4106,6 +4113,9 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_reinstance PRIVATE aiverse_engine)
     add_executable(aiverse_probe_visibility tools/renderbench/probe_visibility.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_probe_visibility PRIVATE aiverse_runtime)
+endif()
+
+if(AIVERSE_BUILD_RENDERBENCH AND (AIVERSE_DESKTOP OR IOS))
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime aiverse_splash)   # --walk loading screen (BenchSplash.h)
@@ -4127,6 +4137,15 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     if(TARGET aiverse_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
         target_link_libraries(aiverse_renderbench PRIVATE aiverse_vivid_human aiverse_vivid_render)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_VIVID=1)
+    endif()
+    if(IOS)
+        if(NOT AIVERSE_ENABLE_PHYSICS OR NOT EXISTS "${AIVERSE_CONTENT_DIR}/scene.json")
+            message(FATAL_ERROR "iOS museum requires physics and a generated museum scene in AIVERSE_CONTENT_DIR")
+        endif()
+        target_sources(aiverse_renderbench PRIVATE apps/renderbench/MuseumIOS.mm)
+        target_link_libraries(aiverse_renderbench PRIVATE aiverse_game_view)
+        target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_MUSEUM_IOS=1)
+        aiverse_package_app(aiverse_renderbench)
     endif()
     if(AIVERSE_PLATFORM STREQUAL "macos")
         add_executable(aiverse_renderbench_gl apps/renderbench/gl_mac.mm engine/gfx/gl/GfxGL.cpp $<TARGET_OBJECTS:aiverse_runtime>)

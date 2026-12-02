@@ -198,5 +198,26 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
   baked point-shadow geometry, so they cast no point-light shadows.
 - The planar mirror does not show the PRISMA sky, particles or terrain/custom renderers (none in hall 4);
   one mirror is rendered per frame.
-- Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
-- Windows/Vulkan builds in CI (no GPU there) but has not been run on hardware yet; Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.
+- The museum combines the baked light grid with LUMA lighting for authored fixtures.
+- Windows/Vulkan builds in CI (no GPU there) but has not been run on hardware yet; the iPhone build and touch controls are described below.
+
+### iPhone (Metal)
+
+Use a portable generated scene with a relative walk font, audio, models and a cooked STRATA gallery. The `museum-scene` artifact from the museum Windows workflow contains the portable scene before STRATA cooking. Run the host tool `aiverse_strata_cook --project <scene-directory> --scene strata.json` before bundling it.
+
+Configure the repository on a Mac with Xcode. Set `SCENE` to the prepared content directory, `BUILD` to a directory on KINGSTON and `TEAM` to the signing team for your device.
+
+```sh
+cmake -S . -B "$BUILD" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+  -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_CLIENT=OFF \
+  -DAIVERSE_CONTENT_DIR="$SCENE" -DAIVERSE_GAME_EXECUTABLE=Museum -DAIVERSE_GAME_NAME=Museum \
+  -DAIVERSE_GAME_ID=com.aiverse.museum -DAIVERSE_APPLE_TEAM_ID="$TEAM"
+xcodebuild -project "$BUILD/AIVERSE.xcodeproj" -target aiverse_renderbench -configuration Release \
+  -sdk iphoneos -allowProvisioningUpdates
+xcrun devicectl device install app --device "$DEVICE" "$BUILD/Release-iphoneos/Museum.app"
+xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
+```
+
+Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier.
+
+The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one third of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. The phone preset omits the bloom pyramid. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.

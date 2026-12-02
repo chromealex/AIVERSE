@@ -2969,7 +2969,7 @@
     {
       "id": "inputflow",
       "roadmap": [
-        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions"}
+        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой и графикой музея на iPhone", "titleEn": "Museum walk interactions and iPhone graphics settings"}
       ],
       "name": "InputFlow",
       "nameEn": "InputFlow",

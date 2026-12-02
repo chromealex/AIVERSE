@@ -79,7 +79,7 @@ struct Options {
     // effects (adds/removes screenSpaceReflections / rayTracedReflections, keeps everything else);
     // --rt-reflections-json '<effect object>' merges extra rayTracedReflections parameters.
     std::string rtReflections, rtReflectionsJson;
-    static Options parse(int argc,char** argv) {
+    static Options parse(int argc,const char* const* argv) {
         Options o;
         for(int i=1;i<argc;++i) {
             std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}
@@ -304,7 +304,34 @@ struct Bench {
         renderer.rebakeReflectionProbes();
         report.set("timeOfDay",Json::string(id));
     }
+    int requestedGraphicsTier=-1, appliedGraphicsTier=-1;
+    void applyWalkQuality(int tier) {
+        constexpr ShadowQuality shadows[]={ShadowQuality::Low,ShadowQuality::Medium,ShadowQuality::High};
+        // Keep textured emission on exhibit labels at every tier.
+        constexpr MaterialQuality materials[]={MaterialQuality::Medium,MaterialQuality::Medium,MaterialQuality::High};
+        constexpr PrismaQuality effects[]={PrismaQuality::Low,PrismaQuality::Medium,PrismaQuality::High};
+        renderer.setShadowQuality(shadows[tier]);
+        renderer.setMaterialQuality(materials[tier]);
+        post.setQuality(effects[tier]);
+#ifdef AIVERSE_MUSEUM_IOS
+        std::ofstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")<<tier;
+#endif
+        appliedGraphicsTier=tier;
+        std::fprintf(stderr,"[museum] graphics tier %d, shadows %d, materials %d, post %d\n",
+                     tier,int(renderer.shadowQuality()),int(renderer.materialQuality()),int(post.quality()));
+    }
     void initWalkBar(gfx::Device& d) {
+        auto& quality=walkBar.group("quality","Graphics");
+        constexpr const char* labels[]={"Low","Medium","High"};
+        requestedGraphicsTier=platform::isTouchDevice()?0:options.profile=="low"?0:2;
+#ifdef AIVERSE_MUSEUM_IOS
+        int saved=-1;
+        if(std::ifstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")>>saved && saved>=0 && saved<=2)
+            requestedGraphicsTier=saved;
+#endif
+        for(int tier=0;tier<3;++tier)
+            quality.buttons.push_back({labels[tier],0,[this,tier]{requestedGraphicsTier=tier;},
+                                       [this,tier]{return appliedGraphicsTier==tier;}});
         Json data=timeOfDayData();
         timeOfDay.load(data,sceneTimeOfDay());
         if(!timeOfDay.empty()) {
@@ -476,6 +503,13 @@ struct Bench {
     void init(gfx::Device& d) {
         for(int i=0;i<kInitSteps;++i)while(!initStep(d,i))std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    static std::filesystem::path cacheDirectory(const std::string& root) {
+#ifdef AIVERSE_MUSEUM_IOS
+        return std::filesystem::temp_directory_path()/"museum-cache";
+#else
+        return std::filesystem::path(root)/".cache";
+#endif
+    }
     static bool readSceneFile(const std::string& root,const std::string& path,std::string& out) {   // worker-safe (no platform state)
         auto read=[&out](const std::filesystem::path& p){std::ifstream f(p,std::ios::binary);if(!f)return false;
             out.assign(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());return true;};
@@ -490,6 +524,7 @@ struct Bench {
             if(options.walk) {   // high-DPI window: render every physical pixel instead of an upscaled image
                 width=std::max(64,platform::framebufferWidth());height=std::max(64,platform::framebufferHeight());
                 content.width=platform::windowWidth();content.height=platform::windowHeight();
+                content.touch=platform::isTouchDevice();content.safe=platform::safeAreaInsets();
                 content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
             }
             if(!options.captureSequence.empty()||!options.videoDir.empty()||!options.captureEach.empty())d.setScreenReadable(true);
@@ -571,7 +606,7 @@ struct Bench {
                 st.vtJob=std::async(std::launch::async,[sources,root=content.contentRoot,set=vtSettings]{
                     gfx::VirtualTextureArchiveVersion v;std::string error;
                     const auto t0=Clock::now();
-                    render::prepareModelVirtualTextureArchive(std::filesystem::path(root)/".cache"/"vt",sources,
+                    render::prepareModelVirtualTextureArchive(cacheDirectory(root)/"vt",sources,
                         [root](const std::string& p,std::string& out){return readSceneFile(root,p,out);},set,v,error);
                     std::fprintf(stderr,"[vt] archive %s: %s (%.0f ms)\n",v.valid()?v.directory.filename().string().c_str():"-",
                                  v.valid()?"ready":error.c_str(),ms(t0,Clock::now()));
@@ -612,7 +647,10 @@ struct Bench {
         if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
         if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
         stalls.configure(options.walk);gpuPasses.configure();
-        streaming.stalls=&stalls;vivid.stalls=&stalls;vivid.renderer=&renderer;
+        streaming.stalls=&stalls;
+#ifdef AIVERSE_BENCH_VIVID
+        vivid.stalls=&stalls;vivid.renderer=&renderer;
+#endif
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
 #ifdef AIVERSE_BENCH_TERRA
         if(options.profile!="low")terra.configure(config,[root=content.contentRoot](const std::string& p,std::string& out){return readSceneFile(root,p,out);});
@@ -620,7 +658,9 @@ struct Bench {
         terra.hiddenExtra=[this](render::float3 e){return renderer.lights.interiorVolumes().size()&&
             interior_volume::skyVisibility(renderer.lights.interiorVolumes(),e,{0,1,0})<0.9f;};   // any enclosed room
 #endif
+#ifdef AIVERSE_BENCH_VIVID
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
+#endif
         st.resident=streaming.residentConfig(config);
         return true;
     }
@@ -653,7 +693,7 @@ struct Bench {
         }
         std::sort(rows.begin(),rows.end());for(const auto& r:rows)h.str(r);
         char name[64];std::snprintf(name,sizeof name,"lightgrid-%016llx.avgic",(unsigned long long)h.value());
-        const fs::path dir=fs::path(content.contentRoot)/".cache";
+        const fs::path dir=cacheDirectory(content.contentRoot);
         std::error_code ec;fs::create_directories(dir,ec);
         // A cache this build cannot read (older layout, damaged file) is baked again, never fatal.
         if(fs::exists(dir/name,ec)) {
@@ -661,7 +701,7 @@ struct Bench {
             try{(void)decodeLightGrid(bytes,lightCacheKey(config));}
             catch(const std::exception& e){std::fprintf(stderr,"light cache: %s unreadable (%s), baking it again\n",name,e.what());fs::remove(dir/name,ec);ec.clear();}
         }
-        if(fs::exists(dir/name,ec)){options.readLightCache=(fs::path(".cache")/name).string();std::fprintf(stderr,"light cache: %s (bake skipped)\n",name);}
+        if(fs::exists(dir/name,ec)){options.readLightCache=(dir/name).string();std::fprintf(stderr,"light cache: %s (bake skipped)\n",name);}
         else if(!ec){options.writeLightCache=(dir/name).string();std::fprintf(stderr,"light cache: %s missing, baking and writing it\n",name);}
         report.set("lightCacheAuto",Json::string(name));
     }
@@ -1360,6 +1400,7 @@ struct Bench {
             }
     }
     void draw(gfx::Device& d) {
+        if(requestedGraphicsTier>=0&&requestedGraphicsTier!=appliedGraphicsTier)applyWalkQuality(requestedGraphicsTier);
         if(done)return;
         stalls.beginDraw();
         if(prewarming)stalls.startupFrame=true;   // under the loading screen: not a walking frame

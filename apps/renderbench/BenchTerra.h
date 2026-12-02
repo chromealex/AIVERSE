@@ -47,7 +47,7 @@
 namespace aiverse::bench {
 
 struct BenchTerra {
-    bool enabled = false;
+    bool enabled = false, deferHiddenUploads = false;
     std::unique_ptr<terraweave::TerraWeaveForestScene> forest;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> horizon;
     bool forestUploaded = false;
@@ -102,6 +102,7 @@ struct BenchTerra {
         land->terrain.reliefCm = int32_t(tr.getInt("reliefCm", 4000));
         land->terrain.basePeriodCm = int32_t(tr.getInt("basePeriodCm", 64000));
         land->terrain.octaves = uint32_t(tr.getInt("octaves", 6));
+        deferHiddenUploads=t.getBool("deferHiddenUploads",false);
         for(const auto& p : t["peaks"].items()) {
             terraweave::AlpinePeak k{p.getInt("xCm"), p.getInt("zCm"), int32_t(p.getInt("radiusXcm", 60000)),
                                      int32_t(p.getInt("radiusZcm", 80000)), int32_t(p.getInt("heightCm", 80000)),
@@ -162,6 +163,18 @@ struct BenchTerra {
     // Device thread, every frame before scene submission. eye in metres.
     void update(gfx::Device& d, render::float3 eye) {
         if(!enabled) return;
+        if(fieldJob.valid() && fieldJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const auto f = fieldJob.get();
+            gfx::TextureDesc td; td.width = td.height = f.size; td.format = gfx::PixelFormat::RGBA8; td.filter = gfx::Filter::Linear;
+            td.data = f.rgba.data(); td.label = "terra height field";
+            fieldTex = d.createTexture(td);
+            if(fieldTex.valid()) {
+                field.tex = fieldTex; field.originX = field.originZ = -f.half; field.extentX = field.extentZ = 2 * f.half;
+                field.heightMin = f.hmin; field.heightRange = f.hrange;
+                std::fprintf(stderr, "[terra] traced shadow height field %dx%d over %.0f m\n", f.size, f.size, 2 * f.half);
+            }
+        }
+        if(deferHiddenUploads && !visibleFrom(eye))return;
         const terraweave::ForestCameraCm cam{int64_t(std::llround(double(eye.x) * 100.0)), int64_t(std::llround(double(eye.z) * 100.0))};
         if(forest) {
             forest->streamAt(cam);
@@ -178,17 +191,6 @@ struct BenchTerra {
         if(groundSource && !groundUploaded && !tiles.empty()) {
             if(!render::uploadModel(d, *groundSource)) throw std::runtime_error("terra: ground material upload failed");
             groundUploaded = true;
-        }
-        if(fieldJob.valid() && fieldJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            const auto f = fieldJob.get();
-            gfx::TextureDesc td; td.width = td.height = f.size; td.format = gfx::PixelFormat::RGBA8; td.filter = gfx::Filter::Linear;
-            td.data = f.rgba.data(); td.label = "terra height field";
-            fieldTex = d.createTexture(td);
-            if(fieldTex.valid()) {
-                field.tex = fieldTex; field.originX = field.originZ = -f.half; field.extentX = field.extentZ = 2 * f.half;
-                field.heightMin = f.hmin; field.heightRange = f.hrange;
-                std::fprintf(stderr, "[terra] traced shadow height field %dx%d over %.0f m\n", f.size, f.size, 2 * f.half);
-            }
         }
         for(int budget = 6; budget > 0 && tilesUploaded < tiles.size(); --budget) {   // ~6 tiles of 16k vertices a frame
             auto& t = tiles[tilesUploaded++];
