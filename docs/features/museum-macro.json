@@ -43,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground.",
+      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Calibrate oak trunk texture density at museum scale.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json"
       ]

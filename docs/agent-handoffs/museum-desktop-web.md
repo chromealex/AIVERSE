@@ -46,3 +46,5 @@ localhost. The standalone WebGL test passed two context-loss cycles. The export
 entry point is `demos/museum/stage_website.py`, taking the built player directory,
 site output directory, --mac archive and optional --windows archive.
 Windows packaging and the merged-tree Mac quick gate require separate evidence.
+
+Oak bark follow-up: compare a side view at trunk height before and after calibrating the bark texture density.

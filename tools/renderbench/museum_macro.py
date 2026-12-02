@@ -61,6 +61,22 @@ def bind_model(path, assets):
             height = texture(doc, path.parent, assets / "oak_height.png")
             profile = dict(version=1, mode="normalHeight", maxDetail=3, tileMetres=[.24, .36],
                            maxDisplacementMetres=.002, heightTexture=height)
+            # Arbor wraps one source tile around the mature trunk. At the museum's
+            # 0.58 scale its circumference is about 1.7 m and one axial UV unit
+            # spans about 0.58 m. Match the 24 x 36 cm bark scan on that trunk.
+            transform = {"scale": [7., 1.6]}
+            for info in (base, pbr.get("metallicRoughnessTexture"), mat.get("occlusionTexture")):
+                if info is not None:
+                    extensions = info.setdefault("extensions", {})
+                    if extensions.get("KHR_texture_transform") != transform:
+                        extensions["KHR_texture_transform"] = transform
+                        changed = True
+            for binding in (normal, height):
+                binding["extensions"] = {"KHR_texture_transform": transform}
+            used = doc.setdefault("extensionsUsed", [])
+            if "KHR_texture_transform" not in used:
+                used.append("KHR_texture_transform")
+                changed = True
             if mat.get("normalTexture") != normal:
                 mat["normalTexture"] = normal
                 changed = True
