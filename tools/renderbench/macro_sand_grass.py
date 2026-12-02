@@ -554,7 +554,7 @@ def build(out):
                           dict(type="smaa",threshold=.14)]))
     # Close presets have an independent clipping plane for grains/leaf cells.
     for i in (3,4,6): cameras[i]["near"]=.000045
-    exposure_control=dict(recipe,cameras=[backlit],postfx=dict(
+    exposure_control=dict(recipe,cameras=[backlit],width=1920,height=1080,postfx=dict(
         hdr="on",physicalSky=recipe["postfx"]["physicalSky"],effects=[]))
     dump(out/"scene-backlight-on.json",exposure_control)
     dump(out/"scene-backlight-off.json",dict(exposure_control,model="scene-no-sss.gltf"))

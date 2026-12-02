@@ -321,6 +321,28 @@ def transmission_captures(folder,scene):
     require(core.size>3 and ring.size>20,"predicted solar disc outside frame")
     contrast=float(np.median(core)-np.median(ring))
     require(contrast>10.,"solar disc missing at the directional-light position")
+    # Reported left blade, native 1920x1080 capture: subtract the same lit
+    # surface without directional shadows to isolate coverage from its fibres.
+    unshadowed_report=read(folder/"unshadowed.json")
+    require(unshadowed_report.get("complete") and unshadowed_report.get("macroThinMaterials")==3,
+            "missing unshadowed thin-sheet control")
+    with Image.open(folder/"unshadowed.ppm") as img:
+        unshadowed=np.asarray(img.convert("RGB"),dtype=np.float32)
+    require(on.shape==unshadowed.shape==(1080,1920,3),"contact shadow control extent")
+    box=np.s_[498:1064,4:240]
+    ref=unshadowed[box]
+    green=(ref[:,:,1]>ref[:,:,0]*1.3)&(ref[:,:,1]>ref[:,:,2]*1.3)
+    attenuation=ref[:,:,1]-on[box][:,:,1]
+    row,col=np.indices(green.shape)
+    edge=green&(row>65)&(row<320)&(np.abs(col-(.31*row-11))<23)
+    require(edge.sum()>100,"missing left blade in analytical contact shadow fixture")
+    # Second differences detect the discrete jumps along a slanted shadow.
+    # Check its core stays dark as well: a broad blur would pass the first check.
+    curvature=np.abs(attenuation[2:]-2*attenuation[1:-1]+attenuation[:-2])
+    jump=float(np.percentile(curvature[edge[1:-1]],99))
+    core_darkening=float(np.percentile(attenuation[green],90))
+    require(jump<28. and core_darkening>48.,"shadow staircase or loss of leaf contact contrast")
+    print("CONTACT PASS: 99th-percentile jump %.1f, darkening %.1f (green 8-bit)"%(jump,core_darkening))
     print("BACKLIGHT PASS: median leaf gain %.1f, sun centre (%.1f, %.1f), disc contrast %.1f (8-bit luma)"
           %(gain,x,y,contrast))
 

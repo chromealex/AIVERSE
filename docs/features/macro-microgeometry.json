@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "engine/render/Shaders.h",
     "demos/macro-sand-grass/run.command",
     "CMakeLists.txt",
     "demos/macro-sand-grass/README.md",
