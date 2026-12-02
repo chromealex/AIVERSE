@@ -232,7 +232,10 @@ The oak relief pair is derived from the oak height scan in vegetation-pbr 1.0.0.
 The walk's tree life stages continue to use the imported oak materials.
 
 For a browser build, stage the complete portable scene with
-`python3 demos/museum/prepare_web.py <scene> <output>`, then configure
+`python3 demos/museum/prepare_web.py <scene> <output> --assetpipe <host-assetpipe> --chunks <player-dir>/museum-chunks`, then configure
 the Emscripten renderbench with physics and that output as AIVERSE_CONTENT_DIR.
 Serve the player with Cross-Origin-Opener-Policy set to same-origin and
 Cross-Origin-Embedder-Policy set to require-corp for the worker threads.
+
+Serve the generated museum-chunks directory beside the player. Its hash-named
+directories hold the original range models, fetched when the range cell becomes wanted.

@@ -5,6 +5,7 @@
   "changed_paths": [
     "apps/renderbench/Bench.h",
     "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/BenchWebExhibits.h",
     "apps/renderbench/main.cpp",
     "demos/museum/README.md",
     "demos/museum/homepage/atrium-background.mp4",
@@ -21,6 +22,7 @@
     "demos/museum/macro/soil_orm.png",
     "demos/museum/prepare_ios.py",
     "demos/museum/prepare_web.py",
+    "engine/gfx/gl/GfxGL.cpp",
     "engine/render/DynamicGiHost.h",
     "tools/renderbench/macro_sand_grass.py",
     "tools/renderbench/macro_vegetation_profiles.py",

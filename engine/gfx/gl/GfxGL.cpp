@@ -4,6 +4,7 @@
 #include "GLApi.h"
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/html5.h>
+#include <emscripten.h>
 #endif
 
 #include <algorithm>
@@ -1251,7 +1252,9 @@ public:
 #if defined(__EMSCRIPTEN__)
         // Emscripten releases can allocate a synthetic integer ID even when
         // WebGL createShader returns null. Never pass that ID to shaderSource.
-        if (!glIsShader(sh)) {
+        // Inspect the allocation table before issuing shaderSource. isShader synchronously
+        // drains earlier GPU commands in browsers, including unrelated scene work.
+        if (!EM_ASM_INT({ return GL.shaders[$0] != null; }, sh)) {
             error_ = "WebGL: browser did not allocate a shader object";
             return 0; // the failed table entry contains no usable shader
         }

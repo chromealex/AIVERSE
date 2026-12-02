@@ -54,6 +54,7 @@
 #include "engine/render/ModelUploadSlices.h"
 #include "engine/render/ModelVirtualTextureStreaming.h"
 #include "BenchTerra.h"
+#include "BenchWebExhibits.h"
 
 namespace aiverse::bench {
 using namespace render;
@@ -137,6 +138,9 @@ struct Options {
 };
 struct Bench {
     Options options;
+#ifdef __EMSCRIPTEN__
+    BenchWebExhibits webExhibits;
+#endif
     Json config,report=Json::object(),rows=Json::array();
     platform::HostedView content;
     Renderer3D renderer;
@@ -1633,13 +1637,18 @@ struct Bench {
 #endif   // visible pages from last feedback -> disk -> atlas
             if(frame==0&&view<int(cameras.size())&&!streamDuringStartup)streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
+            bool exhibitsReady=true;
+#ifdef __EMSCRIPTEN__
+            const auto* exhibitCell=streaming.cells.find("hall-range");
+            exhibitsReady=webExhibits.ready(config["webExhibits"],!exhibitCell||exhibitCell->wanted,content.contentRoot);
+#endif
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
                 const auto* c=streaming.cells.find(vivid.cell);
                 if(!c)throw std::runtime_error("vivid: no streaming cell "+vivid.cell);
                 auto scope=stalls.scope("vivid.sync");
                 // A walk never blocks on the humans' worker preparation (seconds of MetaHuman package decode): they are
                 // published one per frame when ready (the loading screen waits for them first); stills block (complete view).
-                vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size())&&!walk.enabled);
+                vivid.sync(d,exhibitsReady&&c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size())&&!walk.enabled);
             }
 #ifdef AIVERSE_BENCH_RANGE
             {   // hall 6 weapons stream with the hall's cell ("hall-range"); without streaming they load at once
@@ -1647,7 +1656,7 @@ struct Bench {
                 bool hasCell=false;
                 for(const auto& c:streaming.cells.cells())if(c.desc.id=="hall-range"){hasCell=true;wanted=wanted||c.wanted;}
                 auto scope=stalls.scope("range.stream");
-                range.stream(d,wanted||!hasCell);
+                range.stream(d,exhibitsReady&&(wanted||!hasCell));
             }
 #endif
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
