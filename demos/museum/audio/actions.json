@@ -1,0 +1,61 @@
+{
+  "range_pickup": {
+    "files": [
+      "audio/pickup.wav"
+    ],
+    "volume": 0.34,
+    "pitch": [
+      0.97,
+      1.03
+    ],
+    "spatial": false
+  },
+  "range_putdown": {
+    "files": [
+      "audio/putdown.wav"
+    ],
+    "volume": 0.37,
+    "pitch": [
+      0.96,
+      1.03
+    ],
+    "spatial": false
+  },
+  "switch_on": {
+    "files": [
+      "audio/switch-on.wav"
+    ],
+    "volume": 0.29,
+    "pitch": [
+      0.97,
+      1.035
+    ],
+    "minDistance": 1,
+    "maxDistance": 6
+  },
+  "switch_off": {
+    "files": [
+      "audio/switch-off.wav"
+    ],
+    "volume": 0.27,
+    "pitch": [
+      0.97,
+      1.035
+    ],
+    "minDistance": 1,
+    "maxDistance": 6
+  },
+  "range_shot": {
+    "files": [
+      "audio/shot-1.wav",
+      "audio/shot-2.wav"
+    ],
+    "volume": 0.66,
+    "pitch": [
+      0.97,
+      1.03
+    ],
+    "maxInstances": 4,
+    "spatial": false
+  }
+}

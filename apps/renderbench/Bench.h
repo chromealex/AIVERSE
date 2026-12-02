@@ -192,7 +192,14 @@ struct Bench {
         if(walk.enabled&&switches.targeted>=0&&!walk.autopilot) {
             const bool key=e.type==EventType::KeyDown&&!e.repeat&&e.key==platform::Key::E&&!walk.flying;   // E flies up in fly mode
             const bool click=e.type==EventType::MouseDown&&e.button==0&&platform::pointerLocked();
-            if(key||click){switches.toggle(switches.targeted);switchToggled=true;return;}
+            if ((key || click) && switches.toggle(switches.targeted)) {
+                switchToggled = true;
+#ifdef AIVERSE_BENCH_RANGE
+                const auto& sw = switches.items[size_t(switches.targeted)];
+                range.play(sw.on ? "switch_on" : "switch_off", &sw.position);
+#endif
+                return;
+            }
         }
         if(walk.enabled&&walkBar.event(e))return;
         walk.event(e);

@@ -1,0 +1,12 @@
+CC0 1.0 museum audio sources
+
+Tabasco, Gunshot Sounds (cz.wav, two separate transients)
+https://opengameart.org/content/gunshot-sounds
+
+Brian MacIntosh, Gun Reload Sound Effects (clipload1.wav and clipload2.wav)
+https://opengameart.org/content/gun-reload-sound-effects
+
+FunnyDude, Light Switch Turn On And Off SFX (light_switch_turn_on.mp3 and light_switch_turn_off.mp3)
+https://opengameart.org/content/light-switch-turn-on-and-off-sfx-0
+
+Edits for the exhibit include trimming, mono conversion, filtering, transient shaping, fades and 16-bit PCM export.

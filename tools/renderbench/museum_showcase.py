@@ -1628,7 +1628,9 @@ def tour(cameras, dolly=1.4, seconds=5.0):
 
 if __name__ == "__main__":
     with_strata = WITH_STRATA
+    import shutil
     OUT.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(Path(__file__).resolve().parents[2] / "demos/museum/audio", OUT / "audio", dirs_exist_ok=True)
     ta, td, lights, cameras, strata, switches, halls, extra_models, mirrors = build(with_strata)
     (OUT / "scene.json").write_text(json.dumps(recipe(ta, lights, cameras, with_strata, switches, halls, extra_models, mirrors), indent=1))
     (OUT / "tour.json").write_text(json.dumps(tour(cameras), indent=1))

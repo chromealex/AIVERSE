@@ -429,9 +429,17 @@ struct WalkRange {
     void initSound() {
         try {
             sound.init();
-            const char* bank = range_content::kSoundBank;
+            const auto read = BenchStreaming::reader(sceneRoot);
+            Json bank = Json::parse(range_content::kSoundBank);
+            std::string actions;
+            if (read("audio/actions.json", actions)) {
+                Json sounds = bank["sounds"];
+                const Json overrides = Json::parse(actions);
+                for (const auto& [name, def] : overrides.members()) sounds.set(name, def);
+                bank.set("sounds", std::move(sounds));
+            }
             std::string err;
-            soundReady = sound.loadBank(Json::parse(bank), [](const std::string&, std::string&) { return false; }, &err);
+            soundReady = sound.loadBank(bank, read, &err);
             if (!soundReady) std::fprintf(stderr, "range: audio bank: %s\n", err.c_str());
             if (!sound.deviceOpen()) std::fprintf(stderr, "range: no audio device (%s)\n", sound.deviceError().c_str());
         } catch (const std::exception& e) { std::fprintf(stderr, "range: audio: %s\n", e.what()); soundReady = false; }
@@ -578,7 +586,9 @@ struct WalkRange {
         const bool nowHeld = w.tryGetConst<lg::StationItemComponent>(ids.shooter)->held;
         if (in.lastAction != lg::StationItemAction::None) {
             ++pickups;
-            play("range_pickup");
+            if (in.lastAction == lg::StationItemAction::PickedUp) play("range_pickup");
+            else if (in.lastAction == lg::StationItemAction::PutBack)
+                play(sound.find("range_putdown") != audio::kNoSound ? "range_putdown" : "range_pickup");
             if (heldWeapon >= 0 && in.lastAction == lg::StationItemAction::PickedUp) {
                 auto& wp = weapons[size_t(heldWeapon)];
                 if (wp.idle >= 0) { render::Animator::Play p; p.fade = 0; p.restart = true; wp.animator.play(0, wp.idle, p); }

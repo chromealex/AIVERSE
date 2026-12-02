@@ -1168,7 +1168,7 @@ if(AIVERSE_BUILD_TESTS)
     if(TARGET aiverse_fx AND TARGET aiverse_audio)
         add_executable(aiverse_museum_range_content_test tests/render/museum_range_content_test.cpp)
         target_link_libraries(aiverse_museum_range_content_test PRIVATE aiverse_fx aiverse_audio)
-        add_test(NAME museum_range_content COMMAND aiverse_museum_range_content_test)
+        add_test(NAME museum_range_content COMMAND aiverse_museum_range_content_test "${CMAKE_CURRENT_SOURCE_DIR}/demos/museum")
     endif()
 endif()
 
