@@ -6,6 +6,7 @@
 #include "engine/world/TerraWeave.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 

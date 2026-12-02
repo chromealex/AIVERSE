@@ -1,0 +1,35 @@
+{
+  "starters": [
+    "macro_leaf",
+    "macro_grass",
+    "macro_bark",
+    "macro_wood",
+    "macro_sand",
+    "macro_stone",
+    "macro_brushed_metal",
+    "macro_fabric"
+  ],
+  "materialTileMetres": [
+    0.009,
+    0.012
+  ],
+  "assignment": {
+    "Turret": "qa_cone_scale"
+  },
+  "bakedMaterial": {
+    "base": "qa_cone_scale",
+    "normalMap": "content/textures/qa_bark_graph/normal.png",
+    "aiverseMacro": {
+      "version": 1,
+      "mode": "normalHeight",
+      "maxDetail": 2,
+      "tileMetres": [
+        0.03999999910593033,
+        0.03999999910593033
+      ],
+      "maxDisplacementMetres": 0.003000000026077032,
+      "heightTexture": "content/textures/qa_bark_graph/height.png"
+    },
+    "normalScale": 1
+  }
+}
