@@ -23,7 +23,15 @@ float skyDensity(vec3 p,vec4 layer,vec4 weather){
     if(h<=0.0||h>=1.0||layer.w<=0.0)return 0.0;
     vec3 q=(p+vec3(weather.x,0,weather.y))/layer.z;
     q.y*=2.0;
-    float n=.57*skyNoise(q)+.28*skyNoise(q*2.03)+.15*skyNoise(q*4.11);
+    // Value noise is in [0,1] and erosion only removes density.
+    // Stop once the remaining octaves cannot reach the coverage threshold.
+    float threshold=1.0-layer.w;
+    float n=.57*skyNoise(q);
+    if(n+.430001<threshold)return 0.0;
+    n+=.28*skyNoise(q*2.03);
+    if(n+.150001<threshold)return 0.0;
+    n+=.15*skyNoise(q*4.11);
+    if(n<threshold)return 0.0;
     float shape=smoothstep(0.0,.18,h)*(1.0-smoothstep(.65,1.0,h));
     float erosion=.12*skyNoise(q*9.3);
     return clamp((n-(1.0-layer.w)-erosion)/.2,0.0,1.0)*shape;
