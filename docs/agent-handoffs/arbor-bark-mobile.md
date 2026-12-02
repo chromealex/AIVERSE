@@ -72,3 +72,6 @@ Tested 43751dda11117cb8c2866680aea36d64a64b9544 after integrating the MACRO grap
 | after | 0.59 / 1.80 | 4.44 / 12.70 | 9.98 / 15.24 | 15 / 357 | 29.83 |
 
 Individual new route interval P95s in order (ms): 15.34, 11.95, 19.00. See [integrated verification](../evidence/arbor-bark-plates-integrated-metal.json).
+
+## Tip detail sampling correction
+Compare a denser close material chart against 7987db62f at the same tip and along the full route.
