@@ -33,6 +33,7 @@
 #include "PrismaGpuRetirement.h"
 #include "PrismaAdaptiveResolution.h"
 #include "MacroRasterSampling.h"
+#include "MacroSurfaceRayPlanarSchedule.h"
 #include "Renderer3D.h"
 
 namespace aiverse::render {
@@ -67,6 +68,20 @@ struct PrismaStats {
     uint32_t macroReceiverSources=0;
     bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
+    uint32_t macroSurfaceRayHistoryMappedSources=0; // mapped graph sources, NOT accepted GPU pixels
+    uint32_t macroSurfaceRayPointHistoryMappedSources=0; // point candidates, subset of graph rows
+    uint32_t macroSurfaceRayJitterHistoryMappedSources=0; // CPU candidates on the native jitter grid
+    uint32_t macroSurfaceRayReintersectionMappedSources=0; // paired GPU consumer encoded, not accepted pixels
+    uint32_t macroSurfaceRayReintersectionSites=0; // upper bound, not actual GPU ray count
+    uint32_t macroSurfaceRayReintersectionCap=0,macroSurfaceRayReintersectionStride=0,macroSurfaceRayReintersectionPhaseCode=0;
+    bool macroSurfaceRayReintersectionAdaptive=false,macroSurfaceRayReintersectionTimingUsed=false;
+    bool macroSurfaceRayReintersectionMulti=false;
+    uint32_t macroSurfaceRayReintersectionTriangleFaces=0; // encoded complete patch, not GPU hits
+    uint32_t macroSurfaceRayReintersectionTriangleTestLimit=0; // conservative competitor tests, not measured GPU work
+    uint32_t macroSurfaceRayReintersectionVirtualNodeLimit=0,macroSurfaceRayReintersectionVirtualPageBytes=0;
+    bool macroSurfaceRayReintersectionVirtualPageReused=false;
+    std::array<uint32_t,2> macroSurfaceRayReintersectionOwners{},macroSurfaceRayReintersectionProjectedPixels{};
+    double macroSurfaceRayReintersectionGpuMs=0.; // consumed completed whole-view sample, NOT resolve-only cost
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
@@ -537,6 +552,7 @@ public:
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
     bool temporalColorResolve() const override { return canonicalTemporalRequested(); }
+    bool acceptsMacroSurfaceRayTemporal() const override {return canonicalTemporalRequested();}
     // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
     // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
     // (pixels without a model surface keep the depth-reconstructed normal).
@@ -611,6 +627,7 @@ public:
     }
     gfx::TextureHandle macroTileCompositionTarget() const override {return macroTileCompositionTarget_;}
     macro::ScreenTileHistory* macroTileHistory() override;
+    macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t width,uint32_t height,bool adaptive) override;
     bool wantsMacroReceiverReplay() const override;
     macro::TemporalReceiverTargets macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
     macro::TemporalReceiverTargets macroReceiverNativeTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
@@ -674,7 +691,9 @@ private:
         gfx::TextureHandle receiverHistory{}; // RGBA16F integer-packed D32 + owner, stable grid
         std::vector<macro::TemporalReceiverSource> receiverSources;
         bool receiverValid=false;
+        bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
+        macro::SurfaceRayPlanarBudgetGovernor planarBudget{};
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
         bool jitterActive = false;
@@ -722,6 +741,10 @@ private:
     std::pair<int,int> temporalRenderSizeForOutput(int width, int height);
     void collectCompletedSizes(uint64_t completedGpuFence);
     gfx::PipelineHandle program(Prog p);
+    gfx::PipelineHandle macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p,
+        const macro::SurfaceRayProgram* second=nullptr,bool triangle=false,bool largeTriangle=false,bool virtualTriangle=false);
+    gfx::TextureHandle macroVirtualTrianglePage(const std::shared_ptr<const macro::SurfaceRayTrianglePatch>& proof,
+        float4& info,bool& reused);
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
@@ -824,6 +847,16 @@ private:
     bool failed_[kProgCount] = {};
     std::map<std::string, std::pair<gfx::ShaderHandle, gfx::PipelineHandle>> composites_;
     std::map<std::string, bool> compositeFailed_;
+    // Bounded immutable graph PSOs; failed variants occupy a slot as well.
+    // Retired only at the existing GPU-idle shutdown barrier.
+    std::map<std::string,std::pair<gfx::ShaderHandle,gfx::PipelineHandle>> macroPlanarReceiverPrograms_;
+    struct MacroVirtualTrianglePage {
+        std::weak_ptr<const macro::SurfaceRayTrianglePatch> proof;
+        gfx::TextureHandle texture{};
+        float4 info{};
+        uint64_t lastUseFence=0;
+    };
+    std::array<MacroVirtualTrianglePage,8> macroVirtualTrianglePages_{};
     std::vector<Sized> sizes_;
     std::vector<RetiredSized> retiredSizes_; // retains GPU resources until verified safe
     PrismaGpuRetirementQueue<gfx::TextureHandle> retiredTargets_;
@@ -846,6 +879,7 @@ private:
     // Sparse CPU-only scheduling preferences; independent of render-size
     // targets and object-motion/temporal effect enablement.
     std::map<uint64_t, macro::ScreenTileHistory> macroTileHistories_;
+    std::map<uint64_t, macro::SurfaceRayBudgetGovernor> macroSurfaceRayGovernors_; // CPU-only, independent of tiles
     std::map<uint64_t, TemporalView> temporalViews_;
     std::map<uint64_t, PrismaAdaptiveResolution> adaptiveViews_;
     std::map<uint64_t, ViewGpuTiming> scopedGpuTimings_;

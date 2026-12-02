@@ -62,6 +62,9 @@ struct GpuPassConfig {
     uint32_t temporalPassId = 0; // main=1, sun=2, spot=3, reflection=4
     uint32_t temporalNodeCount = 0; // GLOBAL GPU metadata node count
     uint64_t temporalRevision = 0; // source revision + policy epoch
+    // Optional single-instance Vulkan guard, including the original
+    // fallback range. Zero preserves the existing unrestricted selector.
+    uint32_t maxRasterIndexCount=0;
 };
 ViewConfig cpuReferenceView(const GpuPassConfig& pass,
                             const GpuSceneInstance& instance);
@@ -102,7 +105,7 @@ struct alignas(16) GpuSelectionUniforms {
     uint32_t temporalNodeCount = 0;
     uint32_t temporalHasPrevious = 0;
     float hysteresisFraction = 0.f;
-    uint32_t temporalReserved = 0;
+    uint32_t temporalReserved = 0; // Vulkan: optional aggregate raster index cap (same ABI)
 };
 static_assert(sizeof(GpuSelectionUniforms) == 112);
 
@@ -199,6 +202,11 @@ public:
                          GpuSelectionReadbackFn callback);
     void shutdown(gfx::Device& dev);
     GpuTemporalStats temporalStats() const { return temporalStats_; }
+    // CPU receipt for the exact current-frame indirect buffer whose GPU
+    // traversal enforced a total index cap; not a completed selection.
+    uint32_t boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
+        gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
+        uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex)const noexcept;
 private:
     struct TemporalKey {
         uint32_t metadata=0, instanceToken=0, primitive=0, pass=0;
@@ -236,6 +244,11 @@ private:
     struct Buffers {
         gfx::BufferHandle instances, ranges, counters, indirect;
         size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0;
+        const gfx::Device* rasterDevice=nullptr;
+        gfx::BufferHandle rasterMetadata{};
+        uint32_t rasterBound=0,rasterCapacity=0,rasterPrimitive=0,rasterToken=0;
+        uint32_t rasterFallbackFirst=0,rasterFallbackCount=0;
+        int32_t rasterBaseVertex=0;
     };
     static constexpr size_t kFramesInFlight = 3;
     static constexpr size_t kMaxSubmissionsPerFrame = 64;

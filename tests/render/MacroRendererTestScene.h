@@ -3,6 +3,8 @@
 // fixture. Test-only authoring; no new renderer or production geometry.
 #include "engine/render/Model.h"
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -25,6 +27,51 @@ inline void addQuad(Model& model,MeshDef& mesh,float left,float right,float bott
     p.boundsMin={left,bottom,z};p.boundsMax={right,top,z};
     model.indices.insert(model.indices.end(),{first,first+1,first+2,first+1,first+3,first+2});
     mesh.primitives.push_back(std::move(p));
+}
+
+// Bend the second triangle around the actual shared indexed edge while
+// preserving both triangles' physical UV metric. Smooth the shared normals.
+inline void foldMetricQuad(Model& model,float radians){
+    auto& a=model.vertices[0];auto& b=model.vertices[1];auto& c=model.vertices[2];auto& d=model.vertices[3];
+    const auto axis=normalize(c.pos-b.pos),delta=d.pos-b.pos;
+    const auto parallel=axis*dot(delta,axis),perpendicular=delta-parallel;
+    d.pos=b.pos+parallel+perpendicular*std::cos(radians)+cross(axis,perpendicular)*std::sin(radians);
+    const auto n0=normalize(cross(b.pos-a.pos,c.pos-a.pos));
+    const auto n1=normalize(cross(b.pos-c.pos,d.pos-c.pos));
+    a.nrm=n0;d.nrm=n1;b.nrm=c.nrm=normalize(n0+n1);
+}
+
+// Complete 4x2 metric grid (16 indexed faces) bent along the U axis.
+// Preserve actual physical UV scale on each face, smooth shared normals.
+inline void makeMetricBentGrid(Model& model,float tileU,float tileV,float span,uint32_t columns=4,uint32_t rows=2){
+    if(!columns||columns>8||!rows||rows>8||model.meshes.empty())throw std::invalid_argument("bounded bent grid");
+    auto& mesh=model.meshes[0];mesh.primitives.clear();model.vertices.clear();model.indices.clear();
+    std::array<float,8> angles{};
+    for(uint32_t x=0;x<columns;++x)angles[x]=(float(x)+.5f-float(columns)*.5f)*(.12f/float(columns));
+    std::array<float,9> xs{},zs{};
+    for(uint32_t x=0;x<columns;++x){
+        xs[x+1]=xs[x]+span/float(columns)*std::cos(angles[x]);
+        zs[x+1]=zs[x]+span/float(columns)*std::sin(angles[x]);
+    }
+    const float midX=xs[columns/2],midZ=zs[columns/2];
+    float3 lo{1e6f,1e6f,1e6f},hi{-1e6f,-1e6f,-1e6f};
+    for(uint32_t y=0;y<=rows;++y)for(uint32_t x=0;x<=columns;++x){
+        const auto left=angles[x?x-1u:0u],right=angles[std::min(x,columns-1u)];
+        const float angle=(left+right)*.5f;
+        ModelVertex v{};v.pos={xs[x]-midX,span*(float(y)/float(rows)-.5f),zs[x]-midZ};
+        v.uv={.5f+span*(float(x)/float(columns)-.5f)/tileU,.5f+span*(float(y)/float(rows)-.5f)/tileV};
+        v.nrm={-std::sin(angle),0,std::cos(angle)};v.tangent={std::cos(angle),0,std::sin(angle),1};
+        model.vertices.push_back(v);
+        lo={std::min(lo.x,v.pos.x),std::min(lo.y,v.pos.y),std::min(lo.z,v.pos.z)};
+        hi={std::max(hi.x,v.pos.x),std::max(hi.y,v.pos.y),std::max(hi.z,v.pos.z)};
+    }
+    for(uint32_t y=0;y<rows;++y)for(uint32_t x=0;x<columns;++x){
+        const uint32_t a=y*(columns+1)+x,b=a+1,c=a+columns+1,d=c+1;
+        model.indices.insert(model.indices.end(),{a,b,c,c,b,d});
+    }
+    Primitive p;p.material=0;p.firstVertex=0;p.vertexCount=uint32_t(model.vertices.size());
+    p.firstIndex=0;p.indexCount=uint32_t(model.indices.size());p.boundsMin=lo;p.boundsMax=hi;
+    mesh.primitives.push_back(std::move(p));mesh.boundsMin=lo;mesh.boundsMax=hi;
 }
 
 inline std::unique_ptr<Model> makeScene(){

@@ -1,5 +1,6 @@
 #include <cstdint>
 #include "StrataPortableRender.h"
+#include "MacroSurfaceRayStrataProof.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,6 +54,44 @@ bool safeSource(const Model& source){
     for(const auto& node:source.nodes)
         if(node.skin>=0 || node.runtimeMutable) return false;
     return true;
+}
+// Build optional immutable node certificates from the very same asset
+// index words passed to sidecar upload. Do not retain an asset/Model pin.
+// Disk pages are deliberately excluded until exact uploaded bytes (not
+// their checksum alone) can authorize a matching node.
+macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,const ModelAsset& asset)noexcept{
+    macro::SurfaceRayStrataPatches out;
+    const auto& c=source.macroSurfaceRayPlanarCatalog;
+    if(!macro::surfaceRayStrataReplayOptIn()||!c||!macro::liveSurfaceRayStrataSource(source,*c))return out;
+    try{
+        uint32_t visits=0,faces=0;
+        for(uint32_t i=0;i<asset.primitives.size()&&visits<macro::maxSurfaceRayClusterNodeVisits;++i){
+            const auto& entry=asset.primitives[i];
+            // Bound even the traversal of unmatched source primitives.
+            ++visits;
+            const auto found=std::find_if(c->strataSources.begin(),c->strataSources.end(),[&](const auto& p){
+                return p.mesh==entry.mesh&&p.primitive==entry.primitive;
+            });
+            if(found==c->strataSources.end())continue;
+            const auto& primitive=source.meshes[entry.mesh].primitives[entry.primitive];
+            if(found->firstIndex!=primitive.firstIndex||found->indexCount!=primitive.indexCount)continue;
+            macro::SurfaceRayClusterIndexLookup lookup;
+            if(!macro::buildSurfaceRayStrataLookup(*found,lookup))continue;
+            const auto& g=entry.geometry;
+            for(uint32_t n=0;n<g.nodes.size()&&visits<macro::maxSurfaceRayClusterNodeVisits;++n){
+                ++visits;
+                const auto& node=g.nodes[n];
+                if(!node.indexCount||node.indexCount%3u||node.indexCount/3u>macro::maxSurfaceRayClusterFaces||
+                   node.indexCount/3u>macro::maxSurfaceRayClusterCertifiedFaces-faces||
+                   node.firstIndex>g.indices.size()||node.indexCount>g.indices.size()-node.firstIndex)continue;
+                auto patch=macro::buildSurfaceRayStrataPatch(*found,lookup,
+                    std::span<const uint32_t>(g.indices.data()+node.firstIndex,node.indexCount),node.firstIndex);
+                if(!patch)continue;
+                faces+=uint32_t(patch->faces.size());out.emplace(std::pair{i,n},std::move(patch));
+            }
+        }
+        return out;
+    }catch(...){return {};}
 }
 } // namespace
 
@@ -237,6 +276,12 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     auto proof=std::shared_ptr<const PortableImageAliasProof>(
         new PortableImageAliasProof(source,dev,source.imageAliasEpoch.pin()));
 
+    // Optional provenance is assembled before uploading the validated
+    // sidecar. A failure only declines MACRO; ordinary STRATA stays intact.
+    auto macroPatches=diskPages?macro::SurfaceRayStrataPatches{}:buildMacroClusterPatches(source,asset);
+    std::shared_ptr<const uint8_t> macroEpoch;
+    if(!macroPatches.empty())try{macroEpoch=std::make_shared<const uint8_t>(0);}catch(...){macroPatches.clear();}
+
     GeometryPoolIndexSpan pooled;
     gfx::BufferHandle buffer;
     bool dedicated=false;
@@ -304,6 +349,9 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     stats_.pooledIndices=pooledIndices_.valid();
     stats_.dedicatedIndices=dedicated || bool(streaming_);
     stats_.streamingIndices=bool(streaming_);
+    macroClusterPatches_=std::move(macroPatches);macroClusterEpoch_=std::move(macroEpoch);
+    stats_.macroClusterCertificates=uint32_t(macroClusterPatches_.size());
+    for(const auto& [key,patch]:macroClusterPatches_){(void)key;stats_.macroClusterFaces+=uint32_t(patch->faces.size());}
     stats_.residentIndexBytes=streaming_ ? streaming_->stats().activeBytes
                                        : uint64_t(indexCount_)*sizeof(uint32_t);
     return true;
@@ -377,8 +425,13 @@ bool PortableSource::updateResidency(
         return fail(error,"portable Strata index streaming is unavailable");
     // All instances of this source are preflighted before ANY drawModel()
     // submission in this epoch. Never repack a buffer mid-Renderer3D render.
-    if(!streaming_->update(demands,error,uploadAllowanceBytes))
-        return false;
+    // In-place arenas may recycle the same handle/offset. Revoke every
+    // old alias even on a failed or unchanged update; issue a new token
+    // only for subsequently prepared draws. Immutable face patches survive.
+    macroClusterEpoch_.reset();
+    const bool updated=streaming_->update(demands,error,uploadAllowanceBytes);
+    if(!macroClusterPatches_.empty())try{macroClusterEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
+    if(!updated)return false;
     indexBuffer_=streaming_->buffer();
     stats_.residentIndexBytes=streaming_->stats().activeBytes;
     return true;
@@ -456,6 +509,17 @@ bool PortableSource::prepareModel(
     size_t mergeEntry=SIZE_MAX;
     std::vector<SelectedCluster> debugPicks; // published only on success
     const bool compacting=compact && compactSelection() && !streaming_;
+    std::shared_ptr<macro::SurfaceRayStrataAliasCatalog> macroAlias;
+    if(!compacting&&!mergeAdjacent_&&macro::surfaceRayStrataReplayOptIn()&&
+       macroClusterEpoch_&&!macroClusterPatches_.empty()){
+        try{
+            macroAlias=std::shared_ptr<macro::SurfaceRayStrataAliasCatalog>(new macro::SurfaceRayStrataAliasCatalog());
+            macroAlias->sourceProof_=imageAliasProof_;macroAlias->residencyEpoch_=macroClusterEpoch_;
+            macroAlias->geometryRevision_=sourceGeometryRevision_;macroAlias->materialRevision_=sourceMaterialRevision_;
+            macroAlias->vertex_=alias.vb;macroAlias->index_=alias.ib;
+            macroAlias->gpuFirstIndex_=alias.gpuFirstIndex;macroAlias->gpuBaseVertex_=alias.gpuBaseVertex;
+        }catch(...){macroAlias.reset();}
+    }
     if(!compacting && sidecarSkipped_)
         return reject("compacted-only Strata source needs a compact buffer");
     struct CompactRange { uint32_t first=0, count=0; };
@@ -607,6 +671,17 @@ bool PortableSource::prepareModel(
                 last.boundsMin={std::min(last.boundsMin.x,prim.boundsMin.x),std::min(last.boundsMin.y,prim.boundsMin.y),std::min(last.boundsMin.z,prim.boundsMin.z)};
                 last.boundsMax={std::max(last.boundsMax.x,prim.boundsMax.x),std::max(last.boundsMax.y,prim.boundsMax.y),std::max(last.boundsMax.z,prim.boundsMax.z)};
             }else{
+                if(macroAlias){
+                    const auto found=macroClusterPatches_.find({uint32_t(i),n});
+                    const auto patch=found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount?
+                        found->second:std::shared_ptr<const macro::SurfaceRayTrianglePatch>{};
+                    // Exact current selected span, even for an uncertified
+                    // simplified neighbour. Only the optional patch can
+                    // authorize a later paired history candidate.
+                    if(macroAlias->records_.size()>=128)macroAlias.reset();
+                    else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
+                        prim.indexCount,entry.material,uint32_t(i),n,patch});}catch(...){macroAlias.reset();}
+                }
                 out.push_back(std::move(prim));
                 mergeEntry=i;
             }
@@ -694,6 +769,7 @@ bool PortableSource::prepareModel(
             }
         }
     }
+    if(macroAlias&&!macroAlias->records_.empty())alias.macroSurfaceRayStrataAliasCatalog=std::move(macroAlias);
     output=std::move(alias); // transaction: original output untouched on error
     if(debugCapture_)debugSelection_=std::move(debugPicks);
     ++stats_.drawPreparations;
@@ -709,6 +785,7 @@ void PortableSource::shutdown(gfx::Device& dev){
     // Revoke even if a diagnostic reader temporarily holds a strong proof.
     if(imageAliasProof_)imageAliasProof_->revoke();
     imageAliasProof_.reset();
+    macroClusterEpoch_.reset();macroClusterPatches_.clear();
     if(streaming_){
         streaming_->shutdown(dev);
         streaming_.reset();

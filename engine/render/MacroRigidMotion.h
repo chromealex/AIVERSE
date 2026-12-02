@@ -34,7 +34,7 @@ inline bool rigidTemporalTransform(const mat4& m) noexcept {
         std::abs(dot(cross(x,y),z)-1.f)<=e;
 }
 inline bool validRigidTemporalFrame(const RigidTemporalFrame& f) noexcept {
-    return f.certified&&!f.identity.uncertain&&f.identity.count>0&&
+    return f.certified&&!f.identity.uncertain&&!f.identity.surfaceGraphMembers&&f.identity.count>0&&
         f.identity.count<=maxRigidTemporalMembers&&f.identity.count==f.identity.depthMembers&&
         rigidTemporalTransform(f.world);
 }

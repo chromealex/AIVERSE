@@ -9,10 +9,12 @@
 #include "StrataGpuCulling.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
+#include "MacroSurfaceRayStrataProof.h"
 #include "StrataVulkanIndirectContract.h"
 #include "StrataStreamingCoordinator.h"
 #endif
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <numeric>
@@ -23,6 +25,16 @@
 
 namespace aiverse::render {
 namespace {
+// Process-local, never reused per loaded instance. Separate domain from
+// ECS persistent scene IDs; the immutable patch is an additional namespace.
+uint64_t allocateMacroReceiverInstanceId()noexcept{
+    static std::atomic<uint64_t> next{1};
+    auto id=next.load(std::memory_order_relaxed);
+    while(id&&id!=UINT64_MAX){
+        if(next.compare_exchange_weak(id,id+1,std::memory_order_relaxed))return id;
+    }
+    return 0;
+}
 float3 vector(const Json& j,float3 fallback){return j.isNull()?fallback:float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())};}
 // Cross-model merging is safe for untextured materials with identical render properties.
 bool sameUntextured(const Material& a,const Material& b){
@@ -658,6 +670,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 models_[file]=std::move(m);
             }
             Instance in;in.model=models_.at(file).get();in.policy=parseGeometryPolicy(i["geometry"]);in.id=i.getStr("id");
+            in.macroReceiverId=allocateMacroReceiverInstanceId();
             auto rot=vector(i["rotation"],{});constexpr float deg=.0174532925199433f;
             in.world=mat4::translate(vector(i["position"],{}))*mat4::rotateY(rot.y*deg)*mat4::rotateX(rot.x*deg)*mat4::rotateZ(rot.z*deg)*mat4::scale(vector(i["scale"],{1,1,1}));
             if(i.has("layers"))in.layers=uint32_t(i["layers"].toDouble());
@@ -1720,8 +1733,14 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             }
             // (Debug views read the source's last frontier: always re-plan then.)
             const bool wantDepth=instanceFrameReport_ || r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels;
+            // Do not share or hash-reuse a prepared alias in the strict
+            // receiver route. A new residency epoch requires fresh selected
+            // ranges even if the camera and numeric buffer handle did not move.
+            const bool macroReplay=macro::surfaceRayStrataTemporalOptIn()&&i.macroReceiverId&&
+                staged->second->stats().macroClusterCertificates&&!staged->second->mergeAdjacentClusters()&&
+                !staged->second->compactSelection()&&!staged->second->partial();
             if(wantDepth && !staged->second->debugCaptureEnabled())staged->second->setDebugCaptureEnabled(true);
-            if(auto last=strataLastPlans_.find(&i);last!=strataLastPlans_.end() && last->second.key==planKey &&
+            if(auto last=strataLastPlans_.find(&i);!macroReplay&&last!=strataLastPlans_.end() && last->second.key==planKey &&
                staged->second->validFor(*i.model) &&
                !staged->second->partial() && !strataDebugView_.enabled &&
                (!wantDepth || strataDepthSummaries_.count(&i))){
@@ -1781,22 +1800,28 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 if(wantDepth && staged->second->debugAsset())
                     strataDepthSummaries_[&i]=strata::summarizeSelectionDepth(
                         *staged->second->debugAsset(),staged->second->debugSelection());
-                // Copies that selected the same clusters draw ONE shared
-                // alias, so Renderer3D instances them (same Primitive*).
-                const uint64_t signature=strataAliasSignature(*slot);
-                auto& shared=strataSharedAliases_[{i.model,signature}];
-                if(!shared.model || !staged->second->ownsAlias(*shared.model))
-                    shared.model=std::make_unique<Model>(std::move(*slot));
-                else {
-                    ++stats_.strataPortableSharedReuses;
-                    // Same clusters => identical index content; take THIS
-                    // instance's live buffer (the first owner's buffer may
-                    // already be retired after its own selection changed).
-                    if(slot->ib.valid()) shared.model->ib=slot->ib;
+                if(macroReplay){
+                    strataLastPlans_.erase(&i);
+                    d.model=slot.get();
+                    d.macroReceiverPersistentId=i.macroReceiverId;
+                }else{
+                    // Copies that selected the same clusters draw ONE shared
+                    // alias, so Renderer3D instances them (same Primitive*).
+                    const uint64_t signature=strataAliasSignature(*slot);
+                    auto& shared=strataSharedAliases_[{i.model,signature}];
+                    if(!shared.model || !staged->second->ownsAlias(*shared.model))
+                        shared.model=std::make_unique<Model>(std::move(*slot));
+                    else {
+                        ++stats_.strataPortableSharedReuses;
+                        // Same clusters => identical index content; take THIS
+                        // instance's live buffer (the first owner's buffer may
+                        // already be retired after its own selection changed).
+                        if(slot->ib.valid()) shared.model->ib=slot->ib;
+                    }
+                    shared.lastFrame=strataDrawFrame_;
+                    strataLastPlans_[&i]={planKey,signature,shared.model->ib};
+                    d.model=shared.model.get();
                 }
-                shared.lastFrame=strataDrawFrame_;
-                strataLastPlans_[&i]={planKey,signature,shared.model->ib};
-                d.model=shared.model.get();
                 d.flags |= kDrawStatic; // eligible rigid Strata, Vulkan MDI may batch it
                 d.staticCache=nullptr;
                 d.persistentId=0; // no stale original static-render packets

@@ -65,6 +65,7 @@ struct PortableRenderStats {
     bool streamingIndices = false;
     uint64_t residentIndexBytes = 0;
     uint64_t hysteresisTransitions=0;
+    uint32_t macroClusterCertificates=0,macroClusterFaces=0; // staged exact CPU provenance
     bool forcedFinest = false;
 };
 
@@ -231,6 +232,8 @@ private:
     bool debugCapture_ = false;
     bool mergeAdjacent_ = false;
     std::vector<SelectedCluster> debugSelection_;
+    std::map<std::pair<uint32_t,uint32_t>,std::shared_ptr<const macro::SurfaceRayTrianglePatch>> macroClusterPatches_;
+    std::shared_ptr<const uint8_t> macroClusterEpoch_; // revoke all published aliases before a residency update
 };
 
 } // namespace aiverse::render::strata
