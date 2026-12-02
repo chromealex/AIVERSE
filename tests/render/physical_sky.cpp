@@ -21,7 +21,7 @@ struct DeviceProbe final:Device {
     BufferHandle createBuffer(const BufferDesc&)override{return {1};}
     void updateBuffer(BufferHandle,const void*,size_t,size_t)override{}
     void destroyBuffer(BufferHandle)override{}
-    TextureHandle createTexture(const TextureDesc& t)override{CHECK(t.width==512&&t.height==512&&t.renderTarget);return failTextures?TextureHandle{}:TextureHandle{10+(++textures)};}
+    TextureHandle createTexture(const TextureDesc& t)override{CHECK(t.width>0&&t.height>0&&t.renderTarget);return failTextures?TextureHandle{}:TextureHandle{10+(++textures)};}
     void updateTexture(TextureHandle,int,int,int,int,const void*,int)override{}
     void destroyTexture(TextureHandle)override{++released;}
     ShaderHandle createShader(const ShaderDesc& s)override{++shaders;vs=s.glslVertex;fs=s.glslFragment;msl=s.msl;return fail?ShaderHandle{}:ShaderHandle{1};}
@@ -123,5 +123,19 @@ int main(int argc,char** argv){
     visit(1);CHECK(field.draws==11);
     visit(2);CHECK(field.draws==12);
     shafts.shutdown(field);
+    DeviceProbe clouds;clouds.targets=true;
+    PhysicalSky angular;PhysicalSkySettings deck;deck.enabled=true;deck.godRays=false;
+    PostFrame up;up.width=1921;up.height=1081;
+    up.viewProj.at(3,1)=1;
+    auto frameVisit=[&](){CHECK(angular.draw(clouds,up,deck,3,0,{1},{2},{3},{4},{1}));};
+    frameVisit();CHECK(clouds.draws==2&&clouds.textures==2);
+    frameVisit();CHECK(clouds.draws==4&&clouds.textures==2);
+    up.width=1600;frameVisit();CHECK(clouds.draws==6&&clouds.released==2);
+    up.viewProj.at(3,1)=-1;frameVisit();CHECK(clouds.draws==7);
+    up.viewProj.at(3,1)=1;up.cameraPos.y=deck.cloudBase;frameVisit();CHECK(clouds.draws==8);
+    up.cameraPos.y=0;deck.clouds=false;frameVisit();CHECK(clouds.draws==9);
+    angular.shutdown(clouds);CHECK(clouds.released==4);
+    clouds.failTextures=true;deck.clouds=true;frameVisit();CHECK(clouds.draws==10);
+    angular.shutdown(clouds);
     std::puts("Physical sky configuration, quality, GPU lifetime and failure checks passed");
 }
