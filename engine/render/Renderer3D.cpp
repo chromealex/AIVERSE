@@ -2789,6 +2789,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
         macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
             sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
+        // endSceneCapture opens a new encoder. Restore camera and lighting
+        // for the transparent draws that follow the fullscreen copy.
+        uploadFrameUniforms(false);
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
