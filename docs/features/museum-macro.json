@@ -16,6 +16,7 @@
     "demos/museum/macro/soil_orm.png",
     "demos/museum/prepare_ios.py",
     "demos/museum/prepare_web.py",
+    "engine/render/DynamicGiHost.h",
     "tools/renderbench/macro_sand_grass.py",
     "tools/renderbench/macro_vegetation_profiles.py",
     "tools/renderbench/museum_arch.py",
@@ -140,6 +141,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-macro-material-check.json"
+    "docs/evidence/museum-macro-final-materials.json"
   ]
 }

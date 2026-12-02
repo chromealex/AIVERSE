@@ -14,3 +14,12 @@ A first desktop Chrome run with the unmodified desktop graphics budgets
 lost its WebGL context during warmup; the subsequent browser build retains
 all exhibits with smaller GI and streaming budgets. Windows verification
 runs on the branch. Neither test establishes publication readiness.
+
+At 2ad612c07 the planter matches relief, pigment and roughness in a 3.125 cm tile.
+The clean-tree binding and native report check is recorded in
+docs/evidence/museum-macro-final-materials.json. The macOS walk before and
+after allowing already-composed spawn frames to be presented took 55.214 s
+and 24.699 s on this M3 Ultra. These are individual launches.
+The complete museum reached the warm-up on WebGL2; Chrome's long first shader
+compilation consumed the offline GI convergence deadline. The interactive
+host can draw while GI converges, so it now requests asynchronous convergence.

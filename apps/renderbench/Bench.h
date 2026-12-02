@@ -1670,7 +1670,7 @@ struct Bench {
             }
             auto giScope=stalls.scope("gi.update");
             // Walk: until dynamic GI has converged the frame is drawn without it (offline runs wait, as before).
-            if(!dynamicGi.update(d,options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye())&&!options.walk){if(ownsFrame)d.endFrame();return;}
+            if(!dynamicGi.update(d,options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye(),!options.walk)&&!options.walk){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
         if(options.macroReview)macroHud.requestGpu(d,thisTag);
