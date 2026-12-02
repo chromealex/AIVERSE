@@ -12,3 +12,11 @@ The native Material and glTF importer accept a reference to a second opaque PBR 
 - Independent GPU tests on the final shader measured 49.536% secondary coverage at a nominal 50%, selected native D32 within two ULPs on 43,068 of 43,095 distinguishable interior samples, and 0.0016% disagreement after reprojection of a seven-pixel translation. Changing only the seed switched 50.685% of resolved pixels and left the unresolved HDR and depth identical. The ordinary PBR control had a far HDR error of 0.018% of endpoint contrast.
 
 The scene author and independent verification owner provide the final scene scale, full camera route timings and common build. The branch integrator owns the merged-tree Mac quick gate before main.
+
+## Projected grain cost
+
+Stage `250aa2e4d0be174bda2c73cef310126ba85fc35b` restores early rejection of resolved secondary-only samples in the primary pass. Both passes use the projected source grain diameter to transition from the general particle field at four pixels to the exact visible-grain contour at eight pixels. This bypasses the duplicate ownership ray at smaller footprints. The 420×300 close-up above on the optimized binary matched the original whole-grain image byte for byte across all 126,000 pixels. The optimized full-frame capture and timings are in the same capture directory as `filtered.ppm` and `filtered.json`.
+
+The complete independent Metal material test passed on the optimized stage. At nominal 50% the fitted secondary contribution was 49.902%. The D32 control matched 37,243 of 37,378 distinguishable selected samples. Reprojection after the camera movement differed on 0.0063% of samples. Changing the seed switched 50.214% of resolved pixels. All ten MSL permutations compiled and the ten corresponding GLES shader pairs linked again.
+
+On the same 225-camera-frame Metal route the optimized stage measured 20.62 / 34.03 / 37.88 ms GPU p50 / p95 / p99. The paired pure-material control measured 18.96 / 32.11 / 39.29 ms. The previous whole-grain stage measured 23.10 / 37.44 / 42.59 ms on its repeat. The comparison files are `/Volumes/KINGSTON/AIVERSE-builds/pr276-lens-aa-20261202/perf-route/mix-diameter{,-control}.json`.
