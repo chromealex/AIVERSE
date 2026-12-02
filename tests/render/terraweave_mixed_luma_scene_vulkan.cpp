@@ -250,6 +250,10 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     TerrainMacroImportSource imported;
     imported.materialPublication=assets;imported.material=assets->resolved[0];imported.domainKey=7;
     imported.profile.mode=macro::MaterialMode::Granular;imported.profile.maxDisplacementMetres=.05f;
+    imported.profile.appearance.strength=.6f;
+    imported.profile.appearance.firstScaleMetres=1.f;
+    imported.profile.appearance.maxOctaves=4;
+    imported.profile.appearance.pattern=macro::AppearancePattern::SedimentLight;
     imported.profile.grain={71,.1f,.08f,.08f,.04f,1.f};
     imported.normalWidth=imported.normalHeight=2;imported.normalSourceCertified=true;
     std::vector<uint8_t> normalBytes;
@@ -259,7 +263,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     imported.heightMips={{2,2,std::make_shared<const std::vector<uint8_t>>(4,height)},
                          {1,1,std::make_shared<const std::vector<uint8_t>>(1,height)}};
     const auto importPlan=buildTerrainMacroImport(assets,palette,
-        std::span<const TerrainMacroImportSource>(&imported,1),0,0,256,true,true);
+        std::span<const TerrainMacroImportSource>(&imported,1),-987654321,678123456,256,true,true);
     CHECK(importPlan&&importPlan->upload&&importPlan->rayBlend);
     terrainMacroAssets=publishTerrainMacroAssets(dev,importPlan,reliefPool,true);
     CHECK(terrainMacroAssets&&terrainMacroAssets->status==TerrainMacroAssetStatus::Ready&&

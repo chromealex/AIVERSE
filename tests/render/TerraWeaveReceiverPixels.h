@@ -36,7 +36,7 @@ struct TerrainReceiverPixels {
         for(int i=0;i<12&&completed<5;++i){d.beginFrame(width,height);d.endFrame();AIVERSE_TEST_CHECK(d.waitForResourceIdle());}
         AIVERSE_TEST_CHECK(completed==5);
         size_t hits=0, mismatch=0, negative=0, terrainSamples=0, modelSamples=0;
-        float maximum=0;
+        float maximum=0,lightest=0,darkest=1;
         for(size_t i=0;i<size_t(width)*height;++i) {
             std::array<float,3> z;
             for(size_t k=0;k<z.size();++k)std::memcpy(&z[k],depths[k].data()+i*4,4);
@@ -57,14 +57,17 @@ struct TerrainReceiverPixels {
             AIVERSE_TEST_CHECK(norm>.98f&&norm<1.02f);
             if(std::abs(values[0]-160.f/255.f)<.035f&&std::abs(values[1]-150.f/255.f)<.035f&&
                std::abs(values[2]-130.f/255.f)<.035f&&std::abs(values[3])<.001f&&
-               values[5]>.7f&&std::abs(values[7]-200.f/255.f)<.035f)++terrainSamples;
+               values[5]>.7f&&std::abs(values[7]-200.f/255.f)<.035f){
+                ++terrainSamples;lightest=std::max(lightest,values[0]);darkest=std::min(darkest,values[0]);
+            }
             if(values[0]<.24f&&values[1]>.55f&&values[2]<.36f)++modelSamples;
             if(std::min({values[4],values[5],values[6]})<-.001f)++negative;
         }
-        std::fprintf(stderr,"receiver pixels terrain=%u model=%d hits=%zu depthMismatch=%zu maxD32=%g signedNegative=%zu authoredTerrain=%zu authoredModel=%zu\n",
-                     mode,int(model),hits,mismatch,maximum,negative,terrainSamples,modelSamples);
+        std::fprintf(stderr,"receiver pixels terrain=%u model=%d hits=%zu depthMismatch=%zu maxD32=%g signedNegative=%zu authoredTerrain=%zu authoredModel=%zu pigmentSpan=%g\n",
+                     mode,int(model),hits,mismatch,maximum,negative,terrainSamples,modelSamples,lightest-darkest);
         AIVERSE_TEST_CHECK(hits>16&&mismatch==0&&negative>0&&terrainSamples>8);
         if(model)AIVERSE_TEST_CHECK(modelSamples>0);
+        if(mode)AIVERSE_TEST_CHECK(lightest-darkest>.015f);
     }
 };
 }

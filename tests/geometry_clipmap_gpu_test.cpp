@@ -873,6 +873,38 @@ void testMacroReceiverSources(){
     }
     require(keys.size()==8,"all displaced receiver permutations");
 }
+void testTerrainAppearanceChartTransport(){
+    using namespace aiverse::render;
+    for(unsigned pattern=0;pattern<=6;++pattern){
+        macro::AppearanceGpuParams profile{};
+        profile.keys[1]=24u|(pattern<<8u);
+        profile.metric[2]=.03125f;profile.metric[3]=.0000001f;
+        const int64_t x=-987654321,z=678123456;
+        const auto first=terrainAppearanceOrigins(x,z,profile);
+        const auto second=terrainAppearanceOrigins(x+37,z-16,profile);
+        const auto axes=macro::appearanceAxisScale(macro::AppearancePattern(pattern));
+        for(unsigned root=0;root<4;++root){
+            double du=.37*axes.u,dv=-.16*axes.v;
+            float scale=profile.metric[2];
+            if(pattern>=5&&root==3)scale=std::max(std::ldexp(scale,-23),profile.metric[3]*32.f);
+            if(pattern>=5&&(root==1||root==2)){
+                const double a=root==1?.8:.28,b=root==1?.6:-.96;
+                const double rotated=a*du+b*dv;dv=-b*du+a*dv;du=rotated;
+            }
+            for(unsigned axis=0;axis<2;++axis){
+                const auto& a=first[root];const auto& b=second[root];
+                const uint32_t whole=b[axis]-a[axis];
+                const double fraction=(double(b[axis+2])-double(a[axis+2]))/4294967296.;
+                const double offset=double(std::bit_cast<int32_t>(whole))+fraction;
+                require(std::abs(offset-(axis?dv:du)/scale)<1.e-8,
+                        "large-world pigment cell and fraction persist across centimetre origin shifts");
+                require(std::ldexp(std::abs(offset-(axis?dv:du)/scale),23)<.004,
+                        "finest displayed octave stays within a fraction of a pigment cell");
+            }
+        }
+    }
+}
+
 void testPbrOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -2959,6 +2991,6 @@ int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
     posedDrawCasterSource();
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testMacroReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testMacroReceiverSources();testTerrainAppearanceChartTransport();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
