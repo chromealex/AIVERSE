@@ -56,9 +56,11 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chrome restored the last write after a reload; three overlapping requests produced two serialized IDBFS flushes.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
