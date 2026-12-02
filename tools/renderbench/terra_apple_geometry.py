@@ -19,27 +19,90 @@ def group(p, n, uv, indices):
                 uv=np.asarray(uv, dtype="<f4"), indices=np.asarray(indices, dtype="<u4").reshape(-1, 3))
 
 
-def bark_chart(p, n, source_uv, triangles):
-    # The native U winds once at every radius. Develop each emitted face from
-    # its actual positions; a tapered branch does not have one global metres/U.
-    tri = p[triangles]
-    edge, other = tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]
-    area = np.cross(edge, other)
-    keep = np.linalg.norm(area, axis=1) > 1e-12
-    triangles, tri, edge, other, area = (x[keep] for x in (triangles, tri, edge, other, area))
-    src = source_uv[triangles]
-    du, dv = src[:, 1]-src[:, 0], src[:, 2]-src[:, 0]
-    det = du[:, 0]*dv[:, 1]-du[:, 1]*dv[:, 0]
-    raw = edge*dv[:, 1, None]-other*du[:, 1, None]
-    tangent = unit(np.where((np.linalg.norm(raw, axis=1)>1e-12)[:, None],
-                            raw*np.where(det>=0,1,-1)[:,None],edge))
-    bitangent = unit(np.cross(unit(area),tangent))*np.where(det>=0,1,-1)[:,None]
-    circumference = np.divide(np.linalg.norm(raw,axis=1),abs(det),out=np.ones(len(det)),where=abs(det)>1e-9)
-    origin = src[:,0]*np.stack((circumference,np.ones(len(det))),axis=-1)
-    relative = tri-tri[:, :1]
-    uv = (origin[:,None]+np.stack(((relative*tangent[:,None]).sum(2),
-                                   (relative*bitangent[:,None]).sum(2)),axis=-1))/BARK_TILE
-    return group(tri.reshape(-1,3),n[triangles].reshape(-1,3),uv.reshape(-1,2),np.arange(tri.size//3))
+def settle_root_flare(p, n, root):
+    """Tuck the tips of the juvenile apple's basal buttresses into the soil."""
+    trunk = p[root]
+    def bend(v):
+        radius = np.linalg.norm(v[:, [0, 2]], axis=1)
+        # Native lower rings carry long exposed mature-tree buttresses. Pull
+        # only their tips inwards and below the soil, retaining the trunk collar.
+        t = np.clip((.29-v[:, 1])/.27, 0., 1.)
+        fade = t*t*(3.-2.*t)
+        excess = np.maximum(radius-.15, 0.)
+        scale = 1.-.48*fade*excess/np.maximum(radius, 1e-10)
+        out = v.copy()
+        out[:, [0, 2]] *= scale[:, None]
+        out[:, 1] -= .19*fade*excess
+        return out
+    # Inverse-transpose the native surface normals through the deformation.
+    step = np.eye(3)*.00005
+    jac = np.stack([(bend(trunk+d)-bend(trunk-d))/.0001 for d in step], axis=2)
+    n[root] = unit(np.linalg.solve(jac.transpose(0, 2, 1), n[root, :, None])[:, :, 0])
+    p[root] = bend(trunk)
+
+
+def bark_chart(p, n, source_uv, triangles, owners):
+    # A branch is an open cylinder with a single native longitudinal seam.
+    # Fit one continuous chart per cylinder to the measured lengths of all
+    # its faces. Native ring ordering fixes U around wood and V along growth.
+    result = []
+    for owner in np.unique(owners[triangles[:,0]]):
+        faces = triangles[owners[triangles[:,0]]==owner]
+        ids, local = np.unique(faces,return_inverse=True)
+        local = local.reshape(-1,3)
+        pos = p[ids]
+        # U resets from 1 to 0 at each emitted native ring.
+        rows = np.cumsum(np.r_[False,np.diff(source_uv[ids,0])<-.5])
+        ring = rows[local]
+        geo = pos[local]
+        area = np.cross(geo[:,1]-geo[:,0],geo[:,2]-geo[:,0])
+        keep = np.linalg.norm(area,axis=1)>1e-12
+        local,ring,geo,area = (x[keep] for x in (local,ring,geo,area))
+        if not len(local):continue
+        axis = np.zeros_like(area)
+        axial = np.zeros_like(area)
+        for i,j in ((0,1),(1,2),(2,0)):
+            e = geo[:,j]-geo[:,i]
+            same = ring[:,i]==ring[:,j]
+            sign = np.sign(source_uv[ids[local[:,j]],0]-source_uv[ids[local[:,i]],0])
+            axis[same] = (e*sign[:,None])[same]
+            axial += e*np.sign(ring[:,j]-ring[:,i])[:,None]
+        tangent = unit(axis)
+        along = unit(np.cross(unit(area),tangent))
+        along *= np.where((along*axial).sum(1)>=0,1.,-1.)[:,None]
+        a = local.reshape(-1)
+        b = local[:,[1,2,0]].reshape(-1)
+        edge = (pos[b]-pos[a]).reshape(-1,3,3)
+        rest = np.stack(((edge*tangent[:,None]).sum(2),(edge*along[:,None]).sum(2)),axis=-1)
+        lengths = np.linalg.norm(edge,axis=2)
+        # Area-weighted relative length error keeps small bark faces from
+        # stretching while larger faces still constrain neighbouring rings.
+        weight = (np.where(ring==ring[:,[1,2,0]],12.,1.)*np.linalg.norm(area,axis=1)[:,None]/np.maximum(lengths**2,1e-14)).ravel()
+        lap = np.zeros((len(ids),len(ids)))
+        np.add.at(lap,(a,a),weight); np.add.at(lap,(b,b),weight)
+        np.add.at(lap,(a,b),-weight); np.add.at(lap,(b,a),-weight)
+        # A tiny diagonal guard also handles a collapsed native cap vertex.
+        lap.flat[::len(ids)+1] += 1e-7
+        lap[0,0] += 1
+        inverse = np.linalg.inv(lap)
+        target = rest
+        for iteration in range(5):
+            rhs = np.zeros((len(ids),2))
+            weighted = target.reshape(-1,2)*weight[:,None]
+            np.add.at(rhs,b,weighted);np.add.at(rhs,a,-weighted)
+            chart = inverse @ rhs
+            if iteration==4:break
+            current = (chart[b]-chart[a]).reshape(-1,3,2)
+            w = weight.reshape(-1,3)
+            dot = ((rest*current).sum(2)*w).sum(1)
+            cross = ((rest[:,:,0]*current[:,:,1]-rest[:,:,1]*current[:,:,0])*w).sum(1)
+            theta = np.arctan2(cross,dot)*.9
+            cs,sn=np.cos(theta)[:,None],np.sin(theta)[:,None]
+            target=np.stack((rest[:,:,0]*cs-rest[:,:,1]*sn,rest[:,:,0]*sn+rest[:,:,1]*cs),axis=-1)
+        result.append((pos,n[ids],chart/BARK_TILE,local))
+    offsets=np.cumsum([0]+[len(r[0]) for r in result])
+    return group(*(np.concatenate([r[k] for r in result]) for k in range(3)),
+                 np.concatenate([r[3]+offset for r,offset in zip(result,offsets)]))
 
 
 class Geometry:
@@ -113,8 +176,9 @@ def load_terra_apple():
     p,n,uv=vertices[:,:3].astype(float),vertices[:,3:6].astype(float),vertices[:,6:8].astype(float)
     mat,owner=vertices.view("<i4")[:,8:].T
     triangles=np.frombuffer(raw,"<u4",ni,8+nv*40).reshape(-1,3)
+    settle_root_flare(p,n,(mat==0)&(owner==0))
     wood=triangles[mat[triangles[:,0]]==0]
-    bark=bark_chart(p,n,uv,wood)
+    bark=bark_chart(p,n,uv,wood,owner)
     # Choose one side of the tree and distributed terminal twigs elsewhere.
     # Each retained source quad starts exactly on its curved Arbor owner.
     cards=np.flatnonzero(mat==1).reshape(-1,4)
