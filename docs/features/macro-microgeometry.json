@@ -573,9 +573,9 @@
       "evidence": []
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification; MACRO is presentation-only and consumes existing ECS surface owners.",
-      "evidence": []
+      "status": "pass",
+      "note": "Nine real Metal captures and an interactive WebGL material microscope are included in the hash-pinned site package. Verified the generated site and cold/repeat browser draws; production deployment follows the main squash.",
+      "evidence": ["docs/devlog/entries/2026-12-02-render-macro-field.json", "site/manifest.json", "docs/evidence/macro-material-browser-20261202.json", "docs/evidence/macro-site-rendered-20261202.json"]
     }
   },
   "integrations": {
