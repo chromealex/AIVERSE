@@ -612,6 +612,11 @@ def build(out, tree_species="apple", season="summer"):
         if botanical["triangles"]+sprig_faces>460000:
             raise ValueError("stored conifer crown exceeds triangle budget")
         triangles+=sprig_faces
+    from terra_seed_cones import emit_seed_cones,cone_review_view
+    cones=emit_seed_cones(tree_species,tree_origin,materials,nodes,meshes,add_mesh)
+    if cones:
+        tree["seedCones"]=cones
+        triangles+=cones["triangles"]
     if triangles>1_700_000:
         raise ValueError(f"whole LOD0 trail exceeds 1.7M triangles: {triangles}")
     tree_points = np.concatenate(tree_vertices)
@@ -742,6 +747,13 @@ def build(out, tree_species="apple", season="summer"):
         tree_views.append(view)
     dump(out/"scene-tree-review.json",dict(recipe,cameras=tree_views))
     dump(out/"scene-crown-review.json",dict(recipe,cameras=[tree_views[0],*tree_views[-2:]]))
+    if cones:
+        q,cone_centre,ray=cone_review_view(cones,botanical,tree_origin)
+        _,_,branch_ray=cone_review_view(dict(subjects=[q]),botanical,tree_origin,whole_branch=True)
+        views=[cam("seed_cone",cone_centre+ray*q["length"]*1.94,cone_centre,41),
+               cam("seed_cone_on_branch",cone_centre+branch_ray*max(.35,q["length"]*5.2),cone_centre,48)]
+        dump(out/"scene-cone-review.json",dict(recipe,cameras=views))
+
     shoulder = cam("ground_shadow_at_shoulder", (.5710943,.0041286,.0905778), (.5732175,0,.0876288), 43)
     shoulder["near"] = .000045
     dump(out/"scene-ground-shadow-review.json", dict(recipe, cameras=[shoulder, *tree_views]))

@@ -1,4 +1,5 @@
 #include "engine/world/TerraWeaveArborShoots.h"
+#include "engine/world/TerraWeaveArborCones.h"
 #include <set>
 #include "engine/world/TerraWeaveArborMesh.h"
 #include "engine/world/TerraWeaveBranchLod.h"
@@ -162,6 +163,21 @@ static void testAttachedBotanicalShoots(){
                 assert(size_t(s.parentShoot)<i);
                 assert(distance(s.baseCm,arborShootPoint(layout.shoots[s.parentShoot],s.parentStation))==0);
             }
+        }
+        const auto cones=buildArborSeedCones(layout,preset);
+        PlantEnvironment seedling;seedling.ageTicks=1;seedling.matureTicks=100;
+        assert(buildArborSeedCones(layout,preset,seedling).empty());
+        const auto repeatedCones=buildArborSeedCones(repeat,preset);
+        const bool fertile=preset.name=="fir"||preset.name=="pine"||preset.name=="larch"||preset.name=="spruce";
+        assert(cones.empty()!=fertile && cones.size()<=24 && cones.size()==repeatedCones.size());
+        for(size_t j=0;j<cones.size();++j){
+            const auto& c=cones[j];
+            assert(c.id==repeatedCones[j].id&&c.ownerShoot<layout.shoots.size());
+            assert(distance(c.rootCm,arborShootPoint(layout.shoots[c.ownerShoot],c.station))==0);
+            assert(std::abs(distance(c.axis,{})-1)<1e-5f && c.radiusCm>.8f && c.radiusCm<2.6f);
+            assert(c.lengthCm>=2.5f && c.lengthCm<=15.f && c.scaleCount>=25);
+            assert((preset.name=="fir"||preset.name=="larch")?c.axis.y>.9f:c.axis.y<-.65f);
+            if(preset.name=="larch")assert(c.scaleCount<=35 && c.lengthCm<=4.5f);
         }
         size_t distalLeaves=0;
         for(size_t i=0;i<layout.leaves.size();++i){
