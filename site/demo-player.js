@@ -15,10 +15,59 @@
     fr: ['Fermer', 'Plein écran', 'Ouvrir dans un nouvel onglet', 'Chargement…', 'Impossible de charger. Essayez dans un nouvel onglet.', 'Recharger']
   };
   var L = strings[language] || strings.en;
+  var recoveryStrings = {
+    "en": [
+      "Reduced GPU resolution",
+      "Retrying with reduced GPU resolution…",
+      "WebGL startup failed. Reload, or open in a new tab."
+    ],
+    "ru": [
+      "Пониженное разрешение GPU",
+      "Повторный запуск в облегчённом GPU-режиме…",
+      "Не удалось запустить WebGL. Перезагрузите или откройте в новой вкладке."
+    ],
+    "zh-CN": [
+      "降低 GPU 分辨率",
+      "正在降低分辨率并重试…",
+      "WebGL 启动失败。请重新加载或在新标签页打开。"
+    ],
+    "ja": [
+      "GPU 解像度を下げる",
+      "解像度を下げて再試行中…",
+      "WebGL の起動に失敗しました。再読み込みするか新しいタブで開いてください。"
+    ],
+    "ko": [
+      "GPU 해상도 낮추기",
+      "낮은 해상도로 다시 시도 중…",
+      "WebGL 시작 실패. 다시 로드하거나 새 탭에서 여세요."
+    ],
+    "es": [
+      "Reducir resolución de GPU",
+      "Reintentando con resolución reducida…",
+      "No se pudo iniciar WebGL. Recarga o abre en otra pestaña."
+    ],
+    "pt-BR": [
+      "Reduzir resolução da GPU",
+      "Tentando novamente com resolução reduzida…",
+      "Falha ao iniciar o WebGL. Recarregue ou abra em nova aba."
+    ],
+    "de": [
+      "GPU-Auflösung reduzieren",
+      "Erneuter Start mit reduzierter Auflösung…",
+      "WebGL-Start fehlgeschlagen. Neu laden oder in neuem Tab öffnen."
+    ],
+    "fr": [
+      "Réduire la résolution GPU",
+      "Nouvel essai à résolution réduite…",
+      "Échec du démarrage WebGL. Rechargez ou ouvrez dans un nouvel onglet."
+    ]
+  };
+  var R = recoveryStrings[language] || recoveryStrings.en;
   var DEMO = /\/demos\/[^/]+(?:\/index\.html|\/)?$/;
   var siteRoot = document.currentScript && document.currentScript.src
     ? new URL('.', document.currentScript.src) : null;
-  var modal, frame, heading, tabLink, stage, notice, closeButton;
+  var modal, frame, heading, tabLink, stage, notice, closeButton, compatibilityButton;
+  var stopStartupWatch = null;
   var current = null, serial = 0, scrollLocked = false;
 
   function safeUrl(value) {
@@ -73,7 +122,15 @@
     var full = button('demo-full', L[1], '⛶');
     var reload = button('demo-reload', L[5], '↻');
     closeButton = button('demo-close', L[0], '✕');
-    actions.append(tabLink, reload, full, closeButton);
+    compatibilityButton = button('demo-compat', R[0], 'GPU');
+    compatibilityButton.setAttribute('aria-pressed', 'false');
+    actions.append(tabLink, reload, compatibilityButton, full, closeButton);
+    compatibilityButton.addEventListener('click', function () {
+      if (!current) return;
+      current.reduced = !current.reduced;
+      current.retried = true; // manual choice must not create another automatic restart
+      loadFrame(current.url, current.reduced);
+    });
     full.addEventListener('click', function () {
       var shell = modal.querySelector('.demo-shell');
       var req = shell.requestFullscreen || shell.webkitRequestFullscreen;
@@ -89,20 +146,92 @@
 
   function removeFrame() {
     serial++;
-    if (frame) { frame.remove(); frame = null; }
+    if (stopStartupWatch) { stopStartupWatch(); stopStartupWatch = null; }
+    if (!frame) return;
+    var old = frame;
+    frame = null;
+    // Do not call getContext on a canvas that may not have initialized yet.
+    // Emscripten records the actual existing GL context in Module.ctx.
+    // Both published AIVERSE sites are same-origin. For another origin,
+    // removal still works; never attempt to access its resources.
+    try {
+      var gl = old.contentWindow.Module && old.contentWindow.Module.ctx;
+      if (gl && gl.canvas && gl.canvas.ownerDocument === old.contentDocument &&
+          !gl.isContextLost()) {
+        var ext = gl.getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+      }
+    } catch (e) {}
+    old.remove();
   }
 
-  function loadFrame(url) {
+  function watchStartup(f, generation) {
+    var child, doc;
+    try { child = f.contentWindow; doc = f.contentDocument; if (!doc) return; }
+    catch (e) { return; }
+    if (stopStartupWatch) stopStartupWatch();
+    var start = Date.now(), active = true, timer = null;
+    var shaderError = /WebGLShader|shaderSource|WebGLProgram|WebGL.*context.*lost/i;
+    function stop() {
+      if (!active) return;
+      active = false;
+      clearInterval(timer);
+      try {
+        child.removeEventListener('error', onError, true);
+        doc.removeEventListener('pointerdown', stop, true);
+        doc.removeEventListener('keydown', stop, true);
+      } catch (e) {}
+    }
+    function failure(message) {
+      if (!active || frame !== f || generation !== serial || !current) return;
+      stop();
+      console.warn('AIVERSE WebGL startup:', message);
+      if (!current.reduced && !current.retried) {
+        current.retried = true;
+        current.reduced = true;
+        loadFrame(current.url, true);
+      } else {
+        notice.textContent = R[2]; notice.hidden = false;
+      }
+    }
+    function onError(e) {
+      var message = String(e.message || e.error || '');
+      if (shaderError.test(message)) failure(message);
+    }
+    function inspect() {
+      if (frame !== f || generation !== serial || Date.now() - start > 30000) { stop(); return; }
+      try {
+        var status = doc.getElementById('status'), error = doc.getElementById('error');
+        var message = (status ? status.textContent : '') + ' ' + (error && !error.hidden ? error.textContent : '');
+        var gl = child.Module && child.Module.ctx;
+        if (shaderError.test(message)) failure(message.trim());
+        else if (gl && gl.isContextLost()) failure('WebGL context lost during startup');
+      } catch (e) { stop(); }
+    }
+    child.addEventListener('error', onError, true);
+    // Once a visitor starts interacting, never automatically reset their game.
+    doc.addEventListener('pointerdown', stop, true);
+    doc.addEventListener('keydown', stop, true);
+    stopStartupWatch = stop;
+    timer = setInterval(inspect, 250);
+    inspect();
+  }
+
+  function loadFrame(url, retrying) {
     removeFrame();
     var generation = serial;
-    notice.textContent = L[3]; notice.hidden = false;
+    compatibilityButton.setAttribute('aria-pressed', String(!!(current && current.reduced)));
+    notice.textContent = retrying ? R[1] : L[3]; notice.hidden = false;
     var f = document.createElement('iframe');
     f.title = heading.textContent;
     f.setAttribute('allow', 'fullscreen; autoplay; gamepad; xr-spatial-tracking');
     f.setAttribute('allowfullscreen', '');
     f.loading = 'eager';
+    if (current && current.reduced) f.classList.add('demo-frame-reduced');
     f.addEventListener('load', function () {
-      if (frame === f && generation === serial && notice.textContent !== L[4]) notice.hidden = true;
+      if (frame !== f || generation !== serial) return;
+      if (notice.textContent !== L[4]) notice.hidden = true;
+      watchStartup(f, generation);
     });
     f.addEventListener('error', function () {
       if (frame === f && generation === serial) { notice.textContent = L[4]; notice.hidden = false; }
@@ -147,7 +276,7 @@
     if (!url || typeof HTMLDialogElement === 'undefined' || !HTMLDialogElement.prototype.showModal) return false;
     if (!modal) build();
     if (current) hide();
-    current = { url: url, opener: opener, options: options || {} };
+    current = { url: url, opener: opener, options: options || {}, reduced: false, retried: false };
     heading.textContent = title || url.pathname;
     tabLink.href = url.href;
     modal.classList.add('is-open');

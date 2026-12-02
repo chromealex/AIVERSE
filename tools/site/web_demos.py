@@ -3,6 +3,11 @@ import hashlib
 import re
 import subprocess
 
+# Old verified bundles created a throwaway WebGL context before the real canvas.
+# Retain the immutable raw bytes; replace only this known HTML preflight expression.
+_LEGACY_WEBGL_PROBE = 'document.createElement("canvas").getContext("webgl2")'
+_WEBGL_INTERFACE_PROBE = '(typeof WebGL2RenderingContext!=="undefined"/*aiv-webgl-interface*/)'
+
 
 def versioned_index(html, files):
     """Pin the page to its own runtime files and say what failed.
@@ -13,6 +18,7 @@ def versioned_index(html, files):
     """
     version = hashlib.sha256(''.join(files[k] for k in sorted(files)).encode()).hexdigest()[:12]
     text = html.decode('utf-8')
+    text = text.replace(_LEGACY_WEBGL_PROBE, _WEBGL_INTERFACE_PROBE, 1)
     text = re.sub(r'(<script[^>]*\ssrc=)(["\']?)index\.js\2', rf'\1\2index.js?v={version}\2', text, count=1)
     text = text.replace('var Module={', f'var Module={{locateFile:function(p){{return p+"?v={version}"}},', 1)
     # Show the error itself instead of a pointer to the console.
@@ -24,6 +30,7 @@ def versioned_index(html, files):
 def unversioned_index(html):
     """Inverse of versioned_index for a page that is already published on gh-pages."""
     text = html.decode('utf-8')
+    text = text.replace(_WEBGL_INTERFACE_PROBE, _LEGACY_WEBGL_PROBE, 1)
     text = re.sub(r'(index\.js)\?v=[0-9a-f]{12}', r'\1', text, count=1)
     text = re.sub(r'var Module=\{locateFile:function\(p\)\{return p\+"\?v=[0-9a-f]{12}"\},', 'var Module={', text, count=1)
     text = text.replace('window.onerror=function(m){Module.setStatus("Error: "+(m||"see the browser console"))}',
