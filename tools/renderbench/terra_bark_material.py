@@ -46,6 +46,31 @@ def scalar(field):
     return field if field.ndim == 2 else field[..., 0]
 
 
+def apple_scan(color,height):
+    # At centimetre range the transverse fissures, plates and small fibres
+    # occupy different bandwidths. Start each band from the native oak maps.
+    y, x = np.indices(height.shape)
+    rows, cols = height.shape
+    def repeat(field, sx, sy, ox, oy):
+        return field[(sy*y+oy) % rows, (sx*x+ox) % cols]
+    lum = color @ np.array([.2126, .7152, .0722])
+    def creases(sx, sy, ox, oy):
+        pigment = repeat(lum, sx, sy, ox, oy)
+        # Isolate narrow, dark negative excursions along the native grain.
+        shoulders = .5*(np.roll(pigment, 5, 1)+np.roll(pigment,-5,1))
+        return np.clip((shoulders-pigment-.025)*4.5, 0, 1)
+    cracks = creases(1,1,0,0)
+    fibres = creases(4,2,193,51)
+    flecks = creases(11,5,39,109)
+    fine = repeat(lum,4,2,193,51)
+    # sRGB source pigment, warm exposed wood and dark fibrous recesses.
+    detail = np.clip(1+.55*(fine-fine.mean())-.16*cracks-.20*fibres-.31*flecks,.49,1.20)
+    color = np.clip(color*detail[..., None]*np.array([.88,.79,.69]), 0, 1)
+    # The low band carries broad plates, without large spherical bulges.
+    elevation = .00017 + .00010*(height-.5) - .00020*cracks - .00010*fibres - .000055*flecks
+    return color.astype(np.float32), elevation.astype(np.float32)
+
+
 def build_bark(species, source_name, source, read, save):
     profile = BARK[species]
     # Four native photograph periods over the larger chart give exactly the old
@@ -56,6 +81,9 @@ def build_bark(species, source_name, source, read, save):
     color_scan = read(source,source_name+"_basecolor")[...,:3]
     height_scan = scalar(read(source,source_name+"_height"))
     orm_scan = read(source,source_name+"_orm")[...,:3]
+    apple_height = None
+    if species == "apple":
+        color_scan,apple_height = apple_scan(color_scan,height_scan)
     # Band-limit the broad plate modifier before changing its scale. Periodic
     # padding prevents a rectangular seam at the crop boundary.
     pad = 32
@@ -99,6 +127,8 @@ def build_bark(species, source_name, source, read, save):
     for first in range(0,height_side,128):
         s,t,broad=strip_grid(height_side,first,first+128)
         metres=(sample(height_scan,s,t)-.38)*(1.5*source_depth)
+        if apple_height is not None:
+            metres=sample(apple_height,s,t)
         metres+=broad*profile.displacement*.54
         encoded[first:first+128]=np.rint(255*np.clip(.5+.5*metres/profile.displacement,0,1))/255
     metres=(2*encoded-1)*profile.displacement
