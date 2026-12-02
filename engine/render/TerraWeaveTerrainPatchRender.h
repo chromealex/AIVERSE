@@ -47,12 +47,12 @@ inline std::optional<render::Material> terrainSnowMaterial(const render::Model& 
     }
     render::macro::CoatingProfile coat;
     if(!render::macro::snowCoatingFromDepth(float(bucket)*.01f,{},coat))return {};
-    const float w=coat.coverage*(1.f-std::exp(-900.f*coat.thicknessMetres));
+    const float w=render::macro::snowCoatingOpticalWeight(coat.coverage,coat.thicknessMetres);
     const auto blend=[w](float a,float b){return a+(b-a)*w;};
     next.name=base.name+" / Snow PBR";
-    next.baseColor.x=blend(base.baseColor.x,.86f);
-    next.baseColor.y=blend(base.baseColor.y,.90f);
-    next.baseColor.z=blend(base.baseColor.z,.94f);
+    next.baseColor.x=blend(base.baseColor.x,render::macro::snowOpticalTintR);
+    next.baseColor.y=blend(base.baseColor.y,render::macro::snowOpticalTintG);
+    next.baseColor.z=blend(base.baseColor.z,render::macro::snowOpticalTintB);
     next.roughness=blend(base.roughness,.75f);
     next.metallic=blend(base.metallic,0.f);
     // Fallback is deliberately a uniform material-factor proxy. No claim
