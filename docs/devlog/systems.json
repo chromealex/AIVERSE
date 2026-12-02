@@ -74,7 +74,7 @@
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
           "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac.",
-          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native per-pixel verification compares scene and receiver depth, albedo and signed world normals."
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Large-world pigment anchoring is in progress."
         },
         {
           "id": "terraweave-impostor-contour",
