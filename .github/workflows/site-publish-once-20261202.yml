@@ -1,0 +1,35 @@
+name: One-time site publication 2026-12-02
+on:
+  push:
+    branches: [feature/aiv20261202_site_publish_runner]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: aiverse-site-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch current published demo assets
+        run: |
+          git fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+          git checkout --detach origin/main
+      - name: Validate static site
+        run: |
+          python3 tests/site_web_demos.py
+          python3 tools/site/build.py check
+      - name: Publish using canonical publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 tools/site/build.py publish
