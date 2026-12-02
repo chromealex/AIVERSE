@@ -1,7 +1,7 @@
 // Read-only structural diagnostics. Never run fracture::advance or deliver events.
 #pragma once
-#include "aiverselib/world/FractureEcs.h"
-#include "aiverselib/world/WorldProcessSurfaceFrame.h"
+#include "engine/world/FractureEcs.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/physis/PhysisFractureOutbox.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"

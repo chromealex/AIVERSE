@@ -1,8 +1,8 @@
 // Natural mortality uses the existing TerraWeave root transition and EVOLVE fall outbox.
 // No separate plant authority, physics integration or organic-mass ledger.
 #pragma once
-#include "EvolvePlanetDeadwood.h"
-#include "PlanetConsequenceOwner.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 namespace aiverse::evolve {
 // Opt-in policy: standing dead wood topples once it reaches the configured
 // remaining mass fraction. Fully spent wood needs no physical consequence.

@@ -7,7 +7,7 @@
 // policy advances every active quest that listens to them in ascending quest id. Versioned definitions migrate saved
 // progress: stages are matched by id, counters of removed objectives are dropped, a missing stage falls back to
 // `fallbackStage`. Pair with narrative-graphs (dialogue, facts) and objectives (map markers). Record kind 207.
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 struct QuestObjective {int64_t id=0,eventKey=0,target=1;bool optional=false;};
 struct QuestBranch {int64_t choice=0,nextStage=0;};          // nextStage 0 = complete the quest

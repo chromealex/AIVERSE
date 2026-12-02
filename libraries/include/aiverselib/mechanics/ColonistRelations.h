@@ -9,7 +9,7 @@
 // - Item ownership (beds, chairs, tools): claims, and using an item owned by someone else creates a memory for the owner.
 // - moodOf returns the sum of self memories plus relation-driven bonuses for the mood system of Colony.h.
 // Integer math, ascending ids; record kind 210.
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 enum RelationBits:uint32_t {RelParent=1,RelChild=2,RelSibling=4,RelPartner=8,RelFriend=16,RelRival=32};
 struct MemoryDef {int64_t id=0,value=0;uint32_t durationTicks=6000,stackLimit=3;bool social=true;};

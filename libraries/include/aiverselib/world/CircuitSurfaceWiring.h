@@ -2,7 +2,7 @@
 // the authority; proximity never silently adds or deletes a connection.
 #pragma once
 #include "CircuitEcs.h"
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/sim/CommonComponents.h"
 
 namespace aiverse::circuit {

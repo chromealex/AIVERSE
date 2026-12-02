@@ -35,7 +35,7 @@ source-only until native tests and visual QA are actually run.
 
 Read `AGENTS.md`, `docs/agents/ecs.md`, `docs/ecs-mechanic-composition.md`, and `docs/handoffs/world-processes-stage01-2026-11-23.md`.
 
-Ten policy experiments live in `libraries/include/aiverselib/world/WorldProcesses.h`:
+Ten policy experiments live in `engine/world/WorldProcesses.h`:
 - `supported` (FRACTURE), `diffuse` (AETHER), `relax` (MORPH), `audibility` (ECHO), `assignSlots` (CROWD),
   `erode` (IMPRINT), `energize` (CIRCUIT), `settle` (GRANULAR), `age` (EVOLVE), `shareKnowledge` (SOCIETY).
 
@@ -58,7 +58,7 @@ The native test is `ecs_echo_acoustics_test` (source `tests/ecs_echo_acoustics_t
 
 ## Stage 03: FRACTURE structural ECS
 
-Public headers: `aiverselib/world/FractureEcs.h` (always) and `aiverselib/world/FracturePhysisBridge.h` (optional PHYSIS integration). Use the **existing** PHYSIS nature stress/outbox and host's Box3D/TerraWeave physics; never recalculate wind/fire/quake stress or spawn physics inside FRACTURE.
+Public headers: `engine/world/FractureEcs.h` (always) and `aiverselib/world/FracturePhysisBridge.h` (optional PHYSIS integration). Use the **existing** PHYSIS nature stress/outbox and host's Box3D/TerraWeave physics; never recalculate wind/fire/quake stress or spawn physics inside FRACTURE.
 
 In `GameModule::setup`, call `fracture::install(sim)` after any PHYSIS installer. Place `fracture::Member` on each structural part Entity, `fracture::Bond` on each link Entity; attach `fracture::Collapse` to parts whose physical detachment needs durable dispatch. Provide one or more anchored members. A damage-capability/authorized command changes `Member.broken` or `Bond.damage`; `fracture::advance(world,tick)` marks unsupported members detached and emits one pending collapse transition. Call `fracture::pending(world)`, stage/deduplicate the actual gameplay/Box3D/TerraWeave effect **durably**, then `fracture::acknowledge(world,event)`. Only a trusted repair should call `rearmAfterRepair` after the original event is acknowledged, original tick has passed, and bonds/physics are repaired.
 

@@ -10,7 +10,7 @@ Structural support bonds, deterministic collapse and durable destruction events 
 Typical requests: building collapse, structural damage, broken supports, cascade failure, repair. Use this skill only for this mechanic; for multi-system orchestration see `skills/world/aiverse-world-processes/SKILL.md`.
 
 ## Canonical code and API
-- **Gameplay headers:** `libraries/include/aiverselib/world/FractureEcs.h`.
+- **Gameplay headers:** `engine/world/FractureEcs.h`.
 - **Authoritative ECS:** `fracture::Member, Bond, Collapse, Event`.
 - **Lifecycle:** `aiverse::fracture::install(sim)`; per-tick behavior: `fracture::advance(world,tick)`. Install once in the authoritative `Simulation::setup` phase, before the persistence registry seals; don't install the same system twice via suite and direct calls.
 - **CMake target:** no dedicated `AIVERSE::lib_*` target for this skill. This is an opt-in existing-native-module gameplay recipe (`runtime: none` in `skills/catalog.json`). The actual project links its established `AIVERSE::libraries` and any optional host owners (Box3D, Renderer3D, PHYSIS, TerraWeave) only when needed.
@@ -19,7 +19,7 @@ Typical requests: building collapse, structural damage, broken supports, cascade
 
 ## Minimal C++20 usage pattern
 ```cpp
-#include "aiverselib/world/FractureEcs.h"
+#include "engine/world/FractureEcs.h"
 aiverse::fracture::install(sim);
 // Create Member and Bond on live ECS entities.
 // Read fracture::pending(world) after advance; deliver via Box3D owner,

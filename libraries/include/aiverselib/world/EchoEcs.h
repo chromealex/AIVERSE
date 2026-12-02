@@ -2,7 +2,7 @@
 // This is NOT an audio renderer: sound playback is a presentation consumer.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include "engine/core/Graphs.h"
 #include <algorithm>
 #include <cstdint>

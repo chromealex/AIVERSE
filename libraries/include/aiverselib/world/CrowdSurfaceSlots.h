@@ -2,7 +2,7 @@
 // avoidance remain with the existing authoritative host, never this planner.
 #pragma once
 #include "CrowdEcs.h"
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/sim/CommonComponents.h"
 #include <optional>
 

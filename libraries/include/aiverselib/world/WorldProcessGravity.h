@@ -1,9 +1,9 @@
 // Opt-in PHYSIS consumers. The owning host supplies authoritative positions,
 // frame, and unit conversion; this adapter never creates gravity fields.
 #pragma once
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "GranularEcs.h"
-#include "MorphEcs.h"
+#include "engine/world/MorphEcs.h"
 #include "engine/physis/PhysisGravity.h"
 #include <optional>
 #include <utility>

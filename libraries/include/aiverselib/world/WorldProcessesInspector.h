@@ -3,7 +3,7 @@
 // Existing runtime Studio.gameInspect consumes this same WorldInspect JSON path.
 #pragma once
 #include "EchoEcs.h"
-#include "FractureEcs.h"
+#include "engine/world/FractureEcs.h"
 #include "AetherEcs.h"
 #include "AetherPhysisBridge.h"
 #include "engine/data/Json.h"

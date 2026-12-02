@@ -2,7 +2,7 @@
 // No renderer/navmesh ownership: game AI supplies candidate slots/targets.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>

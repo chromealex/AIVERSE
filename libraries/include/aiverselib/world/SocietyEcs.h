@@ -2,7 +2,7 @@
 // Does not duplicate dialogue, quests, social AI or relationships owned by games.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>

@@ -5,7 +5,7 @@ description: Wounds by type and body part with bleeding, pain, healing, infectio
 
 # Wounds and diseases
 
-Header: `<aiverselib/mechanics/WoundsDisease.h>`. Library catalog id `wounds-disease`, CMake target `AIVERSE::lib_wounds_disease`.
+Header: `<engine/mechanics/WoundsDisease.h>`. Library catalog id `wounds-disease`, CMake target `AIVERSE::lib_wounds_disease`.
 Capability area S1 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.

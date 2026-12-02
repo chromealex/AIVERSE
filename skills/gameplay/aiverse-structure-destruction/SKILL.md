@@ -5,7 +5,7 @@ description: Destructible structures of box pieces: area damage, fracture into f
 
 # Destructible structures
 
-Header: `<aiverselib/mechanics/StructureDestruction.h>`. Library catalog id `structure-destruction`, CMake target `AIVERSE::lib_structure_destruction`.
+Header: `<engine/mechanics/StructureDestruction.h>`. Library catalog id `structure-destruction`, CMake target `AIVERSE::lib_structure_destruction`.
 Capability area F3 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.

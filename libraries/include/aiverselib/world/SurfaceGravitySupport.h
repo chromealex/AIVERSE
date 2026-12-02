@@ -1,7 +1,7 @@
 // Read-only PHYSIS support policy for any surface locomotion consumer.
 // Does not integrate movement, provide adhesion or resolve collisions.
 #pragma once
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/physis/PhysisGravity.h"
 #include <optional>
 

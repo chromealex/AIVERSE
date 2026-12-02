@@ -11,7 +11,7 @@
 //   boundary, heaters/coolers with power and an optional thermostat target. Explicit integration with symmetric
 //   exchanges (energy conserved up to the outdoor boundary and devices), clamped for stability.
 // Integer milli units; ascending ids; record kinds 211 (FluidState) and 212 (HeatState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 enum class FluidNodeKind:uint8_t {Source,Sink,Tank,Junction};
 struct FluidNode {int64_t id=0;FluidNodeKind kind=FluidNodeKind::Junction;int64_t head=0,maxOutput=0,demand=0,capacity=0,elevation=0;};   // pressures/volumes in milli

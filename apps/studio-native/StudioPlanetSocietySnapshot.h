@@ -1,7 +1,7 @@
 // Read-only SOCIETY observations, not a second propagation or NPC dispatcher.
 #pragma once
 #include "aiverselib/world/SocietyNpcTriggers.h"
-#include "aiverselib/world/WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
 #include <algorithm>

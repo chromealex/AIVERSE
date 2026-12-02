@@ -5,7 +5,7 @@ description: Stream an AIVERSE voxel world from an authoritative server to clien
 
 # voxel-replication
 
-Host side, never inside simulation ticks. API: `libraries/include/aiverselib/net/voxel/VoxelReplication.h`;
+Host side, never inside simulation ticks. API: `engine/net/voxel/VoxelReplication.h`;
 reference `docs/voxel.md`. Session, admission and transports: `skills/network/aiverse-network-session`,
 `skills/network/aiverse-session-admission`; the authoritative FPS path is described in `docs/fps.md`.
 

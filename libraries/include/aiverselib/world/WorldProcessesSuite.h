@@ -1,7 +1,7 @@
 // Opt-in installation of the seven universal World Processes ECS systems.
 // No per-genre branches or second authoritative simulation state.
 #pragma once
-#include "MorphEcs.h"
+#include "engine/world/MorphEcs.h"
 #include "CrowdEcs.h"
 #include "CrowdRoutes.h"
 #include "ImprintEcs.h"

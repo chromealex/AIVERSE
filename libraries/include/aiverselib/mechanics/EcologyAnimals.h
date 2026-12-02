@@ -7,7 +7,7 @@
 // when hungry > graze while hungry and vegetation is available > wander around home. Wander goals use the passed-in
 // engine Random. Movement is kinematic on the XZ plane (Fixed); the owner may correct positions through `poses`.
 // Kills and grazing are events: the owner applies them to ecology populations / renewal nodes.
-#include "Senses.h"
+#include "engine/mechanics/Senses.h"
 #include "engine/core/Random.h"
 #include <algorithm>
 #include <cstdint>

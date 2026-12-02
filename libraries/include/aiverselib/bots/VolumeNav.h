@@ -4,7 +4,7 @@
 // line-of-sight smoothing by a 3D grid walk, boids-style local avoidance (separation, alignment, cohesion, goal seek,
 // obstacle push) and 3D formation slots rotated by the leader's yaw and pitch. Fixed math, ascending ids.
 // The grid is static data owned by the caller; rebuild it (or the affected boxes) when obstacles change.
-#include <aiverselib/mechanics/PolicyCommon.h>
+#include <engine/mechanics/PolicyCommon.h>
 #include "engine/world/SpatialWorld.h"
 #include <array>
 #include <queue>

@@ -2,7 +2,7 @@
 // PHYSIS owns gravity and temperature; AETHER owns quantized gas masses.
 #pragma once
 #include "AetherEcs.h"
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/core/FixedMath.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/physis/PhysisGravity.h"
