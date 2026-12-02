@@ -1,0 +1,34 @@
+name: Live WebGL startup diagnosis
+on:
+  push:
+    branches: [feature/aiv20261202_webgl_startup]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/render/webgl_startup_live.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Probe the live demo and catalog
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a node tests/render/webgl_startup_live.mjs ${{ matrix.browser }} evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webgl-startup-${{ matrix.browser }}
+          path: evidence
