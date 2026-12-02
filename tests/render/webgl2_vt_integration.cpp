@@ -71,6 +71,16 @@ void main() {
     shader.glslFragment=samplerFragment.c_str();
     shader.textureSlots=2;
     shader.uniformSlots=0;
+    // Fault injection at the real browser API, through the Emscripten GL binding.
+    // The failed object must not reach shaderSource; the next allocation must work.
+    EM_ASM({
+        var gl = Module.ctx;
+        var create = gl.createShader;
+        gl.createShader = function(type) { gl.createShader = create; return null; };
+    });
+    const auto rejected=device.createShader(shader);
+    check(!rejected.valid(),"reject a null WebGL shader allocation without JS exception");
+    if(rejected.valid())device.destroyShader(rejected);
     samplerShader=device.createShader(shader);
     check(samplerShader.valid(),"create production canonical GLSL VT shader");
     if(!samplerShader.valid())return;

@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "webgl-shader-allocation-fix",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/gl/GfxGL.cpp",
+    "tests/render/webgl2_vt_integration.cpp",
+    "docs/agent-handoffs/webgl-shader-allocation-20261202.md",
+    "docs/features/webgl-shader-allocation-fix.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Guard actual WebGL shader object allocation and terminate failed shader builds before link/status queries.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing cross-platform GL shader build state machine; no new renderer.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "No public API change.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Existing graphics backend maintenance.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio interface change.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No persistent data.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph change.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "One WebGL isShader check per shader build; native runtime tests pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Emscripten browser fault injection and native GL compilation pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_applicable",
+      "note": "Existing Emscripten API only.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No headless engine behavior changed.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Internal RHI fix.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Run existing WebGL VT acceptance with injected null allocation and shader recovery.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Exact observed failure and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-shader-allocation-20261202.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_applicable",
+      "note": "No public API change.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Requires rebuilt browser artifacts, catalog viewer and device acceptance before shipping.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

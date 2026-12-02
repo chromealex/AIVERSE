@@ -2,6 +2,9 @@
 #include "../Gfx.h"
 #include "../ColorSpace.h"
 #include "GLApi.h"
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/html5.h>
+#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -1230,21 +1233,52 @@ public:
     void setDeferredShaderBuild(bool on) override { deferredBuild_ = on; }
     bool deferredBuild_ = false;
     bool parallelCompile_ = false;
+    static bool shaderContextAvailable() {
+#if defined(__EMSCRIPTEN__)
+        const auto context = emscripten_webgl_get_current_context();
+        return context > 0 && !emscripten_is_webgl_context_lost(context);
+#else
+        return true;
+#endif
+    }
     GLuint compileStart(GLenum type, const std::string& prelude, const std::string& body) {
+        if (!shaderContextAvailable()) { error_ = "GL: context unavailable during shader allocation"; return 0; }
         std::string src = info_.backend == Backend::GL33 ? "#version 330 core\n" : "#version 300 es\nprecision highp float;\nprecision highp int;\n";
         src += prelude;
         src += body;
         GLuint sh = glCreateShader(type);
+        if (!sh) { error_ = "GL: shader allocation failed"; return 0; }
+#if defined(__EMSCRIPTEN__)
+        // Emscripten releases can allocate a synthetic integer ID even when
+        // WebGL createShader returns null. Never pass that ID to shaderSource.
+        if (!glIsShader(sh)) {
+            error_ = "WebGL: browser did not allocate a shader object";
+            return 0; // the failed table entry contains no usable shader
+        }
+#endif
         const char* p = src.c_str();
         glShaderSource(sh, 1, &p, nullptr);
         glCompileShader(sh);
         return sh;
     }
     void startBuild(GLShader& s) {
+        auto fail = [&]() {
+            releaseShaderObjects(s);
+            if (s.program) glDeleteProgram(s.program);
+            s.program = 0;
+            s.state = GLShaderState::Failed;
+        };
         const std::string hdr = colorShaderPrefix(false, s.linear);
         s.vsObj = compileStart(GL_VERTEX_SHADER, s.prelude, hdr + s.vs);
+        if (!s.vsObj) { fail(); return; }
         s.fsObj = compileStart(GL_FRAGMENT_SHADER, s.prelude, hdr + s.fs);
+        if (!s.fsObj) { fail(); return; }
+        if (!shaderContextAvailable()) {
+            error_ = "GL: context unavailable before program creation";
+            fail(); return;
+        }
         s.program = glCreateProgram();
+        if (!s.program) { error_ = "GL: program allocation failed"; fail(); return; }
         glAttachShader(s.program, s.vsObj); glAttachShader(s.program, s.fsObj);
         glLinkProgram(s.program);
         s.state = GLShaderState::Linking;
@@ -1264,6 +1298,7 @@ public:
         if (s.state == GLShaderState::Ready) return true;
         if (s.state == GLShaderState::Failed) return false;
         if (s.state == GLShaderState::Source) startBuild(s);
+        if (s.state != GLShaderState::Linking) return false;
         GLint ok = 0;
         glGetProgramiv(s.program, GL_LINK_STATUS, &ok);
         if (!ok) {
