@@ -13,6 +13,7 @@
     "docs/evidence/terra-cone-reference-native.json",
     "docs/evidence/terra-cone-reference-native.log.txt",
     "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg",
+    "docs/evidence/terra-seed-cones/platform/iphone.jpg",
     "docs/evidence/terra-seed-cones/platform/mac.jpg",
     "docs/evidence/terra-seed-cones/platform/measurements.json",
     "docs/evidence/terraweave-arbor-shoots-mac.json",
@@ -125,11 +126,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Seed-cone gallery checked with desktop Metal and the 960×540 spruce view on physical iPhone 15 Pro. Other backend coverage belongs to the release matrix.",
+      "note": "Seed-cone gallery checked with desktop Metal and 16 views covering four species at 960×540 on physical iPhone 15 Pro. Other backend coverage belongs to the release matrix.",
       "evidence": [
         "tests/terraweave_arbor_test.cpp",
         "docs/evidence/terra-seed-cones/platform/mac.jpg",
-        "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg"
+        "docs/evidence/terra-seed-cones/platform/iphone.jpg"
       ]
     },
     "dependencies": {

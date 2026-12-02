@@ -2124,6 +2124,84 @@
               0
             ]
           },
+          "control": {
+            "device": "Metal Apple A17 Pro GPU",
+            "internal": [
+              960,
+              540
+            ],
+            "drawable": [
+              2556,
+              1179
+            ],
+            "captureSHA256": "8be570a7c17b06761564783fc26a07d1e101bf6b8f9763c517f70845d7b56761",
+            "camera": "seed_cone_scale_oblique_4mm",
+            "warmup": 12,
+            "samples": 30,
+            "revision": "v3.1.0-2401-gdd243bac6",
+            "gpuMs": {
+              "median": 23.515,
+              "p95": 24.498
+            },
+            "cpuFrameMs": {
+              "median": 89.241,
+              "p95": 91.351
+            },
+            "submissionIntervalMs": {
+              "median": 100.016,
+              "p95": 100.058
+            },
+            "cameraModelTriangles": {
+              "median": 402664.0,
+              "p95": 402664.0
+            },
+            "sunShadowModelTriangles": {
+              "median": 717194.0,
+              "p95": 717194.0
+            },
+            "drawCalls": {
+              "median": 499.0,
+              "p95": 499.0
+            },
+            "gpuSamplesMs": [
+              23.26675,
+              23.602333,
+              23.541167,
+              24.269917,
+              23.420708,
+              27.553,
+              23.826125,
+              24.1295,
+              23.6855,
+              23.492875,
+              23.03175,
+              23.53625,
+              22.88675,
+              24.062875,
+              24.199375,
+              21.66525,
+              23.214,
+              24.3045,
+              23.859125,
+              24.655875,
+              24.13175,
+              23.817458,
+              22.376833,
+              22.402542,
+              22.032708,
+              22.108583,
+              22.476167,
+              22.327333,
+              22.226583,
+              22.822375
+            ],
+            "macroDetailDraws": [
+              10,
+              16,
+              6,
+              0
+            ]
+          },
           "scale": {
             "device": "Metal Apple A17 Pro GPU",
             "internal": [
@@ -2202,6 +2280,10 @@
               0
             ]
           }
+        },
+        "scaleControlDifference": {
+          "centralHalfMeanAbsRgb8": 0.0511,
+          "changedCentralPixelFraction": 0.0096
         }
       },
       "larch": {
@@ -2211,7 +2293,324 @@
           "terra_larch_scale_normal.png": "9af5cd51bf7fc183ffa6bc53929de37ee939f485d8198de1bdb35daaf4197524",
           "terra_larch_scale_height.png": "862d53c4cd816b9215cec87b37965983c687a0649f21f1b47a9a543b82a7a5d1"
         },
-        "views": {}
+        "views": {
+          "cone": {
+            "device": "Metal Apple A17 Pro GPU",
+            "internal": [
+              960,
+              540
+            ],
+            "drawable": [
+              2556,
+              1179
+            ],
+            "captureSHA256": "ffee65074536e990eee8f3f603432f9167c8d751a521a6115da99c1cb76eea79",
+            "camera": "seed_cone",
+            "warmup": 12,
+            "samples": 30,
+            "revision": "v3.1.0-2401-gdd243bac6",
+            "gpuMs": {
+              "median": 55.754,
+              "p95": 56.59
+            },
+            "cpuFrameMs": {
+              "median": 5.282,
+              "p95": 5.401
+            },
+            "submissionIntervalMs": {
+              "median": 33.335,
+              "p95": 33.445
+            },
+            "cameraModelTriangles": {
+              "median": 436318.0,
+              "p95": 436318.0
+            },
+            "sunShadowModelTriangles": {
+              "median": 978040.0,
+              "p95": 978040.0
+            },
+            "drawCalls": {
+              "median": 446.0,
+              "p95": 446.0
+            },
+            "gpuSamplesMs": [
+              35.2855,
+              56.344875,
+              55.946625,
+              56.5535,
+              36.73725,
+              56.08975,
+              55.958875,
+              55.82375,
+              55.082083,
+              54.734667,
+              54.639875,
+              35.812708,
+              55.259375,
+              55.047958,
+              55.437083,
+              35.924875,
+              56.61475,
+              56.1125,
+              56.1765,
+              35.757708,
+              56.56075,
+              56.156542,
+              56.963792,
+              36.910167,
+              56.276625,
+              56.10875,
+              55.785042,
+              55.6315,
+              55.020458,
+              55.723083
+            ],
+            "macroDetailDraws": [
+              0,
+              35,
+              8,
+              0
+            ]
+          },
+          "branch": {
+            "device": "Metal Apple A17 Pro GPU",
+            "internal": [
+              960,
+              540
+            ],
+            "drawable": [
+              2556,
+              1179
+            ],
+            "captureSHA256": "fb25624f37675fbe93d791488240f8bf1552bb3a9980bd20f22718d1527e7a00",
+            "camera": "seed_cone_on_branch",
+            "warmup": 12,
+            "samples": 30,
+            "revision": "v3.1.0-2401-gdd243bac6",
+            "gpuMs": {
+              "median": 66.28,
+              "p95": 68.342
+            },
+            "cpuFrameMs": {
+              "median": 5.089,
+              "p95": 5.33
+            },
+            "submissionIntervalMs": {
+              "median": 37.539,
+              "p95": 42.009
+            },
+            "cameraModelTriangles": {
+              "median": 437358.0,
+              "p95": 437358.0
+            },
+            "sunShadowModelTriangles": {
+              "median": 1154870.0,
+              "p95": 1154870.0
+            },
+            "drawCalls": {
+              "median": 479.0,
+              "p95": 479.0
+            },
+            "gpuSamplesMs": [
+              40.763375,
+              66.212042,
+              67.210042,
+              67.64275,
+              41.70675,
+              64.943625,
+              65.070292,
+              66.40225,
+              66.617083,
+              66.912375,
+              67.954875,
+              40.84625,
+              65.825958,
+              66.347,
+              68.02475,
+              40.785625,
+              69.92625,
+              66.620208,
+              66.429208,
+              40.9485,
+              68.601417,
+              65.189625,
+              65.797583,
+              41.452,
+              67.5005,
+              67.656083,
+              67.867708,
+              64.6405,
+              64.717333,
+              65.198958
+            ],
+            "macroDetailDraws": [
+              0,
+              43,
+              8,
+              0
+            ]
+          },
+          "control": {
+            "device": "Metal Apple A17 Pro GPU",
+            "internal": [
+              960,
+              540
+            ],
+            "drawable": [
+              2556,
+              1179
+            ],
+            "captureSHA256": "9354ed7cab962f06ccfd35291759ed22c27a655746a74f95533fdf6f35986053",
+            "camera": "seed_cone_scale_oblique_4mm",
+            "warmup": 12,
+            "samples": 30,
+            "revision": "v3.1.0-2401-gdd243bac6",
+            "gpuMs": {
+              "median": 13.815,
+              "p95": 14.733
+            },
+            "cpuFrameMs": {
+              "median": 4.99,
+              "p95": 5.344
+            },
+            "submissionIntervalMs": {
+              "median": 16.679,
+              "p95": 16.833
+            },
+            "cameraModelTriangles": {
+              "median": 434628.0,
+              "p95": 434628.0
+            },
+            "sunShadowModelTriangles": {
+              "median": 978040.0,
+              "p95": 978040.0
+            },
+            "drawCalls": {
+              "median": 433.0,
+              "p95": 433.0
+            },
+            "gpuSamplesMs": [
+              13.160125,
+              13.674083,
+              13.48775,
+              13.200125,
+              13.547667,
+              14.781542,
+              13.210125,
+              13.914458,
+              13.550458,
+              13.756167,
+              14.505625,
+              14.81175,
+              13.37475,
+              14.388708,
+              14.58825,
+              13.802958,
+              14.342542,
+              14.488792,
+              13.275,
+              13.392625,
+              13.699083,
+              13.849875,
+              13.86825,
+              14.25475,
+              14.4865,
+              14.674583,
+              13.327125,
+              13.885,
+              13.496708,
+              13.826417
+            ],
+            "macroDetailDraws": [
+              0,
+              22,
+              7,
+              0
+            ]
+          },
+          "scale": {
+            "device": "Metal Apple A17 Pro GPU",
+            "internal": [
+              960,
+              540
+            ],
+            "drawable": [
+              2556,
+              1179
+            ],
+            "captureSHA256": "d58334eb82e66ba82284a45f9b637425c353d6f6e13fb7902bfa2fe003b7e9ce",
+            "camera": "seed_cone_scale_oblique_4mm",
+            "warmup": 12,
+            "samples": 30,
+            "revision": "v3.1.0-2401-gdd243bac6",
+            "gpuMs": {
+              "median": 24.366,
+              "p95": 29.321
+            },
+            "cpuFrameMs": {
+              "median": 4.752,
+              "p95": 5.287
+            },
+            "submissionIntervalMs": {
+              "median": 16.76,
+              "p95": 28.544
+            },
+            "cameraModelTriangles": {
+              "median": 434628.0,
+              "p95": 434628.0
+            },
+            "sunShadowModelTriangles": {
+              "median": 978040.0,
+              "p95": 978040.0
+            },
+            "drawCalls": {
+              "median": 433.0,
+              "p95": 433.0
+            },
+            "gpuSamplesMs": [
+              21.22575,
+              27.227458,
+              20.69375,
+              24.059792,
+              23.057958,
+              28.288792,
+              25.472375,
+              20.98175,
+              23.462875,
+              24.484,
+              26.346625,
+              20.7525,
+              29.497708,
+              25.982917,
+              20.96225,
+              21.045292,
+              26.602,
+              29.235375,
+              25.463875,
+              20.923625,
+              24.2485,
+              26.507917,
+              29.3905,
+              21.657,
+              27.144,
+              21.129375,
+              23.75025,
+              23.702042,
+              26.952292,
+              28.240167
+            ],
+            "macroDetailDraws": [
+              0,
+              22,
+              8,
+              0
+            ]
+          }
+        },
+        "scaleControlDifference": {
+          "centralHalfMeanAbsRgb8": 0.7463,
+          "changedCentralPixelFraction": 0.08901
+        }
       }
     }
   }
