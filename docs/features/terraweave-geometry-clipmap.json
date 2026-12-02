@@ -311,7 +311,17 @@
     "tests/terraweave_horizon_test.cpp",
     "tests/terraweave_native_micro_compile_test.cpp",
     "tests/terraweave_review_fixes_test.cpp",
-    "tests/vivid/vulkan_vertex_override.cpp"
+    "tests/vivid/vulkan_vertex_override.cpp",
+    "engine/world/TerraWeaveGeometryClipmapManifest.h",
+    "apps/editor/core/TerraWeaveClipmapOps.h",
+    "apps/editor/core/TerraWeaveOps.h",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/ToolPanel.tsx",
+    "apps/studio-web/src/panels/toolPanels.ts",
+    "apps/studio-web/src/panels/TerrainClipmapInspector.tsx",
+    "tools/mcp/test_clipmap_stdio.py",
+    "tools/mcp/workspace_stdio.py",
+    "tools/mcp/test_night_sky_stdio.py"
   ],
   "traits": {
     "editable": true,
@@ -415,9 +425,17 @@
     "skills": [
       "aiverse-terraweave"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "terraweave_clipmap_get",
+      "terraweave_clipmap_set"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": [
+      "studio.ops",
+      "studio.op"
+    ]
   },
   "test_reports": []
 }
