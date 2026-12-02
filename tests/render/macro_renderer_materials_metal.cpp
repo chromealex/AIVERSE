@@ -13,6 +13,8 @@
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
+#include "engine/render/MacroSurfaceRayTriangleLargeBudget.h"
+#include "engine/render/MacroProjectedDetail.h"
 #include "engine/render/MacroSurfaceRayPlanarResolve.h"
 #include "engine/render/MacroSurfaceRayVirtualPage.h"
 #include "engine/render/MacroSurfaceRayStrataProof.h"

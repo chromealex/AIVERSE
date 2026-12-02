@@ -44,7 +44,8 @@ private:
 // evaluate the other ray. This is not a physical field intersection.
 inline bool injectSurfaceRayModelShaders(std::string& fs,std::string& msl,
         const SurfaceRayShaderSource& source){
-    if(fs.find("srTrace(")!=std::string::npos||msl.find("srTrace(")!=std::string::npos||
+    constexpr std::string_view traceDefinition="SurfaceRayShaderResult srTrace(";
+    if(fs.find(traceDefinition)!=std::string::npos||msl.find(traceDefinition)!=std::string::npos||
        msl.find("#define AIVERSE_ICB_PBR")!=std::string::npos)return false;
     std::string g=fs,m=msl;
     if(!injectHeightReliefShaders(g,m))return false;
