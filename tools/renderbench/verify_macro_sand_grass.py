@@ -284,6 +284,16 @@ def assets(scene):
     earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
     require(groups==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
             and off["reviewGrainGroups"]==groups,"real granular review groups")
+    for profile,pattern in ((m["sandProfile"],"sedimentLight"),(m["soilProfile"],"sedimentDark")):
+        appearance=profile["appearance"]
+        require(appearance["pattern"]==pattern and .025<=appearance["firstScaleMetres"]<=.15
+                and appearance["firstScaleMetres"]*2**(1-appearance["maxOctaves"])<=appearance["minScaleMetres"],
+                "sediment and the fine pigment must both fit in the authored octave budget")
+    midrange=read(scene/"scene-sediment-review.json")
+    midviews=midrange["cameras"]
+    require(len(midviews)==2 and all(1.74<np.linalg.norm(np.subtract(c["eye"],c["target"]))<1.83 for c in midviews)
+            and midrange["model"]==auto["model"] and midrange["postfx"]==auto["postfx"],
+            "along-trail and cross-trail review cameras must use the live recipe")
     for profile in profiles:
         if profile==m["sandProfile"]:
             grain=profile["grain"]
@@ -533,8 +543,10 @@ def distance_captures(folder, scene):
                 "HUD omitted a submitted granular tier")
         if expected<.2:
             require(tiers[3]>0,"nearby sand lost analytical grains")
-        if expected>=4:
-            require(tiers[0]==sum(tiers),"distant wind-scene sand retained MACRO")
+        if 4<=expected<30:
+            require(tiers[1]>0 and not any(tiers[2:]),"midrange pigment must resolve without relief or grains")
+        if expected>=100:
+            require(tiers[0]==sum(tiers),"subpixel sediment and granular detail must both retreat to Base")
         print(camera["name"],"centre metres",actual,"encoded sand tiers",tiers)
 
 

@@ -353,8 +353,9 @@ def build(out):
                         grain=dict(seed=6968129,cellMetres=SAND_CELL,minDiameter=SAND_DIAMETER[0],
                                    maxDiameter=SAND_DIAMETER[1],maxHeight=SAND_GRAIN_HEIGHT,minAspect=.78,
                                    layoutVersion=10,microShadowStrength=.86),
-                        appearance=dict(strength=.48,chroma=.10,firstScaleMetres=.00040,
-                                        minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
+                        appearance=dict(pattern="sedimentLight",strength=.48,chroma=.10,firstScaleMetres=.050,
+                                        minScaleMetres=.0000005,maxOctaves=19,persistence=.72,
+                                        grainTint=.84,grainMix=.93,roughnessVariation=.18))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
     soil_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
                         maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.98,
@@ -362,8 +363,9 @@ def build(out):
                         grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000014,
                                    maxDiameter=.000033,maxHeight=.000010,minAspect=.63,
                                    layoutVersion=2,microShadowStrength=.66),
-                        appearance=dict(strength=.68,chroma=.10,firstScaleMetres=.000025,
-                                        minScaleMetres=.0000005,persistence=.81,grainTint=.28,grainMix=.74,roughnessVariation=.18))
+                        appearance=dict(pattern="sedimentDark",strength=.68,chroma=.10,firstScaleMetres=.115,
+                                        minScaleMetres=.0000005,maxOctaves=19,persistence=.74,
+                                        grainTint=.28,grainMix=.74,roughnessVariation=.30))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
@@ -621,11 +623,16 @@ def build(out):
     root_contact["near"]=.00012
     dump(out/"scene-root-contact.json",dict(recipe,cameras=[root_contact]))
 
+    # Separate diagnostic poses preserve the eight ordinary review shortcuts.
+    sediment_views=[cam("along_trail_1.79m",(.10,.66,1.76),(.02,0,.096),50),
+                    cam("across_trail_1.79m",(1.51,.91,.08),(0,0,.41),50)]
+    dump(out/"scene-sediment-review.json",dict(recipe,cameras=sediment_views))
+
     # Keep one chart point, view direction, lens and resolution fixed.
-    distances=(.008,.18,.6,1.5,4.,10.,25.)
+    distances=(.008,.18,.6,1.5,4.,10.,25.,120.)
     distance_views=[dict(cam(f"trail_{d}m",(0,d,.10+.01*d),(0,0,.10),42),near=.0002)
                     for d in distances]
-    dump(out/"scene-distance.json",dict(recipe,cameras=distance_views))
+    dump(out/"scene-distance.json",dict(recipe,cameras=distance_views,far=200.))
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Aim a separate shadow diagnostic at the actual projected hero-leaf
     # shadow on the sand. Fixed HDR exposure, no AO or temporal history;
