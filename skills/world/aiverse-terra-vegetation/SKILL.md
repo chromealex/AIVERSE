@@ -179,3 +179,5 @@ A shoot's base/mid/tip are in centimetres; its midpoint is at station 0.5.
 A petiole starts at its leaf's baseCm and extends along direction by petioleCm.
 The lamina's U axis is side and its V axis is direction. Group by stable IDs
 for near-field detail. Use the existing branch LODs and impostor for distance.
+
+Use `seasonalCanopy(preset, CanopySeason)` to map the host season to native tint and cover. The renderbench model and distant spray consume the same palette exported by `terra_apple_export --seasons`. Larch follows the deciduous winter cover.

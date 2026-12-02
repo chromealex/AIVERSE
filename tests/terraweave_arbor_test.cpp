@@ -337,6 +337,13 @@ int main() {
         PlantEnvironment young=mature;young.ageTicks=10;
         assert(treeProfileAtAge(preset,young).maxHeightCm<treeProfileAtAge(preset,mature).maxHeightCm);
         CanopyPhenology winter;winter.broadleafCoverPermille=0;
+        const auto autumn=seasonalCanopy(preset,CanopySeason::Autumn);
+        const auto spring=seasonalCanopy(preset,CanopySeason::Spring);
+        const auto cold=seasonalCanopy(preset,CanopySeason::Winter);
+        assert(seasonalCanopy(preset,CanopySeason::Summer)==CanopyPhenology{});
+        assert(spring!=autumn && autumn.tintRPermille>autumn.tintGPermille);
+        assert(treeCanopyAtAge(preset,mature,cold)==(treeIsEvergreen(preset.profile)?1000u:0u));
+        if(preset.name=="larch") assert(autumn.tintRPermille>1500 && treeCanopyAtAge(preset,mature,cold)==0);
         assert(treeCanopyAtAge(preset,mature,winter)==(treeIsEvergreen(preset.profile)?1000u:0u));
         ArborMeshSettings mesh;mesh.doubleSidedLeaves=false;
         mesh.naturalBroadleaf=preset.profile.shape!=CrownShape::Conifer;

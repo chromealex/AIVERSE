@@ -325,7 +325,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12, node=
     return hero
 
 
-def build(out, tree_species="apple"):
+def build(out, tree_species="apple", season="summer"):
     sand, grass, soil_maps, density, records = maps(out)
     rng = np.random.default_rng(SEED+1)
     images, textures, materials, objects = [], [], [], []
@@ -534,18 +534,38 @@ def build(out, tree_species="apple"):
     tree_materials = build_terra_tree_materials(out, tex, tree_species)
     spray_material=len(materials)
     materials.append(build_terra_sprig_material(out,tex,tree_species))
+    pigment = json.loads((Path(__file__).parent/"assets/terra-canopy-seasons.json").read_text())[tree_species][season]
+    foliage_visible = pigment[3] > 0
+    if foliage_visible and pigment[:3] != [1000,1000,1000]:
+        for mat in [*tree_materials[1:],materials[spray_material]]:
+            idx = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+            path = out/images[textures[idx]["source"]]
+            with Image.open(path) as img:
+                pixels = np.array(img)
+            rgb = pixels[:,:,:3].astype(np.uint32)
+            tint = np.array(pigment[:3], dtype=np.uint32)
+            colored = np.minimum(255,(rgb*tint+500)//1000)
+            if mat is materials[spray_material]:
+                colored = np.where((rgb[:,:,1] >= rgb[:,:,0])[:,:,None],colored,rgb)
+            pixels[:,:,:3] = colored
+            Image.fromarray(pixels).save(path)
+            sss = mat.get("extras",{}).get("aiverseSubsurface")
+            if sss:
+                sss["color"] = np.minimum(1,np.array(sss["color"])*tint/1000).tolist()
     if len(tree_materials) != len(kinds):
         raise ValueError("Terra crown requires one bark and three foliage materials")
     tree_z = -7.5
     tree_x = centre(tree_z) + 1.28
     tree_origin = np.array([tree_x, landscape_height(tree_x,tree_z) - .025, tree_z])
-    tree = dict(preset=tree_species, geometryProof=botanical["geometryProof"], originMetres=tree_origin.tolist(), parts={},
-                individualLeaves=botanical["leafCount"], supportingBranches=botanical["branchCount"],
+    tree = dict(preset=tree_species, season=season, geometryProof=botanical["geometryProof"], originMetres=tree_origin.tolist(), parts={},
+                individualLeaves=botanical["leafCount"] if foliage_visible else 0, supportingBranches=botanical["branchCount"],
                 maps={uri:hashlib.sha256((out/uri).read_bytes()).hexdigest()
                       for uri in images[first_tree_image:]},
-                materials={kind:mat["name"] for kind,mat in zip(kinds,tree_materials)})
+                materials={kind:mat["name"] for kind,mat in zip(kinds,tree_materials) if foliage_visible or kind=="bark"})
     tree_vertices = []
     for kind, mat in zip(kinds, tree_materials):
+        if kind != "bark" and not foliage_visible:
+            continue
         part = botanical[kind]
         positions = np.asarray(np.asarray(part["position"]) + tree_origin, dtype="<f4")
         normals = np.asarray(part["normal"], dtype="<f4")
@@ -682,6 +702,8 @@ def build(out, tree_species="apple"):
     for index,(kind,label) in enumerate((("bark","bark"),("leaf","leaf"),("petiole","leaf_on_branch"),
                         ("backlight","leaf_transmission"),("blade","leaf_surface"),
                         ("collar","petiolar_junction"),("branch","branch_fork"),("cluster","foliage_group")),2):
+        if not foliage_visible and kind not in ("bark","branch"):
+            continue
         pose = botanical["cameras"][kind]
         view = cam(f"{index:02d}_{tree_species}_{label}",
                    tree_origin + pose["eye"], tree_origin + pose["target"],
@@ -749,8 +771,9 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     from terra_tree_materials import TREE_PROFILES
     parser.add_argument("--tree",choices=tuple(TREE_PROFILES),default="apple")
+    parser.add_argument("--season",choices=("spring","summer","autumn","winter"),default="summer")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    m = build(args.out,args.tree)
+    m = build(args.out,args.tree,args.season)
     print("MACRO sand/grass: %d LOD0 triangles, %d blades, %d overhangs -> %s"
           % (m["triangles"], m["blades"], m["overhangingBlades"], args.out))

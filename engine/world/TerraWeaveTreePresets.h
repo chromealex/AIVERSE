@@ -74,6 +74,25 @@ inline const std::array<TreePreset, 10>& botanicalTreePresets() {
     return values;
 }
 
+// The host calendar selects a season. Forests and authored model views
+// consume the same pigment multipliers and leaf cover in CanopyPhenology.
+enum class CanopySeason { Spring, Summer, Autumn, Winter };
+
+inline CanopyPhenology seasonalCanopy(const TreePreset& preset, CanopySeason season) {
+    const bool evergreen = treeIsEvergreen(preset.profile);
+    if (season == CanopySeason::Summer) return {};
+    if (season == CanopySeason::Winter) return {0, 1000, 820, 890, 970};
+    if (season == CanopySeason::Spring)
+        return evergreen ? CanopyPhenology{1000,1000,1100,1150,940}
+                         : CanopyPhenology{1000,1000,1220,1170,800};
+    if (evergreen) return {1000,1000,1030,950,900};
+    if (preset.name == "maple") return {1000,1000,2000,530,600};
+    if (preset.name == "oak") return {1000,1000,1580,850,740};
+    if (preset.name == "larch") return {1000,1000,1900,1150,550};
+    if (preset.name == "apple") return {1000,1000,1930,1070,650};
+    return {1000,1000,1910,1140,610};
+}
+
 inline const TreePreset* findBotanicalPreset(std::string_view name) {
     for (const auto& preset : botanicalTreePresets())
         if (preset.name == name) return &preset;

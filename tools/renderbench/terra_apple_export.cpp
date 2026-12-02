@@ -23,6 +23,22 @@ template<class Point> void xyz(const Point& point,float scale) {
 int main(int argc,char** argv) {
     using namespace aiverse::terraweave;
     if(argc>2)return 2;
+    if(argc==2 && std::string_view(argv[1])=="--seasons"){
+        std::printf("{\n");bool firstTree=true;
+        for(const auto& tree:botanicalTreePresets()){
+            std::printf("%s  \"%s\": {",firstTree?"":",\n",tree.name.data());
+            firstTree=false;
+            const char* names[]={"spring","summer","autumn","winter"};
+            for(unsigned i=0;i<4;++i){
+                const auto p=seasonalCanopy(tree,static_cast<CanopySeason>(i));
+                std::printf("%s\"%s\": [%u,%u,%u,%u]",i?", ":"", names[i],
+                    p.tintRPermille,p.tintGPermille,p.tintBPermille,
+                    canopyCoverPermille(p,treeIsEvergreen(tree.profile)));
+            }
+            std::printf("}");
+        }
+        std::printf("\n}\n");return 0;
+    }
     const auto* preset=findBotanicalPreset(argc==2?argv[1]:"apple");
     if(!preset)return 2;
     PlantEnvironment environment;

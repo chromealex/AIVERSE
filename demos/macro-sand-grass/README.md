@@ -184,3 +184,5 @@ checks of the authored grain union measured 99.48% vertical coverage vs
 samples. This is not a GPU capture. Inspect actual matched PNGs and run the
 native depth regressions before acceptance. See
 docs/handoffs/macro-sand-grass-dense-fine-shadow-2026-12-01.md.
+
+Choose a season as the third launcher argument, for example `bash demos/macro-sand-grass/run.command crown larch autumn`. Accepted seasons are `spring`, `summer`, `autumn` and `winter`. Summer is the default. Winter keeps spruce, pine and fir foliage. Larch and the broadleaf trees keep their woody shoots and drop their foliage. The host chooses the season through TerraWeave phenology.

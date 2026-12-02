@@ -133,10 +133,12 @@ def check_tree(scene, model, recipe, manifest, array):
     groups = tree["materials"]
     from terra_tree_materials import TREE_PROFILES
     species=tree["preset"]
-    require(species in TREE_PROFILES and set(groups)=={"bark","leaf","leafLight","leafMature"}
-            and len(set(groups.values()))==4, "Terra foliage material roles")
-    require(tree["individualLeaves"]>0 and 0<tree["supportingBranches"]<=tree["individualLeaves"],
-            "missing native branch and foliage counts")
+    bare = tree.get("season")=="winter" and species not in ("spruce","fir","pine")
+    roles = {"bark"} if bare else {"bark","leaf","leafLight","leafMature"}
+    require(species in TREE_PROFILES and set(groups)==roles and len(set(groups.values()))==len(roles),
+            "seasonal Terra material roles")
+    require(tree["supportingBranches"]>0 and (tree["individualLeaves"]==0 if bare else tree["individualLeaves"]>0),
+            "seasonal crown must preserve its wood and expected foliage")
     for uri, digest in tree["maps"].items():
         require(hashlib.sha256((scene/uri).read_bytes()).hexdigest()==digest, "tree map hash "+uri)
     require(not set(groups.values()).intersection(recipe["reviewGround"]["materials"]),
@@ -145,6 +147,8 @@ def check_tree(scene, model, recipe, manifest, array):
     poses = review["cameras"]
     expected=["01_terra_"+species]+[f"{i:02d}_{species}_{role}" for i,role in enumerate((
         "bark","leaf","leaf_on_branch","leaf_transmission","leaf_surface","petiolar_junction","branch_fork","foliage_group"),2)]
+    if bare:
+        expected=[expected[0],expected[1],expected[7]]
     require([pose["name"] for pose in poses]==expected and review==dict(recipe,cameras=poses),
             "species review must share the ordinary trail scene and lighting")
     require(read(scene/"scene-crown-review.json")==dict(recipe,cameras=[poses[0],*poses[-2:]]),

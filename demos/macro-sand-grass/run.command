@@ -13,9 +13,12 @@ if [ -z "$K" ]; then echo "KINGSTON is not mounted/writable; no internal-disk fa
 OUT="$K/AIVERSE-builds/macro-sand-grass"
 BUILD="$OUT/renderbench-release"
 SPECIES="${2:-apple}"
+SEASON="${3:-summer}"
+case "$SEASON" in spring|summer|autumn|winter) ;; *) echo "Invalid season: $SEASON" >&2; exit 2;; esac
 if [[ ! "$SPECIES" =~ ^[a-z]+$ ]]; then echo "Invalid tree preset: $SPECIES" >&2; exit 2; fi
 SCENE="$OUT/scene"
 if [ "$SPECIES" != apple ]; then SCENE="$OUT/trees/$SPECIES"; fi
+if [ "$SEASON" != summer ]; then SCENE="$OUT/trees/$SPECIES/$SEASON"; fi
 CAP="$OUT/captures"
 mkdir -p "$OUT/tmp" "$SCENE" "$CAP"
 export TMPDIR="$OUT/tmp"
@@ -26,7 +29,7 @@ DEFAULT_PYTHON="python3"
 PYTHON="${AIVERSE_PYTHON:-$DEFAULT_PYTHON}"
 "$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
-"$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE" --tree "$SPECIES"
+"$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --season "$SEASON"
 "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE"
 if [ "$MODE" = assets ]; then exit 0; fi
 if [ -n "${AIVERSE_RENDERBENCH:-}" ]; then
