@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "id": "webgl-popup-recovery",
+  "owner": "build",
+  "changed_paths": [
+    "site/demo-player.js",
+    "site/style.css",
+    "tools/site/web_demos.py",
+    "tests/site_web_demos.py",
+    "platform/web/shell.html",
+    "apps/catalogview/shell.html",
+    "docs/agent-handoffs/webgl-popup-recovery-20261202.md",
+    "docs/features/webgl-popup-recovery.json",
+    "tests/site_webgl_popup.mjs"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Site popup releases real context, bounds one startup retry and exposes reduced-resolution choice; legacy shell transform is reversible.",
+      "evidence": [
+        "site/demo-player.js",
+        "site/style.css",
+        "tools/site/web_demos.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared popup and pinned publisher; no alternate renderer or engine ABI.",
+      "evidence": [
+        "site/demo-player.js",
+        "site/style.css",
+        "tools/site/web_demos.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "No native API change.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Reuses the existing publication workflow.",
+      "evidence": [
+        "skills/workflow/aiverse-site-publish/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP change.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public site only.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No persisted data change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph change.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "No engine hot-path change; opt-in reduced framebuffer.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Actual Linux WebKit recovery fixture (deviceScaleFactor 2); published baseline Chromium and WebKit both 4/4. Physical Safari/Mac GPU not verified.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-popup-recovery-20261202.md",
+        "tests/site_webgl_popup.mjs"
+      ]
+    },
+    "dependencies": {
+      "status": "not_applicable",
+      "note": "No runtime dependency.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No engine runtime change.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Existing published demos.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Focused site 4/4, full static site build and browser fixture passed at 50d5e49b in run 46887236485. Formal merged-tree native gate and checked-in evidence report not run.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-popup-recovery-20261202.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Diagnosis, limitations and next steps recorded.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-popup-recovery-20261202.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_applicable",
+      "note": "No developer-facing engine documentation changed.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Candidate site and recovery fixture verified, owner requested direct publication; catalog WASM rebuild separate.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-site-publish"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

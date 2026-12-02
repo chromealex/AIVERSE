@@ -47,6 +47,15 @@ class WebDemoPublication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'invalid demo asset'):
                 copy_web_demos({'range': {'../escape': '0' * 64, 'index.html': '0' * 64}}, out, root, repo)
 
+    def test_preflight_does_not_allocate_a_second_webgl_context(self):
+        page = (b'<script>document.createElement("canvas").getContext("webgl2")||fail();'
+                b'var Module={arguments:[]};</script><script async src=index.js></script>')
+        files = {'index.html': 'a' * 64, 'index.js': 'b' * 64}
+        published = versioned_index(page, files)
+        self.assertNotIn(b'createElement("canvas").getContext("webgl2")', published)
+        self.assertIn(b'aiv-webgl-interface', published)
+        self.assertEqual(unversioned_index(published), page)
+
     def test_index_pins_its_runtime_and_reports_errors(self):
         page = (b'<script>var Module={arguments:[]};'
                 b'window.onerror=function(){Module.setStatus("Error: see the browser console")}</script>'

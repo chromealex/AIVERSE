@@ -82,7 +82,8 @@
   }
   function busyOff() { loadingEl.hidden = true; }
   function fail(t) { busyOff(); errorEl.textContent = t; errorEl.hidden = false; }
-  if (!document.createElement('canvas').getContext('webgl2')) { fail(L.webgl); return; }
+  // The actual engine canvas owns the only WebGL context; no disposable GPU allocation.
+  if (typeof WebGL2RenderingContext === 'undefined') { fail(L.webgl); return; }
   if (!/^https:\/\//.test(src) && !/^(\.|\/)/.test(src)) { fail(L.nosrc); return; }
   busyOn(L.loading);
   var view = null, loaded = {}, busy = false, info = null;

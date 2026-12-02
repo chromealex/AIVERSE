@@ -64,7 +64,8 @@
     splashBar.style.width = '100%'; splash.style.opacity = 0;
     setTimeout(function () { splash.style.display = 'none'; }, 400);
   }
-  if (!document.createElement('canvas').getContext('webgl2'))
+  // The actual engine canvas owns the only WebGL context; no disposable GPU allocation.
+  if (typeof WebGL2RenderingContext === 'undefined')
     document.getElementById('status').textContent = 'Нужен браузер с поддержкой WebGL 2';
   var Module = {
     arguments: argsFromQuery(),
