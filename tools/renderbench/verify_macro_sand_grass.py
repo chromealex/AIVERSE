@@ -103,8 +103,8 @@ def check_root_ground(gltf, array, manifest, rig):
 def check_tree(scene, model, recipe, manifest, array):
     tree = manifest["tree"]
     groups = tree["materials"]
-    require(tree["preset"] == "apple" and set(groups)=={"bark","sprig","leaf"}
-            and len(set(groups.values()))==3, "Terra apple material roles")
+    require(tree["preset"] == "apple" and set(groups)=={"bark","leaf"}
+            and len(set(groups.values()))==2, "Terra apple material roles")
     require(tree["individualLeaves"]>0 and 0<tree["supportingBranches"]<=tree["individualLeaves"],
             "missing native apple branch and leaf counts")
     for uri, digest in tree["maps"].items():
@@ -113,8 +113,8 @@ def check_tree(scene, model, recipe, manifest, array):
             "tree must be excluded from free-flight ground collision")
     review = read(scene/"scene-tree-review.json")
     poses = review["cameras"]
-    require(len(poses)==4 and review==dict(recipe,cameras=poses) and
-            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch"],
+    require(len(poses)==5 and review==dict(recipe,cameras=poses) and
+            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch","05_apple_leaf_transmission"],
             "tree review must share the ordinary trail scene and lighting")
     nodes = {node["name"]:node for node in model["nodes"]}
     visible = set(model["scenes"][model["scene"]]["nodes"])
@@ -343,7 +343,7 @@ def assets(scene):
         p = scene/info["uri"]
         require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
         with Image.open(p) as im:
-            size = 1024 if name.startswith("soil_") else 512
+            size = 1024 if name in ("soil_albedo","soil_orm") else 512
             require(im.size == (info["width"],info["height"]) == (size,size) and im.mode == "RGB", "map format "+name)
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
@@ -354,7 +354,8 @@ def assets(scene):
     groups=auto["reviewGrainGroups"]
     quartz_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["sandProfile"]]
     earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
-    require(groups==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
+    require(groups[:2]==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
+            and groups[2:]==[dict(label=label,materials=[m["tree"]["materials"][key]]) for label,key in (("Bark","bark"),("Leaves","leaf"))]
             and off["reviewGrainGroups"]==groups,"real granular review groups")
     for profile,pattern in ((m["sandProfile"],"sedimentLight"),(m["soilProfile"],"sedimentDark")):
         appearance=profile["appearance"]

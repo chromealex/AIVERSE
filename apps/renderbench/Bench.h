@@ -381,6 +381,7 @@ struct Bench {
     MacroFlyCamera reviewFly; Clock::time_point lastReview{};
     MacroReviewHud macroHud;
     float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
+    StaticShadowGeometry reviewShadowSurfaces;
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
@@ -495,6 +496,18 @@ struct Bench {
                     report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
                     reviewFly.setTerrain(std::move(mesh),float(clearance));
                     if(options.macroReview)reviewCamera=reviewFly.camera();
+                }
+                if(config.has("macroShadowSurfaces")){
+                    std::vector<std::string> surfaces;
+                    for(const auto& item:config["macroShadowSurfaces"].items()){
+                        if(!item.isString()||item.str().empty())throw std::runtime_error("invalid macro shadow surface");
+                        surfaces.push_back(item.str());
+                    }
+                    if(!surfaces.empty()){
+                        appendCollisionGeometry(reviewShadowSurfaces,*model,mat4{},surfaces);
+                        if(reviewShadowSurfaces.triangles.empty())throw std::runtime_error("missing macro shadow geometry");
+                        reviewShadowSurfaces.build();
+                    }
                 }
                 if(options.macroReview){
                     macroHud.setMaterialGroups(*model, config["reviewGrainGroups"]);
@@ -1184,17 +1197,24 @@ struct Bench {
                     if(reviewFly.terrain.distance(eye,ray,reach)>=reach)groundClose=false;
                 }
             }
-            const float r=groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
+            const float surfaceRadius=macroShadowMinRadius*.4f;
+            const float surfaceReach=surfaceRadius*(macroShadowActiveRadius==surfaceRadius?.88f:.72f);
+            const float hit=reviewShadowSurfaces.triangles.empty()?surfaceReach:
+                reviewShadowSurfaces.distance(eye,forward,surfaceReach);
+            const bool objectClose=!groundClose&&hit<surfaceReach;
+            const bool local=groundClose||objectClose;
+            const auto anchor=objectClose?eye+forward*hit:eye;
+            const float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
             if(!macroShadowAnchored||macroShadowActiveRadius!=r||
-                std::abs(eye.x-macroShadowAnchor.x)>r*.45f||
-                std::abs(eye.z-macroShadowAnchor.z)>r*.45f||(groundClose&&std::abs(eye.y-macroShadowAnchor.y)>r*.45f)){
+                std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
+                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;
-                macroShadowAnchor={std::round(eye.x/step)*step,std::round(eye.y/step)*step,std::round(eye.z/step)*step};
+                macroShadowAnchor={std::round(anchor.x/step)*step,std::round(anchor.y/step)*step,std::round(anchor.z/step)*step};
                 macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            const float ylo=groundClose?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
-            const float yhi=groundClose?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
             renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }

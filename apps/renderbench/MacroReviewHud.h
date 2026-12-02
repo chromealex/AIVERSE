@@ -274,7 +274,7 @@ struct MacroReviewHud {
                 else ImGui::Text("Surface: %.4f m2",estimate.worldAreaM2);
                 ImGui::Text("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
                 if(estimate.centreChartMetres>0)
-                    ImGui::Text("Centre chart: %s (%.2f mm)",centreMaterial().c_str(),estimate.centreChartMetres*1000.);
+                    ImGui::Text("Ground chart before occlusion: %s (%.2f mm)",centreMaterial().c_str(),estimate.centreChartMetres*1000.);
                 else ImGui::TextDisabled("Centre ray: no granular chart");
                 ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
             }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());

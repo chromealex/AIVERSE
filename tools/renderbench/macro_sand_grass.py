@@ -187,6 +187,8 @@ def maps(out):
     def pbr(prefix, color, height, roughness, tile, amplitude, height_bound):
         # Store a normalized signed linear height; reconstruct matching normals
         # from the same quantized height for explicit normalHeight import.
+        if max(height.shape)>512:
+            height=np.asarray(Image.fromarray(height.astype(np.float32)).resize((512,512),Image.Resampling.BOX))
         q = np.round(np.clip(.5+.5*height/amplitude, 0, 1)*255)/255
         h = (2*q-1)*amplitude if height_bound else height
         return dict(
@@ -527,11 +529,11 @@ def build(out):
     from terra_apple_geometry import load_terra_apple
     from macro_tree_materials import build_tree_materials
     apple = load_terra_apple()
-    kinds = ("bark", "sprig", "leaf")
+    kinds = ("bark", "leaf")
     first_tree_image = len(images)
     tree_materials = build_tree_materials(out, tex)
     if len(tree_materials) != len(kinds):
-        raise ValueError("Terra apple requires bark, sprig and individual leaf materials")
+        raise ValueError("Terra apple requires bark and individual leaf materials")
     tree_z = -7.5
     tree_x = centre(tree_z) + 1.28
     tree_origin = np.array([tree_x, landscape_height(tree_x,tree_z) - .025, tree_z])
@@ -609,8 +611,11 @@ def build(out):
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
                   reviewGrainGroups=[dict(label="Sand", materials=[materials[sm]["name"],materials[mixed]["name"]]),
-                                     dict(label="Soil", materials=[materials[soil]["name"]])],
+                                     dict(label="Soil", materials=[materials[soil]["name"]]),
+                                     dict(label="Bark", materials=[tree["materials"]["bark"]]),
+                                     dict(label="Leaves", materials=[tree["materials"]["leaf"]])],
                   reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
+                  macroShadowSurfaces=list(tree["materials"].values()),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,
@@ -664,7 +669,7 @@ def build(out):
     crown = (lower + upper) * .5
     height = upper[1] - lower[1]
     tree_views = [cam("01_terra_apple", crown + height*np.array([-.65,.04,1.35]), crown, 46)]
-    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch")):
+    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch"), ("backlight","05_apple_leaf_transmission")):
         pose = apple["cameras"][kind]
         view = cam(label,
                    tree_origin + pose["eye"], tree_origin + pose["target"],

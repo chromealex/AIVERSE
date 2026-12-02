@@ -7,7 +7,13 @@ import numpy as np
 
 SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
 LEAF_WIDTH, LEAF_LENGTH = .036, .072
-BARK_TILE = np.array([.12, .24])
+BARK_TILE = np.array([.060, .090])
+
+
+def leaf_half_width(v):
+    """Ovate blade envelope in fractions of the maximum width, petiole to apex."""
+    v=np.clip(v,0,1)
+    return .48*np.maximum(0,np.sin(np.pi*v))**.81*(1.20-.40*v)
 
 
 def unit(v):
@@ -134,16 +140,25 @@ class Geometry:
         side=unit(side-forward*np.dot(side,forward))
         normal=unit(np.cross(side,forward))
         first=len(self.p)
-        sections=(0.,.10,.23,.39,.56,.73,.88,1.)
-        width=(0.,.20,.38,.50,.47,.35,.17,0.)
+        # Deterministic per-blade variation follows the native branch attachment.
+        phase=float(np.dot(base,[17.3,53.1,29.7]))
+        length=LEAF_LENGTH*(1.+.12*np.sin(phase))
+        width=LEAF_WIDTH*(1.+.11*np.cos(phase*1.7))
+        def centre(t):
+            return (base+forward*(t*length)+side*(.003*np.sin(phase)*t*t)+
+                    normal*(.0024*np.sin(np.pi*t)-.0024*np.cos(phase)*t*t))
         rows=[]
-        for t,w in zip(sections,width):
+        start_triangle=len(self.i)
+        for j in range(33):
+            t=j/32
+            w=leaf_half_width(t)
             row=[]
-            for x in ((0.,) if w==0 else (-w,0.,w)):
-                fold=.00065*(1.-2.*abs(x))*np.sin(t*np.pi)
-                arch=.001*np.sin(t*np.pi)
+            for x in ((0.,) if j in (0,32) else (-w,0.,w)):
+                serration=1.-(.027 if j%2 else 0.)*abs(np.sign(x))
+                arch=.0018*np.sin(t*np.pi)*(1.-abs(x)/max(w,1e-8))
+                twist=x*.004*t*np.sin(phase+t)
                 row.append(len(self.p))
-                self.p.append(base+forward*(t*LEAF_LENGTH)+side*(x*LEAF_WIDTH)+normal*(arch+fold))
+                self.p.append(centre(t)+side*(x*width*serration)+normal*(arch+twist))
                 self.n.append(np.zeros(3))
                 self.uv.append((.5+x,t))
             rows.append(row)
@@ -155,12 +170,12 @@ class Geometry:
             else:
                 for k in range(2):
                     self.i.extend([(lo[k],lo[k+1],hi[k+1]),(lo[k],hi[k+1],hi[k])])
-        for a,b,c in self.i[-24:]:
+        for a,b,c in self.i[start_triangle:]:
             if min(a,b,c)<first:continue
             face=np.cross(self.p[b]-self.p[a],self.p[c]-self.p[a])
             for i in [a,b,c]: self.n[i]+=face
         self.n[first:]=list(unit(np.asarray(self.n[first:])))
-        return base+forward*.037+normal*.00165,normal
+        return centre(.5)+normal*.0018,normal
 
 
 def camera(point, normal, distance, fov=40., near=.000025):
@@ -183,15 +198,10 @@ def load_terra_apple():
     # Each retained source quad starts exactly on its curved Arbor owner.
     cards=np.flatnonzero(mat==1).reshape(-1,4)
     stems=Geometry();leaves=Geometry()
-    retained=[];targets=[];attachments=[]
+    targets=[];attachments=[]
     for branch in np.unique(owner[cards[:,0]]):
         local=cards[owner[cards[:,0]]==branch]
-        centres=p[local[:,:2]].mean(axis=1)
-        outer=np.linalg.norm(centres[:,[0,2]],axis=1).max()
-        if outer<.6 or (branch%3==0 and centres[:,2].mean()<.9):
-            retained.extend(local);continue
-        # Pick three distinct positions on each native shoot cluster. Other
-        # branch owners keep the original connected two-by-two atlas sprays.
+        # All close-visible foliage shares the metric leaf and its connected woody shoot.
         for card in local[::max(2,len(local)//3)][:3]:
             q=p[card]
             anchor=(q[0]+q[1])*.5
@@ -207,9 +217,6 @@ def load_terra_apple():
                 stems.shoot(joint,base,.00065)
                 point,normal=leaves.blade(base,direction,unit(np.cross(forward,side))*.38+forward*.92)
                 targets.append((point,normal,base,joint,int(branch)))
-    keep=np.asarray(retained).reshape(-1,4)
-    sprite=group(p[keep].reshape(-1,3),n[keep].reshape(-1,3),uv[keep].reshape(-1,2),
-                 (np.arange(len(keep))[:,None]*4+np.array([0,1,2,0,2,3])).reshape(-1,3))
     stem=stems.data()
     stem['indices']+=len(bark['position'])
     for k in bark:bark[k]=np.concatenate((bark[k],stem[k]))
@@ -217,14 +224,17 @@ def load_terra_apple():
     # that side so the selected view has an unobstructed approach.
     point,normal,base,joint,branch=max(targets,key=lambda t:t[0][2]+.35*abs(t[1][2])-.8*abs(t[0][1]-1.15))
     if normal[2]<0:normal=-normal
+    sun=unit(np.array([.64,.72,.24]))
+    lit=max(targets,key=lambda t: np.dot(t[0],sun)+.7*abs(np.dot(t[1],sun)))
     trunk=wood[owner[wood[:,0]]==0]
     # The outward-facing lower trunk has a continuous longitudinal chart and
     # a clear view past the canopy. Frame multiple bark fissures at once.
     face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([.167,.367,.059])))
     barkPoint=p[face].mean(0);barkNormal=unit(np.cross(p[face[1]]-p[face[0]],p[face[2]]-p[face[0]]))
-    return dict(bark=bark,sprig=sprite,leaf=leaves.data(),
+    return dict(bark=bark,leaf=leaves.data(),
                 cameras=dict(bark=camera(barkPoint,barkNormal,.036,47.,.0001),
                              leaf=camera(point,normal,.006),
+                             backlight=camera(lit[0],-sun,.089,47.,.00015),
                              petiole=camera((base+joint)*.5,-normal,.095,48.,.00015)),
                 leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),
                 heroOwner=branch,attachments=attachments)

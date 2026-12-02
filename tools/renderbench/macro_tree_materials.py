@@ -1,4 +1,4 @@
-"""Terra apple materials for metric Arbor bark, native sprigs and individual leaves."""
+"""Terra apple materials for metric Arbor bark and individual leaves."""
 from pathlib import Path
 import shutil
 import sys
@@ -6,9 +6,9 @@ import sys
 import numpy as np
 from PIL import Image
 
-BARK_TILE = (.12, .24)
+BARK_TILE = (.060, .090)
 LEAF_TILE = (.036, .072)
-RELIEF_SIZE = 512
+RELIEF_SIZE = 1024
 PACKAGE_VERSION = "1.0.0"
 
 
@@ -17,7 +17,7 @@ def _pack_textures(root):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pkg"))
         from aiverse_pkg import cached_dir, package_dir
         root = cached_dir("vegetation-pbr", PACKAGE_VERSION)
-        if not (root / "textures" / "apple_leaves_basecolor.png").is_file():
+        if not (root / "textures" / "oak_bark_basecolor.png").is_file():
             root = package_dir("vegetation-pbr", PACKAGE_VERSION)
     root = Path(root)
     return root / "textures" if (root / "textures").is_dir() else root
@@ -51,65 +51,80 @@ def _bark_scales(source):
         return np.clip((shoulders-pigment-.025)*4.5, 0, 1)
     cracks = creases(1,1,0,0)
     fibres = creases(4,2,193,51)
+    flecks = creases(11,5,39,109)
     fine = repeat(lum,4,2,193,51)
     # sRGB source pigment, warm exposed wood and dark fibrous recesses.
-    detail = np.clip(1+.55*(fine-fine.mean())-.16*cracks-.20*fibres,.56,1.20)
+    detail = np.clip(1+.55*(fine-fine.mean())-.16*cracks-.20*fibres-.31*flecks,.49,1.20)
     color = np.clip(color*detail[..., None]*np.array([.88,.79,.69]), 0, 1)
     # The low band carries broad plates, without large spherical bulges.
-    elevation = .00017 + .00010*(height-.5) - .00020*cracks - .00010*fibres
+    elevation = .00017 + .00010*(height-.5) - .00020*cracks - .00010*fibres - .000055*flecks
     return color, _resize(elevation.astype(np.float32), RELIEF_SIZE)
 
 
-def _leaf_lamina(source):
-    # Control stations follow the midrib of a single mature, outward-facing
-    # blade in the upper-right sprig of the original 1024px Terra atlas.
-    stations = [0, .13, .30, .50, .72, .88, 1]
-    atlas_x = [683, 666, 647, 622, 597, 577, 562]
-    atlas_y = [338, 336, 336, 340, 347, 354, 360]
-    widths_top = [1, 15, 25, 30, 26, 15, 1]
-    widths_bottom = [1, 14, 22, 23, 16, 8, 1]
-    axis = (np.arange(RELIEF_SIZE) + .5) / RELIEF_SIZE
-    u, v = np.meshgrid(axis, axis)
-    lateral = u * 2 - 1
-    x = np.interp(v, stations, atlas_x)
-    width = np.where(lateral < 0, np.interp(v, stations, widths_top),
-                     np.interp(v, stations, widths_bottom))
-    y = np.interp(v, stations, atlas_y) + lateral * width
-    def sample(name):
-        data = _read(source, "apple_leaves_" + name)
-        sx, sy = x * data.shape[1] / 1024, y * data.shape[0] / 1024
-        ix, iy = sx.astype(int), sy.astype(int)
-        fx, fy = sx - ix, sy - iy
-        if data.ndim == 3:
-            fx, fy = fx[..., None], fy[..., None]
-        return ((1-fy)*((1-fx)*data[iy, ix]+fx*data[iy, ix+1]) +
-                fy*((1-fx)*data[iy+1, ix]+fx*data[iy+1, ix+1]))
-
-    albedo = sample("basecolor")[..., :3]
-    orm = sample("orm")
-    # The source supplies pigment and fine unevenness. Build the raised
-    # midrib and pinnate laterals in the same registered metric chart.
-    span = np.maximum(0, np.sin(np.pi * v)) ** .65
-    midrib = np.exp(-(.5*lateral/(.007+.018*(1-v)))**2) * (1-v)**.65
+def _leaf_lamina():
+    from terra_apple_geometry import leaf_half_width
+    axis=(np.arange(RELIEF_SIZE)+.5)/RELIEF_SIZE
+    u,v=np.meshgrid(axis,axis)
+    width=np.maximum(leaf_half_width(v),.002)
+    lateral=np.clip((u-.5)/width,-1,1)
+    midrib=np.exp(-(((u-.5)*LEAF_TILE[0])/(.000085+.00031*(1-v)))**2)*(1-v)**.52
     veins = np.zeros_like(v)
+    veinlets = np.zeros_like(v)
     for side in (-1, 1):
         across = np.maximum(lateral * side, 0)
-        for i in range(7):
-            base = .095 + i*.107 + (.022 if side == 1 else 0)
-            curve = base + .13*across + .045*across**2
+        for i in range(10):
+            base = .044 + i*.087 + .009*np.sin(i*2.7+side) + (.022 if side == 1 else 0)
+            curve = base + (1.-.52*base)*(.228*across - .073*across**2)
             distance = (v-curve)*LEAF_TILE[1]
-            ridge = np.exp(-(distance/(.00011+.00008*(1-across)))**2)
-            ridge *= (lateral*side>0) * np.maximum(0,1-across)**.7
+            ridge = np.exp(-(distance/(.000115+.00016*(1-across)))**2)
+            ridge *= (lateral*side>0) * np.maximum(0,1-across)**.30
             veins = np.maximum(veins, ridge*(1-.45*base))
+            # Short tertiary branches arise from the parent and taper into the lamina.
+            for junction in (.26,.50,.73):
+                t = (across-junction)/.21
+                branch = curve + (.044+.011*np.sin(i+junction*11))*np.clip(t,0,1)
+                path = (v-branch)*LEAF_TILE[1]
+                width = .000062*(1-.55*np.clip(t,0,1))
+                twig = np.exp(-(path/width)**2)*np.clip(1-t,0,1)*(t>=0)*(lateral*side>0)
+                veinlets = np.maximum(veinlets,twig)
     fade = np.minimum(1, v/.025) * np.minimum(1, (1-v)/.035)
-    height = .000052 + fade*(.00019*midrib + .000052*veins +
-                              .00013*(sample("height")-.5)*span)
-    thickness = np.clip(.30 + .46*midrib + .17*veins, 0, 1)
+    # Irregular epidermal cells share one metric field for pigment and relief.
+    rng=np.random.default_rng(92653)
+    def cell_boundaries(gx,gy):
+        ix,iy=np.floor(gx).astype(int),np.floor(gy).astype(int)
+        ix-=ix.min();iy-=iy.min()
+        fx,fy=gx-np.floor(gx),gy-np.floor(gy)
+        offsets=rng.uniform(.09,.91,(iy.max()+4,ix.max()+4,2))
+        first=np.full_like(v,np.inf); second=first.copy()
+        for j in (-1,0,1):
+            for i in (-1,0,1):
+                o=offsets[iy+j+1,ix+i+1]
+                d=(i+o[...,0]-fx)**2+(j+o[...,1]-fy)**2
+                second=np.minimum(second,np.maximum(first,d))
+                first=np.minimum(first,d)
+        return np.sqrt(second)-np.sqrt(first)
+    cells=np.clip(cell_boundaries(u*LEAF_TILE[0]/.00020,v*LEAF_TILE[1]/.00020)*3.5,0,1)
+    # Smaller veins form irregular closed areoles, stretched along the
+    # lateral flow. Turgid interveinal tissue arches between vascular walls.
+    du=u-.5
+    flow=v-.13*np.sqrt(du*du+.0001)+.008*np.sin(24*u+8*v)
+    edge=cell_boundaries(du*LEAF_TILE[0]/.00115,flow*LEAF_TILE[1]/.00082)
+    capillary=np.exp(-(edge/.085)**2)
+    dome=np.clip(edge*1.7,0,1)
+    pigment=.34+.22*cells+.18*dome+.10*np.cos(np.pi*lateral)+.06*np.sin(5.1*v)
+    green=np.stack((.32+.17*pigment,.43+.21*pigment,.13+.10*pigment),axis=-1)
+    vascular=np.clip(midrib+.76*veins+.42*veinlets,0,1)
+    albedo=green*(1.-.13*vascular[...,None]-.09*capillary[...,None])
+    roughness=.51+.14*(1.-cells)+.12*vascular
+    orm=np.stack((np.ones_like(v),roughness,np.zeros_like(v)),axis=-1)
+    height=.000038+fade*(.00018*midrib+.000074*veins+.000032*veinlets+
+                         .000019*cells+.000028*dome+.000015*capillary+.000014*np.cos(lateral*np.pi))
+    thickness = np.clip(.185 + .65*midrib + .50*veins + .29*veinlets + .13*capillary + .08*dome + .035*cells, 0, 1)
     return albedo, orm, height, thickness
 
 
 def build_tree_materials(out, tex, *, vegetation_root=None):
-    """Return glTF bark, masked sprig, opaque lamina in native mesh group order.
+    """Return glTF bark and opaque lamina in native mesh group order.
 
     `out` is the generated scene directory. `tex(relative_uri)` registers an
     image and returns its glTF textureInfo. The optional vegetation_root is
@@ -140,6 +155,7 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
 
     def relief(name, height, tile, bound):
         # Quantize first: the optical normal and depth rays see the same surface.
+        height = _resize(height.astype(np.float32),512)
         encoded = np.rint(255*np.clip(.5+.5*height/bound, 0, 1))/255
         actual = (encoded*2-1)*bound
         dx = (np.roll(actual,-1,1)-np.roll(actual,1,1))*actual.shape[1]/(2*tile[0])
@@ -157,21 +173,16 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         grain=dict(seed=17829), fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004),
         appearance=dict(pattern="fibresV", strength=.22, chroma=.045, firstScaleMetres=.0009))
 
-    sprig = pbr("Terra apple sprig atlas",copy("apple_leaves_basecolor"),copy("apple_leaves_orm"),
-                copy("apple_leaves_normal"),True)
-    sprig.update(alphaMode="MASK", alphaCutoff=.5)
-    sprig["extras"]["aiverseSubsurface"] = dict(preset="foliage",mode="thin",thinTransmission=.35)
-
-    color, orm, lamina, thickness = _leaf_lamina(source)
+    color, orm, lamina, thickness = _leaf_lamina()
     leaf_bound = .00027
     leaf_n, leaf_h = relief("leaf",lamina, LEAF_TILE, leaf_bound)
     leaf = pbr("Terra apple leaf lamina",image("leaf_basecolor",color),image("leaf_orm",orm),leaf_n,True)
     leaf["extras"]["aiverseMacro"] = dict(version=1, mode="normalHeight", maxDetail=3,
         tileMetres=list(LEAF_TILE), maxDisplacementMetres=leaf_bound, heightTexture=leaf_h,
-        grain=dict(seed=92653), fineRelief=dict(subdivisionsU=4, subdivisionsV=4,
-            amplitudeMetres=.000004, twoSided=True),
-        appearance=dict(strength=.21, chroma=.045, firstScaleMetres=.00016))
-    leaf["extras"]["aiverseSubsurface"] = dict(preset="foliage", mode="thin", thinTransmission=.42,
-        strength=.09, wrap=.20, backlight=.46, color=[.51,.77,.24], thickness=.00024,
+        grain=dict(seed=92653), fineRelief=dict(subdivisionsU=2, subdivisionsV=2,
+            amplitudeMetres=.000001, twoSided=True),
+        appearance=dict(strength=.06, chroma=.02, firstScaleMetres=.00016))
+    leaf["extras"]["aiverseSubsurface"] = dict(preset="foliage", mode="thin", thinTransmission=.59, mfp=[.00018,.00025,.00012],
+        strength=.09, wrap=.20, backlight=.46, color=[.65,.80,.27], thickness=.00024,
         thicknessChannel="r", thicknessTexture=image("leaf_thickness",thickness))
-    return bark, sprig, leaf
+    return bark, leaf
