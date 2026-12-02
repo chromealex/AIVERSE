@@ -2,11 +2,6 @@ name: TerraWeave real Vulkan GLES3 forest acceptance
 
 on:
   workflow_dispatch:
-    inputs:
-      clipmap:
-        description: Run the native mixed-scene receiver acceptance instead of the forest fixture
-        type: boolean
-        default: false
   push:
     branches:
       - integration/terraweave-physis-stage70-20261120
@@ -47,17 +42,7 @@ jobs:
           c++ --version
           ls -l /usr/share/vulkan/icd.d || true
 
-      - name: Build and run the native Vulkan clipmap receiver acceptance
-        if: inputs.clipmap
-        run: |
-          cmake -S . -B build/terrain-receivers -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STRATA=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON
-          cmake --build build/terrain-receivers --target aiverse_terraweave_mixed_luma_scene_vulkan_test --parallel 3
-          build/terrain-receivers/aiverse_terraweave_mixed_luma_scene_vulkan_test --require-device 2>&1 | tee terraweave-clipmap-vulkan.log
-
       - name: Build and run real Vulkan and GLES3 forest acceptance
-        if: ${{ !inputs.clipmap }}
         env:
           AIVERSE_TERRA_LINUX_JOBS: "4"
         run: |
@@ -72,6 +57,5 @@ jobs:
           if-no-files-found: warn
           path: |
             terraweave-linux-sha.txt
-            terraweave-clipmap-vulkan.log
             build/terraweave-linux-gpu/acceptance/
             build/terraweave-linux-gpu/CMakeFiles/CMakeConfigureLog.yaml

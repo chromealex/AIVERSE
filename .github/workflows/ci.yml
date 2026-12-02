@@ -8,6 +8,11 @@ on:
     branches: [main, 'agent-*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      terrain_receivers:
+        description: Run native Vulkan clipmap receiver and Arbor acceptance on Linux x64 GCC
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -52,6 +57,13 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev xvfb mesa-vulkan-drivers
       - name: Configure
         run: cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Native TerraWeave receiver and Arbor acceptance
+        if: inputs.terrain_receivers && matrix.arch == 'x64' && matrix.cc == 'gcc'
+        run: |
+          cmake --build build/linux-release --target aiverse_terraweave_mixed_luma_scene_vulkan_test aiverse_terraweave_arbor_test --parallel 3
+          build/linux-release/aiverse_terraweave_arbor_test
+          build/linux-release/aiverse_terraweave_mixed_luma_scene_vulkan_test --require-device
+
       - name: Build
         run: cmake --build build/linux-release
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
