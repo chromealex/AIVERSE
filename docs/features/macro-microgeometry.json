@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/evidence/macro-sand-grass-20261202/arbor-botanical-charts.webp",
     "tools/renderbench/terra_tree_materials.py",
     "tests/vegetation/terra_tree_materials_test.py",
     "docs/handoffs/pr276-arbor-materials.md",
