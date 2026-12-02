@@ -1,0 +1,14 @@
+{
+  "sha": "8c9bf033ababa685ce642cb5d9908cf2cba80cc1",
+  "argv": [
+    "node",
+    "--expose-gc",
+    "--experimental-strip-types",
+    "--input-type=module",
+    "-e",
+    "\nimport {validateTopology} from \"./apps/studio-web/src/graphs/graphFramework.ts\";\nimport assert from \"node:assert/strict\";\nfor (const size of [128,1024,4096]) {\n const nodes=Array.from({length:size}, (_,i)=>({id:String(i),label:String(i),x:i,y:0,inputs:[{id:\"in\",type:\"float\"}],outputs:[{id:\"out\",type:\"float\"}]}));\n const links=nodes.slice(1).map((n,i)=>({id:\"e\"+i,from:String(i),output:\"out\",to:n.id,input:\"in\"}));\n const view={nodes,links}; const policy={cycles:\"reject\"};\n assert.deepEqual(validateTopology(view,policy),[]);\n const timings=[]; let maxDelta=0; global.gc();\n for(let i=0;i<60;i++){let heap=process.memoryUsage().heapUsed;let start=performance.now();assert.deepEqual(validateTopology(view,policy),[]);timings.push(performance.now()-start);maxDelta=Math.max(maxDelta,process.memoryUsage().heapUsed-heap);}\n timings.sort((a,b)=>a-b);\n links.push({id:\"loop\",from:String(size-1),output:\"out\",to:\"0\",input:\"in\"});assert(validateTopology(view,policy).some(x=>x.code===\"cycle\"));\n console.log(JSON.stringify({nodes:size,measured:timings.length,p50Ms:timings[29],p95Ms:timings[56],maxObservedHeapDeltaBytes:maxDelta,cycleRejected:true}));\n}"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-graph-topology-scale-dec02.log.txt",
+  "sha256": "b950f7619355ade508359dd4b1f93b11df133178fdc4201c1c419909c699ed1f"
+}

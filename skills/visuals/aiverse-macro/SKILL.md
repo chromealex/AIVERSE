@@ -5,6 +5,41 @@ description: Author and integrate MACRO virtual material microgeometry for sand,
 
 # MACRO
 
+## Author a physical material through MCP
+
+Start with `macro_material_templates {}`. Each entry supplies an editable
+`graph` and its native `profile`. The two `tileMetres` values describe the
+width and height of one UV repeat. `maxDisplacementMetres` is the physical
+displacement bound. Inspect those values before choosing a starter.
+
+For example, to make a material for woody scales:
+
+1. Select the entry whose name is "macro_bark". Edit its graph if the fibre size or relief
+   depth should differ. Pass the edited document to `texture_graph_validate`
+   as `graph`. To keep the source editable, save it with `texture_graph_set`
+   using a new name such as `cone_scale_source`.
+2. Call `texture_graph_bake_set` with that same graph and a fresh
+   `textureName`, for example `cone_scale_maps`. This writes the maps and
+   their manifest. Use an existing library material as the base, or create
+   one with `material_set` and the desired colour and roughness.
+3. Call `texture_graph_material_variant` with
+   `{"base":"wood","textureName":"cone_scale_maps","materialName":"cone_scale","macroSurface":true}`
+   when your base is named `wood`. Use `material_get {"name":"cone_scale"}`
+   to inspect the saved normal map, physical height map and tile dimensions.
+4. Use `model_info` to identify the target in your project. Call
+   `material_apply` with its type, node and the new material name.
+   Review the surface from a middle distance for pigment, then at millimetre
+   distance with MACRO on/off for the relief. Keep the same camera and light.
+
+The authored gallery cones use their own shared procedural pigment, normal
+and height maps. Their cut edges and overlaps remain geometry. See
+`tools/renderbench/terra_cone_material.py` and
+`docs/evidence/terra-cone-scale-macro/measurements.json` for the four-species example.
+
+Run `tools/macro/check_material_authoring.py BINARY ENGINE SHOWCASE SCRATCH`
+with Python to exercise the MCP workflow in a temporary project and verify
+the material and graph after restarting the native server.
+
 Read docs/macro.md, docs/features/macro-microgeometry.json and the latest
 docs/handoffs/macro-stage*.md. Current source includes opt-in renderer tile replay, material authoring and resident relief; full native build, GPU parity and measured performance remain pending. Do not claim rendered grains or GPU performance from virtual counts or encoded work.
 
