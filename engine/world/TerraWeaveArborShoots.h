@@ -64,7 +64,7 @@ inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const Shoo
     const bool tip=form.habit==H::Tuft||form.habit==H::Spur||form.habit==H::PairedSpur;
     const bool needles=form.widthCm<.5f;
     const int nodes=form.habit==H::PairedSpur?2:tip?(form.habit==H::Tuft?14:5)+int(shootUnit(seed,1)*3):
-        needles?9+int(shootUnit(seed,1)*5):3+int(shootUnit(seed,1)*3);
+        form.habit==H::RadialNeedle?17+int(shootUnit(seed,1)*6):needles?9+int(shootUnit(seed,1)*5):3+int(shootUnit(seed,1)*3);
     const float phase=6.2831853f*shootUnit(seed,2);
     for(int node=0;node<nodes;++node) {
         const float u=(node+.2f+.5f*shootUnit(seed,20+node))/nodes;
@@ -78,7 +78,11 @@ inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const Shoo
             if(form.habit==H::FlatNeedle)azimuth=phase+(node%2)*3.14159265f+.22f*shootUnit(id,1);
             if(form.habit==H::Fascicle)azimuth+=member*.38f;
             const V3 radial=shootRadial(tangent,azimuth);
-            V3 direction=normalize(radial+tangent*(needles?.65f:.28f)+V3{0,form.habit==H::Pendulous?-.67f:.12f,0});
+            // The pine fascicle bends towards the terminal bud; the soft
+            // needles of a larch rosette spread upwards from a short shoot.
+            const float advance=form.habit==H::Fascicle?1.45f:needles?.65f:.28f;
+            const float lift=form.habit==H::Tuft?.55f:form.habit==H::Pendulous?-.67f:.12f;
+            V3 direction=normalize(radial+tangent*advance+V3{0,lift,0});
             const V3 side=normalize(cross(direction,tangent));
             const float scale=.82f+.32f*shootUnit(id,3);
             layout.leaves.push_back({id,index,station,at,direction,side,form.bladeCm*scale,
