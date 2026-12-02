@@ -5,6 +5,7 @@
 #endif
 #include "engine/view/game/GamePlanetRender.h"
 #include "engine/world/PlanetSnowFineMeshSet.h"
+#include "engine/render/MacroSnowDepthCoating.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -94,17 +95,17 @@ int main(){
     game::BodyDef def;def.id="planet";def.radius=100_fx;def.faceSize=8;
     source->bodies.push_back(def);source->build();
     auto geometry=std::make_shared<game::Surface>(*source);
-    for(auto& h:geometry->corners)h=int16_t(h+16);
+    for(auto& h:geometry->corners)h=int16_t(h+1);
     const auto& cube=source->cubeOf(0);
     tw::PlanetSnowChord chord;
     for(int y=0;y<2;++y)for(int x=0;x<2;++x){
         const auto radius=def.radius+Fixed::fromRatio(geometry->corner(0,0,3+x,3+y),16);
         chord.top[size_t(y*2+x)]=tw::planetSnowPoint(cube.cornerDir(0,3+x,3+y)*radius);
-        chord.depthRaw[size_t(y*2+x)]=tw::planetSnowMeshOne;
+        chord.depthRaw[size_t(y*2+x)]=tw::planetSnowMeshOne/16;
     }
     auto cell=tw::buildPlanetSnowCellMesh(8,0,[&](uint32_t u,uint32_t v){
         const auto up=cube.dirFromFace(0,3_fx+Fixed::fromRaw(u),3_fx+Fixed::fromRaw(v));
-        const int64_t depth=(u&&v&&u<tw::planetSnowMeshOne&&v<tw::planetSnowMeshOne)?-Fixed::kOne/4:0;
+        const int64_t depth=(u&&v&&u<tw::planetSnowMeshOne&&v<tw::planetSnowMeshOne)?-Fixed::fromRatio(9,160).raw:0;
         return chord.sample(u,v,tw::planetSnowPoint(up),depth);
     });assert(cell);
     auto fine=std::make_shared<tw::PlanetSnowFineMeshSet>();fine->geometry=geometry;
@@ -130,6 +131,10 @@ int main(){
         for(size_t i=0;i<mesh->vertices.size();++i){
             float xyz[3];std::memcpy(xyz,vb.data()+i*stride,sizeof xyz);
             for(size_t d=0;d<3;++d)assert(xyz[d]==float(Fixed::fromRaw(mesh->vertices[i].sample.position[d]).toDouble()));
+            uint32_t color=0;std::memcpy(&color,vb.data()+i*stride+2*sizeof(render::float3),sizeof color);
+            uint8_t expected=0;
+            assert(render::macro::snowOpticalByteFromDepth(float(mesh->vertices[i].sample.depthRaw)/tw::planetSnowMeshOne,{},expected));
+            assert(uint8_t(color>>24)==expected);
         }
         triangles+=mesh->indices.size()/3;
     }
