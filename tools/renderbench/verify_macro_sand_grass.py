@@ -117,12 +117,12 @@ def check_bark_maps(scene, model, material, species):
     colour = pixels(pbr["baseColorTexture"], "basecolor")
     normal = pixels(material["normalTexture"], "normal")
     height = pixels(macro["heightTexture"], "height")
-    require(colour.shape == (2048,2048,3) and np.ptp(colour) > 40 and
-            normal.shape == (512,512,3) and height.shape == (512,512) and np.ptp(height) > 25,
+    require(colour.shape == (4096,4096,3) and np.ptp(colour) > 40 and
+            normal.shape == (2048,2048,3) and height.shape == (2048,2048) and np.ptp(height) > 25,
             "bark texture data")
     metres = (height.astype(float)/255*2-1)*macro["maxDisplacementMetres"]
-    dx = (np.roll(metres,1,1)-np.roll(metres,-1,1))*512/(2*BARK_TILE[0])
-    dy = (np.roll(metres,1,0)-np.roll(metres,-1,0))*512/(2*BARK_TILE[1])
+    dx = (np.roll(metres,1,1)-np.roll(metres,-1,1))*2048/(2*BARK_TILE[0])
+    dy = (np.roll(metres,1,0)-np.roll(metres,-1,0))*2048/(2*BARK_TILE[1])
     direction = np.stack((dx,dy,np.ones_like(dx)),axis=-1)
     expected = np.rint(127.5*(1+direction/np.linalg.norm(direction,axis=-1,keepdims=True)))
     require(np.max(np.abs(normal-expected)) <= 1, "bark optical normal and signed height disagree")

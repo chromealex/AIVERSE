@@ -194,7 +194,8 @@ def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
 
     def save(name, field):
         path = dest/("terra_"+species+"_"+name+".png")
-        Image.fromarray(np.uint8(np.rint(255*np.clip(field,0,1)))).save(path)
+        data = field if field.dtype == np.uint8 else np.uint8(np.rint(255*np.clip(field,0,1)))
+        Image.fromarray(data).save(path)
         return tex("textures/"+path.name)
 
     def material(label, color, orm, height, tile, bound, thickness=None):
