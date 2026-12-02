@@ -298,7 +298,32 @@ static void testThinMacroShaderComposition(){
     }
 }
 
+static void testParticleMixImport(){
+    const auto load=[](const std::string& fields,const std::string& secondary="{}"){
+        std::vector<std::string> warnings;
+        return importMaterial(R"({"extras":{"aiverseMacroParticleMix":)"+fields+"}},"+secondary,warnings);
+    };
+    auto pair=load(R"({"version":1,"material":1,"fraction":0.25,"weightSource":"COLOR_0.a","cellMetres":0.002,"seed":4294967295})");
+    assert(pair&&pair->materials.size()>=2);
+    const auto& mix=pair->materials[0].macroParticleMix;
+    assert(mix.material==1&&mix.vertexAlpha&&mix.seed==UINT32_MAX&&mix.fraction==.25f&&near(mix.cellMetres,.002f));
+    assert(pair->materials[0].macro.tileMetresU==1.f&&pair->materials[0].macro.tileMetresV==1.f);
+    assert(mergeStaticPrimitives(*pair,{}).reason=="MACRO surface identity");
+    for(const char* fields:{
+        R"({"version":1,"material":0})", R"({"version":1,"material":2})",
+        R"({"version":2,"material":1})", R"({"version":1,"material":1,"fraction":1.1})",
+        R"({"version":1,"material":1,"cellMetres":0})", R"({"version":1,"material":1,"seed":-1})",
+        R"({"version":1,"material":1,"weightSource":"invalid"})"}){
+        pair=load(fields);
+        assert(pair&&pair->materials[0].macroParticleMix.material==-1);
+    }
+    for(const char* second:{R"({"alphaMode":"BLEND"})",R"({"extras":{"aiverseMacroParticleMix":{"version":1,"material":0}}})"}){
+        pair=load(R"({"version":1,"material":1})",second);
+        assert(pair&&pair->materials[0].macroParticleMix.material==-1);
+    }
+}
 int main(){
+    testParticleMixImport();
     testProjectedDetail();
     testThinMacroShaderComposition();
     testMacroFocus();
