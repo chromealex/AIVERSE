@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5ed894ee69">
+<link rel="stylesheet" href="style.css?v=fef98c1ef9">
 </head>
 <body>
 <header class="top">
@@ -302,7 +302,7 @@
 <ul><li>Build a grid with <code>buildVolumeGrid(area, cellSize, agentRadius, obstacleBoxes)</code>; rebuild when obstacles change.</li><li><code>findVolumePath(grid, start, goal, maxExpanded)</code> returns smoothed waypoints; <code>partial</code> when the expansion budget ran out.</li><li><code>flockSteer(config, self, neighbours, goal, obstaclePush)</code> gives a bounded acceleration for fleets and swarms.</li><li><code>formationSlot3D(leader, yaw, pitch, offset)</code> rotates formation offsets in 3D for ships and aircraft.</li></ul>
 <p>Limits: Dense grid (up to 4M cells); no hierarchical or streamed volumes yet.</p>
 <h3 id="destructible-structures-structure-destruction-010-f3">Destructible structures (structure-destruction 0.1.0, F3)<a class="anchor" href="#destructible-structures-structure-destruction-010-f3" aria-label="#">#</a></h3>
-<p><code>libraries/include/aiverselib/mechanics/StructureDestruction.h</code>, target <code>AIVERSE::lib_structure_destruction</code>, skill <code>skills/gameplay/aiverse-structure-destruction/SKILL.md</code>.</p>
+<p><code>engine/mechanics/StructureDestruction.h</code>, target <code>AIVERSE::lib_structure_destruction</code>, skill <code>skills/gameplay/aiverse-structure-destruction/SKILL.md</code>.</p>
 <p>Destructible structures of box pieces: area damage, fracture into fragments, support graph collapse, authoritative debris and dirty regions for collision/navmesh/visibility.</p>
 <ul><li>Add pieces with <code>addPiece</code> (anchored pieces hold the structure; optional fracture grid and threshold).</li><li>Every tick: <code>stepStructure(config, state, tick, dt, damage)</code>. Apply <code>report.removed</code> / <code>report.added</code> to collision, rebuild navmesh and visibility inside <code>report.dirty</code>.</li><li>Debris bodies are authoritative (gravity, bounce, rest, lifetime): replicate <code>report.spawned</code> or the whole state; Box3D may add visual detail only.</li><li>Use with PHYSIS fracture events (engine/physis/PhysisFractureOutbox.h) and physical-interactions breakables for single objects.</li><li>Persist with mechanics::save/load (kind 202).</li></ul>
 <p>Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.</p>
@@ -322,7 +322,7 @@
 <ul><li>Define <code>QuestDefs</code> (stages with objectives listening to event keys, branches, nextStage, time limits).</li><li>Each tick <code>stepQuests(defs, log, tick, commands, events)</code>; events are (key, amount) facts from the game (kills, items, places, dialogue).</li><li>Commands: Start, Abandon, Fail, Choose (branch), Track. The returned entries are new journal lines for the UI; <code>log.journal</code> keeps the last 512.</li><li>After loading a save with newer definitions call <code>migrateQuests(defs, log, tick)</code>.</li><li>Persist QuestLog (kind 207). Combine with narrative-graphs for dialogue and objectives for markers.</li></ul>
 <p>Limits: No quest UI widgets yet; journal text is content.</p>
 <h3 id="wounds-and-diseases-wounds-disease-010-s1">Wounds and diseases (wounds-disease 0.1.0, S1)<a class="anchor" href="#wounds-and-diseases-wounds-disease-010-s1" aria-label="#">#</a></h3>
-<p><code>libraries/include/aiverselib/mechanics/WoundsDisease.h</code>, target <code>AIVERSE::lib_wounds_disease</code>, skill <code>skills/gameplay/aiverse-wounds-disease/SKILL.md</code>.</p>
+<p><code>engine/mechanics/WoundsDisease.h</code>, target <code>AIVERSE::lib_wounds_disease</code>, skill <code>skills/gameplay/aiverse-wounds-disease/SKILL.md</code>.</p>
 <p>Wounds by type and body part with bleeding, pain, healing, infection and treatments; diseases with incubation, symptoms, contagion, cures and immunity.</p>
 <ul><li>Data: <code>HealthData</code> (wound types, diseases, seed).</li><li>Each tick <code>stepHealth(data, state, tick, newWounds, treatments, contacts)</code>; contacts are pairs of bodies close enough to infect this tick.</li><li>Outputs per body: blood, pain, penalty (0..1000), bleeding and death; feed them into Survival.h and movement/work speed.</li><li>Rolls are hashed from (seed, tick, body, id): results do not depend on processing order.</li><li>Persist HealthState (kind 208).</li></ul>
 <p>Limits: No per-limb loss of function; medical UI is not included.</p>
@@ -342,7 +342,7 @@
 <ul><li>Fluid: <code>FluidNetwork</code> (nodes, pipes); each tick <code>stepFluid(network, state, tick)</code>; valves in <code>state.valves</code>; report has flow per pipe, delivered/shortfall per sink, spill.</li><li>Heat: <code>HeatNetwork</code> (rooms, links, devices); each tick <code>stepHeat(network, state, tick, outdoorMilliDegrees)</code>; doors in <code>state.doorOpen</code>, devices in <code>state.deviceOn</code>.</li><li>Electricity stays in ColonyPower.h; item transport in production-networks.</li><li>Persist FluidState (kind 211) and HeatState (kind 212).</li></ul>
 <p>Limits: Pressure is a relaxed approximation, not a hydraulic solver; no gas mixing.</p>
 <h3 id="railways-and-block-signals-railways-010-c2">Railways and block signals (railways 0.1.0, C2)<a class="anchor" href="#railways-and-block-signals-railways-010-c2" aria-label="#">#</a></h3>
-<p><code>libraries/include/aiverselib/mechanics/Railways.h</code>, target <code>AIVERSE::lib_railways</code>, skill <code>skills/gameplay/aiverse-railways/SKILL.md</code>.</p>
+<p><code>engine/mechanics/Railways.h</code>, target <code>AIVERSE::lib_railways</code>, skill <code>skills/gameplay/aiverse-railways/SKILL.md</code>.</p>
 <p>Trains on a track graph with block signalling, acceleration and braking, looping routes and station stops with dwell times.</p>
 <ul><li>Segments carry length, speed limit, block and station. <code>placeTrains(network, trains)</code> reserves starting blocks.</li><li>Each tick <code>stepRail(network, trains, state, tick, dt)</code>; trains enter the next block only when it is free (lowest id first), brake in time and wait at the signal.</li><li>Arrived/Departed events at stations are where the owner loads and unloads cargo.</li><li>Persist RailState (kind 213).</li></ul>
 <p>Limits: No junction pathfinding (routes are explicit), no chain signals, no train length.</p>
@@ -427,5 +427,5 @@ else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();locatio
 document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
 document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
 </script>
-<script src="demo-player.js?v=4b861ac59e" defer></script></body>
+<script src="demo-player.js?v=d9713ed8dc" defer></script></body>
 </html>

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T13:06:32+00:00",
+ "generated": "2026-12-02T20:04:20+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -153,6 +153,74 @@
     }
    ],
    "author": "render"
+  },
+  {
+   "id": "2026-12-02-render-macro-material-guide",
+   "date": "2026-12-02",
+   "system": "render",
+   "title": "What goes into a MACRO material and how to size its maps",
+   "summary": "Which maps do sand, bark and cone scales need? Explore the four MACRO modes and work out how many texels describe a groove on a spruce cone scale.",
+   "body": [
+    "The base material supplies colour or albedo, roughness and metallic response. In glTF, version 1 of material.extras.aiverseMacro adds physical dimensions and a method for building relief. The same material serves both wide shots and close-ups.",
+    "off. Only the base material is active. No additional MACRO maps are required.",
+    "normal. Supply a tangent-space normal map. During preparation, the engine reconstructs a repeating height field from its slopes. This works when the grooves are described by normals alone.",
+    "normalHeight. Supply a normal map and a linear height map with matching dimensions, UVs and repeat. The red channel R encodes displacement in metres as (2R − 1) × maxDisplacementMetres. A value of 0.5 lies on the original surface.",
+    "granular. The normal map describes the substrate. The engine places procedural particles on top. An explicit substrate height map is optional. The grains themselves require no texture.",
+    "Three settings govern scale and detail. tileMetres gives the width and height of a repeat in metres along U and V. maxDisplacementMetres bounds the offset from the base. maxDetail, from 1 to 3, caps detail. The active tier depends on projected size and the rendering budget.",
+    "Within grain, seed makes placement repeatable, layoutVersion selects a distribution and density controls coverage from 0 to 1. cellMetres sets cell spacing. minDiameter, maxDiameter and maxHeight specify particle dimensions in metres. minAspect controls proportions and microShadowStrength controls microshadow intensity.",
+    "appearance varies pattern and tint across physical scales, along with roughness and anisotropy. coating adds surface treatments such as dust or wetness. In normalHeight, fineRelief adds small-scale relief with adjustable amplitude and subdivisions along U and V. The transmission block is available for normal at maxDetail = 1 and controls thickness, absorption and refractive index.",
+    "Choose resolution from the smallest feature you want to resolve. CPU height reconstruction currently takes a working tile of 2–512 texels per axis. Larger sources need a suitable mip level or height prepared offline. Explicit GPU height in normalHeight supports 2–2048 texels per axis. The granular substrate tops out at 512. Albedo has a separate resolution budget.",
+    "On the spruce cone, geometry defines the scale edge. Three procedural 1024 × 1024 maps supply pigment, normals and height over a 16 × 16 mm repeat. Roughness is 0.84 and metallic is 0. Displacement is bounded at ±0.063 mm for spruce and ±0.11 mm for pine. One texel spans 15.6 µm, so a 0.1 mm groove gets about six texels. Stretch the same image over 25 cm and each texel spans 0.244 mm, too wide to resolve the groove."
+   ],
+   "status": "experimental",
+   "verified": "Settings were checked against the importer and the cone material generator. The image was captured in the native Metal demo on Mac.",
+   "limits": "This describes the MACRO development branch. Resolution limits apply to the individual relief paths.",
+   "branch": "integration/pr276-macro-grass-20261202",
+   "commit": "9eca77116",
+   "author": "AIVERSE",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
+     "caption": "A spruce cone scale in a 4 mm field of view. The height map defines the longitudinal ridges."
+    }
+   ],
+   "links": [
+    {
+     "title": "Генератор материала шишки, Cone material generator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/9eca77116a306fad1e0fc2ea9223a1d1bbf55bab/tools/renderbench/terra_cone_material.py"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-museum-lighting",
+   "date": "2026-12-02",
+   "system": "render",
+   "status": "in-progress",
+   "title": "Lighting the museum ramp",
+   "summary": "Vertical fixtures wash the concrete wall with light. The strip beneath the handrail lights the kerb and floor along the spiral.",
+   "body": [
+    "Tube lights follow the curved handrail up the stairs to the roof. Tree shadows and English exhibit signs are visible at the entrance to Hall 2.",
+    "Opening the museum starts a walk. Camera stills and offline shader preparation are available separately.",
+    "Across seven rooms, 57 tube lights follow their fixture meshes. Four ceiling fixtures and two exhibit strips illuminate the concrete, clothing and plinths in Hall 6.",
+    "At the range counter, E picks up and returns the pistol. Recorded CC0 sounds distinguish both actions, both switch positions and two shot variants."
+   ],
+   "verified": "Captured on Apple M3 Ultra using Metal with a fixed camera and exposure.",
+   "limits": "The fixtures use Luma compute shaders in the native renderbench. WebGL2 lacks this lighting path.",
+   "media": [
+    {
+     "src": "../media/docs/evidence/museum-final-20261202/wall-and-rail-lit.jpg",
+     "caption": "Light on the wall and kerb beside Hall 2."
+    },
+    {
+     "src": "../media/docs/evidence/museum-final-20261202/range-after.jpg",
+     "caption": "Ceiling strips and wall lights illuminate the figures and plinths in Hall 6."
+    },
+    {
+     "src": "../media/docs/evidence/museum-final-20261202/rack-returned.jpg",
+     "caption": "The counter after returning the item in walk mode."
+    }
+   ],
+   "links": []
   },
   {
    "id": "2026-12-02-macro-sand-grain-distance",
