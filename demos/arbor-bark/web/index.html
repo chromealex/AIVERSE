@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arbor · Apple bark</title><link rel="icon" href="data:,">
+<style>html{color-scheme:dark}body{max-width:60rem;margin:auto;padding:1rem;background:#191714;color:#f6eee5;font:16px/1.5 system-ui}h1{font-size:clamp(1.7rem,5vw,3rem);margin:.2em 0}canvas{display:block;width:100%;height:auto;background:#23211f}fieldset{display:flex;flex-wrap:wrap;gap:1.75rem;border:0;padding:1rem 0}label{display:grid}input{accent-color:#dbb17b}</style>
+<h1 data-ru="Кора яблони">Apple bark</h1><canvas width="840" height="480" aria-label="Apple bark surface"></canvas>
+<fieldset disabled><label><span data-ru="Угол осмотра">Viewing angle</span><input id="tilt" type="range" min="0" max="72" value="34"></label>
+<label><span data-ru="Направление света">Light direction</span><input id="light" type="range" min="-180" max="180" value="35"></label>
+<label><span data-ru="Ширина поля, мм">Field width (mm)</span><input id="width" type="range" min="6" max="42" value="26"></label>
+<label><span data-ru="Нормали">Surface normals</span><input id="normals" type="checkbox" checked></label>
+<label><span data-ru="Высота">Relief height</span><input id="height" type="checkbox" checked></label></fieldset>
+<p role="status">Loading the bark maps…</p><script type="module" src="viewer.js"></script>
