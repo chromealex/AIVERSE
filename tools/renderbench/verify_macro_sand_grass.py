@@ -14,6 +14,69 @@ def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
 
+def check_root_ground(gltf, array, manifest, rig):
+    """Check root burial and both material boundaries against indexed terrain."""
+    sections=manifest["trailSections"]
+    roots=np.array([node["pivot"] for node in rig["nodes"]])
+    ground=np.full(len(roots),-np.inf)
+    boundaries={"Sand":{},"MeadowL":{},"MeadowR":{}}
+    for node in gltf["nodes"]:
+        name=node["name"].split("_")[0]
+        if name not in boundaries:
+            continue
+        require(set(node)=={"name","mesh"},"ground fixture expects world-space mesh vertices")
+        mesh=gltf["meshes"][node["mesh"]]
+        for prim in mesh["primitives"]:
+            pos=array(prim["attributes"]["POSITION"]).astype(float)
+            tri=pos[array(prim["indices"]).reshape(-1,3)]
+            mat=gltf["materials"][prim["material"]]["extras"]["aiverseMacro"]
+            require(mat==manifest["sandProfile" if name=="Sand" else "soilProfile"],
+                    "incorrect material on terrain strip")
+            by_z=boundaries[name]
+            for z in np.unique(pos[:,2]):
+                row=pos[pos[:,2]==z]
+                ends=(row[np.argmin(row[:,0])],row[np.argmax(row[:,0])])
+                if z in by_z:
+                    require(np.array_equal(ends,by_z[z]),"ground strip changes at chunk boundary")
+                by_z[z]=ends
+            if name=="Sand":
+                continue
+            inside=(roots[:,2]>=pos[:,2].min())&(roots[:,2]<=pos[:,2].max())
+            ids=np.flatnonzero(inside)
+            if not len(ids):
+                continue
+            for a,b,c in tri:
+                lo=np.minimum(np.minimum(a,c),b);hi=np.maximum(np.maximum(a,c),b)
+                cand=ids[(roots[ids,0]>=lo[0])&(roots[ids,0]<=hi[0])&
+                         (roots[ids,2]>=lo[2])&(roots[ids,2]<=hi[2])]
+                if not len(cand):
+                    continue
+                x,z=(roots[cand]-a)[:,[0,2]].T
+                ab,ac=b-a,c-a
+                det=ab[0]*ac[2]-ac[0]*ab[2]
+                if det==0:
+                    continue
+                u=(x*ac[2]-z*ac[0])/det;v=(z*ab[0]-x*ab[2])/det
+                hit=(u>=-1.e-9)&(v>=-1.e-9)&(u+v<=1.+1.e-9)
+                selected=cand[hit]
+                ground[selected]=np.maximum(ground[selected],a[1]+u[hit]*ab[1]+v[hit]*ac[1])
+    require(all(len(rows)==len(sections) for rows in boundaries.values()),"missing terrain rows")
+    for section in sections:
+        z=np.float32(section["z"])
+        left,right=boundaries["Sand"][z]
+        for point,adjacent,key in [(left,boundaries["MeadowL"][z][1],"left"),
+                                   (right,boundaries["MeadowR"][z][0],"right")]:
+            expected=np.float32([section[key],section["y"],section["z"]])
+            require(np.array_equal(point,adjacent) and np.allclose(point,expected,rtol=0,atol=2.e-6),
+                    "trail/soil seam or terrain manifest disagrees with actual vertices")
+    burial=ground-roots[:,1]
+    require(np.isfinite(ground).all() and burial.min()>manifest["soilProfile"]["maxDisplacementMetres"]
+            and np.all(np.array([node["tip"][1] for node in rig["nodes"]])>ground),
+            "root fails to span actual meadow surface and relief envelope")
+    print(f"ROOTS PASS: {len(roots)} crossing soil, burial {burial.min()*1000:.3f}.."
+          f"{burial.max()*1000:.3f} mm, {2*len(sections)} welded section ends")
+
+
 def assets(scene):
     m = read(scene/"asset-manifest.json")
     g = read(scene/"scene.gltf")
@@ -79,9 +142,14 @@ def assets(scene):
             and 0<len(rig["nodes"])<=65534, "wind rig node coverage")
     section_z = [section["z"] for section in m["trailSections"]]
     section_y = [section["y"] for section in m["trailSections"]]
+    left_edge=[section["left"] for section in m["trailSections"]]
+    right_edge=[section["right"] for section in m["trailSections"]]
     for node in rig["nodes"]:
         pivot, tip = np.asarray(node["pivot"]), np.asarray(node["tip"])
         ground_y = np.interp(pivot[2],section_z,section_y)
+        left=np.interp(pivot[2],section_z,left_edge)
+        right=np.interp(pivot[2],section_z,right_edge)
+        require(pivot[0]<left or pivot[0]>right,"root planted outside soil")
         require(pivot[1] < ground_y - .0003 and tip[1] > ground_y,
                 "grass root must cross the soil at grain scale")
         require(np.isfinite(pivot).all() and np.isfinite(tip).all() and
@@ -115,6 +183,7 @@ def assets(scene):
         dtype = "<u4" if a["componentType"]==5125 else "<f4"
         return np.frombuffer(blob, dtype=dtype, count=a["count"]*nc,
                              offset=view["byteOffset"]).reshape(-1,nc)
+    check_root_ground(g,array,m,rig)
     checked = 0
     terrain_checked=0
     wind_names=set(auto["modelWindRig"]["materials"])
@@ -184,8 +253,8 @@ def assets(scene):
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
     profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
-    require(len(profiles) == 4 and [x["mode"] for x in profiles].count("granular") == 1
-            and [x["mode"] for x in profiles].count("normalHeight") == 3, "import profiles")
+    require(len(profiles) == 5 and [x["mode"] for x in profiles].count("granular") == 1
+            and [x["mode"] for x in profiles].count("normalHeight") == 4, "import profiles")
     for profile in profiles:
         if profile["mode"] == "granular":
             grain=profile["grain"]
@@ -194,6 +263,12 @@ def assets(scene):
                     <=grain["maxDiameter"]<=2.*grain["cellMetres"]
                     and m["sandSitesPerSquareMetre"]>=3.8e7,
                     "dense overlapping granular layout")
+        elif profile==m["soilProfile"]:
+            height=g["textures"][profile["heightTexture"]["index"]]["source"]
+            require(profile["mode"]=="normalHeight" and profile["maxDetail"]==2
+                    and 0<profile["maxDisplacementMetres"]<.0008
+                    and g["images"][height]["uri"]==m["maps"]["soil_height"]["uri"]
+                    and m["maps"]["soil_height"]["runtimeBound"],"root soil MACRO height field")
         else:
             fine=profile["fineRelief"]
             require(profile["heightTexture"]["index"] < len(g["textures"])
@@ -218,7 +293,7 @@ def captures(folder, cameras):
             stem = folder/("%02d-%s"%(i, mode))
             report = read(stem.with_suffix(".json"))
             require(report.get("complete") is True, "incomplete native report "+str(stem))
-            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 4,
+            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 5,
                     "invalid MACRO import / mode "+str(stem))
             require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu"
                     and report.get("windRigMaterials")==3 and report.get("windRigNodes",0)>3000,

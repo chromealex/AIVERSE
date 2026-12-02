@@ -83,7 +83,7 @@ actual image darkening and shadow world texel size, not merely a draw counter.
 
 All generated PBR PNGs are 512x512. BaseColor sRGB, normal/height/ORM linear.
 World-space vertex tint supplies broad sand/soil variation without changing
-MACRO's periodic metric normal chart. The soil has its own textured material.
+MACRO's periodic metric normal chart. The meadow uses dry, compacted earth with patches of angular mineral grit. Its 31.25 mm tile binds signed height, tangent normals, albedo and roughness from the same material field. The M2 relief bound is 0.55 mm. Roots cross the indexed meadow mesh below that envelope. The sand shoulder meets the meadow along the same serialized vertex rows. Free-flight clearance follows each ground material’s own maximum upward relief plus the camera near-plane allowance.
 ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
 reserves the occlusion texture slot for its authored thickness image.
 

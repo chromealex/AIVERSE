@@ -3,6 +3,11 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "tools/renderbench/soil_surface.py",
+    "apps/renderbench/ShadowGeometry.h",
+    "tests/render/macro_review_ground.cpp",
+    "docs/evidence/macro-sand-grass-20261202/root-soil-low-comparison.webp",
+    "docs/evidence/macro-sand-grass-20261202/root-soil-grit.webp",
     "docs/handoffs/pr276-soil-contact-20261202.md",
     "engine/render/Shaders.h",
     "demos/macro-sand-grass/run.command",

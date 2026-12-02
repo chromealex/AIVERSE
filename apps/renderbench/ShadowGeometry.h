@@ -41,4 +41,22 @@ inline void appendCollisionGeometry(render::StaticShadowGeometry& out, const ren
     }
 }
 
+// Each review floor keeps its own vertical material envelope. Existing
+// collision callers continue to receive the authored base geometry.
+inline void appendReviewGroundGeometry(render::StaticShadowGeometry& out,const render::Model& model,
+                                       std::span<const std::string> materials,float minimumClearance){
+    for(const auto& name:materials){
+        bool matched=false;
+        float relief=0.f;
+        for(const auto& m:model.materials)if(m.name==name){
+            matched=true;
+            if(m.macro.mode!=render::macro::MaterialMode::Off)
+                relief=std::max(relief,m.macro.maxDisplacementMetres);
+        }
+        if(!matched)throw std::runtime_error("review ground material missing: "+name);
+        const float lift=std::max(0.f,relief-minimumClearance);
+        appendCollisionGeometry(out,model,render::mat4::translate({0,lift,0}),{&name,1});
+    }
+}
+
 }
