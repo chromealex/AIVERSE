@@ -72,7 +72,10 @@
     "tools/render/gen_subsurface_presets.py",
     ".github/workflows/ci.yml",
     "docs/agent-handoffs/subsurface-birch-web-20261202.md",
-    "docs/evidence/subsurface-studio-foliage-inspector.webp"
+    "docs/evidence/subsurface-studio-foliage-inspector.webp",
+    "docs/evidence/macro-graph-linux-dec02.json",
+    "docs/evidence/subsurface-android-gles-dec02.json",
+    "docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg"
   ],
   "traits": {
     "editable": true,
@@ -169,10 +172,14 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux GLES3 (EGL llvmpipe) and Vulkan (lavapipe incl. ray query) PASS. Metal: MSL raster permutation and RT kernel text only, not compiled; Android/web untested.",
+      "status": "pass",
+      "note": "Linux GLES3 (EGL llvmpipe) and Vulkan (lavapipe incl. ray query) PASS. Metal: MSL raster permutation and RT kernel text only, not compiled; Android/web untested.\n2026-12-02 acceptance: Linux native GLES3 and Vulkan rendered the materials, and Mac Metal rendered the mapped backlit foliage in the field devlog. Chrome WebGL2 and Android ARM64 API-30 EGL rendered the same production shader with actual birch charts. Android measured 28,980 changing tissue pixels with mean green increase 156.09/255; the emulator used ANGLE/SwiftShader.",
       "evidence": [
-        "docs/evidence/subsurface-linux-gate-20261130.json"
+        "docs/evidence/subsurface-linux-gate-20261130.json",
+        "docs/evidence/macro-graph-linux-dec02.json",
+        "docs/evidence/subsurface-android-gles-dec02.json",
+        "docs/agent-handoffs/subsurface-birch-web-20261202.md",
+        "docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg"
       ]
     },
     "dependencies": {
