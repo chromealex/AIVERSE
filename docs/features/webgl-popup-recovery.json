@@ -10,7 +10,8 @@
     "platform/web/shell.html",
     "apps/catalogview/shell.html",
     "docs/agent-handoffs/webgl-popup-recovery-20261202.md",
-    "docs/features/webgl-popup-recovery.json"
+    "docs/features/webgl-popup-recovery.json",
+    "tests/site_webgl_popup.mjs"
   ],
   "traits": {
     "editable": false,
@@ -101,7 +102,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Existing site test plus injected startup failure and repeat open browser test.",
+      "note": "Run repository publication tests and browser fixture with intentional invalid shader, bounded retry, GPU release, actual pixel readback, and manual reduced-resolution mode.",
       "evidence": []
     },
     "handoff": {
