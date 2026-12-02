@@ -323,10 +323,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification. Linux ARM64 native focused tests passed on ad5786f5a. Windows execution remains open.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
+      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification. Linux ARM64 native focused tests passed on ad5786f5a. Windows execution remains open.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN. Native Mac x86_64 on Apple Silicon passed physics collision and six Metal scenarios on 33eff05c7.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
-        "docs/evidence/integration-ad5786f5a-linux.log.txt"
+        "docs/evidence/integration-ad5786f5a-linux.log.txt",
+        "docs/evidence/planet-caverns-macro-integration-mac.json"
       ]
     },
     "dependencies": {
@@ -362,7 +363,8 @@
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
         "docs/agent-handoffs/feature-gate-planet-readiness-workloads-2026-11-25.md",
         "docs/evidence/studio-play-ad676e70c/caverns.png",
-        "docs/evidence/integration-ad5786f5a-graphs.log.txt"
+        "docs/evidence/integration-ad5786f5a-graphs.log.txt",
+        "docs/evidence/planet-caverns-macro-integration-mac.json"
       ]
     },
     "handoff": {
