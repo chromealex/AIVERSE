@@ -240,6 +240,26 @@ def check_tree(scene, model, recipe, manifest, array):
                 centre=pos[start:start+count][collar].astype(float).mean(0)
                 require(np.linalg.norm(centre-on_wood(shoot,station))<.000006,
                         "petiole detached from its native woody shoot")
+                if count>200 and not TREE_PROFILES[tree["preset"]].needle:
+                    # Check the resolved epidermis independently of sun, gloss
+                    # and the material's tangent-space vein relief.
+                    chart=uv[start:start+count]
+                    v=(chart[:,1]-collar_v)/(1.-collar_v)
+                    body=(v>.18)&(v<.90)
+                    surface=pos[start:start+count][body].astype(float)
+                    _,_,axes=np.linalg.svd(surface-surface.mean(0),full_matrices=False)
+                    plane=axes[-1]
+                    envelope=np.ptp(surface@plane)
+                    # Measure the inner half of each physical cross section;
+                    # deeply lobed leaves have narrow stations near the tips.
+                    _,rows=np.unique(chart[:,1],return_inverse=True)
+                    span=np.zeros(rows.max()+1)
+                    np.maximum.at(span,rows,abs(chart[:,0]-.5))
+                    inner=body&(abs(chart[:,0]-.5)<.44*span[rows])
+                    agreement=np.abs(normals[start:start+count][inner]@plane)
+                    require(envelope<TREE_PROFILES[tree["preset"]].width*.08 and
+                            np.percentile(agreement,5)>np.cos(np.deg2rad(12.)),
+                            "bulging broadleaf lamina or vertex normals "+kind)
                 cursor+=count
             require(cursor==len(pos),"unowned leaf vertices")
             collars+=np.count_nonzero(uv[:,1]==1.)

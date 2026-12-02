@@ -172,6 +172,7 @@ class Geometry:
         phase=float(np.dot(base,[17.3,53.1,29.7]))
         petiole=np.linalg.norm(base-joint)
         size=width/LEAF_WIDTH
+        needle=species in ("fir","spruce","pine","larch")
 
         def morph(x):
             x=np.clip(x,0.,1.)
@@ -180,6 +181,10 @@ class Geometry:
         def centre(t):
             positive=np.maximum(t,0.)
             lift=size*.0024*np.sin(np.pi*positive)-size*.0024*np.cos(phase)*positive**2
+            if not needle:
+                # Shallow whole-blade flex follows its length, independent of
+                # how widely the margin flares at a lobe.
+                lift=length*(.010*np.sin(np.pi*positive)-.008*np.cos(phase)*positive**2)
             # Start the blade's curvature over several sections of the collar.
             return (base+forward*(t*length)+side*(size*.003*np.sin(phase)*positive**2)+
                     normal*(lift*morph((t+.04)/.12)))
@@ -195,7 +200,6 @@ class Geometry:
         angles=np.deg2rad([8,22,42,66,90,114,138,158,172,
                             188,202,222,246,270,294,318,338,352])
         u,v=-np.cos(angles)/np.cos(angles[0]),np.sin(angles)
-        needle=species in ("fir","spruce","pine","larch")
         from terra_tree_materials import leaf_edge_station
         grid=np.empty((len(levels),len(u),3))
         uv=np.empty((len(levels),len(u),2))
@@ -207,14 +211,23 @@ class Geometry:
             stemWidth=size*(.00055+.00032*morph((t-stem)/(.12-stem)))
             span=stemWidth*(1.-morph(t/.17))+flare*width*envelope(species,blade)
             thin=morph((t+.018)/.23)
-            halfDepth=size*((1.-thin)*.00046+thin*(.000065+.00012*(1.-blade)))
+            x=span*u
             if needle:
                 halfDepth=(1.-thin)*stemWidth+thin*span*{"fir":.12,"spruce":.74,"pine":.47,"larch":.20}[species]
-            x=span*u
-            bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
-            twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
-            edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
-            grid[j]=centre(t)+x[:,None]*side+(v*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
+                bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
+                twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
+                edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
+            else:
+                # Evaluate the camber in metric coordinates. An identical
+                # transverse position has the same height as a lobe widens
+                # and narrows; the margin cannot create an accordion fold.
+                camber=width*.008*np.sin(np.pi*blade)
+                bow=camber*(1.-4.*(x/width)**2)*thin
+                twist=x*.026*np.sin(phase+.9*blade)*thin
+                edge=np.zeros_like(x)
+                halfDepth=(1.-thin)*stemWidth*.70+thin*(.000065+.000035*(1.-blade))
+            shell=v if needle else (1.-thin)*v+thin*np.sign(v)
+            grid[j]=centre(t)+x[:,None]*side+(shell*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
             station=leaf_edge_station(species,blade)
             shift=(station-blade)*length*abs(u)**1.4*(.16 if species=="maple" else .62)
             if species=="maple":
@@ -230,7 +243,7 @@ class Geometry:
             grid[j]+=shift[:,None]*forward
             if species=="birch":
                 vein=blade-.20*abs(u)
-                pleat=width*.0045*np.sin(vein*13*np.pi)*np.sin(np.pi*blade)*abs(u)*thin
+                pleat=width*.0011*np.sin(vein*13*np.pi)*np.sin(np.pi*blade)*abs(u)*thin
                 grid[j]+=pleat[:,None]*normal
             uv[j,:,0]=.5+x/width
             uv[j,:,1]=collar_v+(1.-collar_v)*t if t>=0 else collar_v*(1.-t/stem)
@@ -262,6 +275,25 @@ class Geometry:
         # very different face areas. Keep the shared shading normal in
         # every incident face's outward hemisphere.
         normals=unit(normals)
+        if not needle:
+            # At the two shared cut-edge vertices, angle averaging includes
+            # the vertical sidewall. Use one-sided derivatives from each
+            # epidermis so the rim cannot shade the upper blade like a tube.
+            along=np.gradient(grid,levels,axis=0)
+            for section in (slice(0,cols//2),slice(cols//2,cols)):
+                skin=grid[:,section]
+                across=np.gradient(skin,axis=1)
+                skin_normal=unit(np.cross(across,along[:,section]))
+                blend=morph((levels-.035)/.15)[:,None,None]
+                target=normals[:-1].reshape(grid.shape)[:,section]
+                # Give the margin an outward component. On a serrated
+                # edge its true outward direction also has a longitudinal
+                # component; derive it from the local contour tangent.
+                left=unit(np.cross(along[:,section][:,0],skin_normal[:,0]))
+                right=unit(np.cross(along[:,section][:,-1],skin_normal[:,-1]))
+                skin_normal[:,0]=unit(skin_normal[:,0]-.28*left)
+                skin_normal[:,-1]=unit(skin_normal[:,-1]+.28*right)
+                target[:]=unit((1.-blend)*target+blend*skin_normal)
         normals[-1]=forward if species=="fir" else unit(apex-grid[-1].mean(0))
         for _ in range(96):
             agreement=np.sum(normals[faces]*faceNormal[:,None],axis=2)
@@ -273,7 +305,7 @@ class Geometry:
         self.i.extend(faces+len(self.p))
         self.p.extend(points);self.n.extend(unit(normals))
         self.uv.extend(chart)
-        return centre(.5)+normal*size*.0018,normal
+        return centre(.5)+normal*(size*.0018 if needle else width*.008),normal
 
 
 
@@ -325,7 +357,7 @@ def compact_blades(part, rows, species, profile, envelope, dense):
     phases=np.r_[-1.,blade]
     span=np.broadcast_to(width*envelope(species,np.maximum(0,phases)),distance.shape).copy()
     span[:,0]=width[:,0]*.032;span[:,1]=width[:,0]*.04
-    thick=width*(.16 if profile.needle else .027)*np.ones_like(distance)
+    thick=(width*.16 if profile.needle else np.full_like(width,.000085))*np.ones_like(distance)
     thick[:,0]=span[:,0];thick[:,1]=span[:,1]
     if profile.needle:
         across=np.array([-1.,0.,1.,0.]);above=np.array([0.,1.,0.,-1.])
@@ -373,7 +405,7 @@ def compact_blades(part, rows, species, profile, envelope, dense):
         # A thin rim contributes little to the smooth blade normal. Near the
         # basal stem preserve the rounder shape of the attachment.
         for ring in range(len(v)):
-            edge=.62 if ring<2 else .12
+            edge=.62 if ring<2 else .027
             normals[:,ring*4:ring*4+4]=unit(normal[:,None]*above[None,:,None]+side[:,None]*across[None,:,None]*edge)
     normals[:,-1]=axis
     start=len(part.p);nv=points.shape[1]
