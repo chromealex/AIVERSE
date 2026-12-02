@@ -1,0 +1,167 @@
+{
+  "engine": "b133f686862dbca9c9b062c6665ab946c828811f",
+  "testStage": "1132c3600dec30da5ed4dbde4c86e42a3e16e658",
+  "backend": "Metal / Apple M3 Ultra",
+  "nearHalfHeightMetres": 0.0128,
+  "farHalfHeightMetres": 0.64,
+  "materialInputs": "Opaque cinnabar and cobalt frit with independent MACRO layouts, grain heights, seeds, PBR roughness and albedo/ORM textures. One shared metric UV quad.",
+  "captures": [
+    {
+      "fraction": 0.0,
+      "blueAreaFraction": 0.0,
+      "nearEndpointFraction": 0.0,
+      "farFittedFraction": 0.0,
+      "farMeanErrorOverContrast": 0.0
+    }
+  ],
+  "resolvedDepth": {
+    "same": 43068,
+    "tested": 43095,
+    "toleranceUlps": 2
+  },
+  "motionDisagreement": 1.6e-05,
+  "returnExact": true,
+  "pureEndpointsExact": true,
+  "vertexWeightPassed": true,
+  "swatch512x512": {
+    "legacy-pure": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 0.7934,
+        "p95": 1.06052,
+        "p99": 1.51812
+      },
+      "cpuFrameMs": {
+        "p50": 0.1084,
+        "p95": 0.12786,
+        "p99": 0.13875
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "legacy": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 0.79179,
+        "p95": 1.0173,
+        "p99": 1.03592
+      },
+      "cpuFrameMs": {
+        "p50": 0.17871,
+        "p95": 0.28939,
+        "p99": 0.32923
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "baseline-repeat": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 0.78375,
+        "p95": 1.01217,
+        "p99": 1.05388
+      },
+      "cpuFrameMs": {
+        "p50": 0.17381,
+        "p95": 0.29061,
+        "p99": 0.32321
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "final-pure": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 0.79577,
+        "p95": 1.03987,
+        "p99": 1.09631
+      },
+      "cpuFrameMs": {
+        "p50": 0.09571,
+        "p95": 0.1741,
+        "p99": 0.24567
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "final": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 1.72444,
+        "p95": 2.36375,
+        "p99": 2.42943
+      },
+      "cpuFrameMs": {
+        "p50": 0.14673,
+        "p95": 0.31262,
+        "p99": 0.36085
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "final-repeat": {
+      "count": 90,
+      "gpuMs": {
+        "p50": 1.65581,
+        "p95": 2.39759,
+        "p99": 2.60931
+      },
+      "cpuFrameMs": {
+        "p50": 0.18012,
+        "p95": 0.30198,
+        "p99": 0.36263
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    }
+  },
+  "alternateSeedReassignment": 0.50685,
+  "ordinaryPbr": {
+    "nearSecondPopulation": 0.46881,
+    "farMeanErrorOverContrast": 0.00018,
+    "flatDepthExact": true
+  },
+  "demoRoute": {
+    "controlSource": "2269b6d48",
+    "sceneAuthoring": "4c1f840c8",
+    "inputSha256": {
+      "pr276-lens-aa-20261202/perf-route/tour.json": "1a6ad28026be819f881626386e81e1a5341dde02e1e5b44250ddefbd658587c0",
+      "pr276-lens-aa-20261202/particle-mix-qa/integrated-control-scene/scene.json": "1d448035cb7f96ff6cb1be17e68c87d37c9c94cfeb66c27aabe415292d57708c",
+      "pr276-soil-blend/scene/scene.json": "d7e953478bcd8bcbc64f72827c5753786cea105144ed0d4d2f2d25b5394598cb"
+    },
+    "pairedBefore": {
+      "count": 225,
+      "gpuMs": {
+        "p50": 19.22938,
+        "p95": 31.15838,
+        "p99": 34.55977
+      },
+      "cpuFrameMs": {
+        "p50": 0.89671,
+        "p95": 1.60437,
+        "p99": 1.73769
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "final": {
+      "count": 225,
+      "gpuMs": {
+        "p50": 23.10279,
+        "p95": 37.43561,
+        "p99": 42.58655
+      },
+      "cpuFrameMs": {
+        "p50": 0.98971,
+        "p95": 2.09801,
+        "p99": 2.14639
+      },
+      "GPU": "Metal Apple M3 Ultra"
+    },
+    "historicalBeforeGpuP95Ms": 32.9108,
+    "firstCanonicalOwnerGpuMs": {
+      "p50": 24.55,
+      "p95": 40.71,
+      "p99": 46.15
+    },
+    "firstImplementationGpuMs": {
+      "p50": 22.32,
+      "p95": 34.11,
+      "p99": 39.5
+    },
+    "sourceRoute": "shaft-performance-tour.json"
+  }
+}
