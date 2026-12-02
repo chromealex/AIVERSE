@@ -1,8 +1,9 @@
 # MACRO — Sand & Grass (integrated outdoor scene)
 
 Native forward PBR, MACRO, LumaWeave indirect GI, thin-sheet subsurface,
-WindRig, physical atmosphere and PRISMA. No per-grain mesh, downloaded
-assets or genre dependency.
+WindRig, physical atmosphere and PRISMA. The Terra apple uses the pinned
+vegetation-pbr@1.0.0 package. Generation uses the local package cache or
+fetches that version on the first run.
 
 A nominally 1.2 m wide fine quartz trail leads from the near-left
 toward the distant-right, along a gentle curve. A 4 m high-detail central

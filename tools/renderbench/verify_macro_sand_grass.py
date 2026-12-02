@@ -105,6 +105,10 @@ def check_tree(scene, model, recipe, manifest, array):
     groups = tree["materials"]
     require(tree["preset"] == "apple" and set(groups)=={"bark","sprig","leaf"}
             and len(set(groups.values()))==3, "Terra apple material roles")
+    require(tree["individualLeaves"]>0 and 0<tree["supportingBranches"]<=tree["individualLeaves"],
+            "missing native apple branch and leaf counts")
+    for uri, digest in tree["maps"].items():
+        require(hashlib.sha256((scene/uri).read_bytes()).hexdigest()==digest, "tree map hash "+uri)
     require(not set(groups.values()).intersection(recipe["reviewGround"]["materials"]),
             "tree must be excluded from free-flight ground collision")
     review = read(scene/"scene-tree-review.json")
@@ -140,10 +144,22 @@ def check_tree(scene, model, recipe, manifest, array):
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
             and 1.<upper[1]-lower[1]<20., "metre-scaled Terra apple bounds")
-    # Plant on the flat inner meadow at the precise sampled trail section.
+    # Interpolate the actual meadow vertices on the trunk section.
     section = next(row for row in manifest["trailSections"] if row["z"]==origin[2])
-    require(origin[0]>section["right"] and lower[1]<section["y"]<upper[1]
-            and 0<=section["y"]-origin[1]<.05,"apple trunk must cross the inner meadow")
+    heights = []
+    for node in model["nodes"]:
+        if not node["name"].startswith("MeadowR_"):
+            continue
+        prim = model["meshes"][node["mesh"]]["primitives"][0]
+        points = array(prim["attributes"]["POSITION"])
+        row = points[points[:,2]==origin[2]]
+        if len(row) and row[:,0].min()<=origin[0]<=row[:,0].max():
+            row = row[np.argsort(row[:,0])]
+            heights.append(np.interp(origin[0], row[:,0], row[:,1]))
+    bark_y = vertices[list(groups).index("bark")][:,1]
+    require(origin[0]>section["right"] and heights and all(
+            bark_y.min()<ground<bark_y.max() and 0<=ground-origin[1]<.05 for ground in heights),
+            "apple trunk must cross the actual meadow")
     for idx, pose in enumerate(poses):
         target = np.asarray(pose["target"])
         require(np.all((target>=lower-.001)&(target<=upper+.001)), "tree review target outside tree")
@@ -405,16 +421,25 @@ def assets(scene):
           (m["triangles"], m["blades"], m["overhangingBlades"], len(m["maps"])))
     return auto["cameras"]
 
-def captures(folder, cameras):
+def material_counts(scene):
+    materials = read(scene/"scene.gltf")["materials"]
+    authored = sum("aiverseMacro" in m.get("extras",{}) for m in materials)
+    subsurface = [m.get("extras",{}).get("aiverseSubsurface",{}) for m in materials]
+    thin = sum(sss.get("mode")=="thin" and sss.get("thinTransmission",0)>0 for sss in subsurface)
+    return authored, thin
+
+
+def captures(folder, cameras, scene):
+    authored, thin = material_counts(scene)
     for i, camera in enumerate(cameras):
         pair = {}
         for mode in ("auto", "off"):
             stem = folder/("%02d-%s"%(i, mode))
             report = read(stem.with_suffix(".json"))
             require(report.get("complete") is True, "incomplete native report "+str(stem))
-            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 6,
+            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == authored,
                     "invalid MACRO import / mode "+str(stem))
-            require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu"
+            require(report.get("macroThinMaterials")==thin and report.get("dynamicGiBackend")=="cpu"
                     and report.get("windRigMaterials")==3 and report.get("windRigNodes",0)>3000,
                     "missing imported thin materials, wind rig or native GI")
             frames = report.get("frames", [])
@@ -464,6 +489,7 @@ def captures(folder, cameras):
     print("NATIVE ACTIVITY PASS (visual quality and performance still require review)")
 
 def shadow_captures(folder,scene):
+    _, thin = material_counts(scene)
     recipe=read(scene/"scene-shadows.json")
     for i,camera in enumerate(recipe["cameras"]):
         pair={}
@@ -497,7 +523,7 @@ def shadow_captures(folder,scene):
                 stem=folder/("leaf-%s-%d-%s"%(variant,i,sample))
                 report=read(stem.with_suffix(".json"))
                 rows=report.get("frames",[])
-                require(report.get("complete") and len(rows)>=30 and report.get("macroThinMaterials")==3 and
+                require(report.get("complete") and len(rows)>=30 and report.get("macroThinMaterials")==thin and
                         all(r.get("sunShadowModelTriangles",0)>0 and not r.get("macroModelError") and
                             (sum(r["macroThinDetailDraws"][2:])>0)==(variant=="relief") for r in rows),
                         "missing expected thin-sheet permutation in close shadow capture")
@@ -518,6 +544,7 @@ def shadow_captures(folder,scene):
     print("NATIVE SHADOW A/B PASS")
 
 def transmission_captures(folder,scene):
+    _, thin = material_counts(scene)
     recipe=read(scene/"scene-backlight-on.json")
     camera=recipe["cameras"][0]
     images={}
@@ -525,7 +552,7 @@ def transmission_captures(folder,scene):
         report=read(folder/(side+".json"))
         frames=report.get("frames",[])
         require(report.get("complete") and not report.get("error")
-                and report.get("macroThinMaterials")== (3 if side=="on" else 0)
+                and report.get("macroThinMaterials")== (thin if side=="on" else 0)
                 and len(frames)>=30 and all(f["physicalSkyEncoded"] and f["windRigEnabled"]
                     and f["camera"]==camera["name"] and f["sunShadowModelTriangles"]>0 for f in frames),
                 "missing thin-material, physical-sky or caster verification")
@@ -565,7 +592,7 @@ def transmission_captures(folder,scene):
     # Reported left blade, native 1920x1080 capture: subtract the same lit
     # surface without directional shadows to isolate coverage from its fibres.
     unshadowed_report=read(folder/"unshadowed.json")
-    require(unshadowed_report.get("complete") and unshadowed_report.get("macroThinMaterials")==3,
+    require(unshadowed_report.get("complete") and unshadowed_report.get("macroThinMaterials")==thin,
             "missing unshadowed thin-sheet control")
     with Image.open(folder/"unshadowed.ppm") as img:
         unshadowed=np.asarray(img.convert("RGB"),dtype=np.float32)
@@ -624,7 +651,7 @@ if __name__ == "__main__":
     if args.distance_captures:
         distance_captures(args.distance_captures,args.scene)
     if args.captures:
-        captures(args.captures, cameras)
+        captures(args.captures, cameras, args.scene)
     if args.shadow_captures:
         shadow_captures(args.shadow_captures,args.scene)
 

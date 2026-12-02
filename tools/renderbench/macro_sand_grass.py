@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic MACRO sand/grass renderbench scene, authored in metres.
 
-Requires Python 3, numpy and Pillow. No external assets or per-grain mesh.
+Requires Python 3, numpy, Pillow and the pinned vegetation-pbr package.
 Generated files: scene.gltf/bin, scene.json, scene-off.json, tour.json,
 textures, asset-manifest.json. Grass is ordinary curved leaf geometry.
 """
@@ -528,6 +528,7 @@ def build(out):
     from macro_tree_materials import build_tree_materials
     apple = load_terra_apple()
     kinds = ("bark", "sprig", "leaf")
+    first_tree_image = len(images)
     tree_materials = build_tree_materials(out, tex)
     if len(tree_materials) != len(kinds):
         raise ValueError("Terra apple requires bark, sprig and individual leaf materials")
@@ -535,6 +536,9 @@ def build(out):
     tree_x = centre(tree_z) + 1.28
     tree_origin = np.array([tree_x, landscape_height(tree_x,tree_z) - .025, tree_z])
     tree = dict(preset="apple", originMetres=tree_origin.tolist(), parts={},
+                individualLeaves=apple["leafCount"], supportingBranches=apple["branchCount"],
+                maps={uri:hashlib.sha256((out/uri).read_bytes()).hexdigest()
+                      for uri in images[first_tree_image:]},
                 materials={kind:mat["name"] for kind,mat in zip(kinds,tree_materials)})
     tree_vertices = []
     for kind, mat in zip(kinds, tree_materials):
