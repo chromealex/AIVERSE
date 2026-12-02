@@ -54,11 +54,26 @@ def assets(scene):
         p=np.array([np.interp(z,zz,xx),0.,z])-eye
         return float(np.dot(p,right)/np.dot(p,f))
     require(screen_x(.7)<0 and screen_x(-4.)>0,"overview must lead from near-left to distant-right")
-    require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
-            "expected seven matched poses")
+    require(len(auto["cameras"]) == 8 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
+            "expected eight matched poses")
     require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
     require(auto["postfx"] == off["postfx"] and auto["dynamicGI"] == off["dynamicGI"]
             and auto["modelWindRig"] == off["modelWindRig"], "A/B environment parity")
+    backlit=read(scene/"scene-backlight-on.json")
+    control=read(scene/"scene-backlight-off.json")
+    require(backlit==dict(control,model=auto["model"]) and backlit["cameras"]==auto["cameras"][-1:]
+            and not backlit["postfx"]["effects"] and backlit["postfx"]["physicalSky"]==auto["postfx"]["physicalSky"]
+            and backlit["postfx"]["physicalSky"]["clouds"] and backlit["sunDirection"]==auto["dynamicGI"]["sunDirection"],
+            "backlight A/B must share one fixed-exposure camera, directional sun and cloud field")
+    off_model=read(scene/control["model"])
+    expected=[]
+    for mat in g["materials"]:
+        if "aiverseSubsurface" in mat.get("extras",{}):
+            extras=dict(mat["extras"])
+            del extras["aiverseSubsurface"]
+            mat=dict(mat,extras=extras)
+        expected.append(mat)
+    require(off_model==dict(g,materials=expected),"control model may differ only by the leaf subsurface blocks")
     rig = read(scene/"wind-rig.json")
     require(rig["version"]==1 and len(rig["nodes"])==m["blades"]==m["windRigNodes"]
             and 0<len(rig["nodes"])<=65534, "wind rig node coverage")
@@ -261,14 +276,66 @@ def shadow_captures(folder,scene):
         require(fraction>.01 and delta.max()>8.,"no meaningful native sun-shadow darkening")
     print("NATIVE SHADOW A/B PASS (shape and softness require visual review)")
 
+def transmission_captures(folder,scene):
+    recipe=read(scene/"scene-backlight-on.json")
+    camera=recipe["cameras"][0]
+    images={}
+    for side in ("on","off"):
+        report=read(folder/(side+".json"))
+        frames=report.get("frames",[])
+        require(report.get("complete") and not report.get("error")
+                and report.get("macroThinMaterials")== (3 if side=="on" else 0)
+                and len(frames)>=30 and all(f["physicalSkyEncoded"] and f["windRigEnabled"]
+                    and f["camera"]==camera["name"] and f["sunShadowModelTriangles"]>0 for f in frames),
+                "missing thin-material, physical-sky or caster verification")
+        require(not any(e.get("encoded") and e["type"]=="autoExposure"
+                        for e in report.get("capturedPrismaEffects",[])),"automatic exposure in control")
+        with Image.open(folder/(side+".ppm")) as img:
+            images[side]=np.asarray(img.convert("RGB"),dtype=np.float32)
+    on,off=images["on"],images["off"]
+    require(on.shape==off.shape,"transmission image extents differ")
+    h,w,_=on.shape
+    # In the middle of the hero blade measure its back face; omit sky gaps.
+    roi=np.s_[int(.40*h):int(.60*h),int(.43*w):int(.50*w)]
+    ref=off[roi]
+    leaf=(ref[:,:,1]>1.20*ref[:,:,0]) & (ref[:,:,1]>1.20*ref[:,:,2])
+    require(leaf.mean()>.35,"hero blade missing in transmission comparison")
+    weights=np.array([.2126,.7152,.0722])
+    gain=float(np.median(((on[roi]-ref)@weights)[leaf]))
+    require(gain>20.,"thin-sheet transmission is not legible on the hero blade")
+    # Locate the real half-degree solar disc using the same direction as the sun shadow.
+    forward=np.subtract(camera["target"],camera["eye"])
+    forward/=np.linalg.norm(forward)
+    right=np.cross(forward,[0.,1.,0.]);right/=np.linalg.norm(right)
+    up=np.cross(right,forward)
+    sun=np.asarray(recipe["sunDirection"]);sun/=np.linalg.norm(sun)
+    scale=.5*h/np.tan(np.deg2rad(camera["fovYDegrees"])*.5)
+    x=.5*w+scale*(sun@right)/(sun@forward)
+    y=.5*h-scale*(sun@up)/(sun@forward)
+    radius=scale*np.tan(.00465)/(sun@forward)
+    yy,xx=np.ogrid[:h,:w]
+    dist=(xx+.5-x)**2+(yy+.5-y)**2
+    lum=on@weights
+    core=lum[dist<(.65*radius)**2]
+    ring=lum[(dist>(1.8*radius)**2)&(dist<(3.*radius)**2)]
+    require(core.size>3 and ring.size>20,"predicted solar disc outside frame")
+    contrast=float(np.median(core)-np.median(ring))
+    require(contrast>10.,"solar disc missing at the directional-light position")
+    print("BACKLIGHT PASS: median leaf gain %.1f, sun centre (%.1f, %.1f), disc contrast %.1f (8-bit luma)"
+          %(gain,x,y,contrast))
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scene", type=Path)
     p.add_argument("--captures", type=Path)
     p.add_argument("--shadow-captures", type=Path)
+    p.add_argument("--transmission-captures", type=Path)
     args = p.parse_args()
     cameras = assets(args.scene)
     if args.captures:
         captures(args.captures, cameras)
     if args.shadow_captures:
         shadow_captures(args.shadow_captures,args.scene)
+
+    if args.transmission_captures:
+        transmission_captures(args.transmission_captures,args.scene)
