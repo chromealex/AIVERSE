@@ -225,13 +225,18 @@ def check_tree(scene, model, recipe, manifest, array):
     bark_y = vertices[list(groups).index("bark")][:,1]
     require(origin[0]>section["right"] and heights and all(
             bark_y.min()<ground<bark_y.max() and 0<=ground-origin[1]<.05 for ground in heights),
-            "apple trunk must cross the actual meadow")
+            "tree trunk must cross the actual meadow")
     for idx, pose in enumerate(poses):
         target = np.asarray(pose["target"])
         require(np.all((target>=lower-.001)&(target<=upper+.001)), "tree review target outside tree")
         offset = np.linalg.norm(np.asarray(pose["eye"])-target)
-        require((offset>upper[1]-lower[1]) if idx==0 else .0015<=offset<.5,
-                "tree review distance")
+        tree_height = upper[1] - lower[1]
+        if idx == 0:
+            require(offset > tree_height, "overview must frame the whole crown")
+        elif idx >= len(poses) - 2:
+            require(.0015 <= offset < tree_height, "shoot and group must fit inside the tree scale")
+        else:
+            require(.0015 <= offset < .5, "surface review must resolve the bark, leaf or petiole")
 
 
 

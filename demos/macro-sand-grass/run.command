@@ -27,7 +27,7 @@ PYTHON="${AIVERSE_PYTHON:-$DEFAULT_PYTHON}"
 "$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 "$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE" --tree "$SPECIES"
-"$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES"
+"$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE"
 if [ "$MODE" = assets ]; then exit 0; fi
 if [ -n "${AIVERSE_RENDERBENCH:-}" ]; then
   BIN="$AIVERSE_RENDERBENCH"
@@ -57,7 +57,7 @@ if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
       sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
     done
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --captures "$CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --captures "$CAP"
 fi
 if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
   SHADOW_CAP="$OUT/shadow-captures"
@@ -82,7 +82,7 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
       done
     done
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --shadow-captures "$SHADOW_CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --shadow-captures "$SHADOW_CAP"
 fi
 if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
   SSS_CAP="$OUT/transmission-captures"
@@ -95,7 +95,7 @@ if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
   AIVERSE_SHADOW_SAMPLE=0 AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
     --scene "$SCENE/scene-backlight-on.json" --profile hdr --camera 0 \
     --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/unshadowed.json" --capture "$SSS_CAP/unshadowed.ppm"
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --transmission-captures "$SSS_CAP"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"
 fi
 if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
   DIST="$OUT/distance-captures"
@@ -106,7 +106,7 @@ if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
       --preview-seconds 1.15 --warmup 15 --samples 30 --output "$DIST/trail_${metres}m.json"
     index=$((index+1))
   done
-  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --distance-captures "$DIST"
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --distance-captures "$DIST"
 fi
 if [ "$MODE" = crown ]; then
   "$BIN" --scene "$SCENE/scene-crown-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$SCENE/crown-review-result.json"
