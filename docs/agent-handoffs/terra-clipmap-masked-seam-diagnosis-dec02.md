@@ -1,0 +1,3 @@
+# CPU seam rebase diagnosis
+
+At `d0f0a1e4a` the topology, height cache and coverage executables passed. Apple Clang arm64 at -O1 failed the existing exact masked seam assertion. The extracted negative tile had both expected triangles but its rebased second vertex had Y = -0x1.fffffcp-3 instead of -0x1p-2. The CPU expression could fuse the conversion of the origin from centimetres and vertex subtraction. The shader receives an already rounded 32-bit origin in U0. The fix materializes that value once before extracting triangles. [Original failing run](../evidence/terrain-clipmap-headless-catalog-dec02.json).
