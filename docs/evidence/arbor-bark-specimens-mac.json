@@ -1,0 +1,11 @@
+{
+  "sha": "2f2651463737f2da902e6642beeb5d393c0f8025",
+  "argv": [
+    "sh",
+    "-ec",
+    "\n/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python tools/renderbench/bark_specimens.py /Volumes/KINGSTON/AIVERSE-builds/pr276-bark-specimens/repeat /Volumes/KINGSTON/AIVERSE-builds/pr276-botanical-bark/authored-apple/textures\nfor model in bare moss vine; do\n for ext in bin gltf; do\n  cmp /Volumes/KINGSTON/AIVERSE-builds/pr276-bark-specimens/\"$model.$ext\" /Volumes/KINGSTON/AIVERSE-builds/pr276-bark-specimens/repeat/\"$model.$ext\"\n done\ndone\necho \"All three glTF manifests and geometry buffers reproduced byte for byte.\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/arbor-bark-specimens-mac.log.txt",
+  "sha256": "34bf21569cf5dcbb495b6fd3507e1bd91b0b8b79e18a31c8b96a70c43faeb599"
+}

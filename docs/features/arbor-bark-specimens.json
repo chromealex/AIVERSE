@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "id": "arbor-bark-specimens",
+  "owner": "terraweave",
+  "changed_paths": [
+    "docs/agent-handoffs/arbor-bark-specimens-initial.md",
+    "docs/agent-handoffs/arbor-bark-specimens.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/arbor-bark-specimens-mac.json",
+    "docs/evidence/arbor-bark-specimens-mac.log.txt",
+    "docs/evidence/arbor-bark-specimens/comparison.jpg",
+    "docs/evidence/arbor-bark-specimens/measurements.json",
+    "docs/evidence/arbor-bark-specimens/moss-macro.png",
+    "docs/evidence/arbor-bark-specimens/moss-overview.png",
+    "docs/evidence/arbor-bark-specimens/vine-macro.png",
+    "docs/evidence/arbor-bark-specimens/vine-overview.png",
+    "docs/features/arbor-bark-specimens.json",
+    "tools/renderbench/bark_specimens.py"
+  ],
+  "traits": {
+    "editable": false,
+    "visible": true,
+    "simulation": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Generate two deterministic specimens on the same displaced branch.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Reuse Terra Arbor geometry and botanical maps.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Eight fixed-camera GPU runs, 60 measured frames each.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "docs/evidence/arbor-bark-specimens/measurements.json"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Metal on macOS verified. Other platforms and public web demo are pending integration.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the gallery apple maps, NumPy and Pillow.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The fixture generator runs from the command line.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Four native Metal views on a common branch.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Contact tolerances and byte-identical regeneration passed.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Committed reproduction commands, references and measured limits.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Source selection, dimensions, and contact method are documented.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Metal on macOS verified. Other platforms and public web demo are pending integration.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/arbor-bark-specimens-mac.json"
+  ]
+}
