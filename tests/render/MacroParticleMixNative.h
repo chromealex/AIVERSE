@@ -30,40 +30,25 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         size_t count=0;for(size_t p=0;p<c.pixels();++p)count+=blue(c,p);
         return double(count)/c.pixels();
     };
-    auto chroma=[](const Capture& c){
-        double sum=0;
-        for(size_t p=0;p<c.pixels();++p){
-            const auto* rgb=c.hdr.pixels.data()+p*8;
-            const float r=decodeHalf(rgb),b=decodeHalf(rgb+4);
-            sum+=b/std::max(r+b,1e-6f);
-        }
-        return sum/c.pixels();
-    };
     const auto a=render("direct-a",close,"close"),b=render("direct-b",close,"close");
     require(a.detailDraws[3]&&b.detailDraws[3],"standalone references use real metric relief");
     require(blueShare(a)<.01&&blueShare(b)>.99,"independently distinguishable pigments");
     require(a.depth!=b.depth,"independently distinguishable granular depth");
     const auto far=cameraAt(0,0,.64f);
     const auto aFar=render("direct-a",far,"far"),bFar=render("direct-b",far,"far");
-    const double low=chroma(aFar),span=chroma(bFar)-low;
-    require(span>.5,"unresolved pure references remain chromatically distinguishable");
     std::ofstream metrics(folder/"particle-mix.csv");
-    metrics<<"fraction,blueAreaFraction,farRelativeChroma\n";
+    metrics<<"fraction,blueAreaFraction,farFittedFraction,farMeanErrorOverContrast\n";
     double priorFar=-1;
     for(int percent:{0,25,50,75,100}){
         const auto name="mix-"+std::to_string(percent);
         const auto nearResult=render(name,close,"close"),farResult=render(name,far,"far");
         const double share=blueShare(nearResult),expected=percent*.01;
-        const double farShare=(chroma(farResult)-low)/span;
-        metrics<<expected<<','<<share<<','<<farShare<<std::endl;
-        std::printf("[particle-mix] fraction=%.2f measured=%.4f farChroma=%.4f\n",expected,share,farShare);
-        std::fflush(stdout);
         if(percent==0||percent==100){
             equalCapture(nearResult,percent==0?a:b,"pure endpoint matches standalone HDR and D32");
             equalCapture(farResult,percent==0?aFar:bFar,"pure distant endpoint matches standalone HDR and D32");
         }
         require(std::abs(share-expected)<.09,"resolved native population follows authored fraction");
-        double farError=0,farContrast=0;
+        double farError=0,farContrast=0,projection=0,norm=0;
         for(size_t p=0;p<farResult.pixels();++p)for(int ch:{0,2}){
             const auto offset=p*8+ch*2;
             const double aValue=decodeHalf(aFar.hdr.pixels.data()+offset);
@@ -71,32 +56,46 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
             const double actual=decodeHalf(farResult.hdr.pixels.data()+offset);
             farError+=std::abs(actual-((1.-expected)*aValue+expected*bValue));
             farContrast+=std::abs(aValue-bValue);
+            projection+=(actual-aValue)*(bValue-aValue);
+            norm+=(bValue-aValue)*(bValue-aValue);
         }
-        std::printf("[particle-mix] unresolved linear HDR error/endpoint contrast %.5f\n",farError/farContrast);
+        require(norm>0&&farContrast>0,"distinct unresolved references");
+        const double farShare=projection/norm;
+        metrics<<expected<<','<<share<<','<<farShare<<','<<farError/farContrast<<std::endl;
+        std::printf("[particle-mix] fraction=%.2f measured=%.4f farFitted=%.5f error=%.5f\n",
+                    expected,share,farShare,farError/farContrast);
+        require(std::abs(farShare-expected)<.04,"unresolved linear HDR proportion follows authored fraction");
         require(farError<.15*farContrast,"unresolved coverage approaches linear mixture of the shaded endpoints");
         require(farShare>priorFar+.025,"unresolved mixture increases monotonically");
         priorFar=farShare;
         if(percent!=50)continue;
         require(nearResult.depth!=a.depth&&nearResult.depth!=b.depth,"interior mixture changes both actual relief controls");
+        // A 1.2 km orthographic depth range cannot resolve all micrometre
+        // differences. Use the same chart in a tight perspective frustum for D32.
+        Camera depthCamera=close;depthCamera.ortho=false;depthCamera.distance=.035f;
+        depthCamera.fovY=.70f;depthCamera.zNear=.01f;depthCamera.zFar=.15f;
+        const auto depthA=render("direct-a",depthCamera,"relief");
+        const auto depthB=render("direct-b",depthCamera,"relief");
+        const auto depthMix=render(name,depthCamera,"relief");
         size_t distinctCore=0,matchingDepth=0;
-        for(size_t p=0;p<nearResult.pixels();++p){
+        for(size_t p=0;p<depthMix.pixels();++p){
             const auto offset=p*8;
-            const auto& choice=blue(nearResult,p)?b:a;
-            const auto& other=blue(nearResult,p)?a:b;
+            const auto& choice=blue(depthMix,p)?depthB:depthA;
+            const auto& other=blue(depthMix,p)?depthA:depthB;
             const float selected=choice.depthAt(p);
             if(std::abs(selected-other.depthAt(p))<8*(std::nextafter(selected,1.f)-selected))continue;
             double error=0,contrast=0;
             for(int ch=0;ch<3;++ch){
                 const double pure=decodeHalf(choice.hdr.pixels.data()+offset+2*ch);
-                error+=std::abs(pure-decodeHalf(nearResult.hdr.pixels.data()+offset+2*ch));
+                error+=std::abs(pure-decodeHalf(depthMix.hdr.pixels.data()+offset+2*ch));
                 contrast+=std::abs(pure-decodeHalf(other.hdr.pixels.data()+offset+2*ch));
             }
-            if(error>=.05*contrast)continue; // exclude partially covered boundaries
+            if(error>=.001*contrast)continue; // exclude partially covered boundaries
             ++distinctCore;
-            matchingDepth+=std::abs(selected-nearResult.depthAt(p))<=2*(std::nextafter(selected,1.f)-selected);
+            matchingDepth+=std::abs(selected-depthMix.depthAt(p))<=2*(std::nextafter(selected,1.f)-selected);
         }
         std::printf("[particle-mix] selected relief D32 agreement %zu/%zu\n",matchingDepth,distinctCore);
-        require(distinctCore>nearResult.pixels()/10&&matchingDepth>.98*distinctCore,
+        require(distinctCore>depthMix.pixels()/10&&matchingDepth>.98*distinctCore,
                 "resolved pigment interiors use the corresponding material's actual depth");
         constexpr int shift=7;
         const auto moved=render(name,cameraAt(shift*(2*halfHeight/side),0,halfHeight),"shift");

@@ -92,4 +92,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     generate(args.folder)
     if args.native:
-        subprocess.run([str(args.native),str(args.folder),"dedicated","particle-mix"],check=True)
+        subprocess.run([str(args.native.resolve()),str(args.folder.resolve()),"dedicated","particle-mix"],check=True)
