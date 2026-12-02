@@ -2,7 +2,7 @@
 // PHYSIS remains the authoritative owner of wind/climate/fire. No renderer code.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>

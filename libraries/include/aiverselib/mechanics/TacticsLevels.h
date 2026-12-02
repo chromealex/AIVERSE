@@ -9,7 +9,7 @@
 // step. Planning: a move plan of tentative steps that can be undone one by one or cancelled before it is committed,
 // so previews and confirmations stay consistent. Integer math; record kind 216 (TacticsPlan).
 #include "TacticsGrid.h"
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 struct LevelCoord {int32_t level=0,index=0;auto operator<=>(const LevelCoord&)const=default;};
 struct LevelConnector {LevelCoord a{},b{};int32_t cost=4;bool bidirectional=true;};       // cost in tactics half-units (2 = one orthogonal step)

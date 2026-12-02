@@ -1,7 +1,7 @@
 // Bounded read-only completed local ECS snapshot, never a physics owner.
 #pragma once
-#include "aiverselib/world/EvolvePlanetDeadwood.h"
-#include "aiverselib/world/PlanetConsequenceOwner.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
 #include "apps/studio-native/StudioPlanetForestWeather.h"
 #include "apps/studio-native/StudioForestCameraFocus.h"

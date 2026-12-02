@@ -11,7 +11,7 @@ owner (`engine/game` vision, `aiverse::view::VisibilityField`); do not run both 
 (`systems/Perception.h`): feed it from `PerceivedTarget` records, never from omniscient queries.
 
 1. Read `docs/mechanics-packages.md` (stealth-senses section) and the catalog entry. Inspect
-   `libraries/include/aiverselib/mechanics/Senses.h` for exact behaviour.
+   `engine/mechanics/Senses.h` for exact behaviour.
 2. Responsibility: perception records and events only. No movement, pathing, damage or animation. The owner
    supplies observer poses (`SenseAgent`), target data (`SenseTarget`: light/cover/stance/visibility multipliers,
    zone, actions, disguise equip, hiding enter/exit, trail deposit), noise events and search candidates

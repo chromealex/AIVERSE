@@ -8,13 +8,13 @@ section "The game" below).
 
 | Package | Header | Layer | Skill |
 |---|---|---|---|
-| voxel-world | `libraries/include/aiverselib/systems/voxel/VoxelWorld.h` (+ Types, Codec, Query, Data, Persistence) | simulation | `skills/world/aiverse-voxel-world` |
-| voxel-light | `libraries/include/aiverselib/systems/voxellight/VoxelLight.h` | simulation (derived) | `skills/world/aiverse-voxel-light` |
-| voxel-mesh | `libraries/include/aiverselib/systems/voxelmesh/VoxelMesh.h` | presentation | `skills/visuals/aiverse-voxel-mesh` |
-| voxel-gen | `libraries/include/aiverselib/systems/voxelgen/VoxelGen.h` (+ Data) | simulation | `skills/world/aiverse-voxel-gen` |
-| voxel-ticks | `libraries/include/aiverselib/systems/voxelticks/VoxelTicks.h` (+ Data, Persistence) | simulation | `skills/world/aiverse-voxel-ticks` |
-| voxel-nav | `libraries/include/aiverselib/bots/voxelnav/VoxelNav.h` | simulation | `skills/ai/aiverse-voxel-nav` |
-| voxel-replication | `libraries/include/aiverselib/net/voxel/VoxelReplication.h` | host (network) | `skills/network/aiverse-voxel-replication` |
+| voxel-world | `engine/systems/voxel/VoxelWorld.h` (+ Types, Codec, Query, Data, Persistence) | simulation | `skills/world/aiverse-voxel-world` |
+| voxel-light | `engine/systems/voxellight/VoxelLight.h` | simulation (derived) | `skills/world/aiverse-voxel-light` |
+| voxel-mesh | `engine/systems/voxelmesh/VoxelMesh.h` | presentation | `skills/visuals/aiverse-voxel-mesh` |
+| voxel-gen | `engine/systems/voxelgen/VoxelGen.h` (+ Data) | simulation | `skills/world/aiverse-voxel-gen` |
+| voxel-ticks | `engine/systems/voxelticks/VoxelTicks.h` (+ Data, Persistence) | simulation | `skills/world/aiverse-voxel-ticks` |
+| voxel-nav | `engine/bots/voxelnav/VoxelNav.h` | simulation | `skills/ai/aiverse-voxel-nav` |
+| voxel-replication | `engine/net/voxel/VoxelReplication.h` | host (network) | `skills/network/aiverse-voxel-replication` |
 
 How to put them together into a game: `skills/workflow/aiverse-voxel-game`. Example data:
 `examples/libraries/voxel/` (`blocks.json`, `worldgen.json`, `ticks.json`).

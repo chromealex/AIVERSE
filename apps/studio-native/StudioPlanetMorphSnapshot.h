@@ -1,7 +1,7 @@
 // Read-only MORPH diagnostics: quantized values remain authoritative in ECS.
 // Only explicit owner frames and units permit world-space geometry.
 #pragma once
-#include "aiverselib/world/MorphPhysisGravity.h"
+#include "engine/world/MorphPhysisGravity.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
 #include <algorithm>

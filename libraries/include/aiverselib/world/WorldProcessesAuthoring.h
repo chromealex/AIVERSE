@@ -4,7 +4,7 @@
 // on behalf of the UI. Persistent map changes remain owned by MapDoc.
 #pragma once
 #include "EchoEcs.h"
-#include "FractureEcs.h"
+#include "engine/world/FractureEcs.h"
 #include "AetherEcs.h"
 #include "engine/data/Json.h"
 #include <charconv>

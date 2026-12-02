@@ -7,10 +7,10 @@
 #include "engine/sim/Simulation.h"
 #include "engine/data/Json.h"
 #include "engine/core/Archive.h"
-#include <aiverselib/systems/voxel/VoxelQuery.h>
-#include <aiverselib/systems/voxelgen/VoxelGen.h>
-#include <aiverselib/systems/voxelticks/VoxelTicks.h>
-#include <aiverselib/bots/voxelnav/VoxelNav.h>
+#include <engine/systems/voxel/VoxelQuery.h>
+#include <engine/systems/voxelgen/VoxelGen.h>
+#include <engine/systems/voxelticks/VoxelTicks.h>
+#include <engine/bots/voxelnav/VoxelNav.h>
 #include <array>
 #include <functional>
 namespace aiverse::voxelgame {

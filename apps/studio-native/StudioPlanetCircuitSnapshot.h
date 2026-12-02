@@ -2,7 +2,7 @@
 // logic evaluation, switch writes, device actuation or inferred wire current.
 #pragma once
 #include "aiverselib/world/CircuitDevices.h"
-#include "aiverselib/world/WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
 #include <algorithm>

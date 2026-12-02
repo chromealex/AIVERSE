@@ -233,7 +233,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `status-effects` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/EngineMechanics.h` |
 | `tag-conditions` | simulation / cpp-subsystem | **A** | `engine/systems/Tags.h` |
 | `object-interactions` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/Interactions.h` |
-| `reservations` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/Reservations.h` |
+| `reservations` | simulation / cpp-subsystem | **S** | `engine/systems/Reservations.h` |
 | `action-sequences` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/Sequence.h` |
 | `loot-tables` | simulation / cpp-subsystem | **A** | `engine/core/progression/Loot.h` |
 | `progression-curves` | simulation / cpp-subsystem | **A** | `engine/systems/Curves.h` |
@@ -247,7 +247,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `character-locomotion` | simulation / cpp-subsystem | **S** | `engine/mechanics/Locomotion.h` |
 | `melee-combat` | simulation / cpp-subsystem | **S** | `engine/mechanics/Melee.h` |
 | `combat-actions` | simulation / cpp-subsystem | **S** | `engine/mechanics/CombatActions.h` |
-| `stealth-senses` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/Senses.h` |
+| `stealth-senses` | simulation / cpp-subsystem | **S** | `engine/mechanics/Senses.h` |
 | `cinematic-gameplay` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/Cinematic.h` |
 | `card-games` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/CardGame.h` |
 | `tactics-grid` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/TacticsTurns.h` |
@@ -264,7 +264,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `big-numbers` | simulation / cpp-subsystem | **A** | `libraries/include/aiverselib/strategy/BigNumber.h` |
 | `offline-production` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/Offline.h` |
 | `production-networks` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/Production.h` |
-| `zone-graph` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/ZoneGraph.h` |
+| `zone-graph` | simulation / cpp-subsystem | **S** | `engine/strategy/ZoneGraph.h` |
 | `rhythm-timing` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/Rhythm.h` |
 | `run-graph` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/RunGraph.h` |
 | `puzzle-machine` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/strategy/PuzzleMachine.h` |
@@ -285,13 +285,13 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `derived-keys` | simulation / cpp-subsystem | **A** | `libraries/include/aiverselib/runtime/DerivedKeys.h` |
 | `city-traffic` | simulation / cpp-subsystem | **S** | `engine/mechanics/Traffic.h` |
 | `rules-files` | tools / tool-workflow | **T** | `tools/rules/rules_io.py` |
-| `voxel-world` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/systems/voxel/VoxelWorld.h` |
-| `voxel-light` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/systems/voxellight/VoxelLight.h` |
-| `voxel-mesh` | presentation / cpp-subsystem | **P** | `libraries/include/aiverselib/systems/voxelmesh/VoxelMesh.h` |
-| `voxel-gen` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/systems/voxelgen/VoxelGen.h` |
-| `voxel-ticks` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/voxelticks/VoxelTicks.h` |
-| `voxel-nav` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/bots/voxelnav/VoxelNav.h` |
-| `voxel-replication` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/net/voxel/VoxelReplication.h` |
+| `voxel-world` | simulation / cpp-subsystem | **D** | `engine/systems/voxel/VoxelWorld.h` |
+| `voxel-light` | simulation / cpp-subsystem | **D** | `engine/systems/voxellight/VoxelLight.h` |
+| `voxel-mesh` | presentation / cpp-subsystem | **P** | `engine/systems/voxelmesh/VoxelMesh.h` |
+| `voxel-gen` | simulation / cpp-subsystem | **D** | `engine/systems/voxelgen/VoxelGen.h` |
+| `voxel-ticks` | simulation / cpp-subsystem | **S** | `engine/systems/voxelticks/VoxelTicks.h` |
+| `voxel-nav` | simulation / cpp-subsystem | **D** | `engine/bots/voxelnav/VoxelNav.h` |
+| `voxel-replication` | tools / cpp-subsystem | **T** | `engine/net/voxel/VoxelReplication.h` |
 | `ecs-projectile-systems` | simulation / cpp-subsystem | **S*** | `engine/mechanics/EcsProjectileSystems.h` |
 | `ecs-impact-damage` | simulation / cpp-subsystem | **S*** | `engine/mechanics/EcsDamageSystems.h` |
 | `ecs-weapon-launch` | simulation / cpp-subsystem | **S*** | `engine/mechanics/EcsWeaponLaunchSystems.h` |

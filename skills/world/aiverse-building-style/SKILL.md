@@ -583,7 +583,7 @@ new road nodes. The view preserves original node indices and is
 recomputed from the actual source on committed graph events.
 
 `BuildingZoneGraphView` wraps the existing
-`aiverselib/strategy/ZoneGraph.h`. The game supplies a live
+`engine/strategy/ZoneGraph.h`. The game supplies a live
 `CanTraverse(const ZoneDoor&)` predicate; derived data may REMOVE
 directed door edges blocked by physics, but NEVER adds permissions,
 abilities, checkpoints or fake reverse links. Register its consumer
@@ -593,7 +593,7 @@ the game-owned mutable actor state; routing/checkpoints and
 checks. The derived view is not itself a live ZoneState migration or
 proof of absence of softlocks.
 
-The rail mechanics `libraries/include/aiverselib/mechanics/Railways.h`
+The rail mechanics `engine/mechanics/Railways.h`
 was identified in the default branch search, but was NOT fetchable
 from the current building feature branch; do not add a broken mandatory
 include. Pass the existing rail owner's callback to

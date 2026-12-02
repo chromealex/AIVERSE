@@ -3,7 +3,7 @@
 // this graph reads explicitly provided generator supplies and loads only.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include "engine/core/GraphPowerAllocation.h"
 #include <algorithm>
 #include <cstdint>

@@ -8,7 +8,7 @@
 #include "engine/world/nereid/NereidShorelineSystems.h"
 #include "GranularPlanetSoilGeometry.h"
 #include "FracturePlanetFoundation.h"
-#include "EvolvePlanetRootSupport.h"
+#include "engine/world/EvolvePlanetRootSupport.h"
 
 namespace aiverse::lib::nereid {
 struct PlanetBankSoilComponent {

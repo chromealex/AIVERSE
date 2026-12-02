@@ -4,7 +4,7 @@
 #include "WorldProcessesAuthoring.h"
 #include "WorldProcessesSuite.h"
 #include "GranularDocument.h"
-#include "MorphGravityBinding.h"
+#include "engine/world/MorphGravityBinding.h"
 #include <charconv>
 #include <cstdint>
 #include <limits>

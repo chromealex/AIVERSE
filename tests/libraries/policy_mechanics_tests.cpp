@@ -3,7 +3,7 @@
 #include <aiverselib/gameplay/ThirdPersonCamera.h>
 #include <aiverselib/bots/NavLinks.h>
 #include <aiverselib/bots/VolumeNav.h>
-#include <aiverselib/mechanics/StructureDestruction.h>
+#include <engine/mechanics/StructureDestruction.h>
 #include <aiverselib/mechanics/PortalsRewind.h>
 #include <iostream>
 #include <stdexcept>

@@ -11,7 +11,7 @@
 // snapshot at or before the target tick and drops the newer history, so a replay after rewind is deterministic.
 // This is gameplay rewind (Braid/Prince of Persia style), separate from engine/actor lag-compensation history.
 // Fixed math; record kinds 203 (PortalBodies) and 204 (RewindHistory).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 // center, normal (front, unit), up (unit, perpendicular to normal), half extents along right and up.
 struct Portal {int64_t id=0,link=0;Vec3 center{},normal{0_fx,{},1_fx},up{{},1_fx,{}};Fixed halfWidth=1_fx,halfHeight=Fixed::fromRatio(3,2);bool open=true;Fixed speedScale=1_fx;};

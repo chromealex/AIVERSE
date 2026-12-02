@@ -10,7 +10,7 @@
 //   threshold makes the animal tamed by that player; tamed animals take Follow / Stay / Guard orders.
 // Outputs are desired directions and speeds (length <= 1) plus events; the owner steers bodies (navmesh, flow field).
 // Fixed math; record kind 209 (HerdState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 struct HerdConfig {Fixed cohesionRadius=8_fx,spacing=2_fx,wanderRadius=30_fx,arriveRadius=3_fx,fleeDistance=40_fx;uint32_t panicTicks=300,wanderPauseTicks=240;
     int64_t birthPerDayMicro=20000,deathPerDayMicro=10000;uint32_t ticksPerDay=72000;std::size_t maxMembers=64;};

@@ -5,7 +5,7 @@ description: Build and validate AIVERSE ability-gated zone graphs, visited maps 
 
 # Zone graph
 
-Read `libraries/include/aiverselib/strategy/ZoneGraph.h` and `docs/strategy-libraries.md`.
+Read `engine/strategy/ZoneGraph.h` and `docs/strategy-libraries.md`.
 Use dense zero-based zone IDs, permanent uint32 ability masks and explicit directed doors.
 A reverse door is never inferred. Start in a declared checkpoint.
 

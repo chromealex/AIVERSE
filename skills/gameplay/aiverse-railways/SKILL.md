@@ -5,7 +5,7 @@ description: Trains on a track graph with block signalling, acceleration and bra
 
 # Railways and block signals
 
-Header: `<aiverselib/mechanics/Railways.h>`. Library catalog id `railways`, CMake target `AIVERSE::lib_railways`.
+Header: `<engine/mechanics/Railways.h>`. Library catalog id `railways`, CMake target `AIVERSE::lib_railways`.
 Capability area C2 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.

@@ -2,7 +2,7 @@
 // Call after physis.nature_stress, before fracture.support.
 // PHYSIS owns and persists environmental stress / its NatureFractureOutbox.
 #pragma once
-#include "FractureEcs.h"
+#include "engine/world/FractureEcs.h"
 #include "engine/physis/PhysisNatureStress.h"
 #include <cstddef>
 #include <string>

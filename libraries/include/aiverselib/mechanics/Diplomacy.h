@@ -10,7 +10,7 @@
 // - Strategy AI: per AI faction a stance (Expand, Develop, Arm, Attack, Trade) chosen from scores of power, economy
 //   and threats, and a list of suggested diplomatic actions; the owner executes them as normal commands.
 // Integer math, ascending ids, one step per turn (strictly increasing); record kind 217 (DiplomacyState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 enum class Treaty:uint8_t {War,Peace,NonAggression,OpenBorders,TradePact,Alliance,Vassal};
 struct TreatyRule {int64_t minRelation=-1000,breakPenalty=0;uint32_t minTurns=0;};

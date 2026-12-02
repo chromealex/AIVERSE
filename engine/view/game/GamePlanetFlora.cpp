@@ -8,8 +8,8 @@
 #include "engine/world/TerraWeaveForestSpeciesManifest.h"
 #include "engine/world/WorldAssets.h"
 #include "engine/world/TerraWeaveDeadwoodPresentation.h"
-#include "aiverselib/world/EvolvePlanetDeadwood.h"
-#include "aiverselib/world/PlanetConsequenceOwner.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
 #include <algorithm>
 #include <cmath>

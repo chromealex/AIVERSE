@@ -3633,6 +3633,16 @@
           "textEn": "New PR commits cancel stale checks for the same branch while site publication remains unaffected."
         },
         {
+          "id": "engine-layer-ownership",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Перенести общие заголовки в движок",
+          "titleEn": "Move shared headers into the engine",
+          "text": "Обновить пути подключений в движке и потребителях библиотек.",
+          "textEn": "Update include paths in the engine and library consumers."
+        },
+        {
           "id": "windows-msvc-portability",
           "status": "done",
           "date": "2026-11-25",

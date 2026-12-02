@@ -1,12 +1,12 @@
 #include "VoxelGame.h"
 #include "engine/core/FixedMath.h"
 #include "engine/core/Archive.h"
-#include <aiverselib/systems/voxel/VoxelData.h>
-#include <aiverselib/systems/voxel/VoxelPersistence.h>
-#include <aiverselib/systems/voxellight/VoxelLight.h>
-#include <aiverselib/systems/voxelgen/VoxelGenData.h>
-#include <aiverselib/systems/voxelticks/VoxelTicksData.h>
-#include <aiverselib/systems/voxelticks/VoxelTicksPersistence.h>
+#include <engine/systems/voxel/VoxelData.h>
+#include <engine/systems/voxel/VoxelPersistence.h>
+#include <engine/systems/voxellight/VoxelLight.h>
+#include <engine/systems/voxelgen/VoxelGenData.h>
+#include <engine/systems/voxelticks/VoxelTicksData.h>
+#include <engine/systems/voxelticks/VoxelTicksPersistence.h>
 #include <set>
 #include <tuple>
 namespace aiverse::voxelgame {

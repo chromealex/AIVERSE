@@ -162,7 +162,7 @@
       "title": "Zone connectivity and softlock proof",
       "owner": "gameplay",
       "kind": "data",
-      "source": "libraries/include/aiverselib/strategy/ZoneGraph.h",
+      "source": "engine/strategy/ZoneGraph.h",
       "skill": "aiverse-zone-graph",
       "mcp_candidates": [],
       "studio_candidates": []

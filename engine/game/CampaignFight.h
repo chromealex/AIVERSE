@@ -1,6 +1,6 @@
 #pragma once
-#include "libraries/include/aiverselib/mechanics/SensesPersistence.h"
-#include "libraries/include/aiverselib/mechanics/WoundsDisease.h"
+#include "engine/mechanics/SensesPersistence.h"
+#include "engine/mechanics/WoundsDisease.h"
 
 namespace aiverse::game {
 struct CampaignFight {

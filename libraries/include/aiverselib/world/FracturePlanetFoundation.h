@@ -2,9 +2,9 @@
 // No new ECS component, solver or terrain authority. Input must be recorded
 // with the authoritative terrain command; never infer supports from graphics.
 #pragma once
-#include "FractureEcs.h"
+#include "engine/world/FractureEcs.h"
 #include "engine/game/Surface.h"
-#include "MorphPhysisGravity.h"
+#include "engine/world/MorphPhysisGravity.h"
 #include <optional>
 #include <span>
 

@@ -10,7 +10,7 @@
 // - Kill credit: last hit gold/xp, denies of own units below a health share, assists for damage dealt within a window,
 //   kill streak bounty, respawn timer from level.
 // Integer math, ascending ids, strictly increasing ticks; record kinds 218 (DraftState) and 219 (HeroMatchState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 // ---- Draft.
 struct DraftTurn {int32_t team=0;bool ban=false;};

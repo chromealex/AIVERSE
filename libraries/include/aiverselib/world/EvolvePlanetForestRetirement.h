@@ -1,8 +1,8 @@
 // Retirement of spent planetary forest bodies. The existing deadwood ledger
 // owns mass; the existing consequence owner owns physical records.
 #pragma once
-#include "EvolvePlanetDeadwood.h"
-#include "PlanetConsequenceOwner.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 
 namespace aiverse::lib::worldprocess {
 struct PlanetForestRetirement {

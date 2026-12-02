@@ -5,7 +5,7 @@
 // inputs on its mirror world with the same motor as the server. Single player is the same path over a loopback.
 #include "VoxelGame.h"
 #include "engine/net/Conn.h"
-#include <aiverselib/net/voxel/VoxelReplication.h>
+#include <engine/net/voxel/VoxelReplication.h>
 #include <deque>
 namespace aiverse::voxelgame {
 constexpr uint32_t kProtocol=1;

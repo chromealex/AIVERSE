@@ -2,7 +2,7 @@
 // Suppression survives consequence retirement through the original receipt.
 // Only explicitly registered project-owned representations are switched.
 #pragma once
-#include "PlanetConsequenceOwner.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 
 namespace aiverse::lib::worldprocess {
 struct PlanetSourceKey {

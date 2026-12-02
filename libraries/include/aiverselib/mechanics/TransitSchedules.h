@@ -9,7 +9,7 @@
 // - Simulation: per tick, vehicles board waiting groups up to capacity in FIFO order, unload at destinations or
 //   transfer stops; overloaded stops are reported (congestion diagnostics: waiting count, average wait, load factor).
 // Integer ticks, ascending ids; record kind 215 (TransitState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 struct TransitLine {int64_t id=0;std::vector<int64_t> stops;std::vector<uint32_t> travel;uint32_t firstDeparture=0,headway=600,lastDeparture=UINT32_MAX;int64_t capacity=60;bool loop=false;};
 struct TransitNetwork {std::map<int64_t,TransitLine> lines;std::set<int64_t> stops;uint32_t transferTicks=60;uint32_t maxTransfers=3;};
