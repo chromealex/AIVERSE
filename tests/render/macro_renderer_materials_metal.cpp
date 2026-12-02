@@ -686,7 +686,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
@@ -700,6 +700,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1680,6 +1681,153 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         std::printf("[macro-materials] PASS native graph jitter history stored=%zu prior=%zu blended=%zu\n",
             jitterStored,jitterPriorStored,jitterBlended);
+        // Stage 20P5b: exercise real in-memory STRATA streaming. Two
+        // roots initially, then refine only the left root. The stable
+        // right root changes alias ordinal and physical IB generation,
+        // but must retain its exact logical node proof.
+        prisma.setSettings(settings);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        auto clusterModel=makeReliefScene();clusterModel->path="macro-strata-streaming-paired-clusters";
+        if(!pooled)clusterModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        macro_fixture::makeMetricBentGrid(*clusterModel,.04f,.04f,.006f,2,1);clusterModel->finalize();
+        clusterModel->images.clear();auto& clusterMaterial=clusterModel->materials[0];
+        clusterMaterial.normalTex=-1;clusterMaterial.doubleSided=false;
+        require(macro::prepareMacroSurfaceGraph(*clusterModel,clusterMaterial,graph,p,&error),
+            "prepare metric STRATA temporal chart");
+        strata::ModelAsset clusterAsset;
+        {
+            const auto& primitive=clusterModel->meshes[0].primitives[0];
+            require(primitive.indexCount==12&&size_t(primitive.firstIndex)+12<=clusterModel->indices.size(),
+                "actual four-triangle STRATA source");
+            strata::ModelPrimitiveAsset entry;
+            entry.mesh=0;entry.primitive=0;entry.material=0;
+            auto& g=entry.geometry;
+            const auto start=clusterModel->indices.begin()+primitive.firstIndex;
+            g.indices.insert(g.indices.end(),start,start+12);
+            g.indices.insert(g.indices.end(),start,start+6);
+            g.roots={0,1};g.nodes.resize(4);g.bounds.resize(4);
+            g.nodes[0].firstIndex=0;g.nodes[0].indexCount=6;
+            g.nodes[0].firstChild=2;g.nodes[0].childCount=2;g.nodes[0].geometricError=.001f;
+            g.nodes[1].firstIndex=6;g.nodes[1].indexCount=6;
+            g.nodes[2].firstIndex=12;g.nodes[2].indexCount=3;
+            g.nodes[3].firstIndex=15;g.nodes[3].indexCount=3;
+            for(uint32_t n=0;n<4;++n){
+                g.nodes[n].resident=true;g.nodes[n].materialGroup=0;
+                g.bounds[n]={{primitive.boundsMin.x,primitive.boundsMin.y,primitive.boundsMin.z},
+                    {primitive.boundsMax.x,primitive.boundsMax.y,primitive.boundsMax.z}};
+            }
+            clusterAsset.primitives.push_back(std::move(entry));
+        }
+        require(uploadModel(dev,*clusterModel,true),"actual STRATA temporal source upload");
+        strata::PortableSource streamedClusters;
+        require(streamedClusters.stage(dev,*clusterModel,clusterAsset,&error,72u,false)&&
+            streamedClusters.stats().macroClusterCertificates==4,"staged exact roots and leaves in streamed index arena");
+        auto clusterCamera=perspectiveCam;clusterCamera.target={0,0,0};
+        auto clusterMoved=clusterCamera;clusterMoved.target.x+=metrePerPixel/512.f;
+        const strata::PortablePassView clusterPass{clusterCamera.proj(1.f,dev.info().clipDepthZeroToOne)*clusterCamera.view(),
+            96,96,dev.info().clipDepthZeroToOne,1000.f};
+        Model coarseClusters,fineClusters;
+        require(streamedClusters.prepareModel(mat4::identity(),{clusterPass},false,coarseClusters,&error)&&
+            coarseClusters.meshes[0].primitives.size()==2,"actual resident two-root frontier");
+        const auto clusterPatch=[&](const Model& alias,uint32_t ordinal){
+            const auto& prim=alias.meshes[0].primitives[ordinal];
+            return macro::selectedSurfaceRayStrataPatch(dev,alias,alias.materials[0],0,ordinal,
+                prim.firstIndex,prim.indexCount,alias.vb,alias.ib,prim.firstIndex+alias.gpuFirstIndex,
+                int32_t(alias.gpuBaseVertex));
+        };
+        const auto unchangedNode=clusterPatch(coarseClusters,1);
+        require(unchangedNode&&unchangedNode->firstIndex==6,"immutable stable right root");
+        constexpr uint64_t clusterView=757,clusterCold=758;
+        const auto clusterCapture=[&](const Model& alias,uint64_t id,const char* label,const Camera& cam,uint64_t instance=913){
+            return captureView(dev,renderer,prisma,alias,nullptr,cam,96,96,id,false,0,label,folder,false,true,
+                mat4::identity(),true,false,nullptr,nullptr,{},0,[&](ModelDraw& d){
+                    d.persistentId=0;d.macroReceiverPersistentId=instance;
+                },true);
+        };
+        renderer.lighting.sunIntensity=oldSun;
+        const auto clusterSeed=clusterCapture(coarseClusters,clusterView,"surface_ray_strata_paired_seed",clusterCamera);
+        require(clusterSeed.receiverReplayEncoded&&clusterSeed.receiverHistoryStored&&
+            clusterSeed.surfaceRayStats.portableDraws==2&&clusterSeed.receiverSources.size()==2&&
+            !clusterSeed.graphReintersectionMappedSources,"cold exact portable receiver inventory");
+        const auto oldIndex=coarseClusters.ib;
+        require(streamedClusters.updateResidency({{0,2,1.f},{0,3,1.f}},&error)&&
+            !clusterPatch(coarseClusters,1)&&
+            streamedClusters.prepareModel(mat4::identity(),{clusterPass},true,fineClusters,&error)&&
+            fineClusters.meshes[0].primitives.size()==3&&fineClusters.ib!=oldIndex&&
+            clusterPatch(fineClusters,2)==unchangedNode,"streaming revokes old alias, stable node survives repack and sibling refinement");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto clusterWarm=clusterCapture(fineClusters,clusterView,"surface_ray_strata_paired_refined",clusterMoved);
+        const auto clusterFresh=clusterCapture(fineClusters,clusterCold,"surface_ray_strata_paired_cold",clusterMoved);
+        require(clusterWarm.receiverReplayEncoded&&clusterWarm.receiverHistoryUsed&&
+            clusterWarm.receiverSources.size()==3&&clusterWarm.surfaceRayStats.portableDraws==3&&
+            clusterWarm.graphHistoryMappedSources==1&&clusterWarm.graphPointHistoryMappedSources==1&&
+            clusterWarm.graphReintersectionMappedSources==1&&clusterWarm.graphReintersectionTriangleFaces==2&&
+            !clusterWarm.macroRigidMotionUsed&&!clusterFresh.graphReintersectionMappedSources,
+            "only unchanged logical cluster gets a strict paired history plan");
+        equalCapture(clusterWarm,clusterFresh,"portable paired native HDR/D32 parity");
+        const auto findStable=[&](const Capture& cap){
+            const auto it=std::find_if(cap.receiverSources.begin(),cap.receiverSources.end(),[&](const auto& source){
+                return source.graphHistory.strataPairedOnly&&source.graphHistory.trianglePatch==unchangedNode;
+            });
+            return it==cap.receiverSources.end()?static_cast<const macro::TemporalReceiverSource*>(nullptr):&*it;
+        };
+        const auto* clusterOld=findStable(clusterSeed);const auto* clusterNow=findStable(clusterWarm);
+        require(clusterOld&&clusterNow&&macro::sameSurfaceRayTriangleSource(*clusterOld,*clusterNow)&&
+            clusterOld->graphHistory.index!=clusterNow->graphHistory.index&&
+            clusterWarm.graphReintersectionOwners[0]==clusterNow->owner,"matched actual immutable node, not alias/index handle");
+        const auto clusterSchedule=macro::makeSurfaceRayPlanarSchedule(96,96,macro::maxSurfaceRayPlanarResolveSites);
+        require(clusterWarm.graphReintersectionSites==clusterSchedule.sites&&
+            clusterWarm.receiverColor.success()&&clusterFresh.receiverColor.success()&&
+            clusterWarm.receiverColor.pixels.size()==8*clusterWarm.pixels()&&
+            clusterFresh.receiverColor.pixels.size()==8*clusterFresh.pixels()&&
+            clusterSeed.receiverHistory.success()&&clusterSeed.receiverHistory.pixels.size()==8*clusterSeed.pixels(),
+            "actual portable paired budget and native color/metadata readback");
+        uint32_t clusterChanged=0;
+        const bool clusterFlip=dev.info().renderTargetFlipY;
+        for(size_t pixel=0;pixel<clusterWarm.pixels();++pixel){
+            if(std::memcmp(clusterWarm.receiverColor.pixels.data()+8*pixel,
+                clusterFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(pixel%96);a.y=uint32_t(clusterFlip?95u-pixel/96:pixel/96);
+            require(graphPixel(clusterWarm,pixel)&&macro::surfaceRayPlanarScheduledSite(a.x,a.y,96,96,
+                clusterSchedule.stride,clusterSchedule.phaseCode),"portable graph history uses scheduled full hits only");
+            a.nativeDepth=clusterWarm.depthAt(pixel);
+            std::memcpy(&a.metadata,clusterWarm.receivers.pixels.data()+16*pixel,16);
+            require(macro::decodeTemporalReceiver(a.metadata,a.nativeDepth,clusterWarm.receiverSources)==clusterNow,
+                "refined neighbour never reuses prior root history");
+            macro::SurfaceRayPointCandidate cp;
+            require(macro::surfaceRayTrianglePreviousCandidate(*clusterNow,*clusterOld,a,cp),"portable prior actual candidate");
+            const size_t oldP=size_t(clusterFlip?95u-cp.y:cp.y)*96+cp.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=cp.x;b.y=cp.y;b.nativeDepth=clusterSeed.depthAt(oldP);
+            const auto* bytes=clusterSeed.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayTriangleReintersection(*clusterNow,*clusterOld,a,b,proof),
+                "every portable blend verified against independently reconstructed native roots");
+            ++clusterChanged;
+        }
+        require(clusterChanged>0&&clusterChanged<=clusterSchedule.sites,"positive bounded stable-cluster accumulation");
+        prisma.retireView(clusterCold);
+        const auto clusterOther=clusterCapture(fineClusters,clusterView,"surface_ray_strata_paired_other_instance",clusterMoved,914);
+        require(!clusterOther.graphHistoryMappedSources&&!clusterOther.graphReintersectionMappedSources,
+            "same cluster on another entity cannot borrow history");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
+        const auto clusterDisabled=clusterCapture(fineClusters,clusterView,"surface_ray_strata_paired_disabled",clusterMoved,914);
+        require(!clusterDisabled.graphHistoryMappedSources&&!clusterDisabled.graphReintersectionMappedSources,
+            "runtime disabled route cannot consume portable graph history");
+        prisma.retireView(clusterView);require(dev.waitForResourceIdle(),"portable paired fixture idle");
+        streamedClusters.shutdown(dev);releaseModel(dev,*clusterModel);
+        renderer.lighting.sunIntensity=oldSun;
+        std::printf("[macro-materials] PASS STRATA stable cluster paired history sites=%u blended=%u\n",
+            clusterSchedule.sites,clusterChanged);
         // Compare both source directions with the same physical mode 3.
         // The CPU oracle checks identity mapping independently of readback.
         for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);

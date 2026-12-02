@@ -15,6 +15,8 @@ struct SurfaceRayTriangleRasterQuery {
 };
 inline bool validSurfaceRayTriangleSource(const TemporalReceiverSource& s)noexcept{
     const auto& p=s.graphHistory;
+    if(s.key.strataCluster!=p.strataPairedOnly||
+       (p.strataPairedOnly&&s.key.modelNamespace!=uint64_t(reinterpret_cast<uintptr_t>(p.trianglePatch.get()))))return false;
     if(!(s.graphCurrentOnly&&!s.historyEligible&&!s.key.frameLocal&&s.mode==3&&s.key.entity&&
          s.key.modelNamespace&&s.owner&&validSurfaceRayHistoryProof(p)&&!p.planarChart&&p.trianglePatch&&p.planarProgram&&
          !p.planarProgram.owner_before(p.generation)&&!p.generation.owner_before(p.planarProgram)&&

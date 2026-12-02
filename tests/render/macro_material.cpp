@@ -764,7 +764,10 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     // sidecar range relocation; never author an exact-grid or approximate
     // history row from it. A different patch owner is not a match.
     auto sc=fc,sp=fp;
-    for(auto* s:{&sc,&sp}){s->key.strataCluster=true;s->graphHistory.strataPairedOnly=true;}
+    for(auto* s:{&sc,&sp}){
+        s->key.strataCluster=true;s->graphHistory.strataPairedOnly=true;
+        s->key.modelNamespace=uint64_t(reinterpret_cast<uintptr_t>(s->graphHistory.trianglePatch.get()));
+    }
     sc.graphHistory.index.id=31;sc.graphHistory.firstIndex=123;
     sp.graphHistory.index.id=32;sp.graphHistory.firstIndex=567;
     assert(sameSurfaceRayTriangleSource(sp,sc));
@@ -772,6 +775,9 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     assert(!surfaceRayHistoryPixelShift(sp.graphHistory,sc.graphHistory,sp.world,sc.world,noGrid));
     auto otherCluster=sp;otherCluster.graphHistory.trianglePatch=std::make_shared<const SurfaceRayTrianglePatch>(patch);
     assert(!sameSurfaceRayTriangleSource(otherCluster,sc));
+    assert(!validSurfaceRayTriangleSource(otherCluster));
+    auto wrongInstance=sp;++wrongInstance.key.entity;
+    assert(!sameSurfaceRayTriangleSource(wrongInstance,sc));
     assert(!sameSurfaceRayHistoryGeneration(fc.graphHistory,sc.graphHistory));
     const std::array<TemporalReceiverSource,1> strataCurrent{{sc}},strataPrevious{{sp}};
     const GraphReceiverMappingContext strataGraph{sc.graphHistory.projection,96,96,true};

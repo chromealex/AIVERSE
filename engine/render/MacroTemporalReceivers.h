@@ -43,7 +43,8 @@ inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> s
         if(!s.owner||!s.key.entity||!s.key.modelNamespace||!s.key.indexCount||
            s.mode>4||(s.key.frameLocal&&s.historyEligible)||
            s.key.strataCluster!=s.graphHistory.strataPairedOnly||
-           (s.key.strataCluster&&(!s.graphHistory.generation||s.key.frameLocal||s.historyEligible||!s.graphCurrentOnly))||
+           (s.key.strataCluster&&(!s.graphHistory.generation||s.key.frameLocal||s.historyEligible||!s.graphCurrentOnly||
+               s.key.modelNamespace!=uint64_t(reinterpret_cast<uintptr_t>(s.graphHistory.trianglePatch.get()))))||
            (s.graphCurrentOnly&&(s.historyEligible||s.mode!=3))||
            (s.graphHistory.generation&&(!s.graphCurrentOnly||s.key.frameLocal||
                                         !validSurfaceRayHistoryProof(s.graphHistory)))||
