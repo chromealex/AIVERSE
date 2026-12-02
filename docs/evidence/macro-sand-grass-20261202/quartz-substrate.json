@@ -219,5 +219,171 @@
         ]
       ]
     }
+  },
+  "integrated": {
+    "revision": "5c00977a43dde48d8188fcb9db16a620b15a0774",
+    "binarySha256": "5a6daf33182347fab9660d76b2c51a5bd2a1f4cba8d3c2a375ac1fc3ac6076c3",
+    "framesPerRun": 60,
+    "warmup": 50,
+    "order": [
+      "before",
+      "after",
+      "after",
+      "before"
+    ],
+    "gpuMsPercentiles": [
+      "p50",
+      "p95"
+    ],
+    "centreRoi": {
+      "quartz2": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            -0.43689998984336853,
+            -0.4138999879360199,
+            -0.3749000132083893
+          ],
+          "meanAbsRgb": 2.6039,
+          "changedPixels": 0.38721,
+          "edgeStrengthRatio": 1.01519
+        },
+        "previousMaterial": {
+          "meanRgbDifference": [
+            -0.42989999055862427,
+            -0.4221999943256378,
+            -0.4009000062942505
+          ],
+          "meanAbsRgb": 3.8165,
+          "changedPixels": 0.8348,
+          "edgeStrengthRatio": 1.01521
+        }
+      },
+      "quartz8": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            -0.03150000050663948,
+            -0.00570000009611249,
+            -0.008999999612569809
+          ],
+          "meanAbsRgb": 4.7335,
+          "changedPixels": 0.47122,
+          "edgeStrengthRatio": 0.99943
+        },
+        "previousMaterial": {
+          "meanRgbDifference": [
+            0.06360000371932983,
+            0.09369999915361404,
+            0.09880000352859497
+          ],
+          "meanAbsRgb": 5.6966,
+          "changedPixels": 0.83471,
+          "edgeStrengthRatio": 0.99974
+        }
+      },
+      "grazing": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "meanAbsRgb": 0.0,
+          "changedPixels": 0.0,
+          "edgeStrengthRatio": 1.0
+        }
+      }
+    },
+    "firstRunWithOverlappingTest": {
+      "quartz2": {
+        "before": [
+          [
+            8.987,
+            11.923
+          ],
+          [
+            16.233,
+            17.711
+          ]
+        ],
+        "after": [
+          [
+            8.23,
+            9.439
+          ],
+          [
+            8.054,
+            9.232
+          ]
+        ]
+      },
+      "quartz8": {
+        "before": [
+          [
+            15.905,
+            18.086
+          ],
+          [
+            16.365,
+            18.131
+          ]
+        ],
+        "after": [
+          [
+            17.822,
+            21.213
+          ],
+          [
+            18.573,
+            21.906
+          ]
+        ]
+      }
+    },
+    "isolatedRepeat": {
+      "quartz2": {
+        "before": [
+          [
+            14.661,
+            16.892
+          ],
+          [
+            14.247,
+            16.289
+          ]
+        ],
+        "after": [
+          [
+            7.979,
+            9.41
+          ],
+          [
+            7.736,
+            8.53
+          ]
+        ]
+      },
+      "quartz8": {
+        "before": [
+          [
+            16.447,
+            17.861
+          ],
+          [
+            16.584,
+            18.49
+          ]
+        ],
+        "after": [
+          [
+            17.624,
+            20.713
+          ],
+          [
+            18.821,
+            20.79
+          ]
+        ]
+      }
+    }
   }
 }
