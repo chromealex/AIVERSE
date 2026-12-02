@@ -64,7 +64,7 @@ kernel void cs_main(device float4* dst [[buffer(0)]],texture2d_array<float> atla
     dst[i]=float4(direct.sample(repeatSampler,uv,0u,level(float(mip)+.375f)).r,mix(low,high,.375f),
         page.valid&&page.residentMip==uint(mip)?1.f:0.f,float(mip));
 })MSL";
-    const auto gl=std::string("#version 450\n")+kVirtualTextureGLSL+R"GLSL(
+    const auto gl=std::string(kVirtualTextureGLSL)+R"GLSL(
 layout(local_size_x=64)in;
 layout(set=0,binding=4)uniform sampler2DArray tex11;
 layout(set=0,binding=5)uniform sampler2DArray tex12;

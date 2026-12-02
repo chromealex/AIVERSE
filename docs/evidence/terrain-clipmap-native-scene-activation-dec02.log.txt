@@ -1,0 +1,39 @@
+[  0%] Built target aiverse_ufbx
+[  0%] Built target aiverse_zstd
+[  0%] Built target aiverse_imgui
+[  0%] Built target aiverse_meshoptimizer_lod
+[ 10%] Built target aiverse_macro
+[ 30%] Built target aiverse_lua
+[ 40%] Built target aiverse_engine
+[ 40%] Built target aiverse_pack
+[ 40%] Built target aiverse_macro_gpu
+[ 40%] Built target aiverse_strata_builder
+[ 40%] Built target aiverse_shader_graph
+[ 40%] Built target aiverse_plugins
+[ 40%] Built target aiverse_world
+[ 40%] Built target aiverse_postfx_data
+[ 60%] Built target aiverse_models
+[ 70%] Built target aiverse_strata_model_adapter
+[ 80%] Built target aiverse_strata_disk
+[ 80%] Built target aiverse_strata_view
+[ 80%] Built target aiverse_strata_gpu_scene
+[ 80%] Built target aiverse_strata_gpu_culling
+[ 80%] Built target aiverse_strata_portable
+[ 80%] Built target aiverse_strata_render_routing
+[100%] Built target aiverse_runtime
+[100%] Built target aiverse_client_runtime
+[100%] Built target aiverse_terraweave_mixed_luma_scene_metal_test
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+streamed terrain height fine=0 coarse=0 maxError=0.000153184
+streamed terrain height fine=0 coarse=32 maxError=0.000153184
+streamed terrain height fine=0 coarse=32 maxError=0.000153184
+streamed terrain height fine=8 coarse=32 maxError=0.000153184
+streamed terrain height fine=32 coarse=32 maxError=0.000153184
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+receiver pixels terrain=2 model=1 hits=12954 depthMismatch=0 maxD32=0 signedNegative=12835 authoredTerrain=12597 authoredModel=66 pigmentSpan=0.0644531
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+receiver pixels terrain=3 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+receiver pixels terrain=2 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+receiver pixels terrain=3 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+[metal-assets] libraries=0 sourceMisses=50 pipelines=54 pipelineFailures=0 archive=0 strict=0
+[mixed-luma-scene] portable STRATA checked scene registration/receiver/status and refusal cases PASS

@@ -936,6 +936,7 @@ bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell orig
     return true;
 }
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    clipmapLastFrame_.reset();
     drawImpl(renderer,origin,size,nullptr);
 }
 void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
