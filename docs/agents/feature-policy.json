@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "features": {
+    "renderbench-terra-landscape": {"requires": [], "roadmap": {"system": "terraweave", "id": "renderbench-terra-landscape"}, "api_paths": []},
+    "renderbench-loading-screen": {"requires": [], "roadmap": {"system": "build", "id": "renderbench-loading-screen"}, "api_paths": ["engine/splash/SplashBoot.h"]},
+    "render-frame-perf": {"requires": [], "roadmap": {"system": "render", "id": "render-frame-perf"}, "api_paths": []},
+    "model-virtual-texture-streaming": {"requires": [], "roadmap": {"system": "render", "id": "model-virtual-texture-streaming"}, "api_paths": ["engine/render/ModelVirtualTextureStreaming.h"]},
     "render-subsurface": {"requires": [], "roadmap": {"system": "render", "id": "render-subsurface"}, "api_paths": ["engine/render/Subsurface.h", "engine/render/SubsurfaceBlock.h", "engine/render/MaterialSubsurface.h", "engine/render/SubsurfaceShaders.h"]},
     "luma-exact-moving-lights": {"requires": [], "roadmap": {"system": "lighting", "id": "luma-exact-moving-lights"}, "api_paths": ["engine/render/LumaHost.h", "engine/render/LumaWeaveQuality.h", "engine/render/LumaWeaveClusters.h", "engine/render/LumaLightChoreography.h", "engine/render/LumaWeavePostProcess.h"]},
     "game-ai-kit-skills": {"requires": [], "roadmap": {"system": "agents", "id": "game-ai-kit-skills"}, "api_paths": []},

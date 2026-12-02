@@ -59,6 +59,7 @@
         "Запрашивать деревья рядом из геймплея и запекать рельеф в карту редактора через MCP."
       ],
       "roadmap": [
+        {"id": "renderbench-terra-landscape", "status": "in-progress", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum"},
         {
           "id": "terraweave-impostor-contour",
           "status": "done",
@@ -3574,6 +3575,7 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
           "id": "minimap-background-packaging",
           "status": "done",
@@ -3708,6 +3710,8 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {"id": "render-frame-perf", "status": "in-progress", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing"},
+        {"id": "model-virtual-texture-streaming", "status": "in-progress", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures"},
         {
           "status": "in-progress",
           "id": "rt-reflections",
