@@ -16,6 +16,8 @@
   };
   var L = strings[language] || strings.en;
   var DEMO = /\/demos\/[^/]+(?:\/index\.html|\/)?$/;
+  var siteRoot = document.currentScript && document.currentScript.src
+    ? new URL('.', document.currentScript.src) : null;
   var modal, frame, heading, tabLink, stage, notice, closeButton;
   var current = null, serial = 0, scrollLocked = false;
 
@@ -31,6 +33,12 @@
     var u = safeUrl(a.href);
     if (!u || !DEMO.test(u.pathname)) return null;
     if (u.origin !== location.origin && u.origin !== 'https://chromealex.github.io') return null;
+    // Official demo links are stored as absolute Pages URLs. Resolve them against
+    // this deployed site's asset root, including local previews and localized pages.
+    if (siteRoot && u.origin === 'https://chromealex.github.io' && u.pathname.indexOf('/AIVERSE/demos/') === 0) {
+      var local = new URL(u.pathname.slice('/AIVERSE/'.length), siteRoot);
+      local.search = u.search; local.hash = u.hash; u = local;
+    }
     // Keep launch arguments; explicit index.html also works on local static servers.
     if (!/\/(?:index\.html)?$/.test(u.pathname)) u.pathname += '/';
     return u;
