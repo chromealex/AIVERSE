@@ -41,12 +41,12 @@ inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSo
         SurfaceRayTriangleReplayView a,b;
         if(!makeSurfaceRayTriangleReplayView(*c,a)||!makeSurfaceRayTriangleReplayView(*p,b)||
            a.patch->faces.size()>faceLimit)continue;
-        mat4 mapped,inverse;float tolerance=0.f;
+        mat4 mapped,inverse,priorClip;float tolerance=0.f;
         if(!surfaceRayHistoryPointProjection(p->graphHistory,c->graphHistory,p->world,c->world,
-             mapped,inverse,tolerance)||row.owners[3]!=-tolerance)continue;
+             mapped,inverse,tolerance,&priorClip)||row.owners[3]!=-tolerance)continue;
         bool same=true;
         for(float owner:aux.owners)same&=owner==0.f;
-        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==mapped.m[i]&&aux.previousProjection[i]==inverse.m[i];
+        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==priorClip.m[i]&&aux.previousProjection[i]==inverse.m[i];
         if(!same)continue;
         const auto& first=a.patch->faces[0];const auto& chart=first.chart;
         auto& u=out.base.uniforms;

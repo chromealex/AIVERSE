@@ -135,9 +135,20 @@ inline bool surfaceRayPointInverse(const mat4& a,mat4& inv)noexcept{
     }
     return true;
 }
+inline mat4 surfaceRayPointClipDelta(const mat4& mapped,const mat4& currentInverse)noexcept{
+    // Keep small camera/object motion separate from the identity. Subtract
+    // the diagonal before rounding to float so sub-ULP motion survives.
+    mat4 delta;
+    for(int row=0;row<4;++row)for(int col=0;col<4;++col){
+        double value=row==col?-1.:0.;
+        for(int k=0;k<4;++k)value+=double(mapped.at(row,k))*currentInverse.at(k,col);
+        delta.at(row,col)=float(value);
+    }
+    return delta;
+}
 inline bool surfaceRayHistoryPointProjection(const SurfaceRayHistoryProof& previous,
         const SurfaceRayHistoryProof& current,const mat4& previousWorld,const mat4& currentWorld,
-        mat4& mapped,mat4& inverse,float& tolerance)noexcept{
+        mat4& mapped,mat4& inverse,float& tolerance,mat4* priorClip=nullptr)noexcept{
     tolerance=0.f;
     if(!validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
        !sameSurfaceRayHistoryGeneration(previous,current)||previous.nativeJitterGrid!=current.nativeJitterGrid||
@@ -152,6 +163,9 @@ inline bool surfaceRayHistoryPointProjection(const SurfaceRayHistoryProof& previ
     if(!surfaceRayPointInverse(candidate,inverse))return false;
     const float limit=std::min(0.00005f,current.featureMetres/64.f);
     if(!(limit>0.f))return false;
+    // Project homogeneous clip coordinates directly. A world-space divide
+    // and a second projection introduce avoidable D32 rounding at the hit.
+    if(priorClip)*priorClip=surfaceRayPointClipDelta(candidate,currentInverse);
     mapped=candidate;tolerance=limit;return true;
 }
 // CPU reference of the metric guard. The inverse mapped projection
@@ -200,12 +214,16 @@ inline bool surfaceRayHistoryPointCandidate(const mat4& currentInverse,const mat
        !(currentDepth>=0.f&&currentDepth<1.f))return false;
     float3 world;
     if(!surfaceRayPointUnproject(currentInverse,currentUv,currentDepth,zeroToOne,world))return false;
-    const auto p=priorMapped*float4{world.x,world.y,world.z,1.f};
+    const float4 clip{currentUv.x*2.f-1.f,currentUv.y*2.f-1.f,
+                      zeroToOne?currentDepth:currentDepth*2.f-1.f,1.f};
+    const auto motion=surfaceRayPointClipDelta(priorMapped,currentInverse)*clip;
+    const float4 p{clip.x+motion.x,clip.y+motion.y,clip.z+motion.z,1.f+motion.w};
     if(!(p.w>1e-5f)||!std::isfinite(p.w)||!std::isfinite(p.x)||
        !std::isfinite(p.y)||!std::isfinite(p.z))return false;
     const float2 texel{1.f/float(width),1.f/float(height)};
     const float2 uv{p.x/p.w*.5f+.5f,p.y/p.w*.5f+.5f};
-    const float d=zeroToOne?p.z/p.w:p.z/p.w*.5f+.5f;
+    const float z=clip.z+(motion.z-clip.z*motion.w)/p.w;
+    const float d=zeroToOne?z:z*.5f+.5f;
     if(!(d>=0.f&&d<1.f&&uv.x>texel.x*.5f&&uv.y>texel.y*.5f&&
          uv.x<1.f-texel.x*.5f&&uv.y<1.f-texel.y*.5f))return false;
     const float x=std::floor((uv.x/texel.x-.5f)+.5f);

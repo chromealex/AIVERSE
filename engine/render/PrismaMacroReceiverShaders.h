@@ -208,8 +208,9 @@ inline std::string macroReceiverResolveBody(uint32_t rowCount=macro::maxTemporal
             "abs("+key+".z)+abs("+key+".w)>0.0){\n            graphRayHistory="+key+".z<0.0;\n"+
             "            graphPointHistory=graphRayHistory&&"+key+".w<0.0;\n"+
             "            priorOwner=vec2(abs("+key+".z),max("+key+".w,0.0));\n"+
-            "            prev=(graphRayHistory&&!graphPointHistory)?"+p+"0:("+p+"0*world.x+"+
-            p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w);\n";
+            "            vec4 source=graphPointHistory?clip:world;\n"+
+            "            prev=(graphRayHistory&&!graphPointHistory)?"+p+"0:("+p+"0*source.x+"+
+            p+"1*source.y+"+p+"2*source.z+"+p+"3*source.w);\n";
         if(i+1<rowCount){
             const auto aux="receiverP"+std::to_string(i+1)+"_";
             mapping+="            if(graphPointHistory){pointLimit=-"+key+".w;pointInv0="+aux+"0;pointInv1="+aux+
@@ -218,13 +219,18 @@ inline std::string macroReceiverResolveBody(uint32_t rowCount=macro::maxTemporal
         mapping+="        }\n";
     }
     mapping+=R"(
+        vec2 pointDelta=prev.zw;
+        if(graphPointHistory)prev+=clip;
         if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
            (graphRayHistory?
               (jitteredFrame?(graphPointHistory&&nativeGraphSample&&receiver.w==4.0&&
                   macroReceiverNativeJitterPhase(jitter.zw,px.xy)):receiver.w==3.0):
               (receiver.w==1.0||receiver.w==2.0))) {
             bool graphGridHistory=graphRayHistory&&!graphPointHistory;
-            float expected=graphGridHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
+            // Evaluate a small depth change before adding native depth so
+            // reciprocal rounding cannot use up the two-ULP ownership gate.
+            float priorZ=graphPointHistory?clip.z+(pointDelta.x-clip.z*pointDelta.y)/prev.w:prev.z/prev.w;
+            float expected=graphGridHistory?depth:(p0.x>0.5?priorZ:priorZ*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
             // transform are already composed in the previous matrix.
             vec2 velocity=graphGridHistory?-prev.xy*inputPx.xy:nativeCentre-(prev.xy/prev.w*0.5+0.5);

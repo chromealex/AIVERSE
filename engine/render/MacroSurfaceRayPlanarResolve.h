@@ -85,12 +85,12 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         if(!makeSurfaceRayPlanarReplayView(*c,a)||!makeSurfaceRayPlanarReplayView(*p,b))continue;
         // The row is an existing certified nearest-point mapping; reject
         // accidental mismatched matrices, including a stale mapping row.
-        mat4 mapped,inverse;float tolerance=0.f;
+        mat4 mapped,inverse,priorClip;float tolerance=0.f;
         if(!surfaceRayHistoryPointProjection(p->graphHistory,c->graphHistory,p->world,c->world,
-             mapped,inverse,tolerance)||row.owners[3]!=-tolerance)continue;
+             mapped,inverse,tolerance,&priorClip)||row.owners[3]!=-tolerance)continue;
         bool same=true;
         for(float owner:aux.owners)same&=owner==0.f;
-        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==mapped.m[i]&&
+        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==priorClip.m[i]&&
             aux.previousProjection[i]==inverse.m[i];
         if(!same)continue;
         const auto& chart=*a.chart;

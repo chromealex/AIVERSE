@@ -198,16 +198,16 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
         for(uint32_t i=0;i<used;++i)if(out[i].owners[0]==float(source.owner)&&out[i].owners[1]==0.f)mappedAlready=true;
         if(mappedAlready)continue;
         for(const auto& old:previous){
-            mat4 mapped,inverse;float tolerance=0.f;
+            mat4 mapped,inverse,priorClip;float tolerance=0.f;
             if(!old.graphCurrentOnly||old.owner>maxTemporalReceiverSources||
                old.key!=source.key||old.revision!=source.revision||old.mode!=source.mode||
                !sameTemporalTransform(old.graphHistory.projection,previousViewProjection)||
                    !surfaceRayHistoryGridMatches(old.graphHistory,graph->nativeJitterHistory,graph->previousJitterUv)||
                !surfaceRayHistoryPointProjection(old.graphHistory,source.graphHistory,old.world,source.world,
-                   mapped,inverse,tolerance))continue;
+                   mapped,inverse,tolerance,&priorClip))continue;
             auto& row=out[used++];auto& aux=out[used++];
             row.owners[0]=float(source.owner);row.owners[2]=-float(old.owner);row.owners[3]=-tolerance;
-            for(unsigned i=0;i<16;++i){row.previousProjection[i]=mapped.m[i];aux.previousProjection[i]=inverse.m[i];}
+            for(unsigned i=0;i<16;++i){row.previousProjection[i]=priorClip.m[i];aux.previousProjection[i]=inverse.m[i];}
             ++count;if(graphMapped)++*graphMapped;if(pointMapped)++*pointMapped;
             break;
         }

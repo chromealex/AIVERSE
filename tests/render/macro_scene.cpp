@@ -281,6 +281,21 @@ static void testTemporalReceivers(){
     const float2 centre{64.5f/128.f,32.5f/64.f};
     assert(surfaceRayHistoryPointCandidate(currentInv,pm,centre,.9f,true,128,64,pointCandidate));
     assert(pointCandidate.x==64&&pointCandidate.y==32&&std::abs(pointCandidate.expectedDepth-.9f)>1e-5f);
+    // Tiny perspective motion must retain the rounded prior D32. Calculate
+    // the same homogeneous projection independently in double precision.
+    auto tinyMove=validPerspective;
+    tinyMove.projection=validPerspective.projection*mat4::translate({-1e-7f,0.f,2e-7f});
+    mat4 tinyInverse;
+    assert(surfaceRayPointInverse(tinyMove.projection,tinyInverse));
+    for(unsigned i=1;i<200;++i){
+        const float input=float(i)/200.f;
+        const double clip[4]={double(centre.x)*2.-1.,double(centre.y)*2.-1.,input,1.};
+        double world[4]{},priorClip[4]{};
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)world[r]+=double(tinyInverse.at(r,c))*clip[c];
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)priorClip[r]+=double(validPerspective.projection.at(r,c))*world[c];
+        assert(surfaceRayHistoryPointCandidate(tinyInverse,validPerspective.projection,centre,input,true,128,64,pointCandidate));
+        assert(pointCandidate.expectedDepth==float(priorClip[2]/priorClip[3]));
+    }
     assert(!surfaceRayHistoryPointCandidate(currentInv,pm,centre,1.f,true,128,64,pointCandidate));
     assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::translate({3,0,0}),centre,.3f,true,128,64,pointCandidate));
     assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),{0,.5f},.3f,true,128,64,pointCandidate));
