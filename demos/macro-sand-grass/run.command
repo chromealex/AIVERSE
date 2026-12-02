@@ -69,6 +69,16 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
       sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
     done
   done
+  for variant in relief ordinary; do
+    for i in 0 1; do
+      for sample in 1 0; do
+        stem="$SHADOW_CAP/leaf-$variant-$i-$sample"
+        AIVERSE_SHADOW_SAMPLE="$sample" AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 \
+          "$BIN" --scene "$SCENE/scene-close-shadows-$variant.json" --profile hdr --camera "$i" \
+          --warmup 8 --samples 30 --freeze-time 0 --output "$stem.json" --capture "$stem.ppm"
+      done
+    done
+  done
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --shadow-captures "$SHADOW_CAP"
 fi
 if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then

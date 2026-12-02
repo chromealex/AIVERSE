@@ -79,9 +79,11 @@ assets generates/validates the glTF, textures and wind rig. tour plays an
 animated camera track. stills renders eight matched Auto/Off pairs at
 1920x1080 with frozen sky/wind time, checks actual native sky, GI, PRISMA,
 and sand/leaf/wind MACRO-family tiers, and exports PNGs. shadows renders
-four matched fixed-exposure native captures: near and mid-range grass-shadow
-views with sun-shadow sampling enabled and disabled. The verifier checks
-actual image darkening and shadow world texel size, not merely a draw counter.
+near and mid-range grass shadows on sand, then two backlit views from
+12–13 mm away. Each view is captured with and without sun-shadow sampling.
+The leaf pair runs both the ordinary WindRig and MACRO relief materials.
+The verifier measures contact darkening on the sand and discontinuities
+across the leaves at native screen resolution.
 
 ## Material maps
 

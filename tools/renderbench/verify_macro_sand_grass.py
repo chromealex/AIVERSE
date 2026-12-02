@@ -294,7 +294,34 @@ def shadow_captures(folder,scene):
         fraction=float((delta>3.).mean())
         print(camera["name"],"shadowed ROI fraction",fraction,"max darkening",float(delta.max()))
         require(fraction>.01 and delta.max()>8.,"no meaningful native sun-shadow darkening")
-    print("NATIVE SHADOW A/B PASS (shape and softness require visual review)")
+    # Fixed native crops on two viewing axes intersect the diagonal leaf shadows.
+    # Subtract the same unshadowed leaf to exclude its fibre and pigment contrast.
+    for variant in ("relief","ordinary"):
+        for i,box in enumerate((np.s_[290:850,650:1040],np.s_[220:740,490:900])):
+            images=[]
+            for sample in ("1","0"):
+                stem=folder/("leaf-%s-%d-%s"%(variant,i,sample))
+                report=read(stem.with_suffix(".json"))
+                rows=report.get("frames",[])
+                require(report.get("complete") and len(rows)>=30 and report.get("macroThinMaterials")==3 and
+                        all(r.get("sunShadowModelTriangles",0)>0 and not r.get("macroModelError") and
+                            (sum(r["macroThinDetailDraws"][2:])>0)==(variant=="relief") for r in rows),
+                        "missing expected thin-sheet permutation in close shadow capture")
+                with Image.open(stem.with_suffix(".ppm")) as img:
+                    require(img.size==(1920,1080),"close leaf shadow extent")
+                    images.append(np.asarray(img.convert("RGB"),dtype=np.float32)[box])
+            on,ref=images
+            leaf=(ref[:,:,1]>1.3*ref[:,:,2])&(ref[:,:,1]>1.15*ref[:,:,0])
+            interior=leaf[1:-1,1:-1]&leaf[:-2,1:-1]&leaf[2:,1:-1]&leaf[1:-1,:-2]&leaf[1:-1,2:]
+            require(interior.sum()>10000,"missing close leaf shadow region")
+            dark=ref[:,:,1]-on[:,:,1]
+            jump=np.maximum(np.abs(np.diff(dark,n=2,axis=0)[:,1:-1]),
+                            np.abs(np.diff(dark,n=2,axis=1)[1:-1,:]))
+            curvature=float(np.percentile(jump[interior],99.9))
+            core=float(np.percentile(dark[leaf],90))
+            print("Close shadow",variant,i,"p99.9 curvature",curvature,"core darkening",core)
+            require(curvature<10. and core>25.,"close shadow staircase or lost cast-shadow contrast")
+    print("NATIVE SHADOW A/B PASS")
 
 def transmission_captures(folder,scene):
     recipe=read(scene/"scene-backlight-on.json")
