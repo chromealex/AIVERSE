@@ -278,6 +278,7 @@ std::wstring regGet(const std::wstring& sub, const wchar_t* name) {
 const std::wstring kClasses = L"Software\\Classes\\";
 const wchar_t* const kExts[] = {L".aiverse", L".rtsproj"};   // current + legacy project files, one ProgID
 std::wstring progId() { return utf8ToWide(kProjectProgId); }
+const wchar_t* const kTypeName = L"AIVERSE Project";   // as the Linux MIME comment and the macOS CFBundleTypeName
 std::wstring openCommand() { return L"\"" + selfExe() + L"\" \"%1\""; }
 
 AssocStatus statusWindows() {
@@ -297,6 +298,8 @@ AssocStatus statusWindows() {
     }
     else if (!extOk || cmd.empty()) s.detail = "тип .aiverse не зарегистрирован";
     else if (_wcsicmp(cmd.c_str(), openCommand().c_str()) != 0) s.detail = ".aiverse открывает другой редактор: " + wideToUtf8(cmd);
+    // our own older registration (Russian type name) counts as missing, so it is written again
+    else if (regGet(kClasses + progId(), L"FriendlyTypeName") != kTypeName) s.detail = "тип .aiverse не зарегистрирован";
     else { s.registered = true; s.detail = ".aiverse открывается этим редактором"; }
     return s;
 }
@@ -311,10 +314,12 @@ bool registerWindows(std::string* msg) {
         ok = ok && regSet(kClasses + e, nullptr, pid) &&
              regSet(kClasses + e, L"Content Type", utf8ToWide(kProjectMimeType)) &&
              regSet(kClasses + e + L"\\OpenWithProgids", pid.c_str(), L"");
-    ok = ok && regSet(kClasses + pid, nullptr, utf8ToWide("Проект AIVERSE")) &&
-              regSet(kClasses + pid, L"FriendlyTypeName", utf8ToWide("Проект AIVERSE")) &&
+    // FriendlyAppName names the registering app, as the Linux desktop entry does.
+    const bool studio = _wcsicmp(fs::path(selfExe()).stem().c_str(), L"AiverseStudio") == 0;
+    ok = ok && regSet(kClasses + pid, nullptr, kTypeName) &&
+              regSet(kClasses + pid, L"FriendlyTypeName", kTypeName) &&
               regSet(kClasses + pid + L"\\DefaultIcon", nullptr, L"\"" + ico + L"\",0") &&
-              regSet(kClasses + pid + L"\\shell\\open", L"FriendlyAppName", L"AIVERSE Editor") &&
+              regSet(kClasses + pid + L"\\shell\\open", L"FriendlyAppName", studio ? L"AIVERSE Studio" : L"AIVERSE Editor") &&
               regSet(kClasses + pid + L"\\shell\\open\\command", nullptr, openCommand());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     if (msg) *msg = ok ? "Файлы .aiverse и .rtsproj открываются этим редактором (HKCU\\Software\\Classes)" : "не удалось записать реестр HKCU\\Software\\Classes";
