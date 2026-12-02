@@ -14,7 +14,12 @@ float mixSiteRank(uint h,float fraction,float weightFootprint) {
     if(weightFootprint<=0.000001)return float(rank<fraction);
     return smoothstep(rank-weightFootprint,rank+weightFootprint,fraction);
 }
-float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, bool grainHit, MIX_I2 grainCell, MIX_F2 cellsPerGrain) {
+float particleAnchor(MIX_F2 du,MIX_F2 dv,MIX_F2 metric,float diameter) {
+    // At a few pixels per grain the facet contour is below a stable sampling width.
+    float pixels=diameter/max(max(length(du*metric),length(dv*metric)),1e-12);
+    return smoothstep(4.0,8.0,pixels);
+}
+float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, float grainAnchor, MIX_I2 grainCell, MIX_F2 cellsPerGrain) {
     float fraction=params.z<0.0?(-params.z-1.0)*vertexAlpha:params.z;
     float weightFootprint=0.5*(abs(MIX_DX(fraction))+abs(MIX_DY(fraction)));
     MIX_F2 p=uv*params.xy;
@@ -23,7 +28,7 @@ float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, bool grainHi
     uint seed=MIX_BITS(params.w);
     // Anchor the clump lookup at the centre of the actual positive-ray winner.
     // Neighbouring pixels on one sloped facet can have very different base UVs.
-    if(grainHit)p=(MIX_F2(grainCell)+0.5)*cellsPerGrain;
+    if(grainAnchor>0.0)p=mix(p,(MIX_F2(grainCell)+0.5)*cellsPerGrain,grainAnchor);
     MIX_I2 origin=MIX_I2(floor(p));
     MIX_F2 local=fract(p);
     float d1=9.0,d2=9.0,r1=0.0,r2=0.0;
@@ -38,7 +43,7 @@ float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, bool grainHi
         else if(d<d2){d2=d;r2=rank;}
     }
     float edge=smoothstep(0.0,max(footprint,0.00001),sqrt(d2)-sqrt(d1));
-    float resolved=grainHit?r1:mix(0.5*(r1+r2),r1,edge);
+    float resolved=mix(0.5*(r1+r2),r1,max(grainAnchor,edge));
     return mix(resolved,fraction,smoothstep(0.35,1.25,footprint));
 }
 )";
@@ -85,14 +90,25 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
         const std::string alphaIn=isMetal?"in.col.a":"v_col.a";
         const char* depth=isMetal?"macroDepth = macroHit.depth;":"gl_FragDepth = macroHit.depth;";
         std::string anchor="// Actor aperture:", setup;
-        std::string hit="false,MIX_I2(0),MIX_F2(1.0)";
+        const std::string generic="0.0,MIX_I2(0),MIX_F2(1.0)";
+        const std::string genericWeight="particleCoverage("+uv+","+params+","+alphaIn+","+generic+")";
+        const std::string fraction=params+".z<0.0?(-"+params+".z-1.0)*"+alphaIn+":"+params+".z";
+        const std::string discard=isMetal?"discard_fragment();":"discard;";
+        std::string hit=generic;
         if(ownerMode){
             std::string pitch,metric;
             if(side==1){
                 anchor=depth;
                 pitch=isMetal?"macroAppearance.grain.x":"macro_grain.x";
                 metric=isMetal?"macroAppearance.metric.xy":"macro_metric.xy";
-                hit="macroHit.grainHit,macroHit.grainCell";
+                const std::string chart=isMetal?"in.uv":"v_uv";
+                const std::string diameter=isMetal?"macroAppearance.grain.z":"macro_grain.z";
+                const std::string early="float ownerFraction="+fraction+";\nif(ownerFraction>=1.0) "+discard+
+                    "\nfloat ownerAnchor=particleAnchor(MIX_DX("+chart+"),MIX_DY("+chart+"),"+metric+","+diameter+");\n"+
+                    "float particleWeight=0.0;\nif(ownerAnchor<=0.0){particleWeight="+genericWeight+
+                    ";if(particleWeight>=1.0) "+discard+"}\n// Actor aperture:";
+                if(!replace(source,"// Actor aperture:",early))return false;
+                hit="macroHit.grainHit?ownerAnchor:0.0,macroHit.grainCell";
             }else{
                 const bool reuse=ownerMode==4?nativeMode==4:(nativeMode==2||nativeMode==3);
                 const std::string kernel=reuse?"":particleOwnerKernel(isMetal,ownerMode==4);
@@ -113,20 +129,20 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
                     f2+" ownerUv="+f2+"(dot(ownerScaled,"+args+"rotation.xy),dot(ownerScaled,"+f2+"(-"+args+"rotation.y,"+args+"rotation.x)))+"+args+"scaleOffset.zw;\n"+
                     "bool ownerGrain=false; MIX_I2 ownerCell=MIX_I2(0);\n"+
                     "MIX_F2 ownerDu=MIX_DX(ownerUv),ownerDv=MIX_DY(ownerUv);\n"+
-                    "float ownerFraction="+params+".z<0.0?(-"+params+".z-1.0)*"+alphaIn+":"+params+".z;\n"+
-                    "if(ownerFraction>0.0&&ownerFraction<1.0&&max(length(MIX_DX("+uv+")*"+params+".xy),length(MIX_DY("+uv+")*"+params+".xy))<1.25){\n"+
+                    "float ownerAnchor=particleAnchor(ownerDu,ownerDv,"+args+"metric.xy,"+args+"grain.z);\nfloat ownerFraction="+fraction+";\n"+
+                    "if(ownerAnchor>0.0&&ownerFraction>0.0&&ownerFraction<1.0&&max(length(MIX_DX("+uv+")*"+params+".xy),length(MIX_DY("+uv+")*"+params+".xy))<1.25){\n"+
                     (reuse?"MacroRayHit":"ParticleOwnerRayHit")+" ownerHit="+function+"("+pos+",normalize("+norm+"),ownerUv,MIX_DX("+pos+"),MIX_DY("+pos+"),ownerDu,ownerDv,"+
                     (isMetal?"f.camPos.xyz,frontFacing,in.pos.z,f.viewProj,":"u_camPos.xyz,gl_FrontFacing,gl_FragCoord.z,u_viewProj,")+
                     args+"metric,"+args+"keys,"+args+"grain,"+args+"shape,"+args+"view,"+
                     (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0"+(ownerMode==4?(isMetal?",particleHeight":",tex15"):"")+");\n"+
                     "ownerGrain=ownerHit.grainHit; ownerCell=ownerHit.grainCell;}\n";
-                pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain,ownerCell";
+                pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain?ownerAnchor:0.0,ownerCell";
             }
             hit+=","+params+".xy*"+pitch+"/"+metric;
         }
         const std::string weight="particleCoverage("+uv+","+params+","+alphaIn+","+hit+")";
-        const std::string discard=isMetal?"discard_fragment();":"discard;";
-        if(!replace(source,anchor.c_str(),setup+"float particleWeight="+weight+";\n"
+        const std::string assign=side==1&&ownerMode?"if(ownerAnchor>0.0)particleWeight=":"float particleWeight=";
+        if(!replace(source,anchor.c_str(),setup+assign+weight+";\n"
             "#if MACRO_PARTICLE_SIDE == 1\n    if(particleWeight>=1.0) "+discard+"\n"
             "#else\n    if(particleWeight<=0.0) "+discard+"\n#endif\n    "+anchor))return false;
         if(source.find(depth)!=std::string::npos)
