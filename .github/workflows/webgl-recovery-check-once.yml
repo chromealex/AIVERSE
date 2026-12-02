@@ -1,0 +1,40 @@
+name: WebGL popup recovery acceptance
+on:
+  push:
+    branches: [feature/aiv20261202_webgl_recovery_check]
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 654403c4ece583a80c800bfe0de165dec5ae04a5
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: git fetch --depth=1 origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+      - run: python3 tests/site_web_demos.py && python3 tools/site/build.py check && python3 tools/site/build.py build --out "$RUNNER_TEMP/site"
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 654403c4ece583a80c800bfe0de165dec5ae04a5
+          sparse-checkout: |
+            site/demo-player.js
+            site/style.css
+            tests/site_webgl_popup.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - run: npx playwright install --with-deps webkit
+      - run: xvfb-run -a node tests/site_webgl_popup.mjs webkit
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
