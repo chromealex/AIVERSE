@@ -202,3 +202,8 @@ Local sphere/OBB fog with runtime reveal is a separate opt-in pass; see
 The legacy `PostFx` alias forwards to `Prisma` and retains these APIs. On main,
 atmosphere/fog feed exposure metering, motion/temporal resolve and bloom.
 New targets use PRISMA roles 200/201 (DoF retains role 50).
+
+
+### Cloud transmission for atmospheric shafts
+
+On native-sized views of at least 786,432 pixels, the physical sky can reuse below-cloud sunlight transmission for its volumetric shafts. Parallel sun rays entering the cloud deck at the same point cross the same density field. A 512 by 512 linear HDR texture stores those integrals at world-space spacing of one sixty-fourth of the authored cloud scale. Wind advection moves the lookup coordinates. Changes to the sun, cloud profile, integration budget or covered area refresh the field. Receivers outside the grid, within or above the deck, and clipped sun rays use the direct integral. The primary cloud march, its light samples, terrain shadow lookups and atmospheric output remain at their authored quality.
