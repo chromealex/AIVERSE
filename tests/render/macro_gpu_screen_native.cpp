@@ -3,6 +3,16 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroTileReplay.h"
+#include "engine/render/GiGpuBvh.h"
+#include "engine/render/MacroAnalytic.h"
+#include <bit>
+#include "tests/render/macro_terrain_ray_fixture.h"
+#if defined(AIVERSE_MACRO_TEST_METAL)
+#include "engine/render/GiGpuBvhMetalShader.h"
+#include "engine/render/LumaWeavePbrMetalShader.h"
+#elif defined(AIVERSE_MACRO_TEST_VULKAN)
+#include "engine/render/LumaWeaveVulkanShaders.h"
+#endif
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -398,6 +408,276 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     if(feathered.valid())dev.destroyBuffer(feathered);
     std::printf("[macro-gpu] PASS capture %ux%u tile %u orientation %u: %u records\n",rate,rate,tileId,unsigned(top),count);
 }
+// Execute the same shared Metal/Vulkan BVH traversal used by PBR. Build
+// a tiny diagnostic ALR2 wire fixture without Model/runtime linkage.
+// The production receipt/packer/slot path is covered by the recording test.
+void runReliefRayBatch(gfx::Device& dev){
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const char* source=
+        "#include <metal_stdlib>\nusing namespace metal;\n"
+        "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
+        AIVERSE_MSL_GI_BVH_RAYQUERY
+        R"MSL(
+kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
+    device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
+    device float* result [[buffer(3)]]) {
+    if(i>=6u)return;
+    float4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=traceBvh(a.xyz,b.xyz,a.w,tris,nodes,1u,float2(b.w)).distance;
+}
+)MSL";
+    const auto compute=dev.createCompute({source,nullptr,"MACRO ALR2 Metal ray acceptance"});
+#else
+    // Four storage buffers, no textures, one small explicit push block.
+    // The test executes the exact production GLSL BVH source (not a copy).
+    const char* source=R"GLSL(#version 450
+#define LUMAWEAVE_ALPHA_VISIBILITY 1
+#define LUMAWEAVE_RELIEF_VISIBILITY 1
+layout(local_size_x=64) in;
+struct Tri { vec4 a,b,c,albedo; };
+struct Node { vec4 lo,hi; uvec4 meta; };
+layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
+layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
+layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
+layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
+layout(push_constant) uniform Params { uvec4 control; } p;
+)GLSL"
+        AIVERSE_GLSL_LUMA_VK_RAYQUERY
+        R"GLSL(
+void main(){
+    uint i=gl_GlobalInvocationID.x;if(i>=6u)return;
+    vec4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=lumaReliefHeaderValid()?traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w)):-1.0;
+}
+)GLSL";
+    const auto compute=dev.createCompute({nullptr,source,"MACRO ALR2 Vulkan ray acceptance",
+        gfx::VulkanComputeLayout::BufferPushConstants});
+#endif
+    if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
+    assert(compute.valid());
+    const auto allocate=[&](size_t size,const void* bytes){
+        gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
+        return dev.createBuffer(b);
+    };
+    const auto bits=[](float f){return std::bit_cast<uint32_t>(f);};
+    const uint32_t seed=appearanceSeed(71,0);
+    const float x=(.35f+.3f*analyticRandom(seed,0,0,1))*.1f;
+    const float y=(.35f+.3f*analyticRandom(seed,0,0,2))*.1f;
+    const std::array<float4,12> queries{{
+        {.2f,.2f,1,.98f},{0,0,-1,0},
+        {.2f,.2f,1,.98f},{0,0,-1,.4f},
+        {.2f,.2f,-1,2},{0,0,1,0},
+        {x,y,1,.99f},{0,0,-1,0},
+        {.9f,.9f,1,2},{0,0,-1,0},
+        {.2f,.2f,1,2},{0,0,-1,0}}};
+    const GiGpuBvhTri procedural{{0,0,0,0},{1,0,0,0},{0,1,0,0},{}};
+    const GiGpuBvhTri opaque{{0,0,.03f,0},{1,0,.03f,0},{0,1,.03f,0},{}};
+    for(bool composite:{false,true})for(bool mixed:{false,true}){
+        // In the mixed case the opaque hit is visited FIRST, closer than
+        // the relief base, but behind the positive height or grain hit.
+        std::vector<GiGpuBvhTri> tris;
+        if(mixed)tris.push_back(opaque);
+        tris.push_back(procedural);
+        const size_t at=(tris.size()-1u)*12u,d=tris.size()*12u;
+        std::vector<uint32_t> words(d+16u+2u,0u);
+        if(mixed)words[0]=0xffffffffu;
+        words[at]=0xfffffffdu;words[at+3]=bits(1.f);words[at+6]=bits(1.f);words[at+7]=uint32_t(d);
+        words[d]=composite?1u:0u;words[d+1]=words[d+2]=2u;
+        words[d+3]=uint32_t(d+16u);words[d+4]=words[d+5]=bits(1.f);
+        words[d+6]=bits(composite?.05f:.04f);words[d+7]=composite?1u:0u;
+        if(composite){
+            words[d+8]=seed;words[d+9]=bits(.1f);words[d+10]=words[d+11]=bits(.08f);
+            words[d+12]=bits(.04f);words[d+13]=words[d+14]=bits(1.f);words[d+15]=8u;
+            // 0xB333 = positive height ~.02m for bound .05.
+            words[d+16]=words[d+17]=0x33b333b3u;
+        }else{words[d+15]=4u;words[d+16]=0xffffffffu;words.resize(d+17u);}
+        std::vector<GiGpuBvhNode> nodes(2u+(words.size()+3u)/4u);
+        nodes[0].lo={0,0,0,0};nodes[0].hi={1,1,mixed?.03f:0.f,0};
+        nodes[0].meta={0,0,0,uint32_t(tris.size())};
+        nodes[1].meta={0x414c5232u,uint32_t(tris.size()),0,uint32_t(words.size())};
+        nodes[1].lo.x=composite?.1f:.08f;
+        for(size_t i=0;i<words.size();++i)nodes[2+i/4u].meta[i%4u]=words[i];
+        const auto tri=allocate(tris.size()*sizeof(GiGpuBvhTri),tris.data());
+        const auto node=allocate(nodes.size()*sizeof(nodes[0]),nodes.data());
+        const auto input=allocate(sizeof queries,queries.data());
+        const auto output=allocate(6*sizeof(float),nullptr);
+        assert(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        bool ready=false;std::vector<uint8_t> result;
+        dev.beginFrame(16,16);
+        assert(dev.beginCompute(compute));
+        dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
+        dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        const std::array<uint32_t,4> params{1,0,0,0};
+        dev.setComputeUniforms(params.data(),sizeof params);
+        assert(dev.dispatchChecked(6));
+#else
+        dev.dispatch(6);assert(dev.computeDispatchSucceeded());
+#endif
+        dev.endCompute();
+        assert(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
+        dev.endFrame();
+        for(unsigned frame=0;frame<120&&!ready;++frame){
+            dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        assert(ready&&result.size()==6*sizeof(float)&&dev.gpuHealthy());
+        std::array<float,6> actual{};std::memcpy(actual.data(),result.data(),result.size());
+        assert(std::abs(actual[1]-(mixed?.97f:.98f))<1e-5f&&std::abs(actual[2]-1.f)<1e-5f&&
+            std::abs(actual[4]-2.f)<1e-5f);
+        if(!composite)assert(std::abs(actual[0]-.96f)<1e-5f&&std::abs(actual[5]-.96f)<1e-5f);
+        else assert(std::abs(actual[3]-.95f)<1e-5f);
+        assert(dev.waitForResourceIdle());
+        for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
+    }
+    dev.destroyCompute(compute);
+    // Compile the actual checked PBR permutation as well, not only the
+    // isolated ray query kernel. Dispatch uses the real post producer.
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,nullptr,"MACRO ALR2 PBR compile"});
+#else
+    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
+#endif
+    assert(pbr.valid());dev.destroyCompute(pbr);
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const auto statusPbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
+#else
+    const auto statusPbr=dev.createCompute({nullptr,luma_vk::kDirectPbrReliefStatus,"MACRO ALR2 status PBR compile"});
+#endif
+    assert(statusPbr.valid());dev.destroyCompute(statusPbr);
+    std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
+}
+void runTerrainReliefRayBatch(gfx::Device& dev){
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const char* source=
+        "#include <metal_stdlib>\nusing namespace metal;\n"
+        "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
+        "#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
+        AIVERSE_MSL_GI_BVH_RAYQUERY
+        R"MSL(
+kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
+    device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
+    device float* result [[buffer(3)]]) {
+    if(i>=11u)return;
+    float4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=traceBvh(a.xyz,b.xyz,a.w,tris,nodes,1u,float2(b.w)).distance;
+}
+)MSL";
+    const auto compute=dev.createCompute({source,nullptr,"MACRO ALR3 Metal terrain ray acceptance"});
+#else
+    // Same exact production traversal, with the isolated four-buffer
+    // layout. Refit status uses the physical service node after the root.
+#define AIVERSE_ALR3_FIXTURE_GLSL_HEADER R"GLSL(
+#define LUMAWEAVE_ALPHA_VISIBILITY 1
+#define LUMAWEAVE_RELIEF_VISIBILITY 1
+#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1
+layout(local_size_x=64) in;
+struct Tri { vec4 a,b,c,albedo; };
+struct Node { vec4 lo,hi; uvec4 meta; };
+layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
+layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
+layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
+layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
+layout(push_constant) uniform Params { uvec4 control; } p;
+)GLSL"
+#define AIVERSE_ALR3_FIXTURE_GLSL_MAIN R"GLSL(
+void main(){
+    uint i=gl_GlobalInvocationID.x;if(i>=11u)return;
+    vec4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w));
+}
+)GLSL"
+    const char* source="#version 450\n" AIVERSE_ALR3_FIXTURE_GLSL_HEADER
+        AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_ALR3_FIXTURE_GLSL_MAIN;
+    const char* statusSource="#version 450\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
+        AIVERSE_ALR3_FIXTURE_GLSL_HEADER AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_ALR3_FIXTURE_GLSL_MAIN;
+#undef AIVERSE_ALR3_FIXTURE_GLSL_HEADER
+#undef AIVERSE_ALR3_FIXTURE_GLSL_MAIN
+    const auto compute=dev.createCompute({nullptr,source,"MACRO ALR3 Vulkan terrain ray acceptance",
+        gfx::VulkanComputeLayout::BufferPushConstants});
+    const auto statusCompute=dev.createCompute({nullptr,statusSource,"MACRO ALR3 Vulkan status ray acceptance",
+        gfx::VulkanComputeLayout::BufferPushConstants});
+    assert(statusCompute.valid());
+#endif
+    if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
+    assert(compute.valid());
+    const auto allocate=[&](size_t size,const void* bytes){
+        gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
+        return dev.createBuffer(b);
+    };
+    using Variant=aiverse::render::test::TerrainRayFixtureVariant;
+    const auto run=[&](Variant variant,gfx::ComputeHandle pipeline,bool statusGate=false,
+                       uint32_t statusWord=0x80000000u,bool truncated=false){
+        auto fixture=aiverse::render::test::makeTerrainRayFixture(variant);
+        assert(fixture.expected.size()==11u&&fixture.queries.size()==22u);
+        if(statusGate){
+            GiGpuBvhNode status{};status.meta[0]=statusWord;
+            fixture.nodes.insert(fixture.nodes.begin()+1,status);
+        }
+        // Keep the declared payload length, but physically remove data.
+        // Vulkan must reject before any relative sidecar load.
+        if(truncated)fixture.nodes.resize(statusGate?3u:2u);
+        if(truncated||(statusGate&&statusWord!=0x80000000u))
+            for(size_t i=0;i<fixture.expected.size();++i)fixture.expected[i]=fixture.queries[i*2u].w;
+        const auto tri=allocate(fixture.triangles.size()*sizeof(GiGpuBvhTri),fixture.triangles.data());
+        const auto node=allocate(fixture.nodes.size()*sizeof(GiGpuBvhNode),fixture.nodes.data());
+        const auto input=allocate(fixture.queries.size()*sizeof(float4),fixture.queries.data());
+        const auto output=allocate(fixture.expected.size()*sizeof(float),nullptr);
+        assert(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        bool ready=false;std::vector<uint8_t> result;
+        dev.beginFrame(16,16);
+        assert(dev.beginCompute(pipeline));
+        dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
+        dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        const std::array<uint32_t,4> params{1,0,0,0};
+        dev.setComputeUniforms(params.data(),sizeof params);
+        assert(dev.dispatchChecked(uint32_t(fixture.expected.size())));
+#else
+        dev.dispatch(uint32_t(fixture.expected.size()));assert(dev.computeDispatchSucceeded());
+#endif
+        dev.endCompute();
+        assert(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
+        dev.endFrame();
+        for(unsigned frame=0;frame<120&&!ready;++frame){
+            dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        assert(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
+        for(size_t i=0;i<fixture.expected.size();++i){
+            float actual=0;std::memcpy(&actual,result.data()+i*sizeof(float),sizeof actual);
+            // The complete bounded interval path deliberately accepts a
+            // witness within its conservative root envelope, not exact root.
+            const float tolerance=i==6?.0003f:.00002f;
+            if(!std::isfinite(actual)||std::abs(actual-fixture.expected[i])>tolerance)
+                std::fprintf(stderr,"[macro-gpu] ALR3 variant %u status gate %u status %08x truncated %u query %zu: %.9g != %.9g\n",
+                    unsigned(variant),unsigned(statusGate),unsigned(statusWord),unsigned(truncated),i,
+                    double(actual),double(fixture.expected[i]));
+            assert(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
+        }
+        assert(dev.waitForResourceIdle());
+        for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
+    };
+    for(auto variant:{Variant::Contrast,Variant::PaintOnly,Variant::MissingContrast,Variant::BadHeightOffset,Variant::BadMagic})
+        run(variant,compute);
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+    // Accepted, incomplete, explicitly invalid, and completed-but-invalid
+    // status words. Also exercise truncated sorted and status SSBO tails.
+    run(Variant::Contrast,statusCompute,true);
+    for(uint32_t invalid:{0u,1u,0x80000001u})run(Variant::Contrast,statusCompute,true,invalid);
+    run(Variant::Contrast,compute,false,0u,true);
+    run(Variant::Contrast,statusCompute,true,0x80000000u,true);
+    dev.destroyCompute(statusCompute);
+#endif
+    dev.destroyCompute(compute);
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,nullptr,"MACRO ALR3 PBR compile"});
+    const auto status=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS,nullptr,"MACRO ALR3 status PBR compile"});
+#else
+    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainRelief,"MACRO ALR3 PBR compile"});
+    const auto status=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainReliefStatus,"MACRO ALR3 status PBR compile"});
+#endif
+    assert(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
+    std::puts("[macro-gpu] native ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS");
+}
 } // namespace
 
 // PlatformMac.mm owns main() in the production runtime archive.
@@ -435,6 +715,8 @@ int main(){
 #endif
     }
     RenderDeviceLifetime life(*dev);
+    runReliefRayBatch(*dev);
+    runTerrainReliefRayBatch(*dev);
     GpuScreenEvaluator evaluator;
     if(!evaluator.init(*dev,life.lease())){
         std::fprintf(stderr,"[macro-gpu] native shader compilation failed: %s\n",dev->lastError().c_str());

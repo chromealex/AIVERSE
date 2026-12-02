@@ -64,6 +64,14 @@ public:
     // actual legacy history path. Canonical temporal does not inherit it.
     bool temporalShadowResolve() const override { return running_ && legacyTemporal_; }
     bool temporalColorResolve() const override { return post_ && post_->temporalColorResolve(); }
+    bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override {
+        // This wrapper does not certify its independent legacy history.
+        // Forward departure to canonical Prisma and reset legacy history
+        // when a canonical static-source discontinuity was observed.
+        const bool changed=post_&&post_->acceptStaticSurfaceHistory({},complete&&keys.empty());
+        if(changed||!complete||!keys.empty())reset();
+        return changed;
+    }
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     // Shared surface G-buffer: forwarded to the wrapped Prisma (its SSR is the consumer).

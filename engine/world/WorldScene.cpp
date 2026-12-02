@@ -4,6 +4,8 @@
 #include "TerraWeaveHorizonManifest.h"
 #include "TerraWeaveWorldHeightSource.h"
 #include "engine/render/ModelTextureCache.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidCascadeManifest.h"
 #include "engine/world/NereidConfluenceManifest.h"
@@ -58,6 +60,7 @@ WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<r
        manifest["regionalAoBoundsCertified"].type()!=Json::Type::Bool)
         throw JsonError("world.regionalAoBoundsCertified: expected boolean");
     regionalAoBoundsCertified_=manifest.getBool("regionalAoBoundsCertified");
+    retainLumaCasterGeometry_=manifest.getBool("retainLumaCasterGeometry");
     overhang_=float(worldInteger(manifest,"meshOverhang",0,0,4096));
     uploadBytes_=size_t(worldInteger(manifest,"maxUploadBytes",16*1024*1024,1024,1024*1024*1024));
     // Static opt-in water snapshots are presentation-only; native ECS hosts
@@ -174,7 +177,7 @@ void WorldScene::setReplacedTerrainTiles(
             throw std::invalid_argument("TerraWeave replacement cell must be X/Z column");
         next.insert(cell);
     }
-    replacedTerrainTiles_.swap(next);
+    if(next!=replacedTerrainTiles_){replacedTerrainTiles_.swap(next);++lumaAuthoredGeometryRevision_;}
 }
 
 // A caller-owned, serializable set of runtime clearings shared by both
@@ -353,7 +356,10 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
         bytes+=charge?modelBytes(*model):size_t(4096);if(bytes>asset.bytes)throw JsonError("world.scene: reservedBytes too small");
         out->models.push_back(std::move(model));out->sharedKeys.push_back(sharedKey);return out->models.size()-1;
     };
-    if(auto terrain=terrainModel(collision,json["terrain"],reader,assets_.origin(cell))){auto index=append(std::move(terrain));out->instances.push_back({index,{}});}
+    if(auto terrain=terrainModel(collision,json["terrain"],reader,assets_.origin(cell))){
+        auto index=append(std::move(terrain));out->instances.push_back({index,{}});
+        out->hasTerrainModel=true;
+    }
     if(json.has("meshes")) {
         if(!json["meshes"].isArray()||json["meshes"].size()>256)throw JsonError("world.meshes: expected at most 256 instances");
         std::map<std::string,size_t> indices;
@@ -489,10 +495,11 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         try {
             for(auto& model:prepared->models){
                 if(model->vb.valid()&&model->ib.valid())continue;   // shared with a resident chunk: already on the GPU
-                if(!render::uploadModel(device,*model)||!model->vb.valid()||!model->ib.valid())throw JsonError("world.mesh: GPU buffer upload failed");
+                if(!render::uploadModel(device,*model,false,true,retainLumaCasterGeometry_)||!model->vb.valid()||!model->ib.valid())throw JsonError("world.mesh: GPU buffer upload failed");
                 for(auto& image:model->images)if(!image.tex.valid())throw JsonError("world.mesh: GPU texture upload failed");
             }
             resident_[cell]=prepared;
+            ++lumaAuthoredGeometryRevision_;
             if((terraForest_ || terraHorizon_) &&
                (prepared->terrainResolution || !prepared->placementBoxes.empty())) {
                 landscapeChanged=true;
@@ -510,6 +517,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         }
         releaseChunk(device,*it->second);
         resident_.erase(it);
+        ++lumaAuthoredGeometryRevision_;
     },uploadBytes_);
     if((terraForest_ || terraHorizon_) &&
        (landscapeChanged || vegetationClearingsDirty_ ||
@@ -848,7 +856,91 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
     return primitives!=0;
 }
 
+bool WorldScene::appendLumaRigidCasters(const render::Renderer3D& renderer,Cell origin,int size,
+        std::span<const Cell> runtimeReplacementCells,
+        std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
+    if(!retainLumaCasterGeometry_||renderer.modelLodEnabled()||size<=0||
+       limit>render::GiGpuBvh::kMaxPagedTriangles||out.size()>limit||
+       !std::is_sorted(runtimeReplacementCells.begin(),runtimeReplacementCells.end())||
+       std::adjacent_find(runtimeReplacementCells.begin(),runtimeReplacementCells.end())!=runtimeReplacementCells.end())
+        return false;
+    std::vector<render::GeometryClipmapLumaSceneCaster> staged;
+    for(const auto& [cell,chunk]:resident_){
+        if(!chunk)return false;
+        const bool dynamicGround=replacedTerrainTiles_.contains(cell)&&chunk->hasTerrainModel;
+        const bool runtimeGround=std::binary_search(runtimeReplacementCells.begin(),
+                                                   runtimeReplacementCells.end(),cell);
+        // Refuse both an unsuppressed duplicate authored ground model
+        // and a hidden authored tile with no actual runtime replacement.
+        if(chunk->hasTerrainModel&&dynamicGround!=runtimeGround)return false;
+        const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
+        for(const auto& instance:chunk->instances){
+            if(dynamicGround&&instance.model==0)continue;
+            if(instance.model>=chunk->models.size()||!chunk->models[instance.model]||
+               !render::appendLumaRigidModelCasters(*chunk->models[instance.model],
+                        offset*instance.transform,staged,limit-out.size()))return false;
+        }
+    }
+    out.insert(out.end(),staged.begin(),staged.end());
+    return true;
+}
+
+bool WorldScene::lumaReplacementCellsMatch(std::span<const Cell> cells)const noexcept{
+    return cells.size()==replacedTerrainTiles_.size()&&
+           std::equal(cells.begin(),cells.end(),replacedTerrainTiles_.begin());
+}
+bool WorldScene::lumaOwnsEmbeddedBuilding(const void* identity)const noexcept{
+    if(!identity)return false;
+    if(const auto owner=buildingRenderOwner_.lock();owner&&owner.get()==identity)return true;
+    for(const auto& [key,weak]:buildingRenderOwners_){
+        (void)key;
+        if(const auto owner=weak.lock();owner&&owner.get()==identity)return true;
+    }
+    return false;
+}
+uint64_t WorldScene::lumaEmbeddedForestRevision()const noexcept{
+    return terraForest_?terraForest_->lumaPresentationRevision():0;
+}
+uint64_t WorldScene::lumaEmbeddedHorizonRevision()const noexcept{
+    return terraHorizon_?terraHorizon_->lumaPresentationRevision():0;
+}
+bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell origin,int size,
+        std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster& roster,
+        bool otherOwnersComplete,bool captureEmbeddedBuildings,bool captureEmbeddedForest,bool captureEmbeddedHorizon){
+    const bool horizonCasters=terraHorizon_&&terraHorizon_->lumaForestCastersEnabled();
+    const bool impostorCasters=terraForest_&&terraForest_->settings().lumaImpostorCasters;
+    if((horizonCasters&&(!captureEmbeddedHorizon||!roster.alphaVisibilityEnabled()))||
+       (captureEmbeddedHorizon&&terraHorizon_&&!horizonCasters)||
+       (impostorCasters&&(!captureEmbeddedForest||!roster.alphaVisibilityEnabled()))||
+       !retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
+       size<=0||size>4096||!lumaReplacementCellsMatch(runtimeReplacementCells)){
+        roster.rejectOwner();draw(renderer,origin,size);return false;
+    }
+    const int64_t factor=int64_t(size)*100;
+    const render::GeometryClipmapRenderOriginCm presentation{
+        int64_t(origin.x)*factor,int64_t(origin.y)*factor,int64_t(origin.z)*factor};
+    if(!roster.beginDisjointOwner(this,renderer,presentation)){
+        draw(renderer,origin,size);return false;
+    }
+    const uint64_t revision=lumaAuthoredGeometryRevision_,buildingRevision=lumaEmbeddedBuildingRevision_;
+    const auto forestRevision=lumaEmbeddedForestRevision();
+    const auto horizonRevision=lumaEmbeddedHorizonRevision();
+    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings,captureEmbeddedForest,captureEmbeddedHorizon);}
+    catch(...){roster.rejectOwner();throw;}
+    if(revision!=lumaAuthoredGeometryRevision_||!lumaReplacementCellsMatch(runtimeReplacementCells)||
+       (captureEmbeddedBuildings&&buildingRevision!=lumaEmbeddedBuildingRevision_)||
+       (captureEmbeddedForest&&forestRevision!=lumaEmbeddedForestRevision())||
+       (captureEmbeddedHorizon&&horizonRevision!=lumaEmbeddedHorizonRevision())||
+       !roster.ownerAppendReady(renderer,presentation))return roster.rejectOwner();
+    return true;
+}
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    drawImpl(renderer,origin,size,nullptr);
+}
+void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
+                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings,
+                          bool captureEmbeddedForest,bool captureEmbeddedHorizon) {
+
     // A native caller cannot accidentally certify an incomplete streamed
     // world simply by opening the automatic capture before draw().
     if(renderer.wantsAutomaticOpaqueAoGeometry() &&
@@ -874,7 +966,7 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
         const auto offset=render::mat4::translate(
             visual(relativeTo(assets_.origin(cell),origin,size)));
         const bool dynamicGround=replacedTerrainTiles_.contains(cell) &&
-            chunk->terrainResolution!=0;
+            chunk->hasTerrainModel;
         for(const auto& instance:chunk->instances){
             // prepare() pushes the static terrain model first whenever the
             // chunk has terrain. Hide only that draw after the native host
@@ -884,20 +976,44 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
             render::ModelDraw draw;
             draw.model=chunk->models[instance.model].get();
             draw.world=offset*instance.transform;
+            if(roster&&!roster->failed()){
+                if(!roster->policyMatches(renderer)||!draw.model||!draw.model->vb.valid()||!draw.model->ib.valid())
+                    roster->rejectOwner();
+                else roster->appendDraw(draw); // exactly this authored submit, not the other providers
+            }
             renderer.drawModel(draw);
         }
     }
     if(terraForest_&&terraForestReady_) {
         const int64_t factor=int64_t(size)*100;
-        terraForest_->submit(renderer,{
-            int64_t(origin.x)*factor, 0, int64_t(origin.z)*factor
-        });
+        // Match the existing forest raster origin exactly (its Y is zero).
+        const terraweave::ForestRenderOriginCm forestOrigin{
+            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+        const auto submit=[&]{terraForest_->submit(renderer,forestOrigin);};
+        if(roster&&captureEmbeddedForest&&!roster->failed()){
+            // A nonzero vertical world rebase is not representable by the
+            // existing WorldScene forest route. Debug skeleton draws are
+            // not an ordinary ModelDraw roster. Never certify either.
+            if(origin.y!=0||renderer.windRigDebugView()==render::wind::WindDebugView::Skeleton||
+               terraForest_->pendingRootUploads()){
+                roster->rejectOwner();submit();
+            }else if(!roster->captureNamedModelDraws(terraForest_.get(),renderer,
+                         {forestOrigin.x,forestOrigin.y,forestOrigin.z},submit))
+                roster->rejectOwner();
+        }else submit();
     }
     if(terraHorizon_&&terraHorizon_->ready()){
         const int64_t factor=int64_t(size)*100;
-        terraHorizon_->submit(renderer,{
-            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor
-        });
+        const terraweave::ForestRenderOriginCm horizonOrigin{
+            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+        const auto submit=[&]{terraHorizon_->submit(renderer,horizonOrigin);};
+        if(roster&&captureEmbeddedHorizon&&!roster->failed()){
+            if(origin.y!=0||!terraHorizon_->lumaForestCasterReady()){
+                roster->rejectOwner();submit();
+            }else if(!roster->captureNamedModelDraws(terraHorizon_.get(),renderer,
+                        {horizonOrigin.x,horizonOrigin.y,horizonOrigin.z},submit))
+                roster->rejectOwner();
+        }else submit();
     }
     // Optional common ECS building aperture presentation. The world
     // renderer receives only a borrowed owner and never updates physics.
@@ -907,8 +1023,16 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
         if(auto owner=weak.lock()){
             if(!drawnBuildings.insert(owner.get()).second)return;
             std::string issue;
-            if(!owner->draw(renderer,origin,size,buildingRenderElapsedMs_,&issue)
-               &&buildingDrawError_.empty())
+            bool accepted=false;
+            const auto submit=[&]{accepted=owner->draw(renderer,origin,size,buildingRenderElapsedMs_,&issue);};
+            if(roster&&captureEmbeddedBuildings&&!roster->failed()){
+                const int64_t factor=int64_t(size)*100;
+                const render::GeometryClipmapRenderOriginCm presentation{
+                    int64_t(origin.x)*factor,int64_t(origin.y)*factor,int64_t(origin.z)*factor};
+                if(!roster->captureNamedModelDraws(owner.get(),renderer,presentation,submit)||!accepted)
+                    roster->rejectOwner();
+            }else submit();
+            if(!accepted&&buildingDrawError_.empty())
                 buildingDrawError_=issue.empty()?"Building Renderer3D draw rejected":issue;
         }
     };
@@ -932,6 +1056,7 @@ void WorldScene::shutdown(gfx::Device& device) {
         if(it!=resident_.end()){
             releaseChunk(device,*it->second);
             resident_.erase(it);
+            ++lumaAuthoredGeometryRevision_;
         }
     });
     if(terraForest_)terraForest_->shutdownAsync();

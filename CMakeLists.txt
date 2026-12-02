@@ -3238,6 +3238,39 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_review_fixes_test PRIVATE
         aiverse_world aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
     add_test(NAME terraweave_review_fixes COMMAND aiverse_terraweave_review_fixes_test)
+
+    # Header-only, platform-independent geometry clipmap topology and plans.
+    add_executable(aiverse_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap COMMAND aiverse_geometry_clipmap_test)
+    set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_height COMMAND aiverse_geometry_clipmap_height_test)
+    set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_geometry_clipmap_gpu_test PRIVATE Threads::Threads aiverse_macro)
+    add_test(NAME geometry_clipmap_gpu_contract COMMAND aiverse_geometry_clipmap_gpu_test)
+    set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_coverage COMMAND aiverse_geometry_clipmap_coverage_test)
+    set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_masked COMMAND aiverse_geometry_clipmap_masked_test)
+    set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_terrain_control_map_test tests/terrain_control_map_test.cpp)
+    target_include_directories(aiverse_terrain_control_map_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_terrain_control_map_test PRIVATE Threads::Threads)
+    add_test(NAME terrain_control_map COMMAND aiverse_terrain_control_map_test)
+    set_tests_properties(terrain_control_map PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
@@ -6042,6 +6075,51 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
     set_tests_properties(lumaweave_gles_pbr PROPERTIES
         SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU;PBR" TIMEOUT 90
         ENVIRONMENT "EGL_PLATFORM=surfaceless")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
+    target_include_directories(aiverse_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_rt_deform_visibility_caster_test PRIVATE aiverse_client_runtime)
+    add_test(NAME rt_deform_visibility_caster COMMAND aiverse_rt_deform_visibility_caster_test)
+    set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
+    if(AIVERSE_PLATFORM STREQUAL "macos" AND AIVERSE_BUILD_STRATA)
+        add_executable(aiverse_terraweave_mixed_luma_scene_metal_test tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+        target_compile_definitions(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE_TERRAIN_TEST_METAL=1)
+        target_include_directories(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu)
+        add_test(NAME terraweave_mixed_luma_scene_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test)
+        set_tests_properties(terraweave_mixed_luma_scene_metal PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Metal;GPU")
+    endif()
+    if(AIVERSE_VULKAN)
+        add_executable(aiverse_rt_deform_visibility_vulkan_test tests/render/rt_deform_visibility_vulkan.cpp)
+        target_include_directories(aiverse_rt_deform_visibility_vulkan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_rt_deform_visibility_vulkan_test PRIVATE aiverse_runtime aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME rt_deform_visibility_vulkan_compile COMMAND aiverse_rt_deform_visibility_vulkan_test --compile-only)
+        add_test(NAME rt_deform_visibility_vulkan COMMAND aiverse_rt_deform_visibility_vulkan_test)
+        set_tests_properties(rt_deform_visibility_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Lighting;RtDeform;Vulkan;GPU")
+        add_executable(aiverse_vivid_vulkan_vertex_override_test tests/vivid/vulkan_vertex_override.cpp)
+        target_include_directories(aiverse_vivid_vulkan_vertex_override_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_vivid_vulkan_vertex_override_test PRIVATE aiverse_runtime aiverse_gfx_vulkan aiverse_glslang aiverse_vivid_actor)
+        add_test(NAME vivid_vulkan_vertex_override_compile COMMAND aiverse_vivid_vulkan_vertex_override_test --compile-only)
+        add_test(NAME vivid_vulkan_vertex_override COMMAND aiverse_vivid_vulkan_vertex_override_test)
+        set_tests_properties(vivid_vulkan_vertex_override PROPERTIES SKIP_RETURN_CODE 77 LABELS "VIVID;Lighting;Vulkan;GPU")
+        if(AIVERSE_BUILD_STRATA)
+            add_executable(aiverse_terraweave_mixed_luma_scene_vulkan_test
+                tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+            target_include_directories(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+            target_link_libraries(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu aiverse_gfx_vulkan)
+            add_test(NAME terraweave_mixed_luma_scene_vulkan
+                COMMAND aiverse_terraweave_mixed_luma_scene_vulkan_test)
+            set_tests_properties(terraweave_mixed_luma_scene_vulkan PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Vulkan;GPU")
+        endif()
+    endif()
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.

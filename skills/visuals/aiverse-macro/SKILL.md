@@ -980,3 +980,258 @@ For transitions between two authored materials, see “Authoring a transition be
 For granular ground seen from metre distances, select `appearance.pattern` `sedimentLight` for light mineral deposits or `sedimentDark` for darker inclusions in earth. Set `firstScaleMetres` from the measured extent of deposits and inspect the same surface at grazing and overhead angles. The existing per-grain profile controls millimetre close-ups.
 
 For granular materials, bind the tangent normal on the material and place the signed height image in `aiverseMacro.heightTexture` when available. Use a matching periodic metric chart for both. The resolved centre samples the height at the jittered grain site. The tangent normal at that same site orients the grain and its microshadow. Set the normal scale to zero for a flat-orientation control, or keep the normal and swap only the height image for a constant image to check displacement separately.
+## Stage 6b canonical MACRO integration
+
+Use integration/terraweave-macro-20261130 for joint terrain/MACRO work.
+Pinned parents: TerraWeave 3c8786c8 and MACRO bba31435; merge 126c8bdf.
+TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
+NormalHeightTile at asset time, never create a second normal solver or
+profile. Optional TerrainControlPbrAssets::macroPalette and per-view
+detail cap publish 32 canonical appearance records in U5. Use
+GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+for direct/VT/near/far/seam color; original depth/feedback unchanged.
+TerrainControlMacroSampling.h uses actual selected triangle references,
+canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
+normal relief, per-sample controls and mixed/detiled material inputs.
+This is an ephemeral CPU candidate, not native scene visibility.
+Never bypass SelectedOpaqueBlocker::CustomOpaque; actual complete
+custom terrain raster replay/point/analytic depth remains pending.
+No main merge, native tests and GPU acceptance NOT RUN.
+
+## Stage 6c1 — exact selected Clipmap occluder replay
+
+On the isolated TerraWeave+MACRO integration branch, use the canonical
+SelectedOpaqueCommands custom source kind and
+Renderer3D::drawCustomOpaqueReplayable. Register before the main draw
+with the MACRO tile hook already armed. Only actual indexed ranges are
+recorded; customOrdinal is a binding index, not an owner ID. Keep
+unknown custom sources and all other incomplete-scene blockers.
+GeometryClipmapMacroReplayCapture retains the exact view/mask/material
+lease and U0/U1/route, using the existing canonical replay helper to
+issue draws. U7 crop preserves clip Z/W and original shadow sampling
+coordinates. Native/base state 1, candidate state 0: terrain is an
+ordinary occluder, not an analytic MACRO hit. Never mark it eligible
+until a real same-ray relief candidate path is present. No separate
+mesh, point cloud, recull or automatic tile callback. Native/Metal
+acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
+
+## Stage 6c2a — terrain grain shader source contract
+
+Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
+and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+with the existing U5 fixed chart. Never bind an analytic replay mode
+unless the actual main native mode was selected. Per-fragment near
+single-slot, flat, neutral, non-detiled chart admission and categorical
+boundary/precision guards are mandatory. Candidate state 1 requires
+complete canonical grain hit; miss preserves ordinary depth. Baked relief,
+already displaced base and mixed controls need the canonical composite/
+residual path. Source-only staging: no production eligibility/demand
+change, no native/Metal acceptance. See stage 6c2a handoff.
+
+## Stage 6c2b — optional native grain route
+
+GeometryClipmapGpuRenderer::prepareMacroGrains publishes a frame-local
+immutable view/material/projection/fence U6 lease. Prewarm all four grain
+phases (main/native-centre/base/candidate) for each possible selected
+direct/VT and regular/seam route. The optional final draw argument is
+admitted only on the matching actual route with all phases ready.
+GeometryClipmapReplayDraw retains the actual main pipeline and grain flag;
+bindMacroReplay must use the exact matching lease/U0/U1 and distinct
+phase pipeline. Never upgrade an ordinary draw to analytic replay.
+Renderer3D enables native depth only inside the armed negotiated HDR
+opaque route with no known blocker or incompatible receiver/MRT/debug
+request. The capture submits broad near-control demand only after actual
+grain draws; existing shared tile budgets apply. No extra geometry or
+uploads. Grain-only charts with U5 appearance remain the initial scope;
+mixed/detiled/height substrate and displaced-base residual relief are
+pending. Host scratch ownership and real native acceptance NOT RUN.
+See the stage 6c2b handoff.
+
+## Stage 6c3a — canonical continuous terrain relief
+
+TerrainControlMacroRelief.h packs existing canonical NormalHeightTile
+charts into a bounded signed RG16-in-RGBA8 mip-0 array, preserving
+heterogeneous logical extents and zero padding. Existing material owner
+allocates/unpublished-upload/publishes macroRelief and retains/marks
+actual resource usage; no per-frame bake or second texture owner.
+The relief-capable U6 retains 32 canonical records; nonzero keys.w is
+one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
+GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+in canonical height traversal, using actual terrain phase UV/gradients.
+Single near non-detiled neutral-scale detailed charts only, rotation
+and mild metric slopes allowed; complete actual hits certify candidates.
+Main/native/candidate share the field; base keeps depth. Keep authored
+normal shading for continuous relief. Slot 14, 15 texture slots; 64
+grain/relief phase keys; exact original lease and pipeline in replay.
+U5 chart independent of albedo strength; optional uniform/array/warmup
+failure preserves ordinary or supported grain-only path. Continuous
+demand 2x2, grain-only up to 4x4, existing budgets. Mixed/detiled/scale,
+composite grains over height, displaced residual, importer and default
+scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
+
+## Stage 6c3b — certified combined relief
+
+Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+height array/phase table and terrainVirtualTap hash, quarter turns and
+smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
+retain fixed explicit gradients at the final hit. No averaging of
+separate depth hits. Asset upload publishes conservative periodic RG16
+partial derivative bounds (logical extents, wrap edges, rounded outward).
+Existing U6 relief grain.yz carries slopeUv and shape.w the certified
+normalized height extent. No new resource, geometry or draw-time upload.
+Host sets macroHeightBlendLinearCertified only for certified normalized
+R8/RGBA8 repeat linear/trilinear height sampling; actual max extent
+16384. Nonzero contrast on VT and missing active-slot relief are refused.
+Paint-only blend, detile, rotation and UV scale supported on qualified
+near charts. World-Y combined relief over selected plane: require
+normal.y>0.99, finite chart/boundary envelope and strict monotonicity
+rise > 1.1 * L * length(toward.xz). Bracket unique positive root,
+18 bisections, conservative farther endpoint. Unsupported/nonmonotone
+or incomplete rays keep ordinary depth. Single-chart exact quadratic
+solver and grain route remain. Base never traces; main/native/candidate
+share field/projection and certify only a complete actual hit. No
+normal slope duplication. Nonmonotone nearest-root search, VT continuity,
+composite grains, displaced residual, host/importer/scratch owner and
+real GPU acceptance remain pending. See stage 6c3b handoff.
+
+## Stage 6c4b — exact displaced-base residual
+
+Use certifyTerrainDisplacementResidual once per immutable displacement
+asset publication. Require same explicit NormalHeight source, dimensions,
+physical amplitude and every actual level-zero red byte matching the
+canonical signed bake; retain exact asset and relief leases. Pass proof
+to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
+The existing R32F atlas optionally retains ONE extra original finest
+height slice (plan.count), charged to the same budget/fence/slot.
+No new mesh or texture slot; ordinary displaced fallback if unavailable.
+GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+height anchor and unchanged vertex/clip position. Interpolate original
+Y and grid; subtract actual displacement D and affine gradD in the
+bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
+No second full height addition. U0 mask.w=original slice, U6 pigment.z=2,
+pigment.w=strength, shape.w=pin width. Finest regular fully pinned
+same-word cell, single explicit slot/no detile, actual UV rotation and
+scale, both normals y>0.6 and finite front/monotonicity/triangle/control
+clearance guards. Up to 18 bisections, positive complete hit only;
+negative/incomplete preserves existing depth. Exact proof and atlas
+lease in all phases, base ordinary displaced depth. CPU oracle reuses
+MacroCombinedReliefRay. Both original parents merged including MACRO
+16B2 at a09fd260. Host certificate/importer, mixed/detiled/composite
+residual, arbitrary slope/multi-root, receiver parity and real GPU QA
+pending. See stage 6c4b handoff.
+
+## Stage 6c5a — stable grain identity and local pigment
+
+Use splitTerrainMacroGrainAxis for integer-cm chart delta divided by
+the exact binary32 cell width; mathematical floor modulo 2^32 and
+local phase [0,1) in cell units. Do not reconstruct a large global
+float grain coordinate. U6 terrain-only prefix remains 3584 bytes,
+append 32 x 16-byte chart records at offset 3584 (total 4096 bytes).
+Pack actual origin for grain-only and promoted composite slots.
+Use geometryClipmapMacroDetailShaderSource as the final analytical
+terrain shader builder; lower-level builders are staging sources.
+Canonical grain body uses local lattice and unsigned origin+local
+cell for hashing, unchanged height anchor and geometry. Preserve
+actual immutable U6 in all phases and refuse collapsed local
+position offsets. Reuse macroGrainAlbedo on actual complete grain
+hits in Main/Candidate with existing chart-colour and raw PBR base
+before chart refinement. U5 owns appearance controls, U6 owns actual
+grain seed/cell/local metric/footprint. No double chart refinement
+or new pigment algorithm; general model MACRO ABI unchanged.
+Coarse U5 chart precision fade, mixed/steep composite limitations
+and camera-local raster/depth precision remain. Canonical hash
+period is 2^32 cells. Isolated split C++20 and source checks PASS;
+full native/Metal acceptance NOT RUN. See stage 6c5a handoff.
+
+## Stage 6c5b — bounded nonmonotone and exact mixed residual
+
+Retain the strict monotone path. MacroBoundedReliefSearch and its shared
+GLSL/MSL helper traverse a complete certified positive-ray envelope
+right-first, with endpoint Lipschitz exclusion, 24 pending intervals
+and 128 visits. Require a positive witness and bounded rightmost root
+envelope; clipped, invalid or incomplete results keep ordinary depth.
+A negative initial residual is not a miss for a nonmonotone field.
+
+For the displaced residual, require both participating explicit-height
+slots to certify the actual level-zero red bytes and physical amplitude.
+Reconstruct UNORM8 from normalized RG16 before periodic bilinear
+filtering; certificate requires at most one RG16 code error per texel
+so existing two-code slope headroom covers recovered edges. Reuse
+canonical four detile taps, rotation/scale and height-contrast blend.
+Subtract the actual interpolated displacement and affine gradient,
+never add full displacement again. Preserve exact original slice,
+proof/lease, finest regular pinned same-word triangle, control clearance,
+native/replay and base depth rules. No new resource or ABI.
+Direct combined height contrast retains its existing source certificate;
+VT combined height contrast, arbitrary slopes, residual composite grains,
+automatic importer/proof publication and full GPU acceptance pending.
+Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
+(88549 hit, 9208 miss, 2243 safe incomplete). Canonical source adapter
+checks and 3840 binary32 red-recovery cases PASS. Repository native
+CTest, shaders, hardware, visual/performance and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
+
+## Stage 6c6a — imported terrain MACRO asset publication
+
+Use TerrainControlMacroAssetImport.h at the asset/worker barrier:
+buildTerrainMacroImport consumes the exact immutable original PBR
+publication, terrain palette and decoded source records tied to that
+generation and its resolved layers. Preserve authored metric; require
+actual explicit height source match, canonical linear normal pixels,
+complete certified red mip chain for displacement. Canonical normal/
+height bake and padded relief budget; per-slot refusal retains other
+materials and ordinary PBR. Never infer displacement strength.
+
+At render-owner asset commit, publishTerrainMacroAssets validates
+live array dimensions/layers/mips/format and exact plan/source evidence.
+TerrainMacroReliefPool owns only optional signed relief arrays under
+the shared Device ledger; reuse exact immutable palette, evict only
+completed/unretained slots, quarantine failed partial transfers.
+Compose original asset markUsed with exact relief fence, retain original
+base/VT owners. Rebind displacement to the enriched publication and
+certify residual source once at commit. Keep asset lease; never rebake,
+upload signed array or scan proof per frame. Explicit pool shutdown
+after all view/material leases and GPU work are released.
+
+prepareGeometryClipmapImportedView consumes the asset publication and
+existing atlas/phase owners, prepares optional displacement/canonical
+geometry and reuses an exact unchanged previous view. Optional failure
+keeps ordinary geometry when healthy. drawTerraWeaveImportedClipmapDiagnostic
+delegates to the existing sparse masked ownership barrier, not default
+production activation. Actual host decoded-source loader and production
+switch, VT continuity and receiver/pass parity remain pending.
+Exact isolated C++20 pool/validator bodies with test doubles:
+46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
+contract checks PASS. Repository/native GPU and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
+
+## Stage 6c6b — stable MACRO height source with VT color/normal
+
+VT gutters alone do not certify a continuous streamed height field:
+different resident mips/parent fallback may disagree across pages.
+TerrainControlPbrAssets::macroStableDirectHeightMask is an immutable
+per-slot policy (default zero for legacy materials). Apply only with
+the actual owner's linear/repeat certificate and normalized live
+R8/RGBA8 direct array extent <=16384. Reuse shared
+terrainControlMacroBlendExtent for the existing U6 slope contract.
+Imported MACRO plans default stableHeightBlend=true, can opt out;
+choose planned relief slots independent of optional allocation success
+or view detail cap. Original asset mappings are not mutated.
+Use existing U3 height layer -1; keep color/normal VT bindings, U3
+640 bytes and U6 4096 bytes. No extra texture, resource or owner.
+Combined nonzero height contrast reads both ACTUAL direct height
+sentinels from the bound U3 (direct shader uses true); require both
+slope certificates. Naturally direct VT height also works. Retain
+same tex5 explicit gradients at the final hit. Actual virtual height
+fields remain refused for contrast rays until continuity is proven.
+Guarantee concerns residency independence at fixed UV/gradients,
+not invariant mip choice across cameras or raster sampling rates.
+Feedback session identity includes exact logical routes and stable
+mask; retire stale session before changing routes. Skip inactive
+channels in canonical 48-entry cycle without dropping active
+overlay/tap/mip selections or advancing on refused capture.
+Exact isolated C++20 routing/metadata and scheduler tests PASS:
+10000 masks, 11560000 slot pairs, 60000 identities, 46092 metadata,
+1152 schedule cases and 336 cycles. All 32 final relief source
+variants PASS. Full native/visual/performance/catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.

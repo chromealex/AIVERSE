@@ -33,6 +33,8 @@ public:
     static constexpr uint32_t kTlasCapacity=4096;
     static constexpr uint32_t kTriangleLimit=uint32_t(GiGpuBvh::kMaxTriangles);
     static constexpr uint32_t kNodeLimit=2*kTriangleLimit+4096;
+    static constexpr uint32_t kExpandedTriangleLimit=uint32_t(GiGpuBvh::kMaxPagedTriangles);
+    static constexpr uint32_t kExpandedNodeLimit=2*kExpandedTriangleLimit+4096;
     static constexpr uint32_t kMaxChunks=(kTlasCapacity+1)/2;
 
     struct Span {
@@ -74,8 +76,8 @@ public:
     explicit GiGpuPagedBvhArena(uint32_t triangleLimit=kTriangleLimit,
                                 uint32_t nodeLimit=kNodeLimit)
       : triangleLimit_(triangleLimit),nodeLimit_(nodeLimit) {
-        if(!triangleLimit_ || triangleLimit_>kTriangleLimit ||
-           nodeLimit_<=kTlasCapacity || nodeLimit_>kNodeLimit)
+        if(!triangleLimit_ || triangleLimit_>kExpandedTriangleLimit ||
+           nodeLimit_<=kTlasCapacity || nodeLimit_>(triangleLimit_<=kTriangleLimit?kNodeLimit:kExpandedNodeLimit))
             throw std::invalid_argument("invalid GI paged BLAS address budget");
     }
 
@@ -123,9 +125,10 @@ private:
         refs.reserve(snapshot.chunkCount());
         std::map<uint64_t,bool> admitted;
         snapshot.forEachChunkShared([&](uint64_t id,GiBounds,
-                                    const std::shared_ptr<const StaticShadowGeometry>&) {
+                                    const std::shared_ptr<const StaticShadowGeometry>& source) {
             const auto* bvh=blasCache.chunkBvh(id);
-            if(!bvh)throw std::invalid_argument("GI GPU page missing cached chunk BLAS");
+            if(!bvh||blasCache.chunkSource(id)!=source)
+                throw std::invalid_argument("GI GPU page missing or stale cached chunk BLAS");
             if(bvh->nodes.empty())return; // empty occluder is not a resident page
             admitted.emplace(id,true);
         });
@@ -201,7 +204,7 @@ private:
             refs.push_back({id,bounds,page.nodes.first});
         });
 
-        if(stats.relevantTriangles>kTriangleLimit ||
+        if(stats.relevantTriangles>triangleLimit_ ||
            refs.size()>kMaxChunks)
             throw std::invalid_argument("GI GPU resident page budget exceeded");
 

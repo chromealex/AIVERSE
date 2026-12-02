@@ -19,6 +19,7 @@
 #include "LumaWeaveHdrCompositeShader.h"
 #include "LumaWeaveTextureRetirement.h"
 #include "LumaWeaveGpuPacket.h"
+#include "LumaCheckedViewDemand.h"
 #include "RtReflections.h"
 #include "LumaWeaveHybridViewRuntime.h"
 #include "LumaWeaveHybridBackendPolicy.h"
@@ -48,6 +49,8 @@ public:
         bool eligible=false,exclusive=false,composited=false,reusedPrevious=false;
         bool legacyConflict=false,materialMissing=false,gpuBusy=false;
         bool surfaceAvailable=false,materialShaded=false;
+        bool checkedReceiversRequested=false,checkedReceiversComplete=false;
+        bool gpuCasterCompositionEncoded=false; // GPU-gated, not native success until status readback
         bool objectVelocity=false; // PRISMA object velocity fed the temporal history
         bool idle=false;           // eligible, but no published source: nothing to add
         LumaWeaveDecision quality{};
@@ -181,7 +184,8 @@ public:
         sourcesPublished_=geometryPublished_=enabled_=aoOnly_=false;
         rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
-        adaptiveEnabled_=false;composeWithStaticGrid_=false;
+        adaptiveEnabled_=false;composeWithStaticGrid_=false;checkedReceiverPrevious_=false;
+        checkedGeometry_.ordinaryPublished();checkedViewDemand_.reset();
         graphicsUse_.afterGpuIdle();
         frame_={};last_={};
         return true;
@@ -276,12 +280,110 @@ public:
         return true;
     }
     bool publishGeometry(const GiGpuBvh& bvh,uint64_t revision) {
-        if(!ready())return false;
+        if(!ready()||!checkedGeometry_.allowsOrdinaryPublication(revision))return false;
         if(geometryPublished_ && producer_.geometryRevision()==revision)
             return true;
         if(!producer_.setGeometry(bvh,revision))return false;
         geometryPublished_=true;
+        checkedGeometry_.ordinaryPublished();
         return true;
+    }
+
+    // Explicit publication of a newly built checked receiver BVH. Never
+    // accept a stale revision through the ordinary publication reuse path.
+    // A replacement packet is restricted to this checked view; if terrain
+    // registration refuses, no direct Luma is composed until the host
+    // successfully publishes a newer matching ordinary or checked BVH.
+    bool canPublishFreshCheckedGeometry(uint64_t revision,uint64_t sceneToken)const {
+        return sceneToken&&sceneToken_==sceneToken&&revision&&checkedViewDemand_.admits(revision)&&
+               checkedReceiverBaseInputs()&&!material_.valid()&&!surface_.valid()&&
+               checkedGeometry_.allowsOrdinaryPublication(revision)&&
+               (!geometryPublished_||revision>producer_.geometryRevision());
+    }
+    bool publishFreshCheckedGeometry(const GiGpuBvh& bvh,uint64_t revision,uint64_t sceneToken,
+                                     size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
+        if(bvh.triangles.empty()||!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        // Stage the checked-only restriction before touching GPU storage.
+        // On refusal the previous restriction and geometry remain unchanged.
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGeometry(bvh,revision,maxTriangles))return false;
+        geometryPublished_=true;checkedGeometry_=next;
+        return true;
+    }
+
+    // CPU-authored UV-aware geometry is likewise restricted to the exact
+    // checked view. Host must supply a complete immutable caster snapshot;
+    // this API never silently replaces only a subset of the scene.
+    bool publishFreshCheckedAlphaGeometry(const GiCpuAlphaVisibility& snapshot,
+            uint64_t revision,uint64_t sceneToken){
+        if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setAlphaGeometry(snapshot,revision,sceneToken))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
+    // Explicit Metal/Vulkan sorted ALR2. Declare checked-only demand even on
+    // refusal so an older ordinary/ALPH packet cannot light this view.
+    // The host still certifies the complete scene/receiver roster.
+    bool publishFreshCheckedReliefGeometry(const GiCpuAlphaVisibility& snapshot,
+            std::span<const LumaGpuReliefBinding> bindings,uint64_t revision,uint64_t sceneToken){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setReliefGeometry(snapshot,bindings,revision,sceneToken))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
+    // Mixed ALR2 follows the same checked-only demand and native status
+    // gate. A failed tail build/refit cannot authorize stale composition.
+    bool publishFreshCheckedGpuReliefCasterGeometry(
+            std::span<const GiGpuBvhTri> prefix,std::span<const GiCpuAlphaTriangle> prefixCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const LumaGpuReliefBinding> bindings,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGpuReliefCasterGeometry(prefix,prefixCoverage,images,bindings,ranges,
+                                                  revision,sceneToken,maxTriangles,clusters,deformed))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
+    // Explicit ALR3: no ordinary fallback or history substitution on
+    // refusal. The terrain source and complete caster roster were frozen
+    // in the actual masked submission barrier, not a previous frame.
+    bool publishFreshCheckedTerrainReliefGeometry(const LumaGpuTerrainReliefNativePacket& terrain,
+            uint64_t revision,uint64_t sceneToken,size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuVertexCasterRange> ranges={},
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setTerrainReliefGeometry(terrain,revision,sceneToken,maxTriangles,ranges,clusters,deformed))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
+    // Only the explicit checked receiver route may publish GPU-authored
+    // geometry. The producer owns the inactive destination and encoders.
+    bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr) {
+        if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles,clusters,deformed,alpha))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
     // The caller must publish this material texture for EXACTLY this scene
@@ -291,6 +393,7 @@ public:
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
         if(sceneToken_&&sceneToken_!=sceneToken&&nativeAoPending())cancelHybridNativeAo();
+        checkedGeometry_.leaveView();checkedViewDemand_.reset();
         sceneToken_=sceneToken;
         nativeDiagnosticFrame_={};nativeAssistFrame_={};nativeOpaqueCandidate_={};
         if(dev_){
@@ -301,6 +404,14 @@ public:
         surface_={};surfaceReceiverDepth_={};
         materialToken_=surfaceToken_=0;
     }
+    // An explicit checked host calls this before attempting any capture.
+    // Even if no new BVH is published, this view cannot composite a prior
+    // ordinary packet or reuse a confirmed direct-light history.
+    bool requireCheckedSurfaceView(uint64_t revision) noexcept {
+        const bool valid=checkedViewDemand_.require(revision);
+        return sceneToken_!=0&&valid;
+    }
+    bool checkedSurfaceViewRequired()const noexcept{return checkedViewDemand_.required();}
     bool setReceiverMaterial(gfx::TextureHandle albedoMetallic,
                              gfx::TextureHandle receiverDepth,uint32_t width,
                              uint32_t height,uint64_t sceneToken) {
@@ -337,6 +448,11 @@ public:
     // forwards every hook (motion blur / TAA keep object velocity behind Luma)
     // and borrows the current frame's velocity for its own temporal history.
     bool wantsObjectMotionVectors() const override {return downstream_.wantsObjectMotionVectors();}
+    bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override {
+        // No admission of Luma's independent temporal receiver history.
+        // The downstream canonical owner still needs the departure event.
+        return downstream_.acceptStaticSurfaceHistory({},complete&&keys.empty());
+    }
     gfx::TextureHandle objectMotionSceneDepth() const override {return downstream_.objectMotionSceneDepth();}
     uint64_t objectMotionEpoch(uint64_t viewId) const override {return downstream_.objectMotionEpoch(viewId);}
     bool objectMotionContext(uint64_t& viewId,mat4& previousViewProj) const override {
@@ -814,6 +930,31 @@ public:
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
     bool temporalColorResolve() const override {return downstream_.temporalColorResolve();}
 
+    CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t geometryRevision)const override {
+        // Pre-scenePass query: never use frame_.eligible, which describes
+        // the most recently negotiated view. Require explicit beginView,
+        // a fixed PBR tier and an exact host-certified occluder revision.
+        if(!checkedReceiverInputs(geometryRevision)||
+           material_.valid()||surface_.valid())return {};
+        return {sceneToken_,geometryRevision};
+    }
+    void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan plan,bool complete)override {
+        const bool requested=plan.valid()||checkedGeometry_.requiresChecked()||checkedViewDemand_.required();
+        // Strict terrain route deliberately does not reuse independent
+        // Luma history until geometry/VT/view continuity is certified.
+        // Also invalidate on departure; pending completion cannot revive it.
+        if(requested||checkedReceiverPrevious_)producer_.invalidateHistory();
+        checkedReceiverPrevious_=requested;
+        frame_.checkedReceiversRequested=requested;
+        frame_.checkedReceiversComplete=plan.valid()&&complete&&
+            plan.sceneToken==sceneToken_&&checkedReceiverInputs(plan.geometryRevision)&&
+            frame_.eligible&&material_.valid()&&receiverDepth_.valid()&&
+            surface_.valid()&&surfaceReceiverDepth_.valid()&&
+            materialToken_==sceneToken_&&surfaceToken_==sceneToken_&&
+            materialWidth_==uint32_t(viewWidth_)&&materialHeight_==uint32_t(viewHeight_)&&
+            surfaceMaterialWidth_==uint32_t(viewWidth_)&&surfaceMaterialHeight_==uint32_t(viewHeight_);
+    }
+
     bool wantsMaterialReceiverPass() const override {
         return frame_.eligible && !legacyConflict() &&
                !(material_.valid() && materialToken_==sceneToken_);
@@ -895,6 +1036,7 @@ public:
                 quality_=adaptive_.quality();
         }
         frame_={};
+        frame_.checkedReceiversRequested=checkedGeometry_.requiresChecked()||checkedViewDemand_.required();
         frame_.lastGpuCompletion=producer_.poll();
         // Metal compositor must NEVER sample the source depth texture while
         // it is simultaneously attached as a depth target. Use a separate,
@@ -906,7 +1048,8 @@ public:
                                   ready() && downstream_.linearScene() &&
                                   scene_.colorTarget.valid() && scene_.depthTarget.valid() &&
                                   w>0 && h>0 && uint32_t(w)<=16384 && uint32_t(h)<=16384 &&
-                                  sourcesPublished_ && geometryPublished_;
+                                  sourcesPublished_ && geometryPublished_ && producer_.geometryCurrentForScene(sceneToken_) &&
+                                  (!checkedViewDemand_.required()||checkedReceiverInputs(checkedViewDemand_.revision()));
         // No source at all (e.g. a light region outside the view): nothing to
         // add, so no receiver passes, compute or composite this frame.
         frame_.idle=eligibleInputs && producer_.sourceCount()==0;
@@ -960,8 +1103,10 @@ public:
         last_.materialMissing=!sameMaterial;
         last_.legacyConflict=legacyConflict();
         last_.exclusive=!last_.legacyConflict;
-        if(frame_.idle && !last_.legacyConflict)last_.composited=true; // exact: zero contribution
+        if(frame_.idle && !last_.legacyConflict && !frame_.checkedReceiversRequested)
+            last_.composited=true; // exact: zero contribution (ordinary route)
         if(frame_.eligible && sameMaterial && !last_.legacyConflict &&
+           (!frame_.checkedReceiversRequested||frame_.checkedReceiversComplete) &&
            &device==dev_ && int(frame.width)==viewWidth_ &&
            int(frame.height)==viewHeight_) {
             last_.quality=LumaWeaveQualityPolicy::choose(quality_,uint32_t(viewWidth_),
@@ -979,13 +1124,14 @@ public:
                 materialSurface={material_,surface_,surfaceReceiverDepth_};
             }
             const auto& decision=last_.quality;
-            if(decision.admitted && !producer_.busy() &&
+            if((!frame_.checkedReceiversRequested||materialSurface.complete())&&
+               decision.admitted && !producer_.busy() &&
                producer_.resize(decision.width,decision.height)) {
                 last_.submission=producer_.dispatch(scene_.depthTarget,
                     uint32_t(viewWidth_),uint32_t(viewHeight_),
                     frame.viewProj.inverse(),frame.viewProj,
                     frame.cameraPos,decision.samples,uint32_t(++frameCounter_),
-                    materialSurface,objectVelocity_);
+                    materialSurface,objectVelocity_,sceneToken_);
                 last_.objectVelocity=last_.submission.encoded && objectVelocity_.valid();
                 if(last_.submission.encoded) {
                     encodedWithVelocity_=objectVelocity_.valid();
@@ -997,7 +1143,7 @@ public:
                 // ping-pong slot is in flight. Reuse only for the EXACT view
                 // matrix and eye, never with a camera cut or changed sources.
                 last_.gpuBusy=producer_.busy();
-                if(producer_.canReuseConfirmedFor(frame.viewProj,frame.cameraPos)) {
+                if(!frame_.checkedReceiversRequested&&producer_.canReuseConfirmedFor(frame.viewProj,frame.cameraPos)) {
                     direct=producer_.confirmedOutput();
                     shaded=producer_.confirmedShaded();
                     last_.reusedPrevious=direct.valid();
@@ -1007,7 +1153,9 @@ public:
             }
             if(direct.valid()) {
                 last_.materialShaded=shaded;
-                last_.composited=additiveCompose(device,direct,shaded);
+                const bool encoded=additiveCompose(device,direct,shaded);
+                if(last_.submission.gpuCasterStatusGated)last_.gpuCasterCompositionEncoded=encoded;
+                else last_.composited=encoded;
             }
         }
         // Portable backends keep the authored downstream PRISMA effects.
@@ -1042,6 +1190,7 @@ public:
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
         downstream_.resolve(device,out,frame);
         // Reset token so even an automatic caller begins a distinct frame.
+        checkedGeometry_.leaveView();checkedViewDemand_.reset();
         sceneToken_=0;objectVelocity_={};
         material_={};receiverDepth_={};materialToken_=0;
         surface_={};surfaceReceiverDepth_={};surfaceToken_=0;
@@ -1134,6 +1283,17 @@ private:
     int hybridSurfaceW_{},hybridSurfaceH_{};
     uint32_t hybridBudget_{},hybridModes_{};
     bool hybridEncoded_{};
+    bool checkedReceiverBaseInputs()const {
+        return sceneToken_&&ready()&&dev_->gpuHealthy()&&dev_->gpuSubmissionFence()&&
+            enabled_&&!adaptiveEnabled_&&lumaWeavePbrTier(quality_)&&producer_.pbrAvailable()&&
+            sourcesPublished_&&!producer_.busy()&&producer_.sourceCount()!=0&&
+            legacy_.count()==0&&!legacy_.hasStaticLightGrid()&&!composeWithStaticGrid_&&
+            downstream_.active()&&downstream_.supportsLegacyLocalSurfaceLighting();
+    }
+    bool checkedReceiverInputs(uint64_t revision)const {
+        return revision&&checkedViewDemand_.admits(revision)&&checkedReceiverBaseInputs()&&geometryPublished_&&producer_.geometryRevision()==revision&&
+            checkedGeometry_.allowsChecked({sceneToken_,revision})&&producer_.geometryCurrentForScene(sceneToken_);
+    }
     bool legacyConflict() const {
         return legacy_.count()!=0 ||
                (legacy_.staticPointLightsActive() && !composeWithStaticGrid_);
@@ -1268,7 +1428,9 @@ private:
     LumaWeaveQuality requestedQuality_=LumaWeaveQuality::Balanced;
     LumaWeaveAdaptiveBudget adaptive_{};
     bool adaptiveEnabled_=false;
-    bool composeWithStaticGrid_=false;
+    bool composeWithStaticGrid_=false,checkedReceiverPrevious_=false;
+    CheckedSurfaceOccluderPublication checkedGeometry_;
+    LumaCheckedViewDemand checkedViewDemand_;
     FrameStats frame_{},last_{};
 };
 

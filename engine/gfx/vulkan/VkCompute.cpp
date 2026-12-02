@@ -13,6 +13,12 @@
 
 namespace aiverse::gfx::vk {
 
+bool VulkanDevice::supportsBufferPushConstantCompute(uint32_t slots) const{
+    const auto& l=gpuProps_.limits;
+    return supportsCompute()&&slots>=4&&slots<=8&&
+           slots<=l.maxPerStageDescriptorStorageBuffers&&slots<=l.maxDescriptorSetStorageBuffers&&
+           slots<=l.maxPerStageResources&&l.maxPushConstantsSize>=128;
+}
 bool VulkanDevice::supportsStorageUniformCompute(uint32_t slots) const{
     const auto& l=gpuProps_.limits;
     return supportsCompute()&&slots>=9&&slots<=32&&
@@ -55,6 +61,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         compute.sampledBindings+9>limits.maxPerStageResources)))){
         error_="Vulkan: unsupported extended sampled compute layout";return {};
     }
+    compute.writesVertexInput=desc.writesVertexInput;
     compute.bufferPushConstants=bufferOnly;compute.storageUniforms=extended;
     compute.bufferBindings=extended?desc.storageUniformSlots:bufferOnly ? std::min(8u,std::min(
         gpuProps_.limits.maxPerStageDescriptorStorageBuffers,
@@ -170,6 +177,7 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
+    computeGeometryReads_.fill(false);
     computeUniforms_.clear();
     computeAccel_={};
     error_.clear();
@@ -188,6 +196,40 @@ void VulkanDevice::setComputeBuffer(int slot,BufferHandle buffer) {
         return;
     }
     computeBuffers_[size_t(slot)]=buffer;
+    computeGeometryReads_[size_t(slot)]=false;
+}
+
+bool VulkanDevice::supportsComputeGeometryRead() const{
+    const auto& l=gpuProps_.limits;
+    // The checked pose path uses the existing four-buffer TextureResources
+    // layout. Each individual immutable source must also fit its SSBO range.
+    return supportsCompute()&&l.maxPerStageDescriptorStorageBuffers>=4&&
+           l.maxDescriptorSetStorageBuffers>=4&&l.maxStorageBufferRange>=4;
+}
+bool VulkanDevice::computeGeometryReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    return supportsComputeGeometryRead()&&b&&!b->host&&b->size&&
+           b->size<=gpuProps_.limits.maxStorageBufferRange&&!b->versions.empty()&&
+           (b->type==BufferType::Vertex||b->type==BufferType::Index||b->type==BufferType::Storage);
+}
+bool VulkanDevice::computeVertexStreamReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    // Storage is the immutable compute-authored stream with vertex usage.
+    // A dedicated Vertex buffer is readable but not a writable morph output.
+    return b&&b->type==BufferType::Storage&&computeGeometryReadable(h);
+}
+bool VulkanDevice::computeIndexStreamReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    return b&&(b->type==BufferType::Index||b->type==BufferType::Storage)&&computeGeometryReadable(h);
+}
+bool VulkanDevice::bindComputeGeometryRead(int slot,BufferHandle h){
+    const auto* compute=computes_.get(activeComputeId_);
+    if(!compute||slot<0||uint32_t(slot)>=compute->bufferBindings||
+       (compute->storageUniforms&&slot==8)||!computeGeometryReadable(h)){
+        computeStateValid_=false;error_="Vulkan: invalid immutable geometry read binding";return false;
+    }
+    computeBuffers_[size_t(slot)]=h;computeGeometryReads_[size_t(slot)]=true;
+    return true;
 }
 
 void VulkanDevice::setComputeTexture(int slot,TextureHandle image) {
@@ -355,7 +397,8 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         const auto h=computeBuffers_[slot];
         if(!h.valid())continue;
         VBuffer* b=buffers_.get(h.id);
-        if (!b || (!(bufferUsage(b->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)||!b->size||
+        const bool geometryRead=computeGeometryReads_[slot];
+        if ((geometryRead&&!computeGeometryReadable(h)) || !b || (!(bufferUsage(b->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)||!b->size||
             b->size>gpuProps_.limits.maxStorageBufferRange||
             (b->type==BufferType::Indirect&&!(compute->bufferPushConstants||compute->storageUniforms)))) {
             error_="Vulkan: storage buffer was deleted before compute submission";
@@ -413,8 +456,15 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
                          VK_ACCESS_SHADER_WRITE_BIT;
     before.dstAccessMask=VK_ACCESS_SHADER_READ_BIT |
                          VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
-    vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT |
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    VkPipelineStageFlags sourceStages=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    if(compute->writesVertexInput){
+        // A later frame can reuse the same storage/vertex buffer while a
+        // previous raster submission still reads it. Order those reads
+        // before compute writes without imposing this on unrelated kernels.
+        sourceStages|=VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+        before.srcAccessMask|=VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_INDEX_READ_BIT;
+    }
+    vkCmdPipelineBarrier(command,sourceStages,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                          0,1,&before,0,nullptr,0,nullptr);
     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,compute->pipeline);
@@ -470,6 +520,7 @@ void VulkanDevice::endCompute() {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
+    computeGeometryReads_.fill(false);
     computeUniforms_.clear();
 }
 

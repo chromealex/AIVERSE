@@ -316,8 +316,16 @@ void Renderer3D::shutdown() {
     if (objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(objectMotionReactiveBakedShader_);
     objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
+    // Release per-view custom leases after the confirmed idle barrier.
+    // Leave unrelated model submission teardown to its existing owner.
+    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
+    macroOpaqueTilePass_={};
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
@@ -473,6 +481,9 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -653,6 +664,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -703,6 +715,10 @@ void Renderer3D::discardSceneSubmission() noexcept {
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
@@ -713,6 +729,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -869,7 +886,7 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
-void Renderer3D::uploadFrameUniforms(bool forShadow) {
+void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     FrameUniforms f{};
     std::memcpy(f.viewProj, viewProj_.m, sizeof f.viewProj);
     std::memcpy(f.lightViewProj, lightViewProj_.m, sizeof f.lightViewProj);
@@ -933,6 +950,22 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
+    if(snapshot) {
+        static_assert(sizeof f<=4096);
+        std::memcpy(snapshot->bytes.data(),&f,sizeof f);
+        snapshot->size=sizeof f;snapshot->fence=dev_->gpuSubmissionFence();
+        snapshot->shadow=shadowMap_;snapshot->hardwareCompare=hwShadowCompare_;
+    }
+}
+
+bool Renderer3D::rebindCustomSunFrame(const CustomSunFrame& snapshot) {
+    if(!dev_||!macroTileActiveViewEpoch_||!snapshot.fence||
+       snapshot.fence!=dev_->gpuSubmissionFence()||snapshot.size!=sizeof(FrameUniforms)||
+       snapshot.shadow!=shadowMap_||snapshot.hardwareCompare!=hwShadowCompare_||
+       !dev_->gpuHealthy())return false;
+    dev_->setUniforms(1,snapshot.bytes.data(),snapshot.size);
+    bindShadowMap(0);
+    return dev_->gpuHealthy();
 }
 
 void Renderer3D::bindShadowMap(int slot) {
@@ -2267,6 +2300,8 @@ void Renderer3D::resolvePrisma() {
             static_cast<uint32_t>(motionReactiveDraws_.size());
         motionReactiveDraws_.clear();
         displayDraws_.clear();
+        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
@@ -2278,6 +2313,15 @@ void Renderer3D::resolvePrisma() {
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
     resolvedDepthSource_={};
+    // The actual main callbacks have encoded by now. Always report an
+    // empty set as well, so switching back to fallback invalidates history.
+    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
+        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
+        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
@@ -2456,7 +2500,7 @@ bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
 }
 
 bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
-    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||checkedModelMacroPlan_.valid()||
        !maxJobs||maxJobs>macro::maxTileScratchSlots||
        !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
        !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
@@ -2464,7 +2508,7 @@ bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
     macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
         runMacroLocalTiles(ctx);
-    },macro::ScreenTileOrder::CentreFirst);
+    },macro::ScreenTileOrder::CentreFirst,gfx::PixelFormat::RGBA32F);
     return macroLocalTilesRequested_;
 }
 
@@ -2477,8 +2521,11 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
        dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
        !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
        !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
-                    [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
-                        canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
+                    [this](const auto& c){
+                        if(c.kind==macro::SelectedOpaqueKind::CustomOpaque)return canBindMacroTileCustom(c);
+                        return c.kind==macro::SelectedOpaqueKind::Mesh?
+                            canBindMacroTileMesh(c):canBindMacroTileModel(c);
+                    })){
         macroLocalTileStats_.unsupportedScene=true;return;
     }
     if(std::any_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
@@ -2523,7 +2570,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     drawCalls_ = 0;
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
     // Explicit experiment only; the default rendering route is unchanged.
-    if(!macroOpaqueTilePass_&&post&&post->active())
+    if(!checkedModelMacroPlan_.valid()&&!macroOpaqueTilePass_&&post&&post->active())
         if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
             enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
@@ -2628,6 +2675,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
         refreshRayTracedReflectionLights(post_);
     lights.setLinearScene(hdrFrame_);
+    lights.refreshRasterSurfaceMapIfNeeded();
     renderReflection();
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
@@ -2649,7 +2697,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customMaterialReceiver_)fn(*dev_);
             lumaMaterialCapture_=false;
             dev_->endPass();
-            post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
         }
     }
     // Optional second receiver: physical world normal and roughness. Source
@@ -2666,7 +2714,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customSurfaceReceiver_)fn(*dev_);
             lumaSurfaceCapture_=false;
             dev_->endPass();
-            post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
@@ -2729,13 +2777,30 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(tileInventory||rigidInventory||receiverInventory){
         macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:
             std::max(macro::maxRigidTemporalMembers,macro::maxTemporalReceiverSources));
-        if(!customOpaque_.empty())macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);
+        for(const auto& item:customOpaque_)if(!item.selected||!item.bind) {
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
+        }
     }
     if(capture)capture=beginSceneCapture(sw,sh);
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
-    for (auto& fn : customOpaque_) fn(*dev_);
+    for(uint32_t source=0;source<customOpaque_.size();++source) {
+        auto& item=customOpaque_[source];
+        if(!item.selected){if(item.ordinary)item.ordinary(*dev_);continue;}
+        CustomOpaqueRecord record;
+        if(macroSelectedCommands_.active()) {
+            record=[this,source](macro::SelectedOpaqueCommand c){
+                c.kind=macro::SelectedOpaqueKind::CustomOpaque;
+                c.sourceSlot=source;c.owner=macro::selectedCustomOpaqueOwner(source);
+                return macroSelectedCommands_.append(c);
+            };
+        }
+        // A failed selected draw invalidates only the optional replay;
+        // it must not be interpreted as a complete opaque inventory.
+        if(!item.selected(*dev_,record)||!dev_->gpuHealthy())
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
+    }
     dev_->setPipeline(litPipe_);
     uploadFrameUniforms(false);
     bindShadowMap(0);
@@ -2853,6 +2918,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
     const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
     const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){

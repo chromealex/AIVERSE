@@ -552,6 +552,30 @@ void recordingSelectedCommands(gfx::Backend backend){
     dev.allowGpuDraw=false;
     assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),failed,[](auto&,auto&){return true;}));
     assert(!failed.remainingDraws&&dev.calls.size()==1);
+    dev.allowGpuDraw=true;dev.calls.clear();
+    auto custom=a;
+    custom.kind=SelectedOpaqueKind::CustomOpaque;custom.sourceSlot=2;
+    custom.owner=selectedCustomOpaqueOwner(2);custom.cpu={12,1,24,0,0};
+    custom.instanceOrdinal=0;custom.macroMode=0;custom.customOrdinal=0;
+    auto custom2=custom;custom2.customOrdinal=1;custom2.cpu.firstIndex=60;
+    assert(selectedCustomOpaqueOwner(0)==0x40000001u&&
+           selectedCustomOpaqueOwner(0x3fffffffu)==0&&selectedOpaqueOwner(false,0x3fffffffu)==0);
+    assert(custom.owner!=a.owner&&custom.owner!=selectedOpaqueOwner(true,2));
+    assert(ledger.begin(3)&&ledger.append(custom)&&ledger.append(custom2)&&ledger.append(a)&&ledger.seal());
+    assert(ledger.commands()[0].owner==ledger.commands()[1].owner&&
+           selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==3);
+    SelectedOpaqueReplayBudget customBudget{3};
+    assert(replaySelectedOpaqueCommands(dev,ledger.commands(),customBudget,[](auto&,auto&){return true;}));
+    assert(customBudget.remainingDraws==0&&dev.calls.size()==3&&
+           dev.calls[0].b==24&&dev.calls[1].b==60&&dev.calls[2].b==12);
+    auto wrong=custom;wrong.owner=a.owner;
+    assert(ledger.begin()&&!ledger.append(wrong)&&!ledger.seal());
+    wrong=custom;wrong.customOrdinal=maxSelectedOpaqueCommands;
+    assert(ledger.begin()&&!ledger.append(wrong)&&!ledger.seal());
+    wrong=custom;wrong.macroMode=2;
+    assert(ledger.begin()&&!ledger.append(wrong)&&!ledger.seal());
+    wrong=custom;wrong.cpu.instanceCount=2;
+    assert(ledger.begin()&&!ledger.append(wrong)&&!ledger.seal());
     dev.destroyBuffer(args);
 }
 } // namespace

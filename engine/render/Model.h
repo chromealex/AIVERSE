@@ -25,6 +25,7 @@
 #include "MacroMaterialBlock.h"
 #include "TextureCodec.h"
 #include "GpuOwnedMemory.h"
+#include "GiCpuAlphaImage.h"
 #include "graph/ShaderGraph.h"
 #include "graph/TextureGraphImagePins.h"
 #include "ModelAlphaCoverage.h"
@@ -160,6 +161,27 @@ inline bool sameImagePixelGeneration(const std::weak_ptr<const std::vector<uint8
            !a.owner_before(b)&&!b.owner_before(a);
 }
 
+// Exact alpha bytes from a successful explicit upload. The handle is bound
+// to the same generation, not reconstructed from an asset/cache key.
+struct UploadedModelAlphaGeneration {
+    gfx::TextureHandle texture{};
+    GiCpuAlphaImage image;
+};
+// Compact exact level-zero height channels from a successful ordinary
+// RGBA8 upload. A receipt does not own or extend the GPU texture lifetime.
+enum class UploadedMacroHeightEncoding : uint8_t { RedUNorm8, SignedRG16 };
+struct UploadedMacroHeightGeneration {
+    const gfx::Device* device=nullptr;
+    gfx::TextureHandle texture{};
+    uint32_t width=0,height=0;
+    UploadedMacroHeightEncoding encoding=UploadedMacroHeightEncoding::RedUNorm8;
+    bool repeat=false,nearest=false;
+    std::vector<uint8_t> channels; // R, or interleaved high/low RG
+    std::shared_ptr<const MacroNormalReliefSource> derivation;
+};
+inline constexpr uint32_t kUploadedMacroHeightMaxSide=512;
+inline constexpr size_t kUploadedMacroHeightAutoBudget=8u*1024u*1024u;
+inline constexpr size_t kUploadedMacroHeightAutoImages=32;
 struct Image {
     std::shared_ptr<ModelTextureCache> textureCache;
     std::string textureKey;
@@ -206,6 +228,10 @@ struct Image {
     // provenance on ALL aliases before changing its content/sampler.
     // Prefer a new immutable texture lease for streaming and hot reload.
     void invalidateRayAlphaCoverage() noexcept {rayAlphaCoverage.reset();rayAlphaTexture={};}
+    bool retainAlphaVisibility = false; // opt-in before first upload; runtime only
+    std::shared_ptr<const UploadedModelAlphaGeneration> uploadedAlphaVisibility;
+    bool retainMacroHeightVisibility=false; // opt-in before actual upload, runtime only
+    std::shared_ptr<const UploadedMacroHeightGeneration> uploadedMacroHeightVisibility;
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
     bool proceduralGraphImage = false;

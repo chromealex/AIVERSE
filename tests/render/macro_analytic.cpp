@@ -4,6 +4,7 @@
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroReliefRay.h"
 #include "engine/render/MacroMicroShadow.h"
+#include "engine/render/MacroModelReceiverShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #if defined(AIVERSE_MACRO_GLSLANG)
@@ -902,6 +903,34 @@ int main(){
     std::string badCombined=original,badCombinedMetal="invalid";
     assert(!injectCompositeReliefShaders(badCombined,badCombinedMetal)&&badCombined==original&&badCombinedMetal=="invalid");
 
+    for(uint8_t mode:{2u,3u,4u}){
+        auto g=original,m=originalMsl;
+        assert(injectCheckedMacroModelReceiverShaders(g,m,mode));
+        const auto* expected=mode==2?"MacroRayHit macroHit = macroTraceGrains(":
+            mode==3?"MacroRayHit macroHit = macroTraceHeight(":"MacroRayHit macroHit = macroTraceComposite(";
+        for(const auto* src:{&g,&m}){
+            const auto hit=src->find(expected),receiver=src->find("#if defined(LUMAWEAVE_SURFACE)");
+            const auto rough=src->find("rough = sqrt(sqrt(clamp(a2,");
+            const auto material=src->find("#if defined(LUMAWEAVE_MATERIAL)");
+            assert(hit!=std::string::npos&&rough!=std::string::npos&&receiver!=std::string::npos&&
+                   material!=std::string::npos&&hit<rough&&rough<receiver&&receiver<material);
+        }
+        assert(g.find("gl_FragDepth = macroHit.depth;")<g.find("#if defined(LUMAWEAVE_SURFACE)"));
+        assert(m.find("macroDepth = macroHit.depth;")<m.find("#if defined(LUMAWEAVE_SURFACE)"));
+        const auto surface=m.find("#if defined(LUMAWEAVE_SURFACE)");
+        const auto material=m.find("#if defined(LUMAWEAVE_MATERIAL)");
+        assert(m.find("macroOut.depth = macroDepth",surface)<material&&
+            m.find("macroOut.depth = macroDepth",material)!=std::string::npos);
+        auto unchangedG=g,unchangedM=m;
+        assert(!injectCheckedMacroModelReceiverShaders(g,m,mode)&&g==unchangedG&&m==unchangedM);
+    }
+    std::string badReceiver=original,badReceiverMetal="invalid";
+    assert(!injectCheckedMacroModelReceiverShaders(badReceiver,badReceiverMetal,3)&&
+        badReceiver==original&&badReceiverMetal=="invalid");
+    std::string invalidMode=original,invalidModeMetal=originalMsl;
+    assert(!injectCheckedMacroModelReceiverShaders(invalidMode,invalidModeMetal,1)&&
+        invalidMode==original&&invalidModeMetal==originalMsl);
+
     auto duplicate=fs,duplicateMsl=msl;
     assert(!injectAnalyticShaders(duplicate,duplicateMsl)&&duplicate==fs&&duplicateMsl==msl);
     std::string bad=original,badMsl="invalid";
@@ -940,8 +969,20 @@ int main(){
         if(!compositeOk)std::fprintf(stderr,"%s\n",compositeSpv.error.c_str());
         assert(compositeOk);
     }
+    // The real Vulkan shader compiler links each displaced receiver
+    // vertex/fragment permutation with the native HDR material ABI.
+    for(int q:{1,2})for(uint8_t mode:{2u,3u,4u})for(bool surface:{false,true}){
+        const std::string defs="#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_Q "+
+            std::to_string(q)+"\n"+(surface?"#define LUMAWEAVE_SURFACE 1\n":"#define LUMAWEAVE_MATERIAL 1\n");
+        auto fragment=defs+original,metal=defs+originalMsl;
+        assert(injectCheckedMacroModelReceiverShaders(fragment,metal,mode));
+        gfx::vk::SpirvProgram receiver;
+        const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,true,receiver);
+        if(!ok)std::fprintf(stderr,"%s\n",receiver.error.c_str());
+        assert(ok);
+    }
     glslang::FinalizeProcess();
-    std::puts("MACRO analytic GLSL compile fixtures completed");
+    std::puts("MACRO analytic and displaced receiver GLSL compile fixtures completed");
 #else
     std::puts("MACRO analytic CPU/source checks only; no GLSL compiler linked");
 #endif

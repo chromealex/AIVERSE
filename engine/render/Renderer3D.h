@@ -28,6 +28,8 @@
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
+#include "StaticSurfaceHistory.h"
+#include "CheckedSurfaceReceiverFrame.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
@@ -219,6 +221,12 @@ public:
     // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
     // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
     virtual bool temporalColorResolve() const { return false; }
+    // Independent lighting owners must not silently add the same local light twice.
+    virtual bool supportsLegacyLocalSurfaceLighting()const{return false;}
+    // Independent of last frame's negotiated receiver targets. A strict
+    // provider certifies the current explicit scene and occluder revision.
+    virtual CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t)const{return {};}
+    virtual void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan,bool) {}
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -264,6 +272,11 @@ public:
     virtual void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) = 0;
     // Optional read-only presentation bridge for object motion vectors.
     virtual bool wantsObjectMotionVectors() const { return false; }
+    // Only post owners that can invalidate their camera/colour history
+    // on a static-surface discontinuity explicitly admit this route.
+    virtual bool supportsStaticSurfaceHistory()const{return false;}
+    // True when this notification invalidated the receiver's history.
+    virtual bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey>,bool) {return false;}
     virtual gfx::TextureHandle objectMotionSceneDepth() const { return {}; }
     // Monotonic per-view camera-cut epoch. Default hook remains inert.
     virtual uint64_t objectMotionEpoch(uint64_t viewId) const { (void)viewId; return 0; }
@@ -420,8 +433,9 @@ struct ModelDraw {
     // Opt-in full ModelVertex (60 bytes) dynamic GPU stream for THIS instance.
     // Bind only on the same gfx::Device, after compute submission and before
     // render passes. Owner keeps resource alive through all colour/shadow draws.
-    // Experimental path: Metal dedicated per-model buffers only; no pooled
-    // geometry, GPU ICB/MDI, instancing, LOD or legacy shader morph blending.
+    // Experimental Metal/Vulkan dedicated per-model buffers. Vulkan needs
+    // immutable storage+vertex usage and a checked model-relative extent.
+    // No pooled geometry, GPU ICB/MDI, instancing, LOD or legacy morph blending.
     gfx::BufferHandle vertexOverride{};
     uint32_t vertexOverrideCount = 0;
     // Visibility layers (bit set) of this draw. A camera draws it only when
@@ -437,6 +451,9 @@ struct ModelDraw {
     // frontier, 0 = finest, fractional allowed). -1 = the renderer's own
     // MeshDef::lods choice. Never changes geometry, LOD choice or batching.
     float debugLodLevel = -1;
+    // Explicit rigid owner selects the same authored mesh in every raster
+    // pass even when automatic model LOD is off. See ModelHostRigidLod.h.
+    bool hostSelectedRigidLod = false;
 };
 
 enum DrawFlags : uint32_t {
@@ -470,6 +487,8 @@ struct ModelRenderStats {
     uint64_t cameraLodChains = 0, cameraNoLodChains = 0;
     uint64_t cameraLodBlocked = 0, cameraShadowLimitedLod = 0;
     uint64_t triangles = 0, instancedDraws = 0, drawnInstances = 0;
+    uint64_t macroReceiverColourDraws=0,macroMaterialReceiverDraws=0,macroSurfaceReceiverDraws=0;
+    uint64_t macroReceiverRefusals=0;
     uint64_t multiDrawSubmissions = 0, indirectCommands = 0;
     // Stage 16.3: main opaque, one-primitive Vulkan STRATA route only.
     uint64_t strataGpuCandidates=0, strataGpuSubmitted=0;
@@ -716,6 +735,39 @@ public:
     // set it after beginScene. Meshes, sprites and terrain ignore it.
     void setVisibilityMask(uint32_t mask) { visibilityMask_ = mask; }
     uint32_t visibilityMask() const { return visibilityMask_; }
+    bool modelPacketDeviceMatches(const gfx::Device& dev)const noexcept{return dev_==&dev;}
+    // Conservative graph-admission proof for the checked texture-free
+    // rigid wind reference (canopy and both Horizon variants). No competing lightmap anim payload, GI sampler budget or
+    // environment shader route. Native shader parity is separate.
+    bool checkedTextureFreeVertexMotionAvailable()const noexcept{
+        return dev_&&dev_->gpuHealthy()&&
+            (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)&&
+            dev_->maxFragmentTextureSlots()>=13&&int(matQuality_)>=0&&
+            !bakedActive()&&!dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&
+            !rtScene_&&windDebugView_==wind::WindDebugView::Off;
+    }
+    bool checkedCanopyVertexMotionAvailable()const noexcept{return checkedTextureFreeVertexMotionAvailable();}
+    // Prepass policy for checked ray-only MACRO relief on retained rigid
+    // ModelDraws. Does not certify displaced colour/depth/receiver parity
+    // or a future optional shader permutation's successful compilation.
+    bool checkedMacroReliefVisibilityAvailable()const noexcept{
+        return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=14&&
+            matQuality_!=MaterialQuality::Low&&!surfaceGBufferRequested_&&!reflectionProbesBound()&&
+            !drawCallDebug_&&studioDebugMode_==0&&!rtReflectionsFrame_;
+    }
+    // Explicit, synchronous checked scene preflight of actual selected
+    // rigid ModelItems. The callback certifies each selected material in
+    // the sealed caster roster. Never retain the callback or the roster.
+    bool prepareCheckedModelMacroReceivers(CheckedSurfaceReceiverPlan plan,
+        const std::function<bool(const Model&,const Material&)>& retainedSource);
+    void cancelCheckedModelMacroReceivers()noexcept;
+    bool checkedModelMacroReceiversPrepared(CheckedSurfaceReceiverPlan plan)const noexcept{
+        return plan.valid()&&checkedModelMacroPlan_==plan&&!checkedModelMacroItems_.empty();
+    }
+    // Two actual vertex graph texture sources, on the same live device.
+    bool checkedPackedWindRigAvailable()const noexcept{
+        return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=15;
+    }
     // Before render only: drop borrowed packets/callbacks of a failed host
     // preparation before destroying its private CPU owners. No RHI work.
     void discardSceneSubmission() noexcept;
@@ -1198,6 +1250,21 @@ public:
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
     // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
     void bindLitFrame();
+    // Custom material passes that share U1 and the sun shadow filter but
+    // own U2 / texture slot 1 themselves. Call inside an active custom draw.
+    // Snapshot exact U1 for a replayable opaque source. Keep a fixed
+    // bounded byte buffer to avoid allocating a new frame uniform per draw.
+    struct CustomSunFrame {
+        std::array<uint8_t,4096> bytes{};
+        size_t size=0;
+        uint64_t fence=0;
+        gfx::TextureHandle shadow{};
+        bool hardwareCompare=false;
+    };
+    void bindCustomSunFrame(CustomSunFrame* snapshot=nullptr) {
+        uploadFrameUniforms(false,snapshot);bindShadowMap(0);
+    }
+    bool rebindCustomSunFrame(const CustomSunFrame& snapshot);
     // Opaque custom renderers (terrain): run first in the main pass, before meshes and models, so
     // translucent meshes (water) blend over them. Same lifetime rules as drawCustom.
     // Optional per-view native surface callbacks for LumaWeave:
@@ -1213,7 +1280,6 @@ public:
     void drawCustomSurfaceReceiver(CustomDraw fn) {
         customSurfaceReceiver_.push_back(std::move(fn));
     }
-    void drawCustomOpaque(CustomDraw fn) { customOpaque_.push_back(std::move(fn)); }
     // Audited custom producer, not a global customSourcesCertified bypass.
     // Always queue the ordinary draw. During automatic AO the indexed
     // sources must describe its complete opaque domain. Replay writes
@@ -1224,6 +1290,84 @@ public:
                             CustomAoReplay replay);
     // Audited non-occluding background: depth writes disabled.
     void drawCustomAoBackground(CustomDraw draw);
+    // Register the three ordinary opaque passes as one checked group.
+    // The consumer gets actual encode evidence before resolve; absent
+    // target/pass, wrong post, duplicate callback or failed draw refuses it.
+    bool drawCheckedSurfaceReceivers(const PostProcess* post,CheckedSurfaceReceiverPlan plan,
+            std::function<bool(gfx::Device&)> colour,
+            std::function<bool(gfx::Device&)> material,
+            std::function<bool(gfx::Device&)> surface) {
+        if(!post||!plan.valid()||post->planCheckedSurfaceReceivers(plan.geometryRevision)!=plan||
+           !colour||!material||!surface||modelSubmissionMainEncoded_||
+           customOpaque_.size()>=macro::maxSelectedOpaqueCommands||
+           !checkedReceiverFrame_.begin(plan))return false;
+        checkedReceiverPost_=post;
+        auto wrap=[this](CheckedSurfacePass pass,std::function<bool(gfx::Device&)> fn){
+            return [this,pass,fn=std::move(fn)](gfx::Device& d){
+                // If the negotiated target is not HDR, these pipelines
+                // cannot safely encode. Failure stays a diagnostic error.
+                const bool ok=hdrFrame_&&fn(d)&&d.gpuHealthy();
+                checkedReceiverFrame_.encoded(pass,ok&&post_==checkedReceiverPost_);
+                if(!ok||post_!=checkedReceiverPost_)++customAuxiliaryStats_.receiverFailed;
+                ++customAuxiliaryStats_.receiverAttempted;
+            };
+        };
+        drawCustomOpaque(wrap(CheckedSurfacePass::Colour,std::move(colour)));
+        drawCustomMaterialReceiver(wrap(CheckedSurfacePass::Material,std::move(material)));
+        drawCustomSurfaceReceiver(wrap(CheckedSurfacePass::Surface,std::move(surface)));
+        return true;
+    }
+    using CustomOpaqueRecord=std::function<bool(macro::SelectedOpaqueCommand)>;
+    using ReplayableCustomOpaqueDraw=std::function<bool(gfx::Device&,const CustomOpaqueRecord&)>;
+    using ReplayableCustomOpaqueBind=std::function<bool(
+        gfx::Device&,const macro::TileReplayContext&,const macro::SelectedOpaqueCommand&)>;
+    void drawCustomOpaque(CustomDraw fn) {customOpaque_.push_back({std::move(fn),{}, {}});}
+    // Checked ordinary opaque extension. Remains a MACRO replay blocker.
+    bool drawCustomOpaqueChecked(std::function<bool(gfx::Device&)> fn) {
+        if(!fn||modelSubmissionMainEncoded_||customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
+        drawCustomOpaque([this,fn=std::move(fn)](gfx::Device& d){
+            ++customAuxiliaryStats_.opaqueAttempted;
+            if(!fn(d)||!d.gpuHealthy())++customAuxiliaryStats_.opaqueFailed;
+        });
+        return true;
+    }
+    bool customLocalSurfaceLightingAllowed(const PostProcess* expected,gfx::PixelFormat format)const {
+        return dev_&&dev_->gpuHealthy()&&post_==expected&&
+            !surfaceGBufferRequested_&&!dynamicGiAtlas_.valid()&&!rtReflectionsFrame_&&
+            !rayTracingSceneEnabled()&&!modelReflections()&&
+            (!post_||(post_->supportsLegacyLocalSurfaceLighting()&&
+                !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
+                !post_->wantsSurfaceGBuffer()&&!post_->wantsRayTracedReflections()&&
+                !post_->wantsObjectMotionVectors()&&!post_->temporalColorResolve()&&!post_->temporalShadowResolve()))&&
+            (hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)==format;
+    }
+    // Exact static-surface continuity; not an object velocity overlay.
+    bool drawStaticSurfaceOpaque(const PostProcess* post,StaticSurfaceHistoryKey key,
+            std::function<bool(gfx::Device&)> fn) {
+        if(!post||!post->supportsStaticSurfaceHistory()||!fn||modelSubmissionMainEncoded_||
+           (staticSurfacePost_&&staticSurfacePost_!=post))return false;
+        const auto id=staticSurfaceFrame_.add(std::move(key));if(!id)return false;
+        staticSurfacePost_=post;
+        drawCustomOpaque([this,id=*id,fn=std::move(fn)](gfx::Device& d){
+            const bool ok=fn(d);
+            staticSurfaceFrame_.encoded(id,ok&&d.gpuHealthy()&&hdrFrame_&&post_==staticSurfacePost_);
+        });
+        return true;
+    }
+    // Same ordering and lifetime as drawCustomOpaque. Record only actual
+    // encoded index ranges. The binder must never draw or reselect LOD.
+    // Unknown custom draws still block the complete scene inventory.
+    bool drawCustomOpaqueReplayable(ReplayableCustomOpaqueDraw draw,ReplayableCustomOpaqueBind bind) {
+        if(!draw||!bind||modelSubmissionMainEncoded_||
+           customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
+        customOpaque_.push_back({{},std::move(draw),std::move(bind)});return true;
+    }
+    bool macroTileReplayRequested() const noexcept {
+        return bool(macroOpaqueTilePass_)&&!modelSubmissionMainEncoded_;
+    }
+    gfx::PixelFormat macroTileReplaySampleFormat() const noexcept {
+        return macroOpaqueTileSampleFormat_;
+    }
     // Optional rigid-model feedback. Animated/skinned/morphed model
     // primitives require a matching deformation pipeline and are excluded
     // until such a pipeline is registered. Callback supplies UV/material
@@ -1464,6 +1608,22 @@ public:
     // Extra shadow casters (sprites): run inside the sun shadow pass (only when shadows are on) with
     // the target bound; draw depth with lightViewProj(). Same lifetime rules as drawCustom.
     void drawCustomShadow(CustomDraw fn) { customShadow_.push_back(std::move(fn)); }
+    // Separate checked auxiliary passes; legacy sun casters and ordinary
+    // custom opaque draws never become spot/mirror draws implicitly.
+    using CheckedCustomDepthDraw=std::function<bool(gfx::Device&)>;
+    using CheckedCustomColourDraw=std::function<bool(gfx::Device&,gfx::PixelFormat)>;
+    void drawCustomSpotShadow(CheckedCustomDepthDraw fn) {
+        if(fn)customSpotShadow_.push_back(std::move(fn));
+    }
+    void drawCustomPlanarMirror(CheckedCustomColourDraw fn) {
+        if(fn)customPlanarMirror_.push_back(std::move(fn));
+    }
+    struct CustomAuxiliaryStats {
+        uint32_t spotAttempted=0,spotFailed=0,mirrorAttempted=0,mirrorFailed=0;
+        uint32_t opaqueAttempted=0,opaqueFailed=0;
+        uint32_t receiverAttempted=0,receiverFailed=0;
+    };
+    const CustomAuxiliaryStats& customAuxiliaryStats()const noexcept{return customAuxiliaryStats_;}
     const mat4& lightViewProj() const { return lightViewProj_; }
     const Camera3D& camera() const { return cam_; }
     float4 actorReveal{}; // world-space actor centre + aperture radius, zero disables
@@ -1626,6 +1786,24 @@ public:
         if(!dev_||modelSubmissionMainEncoded_||sceneW_<=0||sceneH_<=0)return false;
         return macroTileDemandCollector_.begin(uint32_t(sceneW_),uint32_t(sceneH_),demandCap,visitCap);
     }
+    // Optional custom opaque native-depth route. Evaluate inside the actual
+    // main encoder, after negotiated HDR/scene-capture admission. Receiver
+    // and surface MRT parity is not available for custom analytical depth.
+    bool macroCustomNativeDepthAllowed()const noexcept {
+        return dev_&&hdrFrame_&&macroSelectedCommands_.active()&&
+            !macroSelectedCommands_.blockers()&&!modelSubmissionMainEncoded_&&
+            !drawCallDebug_&&studioDebugMode_==0&&!surfaceGBufferRequested_&&
+            !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
+            post_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsMaterialReceiverPass()&&
+            !post_->wantsSurfaceReceiverPass();
+    }
+    // Call only AFTER an actual compatible custom main draw. Demand is
+    // conservative and bounded by the same scene collector as model MACRO.
+    // It is not a new visibility source or a guarantee of scratch work.
+    bool noteCustomMacroTileDemand(float3 lo,float3 hi,uint32_t priority,uint32_t rate) {
+        if(!macroCustomNativeDepthAllowed()||!macroTileDemandCollector_.active())return false;
+        return macroTileDemandCollector_.add(viewProj_,lo,hi,clipDepthZeroToOne(),priority,rate);
+    }
     const macro::ScreenDemandStats& macroTileDemandStats()const noexcept {
         return macroTileDemandCollector_.stats();
     }
@@ -1657,12 +1835,15 @@ public:
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
     bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn,
-                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline) {
-        if(!dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
+                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
+                               gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
+        if((sampleFormat!=gfx::PixelFormat::RGBA16F&&sampleFormat!=gfx::PixelFormat::RGBA32F)||
+           !dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
         macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;
+        macroOpaqueTileSampleFormat_=sampleFormat;
         macroLocalTilesRequested_=false;return true;
     }
     // Bind one exact selected model in an OPEN local tile pass. Only valid
@@ -2155,6 +2336,25 @@ private:
         mutable bool macroTemporalDepthEncoded=false;
         int32_t sourceNode = -1; // producer node for per-view packet replay
     };
+    // Only the explicit checked MACRO route keeps a bounded per-view
+    // snapshot of the actual selected direct primitive. No new GPU mesh.
+    struct CheckedModelMacroItem {
+        uint32_t slot=0;
+        uint8_t mode=0,seen=0;
+        ModelItem selected{};
+        Material material{};
+        uint64_t geometryRevision=0,materialRevision=0;
+        gfx::BufferHandle vb{},ib{};
+        uint32_t gpuFirstIndex=0,gpuBaseVertex=0;
+        std::array<gfx::TextureHandle,6> textures{};
+        std::shared_ptr<const UploadedMacroHeightGeneration> height;
+        macro::AnalyticGpuParams params{};
+    };
+    static bool modelMacroReceiverCandidate(const ModelItem&)noexcept;
+    bool checkedModelMacroItemCurrent(const CheckedModelMacroItem&)const;
+    bool checkedModelMacroViewCurrent()const;
+    bool checkedModelMacroReceiversComplete()const noexcept;
+    bool encodeCheckedModelMacroReceivers();
     void initModels();
     void shutdownModels();
     void retireRenderTargets(gfx::TextureHandle color,
@@ -2166,7 +2366,7 @@ private:
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
-                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr);
+                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,bool checkedMacro=false);
     bool macroSlabCandidate(const ModelItem& item)const;
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
@@ -2175,6 +2375,7 @@ private:
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
+    bool canBindMacroTileCustom(const macro::SelectedOpaqueCommand& command)const;
     bool canBindMacroTileMesh(const macro::SelectedOpaqueCommand& command)const;
     bool bindMacroTileMesh(const macro::TileReplayContext& context,
                           const macro::SelectedOpaqueCommand& command);
@@ -2204,7 +2405,7 @@ private:
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
                         const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
-                        uint8_t* appliedScreenDetail=nullptr);
+                        uint8_t* appliedScreenDetail=nullptr,bool checkedMacro=false);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2246,7 +2447,7 @@ private:
     int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
     bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
-    void uploadFrameUniforms(bool forShadow);
+    void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
     // trace tier (Renderer3DTrace.cpp)
     bool initTrace();
     void shutdownTrace();
@@ -2349,10 +2550,30 @@ private:
     bool beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
-    std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
     std::vector<CustomAoReplay> customAoReplays_;
     size_t customAoCertifiedOpaque_{};
     bool customAoReplayFailed_{};
+    struct CustomOpaqueItem {
+        CustomDraw ordinary;
+        ReplayableCustomOpaqueDraw selected;
+        ReplayableCustomOpaqueBind bind;
+    };
+    std::vector<CustomDraw> custom_, customShadow_;
+    std::vector<CheckedCustomDepthDraw> customSpotShadow_;
+    std::vector<CheckedCustomColourDraw> customPlanarMirror_;
+    CustomAuxiliaryStats customAuxiliaryStats_{};
+    std::vector<CustomOpaqueItem> customOpaque_;
+    StaticSurfaceHistoryFrame staticSurfaceFrame_;
+    const PostProcess* staticSurfacePost_=nullptr; // borrowed only for this scene
+    CheckedSurfaceReceiverFrame checkedReceiverFrame_;
+    const PostProcess* checkedReceiverPost_=nullptr; // borrowed only for this scene
+    CheckedSurfaceReceiverPlan checkedModelMacroPlan_{};
+    std::vector<CheckedModelMacroItem> checkedModelMacroItems_;
+    uint64_t checkedModelMacroFrame_=0,checkedModelMacroFence_=0;
+    mat4 checkedModelMacroVP_{};
+    float3 checkedModelMacroEye_{},checkedModelMacroToward_{};
+    bool checkedModelMacroOrtho_=false;
+    int checkedModelMacroQuality_=0;
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning
@@ -2748,6 +2969,7 @@ private:
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
     macro::ScreenTileOrder macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    gfx::PixelFormat macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     bool macroLocalTilesRequested_=false;
     uint64_t macroTileActiveViewEpoch_=0;
     macro::TileScratchPool macroTileScratch_;

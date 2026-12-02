@@ -1,4 +1,5 @@
 #include "GpuActorStream.h"
+#include "VividComputePipeline.h"
 
 #include <algorithm>
 #include <limits>
@@ -62,11 +63,11 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     std::vector<float> actorWeights(targets,0.0f);
     gfx::BufferDesc desc{};
     desc.type=gfx::BufferType::Storage;
-    desc.usage=gfx::Usage::Dynamic;
+    desc.usage=vividWeightUsage(device);
     desc.size=zeroWeights.size()*sizeof(float);
     desc.data=zeroWeights.data();
     desc.label="VIVID instance shape weights";
-    weightsBuffer_=device.createBuffer(desc);
+    weightsBuffer_=allocateVividComputeBuffer(device,desc);
     if(!weightsBuffer_.valid()) {
         error_="VIVID actor: per-instance weights allocation failed: "+device.lastError();
         return false;
@@ -76,7 +77,7 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     desc.data=nullptr;
     desc.size=vertices*sizeof(GpuMorphVertex);
     desc.label="VIVID instance 48B deformed mesh";
-    morphOutput_=device.createBuffer(desc);
+    morphOutput_=allocateVividComputeBuffer(device,desc);
     if(!morphOutput_.valid()) {
         error_="VIVID actor: per-instance morph output allocation failed: "+device.lastError();
         device.destroyBuffer(weightsBuffer_);
@@ -85,7 +86,7 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     }
     desc.size=vertices*sizeof(render::ModelVertex);
     desc.label="VIVID instance 60B render stream";
-    packedOutput_=device.createBuffer(desc);
+    packedOutput_=allocateVividComputeBuffer(device,desc);
     if(!packedOutput_.valid()) {
         error_="VIVID actor: per-instance mesh output allocation failed: "+device.lastError();
         device.destroyBuffer(weightsBuffer_);
@@ -97,7 +98,7 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     model_=&model;
     shared_=std::move(asset);
     weights_=std::move(actorWeights);
-    lastAttemptedFrame_=lastCompletedFrame_=0;
+    lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     return true;
 }
 
@@ -123,9 +124,9 @@ bool GpuActorStream::dispatch(const FaceFrame& face,
         return false;
     }
     lastAttemptedFrame_=frame;
-    if(!weights_.empty())
-        device_->updateBuffer(weightsBuffer_,weights_.data(),
-                              weights_.size()*sizeof(float));
+    if(!uploadVividWeights(*device_,weightsBuffer_,weights_.data(),weights_.size())){
+        error_="VIVID actor: checked weight upload refused";return false;
+    }
     const auto morphParams=shared_->morphUniforms(normalizeDirections);
     if(!device_->beginCompute(shared_->morphCompute())) {
         error_="VIVID actor: begin morph compute outside frame/inside pass";
@@ -136,8 +137,11 @@ bool GpuActorStream::dispatch(const FaceFrame& face,
     device_->setComputeBuffer(4,weightsBuffer_);
     device_->setComputeBuffer(5,morphOutput_);
     device_->setComputeUniforms(&morphParams,sizeof(morphParams));
-    device_->dispatch(static_cast<std::uint32_t>(vertexCount()));
+    const bool morphEncoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount()));
     device_->endCompute();
+    if(!morphEncoded||!device_->gpuHealthy()){
+        error_="VIVID actor: morph dispatch refused";return false;
+    }
 
     const auto meshParams=shared_->meshUniforms();
     if(!device_->beginCompute(shared_->meshCompute())) {
@@ -148,8 +152,15 @@ bool GpuActorStream::dispatch(const FaceFrame& face,
     device_->setComputeBuffer(1,morphOutput_);
     device_->setComputeBuffer(2,packedOutput_);
     device_->setComputeUniforms(&meshParams,sizeof(meshParams));
-    device_->dispatch(static_cast<std::uint32_t>(vertexCount()));
+    const bool packEncoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount()));
     device_->endCompute();
+    if(!packEncoded||!device_->gpuHealthy()){
+        error_="VIVID actor: packing dispatch refused";return false;
+    }
+    // Encoded, not a CPU completion assertion. The actual same-frame GPU
+    // consumer relies on ordered queue/barrier semantics.
+    lastEncodedFence_=device_->gpuSubmissionFence();
+    if(device_->info().backend==gfx::Backend::Vulkan&&!lastEncodedFence_)return false;
     lastCompletedFrame_=frame;
     error_.clear();
     return true;
@@ -159,9 +170,12 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
     if(!ready() || draw.model!=model_ || draw.vertexOverride.valid() ||
        draw.vertexOverrideCount || !lastCompletedFrame_ ||
        device_->frameSerial()!=lastCompletedFrame_ ||
-       render::modelVertexOverrideStatus(*model_,packedOutput_,
-            static_cast<std::uint32_t>(vertexCount()))!=
-            render::ModelVertexOverrideStatus::Ready)
+       (device_->info().backend==gfx::Backend::Vulkan&&
+        (!lastEncodedFence_||lastEncodedFence_!=device_->gpuSubmissionFence()))||
+       (draw.flags&render::kDrawStatic)||draw.baked||draw.gpuIndexed.valid()||
+       !draw.gpuIndexedPrimitives.empty()||!draw.gpuShadowPrimitives.empty()||
+       !render::modelVertexOverrideGpuReady(*device_,*model_,packedOutput_,
+            static_cast<std::uint32_t>(vertexCount())))
         return false;
     draw.vertexOverride=packedOutput_;
     draw.vertexOverrideCount=static_cast<std::uint32_t>(vertexCount());
@@ -194,7 +208,7 @@ void GpuActorStream::releaseAfterGpuCompletion() noexcept {
     device_=nullptr;
     model_=nullptr;
     weights_.clear();
-    lastAttemptedFrame_=lastCompletedFrame_=0;
+    lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();
 }
 } // namespace aiverse::vivid

@@ -122,6 +122,14 @@ public:
     SnowRefinedTile snowTileSpec(world::Cell tile)const noexcept{
         return snowRefinement_?snowRefinement_->tile(tile.x,tile.z):SnowRefinedTile{resolution_,0};
     }
+    // Set before the first resident publication. The existing model upload
+    // retains CPU geometry (not all decoded textures) only when opted in.
+    void setLumaCasterGeometryRetention(bool enabled){
+        if(!residents_.empty()&&enabled!=retainLumaCasterGeometry_)
+            throw std::logic_error("TerraWeave Luma retention requires empty residency");
+        retainLumaCasterGeometry_=enabled;
+    }
+    bool lumaCasterGeometryRetained()const noexcept{return retainLumaCasterGeometry_;}
     bool surfaceGroupReady()const noexcept{
         if(heightOverlay_)return pending_.empty();
         if(surfaceGroupCells_.empty())return true;
@@ -133,6 +141,20 @@ public:
         return true;
     }
     uint64_t surfaceEpoch()const noexcept{return surfaceEpoch_;}
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
+    // Captures actual resident/visual identity, not merely soil revision:
+    // adaptive visual-only publication can change triangles at the same soil.
+    bool lumaFallbackRosterCurrent(std::span<const world::Cell> cells,
+            uint64_t soil,uint64_t epoch,uint64_t presentation)const noexcept{
+        if(!retainLumaCasterGeometry_||soil!=earth_.revision()||epoch!=surfaceEpoch_||
+           presentation!=lumaPresentationRevision_||!surfaceGroupReady()||
+           !pending_.empty()||!deferred_.empty()||cells.size()!=residents_.size())return false;
+        size_t i=0;
+        for(const auto& [cell,patch]:residents_)
+            if(cells[i++]!=cell||!patch.resident()||patch.cell()!=cell||
+               patch.surfaceEpoch()!=epoch)return false;
+        return true;
+    }
     // Optional observer of committed tiles, e.g. dynamic GI geometry
     // (world::GiTerraWeaveResidentBridge). `published` runs after a tile's
     // model and collision were swapped in (patch = what was published);
@@ -153,6 +175,14 @@ public:
     size_t pendingTiles()const{return pending_.size();}
     size_t residentTiles()const{return residents_.size();}
     uint64_t soilRevision()const{return earth_.revision();}
+    const EarthworksLayer& clipmapHeightSource()const noexcept{return earth_;}
+    const TerrainPatchResident* clipmapResident(world::Cell cell)const noexcept {
+        const auto it=residents_.find(cell);
+        return it==residents_.end()?nullptr:&it->second;
+    }
+    bool clipmapSurfaceGroupEligible()const noexcept {
+        return !surfaceEpoch_||(!surfaceGroupCells_.empty()&&surfaceGroupReady());
+    }
     int32_t terrainCellSizeMetres()const{return cellSizeMetres_;}
     std::vector<world::Cell> residentCells()const{
         std::vector<world::Cell> cells;
@@ -415,7 +445,7 @@ public:
                 if(visualOnly){
                     if(!slot->second.replaceVisual(
                             device,*visual,spec->second.neighborResolution,
-                            material,uvScale))
+                            material,uvScale,retainLumaCasterGeometry_))
                         break; // keep prior GPU model safely resident
                     notified=std::move(visual);
                 }else{
@@ -424,9 +454,17 @@ public:
                     if(heightOverlay_)
                         baked=composeTerrainHeightOverlay(std::move(baked),surfaceEpoch_,heightOverlay_,
                             heightOverlaySnow_,snowSpec.resolution!=resolution_?resolution_:0,snowSpec.fineEdges);
+                    bool regularSourcePreserved=!heightOverlay_&&!snowSpec.fineEdges;
                     if(surfaceTransform_){
                         const auto soilRevision=baked.sourceRevision;
+                        // Only the certified group may mix clipmap with cave
+                        // geometry. Verify uncut transformed samples against
+                        // the original authoritative patch, not an epoch alone.
+                        const auto sourceHeights=surfaceGroupCells_.empty()?
+                            std::vector<int32_t>{}:baked.heightsCm;
                         baked=surfaceTransform_(std::move(baked));
+                        regularSourcePreserved=regularSourcePreserved&&!surfaceGroupCells_.empty()&&!baked.clippedSurface&&
+                            baked.heightsCm==sourceHeights;
                         if(baked.cell!=tile||baked.sourceRevision!=soilRevision||baked.surfaceEpoch!=surfaceEpoch_||
                            baked.presentationOnly||baked.resolution!=resolution_||baked.cellSizeMetres!=cellSizeMetres_||!validTerrainPatchTopology(baked))
                             throw std::logic_error("TerraWeave invalid surface transform result");
@@ -436,7 +474,7 @@ public:
                             device,spatial,colliders_,patch,snowRefinement_?reservedStarts.at(tile):ids(tile),
                             material,uvScale,visual?&*visual:nullptr,
                             visual?spec->second.neighborResolution:
-                                   std::array<uint32_t,4>{})){
+                                   std::array<uint32_t,4>{},regularSourcePreserved,retainLumaCasterGeometry_)){
                         if(created)residents_.erase(slot);
                         break; // GPU budget exhausted; retry a later frame
                     }
@@ -447,6 +485,7 @@ public:
             }
             pending_.erase(it);
             ++published;
+            ++lumaPresentationRevision_;
             if(notified)
                 for(const auto& l:listeners_)if(l.published)l.published(slot->second,*notified);
         }
@@ -460,6 +499,7 @@ public:
                     deferred_.erase(it->first);
                     const world::Cell gone=it->first;
                     it=residents_.erase(it);
+                    ++lumaPresentationRevision_;
                     for(const auto& l:listeners_)if(l.retired)l.retired(gone);
                 }else ++it;
             }
@@ -510,13 +550,73 @@ public:
     // Both the graphics pass and the collision publisher see the same mesh
     // revision. The original baked terrain draw must be suppressed by host
     // when a live patch is drawn, or z-fighting will occur.
+    void drawGrass(render::Renderer3D& renderer,TerrainPatchRenderOriginCm origin={})const{
+        if(surfaceGroupReady())grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+    }
+    // includeGrass=false only for the mixed host which already submitted it.
     void draw(render::Renderer3D& renderer,
-              TerrainPatchRenderOriginCm origin={}) const {
+              TerrainPatchRenderOriginCm origin={},bool includeGrass=true) const {
         if(!surfaceGroupReady())return;
         for(const auto& [cell,patch]:residents_){
             (void)cell;patch.submit(renderer,origin);
         }
-        grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+        if(includeGrass)drawGrass(renderer,origin);
+    }
+
+    // Read-only validation for the opt-in geometry clipmap diagnostic host.
+    // Collision, physics pinning, patch listeners and grass are unchanged.
+    // Never hide a pending/stale, cave-cut, coarse/flat or missing tile.
+    bool canSuppressClipmapPresentation(std::span<const world::Cell> cells,
+                                        uint64_t revision,
+                                        bool allowCertifiedSurfaceGroup=false)const {
+        if(cells.empty()||revision!=earth_.revision()||
+           (surfaceEpoch_&&(!allowCertifiedSurfaceGroup||!clipmapSurfaceGroupEligible()))||
+           !surfaceGroupReady()||!pending_.empty()||!deferred_.empty()||
+           !std::is_sorted(cells.begin(),cells.end())||
+           std::adjacent_find(cells.begin(),cells.end())!=cells.end())
+            return false;
+        for(const auto& cell:cells) {
+            const auto it=residents_.find(cell);
+            if(it==residents_.end()||cell.y!=0||!it->second.resident()||
+               it->second.surfaceEpoch()!=surfaceEpoch_||!it->second.surfaceHoles().empty()||
+               it->second.visualResolution()<=2||it->second.revision()!=revision||
+               it->second.clipmapCertificate().kind!=render::GeometryClipmapSurfaceKind::Heightfield)
+                return false;
+        }
+        return true;
+    }
+
+    // Only the hybrid diagnostic bridge may call this after obtaining a
+    // complete per-view clipmap certificate and registering its draw.
+    // Deliberately throws on a stale certificate rather than creating a
+    // second terrain draw. Call at the same owner-thread scene barrier.
+    void drawClipmapFallback(render::Renderer3D& renderer,
+              TerrainPatchRenderOriginCm origin,
+              std::span<const world::Cell> suppressed,uint64_t revision,
+              bool allowCertifiedSurfaceGroup=false,bool includeGrass=true)const {
+        if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
+                [&](const TerrainPatchResident& patch){patch.submit(renderer,origin);return true;}))
+            throw std::logic_error("TerraWeave stale clipmap presentation selection");
+        if(includeGrass)drawGrass(renderer,origin);
+    }
+
+    // Same exact suppression predicate and visual patch owner as the
+    // ordinary fallback draw. No suppressed tile is expanded or charged.
+    // Grass remains a disjoint host-certified provider.
+    bool appendMaskedLumaFallbackCasters(const render::Renderer3D& renderer,
+            TerrainPatchRenderOriginCm origin,std::span<const world::Cell> suppressed,
+            uint64_t revision,bool allowCertifiedSurfaceGroup,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!retainLumaCasterGeometry_||renderer.modelLodEnabled()||out.size()>limit||
+           limit>render::GiGpuBvh::kMaxPagedTriangles)return false;
+        try{
+            std::vector<render::GeometryClipmapLumaSceneCaster> staged;
+            if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
+                    [&](const TerrainPatchResident& patch){
+                        return patch.appendMaskedLumaFallbackCasters(renderer,origin,staged,limit-out.size());
+                    }))return false;
+            out.insert(out.end(),staged.begin(),staged.end());return true;
+        }catch(const std::exception&){return false;}
     }
 
     // Refresh the EXISTING nav::Mesh only where newly published collision
@@ -593,6 +693,7 @@ public:
             retire(resident.shutdown(device,spatial,colliders_));
             for(const auto& l:listeners_)if(l.retired)l.retired(cell);
         }
+        if(!residents_.empty())++lumaPresentationRevision_;
         residents_.clear();
         deferred_.clear();
         grassRhi_.shutdown(device);
@@ -600,7 +701,16 @@ public:
     }
 
 private:
+    template<class Visit>
+    bool visitClipmapFallback(std::span<const world::Cell> suppressed,uint64_t revision,
+            bool allowCertifiedSurfaceGroup,Visit&& visit)const{
+        if(!canSuppressClipmapPresentation(suppressed,revision,allowCertifiedSurfaceGroup))return false;
+        for(const auto& [cell,patch]:residents_)
+            if(!std::binary_search(suppressed.begin(),suppressed.end(),cell)&&!visit(patch))return false;
+        return true;
+    }
     std::vector<PatchListener> listeners_;
+
     // Undelivered dirty records of an unloaded tile stay visible to
     // listeners until takeTerrainDirty(); coalesced per tile rectangle.
     void retire(std::vector<TerrainPatchDirtyRegion> regions){
@@ -658,6 +768,7 @@ private:
     NereidEarthworksBridge water_;
     int32_t cellSizeMetres_=256;
     uint32_t resolution_=33;
+    bool retainLumaCasterGeometry_=false;
     SurfaceTransform surfaceTransform_;
     HeightOverlay heightOverlay_;
     bool heightOverlaySnow_=false;
@@ -667,6 +778,7 @@ private:
     std::function<bool()> surfaceGroupExclusive_;
     uint64_t surfaceGroupSoilRevision_=0;
     uint64_t surfaceEpoch_=0;
+    uint64_t lumaPresentationRevision_=1;
     TerrainCollisionPublisher colliders_;
     GrassPatchRenderer grassRhi_{};
     std::map<world::Cell,TerrainPatchResident> residents_;

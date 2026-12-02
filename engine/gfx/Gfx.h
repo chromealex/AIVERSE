@@ -620,6 +620,9 @@ struct ComputeDesc {
     // Restricted optional write-only RGBA16F image2D at image binding 0.
     // Requires an immutable storage texture, never a sampled alias.
     bool glesRgba16fOutput=false;
+    // Opt-in compute writer of a reused vertex-input stream. Vulkan orders
+    // previous graphics vertex/index reads before this dispatch writes it.
+    bool writesVertexInput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -1109,10 +1112,22 @@ public:
     virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
         (void)storageBlocks;(void)sampledTextures;return false;
     }
+    // Explicit Vulkan buffer-only ABI admission (128-byte push block).
+    virtual bool supportsBufferPushConstantCompute(uint32_t) const {return false;}
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
     virtual void setComputeBuffer(int,BufferHandle) {}
+    // Explicit immutable geometry source in a trusted READONLY SSBO
+    // declaration. Does not grant writable compute access to Vertex/Index
+    // buffers or require ray-tracing / buffer device addresses.
+    virtual bool supportsComputeGeometryRead() const {return false;}
+    virtual bool computeGeometryReadable(BufferHandle) const {return false;}
+    // Typed immutable streams used by the same draw and checked compute path.
+    // A vertex override must have both vertex-input and storage usage.
+    virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
+    virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
+    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.

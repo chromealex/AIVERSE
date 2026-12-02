@@ -64,6 +64,9 @@
     "    device const uint* candidates [[buffer(2)]],\n" \
     "    device const Tri* triangles [[buffer(3)]],\n" \
     "    device const Node* nodes [[buffer(4)]],\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    device atomic_uint* casterStatus [[buffer(5)]],\n" \
+    "#endif\n" \
     "    constant LumaScreenParams& p [[buffer(8)]],\n" \
     "    texture2d<float,access::write> output [[texture(0)]],\n" \
     "    depth2d<float> sceneDepth [[texture(1)]],\n" \
@@ -72,6 +75,22 @@
     "    depth2d<float> receiverDepth [[texture(4)]]) {\n" \
     "    if(i>=p.limits.z)return;\n" \
     "    uint2 pixel=uint2(i%p.control.z,i/p.control.z);\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    if(atomic_load_explicit(casterStatus,memory_order_relaxed)!=0x80000000u){\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(!lumaTerrainPacketValid(nodes,p.control.x)){\n" \
+    "#elif defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5232u){\n" \
+    "#else\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5048u){\n" \
+    "#endif\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
     "    const float2 uv=(float2(pixel)+.5f)/p.resolution.xy;\n" \
     "    const bool flipped=p.eye.w>.5f;\n" \
     "    const float sceneZ=depthAt(sceneDepth,uv,flipped);\n" \
@@ -96,6 +115,11 @@
     "    const float metallic=clamp(material.a,0.0f,1.0f);\n" \
     "    const float rough=clamp(surface.w,.045f,1.0f);\n" \
     "    const float3 world=lumaWorld(uv,sceneZ,p);\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    const float pixelRadius=.5f*max(length(lumaWorld(uv+float2(1.0f/p.resolution.x,0),sceneZ,p)-world),\n" \
+    "                                    length(lumaWorld(uv+float2(0,1.0f/p.resolution.y),sceneZ,p)-world));\n" \
+    "    if(!isfinite(pixelRadius)){output.write(float4(0),pixel);return;}\n" \
+    "#endif\n" \
     "    float3 V=p.eye.xyz-world;\n" \
     "    const float v2=dot(V,V);\n" \
     "    if(v2<1e-8f) {\n" \
@@ -131,7 +155,11 @@
     "                if(distance>.05f) {\n" \
     "                    const float limit=distance-.03f;\n" \
     "                    if(traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                nodes,p.control.x).distance<limit)continue;\n" \
+    "                                nodes,p.control.x\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                                ,float2(pixelRadius,lumaSourceRadius(light))\n" \
+    "#endif\n" \
+    "                                ).distance<limit)continue;\n" \
     "                }\n" \
     "            }\n" \
     "            exact+=rgb;\n" \
@@ -185,7 +213,11 @@
     "            if(distance>.05f) {\n" \
     "                const float limit=distance-.03f;\n" \
     "                occluded=traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                  nodes,p.control.x).distance<limit;\n" \
+    "                                  nodes,p.control.x\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                                  ,float2(pixelRadius,lumaSourceRadius(selected))\n" \
+    "#endif\n" \
+    "                                  ).distance<limit;\n" \
     "            }\n" \
     "        }\n" \
     "        if(!occluded)direct+=contribution*(totalWeight/selectedWeight);\n" \
@@ -194,3 +226,34 @@
     "    direct=clamp(direct,float3(0),float3(65504));\n" \
     "    output.write(float4(direct,sceneZ),pixel);\n" \
     "}\n"
+
+// GPU-produced caster packets are admitted only through this explicit variant.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA \
+    "\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+
+// Distinct ALR2 consumers. Status-gated refit reads the same existing
+// Metal atomic status before the ALR2 header at the logical node count.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
+    "\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+
+// Distinct staged ALR3 Metal PBR consumers; no current host admits them.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF \
+    "\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF

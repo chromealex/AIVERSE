@@ -2145,3 +2145,215 @@ Place `aiverseMacroParticleMix` in the primary glTF material's `extras`, alongsi
 ```
 
 With `weightSource` set to `COLOR_0.a`, paint vertex alpha on the transition surface. Set `fraction` to 1 to use the full painted range. A zero weight selects the primary material, a unit weight selects the secondary, and an intermediate weight controls the share occupied by secondary particles. Use `weightSource` set to `constant` and set `fraction` directly for a uniformly mixed patch. `cellMetres` sets the physical scale of the selection pattern. Reuse the seed and chart across adjacent primitives that share the same mix.
+## TerraWeave integration: selected clipmap occluders (6c1)
+
+On integration/terraweave-macro-20261130, the selected opaque ledger
+supports explicitly replayable custom CPU indexed draws with a disjoint
+custom owner namespace. Renderer3D dispatches bind-only callbacks from
+the sealed current view. Unknown custom draws still block composition.
+GeometryClipmapMacroReplayCapture records the actual regular/masked/seam
+ranges and original U0/U1 plus exact PBR/VT/material resource leases.
+Native/base passes output ordinary owner/depth; candidate retains
+occluding depth with missing candidate state. No terrain analytic
+eligibility or candidate hit is fabricated, no native depth change,
+no second mesh or visibility selection. The tile callback must be armed
+before terrain registration; unsupported state keeps ordinary rendering.
+Native terrain relief/point variants and hardware raster acceptance
+remain pending. See docs/terrain/geometry-clipmap.md and stage 6c1 handoff.
+
+### TerraWeave integration stage 6c2a — native grain source contract
+
+Use TerrainControlMacroGrains.h and GeometryClipmapMacroGrainShaders.h
+on the isolated integration branch. The new 32-slot U6 ABI reuses
+AnalyticGpuParams and the U5 fixed metric chart. Main, native-centre
+and candidate share the canonical grain trace; base has no depth
+displacement. Eligibility is per fragment from the actual near terrain
+control and a certified single flat, non-detiled neutral chart. Only
+complete grain hits produce candidate state 1. No duplicated geometry,
+solver or color refinement. Baked substrate, mixed materials and
+displaced base deliberately remain ordinary until composite/continuous
+relief is supported. These permutations are NOT connected to the
+production renderer yet. Existing ordinary occluder replay is unchanged.
+See the 6c2a handoff for verification and remaining native gates.
+
+### TerraWeave integration stage 6c2b — exact native grain routing
+
+The optional HDR clipmap replay adapter now prewarms the four canonical
+grain phase pipelines and holds a frame-local U6 publication. Main and
+scratch bind the same view/material/fence/projection and actual selected
+direct/VT and regular/seam routes. Capture actual main grain mode and
+refuse mismatched replay rather than manufacture eligibility. Existing
+Renderer3D selected-command ledger, shared tile demand planner and
+composition guards remain authoritative. Demand is one conservative
+near-control region after actual grain draws, not visible sample proof.
+Unarmed or refused routes remain ordinary; incompatible known receiver/
+MRT/debug paths are excluded. No default scratch owner, new mesh or
+point cloud. Grain-only flat single near charts with U5 are supported
+in source; mixed/continuous/composite substrate relief remains pending.
+Native compilation and hardware validation NOT RUN.
+
+### TerraWeave stage 6c3a — shared continuous-height ray and array publication
+
+Reuse the canonical NormalHeightTile, signed RG16 encoder, packHeightReliefGpu
+and continuous bilinear cell/root traversal. The external terrain asset
+owner publishes a bounded padded array (max 4 MiB), exact logical
+dimensions retained; no new material database/solver/mesh. Slot 14,
+15 texture slots, original PBR phase UV/gradients; U6 keys.w is
+one-based layer for relief, zero for grain-only. Main/native/candidate
+trace the same canonical field, base keeps original depth; preserve
+authored normal-map shading on height hits. Original PBR/appearance
+is evaluated at the actual hit. Optional HDR routing keeps exact
+texture/material/U6/projection/fence and actual main pipeline; no
+analytic upgrade during scratch replay. Pure continuous demand 2x2,
+grain-capable up to 4x4. Geometric chart availability no longer requires
+nonzero procedural colour. Single near non-detiled neutral-scale charts
+and supported metric slopes only; baked granular slot uses substrate
+alone. Mixed/detiled fields require a complete combined-field solver,
+not averaged separate depths. Importer/host scratch registration and
+real native GPU acceptance remain open. See stage 6c3a handoff.
+
+### TerraWeave stage 6c3b — certified combined height ray
+
+Combined detile and height-contrast fields are not bilinear charts.
+Reuse canonical signed RG16 relief, terrainVirtualTap and
+terrainControlHeightBlend; actual combined height is evaluated along
+the ray, never average two independently intersected depths. Retain
+asset-time periodic derivative bounds in existing U6 relief grain.yz;
+shape.w certifies normalized height extent. Both mixed slots require
+published relief. Height contrast requires certified normalized direct
+sampling; VT contrast remains excluded. Paint-only VT blend, detiling,
+rotation and scale are supported when the near/metric/boundary guards
+and monotonicity certificate hold. Bracket unique positive root and
+refine in 18 iterations, retain farther endpoint; preserve ordinary
+surface if nonmonotone/incomplete. Same field and gradients for
+main/native/candidate; base remains original. No new resource or mesh.
+MacroCombinedReliefRay.h is the reusable standalone CPU oracle.
+Nonmonotone and VT height continuity, composite and residual relief,
+native pass parity and real GPU acceptance remain open. See 6c3b handoff.
+
+### TerraWeave stage 6c4b — selected-triangle displaced residual
+
+MACRO 16B2 pinned at a09fd260 merged into the joint branch. Terrain
+adapter now certifies identical explicit signed height/actual
+displacement level-zero source and amplitude at asset publication,
+retains optional finest original height slice in the existing atlas,
+and traces only fade*(strength*H-D) relative to actual displaced
+triangle. Reuse shared canonical array anchor and combined root oracle.
+No full-height addition, extra mesh or new texture binding. Distinct
+residual U6 tag and exact reference/lease/pipeline provenance across
+main/native/base/candidate. Single effective explicit-height chart,
+finest regular fully pinned same-word cell, no detile, rotation/scale
+and moderate slopes subject to strict monotonicity and clearance
+guards. Negative/incomplete stays ordinary. No default host proof
+publication or arbitrary mixed/grain/normal-derived residual claim.
+Native Metal/Vulkan/receiver parity NOT RUN. See 6c4b handoff.
+
+### TerraWeave stage 6c5a — split grain chart and grain-local colour
+
+Terrain-only U6 appends 32 exact per-slot origin-cell/phase records
+(4096 bytes total, unchanged 3584-byte prefix). Portable integer
+division of centimetre delta by represented binary32 cell size,
+floor modulo 2^32 and local fraction. Final terrain detail source
+uses local cell lattice for canonical intersection, unsigned global
+cell identity for the same hash, including height-anchored grains.
+Do not use the global float chart offset for grain identity.
+Preserve existing shader bounds, source geometry and replay lease.
+Main/Candidate pigment reuses the canonical grain-local kernel,
+existing chart-colour and raw PBR albedo, U5 appearance parameters
+and the actual grain hit/seed. No double chart refinement; no
+general model ABI change. Local raster/depth precision and coarse
+appearance chart still limit extremely close views. Real native
+and visual acceptance pending. See stage 6c5a handoff.
+
+## Stage 6c5b — bounded nonmonotone and exact mixed residual
+
+Retain the strict monotone path. MacroBoundedReliefSearch and its shared
+GLSL/MSL helper traverse a complete certified positive-ray envelope
+right-first, with endpoint Lipschitz exclusion, 24 pending intervals
+and 128 visits. Require a positive witness and bounded rightmost root
+envelope; clipped, invalid or incomplete results keep ordinary depth.
+A negative initial residual is not a miss for a nonmonotone field.
+
+For the displaced residual, require both participating explicit-height
+slots to certify the actual level-zero red bytes and physical amplitude.
+Reconstruct UNORM8 from normalized RG16 before periodic bilinear
+filtering; certificate requires at most one RG16 code error per texel
+so existing two-code slope headroom covers recovered edges. Reuse
+canonical four detile taps, rotation/scale and height-contrast blend.
+Subtract the actual interpolated displacement and affine gradient,
+never add full displacement again. Preserve exact original slice,
+proof/lease, finest regular pinned same-word triangle, control clearance,
+native/replay and base depth rules. No new resource or ABI.
+Direct combined height contrast retains its existing source certificate;
+VT combined height contrast, arbitrary slopes, residual composite grains,
+automatic importer/proof publication and full GPU acceptance pending.
+Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
+(88549 hit, 9208 miss, 2243 safe incomplete). Canonical source adapter
+checks and 3840 binary32 red-recovery cases PASS. Repository native
+CTest, shaders, hardware, visual/performance and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
+
+## Stage 6c6a — imported terrain MACRO asset publication
+
+Use TerrainControlMacroAssetImport.h at the asset/worker barrier:
+buildTerrainMacroImport consumes the exact immutable original PBR
+publication, terrain palette and decoded source records tied to that
+generation and its resolved layers. Preserve authored metric; require
+actual explicit height source match, canonical linear normal pixels,
+complete certified red mip chain for displacement. Canonical normal/
+height bake and padded relief budget; per-slot refusal retains other
+materials and ordinary PBR. Never infer displacement strength.
+
+At render-owner asset commit, publishTerrainMacroAssets validates
+live array dimensions/layers/mips/format and exact plan/source evidence.
+TerrainMacroReliefPool owns only optional signed relief arrays under
+the shared Device ledger; reuse exact immutable palette, evict only
+completed/unretained slots, quarantine failed partial transfers.
+Compose original asset markUsed with exact relief fence, retain original
+base/VT owners. Rebind displacement to the enriched publication and
+certify residual source once at commit. Keep asset lease; never rebake,
+upload signed array or scan proof per frame. Explicit pool shutdown
+after all view/material leases and GPU work are released.
+
+prepareGeometryClipmapImportedView consumes the asset publication and
+existing atlas/phase owners, prepares optional displacement/canonical
+geometry and reuses an exact unchanged previous view. Optional failure
+keeps ordinary geometry when healthy. drawTerraWeaveImportedClipmapDiagnostic
+delegates to the existing sparse masked ownership barrier, not default
+production activation. Actual host decoded-source loader and production
+switch, VT continuity and receiver/pass parity remain pending.
+Exact isolated C++20 pool/validator bodies with test doubles:
+46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
+contract checks PASS. Repository/native GPU and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
+
+## Stage 6c6b — stable MACRO height source with VT color/normal
+
+VT gutters alone do not certify a continuous streamed height field:
+different resident mips/parent fallback may disagree across pages.
+TerrainControlPbrAssets::macroStableDirectHeightMask is an immutable
+per-slot policy (default zero for legacy materials). Apply only with
+the actual owner's linear/repeat certificate and normalized live
+R8/RGBA8 direct array extent <=16384. Reuse shared
+terrainControlMacroBlendExtent for the existing U6 slope contract.
+Imported MACRO plans default stableHeightBlend=true, can opt out;
+choose planned relief slots independent of optional allocation success
+or view detail cap. Original asset mappings are not mutated.
+Use existing U3 height layer -1; keep color/normal VT bindings, U3
+640 bytes and U6 4096 bytes. No extra texture, resource or owner.
+Combined nonzero height contrast reads both ACTUAL direct height
+sentinels from the bound U3 (direct shader uses true); require both
+slope certificates. Naturally direct VT height also works. Retain
+same tex5 explicit gradients at the final hit. Actual virtual height
+fields remain refused for contrast rays until continuity is proven.
+Guarantee concerns residency independence at fixed UV/gradients,
+not invariant mip choice across cameras or raster sampling rates.
+Feedback session identity includes exact logical routes and stable
+mask; retire stale session before changing routes. Skip inactive
+channels in canonical 48-entry cycle without dropping active
+overlay/tap/mip selections or advancing on refused capture.
+Exact isolated C++20 routing/metadata and scheduler tests PASS:
+10000 masks, 11560000 slot pairs, 60000 identities, 46092 metadata,
+1152 schedule cases and 336 cycles. All 32 final relief source
+variants PASS. Full native/visual/performance/catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.

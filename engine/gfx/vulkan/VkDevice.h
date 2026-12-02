@@ -115,6 +115,7 @@ struct VCompute {
     VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
+    bool writesVertexInput=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
     uint32_t sampledBindings = 8;
@@ -251,10 +252,16 @@ public:
         gpuProps_.limits.maxComputeWorkGroupSize[0] >= 64; }
     bool supportsStorageTexture(PixelFormat,TextureDimension) const override;
     bool supportsStorageUniformCompute(uint32_t slots) const override;
+    bool supportsBufferPushConstantCompute(uint32_t slots) const override;
     ComputeHandle createCompute(const ComputeDesc&) override;
     void destroyCompute(ComputeHandle) override;
     bool beginCompute(ComputeHandle) override;
     void setComputeBuffer(int,BufferHandle) override;
+    bool supportsComputeGeometryRead() const override;
+    bool computeGeometryReadable(BufferHandle) const override;
+    bool computeVertexStreamReadable(BufferHandle) const override;
+    bool computeIndexStreamReadable(BufferHandle) const override;
+    bool bindComputeGeometryRead(int,BufferHandle) override;
     void setComputeTexture(int,TextureHandle) override;
     bool bindComputeStorageTexture(int,TextureHandle) override;
     void setComputeUniforms(const void*,size_t) override;
@@ -718,6 +725,7 @@ private:
     std::array<TextureHandle,4> computeStorage_{};
     std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
+    std::array<bool,32> computeGeometryReads_{};
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;
 };

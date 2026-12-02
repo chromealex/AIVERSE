@@ -121,6 +121,9 @@ struct GpuSelectionSubmission {
     // GPU-written temporal mask for this submission; diagnostics only.
     // Only readable asynchronously AFTER a completed GPU frame.
     gfx::BufferHandle temporalState;
+    // Dedicated scratch of an explicit complete caster dispatch only.
+    // One exclusive prefix end per selected range, plus a zero start.
+    gfx::BufferHandle casterOffsets;
     bool valid() const {
         return ranges.valid() && counters.valid() && capacity != 0 &&
                frameSerial != 0;
@@ -191,12 +194,22 @@ public:
                   const std::vector<GpuSceneInstance>& instances,
                   const GpuPassConfig& config, uint64_t frameSerial,
                   GpuSelectionSubmission& out);
+    // Explicit Metal/Vulkan shadow frontier, not a main raster selection.
+    // Always disables frustum culling/temporal hysteresis and uses checked
+    // uploads in a dedicated current-fence slot. One rigid primitive only.
+    bool dispatchCompleteCasterFrontier(gfx::Device& dev,gfx::BufferHandle metadata,
+                 const GpuSceneInstance& instance,const GpuPassConfig& view,
+                 GpuSelectionSubmission& out);
+    bool ownsCompleteCasterFrontier(const gfx::Device& dev,
+                 const GpuSelectionSubmission& submission)const noexcept;
     // Must be called during the same GPU frame, AFTER dispatch, OUTSIDE
     // encoders. Callback arrives at a later Device::beginFrame on RHI thread.
     // A failed scheduling call reports failure via the callback once.
     bool requestReadback(gfx::Device& dev,
                          const GpuSelectionSubmission& submission,
                          GpuSelectionReadbackFn callback);
+    // Caller must settle all device work (including caster scan/expansion)
+    // before explicit shutdown, as for other borrowed scene resources.
     void shutdown(gfx::Device& dev);
     GpuTemporalStats temporalStats() const { return temporalStats_; }
 private:
@@ -233,16 +246,23 @@ private:
     void expireTemporal(gfx::Device& dev,uint64_t frame);
     void releaseTemporal(gfx::Device& dev);
 
+    bool dispatchImpl(gfx::Device& dev,gfx::BufferHandle metadata,
+                  const std::vector<GpuSceneInstance>& instances,
+                  const GpuPassConfig& config,uint64_t frameSerial,
+                  GpuSelectionSubmission& out,bool checkedCaster);
     struct Buffers {
-        gfx::BufferHandle instances, ranges, counters, indirect;
-        size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0;
+        gfx::BufferHandle instances, ranges, counters, indirect, casterOffsets;
+        size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0, casterOffsetBytes=0;
+        const gfx::Device* casterDevice=nullptr;
+        uint64_t casterFence=0;
+        uint32_t casterCapacity=0;
     };
     static constexpr size_t kFramesInFlight = 3;
     static constexpr size_t kMaxSubmissionsPerFrame = 64;
     std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
     std::array<uint64_t, kFramesInFlight> epochs_{};
     std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{};
+    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{};
     gfx::ComputeHandle indirectClearPipeline_{};
     gfx::ComputeHandle indirectSafetyPipeline_{};
     static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,

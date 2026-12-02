@@ -6,6 +6,9 @@
 #endif
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
+#include "engine/render/StrataGpuCasterFrontier.h"
+#include "engine/render/GiGpuCasterRefitMetal.h"
+#include "engine/render/LumaWeaveVulkanShaders.h"
 #include "engine/render/Geometry.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -238,6 +241,62 @@ static void testVulkanTemporalParity(gfx::Device& device) {
     device.destroyBuffer(metadata);
 }
 
+static void testCheckedCasterVulkan(gfx::Device& dev){
+    if(!dev.supportsBufferPushConstantCompute(6)||!dev.supportsStorageBufferCopy()||
+       !dev.supportsMultiDrawIndirect()){
+        std::cout<<"[strata-vulkan] checked caster route SKIP: required pooled/compute caps unavailable\n";
+        return;
+    }
+    Model model;model.vertices.resize(3);model.indices={0,1,2};
+    model.vertices[0].pos={0,0,2};model.vertices[1].pos={2,0,2};model.vertices[2].pos={0,2,2};
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
+    model.order={0};model.meshes.resize(1);model.materials.resize(1);
+    Primitive p;p.indexCount=p.vertexCount=3;model.meshes[0].primitives.push_back(p);
+    auto asset=sample();auto& a=asset.primitives[0];
+    a.material=0;a.geometry.nodes[0].materialGroup=0;a.geometry.seamCertified=true;
+    a.geometry.bounds[0]={{0,0,2},{2,2,2}};asset.sourceSeamsCertified=true;
+    GpuMetadataScene metadata;GpuClusterCulling selector;
+    dev.beginFrame(64,64);
+    assert(uploadModelToGeometryPool(dev,model));
+    assert(metadata.stage(dev,"vk-caster",model,asset));
+    GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;view.maxOutputClusters=8;
+    GpuCasterFrontier frontier;
+    assert(prepareGpuCasterFrontier(dev,selector,metadata,"vk-caster",model,asset,0,
+                                   mat4::translate({100,0,0}),view,1,5,42,7,frontier));
+    const std::array<GiGpuClusterCasterBatch,1> clusters{frontier.clusterCasterBatch()};
+    const std::array<GiGpuBvhTri,1> prefix{{{{20,0,1,0},{21,0,1,0},{20,1,1,0},{}}}};
+    GiGpuCasterRefitTopology topology;assert(makeGiGpuCasterRefitTopology(6,topology));
+    GiGpuCasterStatusTail tail;assert(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),offsetof(GiGpuBvhNode,meta),tail));
+    auto allocate=[&](size_t bytes){BufferDesc d{};d.type=BufferType::Storage;d.size=bytes;return dev.createBuffer(d);};
+    GiGpuCasterCandidateBuffers dst{allocate(6*sizeof(GiGpuBvhTri)),allocate(tail.physicalNodes*sizeof(GiGpuBvhNode)),allocate(4)};
+    const auto scan=dev.createCompute({nullptr,kGiGpuClusterCasterScanGlsl,"caster scan",VulkanComputeLayout::BufferPushConstants});
+    const auto expand=dev.createCompute({nullptr,kGiGpuClusterCasterExpandGlsl,"caster expansion",VulkanComputeLayout::BufferPushConstants});
+    const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"caster refit",VulkanComputeLayout::BufferPushConstants});
+    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrStatus,"caster status PBR"});
+    assert(scan.valid()&&expand.valid()&&refit.valid()&&pbr.valid());
+    GiGpuCasterCandidateReceipt receipt;
+    assert(encodeGiGpuMixedCasterCandidate(dev,{{},refit,scan,expand},prefix,{},clusters,42,7,dst,receipt));
+    assert(receipt.encoded&&receipt.triangles==6&&receipt.nodes==topology.nodes.size());
+    std::vector<uint8_t> triBytes,nodeBytes,statusBytes;
+    assert(dev.readBufferAsync(dst.triangles,6*sizeof(GiGpuBvhTri),[&](auto v){triBytes=std::move(v);}));
+    assert(dev.readBufferAsync(dst.nodes,tail.physicalNodes*sizeof(GiGpuBvhNode),[&](auto v){nodeBytes=std::move(v);}));
+    assert(dev.readBufferAsync(dst.status,4,[&](auto v){statusBytes=std::move(v);}));
+    dev.endFrame();
+    for(int i=0;i<12&&(triBytes.empty()||nodeBytes.empty()||statusBytes.empty());++i){dev.beginFrame(64,64);dev.endFrame();}
+    assert(triBytes.size()==6*sizeof(GiGpuBvhTri)&&nodeBytes.size()==tail.physicalNodes*sizeof(GiGpuBvhNode)&&statusBytes.size()==4);
+    uint32_t status=0,mirror=0;std::memcpy(&status,statusBytes.data(),4);
+    std::memcpy(&mirror,nodeBytes.data()+tail.statusOffset,4);
+    assert(giGpuCasterStatusAccepted(status)&&mirror==status);
+    GiGpuBvhTri triangle{};std::memcpy(&triangle,triBytes.data()+sizeof(GiGpuBvhTri),sizeof(triangle));
+    assert(triangle.a.x==100.f&&triangle.b.x==102.f&&triangle.c.y==2.f&&triangle.a.z==2.f);
+    GiGpuBvhNode root{};std::memcpy(&root,nodeBytes.data(),sizeof(root));
+    assert(root.lo.x==20.f&&root.hi.x==102.f); // padding cannot inflate to world zero
+    for(auto h:{scan,expand,refit,pbr})dev.destroyCompute(h);
+    for(auto h:{dst.triangles,dst.nodes,dst.status})dev.destroyBuffer(h);
+    selector.shutdown(dev);metadata.shutdown(dev);releaseModelGeometryPool(dev,model);
+    std::cout<<"[strata-vulkan] checked caster GPU expansion/refit/status PASS\n";
+}
+
 int main(int argc,char** argv) {
     const bool compileOnly=argc==2 && std::string(argv[1])=="--compile-only";
     const bool requireDevice=argc==2 && std::string(argv[1])=="--require-device";
@@ -256,6 +315,12 @@ int main(int argc,char** argv) {
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
     assert(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
+    for(const auto* source:{vulkanCompleteCasterCullingShader(),kGiGpuClusterCasterScanGlsl,
+                             kGiGpuClusterCasterExpandGlsl,kGiGpuCasterRefitGlsl}){
+        assert(aiverse::gfx::vk::compileComputeProgram(source,spirv,&error));
+        assert(!spirv.empty()&&spirv.front()==0x07230203u);
+    }
+    assert(aiverse::gfx::vk::compileComputeProgram(luma_vk::kDirectPbrStatus,spirv,error));
     if(compileOnly)return 0;
 
     auto device=createVulkanDevice(VulkanWindow{},&error);
@@ -448,6 +513,7 @@ int main(int argc,char** argv) {
     culling.shutdown(*device);
     device->destroyBuffer(gpuMetadata);
     testVulkanTemporalParity(*device);
+    testCheckedCasterVulkan(*device);
     std::cout<<"[strata-vulkan] compute GPU selection parity PASS\n";
     return 0;
 }

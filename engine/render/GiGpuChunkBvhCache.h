@@ -25,8 +25,10 @@ public:
         size_t triangles=0, packedNodes=0;
     };
 
-    Stats refresh(const GiChunkedGeometrySnapshot& snapshot) {
-        if (snapshot.triangleCount()>GiGpuBvh::kMaxTriangles)
+    Stats refresh(const GiChunkedGeometrySnapshot& snapshot,
+                  size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
+        if (!maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
+            snapshot.triangleCount()>maxTriangles)
             throw std::invalid_argument("GPU GI combined chunk triangle budget exceeded");
         std::map<uint64_t,std::shared_ptr<const Entry>> candidate;
         Stats stats;
@@ -37,6 +39,8 @@ public:
                 candidate.emplace(id,old->second);
                 ++stats.reused;
             } else {
+                if(geometry->triangles.size()>GiGpuBvh::kMaxTriangles)
+                    throw std::invalid_argument("GPU GI individual chunk BLAS budget exceeded");
                 std::vector<GiGpuBvhTri> packed;
                 packed.reserve(geometry->triangles.size());
                 for(const auto& tri:geometry->triangles) {

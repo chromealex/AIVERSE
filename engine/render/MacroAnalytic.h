@@ -7,6 +7,8 @@
 #include "MacroCrystal.h"
 #include "Math3D.h"
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace aiverse::render::macro {
@@ -84,6 +86,7 @@ struct AnalyticSample {
     float3 toward{0,0,1}; // unit (U,V,N) ray from base surface toward camera
     float footprintCells=0;
     float maxRayCells=1e6f;
+    std::array<uint32_t,2> originCell{}; // modulo 2^32, local lattice retains its precision
 };
 struct AnalyticHit {
     bool hit=false;
@@ -400,7 +403,8 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
     }
     for(int32_t v=window.minV;v<=window.maxV;++v)
     for(int32_t u=window.minU;u<=window.maxU;++u){
-        const int32_t x=iu+u,y=iv+v;
+        const int32_t x=std::bit_cast<int32_t>(uint32_t(iu+u)+s.originCell[0]);
+        const int32_t y=std::bit_cast<int32_t>(uint32_t(iv+v)+s.originCell[1]);
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
         const auto geometry=analyticMaterialGrain(p.grain,seed,x,y);
         const auto& site=geometry.site;

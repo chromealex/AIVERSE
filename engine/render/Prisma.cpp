@@ -367,7 +367,7 @@ void Prisma::retireView(uint64_t id) {
     scopedGpuTimings_.erase(id);
     effectReports_.erase(id);
     adaptivePressure_.erase(id);
-    motionViews_.erase(id); // only matrix state + borrowed GPU handles
+    motionViews_.erase(id); // CPU matrix/continuity state + borrowed GPU handles
     viewDimensions_.erase(id); // the shared size cache itself stays resident
     // If the current presentation view was closed, keep its stable ID for
     // compatibility with callers; the next render seeds fresh history.
@@ -1319,6 +1319,38 @@ Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
     state.jitterActive=true;
     state.lastJitterPixels=amplitude;
     return camera;
+}
+
+bool Prisma::supportsLegacyLocalSurfaceLighting()const {
+    // Pre-frame admission cannot rely on last frame's negotiated HDR.
+    if(!active())return false;
+    for(const auto* e:settings_.activeAt(quality_)){
+        switch(e->type){
+            case PrismaType::MotionBlur:case PrismaType::TemporalResolve:
+            case PrismaType::Dlss:case PrismaType::ScreenSpaceReflections:
+            case PrismaType::RayTracedReflections:return false;
+            default:break;
+        }
+    }
+    return true;
+}
+bool Prisma::supportsStaticSurfaceHistory()const {
+    // Canonical camera reconstruction from scene depth. External temporal
+    // upscalers are not part of this initial contract.
+    return dev_&&dev_->gpuHealthy()&&active()&&hdrRequested()&&!dlssActive();
+}
+
+bool Prisma::acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete){
+    if(keys.empty()&&complete&&motionViews_.find(viewId_)==motionViews_.end())return false;
+    auto& view=motionViews_[viewId_];
+    if(!view.staticSurfaces.accept(keys,complete))return false;
+    view.valid=false;++view.cutEpoch;
+    view.objectVelocity={};view.reactiveMask={};
+    if(auto it=temporalViews_.find(viewId_);it!=temporalViews_.end())it->second.valid=false;
+    if(auto it=dlssViews_.find(viewId_);it!=dlssViews_.end())it->second.valid=false;
+    macroTileHistories_.erase(viewId_);
+    // Not a camera teleport: exposure remains owned by the normal meter.
+    return true;
 }
 
 bool Prisma::wantsObjectMotionVectors() const {

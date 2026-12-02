@@ -2,6 +2,8 @@
 #include "GeometryScene.h"
 #include "StrataAutoSelect.h"
 #include "Renderer3D.h"
+#include "LumaRigidModelCasterSource.h"
+#include "LumaMixedCasterRoster.h"
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataModelAdapter.h"
 #include "StrataView.h"
@@ -9,6 +11,8 @@
 #include "StrataGpuCulling.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
+#include "LumaStrataCasterSource.h"
+#include "StrataGpuCasterFrontier.h"
 #include "StrataVulkanIndirectContract.h"
 #include "StrataStreamingCoordinator.h"
 #endif
@@ -401,6 +405,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     stats_=staged->stats_;
     hlod_=staged->hlod_;
     geometryEnabled_=staged->geometryEnabled_;
+    retainLumaCasterGeometry_=staged->retainLumaCasterGeometry_;
     surfacesEnabled_=staged->surfacesEnabled_;
     cacheEnabled_=staged->cacheEnabled_;
     errorPixels_=staged->errorPixels_;
@@ -596,6 +601,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
     retireResident(dev);
     strataPortableDevice_=&dev;
     models_=std::move(models);geometryEnabled_=surfacesEnabled_=cacheEnabled_=true;
+    retainLumaCasterGeometry_=json.getBool("retainLumaCasterGeometry");
     // Scene-authored STRATA opt-in (default OFF). AIVERSE_STRATA=off keeps
     // the legacy path for A/B. Applied before staging below.
     if(json.has("strata")) {
@@ -802,7 +808,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
         const auto uploadStart=std::chrono::steady_clock::now();
-        for(auto& [k,m]:models_)if(!uploadModel(dev,*m)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
+        for(auto& [k,m]:models_)if(!uploadModel(dev,*m,false,true,retainLumaCasterGeometry_)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
         stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         const auto portableStart=std::chrono::steady_clock::now();
@@ -942,6 +948,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Scene-authored STRATA draws adjacent clusters as one primitive.
                 source->setMergeAdjacentClusters(strataMergeClusters_);
                 // One draw per material instead of one per cluster.
+                // The explicit caster capture verifies compacted reuse by
+                // exact gathered bytes rather than the selection signature.
                 source->setCompactSelection(strataMergeClusters_);
                 if (!source->stage(dev, *model, *asset, &error,
                                    sourceBudget,
@@ -978,7 +986,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Only the portable disk path is allowed to drop its
                 // redundant STRATA CPU index arrays. Diagnostic/metadata
                 // paths still require raw indices and must retain them.
-                const bool canReleaseCpu = diskApplicable &&
+                const bool canReleaseCpu = !retainLumaCasterGeometry_&&diskApplicable &&
                     strataDropArchivedCpuIndicesEnabled_ &&
                     !strataStagingEnabled_ && !strataGpuMetadataEnabled_ &&
                     !strataGpuCullingEnabled_ && !strataRenderPreviewEnabled_;
@@ -1153,7 +1161,7 @@ void GeometryScene::drawGroup(Renderer3D& r,int index){auto& g=groups_[size_t(in
     if(g.left>=0){drawGroup(r,g.left);drawGroup(r,g.right);return;}
     for(auto id:g.instances)drawInstance(r,instances_[id]);
 }
-void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
+void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* parent){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!strataPortableRenderingEnabled_ ||
        !(strataStreamingIndexBudgetBytes_ || strataStreamingSceneBudgetBytes_) ||
@@ -1189,7 +1197,7 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
         // A temporary empty history has exactly cold-start semantics.
         const strata::PortableLodHistory cold{};
         if(!it->second->collectResidencyDemands(
-               instance.world,views,forceFinest,list,
+               parent?(*parent)*instance.world:instance.world,views,forceFinest,list,
                strataLodHysteresisFraction_>0.f
                    ? (history ? history:&cold):nullptr,
                strataLodHysteresisFraction_)){
@@ -1356,7 +1364,107 @@ void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
         r.drawModel(d);++stats_.submitted;
     }
 }
-void GeometryScene::draw(Renderer3D& r){
+struct GeometryScene::LumaMixedCapture {
+    explicit LumaMixedCapture(LumaMixedCasterRoster& r):roster(r){}
+    LumaMixedCasterRoster& roster;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    struct Pending {
+        const Model* source;
+        const strata::ModelAsset* asset;
+        std::string key;
+        uint32_t ordinal,token,reserve;
+        mat4 world;
+        strata::GpuPassConfig view;
+    };
+    // Only the accepted actual GPU raster owners enter this list. Dispatch
+    // after ordinary draw() has registered all its raster selections.
+    std::vector<Pending> pending;
+#endif
+};
+
+bool GeometryScene::drawWithLumaMixedCasters(Renderer3D& r,LumaMixedCasterRoster& roster,
+                                            GeometryClipmapRenderOriginCm origin,const float3* translation){
+    if(lumaCasterCapture_){
+        roster.rejectOwner();
+        throw std::logic_error("recursive GeometryScene caster capture");
+    }
+    if(translation&&!translatedDrawSupported()){
+        // No honest translated fallback exists for world-baked HLOD/proxies.
+        // Placed callers must preflight their actual scene before submitting.
+        return roster.rejectOwner();
+    }
+    const auto submit=[&]{if(translation)drawTranslated(r,*translation);else draw(r);};
+    if(!retainLumaCasterGeometry_||r.modelLodEnabled()||hlod_||geometryEnabled_||
+       surfacesEnabled_||strataInsetPass_||instances_.size()>GiGpuBvh::kMaxPagedTriangles||
+       !roster.beginDisjointOwner(this,r,origin)){
+        roster.rejectOwner();submit();return false;
+    }
+    std::vector<GeometryClipmapLumaSceneCaster> staged;
+    LumaMixedCapture capture(roster);
+    lumaMixedCapture_=&capture;lumaCasterCapture_=&staged;
+    lumaCasterLimit_=roster.remainingTriangles();lumaCasterComplete_=true;
+    try{submit();}catch(...){
+        lumaMixedCapture_=nullptr;lumaCasterCapture_=nullptr;lumaCasterComplete_=false;
+        roster.rejectOwner();throw;
+    }
+    lumaMixedCapture_=nullptr;lumaCasterCapture_=nullptr;
+    const bool complete=lumaCasterComplete_;lumaCasterComplete_=false;
+    if(!complete||!roster.ownerAppendReady(r,origin))return roster.rejectOwner();
+    try{
+        std::vector<GiGpuClusterCasterBatch> batches;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        if(!capture.pending.empty()){
+            if(!strataGpuDevice_||strataGpuDevice_!=&roster.device()||
+               !strataGpuCulling_||!strataGpuMetadata_)return roster.rejectOwner();
+            batches.reserve(capture.pending.size());
+            for(const auto& p:capture.pending){
+                strata::GpuCasterFrontier frontier;
+                if(!strata::prepareGpuCasterFrontier(*strataGpuDevice_,*strataGpuCulling_,
+                        *strataGpuMetadata_,p.key,*p.source,*p.asset,p.ordinal,p.world,p.view,
+                        p.token,p.reserve,roster.sceneToken(),roster.revision(),frontier))
+                    return roster.rejectOwner();
+                auto batch=frontier.clusterCasterBatch();
+                if(!batch.current(roster.device(),roster.sceneToken(),roster.revision()))
+                    return roster.rejectOwner();
+                batches.push_back(std::move(batch));
+            }
+        }
+#endif
+        // Both adapters account against the same global limit. Failed
+        // preparation poisons the entire roster; no partial publication.
+        if(!roster.ownerAppendReady(r,origin)||!roster.appendCpuOwner({staged,origin,true})||
+           (!batches.empty()&&!roster.appendClusterOwner(batches)))return roster.rejectOwner();
+        return true;
+    }catch(const std::exception&){return roster.rejectOwner();}
+}
+
+bool GeometryScene::drawWithLumaRigidCasters(Renderer3D& r,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
+    if(lumaCasterCapture_)throw std::logic_error("recursive GeometryScene caster capture");
+    // All selection must be represented by the submitted model/alias.
+    // Other GeometryScene selection routes still render normally, but
+    // cannot authorize a complete caster packet.
+    if(!retainLumaCasterGeometry_||r.modelLodEnabled()||hlod_||geometryEnabled_||
+       surfacesEnabled_||strataInsetPass_||limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit){
+        draw(r);return false;
+    }
+    std::vector<GeometryClipmapLumaSceneCaster> staged;
+    lumaCasterCapture_=&staged;lumaCasterLimit_=limit-out.size();lumaCasterComplete_=true;
+    try{draw(r);}catch(...){lumaCasterCapture_=nullptr;lumaCasterComplete_=false;throw;}
+    lumaCasterCapture_=nullptr;
+    const bool complete=lumaCasterComplete_;lumaCasterComplete_=false;
+    if(!complete)return false;
+    out.insert(out.end(),staged.begin(),staged.end());return true;
+}
+void GeometryScene::draw(Renderer3D& r){drawInternal(r,nullptr);}
+void GeometryScene::drawTranslated(Renderer3D& r,float3 translation){
+    if(!translatedDrawSupported()||!std::isfinite(translation.x)||
+       !std::isfinite(translation.y)||!std::isfinite(translation.z))
+        throw std::invalid_argument("GeometryScene translated draw requires disjoint source placement");
+    const auto parent=mat4::translate(translation);
+    drawInternal(r,&parent);
+}
+void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
     // STRATA triangle budget: steer the pixel-error threshold so the STRATA
     // triangles of a frame stay near the budget. Triangle count falls roughly
     // with the square of the threshold, so step by the square root of the
@@ -1390,9 +1498,9 @@ void GeometryScene::draw(Renderer3D& r){
         for(auto it=strataSharedAliases_.begin();it!=strataSharedAliases_.end();)
             it=it->second.lastFrame+240<strataDrawFrame_?strataSharedAliases_.erase(it):std::next(it);
     stats_.strataPortableSharedModels=uint32_t(strataSharedAliases_.size());
-    updateStrataStreamingBeforeDraw(r);
+    updateStrataStreamingBeforeDraw(r,parent);
     if(hlod_&&!groups_.empty())drawGroup(r,0);
-    else for(auto& i:instances_)drawInstance(r,i);
+    else for(auto& i:instances_)drawInstance(r,i,parent);
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     // Count both accepted and declined GPU temporal submissions. Rendering
     // uses no readback and does not depend on these diagnostic counters.
@@ -1475,7 +1583,7 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
         const auto metadata=strataGpuMetadata_->find(key,*instance.model);
         if(!metadata.valid())break;
         const mat4 selectedWorld=
-            instance.world*instance.model->bindWorld[0];
+            draw.world*instance.model->bindWorld[0];
         uint64_t globalTemporalNodes=0;
         for(const auto& primitive:staged->primitives)
             globalTemporalNodes+=primitive.geometry.nodes.size();
@@ -1619,6 +1727,39 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
            packets.size()!=staged->primitives.size() ||
            (sunShadow &&
             shadowPackets.size()!=staged->primitives.size()))break;
+        // Capture the actual accepted GPU route, NOT its frustum-culled
+        // main/sun output. The checked complete frontier uses the same
+        // source, primitive ordinal and world; no raster retry on refusal.
+        if(lumaMixedCapture_&&lumaCasterComplete_&&(draw.layers&renderer.visibilityMask())){
+            auto& capture=*lumaMixedCapture_;
+            try{
+                bool ok=strataGpuDevice_==&capture.roster.device()&&
+                    capture.roster.policyMatches(renderer)&&
+                    lumaCasterCapture_->size()<=lumaCasterLimit_&&
+                    capture.roster.clusters().size()+capture.pending.size()+staged->primitives.size()
+                        <=kGiGpuClusterCasterMaxBatches;
+                size_t reserved=0;
+                std::vector<LumaMixedCapture::Pending> next;
+                if(ok)for(const auto& entry:plan){
+                    if(entry.pass!=GpuIndexedPass::MainOpaque)continue;
+                    // Every selected range is contained in the source's
+                    // complete logical index archive. Reserve that safe
+                    // upper bound, not an optimistic camera triangle count.
+                    const uint64_t indices=staged->primitives[entry.ordinal].geometry.logicalIndexCount();
+                    const size_t available=lumaCasterLimit_-lumaCasterCapture_->size()-reserved;
+                    if(!indices||indices%3||indices/3>available){ok=false;break;}
+                    const auto triangles=uint32_t(indices/3);
+                    reserved+=triangles;
+                    next.push_back({instance.model,staged,key,entry.ordinal,instanceToken,
+                                    triangles,selectedWorld,entry.view});
+                }
+                if(ok&&next.size()==staged->primitives.size()){
+                    capture.pending.insert(capture.pending.end(),std::make_move_iterator(next.begin()),
+                                           std::make_move_iterator(next.end()));
+                    lumaCasterLimit_-=reserved;
+                }else lumaCasterComplete_=false;
+            }catch(const std::exception&){lumaCasterComplete_=false;}
+        }
         // No second geometry owner: the same ModelDraw and Renderer3D
         // ModelItems still bind each original material and world transform.
         draw.gpuIndexed={};
@@ -1661,8 +1802,8 @@ static uint64_t strataAliasSignature(const Model& alias){
     return h;
 }
 #endif
-void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
-    ModelDraw d;d.model=i.model;d.world=i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
+void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* parent){
+    ModelDraw d;d.model=i.model;d.world=parent?(*parent)*i.world:i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
     if(i.surfaceProxy&&surfacesEnabled_){
         const auto mn=i.min,mx=i.max;
         if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
@@ -1674,6 +1815,9 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
     // annotates this single source draw for Renderer3D's own main pass.
     // An unsupported view/source retains the normal Legacy/portable path.
     const bool gpuStrataPrepared=i.strataRoute && tryStrataVulkanGpuDraw(r,i,d);
+    const bool captureStrata=lumaCasterCapture_&&lumaCasterComplete_&&(d.layers&r.visibilityMask());
+    strata::PortableCpuIndexCapture captured(captureStrata?
+        (lumaCasterLimit_-lumaCasterCapture_->size())*3u:0u);
     // No duplicate geometry: preview only; always execute the exact legacy
     // draw below. Source proxies and HLOD substitutes are intentionally
     // excluded from this diagnostic path. Source key is borrowed only for
@@ -1714,14 +1858,14 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             {
                 auto mix=[&](const void* p,size_t n){const auto* b=static_cast<const unsigned char*>(p);for(size_t k=0;k<n;++k){planKey^=b[k];planKey*=1099511628211ull;}};
                 for(const auto& v:views){mix(v.viewProjection.m,sizeof(v.viewProjection.m));mix(&v.width,sizeof v.width);mix(&v.height,sizeof v.height);mix(&v.errorThresholdPixels,sizeof v.errorThresholdPixels);const uint8_t z=v.clipDepthZeroToOne;mix(&z,1);}
-                mix(i.world.m,sizeof(i.world.m));
+                mix(d.world.m,sizeof(d.world.m));
                 const uint8_t f=forceFinest;mix(&f,1);
                 mix(&strataLodHysteresisFraction_,sizeof strataLodHysteresisFraction_);
             }
             // (Debug views read the source's last frontier: always re-plan then.)
             const bool wantDepth=instanceFrameReport_ || r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels;
             if(wantDepth && !staged->second->debugCaptureEnabled())staged->second->setDebugCaptureEnabled(true);
-            if(auto last=strataLastPlans_.find(&i);last!=strataLastPlans_.end() && last->second.key==planKey &&
+            if(auto last=strataLastPlans_.find(&i);!captureStrata&&last!=strataLastPlans_.end() && last->second.key==planKey &&
                staged->second->validFor(*i.model) &&
                !staged->second->partial() && !strataDebugView_.enabled &&
                (!wantDepth || strataDepthSummaries_.count(&i))){
@@ -1761,14 +1905,15 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             auto& compactSlot=strataCompactBuffers_[&i];
             if (!compactSlot) compactSlot=std::make_shared<strata::PortableCompactBuffer>();
             const uint64_t uploadsBefore=compactSlot->uploads, reusesBefore=compactSlot->reuses;
-            if (staged->second->prepareModel(i.world, views, forceFinest,
+            if (staged->second->prepareModel(d.world, views, forceFinest,
                     *slot, &error,history,strataLodHysteresisFraction_,
-                    compactSlot.get())) {
+                    compactSlot.get(),captureStrata?&captured:nullptr)) {
                 stats_.strataCompactUploads+=compactSlot->uploads-uploadsBefore;
                 stats_.strataCompactReuses+=compactSlot->reuses-reusesBefore;
                 // Partial source (e.g. blended glass not staged): draw only
                 // those materials from the original model, then the alias.
                 if (staged->second->partial()) {
+                    if(captureStrata)lumaCasterComplete_=false;
                     ModelDraw rest=legacyPart;
                     rest.materialMask=&staged->second->legacyMaterialMask();
                     rest.staticCache=nullptr;
@@ -1783,6 +1928,13 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                         *staged->second->debugAsset(),staged->second->debugSelection());
                 // Copies that selected the same clusters draw ONE shared
                 // alias, so Renderer3D instances them (same Primitive*).
+                if(captureStrata){
+                    // Borrow this instance's exact prepared alias until the
+                    // normal render consumes it. No hash-only shared alias
+                    // substitution between the capture and actual draw.
+                    strataLastPlans_.erase(&i);
+                    d.model=slot.get();
+                }else{
                 const uint64_t signature=strataAliasSignature(*slot);
                 auto& shared=strataSharedAliases_[{i.model,signature}];
                 if(!shared.model || !staged->second->ownsAlias(*shared.model))
@@ -1797,6 +1949,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 shared.lastFrame=strataDrawFrame_;
                 strataLastPlans_[&i]={planKey,signature,shared.model->ib};
                 d.model=shared.model.get();
+                }
                 d.flags |= kDrawStatic; // eligible rigid Strata, Vulkan MDI may batch it
                 d.staticCache=nullptr;
                 d.persistentId=0; // no stale original static-render packets
@@ -1872,6 +2025,53 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
         if(depth)f.depth=*depth;
         instanceFrames_.push_back(std::move(f));
     }
+    if(lumaMixedCapture_&&!lumaMixedCapture_->roster.policyMatches(r))lumaCasterComplete_=false;
+    if(lumaCasterCapture_&&lumaCasterComplete_&&(d.layers&r.visibilityMask())){
+        // Consume the ACTUAL final ModelDraw, not a re-run of the CPU
+        // selection. Only the complete GPU route may carry GPU packets.
+        bool ok=false;
+        try{
+            // A real retained base ModelDraw with analytical materials
+            // may use the checked ray-grain source. Do not silently flatten
+            // MACRO on portable aliases or GPU-only STRATA frontiers.
+            const bool grainDraw=lumaMixedCapture_&&lumaMixedCapture_->roster.macroVisibilityEnabled()&&
+                d.model==i.model&&!d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&
+                d.gpuShadowPrimitives.empty()&&std::any_of(d.model->materials.begin(),d.model->materials.end(),
+                    [](const auto& m){return m.castShadow&&(macro::analyticSurfaceEnabled(m.macro)||
+                        macro::heightReliefProfileEnabled(m.macro));});
+            if(grainDraw){
+                auto& roster=lumaMixedCapture_->roster;
+                const auto before=roster.remainingTriangles();
+                ok=roster.appendDraw(d);
+                if(ok){
+                    const auto consumed=before-roster.remainingTriangles();
+                    // Pending GPU frontiers and staged opaque CPU triangles
+                    // were budgeted against this local residual. A new
+                    // retained draw cannot overbook it; fail the full view.
+                    size_t reserved=lumaCasterCapture_->size();
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+                    for(const auto& pending:lumaMixedCapture_->pending)reserved+=pending.reserve;
+#endif
+                    if(consumed>lumaCasterLimit_||reserved>lumaCasterLimit_-consumed)ok=false;
+                    else lumaCasterLimit_-=consumed;
+                }
+            }else if(d.model&&(!lumaMixedCapture_||lumaMixedCapture_->roster.inspectRigidOwnerModel(*d.model))){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+                if(gpuStrataPrepared)ok=lumaMixedCapture_!=nullptr; // queued above
+                else if(strataAlias){
+                    const auto source=strataPortableSources_.find(i.model);
+                    if(source!=strataPortableSources_.end()&&source->second)
+                        ok=appendLumaPortableStrataCasters(*source->second,*d.model,d.world,
+                                                captured,*lumaCasterCapture_,lumaCasterLimit_);
+                }else
+#endif
+                if(d.model==i.model&&!d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&
+                   d.gpuShadowPrimitives.empty())
+                    ok=appendLumaRigidModelCasters(*d.model,d.world,*lumaCasterCapture_,lumaCasterLimit_);
+            }
+        }catch(const std::exception&){ok=false;}
+        lumaCasterComplete_=ok;
+    }
     r.drawModel(d);++stats_.submitted;
 }
 
@@ -1939,15 +2139,16 @@ void GeometryScene::drawStrataDebug(Renderer3D& r,const Instance& i,
     else if(staged)route=strata::DebugRoute::LegacyFallback;
     if(route==strata::DebugRoute::Legacy && !o.includeLegacy)return;
     ++st.instances;
+    const auto translation=d.world.transformPoint({0,0,0})-i.world.transformPoint({0,0,0});
     if(o.instanceBounds && i.min.x<=i.max.x)
-        strata::emitDebugBox(sink,mat4::identity(),i.min,i.max,
+        strata::emitDebugBox(sink,mat4::translate(translation),i.min,i.max,
                              strata::debugRouteColor(route),o,st);
     // The GPU route has no CPU frontier (no readback): bounds only.
     if(!portable || !source->second->debugAsset())return;
     const auto geometry=strataDebugGeometry_.find(i.model);
     strata::emitSelectedClusters(sink,*source->second->debugAsset(),*i.model,
         geometry!=strataDebugGeometry_.end() ? geometry->second.get() : nullptr,
-        i.world,source->second->debugSelection(),o,st);
+        d.world,source->second->debugSelection(),o,st);
 #else
     (void)r;(void)i;(void)d;(void)gpuRoute;
 #endif

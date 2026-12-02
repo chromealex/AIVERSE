@@ -4,10 +4,13 @@
 // The caller, never an async worker, owns Device and ECS tick barriers.
 #pragma once
 #include "engine/world/TerraWeaveTerrainPatch.h"
+#include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include "engine/render/Model.h"
 #include "engine/render/TerraWeaveSnowVisualPolicy.h"
 #include "engine/render/MacroSnowDepthCoating.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaModelDrawCasterSource.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -229,6 +232,7 @@ public:
     const std::vector<RectCm>& surfaceHoles()const{return surfaceHoles_;}
     uint32_t visualResolution() const {return visualResolution_;}
     uint8_t snowFineEdges()const noexcept{return snowFineEdges_;}
+    const TerraWeaveClipmapTileCertificate& clipmapCertificate()const noexcept{return clipmapCertificate_;}
     const std::array<uint32_t,4>& neighborResolution() const {
         return neighborResolution_;
     }
@@ -251,7 +255,8 @@ public:
                  const render::Model* materialSource=nullptr,
                  float uvScale=0.05f,
                  const TerrainPatch* adaptiveVisual=nullptr,
-                 std::array<uint32_t,4> neighbors={}) {
+                 std::array<uint32_t,4> neighbors={},
+                 bool regularSourcePreserved=true,bool retainLumaCasterGeometry=false) {
         if(resident_ && !(patch.cell==cell_))
             throw std::invalid_argument("TerraWeave resident owns a different tile");
         if(patch.presentationOnly)
@@ -268,11 +273,12 @@ public:
         if(model_ && (adaptiveVisual||surfaceEpoch_||patch.surfaceEpoch) && !device.waitForResourceIdle())
             return false;
         const TerrainPatch& visual=adaptiveVisual?*adaptiveVisual:patch;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual,regularSourcePreserved);
         auto candidate=makeEarthworksTerrainModel(
             visual,materialSource,uvScale);
         if(candidate){
             render::prepareModelUpload(*candidate);
-            if(!render::uploadModel(device,*candidate) || !candidate->vb.valid() || !candidate->ib.valid()){
+            if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) || !candidate->vb.valid() || !candidate->ib.valid()){
                 render::releaseModel(device,*candidate);return false;
             }
         }
@@ -325,6 +331,7 @@ public:
         neighborResolution_=adaptiveVisual?neighbors:std::array<uint32_t,4>{};
         revision_=patch.sourceRevision;
         surfaceEpoch_=patch.surfaceEpoch;surfaceHoles_.swap(nextHoles);
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
@@ -334,7 +341,7 @@ public:
     bool replaceVisual(gfx::Device& device,const TerrainPatch& visual,
                        std::array<uint32_t,4> neighbors={},
                        const render::Model* materialSource=nullptr,
-                       float uvScale=0.05f) {
+                       float uvScale=0.05f,bool retainLumaCasterGeometry=false) {
         if(!model_ || surfaceEpoch_ || !visual.presentationOnly ||
            visual.cell!=cell_ || visual.sourceRevision!=revision_ ||
            visual.cellSizeMetres!=cellSizeMetres_)
@@ -343,9 +350,10 @@ public:
            neighbors==neighborResolution_)return true;
         // This must be called at a graphics owner PRE-RENDER boundary.
         if(!device.waitForResourceIdle())return false;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual);
         auto candidate=makeEarthworksTerrainModel(visual,materialSource,uvScale);
         render::prepareModelUpload(*candidate);
-        if(!render::uploadModel(device,*candidate) ||
+        if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) ||
            !candidate->vb.valid() || !candidate->ib.valid()) {
             render::releaseModel(device,*candidate);
             return false;
@@ -354,21 +362,52 @@ public:
         model_=std::move(candidate);
         visualResolution_=visual.resolution;
         neighborResolution_=neighbors;
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
-    void submit(render::Renderer3D& renderer,
-                TerrainPatchRenderOriginCm origin={}) const {
-        if(!model_)return;
+    render::mat4 presentationTransform(TerrainPatchRenderOriginCm origin={})const {
         const int64_t x=int64_t(cell_.x)*cellSizeMetres_*100;
         const int64_t z=int64_t(cell_.z)*cellSizeMetres_*100;
-        render::ModelDraw draw;
-        draw.model=model_.get();
-        draw.world=render::mat4::translate({
+        return render::mat4::translate({
             float(x-origin.x)*0.01f,
             float(-origin.y)*0.01f,
             float(z-origin.z)*0.01f
         });
+    }
+    bool appendLumaRigidCasters(TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
+        if(!resident_)return false;
+        if(!model_)return true; // explicitly removed surface
+        return render::appendLumaRigidModelCasters(*model_,presentationTransform(origin),out,limit);
+    }
+    // Only the canonical generated, current visual patch (not collision
+    // triangles). Heightfield tags are restricted to replaceable surfaces;
+    // protected cut/flat/irregular geometry must never be filtered later.
+    bool appendMaskedLumaFallbackCasters(const render::Renderer3D& renderer,
+            TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!resident_||renderer.modelLodEnabled()||out.size()>limit)return false;
+        if(!model_)return true; // explicitly removed surface
+        if(model_->nodes.size()!=1||model_->order.size()!=1||model_->order[0]!=0||
+           model_->nodes[0].mesh!=0||model_->meshes.size()!=1||
+           model_->meshes[0].primitives.size()!=1||!model_->vb.valid()||!model_->ib.valid())return false;
+        render::ModelDraw draw;
+        draw.model=model_.get();draw.world=presentationTransform(origin);draw.flags=render::kDrawStatic;
+        const size_t first=out.size();
+        if(!render::appendLumaRigidDrawCasters(draw,false,renderer.visibilityMask(),out,limit))return false;
+        if(cell_.y==0&&surfaceHoles_.empty()&&
+           clipmapCertificate_.kind==render::GeometryClipmapSurfaceKind::Heightfield)
+            for(size_t i=first;i<out.size();++i)
+                out[i].fallbackHeightfieldTile=render::GeometryClipmapTileKey{cell_.x,cell_.z};
+        return true;
+    }
+    void submit(render::Renderer3D& renderer,
+                TerrainPatchRenderOriginCm origin={}) const {
+        if(!model_)return;
+        render::ModelDraw draw;
+        draw.model=model_.get();
+        draw.world=presentationTransform(origin);
         draw.flags=render::kDrawStatic;
         renderer.drawModel(draw);
     }
@@ -390,6 +429,7 @@ public:
         cellSizeMetres_=0;
         visualResolution_=0;snowFineEdges_=0;
         neighborResolution_={};
+        clipmapCertificate_={};
         return undelivered;
     }
 private:
@@ -399,6 +439,7 @@ private:
     int32_t cellSizeMetres_=0;
     uint64_t revision_=0,surfaceEpoch_=0;
     std::vector<RectCm> surfaceHoles_;
+    TerraWeaveClipmapTileCertificate clipmapCertificate_;
     uint32_t visualResolution_=0;
     uint8_t snowFineEdges_=0;
     std::array<uint32_t,4> neighborResolution_{};
