@@ -338,7 +338,10 @@ struct Bench {
             auto& g=walkBar.group("time","");
             for(size_t i=0;i<timeOfDay.presets.size();++i) {
                 const auto& p=timeOfDay.presets[i];
-                g.buttons.push_back({p.label,p.key,[this,i]{timeOfDay.select(int(i));},[this,i]{return timeOfDay.target==int(i);}});
+                const auto separator=p.label.find(" · ");
+                const bool compact=platform::isTouchDevice();
+                const auto label=compact && separator!=std::string::npos?p.label.substr(separator+std::string(" · ").size()):p.label;
+                g.buttons.push_back({label,compact?0:p.key,[this,i]{timeOfDay.select(int(i));},[this,i]{return timeOfDay.target==int(i);}});
             }
             report.set("walkTimeOfDayPresets",Json::number(int64_t(timeOfDay.presets.size())));
         }

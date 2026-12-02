@@ -218,6 +218,6 @@ xcrun devicectl device install app --device "$DEVICE" "$BUILD/Release-iphoneos/M
 xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
 ```
 
-Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier.
+Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier. Tap Morning, Day, Evening or Night on the second row to change the sunlight and sky during the walk.
 
-The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one third of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. The phone preset omits the bloom pyramid. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.
+The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one third of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. High also enables bloom. The daytime sun reaches the atrium tree through the roof opening. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.

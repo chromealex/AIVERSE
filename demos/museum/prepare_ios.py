@@ -24,15 +24,11 @@ def prepare(source, destination):
                   spacing=mobile_spacing, samples=min(12, gi.get("samples", 32)))
     if "look" in scene:
         scene["look"].update(shadowMapSize=2048, sunShadowCascadeSize=2048, sunShadowCascadeRefresh=12)
-    effects = scene.get("postfx", {}).get("effects", [])
-    # Emissive fixtures still illuminate receivers through LUMA. Avoid the full-screen
-    # bloom pyramid and a second edge filter on the phone's tile-based GPU.
-    effects[:] = [effect for effect in effects if effect["type"] not in ("bloom", "smaa")]
-    for effect in effects:
+    for effect in scene.get("postfx", {}).get("effects", []):
         if effect["type"] == "screenSpaceReflections":
             effect.update(minQuality="high", surfaceGBuffer=0, steps=min(16, effect.get("steps", 64)))
-        elif effect["type"] == "ambientOcclusion":
-            effect.update(minQuality="high", maxPixels=16)
+        elif effect["type"] == "bloom":
+            effect["minQuality"] = "high"
         elif effect["type"] == "autoExposure":
             effect["meterInterval"] = 8
     terrain = scene.get("terra", {})

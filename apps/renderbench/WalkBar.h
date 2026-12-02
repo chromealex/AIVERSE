@@ -92,8 +92,10 @@ struct WalkBar {
             auto next=[&first]{if(!first)ImGui::SameLine();first=false;};   // one row of items
             for(auto& g:groups) {
                 if(!g.visible)continue;
-                if(platform::isTouchDevice()&&g.id!="quality")continue;
-                if(!first){ImGui::SameLine();ImGui::TextDisabled("|");}
+                if(platform::isTouchDevice()) {
+                    if(g.id!="quality" && g.id!="time")continue;
+                    first=true;
+                } else if(!first){ImGui::SameLine();ImGui::TextDisabled("|");}
                 ImGui::PushID(g.id.c_str());
                 if(!g.title.empty()){next();ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(g.title.c_str());}
                 for(size_t i=0;i<g.buttons.size();++i) {

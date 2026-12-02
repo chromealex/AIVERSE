@@ -22,6 +22,7 @@ int aiverseMain(int argc,char** argv) {
             }
         }
         setenv("AIVERSE_BENCH_QUICK","1",0);
+        setenv("AIVERSE_PRISMA_AUTO_EXPOSURE","1",0);
         setenv("AIVERSE_RENDER_SCALE","0.333333",0);
 #else
         auto options=aiverse::bench::Options::parse(argc,argv);
