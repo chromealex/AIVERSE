@@ -3,6 +3,7 @@
   "id": "terraweave-arbor-shoots",
   "owner": "terraweave",
   "changed_paths": [
+    "tools/renderbench/terra_apple_geometry.py",
     "docs/agent-handoffs/arbor-crown-architecture.md",
     "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
     "engine/world/TerraWeaveArbor.h",

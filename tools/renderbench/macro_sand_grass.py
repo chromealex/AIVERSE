@@ -600,6 +600,18 @@ def build(out, tree_species="apple", season="summer"):
             far_pos=np.asarray(far["position"]+tree_origin,dtype="<f4")
             coarse=add_mesh(name+"_LOD1",(far_pos,far["normal"],far["uv"],far["indices"].ravel()),spray_material)
             meshes[mesh]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=9000)])
+    if foliage_visible and botanical["coniferSprigs"][1] is not None:
+        from terra_conifer_sprigs import emit_conifer_sprigs
+        bark_slot=next(i for i,mat in enumerate(materials) if mat["name"]==tree["materials"]["bark"])
+        wood_slots={0:bark_slot,**{j+1:branch_material+j for j in range(len(woody_materials))}}
+        leaf_slots={k:next(i for i,mat in enumerate(materials) if mat["name"]==tree["materials"][k])
+                    for k in ("leaf","leafLight","leafMature")}
+        tree["coniferSprigs"]=emit_conifer_sprigs(botanical,tree_origin,meshes,nodes,push,add_mesh,
+                                                 wood_slots,leaf_slots,spray_material)
+        sprig_faces=tree["coniferSprigs"]["storedTriangles"]
+        if botanical["triangles"]+sprig_faces>460000:
+            raise ValueError("stored conifer crown exceeds triangle budget")
+        triangles+=sprig_faces
     if triangles>1_700_000:
         raise ValueError(f"whole LOD0 trail exceeds 1.7M triangles: {triangles}")
     tree_points = np.concatenate(tree_vertices)

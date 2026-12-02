@@ -94,5 +94,13 @@ int main(int argc,char** argv) {
         word(uint32_t(v.owner));
     }
     for(auto i:sprays)word(i);
+    const auto sprigs=buildArborConiferSprigs(layout,*preset);
+    if(!sprigs.empty()){
+        std::fwrite("SPR1",1,4,stdout);word(uint32_t(sprigs.size()));
+        for(const auto& q:sprigs){
+            word(q.parentShoot);word(q.sourceShoot);scalar(q.station);
+            xyz(q.rootCm,.01f);xyz(q.heading,1.f);xyz(q.side,1.f);
+        }
+    }
     return std::ferror(stdout)?1:0;
 }

@@ -91,6 +91,58 @@ inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const Shoo
         }
     }
 }
+
+// Expand an occupied needle cluster into lateral boughs along its living
+// parent. The cluster envelope sets woody reach; the species owns needle size.
+inline void attachConiferBoughs(ArborShootLayout& layout,const ShootForm& form,
+        const BranchCurve& curve,V3 start,V3 delta,bool organic,int32_t owner,
+        float first,float last,float radiusCm,uint64_t seed,bool foliated) {
+    const bool pine=form.habit==ShootHabit::Fascicle;
+    const bool fir=form.habit==ShootHabit::FlatNeedle;
+    const float run=std::sqrt(shootDot(delta,delta))*(last-first);
+    const int stations=std::clamp(int(std::ceil(run/(pine?49.f:40.f))),1,6);
+    for(int j=0;j<stations;++j){
+        const uint64_t branchId=detail::mix64(seed^uint64_t(j+1)*0x94d049bb133111ebULL);
+        const float frac=(j+.52f+.22f*shootUnit(branchId,1))/stations;
+        const float t=first+(last-first)*frac;
+        const V3 axis=organic?curveTangent(curve,t):normalize(delta);
+        const V3 lateral=shootRadial(axis,1.57079633f);
+        const V3 horizontal=std::abs(axis.y)<.98f?normalize(cross(axis,V3{0,1,0})):lateral;
+        // A shelf has shoots on both flanks. Slightly offset stations and
+        // variable lengths avoid synchronous, planar repetitions.
+        for(int flank=0;flank<2;++flank){
+            const uint64_t id=detail::mix64(branchId^uint64_t(flank+1)*0xd6e8feb86659fd93ULL);
+            const float u=std::clamp(t+(flank-.5f)*.023f,first,last);
+            const V3 root=organic?curveSample(curve,u):start+delta*u;
+            const V3 heading=normalize(axis*(pine?.82f:.55f)+horizontal*(flank?1.f:-1.f)+
+                V3{0,pine?.24f:fir?.035f:-.15f,0});
+            const float envelope=std::max(radiusCm*.60f,std::sqrt(shootDot(delta,delta))*.31f);
+            const float reach=std::max(form.woodCm*1.35f,envelope*(.78f+.37f*shootUnit(id,2))*(1.12f-.65f*u));
+            const V3 elbow=root+heading*(reach*.53f);
+            const V3 terminal=elbow+normalize(heading+axis*.26f+V3{0,pine?.25f:fir?.10f:-.48f,0})*(reach*.47f);
+            const float radius=std::clamp(reach*.015f,.12f,1.12f);
+            const uint32_t bough=uint32_t(layout.shoots.size());
+            layout.shoots.push_back({id,owner,-1,u,0.f,root,elbow,terminal,radius,radius*.32f});
+            const bool compactSpray=reach<form.woodCm*4.4f&&shootUnit(id,13)<.10f;
+            const int tips=compactSpray?10:2+int(shootUnit(id,11)*1.999f);
+            for(int k=0;k<tips;++k){
+                const uint64_t bud=detail::mix64(id^uint64_t(k+1)*0x632be59bd9b4e019ULL);
+                const float f=.19f+.79f*(k+.30f*shootUnit(bud,1))/(tips-.65f);
+                const V3 base=arborShootPoint(layout.shoots[bough],f);
+                const V3 stem=normalize(f<.5f?elbow-root:terminal-elbow);
+                const V3 spread=std::abs(stem.y)<.98f?normalize(cross(stem,V3{0,1,0})):shootRadial(stem,0.f);
+                const V3 dir=normalize(stem*(pine?1.05f:.64f)+spread*(k%2?1.f:-1.f)+
+                    V3{0,pine?.30f:fir?.04f:-.20f,0});
+                const float len=form.woodCm*(.78f+.45f*shootUnit(bud,2));
+                const V3 mid=base+dir*(len*.52f);
+                const V3 end=mid+normalize(dir+stem*.23f)*(len*.48f);
+                const uint32_t tip=uint32_t(layout.shoots.size());
+                layout.shoots.push_back({bud,owner,int32_t(bough),u,f,base,mid,end,.14f,.055f});
+                if(foliated)attachShootLeaves(layout,tip,form);
+            }
+        }
+    }
+}
 } // namespace arbor_detail
 
 inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,const TreePreset& preset,
@@ -106,6 +158,7 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
     const auto curves=branchCurves(tree,settings);
     const auto form=shootForm(preset);
     std::vector<unsigned> occupied(tree.branches.size());
+    std::vector<float> priorStation(tree.branches.size(),.16f);
     for(const LeafCluster& cluster:tree.leaves) {
         if(cluster.parentBranch<0||size_t(cluster.parentBranch)>=tree.branches.size())continue;
         const auto owner=size_t(cluster.parentBranch);
@@ -115,6 +168,16 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
         const uint64_t seed=detail::mix64(tree.seed^uint64_t(owner+1)*0x9e3779b97f4a7c15ULL^cluster.variation);
         const V3 start{float(wood.x0),float(wood.y0),float(wood.z0)};
         const V3 delta{float(wood.x1-wood.x0),float(wood.y1-wood.y0),float(wood.z1-wood.z0)};
+        if(form.habit==ShootHabit::RadialNeedle || form.habit==ShootHabit::FlatNeedle ||
+           form.habit==ShootHabit::Fascicle){
+            ++occupied[owner];
+            const float first=std::min(priorStation[owner],t);
+            if(t>first+.001f)attachConiferBoughs(layout,form,curves[owner],start,delta,
+                settings.organicBranches,cluster.parentBranch,first,t,float(cluster.radiusCm),seed,
+                cluster.variation%1000<settings.leafCoveragePermille);
+            priorStation[owner]=std::max(priorStation[owner],t);
+            continue;
+        }
         const auto anchor=settings.organicBranches?curveSample(curves[owner],t):start+delta*t;
         const auto tangent=settings.organicBranches?curveTangent(curves[owner],t):normalize(delta);
         const float phase=6.2831853f*shootUnit(seed,4);
@@ -190,5 +253,56 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
         }
     }
     return layout;
+}
+
+struct ArborSprigPlacement {
+    uint32_t parentShoot,sourceShoot;
+    float station;
+    ArborShootVector rootCm,heading,side;
+};
+
+// Reuse complete native sprigs (woody axis, all laterals and all needles).
+// Rigid placement preserves the physical needle dimensions on every copy.
+inline std::vector<ArborSprigPlacement> buildArborConiferSprigs(const ArborShootLayout& crown,const TreePreset& preset){
+    using namespace arbor_detail;
+    const auto form=shootForm(preset);
+    const bool pine=form.habit==ShootHabit::Fascicle;
+    const bool fir=form.habit==ShootHabit::FlatNeedle;
+    if((!pine&&!fir&&form.habit!=ShootHabit::RadialNeedle)||crown.leaves.empty())return {};
+    std::vector<bool> alive(crown.shoots.size());
+    for(const auto& leaf:crown.leaves){
+        const int parent=crown.shoots[leaf.shootIndex].parentShoot;
+        if(parent>=0)alive[size_t(parent)]=true;
+    }
+    std::vector<unsigned> sources,children(crown.shoots.size());
+    for(const auto& shoot:crown.shoots)if(shoot.parentShoot>=0)++children[size_t(shoot.parentShoot)];
+    std::vector<float> spans(crown.shoots.size());
+    for(unsigned i=0;i<crown.shoots.size();++i)if(alive[i]){
+        const auto d=crown.shoots[i].tipCm-crown.shoots[i].baseCm;
+        spans[i]=std::sqrt(shootDot(d,d));
+        sources.push_back(i);
+    }
+    if(sources.empty())return {};
+    const float wanted=form.woodCm*2.9f;
+    std::stable_sort(sources.begin(),sources.end(),[&](unsigned a,unsigned b){
+        if((children[a]>=8)!=(children[b]>=8))return children[a]>=8;
+        return std::abs(spans[a]-wanted)<std::abs(spans[b]-wanted);
+    });
+    sources.resize(std::min<size_t>(3,sources.size()));
+    std::vector<ArborSprigPlacement> out;
+    for(unsigned i=0;i<crown.shoots.size();++i)if(alive[i]){
+        const auto& stem=crown.shoots[i];
+        const unsigned n=std::clamp(unsigned(std::ceil(spans[i]/(pine?12.f:8.f))),2u,18u);
+        for(unsigned j=0;j<n;++j){
+            const uint64_t id=detail::mix64(stem.id^uint64_t(j+1)*0x632be59bd9b4e019ULL);
+            const float u=.10f+.85f*(j+.21f*shootUnit(id,1))/(n-.77f);
+            const V3 axis=normalize(u<.5f?stem.midCm-stem.baseCm:stem.tipCm-stem.midCm);
+            const V3 side=std::abs(axis.y)<.98f?normalize(cross(axis,V3{0,1,0})):shootRadial(axis,0);
+            const V3 heading=normalize(axis*.70f+side*(j%2?1.f:-1.f)+V3{0,pine?.24f:fir?.035f:-.52f,0});
+            const V3 localX=std::abs(heading.y)<.98f?normalize(cross(V3{0,1,0},heading)):shootRadial(heading,0);
+            out.push_back({i,sources[size_t(id%sources.size())],u,arborShootPoint(stem,u),heading,localX});
+        }
+    }
+    return out;
 }
 } // namespace aiverse::terraweave
