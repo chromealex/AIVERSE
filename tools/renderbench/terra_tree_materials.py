@@ -145,7 +145,7 @@ def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
         name = "Terra "+species+" "+label.replace("_"," ")
         macro = dict(version=1, mode="normalHeight", maxDetail=3, tileMetres=list(tile),
                      maxDisplacementMetres=bound,heightTexture=save(label+"_height",h))
-        result = dict(name=name, doubleSided=leaf,alphaMode="OPAQUE",
+        result = dict(name=name, doubleSided=False,alphaMode="OPAQUE",
                       pbrMetallicRoughness=dict(baseColorTexture=save(label+"_basecolor",color),
                           metallicRoughnessTexture=save(label+"_orm",orm),metallicFactor=0,roughnessFactor=1),
                       normalTexture=save(label+"_normal",n),extras=dict(aiverseMacro=macro))

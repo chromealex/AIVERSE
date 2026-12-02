@@ -34,7 +34,7 @@ def check(out):
                 return np.array(img,dtype=float)/255
         colors=[]
         for i,m in enumerate(materials):
-            assert m["doubleSided"]==bool(i) and m["alphaMode"]=="OPAQUE"
+            assert m["doubleSided"] is False and m["alphaMode"]=="OPAQUE"
             macro=m["extras"]["aiverseMacro"]
             tile=macro["tileMetres"]
             assert np.allclose(tile,([p.width,p.length+p.petiole] if i else [.06,.09]))
