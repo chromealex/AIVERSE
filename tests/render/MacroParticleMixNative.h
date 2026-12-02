@@ -1,0 +1,121 @@
+// Included inside the native MACRO material fixture namespace. Exercise the
+// public glTF importer and the ordinary colour and D32 attachments.
+void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+                      const std::filesystem::path& folder){
+    constexpr int side=256;
+    constexpr float halfHeight=.0128f;
+    const Camera close=cameraAt(0,0,halfHeight);
+    auto render=[&](const std::string& name,const Camera& cam,const char* pose){
+        std::vector<std::string> warnings;
+        auto model=loadModel((folder/(name+".gltf")).string(),[](const std::string& path,std::string& bytes){
+            std::ifstream f(path,std::ios::binary);
+            if(!f)return false;
+            bytes.assign(std::istreambuf_iterator<char>(f),{});return f.good()||f.eof();
+        },&warnings);
+        for(const auto& warning:warnings)std::fprintf(stderr,"%s\n",warning.c_str());
+        require(model&&warnings.empty()&&model->materials.size()>=2,"two authored glTF materials");
+        require(uploadModel(dev,*model),"uploaded particle mixture");
+        const auto label=name+"-"+pose;
+        auto result=captureView(dev,renderer,prisma,*model,nullptr,cam,side,side,701,false,0,
+                                label.c_str(),folder,true);
+        require(dev.waitForResourceIdle(),"finished particle mixture readback");
+        releaseModel(dev,*model);
+        return result;
+    };
+    auto blue=[](const Capture& c,size_t p){
+        const auto* rgb=c.hdr.pixels.data()+p*8;
+        return decodeHalf(rgb+4)>decodeHalf(rgb);
+    };
+    auto blueShare=[&](const Capture& c){
+        size_t count=0;for(size_t p=0;p<c.pixels();++p)count+=blue(c,p);
+        return double(count)/c.pixels();
+    };
+    auto chroma=[](const Capture& c){
+        double sum=0;
+        for(size_t p=0;p<c.pixels();++p){
+            const auto* rgb=c.hdr.pixels.data()+p*8;
+            const float r=decodeHalf(rgb),b=decodeHalf(rgb+4);
+            sum+=b/std::max(r+b,1e-6f);
+        }
+        return sum/c.pixels();
+    };
+    const auto a=render("direct-a",close,"close"),b=render("direct-b",close,"close");
+    require(a.detailDraws[3]&&b.detailDraws[3],"standalone references use real metric relief");
+    require(blueShare(a)<.01&&blueShare(b)>.99,"independently distinguishable pigments");
+    require(a.depth!=b.depth,"independently distinguishable granular depth");
+    const auto far=cameraAt(0,0,.64f);
+    const auto aFar=render("direct-a",far,"far"),bFar=render("direct-b",far,"far");
+    const double low=chroma(aFar),span=chroma(bFar)-low;
+    require(span>.5,"unresolved pure references remain chromatically distinguishable");
+    std::ofstream metrics(folder/"particle-mix.csv");
+    metrics<<"fraction,blueAreaFraction,farRelativeChroma\n";
+    double priorFar=-1;
+    for(int percent:{0,25,50,75,100}){
+        const auto name="mix-"+std::to_string(percent);
+        const auto nearResult=render(name,close,"close"),farResult=render(name,far,"far");
+        const double share=blueShare(nearResult),expected=percent*.01;
+        const double farShare=(chroma(farResult)-low)/span;
+        metrics<<expected<<','<<share<<','<<farShare<<std::endl;
+        std::printf("[particle-mix] fraction=%.2f measured=%.4f farChroma=%.4f\n",expected,share,farShare);
+        std::fflush(stdout);
+        if(percent==0||percent==100){
+            equalCapture(nearResult,percent==0?a:b,"pure endpoint matches standalone HDR and D32");
+            equalCapture(farResult,percent==0?aFar:bFar,"pure distant endpoint matches standalone HDR and D32");
+        }
+        require(std::abs(share-expected)<.09,"resolved native population follows authored fraction");
+        double farError=0,farContrast=0;
+        for(size_t p=0;p<farResult.pixels();++p)for(int ch:{0,2}){
+            const auto offset=p*8+ch*2;
+            const double aValue=decodeHalf(aFar.hdr.pixels.data()+offset);
+            const double bValue=decodeHalf(bFar.hdr.pixels.data()+offset);
+            const double actual=decodeHalf(farResult.hdr.pixels.data()+offset);
+            farError+=std::abs(actual-((1.-expected)*aValue+expected*bValue));
+            farContrast+=std::abs(aValue-bValue);
+        }
+        std::printf("[particle-mix] unresolved linear HDR error/endpoint contrast %.5f\n",farError/farContrast);
+        require(farError<.15*farContrast,"unresolved coverage approaches linear mixture of the shaded endpoints");
+        require(farShare>priorFar+.025,"unresolved mixture increases monotonically");
+        priorFar=farShare;
+        if(percent!=50)continue;
+        require(nearResult.depth!=a.depth&&nearResult.depth!=b.depth,"interior mixture changes both actual relief controls");
+        size_t distinctCore=0,matchingDepth=0;
+        for(size_t p=0;p<nearResult.pixels();++p){
+            const auto offset=p*8;
+            const auto& choice=blue(nearResult,p)?b:a;
+            const auto& other=blue(nearResult,p)?a:b;
+            const float selected=choice.depthAt(p);
+            if(std::abs(selected-other.depthAt(p))<8*(std::nextafter(selected,1.f)-selected))continue;
+            double error=0,contrast=0;
+            for(int ch=0;ch<3;++ch){
+                const double pure=decodeHalf(choice.hdr.pixels.data()+offset+2*ch);
+                error+=std::abs(pure-decodeHalf(nearResult.hdr.pixels.data()+offset+2*ch));
+                contrast+=std::abs(pure-decodeHalf(other.hdr.pixels.data()+offset+2*ch));
+            }
+            if(error>=.05*contrast)continue; // exclude partially covered boundaries
+            ++distinctCore;
+            matchingDepth+=std::abs(selected-nearResult.depthAt(p))<=2*(std::nextafter(selected,1.f)-selected);
+        }
+        std::printf("[particle-mix] selected relief D32 agreement %zu/%zu\n",matchingDepth,distinctCore);
+        require(distinctCore>nearResult.pixels()/10&&matchingDepth>.98*distinctCore,
+                "resolved pigment interiors use the corresponding material's actual depth");
+        constexpr int shift=7;
+        const auto moved=render(name,cameraAt(shift*(2*halfHeight/side),0,halfHeight),"shift");
+        size_t drift=0;
+        for(int y=0;y<side;++y)for(int x=0;x<side-shift;++x)
+            drift+=blue(nearResult,size_t(y)*side+x+shift)!=blue(moved,size_t(y)*side+x);
+        std::printf("[particle-mix] reprojected ID disagreement %.6f\n",double(drift)/(side*(side-shift)));
+        require(drift<side*(side-shift)/50,"particle material anchored to surface during lateral translation");
+        equalCapture(nearResult,render(name,close,"return"),"exact material and depth on zoom and motion return");
+    }
+    const auto gradient=render("gradient",cameraAt(0,0,.64f),"gradient");
+    auto edgeChroma=[&](int left){
+        double sum=0;for(int y=0;y<side;++y)for(int x=left;x<left+32;++x){
+            const auto* v=gradient.hdr.pixels.data()+(size_t(y)*side+x)*8;
+            const float r=decodeHalf(v),b=decodeHalf(v+4);sum+=b/std::max(r+b,1e-6f);
+        }
+        return sum/(side*32);
+    };
+    require(edgeChroma(side-32)>edgeChroma(0)+.20,"vertex alpha drives spatial material fraction");
+    require(bool(metrics),"particle mix metrics written");
+    std::puts("[particle-mix] PASS independent PBR pigments, endpoints, relief, motion, and zoom");
+}
