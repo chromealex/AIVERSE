@@ -527,6 +527,30 @@ private:
             loadMacro(j,m);
             model_->materials.push_back(m);
         }
+        // References may point forward. Validate both endpoints after importing all profiles.
+        for(size_t i=0;i<mats.size();++i){
+            const auto& j=mats[i]["extras"]["aiverseMacroParticleMix"];
+            if(j.isNull())continue;
+            auto& m=model_->materials[i];
+            const auto numeric=[&](const char* name,double fallback){
+                return j.has(name)?(j[name].isNumber()?j[name].toDouble():-1.):fallback;
+            };
+            const double index=numeric("material",-1),seed=numeric("seed",0);
+            const double fraction=numeric("fraction",1),cell=numeric("cellMetres",.00055);
+            const auto source=j.getStr("weightSource","constant");
+            const auto endpoint=[](const Material& v){return v.shading==ShadingModel::Pbr&&
+                v.alpha==AlphaMode::Opaque&&v.macro.mode!=macro::MaterialMode::Off;};
+            if(!j.isObject()||numeric("version",-1)!=1||!(index>=0&&index<mats.size())||
+               index!=std::floor(index)||size_t(index)==i||!endpoint(m)||!endpoint(model_->materials[size_t(index)])||
+               mats[size_t(index)]["extras"].has("aiverseMacroParticleMix")||
+               !(seed>=0&&seed<=4294967295.0)||seed!=std::floor(seed)||!(fraction>=0&&fraction<=1)||
+               !(cell>=1e-6&&cell<=100.)||(source!="constant"&&source!="COLOR_0.a")||
+               (j.has("weightSource")&&!j["weightSource"].isString())){
+                warn("material '"+m.name+"': invalid MACRO particle mix; using primary material");
+                continue;
+            }
+            m.macroParticleMix={int(index),uint32_t(seed),float(fraction),float(cell),source=="COLOR_0.a"};
+        }
     }
 
     void loadLights() {

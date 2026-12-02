@@ -142,6 +142,7 @@ struct Material {
     GraphMaterialPins proceduralGraphPins;
     // Opt-in normal-driven virtual detail; no extra geometry stored in Model.
     macro::MaterialProfile macro;
+    macro::ParticleMix macroParticleMix;
     int macroDerivedHeightTex = -1; // runtime-only Model image, never serialized as authored heightTex
 };
 

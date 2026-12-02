@@ -2133,6 +2133,8 @@ private:
         int16_t lmPage = -1;  // baked lightmap page (anim = uv2 scale / offset), -1 = none
         uint8_t gi = 0;       // 0 realtime ambient, 1 lightmap, 2 light probes
         const std::vector<Material>* paletteMaterials = nullptr;
+        uint8_t particleSide = 0; // 1 primary, 2 secondary, submitted consecutively
+        float4 particleParams{}; // shared metric chart scale, fraction/source, seed bits
         uint8_t materialRole = 0; // 1 original colour suppressed, 2 palette batch (colour only)
         uint8_t shadowRole = 0;   // 0 normal, 1 part covered by its mesh's shadow batch, 2 the shadow batch
         bool inView, inShadow; float depth;
@@ -2865,11 +2867,11 @@ private:
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
-        bool macroSlab=false; // separate phase-2 U6 slab contract, never opaque MACRO mode
+        bool macroSlab=false; uint8_t particleSide=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance ||
-                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab) return false;
+                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.
