@@ -103,9 +103,9 @@ def cook(source, folder, branch, worker, height):
                     sparse[i].append(section)
                 else:
                     # Reuse the base, midrib, margins and tip of every leaf.
-                    # Six triangles retain the fold and taper; two retain its silhouette.
+                    # Four triangles retain the central fold; two retain the silhouette.
                     leaves = np.unique(selected[:, 0] // 12)[:, None, None] * 12
-                    folded = [[1,5,4],[1,4,3],[3,4,6],[4,5,8],[6,4,10],[4,8,10]]
+                    folded = [[1,5,4],[1,4,3],[3,4,10],[4,5,10]]
                     flat = [[1,5,3],[3,5,10]]
                     for chain, pattern in ((medium,folded),(sparse,flat)):
                         corners = np.searchsorted(vertices, leaves + np.array(pattern))
