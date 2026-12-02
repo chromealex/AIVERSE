@@ -93,6 +93,27 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         // spans over 8 pixels here, exercising fully resolved grain assignment.
         Camera depthCamera=close;depthCamera.ortho=false;depthCamera.distance=.015f;
         depthCamera.fovY=.70f;depthCamera.zNear=.006f;depthCamera.zFar=.15f;
+        const auto flat=render("support-flat",depthCamera,"site");
+        const auto zero=render("support-zero",depthCamera,"site");
+        require(flat.depth==zero.depth,"zero normal scale preserves flat physical support");
+        const auto plus=render("support-plus",depthCamera,"site");
+        const auto minus=render("support-minus",depthCamera,"site");
+        const auto mirrored=render("support-mirrored",depthCamera,"site");
+        const auto rotated=render("support-rotated",depthCamera,"site");
+        size_t changed=0,mirrorMatch=0,clockwise=0,counterClockwise=0;
+        for(int y=0;y<side;++y)for(int x=0;x<side;++x){
+            const auto idx=size_t(y)*side+x;
+            const float ref=plus.depthAt(idx),eps=4*(std::nextafter(ref,1.f)-ref);
+            changed+=std::abs(ref-minus.depthAt(idx))>8*eps;
+            mirrorMatch+=std::abs(ref-mirrored.depthAt(size_t(y)*side+side-1-x))<=eps;
+            clockwise+=std::abs(ref-rotated.depthAt(size_t(x)*side+side-1-y))<=eps;
+            counterClockwise+=std::abs(ref-rotated.depthAt(size_t(side-1-x)*side+y))<=eps;
+        }
+        std::printf("[support] changed=%zu mirror=%zu rotations=%zu/%zu of %zu\n",
+                    changed,mirrorMatch,clockwise,counterClockwise,plus.pixels());
+        require(changed>plus.pixels()/10,"opposite material normals alter native grain D32 at identical height");
+        require(mirrorMatch>.95*plus.pixels()&&std::max(clockwise,counterClockwise)>.95*plus.pixels(),
+                "tilted depth follows UV rotation and mirrored chart");
         const auto depthA=render("direct-a",depthCamera,"relief");
         const auto depthB=render("direct-b",depthCamera,"relief");
         const auto depthMix=render(name,depthCamera,"relief");

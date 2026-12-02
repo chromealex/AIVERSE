@@ -1,4 +1,5 @@
 #pragma once
+#include <type_traits>
 // First live meshless granular surface path: analytical hits in the source
 // triangle's raster footprint. No new mesh, topology or persistent points.
 #include "MacroAppearanceShared.h"
@@ -314,6 +315,41 @@ inline bool compositeGrainWindow(float2 frac,float2 displacement,GrainCandidateW
 // grains. The callback receives the canonical cell and within-cell jitter;
 // returns the signed substrate centre height in cell units. On incomplete
 // sampling no partially evaluated candidate set may escape.
+inline float3 boundedGrainSupport(float3 normal,float h) {
+    const float xy=std::hypot(normal.x,normal.y);
+    if(xy*xy<.000032f||normal.z<=0.f)return {0,0,1};
+    const float sine=std::min({xy,.8f,.20f/std::max(h,1e-6f)});
+    return {normal.x*sine/xy,normal.y*sine/xy,std::sqrt(std::max(0.f,1.f-sine*sine))};
+}
+inline float3 rotateGrainSupport(float3 point,float3 normal,float sign){
+    const float3 k{-normal.y*sign,normal.x*sign,0};
+    const auto c=cross(k,point);
+    return point+c+cross(k,c)*(1.f/(1.f+normal.z));
+}
+
+struct GrainSupportFrame {
+    float3 support;
+    float horizontal,vertical;
+
+    GrainSupportFrame(float3 normal,float radius,float height,uint8_t layout):
+        support(boundedGrainSupport(normal,height)) {
+        const float sine=std::hypot(support.x,support.y);
+        const bool prism=crystalLayout(layout);
+        const float width=prism?radius+height*sine:std::max(radius,std::hypot(radius*support.z,height*sine));
+        const float depth=prism?radius*sine+height*support.z:std::hypot(radius*sine,height*support.z);
+        horizontal=std::min(1.f,radius/std::max(width,1e-8f));
+        vertical=std::min(1.f,height/std::max(depth,1e-8f));
+    }
+    float3 toLocal(float3 p) const {
+        return rotateGrainSupport({p.x/horizontal,p.y/horizontal,p.z/vertical},support,-1);
+    }
+    float3 toChartNormal(float3 n) const {
+        n=rotateGrainSupport(n,support,1);
+        n={n.x/horizontal,n.y/horizontal,n.z/vertical};
+        return normalize(n);
+    }
+};
+
 template<class Anchor>
 inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,const AnalyticSample& s,
         bool composite,float substrateRayCells,float substrateFade,Anchor&& anchor,bool& complete) {
@@ -373,7 +409,12 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
         float z=0;
-        if(composite&&(!anchor(x,y,jx,jy,z)||!finite(z)||std::abs(z)>total)){
+        float3 support{0,0,1};
+        bool valid=true;
+        if constexpr(std::is_invocable_r_v<bool,Anchor,int32_t,int32_t,float,float,float&,float3&>)
+            valid=anchor(x,y,jx,jy,z,support);
+        else if(composite)valid=anchor(x,y,jx,jy,z);
+        if(!valid||!finite(z)||(composite&&std::abs(z)>total)){
             complete=false;return {};
         }
         const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale*hScale;
@@ -381,15 +422,12 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(h<=1e-6f||z+h<=0)continue;
         const float originRay=z/s.toward.z;
         if(originRay>=s.maxRayCells)continue;
-        float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
-               d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
-        if(p.grain.layoutVersion>=2){
-            const float dx=s.toward.x*originRay-cx,dy=s.toward.y*originRay-cy;
-            const auto axis=site.axis;
-            q={(dx*axis.x+dy*axis.y)/radius,(-dx*axis.y+dy*axis.x)/rv,0};
-            d={(s.toward.x*axis.x+s.toward.y*axis.y)/radius,
-               (-s.toward.x*axis.y+s.toward.y*axis.x)/rv,s.toward.z/h};
-        }
+        const GrainSupportFrame frame(support,std::max(radius,rv),h,layout);
+        const auto local=frame.toLocal({s.toward.x*originRay-cx,s.toward.y*originRay-cy,0});
+        const auto travel=frame.toLocal(s.toward);
+        const auto axis=site.axis;
+        const float3 q{(local.x*axis.x+local.y*axis.y)/radius,(-local.x*axis.y+local.y*axis.x)/rv,local.z/h};
+        const float3 d{(travel.x*axis.x+travel.y*axis.y)/radius,(-travel.x*axis.y+travel.y*axis.x)/rv,travel.z/h};
         float localT=0, chord=0;
         AnalyticFacetExit clipped;
         if(facetedLayout(p.grain.layoutVersion)){
@@ -421,6 +459,8 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
             const auto axis=site.axis;
             n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
         }
+        if(l.z<0)continue;
+        n=frame.toChartNormal(n);
         if(n.z<0)continue;
         const float visibility=grainFade*analyticGrainEdgeWeight(chord,visibleRadius,fp);
         if(visibility<=0.f)continue;

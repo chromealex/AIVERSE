@@ -36,6 +36,13 @@ def generate(folder):
     accessors[0].update(min=[-.8,-.8,0], max=[.8,.8,0])
     # The ordinary PBR route uses one metre per unit of UV0.
     plain_uv = accessor([(0,0),(1.6,0),(0,1.6),(1.6,1.6)], 2)
+    # Keep interpolated FP32 chart precision commensurate with the D32 check.
+    footprint=[(-.012,-.012),(.012,-.012),(-.012,.012),(.012,.012)]
+    support_pos=accessor([(x,y,0.) for x,y in footprint],3)
+    accessors[support_pos].update(min=[-.012,-.012,0],max=[.012,.012,0])
+    support_uv=accessor([(x/.04,y/.04) for x,y in footprint],2)
+    rotated_uv=accessor([(-y/.04,x/.04) for x,y in footprint],2)
+    mirrored_uv=accessor([(-x/.04,y/.04) for x,y in footprint],2)
     indices = accessor([(i,) for i in [0,1,2,1,3,2]], 1, True)
     (folder/"swatch.bin").write_bytes(data)
 
@@ -81,6 +88,28 @@ def generate(folder):
         write_json(folder/("substrate-"+name+".gltf"),value)
         value["materials"][0]["extras"]["aiverseMacro"]["tileMetres"][0]*=1.5
         write_json(folder/("substrate-miscalibrated-"+name+".gltf"),value)
+    # Same height, grain IDs, and UV centre in each control. Rotating or
+    # reflecting the chart must rotate or reflect the native D32 image.
+    for sign, channel in [("plus",198),("minus",57)]:
+        image("support-"+sign+".png",lambda x,y:(channel,128,234,255))
+    for name in ("plus","minus","zero","flat","rotated","mirrored"):
+        model=copy.deepcopy(base)
+        model["images"] += [{"uri":"height-flat.png"},{"uri":"support-"+("minus" if name=="minus" else "plus")+".png"}]
+        model["textures"] += [{"source":5},{"source":6}]
+        profile=model["materials"][0]["extras"]["aiverseMacro"]
+        profile["heightTexture"]={"index":5}
+        profile["maxDisplacementMetres"]=.00055
+        model["materials"][0]["normalTexture"]={"index":0 if name=="flat" else 6,"scale":0 if name=="zero" else 1}
+        model["meshes"][0]["primitives"][0]["attributes"].update(POSITION=support_pos,TEXCOORD_0=support_uv)
+        if name in ("rotated","mirrored"):
+            model["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"]=rotated_uv if name=="rotated" else mirrored_uv
+        write_json(folder/("support-"+name+".gltf"),model)
+    # Opposite normals make a secondary pass accidentally tracing its own
+    # normal texture observable in the independent colour/ownership test.
+    base["images"] += [{"uri":"support-plus.png"},{"uri":"support-minus.png"}]
+    base["textures"] += [{"source":5},{"source":6}]
+    for i, mat in enumerate(base["materials"]):
+        mat["normalTexture"]["index"]=5+i
     names = ["direct-a","direct-b","mix-0","mix-25","mix-50","mix-75","mix-100","gradient","mix-seed","plain-a","plain-b","plain-50"]
     for name in names:
         model = copy.deepcopy(base)

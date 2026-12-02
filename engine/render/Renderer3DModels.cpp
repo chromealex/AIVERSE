@@ -3314,7 +3314,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         particleOwnerMode_=macroApplied;
         particleOwner_.surface=macroDepthParams;
         particleOwner_.scaleOffset={mt.uvScale.x,mt.uvScale.y,mt.uvOffset.x,mt.uvOffset.y};
-        particleOwner_.rotation={std::cos(mt.uvRotation),std::sin(mt.uvRotation),0,0};
+        particleOwner_.rotation={std::cos(mt.uvRotation),std::sin(mt.uvRotation),mt.normalScale,resolvedBc5Normal(*it.model,mt)?1.f:0.f};
+        particleOwnerNormal_=resolvedMaterialTexture(*it.model,mt,&Material::normalTex);
         particleOwnerHeight_=macroHeightTexture;
     }
     if(phase==1&&it.particleSide==2&&particleOwnerMode_){
@@ -3492,6 +3493,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         dev_->setTexture(7, it.model->baked.tex.valid() ? it.model->baked.tex : white_);
         dev_->setTexture(8, it.model->morphTex.valid() ? it.model->morphTex : white_);
     }
+    if(phase==1&&it.particleSide==2&&particleOwnerMode_) dev_->setTexture(7,particleOwnerNormal_);
     if (it.gi && (phase == 1 || phase == 2)) bindBakedGI(it);
     if (instancePalette) {
         float palette[kMaxMaterialPalette * 8] = {};

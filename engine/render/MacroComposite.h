@@ -19,7 +19,8 @@ struct CompositeReliefHit {
 // Tile heights retain the authored displacement range. A grain's centre
 // samples that same faded height field, and its upper radius is reduced
 // only where necessary to respect the total displacement bound.
-// Layouts 2/3 rotate grain axes within the base tangent chart; layout 3 clips the same bounded ellipsoid. Out-of-plane tilt is not modeled.
+// The canonical site normal rotates the seeded grain out of the chart plane.
+// The depth envelope limits vertical extent and lateral travel stays bounded.
 // On an incomplete substrate trace use the base, and on an incomplete
 // candidate window use the complete substrate (never a partial winner).
 inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
@@ -59,15 +60,15 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
     sample.footprintCells=float(query.footprintMetres/cell);
     sample.maxRayCells=float(ray.maxRayMetres/cell);
     const float limit=p.maxDisplacementMetres/p.grain.cellMetres;
-    const auto anchor=[&](int32_t u,int32_t v,float ju,float jv,float& z){
+    const auto anchor=[&](int32_t u,int32_t v,float ju,float jv,float& z,float3& support){
         z=0;
-        if(fade<=0)return true;
         const double cu=(double(u)+ju)*cell/p.tileMetresU;
         const double cv=(double(v)+jv)*cell/p.tileMetresV;
         if(std::max(std::abs(cu*tile.width),std::abs(cv*tile.height))>=1048576.0)return false;
         ReliefSample centre;
         if(!sampleNormalHeight(tile,{float(relief_ray_detail::wrap(cu)),float(relief_ray_detail::wrap(cv))},centre)||
            std::abs(centre.heightMetres)>p.maxDisplacementMetres*(1.f+1e-6f))return false;
+        support=centre.tangentNormal;
         z=std::clamp(float(centre.heightMetres/cell)*fade,-limit,limit);
         return true;
     };

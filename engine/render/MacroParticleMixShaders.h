@@ -119,10 +119,10 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
                     const auto pos=source.rfind("\nfragment ");
                     source.insert(pos,"\n"+kernel+"\nstruct ParticleOwnerU {float4 metric,detail;uint4 keys;float4 grain,shape,view,pigment,scaleOffset,rotation;};\n");
                     if(!replace(source,"constant LightU& lu [[buffer(6)]],",
-                        std::string("constant ParticleOwnerU& owner [[buffer(5)]], ")+(ownerMode==4?"texture2d<float> particleHeight [[texture(15)]], ":"")+"constant LightU& lu [[buffer(6)]],"))return false;
+                        std::string("constant ParticleOwnerU& owner [[buffer(5)]], texture2d<float> particleNormal [[texture(7)]], sampler particleSampler [[sampler(7)]], ")+(ownerMode==4?"texture2d<float> particleHeight [[texture(15)]], ":"")+"constant LightU& lu [[buffer(6)]],"))return false;
                 }else{
                     const std::string block="layout(std140) uniform U4 {vec4 pm_metric,pm_detail;uvec4 pm_keys;vec4 pm_grain,pm_shape,pm_view,pm_pigment,pm_scaleOffset,pm_rotation;};\n";
-                    if(!replace(source,"void main() {",kernel+block+(ownerMode==4?"uniform highp sampler2D tex15;\n":"")+"void main() {"))return false;
+                    if(!replace(source,"void main() {",kernel+block+"uniform highp sampler2D tex7;\n"+(ownerMode==4?"uniform highp sampler2D tex15;\n":"")+"void main() {"))return false;
                 }
                 const std::string pos=isMetal?"in.wpos":"v_wpos",norm=isMetal?"in.nrm":"v_nrm";
                 setup=f2+" ownerScaled="+uv+"*"+args+"scaleOffset.xy;\n"+
@@ -134,7 +134,7 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
                     (reuse?"MacroRayHit":"ParticleOwnerRayHit")+" ownerHit="+function+"("+pos+",normalize("+norm+"),ownerUv,MIX_DX("+pos+"),MIX_DY("+pos+"),ownerDu,ownerDv,"+
                     (isMetal?"f.camPos.xyz,frontFacing,in.pos.z,f.viewProj,":"u_camPos.xyz,gl_FrontFacing,gl_FragCoord.z,u_viewProj,")+
                     args+"metric,"+args+"keys,"+args+"grain,"+args+"shape,"+args+"view,"+
-                    (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0"+(ownerMode==4?(isMetal?",particleHeight":",tex15"):"")+");\n"+
+                    (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0,"+(isMetal?"particleNormal,particleSampler,owner.rotation.zw":"tex7,pm_rotation.zw")+(ownerMode==4?(isMetal?",particleHeight":",tex15"):"")+");\n"+
                     "ownerGrain=ownerHit.grainHit; ownerCell=ownerHit.grainCell;}\n";
                 pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain?ownerAnchor:0.0,ownerCell";
             }

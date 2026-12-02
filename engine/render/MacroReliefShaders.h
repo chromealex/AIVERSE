@@ -393,17 +393,17 @@ inline bool injectHeightReliefShaders(std::string& fs,std::string& msl) {
            "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n#if !defined(AIVERSE_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif\n")||
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
        !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
-       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);",
+       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z,tex3,vec2(m_pbr.z,mod(m_misc.w,64.0)>=32.0?1.0:0.0));",
            "macro_metric,macro_grain,macro_shape,macro_view,0.0,macro_keys.x,tex13);")||
-       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z);",
+       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z,tex3,s3,float2(m.pbr.z,fmod(m.misc.w,64.0f)>=32.0f?1.0f:0.0f));",
            "macroAppearance.metric,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,0.0f,macroAppearance.keys.x,tex13);")||
        !replaceAppearanceAnchor(g,"macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys,macro_pigment)",
            "macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys)")||
        !replaceAppearanceAnchor(m,"macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment)",
            "macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys)")||
-       !replaceAppearanceAnchor(g,"if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);",
+       !replaceAppearanceAnchor(g,"if(macroHit.hit) n=macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,v_tan,macroHit.supportTangent),macroHit.normal);",
            "if(macro_grain.y>=1.0 && macroHit.hit) n=normalize(mix(n,macroHit.normal,macroHit.visibility));")||
-       !replaceAppearanceAnchor(m,"if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);",
+       !replaceAppearanceAnchor(m,"if(macroHit.hit) n=macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,in.tan,macroHit.supportTangent),macroHit.normal);",
            "if(macroAppearance.grain.y>=1.0f && macroHit.hit) n=normalize(mix(n,macroHit.normal,macroHit.visibility));"))return false;
     // CPU ICB uses the ordinary model PBR argument table at buffer 8.
     // The direct texture declaration is excluded in that permutation.

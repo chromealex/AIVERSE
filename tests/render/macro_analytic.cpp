@@ -745,7 +745,7 @@ int main(){
     assert(injectAnalyticShaders(fs,msl));
     assert(fs.find("gl_FragDepth = gl_FragCoord.z;")!=std::string::npos);
     assert(fs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
-    assert(fs.find("macroRotateNormal(n,shadowNormal,macroHit.normal)")!=std::string::npos);
+    assert(fs.find("macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,v_tan,macroHit.supportTangent),macroHit.normal)")!=std::string::npos);
     assert(fs.find("vec2 opticalUv = macroHit.uv;")!=std::string::npos);
     assert(fs.find("dynLight(macroHit.position")!=std::string::npos);
     assert(fs.find("vec4 macro_pigment;")!=std::string::npos);
@@ -845,7 +845,7 @@ int main(){
         assert(source->find("if(lo>hi)return false;")!=std::string::npos);
         assert(source->find("if(swept){")!=std::string::npos);
         assert(source->find("macroRandom(keys.x,c,6u)")!=std::string::npos);
-        assert(source->find("dot(offset,axis),dot(offset,perp)")!=std::string::npos);
+        assert(source->find("dot(local.xy,axis),dot(local.xy,perp)")!=std::string::npos);
         assert(source->find("float t=originRay+localT;")!=std::string::npos);
         assert(source->find("if(macroHit.grainHit) n=macroRotateNormal")!=std::string::npos);
         assert(source->find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);

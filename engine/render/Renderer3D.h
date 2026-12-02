@@ -2873,7 +2873,7 @@ private:
         float4 scaleOffset, rotation;
     } particleOwner_;
     uint8_t particleOwnerMode_=0;
-    gfx::TextureHandle particleOwnerHeight_;
+    gfx::TextureHandle particleOwnerHeight_, particleOwnerNormal_;
     std::vector<uint32_t> order_;
     std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
     struct ModelShaderKey {
