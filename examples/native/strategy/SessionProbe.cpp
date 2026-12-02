@@ -24,7 +24,7 @@ void rejected(){
     auto malformed=net::makeLoopbackPair();AdmissionGate strict("match");CHECK(strict.enqueue(std::move(malformed.second),0));malformed.first->send(net::Bytes(300,1));CHECK(strict.poll(1,{}).empty()&&strict.pending()==0);
 }
 void authority(bool udpMode){
-    auto rules=Json::parse(R"({"fps":{"mode":"deathmatch","maxPlayers":2,"tickRate":60,"snapshotRate":20,"interestRadius":200}})");
+    auto rules=Json::parse(R"({"actor":{"mode":"deathmatch","maxPlayers":2,"tickRate":60,"snapshotRate":20,"interestRadius":200}})");
     auto map=Json::parse(R"({"players":[{"name":"Alice","team":1},{"name":"Bob","team":2}],"spawns":[[0,1,0],[10,1,0]],"colliders":[{"id":1,"min":[-100,-2,-100],"max":[100,0,100]}]})");
     auto server=std::make_unique<net::authority::Server>(rules,map);AdmissionGate gate("match");net::UdpListener listener;
     if(udpMode){CHECK(listener.open(0));net::setUdpTestFaults({10,19});}
