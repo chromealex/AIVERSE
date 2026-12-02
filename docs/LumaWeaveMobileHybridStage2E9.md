@@ -1,0 +1,3 @@
+# Stage 2E.9 — ray generation helpers
+
+Commit 8c22ae83049c9fe0bd0ed33f7721dcfd7776c3c7 adds LumaWeaveHybridRayGeneration.h. Shared shader body provides reflection (roughness-blended approximation, not GGX importance sampling), cosine hemisphere indirect direction, directional contact ray, projection and unprojection. Caller supplies normalized nonzero normals, valid light direction, random pair and camera-relative matrices. Unprojection consumes raw device depth; projection normalizes reversed Z for Hi-Z. No G-buffer decode, clipping, ray bias, blue noise texture, dispatch or fused kernel yet. Next: implement these in a standalone or fused G-buffer pass using PRISMA surface conventions. No builds/tests or main merge.

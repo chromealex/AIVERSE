@@ -6,6 +6,7 @@
 #include "engine/platform/TemplatesDir.h"
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <mutex>
 #include <memory>
@@ -158,6 +159,12 @@ public:
     // Any shell command streamed the same way (per-project editor build, NativeBuild.h): `shown` is
     // the first log line.
     void startCommand(const std::string& cmd, const std::string& shown, const std::string& label);
+    // Stops the running run with its whole process tree; it then ends with === CANCELLED === and exit code 143,
+    // unless the command had already exited with 0 (then the run stays OK). A second call while it still runs
+    // escalates (SIGKILL on macOS/Linux). False if nothing runs, the run already read its output to EOF, or a
+    // Cancel is already waiting for it to start; throws if this run cannot be cancelled (ShellCommand.h).
+    bool cancelBuild();
+    bool buildCancelled() { std::lock_guard<std::mutex> lk(buildMutex_); return buildCancelled_; }
     // A line in the Console's log outside a run (errors before a run could start); ignored while one runs.
     void appendBuildLog(const std::string& line);
     std::string runLabel() { std::lock_guard<std::mutex> lk(buildMutex_); return runLabel_; }   // "build-web", "estimate", "toolchain-web"
@@ -174,6 +181,9 @@ private:
     std::mutex buildMutex_;
     std::string buildLog_;
     int buildRc_ = 0;
+    bool buildCancelled_ = false;
+    bool buildReadDone_ = false;   // the run read its output to EOF: a Cancel no longer changes its result
+    std::FILE* buildPipe_ = nullptr;   // the running command's shellOpen pipe, under buildMutex_
     std::string runLabel_, logFile_;
     std::atomic<int> runCount_{0};
     std::vector<Op> ops_;

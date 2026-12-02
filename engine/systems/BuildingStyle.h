@@ -67,7 +67,7 @@ struct BuildingGenerationOptions {
     uint32_t targetTriangles=0; // 0 = mode default; >0 scales STRATA physical detail toward requested triangle budget
     float footingDepth=0.f;     // sub-grade foundation skirt/pile depth below y=0 for sloped TerraWeave terrain
     WindowLightingMode windowLighting=WindowLightingMode::Day; // coherent room/storey lighting (no random stickers in daylight)
-    std::string facadeSign;     // optional override Cyrillic/Latin signage text for billboards/facia signs
+    std::string facadeSign{};   // optional override Cyrillic/Latin signage text for billboards/facia signs
 };
 struct StructureKind{
     StructureBody body=StructureBody::Armour;

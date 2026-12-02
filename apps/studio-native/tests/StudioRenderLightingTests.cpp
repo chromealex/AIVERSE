@@ -24,11 +24,13 @@ int main(int argc,char** argv) {
         };
         auto get=[&](){auto r=call("studio.renderLighting");check(!r.has("error"),"get rejected");return r["result"];};
         const auto before=get();check(before.getStr("indirect")=="off","legacy default");
-        const auto changed=call("studio.renderLightingSet",Json::parse(R"({"patch":{"indirect":"auto","direct":"luma","probes":6}})"));
+        check(before["hybridAo"].getStr("mode")=="off"&&!before["hybridAo"].getBool("certified"),"hybrid AO legacy default");
+        const auto changed=call("studio.renderLightingSet",Json::parse(R"({"patch":{"indirect":"auto","direct":"luma","probes":6,"hybridAo":{"mode":"software","certified":true,"alpha":"cutout","samples":4}}})"));
         if(changed.has("error"))throw std::runtime_error(changed.dump());
         const auto after=get();check(after.getStr("direct")=="luma","set missing");
+        check(after["hybridAo"].getStr("mode")=="software"&&after["hybridAo"].getBool("certified")&&after["hybridAo"].getInt("samples")==4,"hybrid AO settings normalized");
         const auto revision=session.workspace().map.revision;
-        for(const char* patch:{R"({"patch":{"probes":3}})",R"({"patch":{"indirect":"bad"}})",R"({"patch":{"unknown":1}})",R"({"patch":{"samples":8.5}})",R"({"patch":{"version":2}})"}) {
+        for(const char* patch:{R"({"patch":{"probes":3}})",R"({"patch":{"indirect":"bad"}})",R"({"patch":{"unknown":1}})",R"({"patch":{"samples":8.5}})",R"({"patch":{"version":2}})",R"({"patch":{"hybridAo":{"certified":1}}})",R"({"patch":{"hybridAo":{"mode":"native"}}})",R"({"patch":{"hybridAo":{"samples":0}}})",R"({"patch":{"hybridAo":{"radius":1,"bias":1}}})"}) {
             check(call("studio.renderLightingSet",Json::parse(patch)).has("error"),"invalid patch accepted");
             check(get()==after && session.workspace().map.revision==revision,"invalid mutation");
         }
@@ -39,6 +41,30 @@ int main(int argc,char** argv) {
         Json req=Json::parse(R"({"id":1,"method":"studio.renderLighting","params":{}})");
         check(reopened.dispatch(req)["result"]==after,"reopen");
         check(Json::parseFile((dir/"maps"/"map.json").string())["renderLighting"]==after,"disk serialization");
+        // Editing one nested field must not reset the other policy values
+        // or silently re-enable a disabled certificate.
+        auto partial=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"radius":3}}})"));
+        check(!partial.has("error"),"partial Hybrid AO patch accepted");
+        auto expected=after;auto ao=expected["hybridAo"];ao.set("radius",Json::number(int64_t(3)));expected.set("hybridAo",ao);
+        check(get()==expected,"partial Hybrid AO patch preserves authored settings");
+        check(!call("studio.undo").has("error")&&get()==after,"partial Hybrid AO undo");
+        auto reset=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":null}})"));
+        check(!reset.has("error")&&get()["hybridAo"].getStr("mode")=="off"&&!get()["hybridAo"].getBool("certified"),"explicit reset disables Hybrid AO");
+        check(!call("studio.undo").has("error")&&get()==after,"Hybrid AO reset undo");
+        // Two independent panels read the same old settings. The first
+        // revokes coverage; the second changes only radius. Never restore
+        // the certificate from a stale full-block UI snapshot.
+        const auto revoke=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"certified":false}}})"));
+        check(!revoke.has("error"),"coverage revocation accepted");
+        const auto afterRevoke=get();
+        check(!afterRevoke["hybridAo"].getBool("certified"),"coverage revoked");
+        const auto resize=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"radius":4}}})"));
+        check(!resize.has("error"),"independent radius edit accepted");
+        check(!get()["hybridAo"].getBool("certified")&&get()["hybridAo"].getInt("radius")==4&&
+            get()["hybridAo"].getStr("alpha")=="cutout"&&get()["hybridAo"].getInt("samples")==4,
+            "independent edit cannot restore stale certificate or reset unrelated settings");
+        check(!call("studio.undo").has("error")&&get()==afterRevoke,"independent radius undo");
+        check(!call("studio.undo").has("error")&&get()==after,"coverage revocation undo");
         // One canonical light payload, stable entity identity across index shifts.
         check(!call("studio.lightAdd").has("error"),"add first light");
         const auto added=call("studio.lightAdd");check(!added.has("error"),"add second light");

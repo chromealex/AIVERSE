@@ -1,0 +1,3 @@
+# Stage 2E.25
+
+Commit 7b6a8e1652ad273299e5d95afb7697b5805b4637 adds DepthScratchPlan and budget admission for two alternating RG32F scratch images sized from levels 1 and 2. Level zero is intended to be normalized and packed directly from original depth. Existing runtime remains unchanged. Future GPU implementation must explicitly bound reads/writes by logical mip extents, normalize reversed Z at base and first reduction, pack each level before reusing scratch, and verify Metal/Vulkan barriers. For 1920x1080 scratch is 5,184,000 bytes versus roughly 22.1 MB separate hierarchy; atlas unchanged. No builds/tests or main merge.

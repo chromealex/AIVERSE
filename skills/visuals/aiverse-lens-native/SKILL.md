@@ -63,3 +63,15 @@ parity or a performance gain. Append actual results and exact commit to the
 LENS handoff in a separate commit after each completed stage.
 
 Existing-engine reference workflow; no independently installed runtime library.
+
+## Optional Hybrid AO integration
+
+Use the managed camera pipeline and the existing per-camera post-FX pool.
+Configure secondaryViews and secondaryMaxViews in renderLighting.hybridAo
+only when the primary host supplies complete prepared-scene coverage.
+The secondary camera must not rerun simulation, animation or FX updates.
+Unmasked, unclipped SDR texture cameras with compatible internal HDR post
+processing are the initial supported domain; unsupported outputs keep the
+ordinary rendering path. Owners are retained until proven GPU-idle shutdown,
+and a scheduler gap invalidates history. See
+`docs/LumaWeaveMobileHybridAoLens.md`.

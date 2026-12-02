@@ -22,8 +22,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "../gfx/Gfx.h"
-#include "../render/GpuOwnedMemory.h"
+#include "engine/gfx/Gfx.h"
+#include "engine/render/GpuOwnedMemory.h"
 #include "FxEffect.h"
 #include "SpectraFxView.h"
 #include "SpectraSceneCollision.h"

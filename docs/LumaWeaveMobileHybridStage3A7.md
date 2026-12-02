@@ -1,0 +1,3 @@
+# Stage 3A.7
+
+b4ca70219ee5f77c61adc8d5e59786caf3d5f669 adds median-split nearest-surface BVH with AABB pruning, near-first traversal, eight-triangle leaves and caller-supplied triangle capacity. 0d5dcdcd82b77eacce1fc9c7d3bde5e75d195122 adds accelerated brick generation overload. BVH is a separate reference CPU index, not yet integrated with existing engine geometry snapshots. Caller must supply complete immutable geometry and matching revision. Numerical error, unsigned distance and memory overhead limitations remain. No performance measurement, builds/tests or main merge. Next: snapshot adapter and planetary coordinates, GPU representation.

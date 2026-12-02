@@ -608,8 +608,16 @@ void Rts2DView::submit(Renderer3D& r, const MapGrid& grid, float lh) {
     }
     if (batch_.casterCount() > 0 && r.shadowQuality() != ShadowQuality::Off)
         r.drawCustomShadow([this, &r](gfx::Device& dev) { batch_.flushCasters(dev, r.lightViewProj()); });
+    // A 2D owner exists even in a wholly 3D game. Do not enqueue an
+    // opaque callback for an absent tile surface: it is not geometry and
+    // would falsely invalidate complete-scene Hybrid AO coverage.
+    // Keep a pending tile refresh or an existing mesh on the normal path.
+    const bool tileSurface=hasTiles()||tileMesh_.vb.valid();
+    // Real sprite/tile geometry has no certified triangle/alpha AO provider
+    // yet, including corpse sprites after the last live sprite despawns.
+    if(tileSurface||batch_.size()!=0)r.rejectAutomaticOpaqueAoSource();
     // Kingston tile ground precedes open water.
-    r.drawCustomOpaque([this, &r, &grid, lh, prepared](gfx::Device& dev) {
+    if(tileSurface)r.drawCustomOpaque([this, &r, &grid, lh, prepared](gfx::Device& dev) {
         if(!prepared)refreshTiles(dev, grid, lh);
         r.lights.bind(2,1);
         SpriteLighting lighting;
@@ -618,7 +626,7 @@ void Rts2DView::submit(Renderer3D& r, const MapGrid& grid, float lh) {
         lighting.receiveShadows=r.shadowQuality()>=ShadowQuality::Medium;
         if (tileMesh_.vb.valid() && atlas_.valid()) batch_.drawMesh(dev, tileMesh_, atlas_.tex, r.viewProj(), defaults_.lit ? &lighting : nullptr);
     });
-    r.drawCustom([this, &r, &grid, lh, prepared](gfx::Device& dev) {
+    if(batch_.size()!=0)r.drawCustom([this, &r, &grid, lh, prepared](gfx::Device& dev) {
         if(!prepared)refreshTiles(dev, grid, lh);
         r.lights.bind(2, 1);   // unlit sprites: day/night tint + light map (lighting agent); the lit path rebinds its frame
         SpriteLighting lighting;
@@ -708,7 +716,9 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
         r.drawCustomShadow([this,&r](gfx::Device& dev) {
             secondaryBatch_.flushCasters(dev,r.lightViewProj());
         });
-    r.drawCustomOpaque([this,&r](gfx::Device& dev) {
+    const bool tileSurface=hasTiles()||tileMesh_.vb.valid();
+    if(tileSurface||secondaryBatch_.size()!=0)r.rejectAutomaticOpaqueAoSource();
+    if(tileSurface)r.drawCustomOpaque([this,&r](gfx::Device& dev) {
         r.lights.bind(2,1);
         SpriteLighting light;
         light.bind=[&r]{r.bindLitFrame();};
@@ -718,7 +728,7 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
             batch_.drawMesh(dev,tileMesh_,atlas_.tex,r.viewProj(),
                             defaults_.lit?&light:nullptr);
     });
-    r.drawCustom([this,&r](gfx::Device& dev) {
+    if(secondaryBatch_.size()!=0)r.drawCustom([this,&r](gfx::Device& dev) {
         r.lights.bind(2,1);
         SpriteLighting light;
         light.bind=[&r]{r.bindLitFrame();};

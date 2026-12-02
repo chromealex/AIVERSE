@@ -99,7 +99,9 @@ int aiverseMain(int argc, char** argv) {
             std::ifstream in(std::string(argv[1]) + "/engine/assets/materials/subsurface-presets.json", std::ios::binary);
             std::stringstream text; text << in.rdbuf();
             check(in.good() || !text.str().empty(), "preset JSON readable");
-            check(text.str() == kSubsurfacePresetsJson, "SubsurfacePresetsData.h matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
+            std::string json = text.str();
+            std::erase(json, '\r'); // a Windows checkout with core.autocrlf=true has CRLF; the header is LF
+            check(json == kSubsurfacePresetsJson, "SubsurfacePresetsData.h matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
         }
         // Skin preset reproduces the former VIVID skin constants at full scattering.
         const Subsurface skin = subsurfacePreset("skin");

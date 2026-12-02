@@ -27,6 +27,7 @@
 #include "GpuOwnedMemory.h"
 #include "graph/ShaderGraph.h"
 #include "graph/TextureGraphImagePins.h"
+#include "ModelAlphaCoverage.h"
 
 namespace aiverse::render {
 
@@ -188,12 +189,22 @@ struct Image {
     // Only configured before upload and owned by the model; the normal
     // TextureCache must never receive either reduced texture.
     bool virtualFallbackPreserveAlpha = false;
+    // Opt-in deterministic CPU-authored R8 mips for spatial ray coverage.
+    // Default keeps the existing backend-generated mip policy.
+    bool virtualAlphaExplicitMips = false;
     gfx::TextureHandle virtualAlphaMask;
     // Derived before first upload for ordinary uncompressed alpha-test base
     // images. Cache identity includes the threshold; source alpha is unchanged.
     bool preserveAlphaCoverage = true;
     uint8_t alphaCoverageThreshold = 0;
     bool alphaCoverageMipmaps = false;
+    // CPU alpha provenance of the actual uploaded colour or VT coverage texture.
+    std::shared_ptr<const ModelAlphaCoverage> rayAlphaCoverage;
+    gfx::TextureHandle rayAlphaTexture;
+    // Native producers updating a texture in place must invalidate this
+    // provenance on ALL aliases before changing its content/sampler.
+    // Prefer a new immutable texture lease for streaming and hot reload.
+    void invalidateRayAlphaCoverage() noexcept {rayAlphaCoverage.reset();rayAlphaTexture={};}
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
     bool proceduralGraphImage = false;

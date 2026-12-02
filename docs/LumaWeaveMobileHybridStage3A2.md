@@ -1,0 +1,3 @@
+# Stage 3A.2
+
+abbec3dd54174b5f81de1a1fe81e68da7fa0213f adds double-precision origin-relative grid mapping, signed floor division, level voxel scaling, cross-brick trilinear sampling and conservative unsigned step lower bound from exact 1-Lipschitz distance samples with declared error. Missing any corner returns unknown. Coordinates beyond safe double integer precision are rejected. Grid is Cartesian; planetary tangent frames, clipmap residency, tombstones, generation and GPU paths remain pending. Conservative bound assumes samples refer to the same geometry revision and true distance with bounded error; caller must ensure this. No builds/tests or main merge.

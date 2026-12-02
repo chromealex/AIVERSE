@@ -1,0 +1,3 @@
+# Stage 2E.22
+
+Commits c26a4c1af5d4dbef2534ee2b8109094575b8b06b, 7ef54ba0f9bb732f7f8d9bda5b3d69298d52a761, d2dafa53e17bfea7910ba19d57dbcc758cba5c34, 7c0293e5220e68870e77821aae33abd1dd27be84 introduce PostProcess::wantsSpecularGBuffer, use it for Renderer3D specular allocation, request it for configured hybrid SSR and forward through PrismaScreenLighting. Default delegates to existing RT request; no hardware RT activation added. Verify all MRT production/publication paths and device attachment limits; allocation hook alone does not establish backend execution. Native host activation, active-mode allocation and bandwidth optimizations remain pending. No builds/tests or main merge.

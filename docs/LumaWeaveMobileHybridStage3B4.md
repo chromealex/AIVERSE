@@ -1,0 +1,3 @@
+# Stage 3B.4
+
+52a63c4a71f1bc20ffb0b806e1fe34237c16995f adds explicit Metal/Vulkan RHI storage allocation, per-slot checked uploads, three page-table buffers, logical budget and fence-gated reuse/shutdown. Caller must mark residency slots for uploads and reads, publish only accepted uploads, and use table version only until next reuse (no persistent version lease yet). Failed table upload must not be used. Unknown fences quarantine versions until verified idle/shutdown. Budget excludes backend dynamic buffer versions and staging. No shader lookup or residency serialization yet. No builds/tests or main merge.

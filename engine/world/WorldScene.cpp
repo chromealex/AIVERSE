@@ -54,6 +54,10 @@ std::unique_ptr<render::Model> terrainModel(const ChunkCollision& collision,cons
 struct WorldScene::ModelCache { std::mutex mutex;std::map<std::string,std::weak_ptr<render::Model>> models; };
 WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures):assets_(WorldAssets::parse(manifest)),textures_(std::move(textures)),cache_(std::make_shared<ModelCache>()) {
     shareModels_=manifest.getBool("shareModels");
+    if(manifest.has("regionalAoBoundsCertified")&&
+       manifest["regionalAoBoundsCertified"].type()!=Json::Type::Bool)
+        throw JsonError("world.regionalAoBoundsCertified: expected boolean");
+    regionalAoBoundsCertified_=manifest.getBool("regionalAoBoundsCertified");
     overhang_=float(worldInteger(manifest,"meshOverhang",0,0,4096));
     uploadBytes_=size_t(worldInteger(manifest,"maxUploadBytes",16*1024*1024,1024,1024*1024*1024));
     // Static opt-in water snapshots are presentation-only; native ECS hosts
@@ -755,7 +759,101 @@ render::GpuOwnedMemoryStats WorldScene::ownedGpuMemoryStats(
     return counter.stats();
 }
 
+bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
+        const render::hybrid::HybridAoReceiverRegion& region,
+        Cell origin,int originCellSize,uint32_t* primitiveCount) const {
+    if(primitiveCount)*primitiveCount=0;
+    // All authored cells in the ray-support domain must be published.
+    // The full-scene path keeps its original all-manifest residency gate.
+    if(!primitiveBudget||primitiveBudget>1024||assets_.chunks.empty()||
+       resident_.empty()||resident_.size()>1024||!region.valid())
+        return false;
+    if(!region.enabled||assets_.chunks.size()==resident_.size()){
+        if(assets_.chunks.size()!=resident_.size())return false;
+        for(const auto& [cell,asset]:assets_.chunks){
+            (void)asset;
+            if(!resident_.contains(cell))return false;
+        }
+    }else{
+        // The manifest author must certify all unloaded mesh bounds as well
+        // as the loaded assets. prepare() checks rigid model bounds against
+        // meshOverhang when each asset is decoded. Do not treat unknown or
+        // unverified distant content as empty.
+        if(!regionalAoBoundsCertified_||originCellSize<=0)return false;
+        const double ox=double(origin.x)*originCellSize,oz=double(origin.z)*originCellSize;
+        if(std::abs(ox)>1e9||std::abs(oz)>1e9)return false;
+        const double support=double(region.halo)+overhang_;
+        const double minX=double(region.bounds[0])+ox-support;
+        const double minZ=double(region.bounds[1])+oz-support;
+        const double maxX=double(region.bounds[2])+ox+support;
+        const double maxZ=double(region.bounds[3])+oz+support;
+        // The asset map is ordered by X/Y/Z. Include touching cells and one
+        // conservative lower cell; do not enumerate absent grid coordinates.
+        const double size=assets_.cellSize;
+        const auto firstX=int32_t(std::clamp(std::floor(minX/size)-1.0,
+                            double(INT32_MIN),double(INT32_MAX)));
+        bool relevant=false;
+        for(auto it=assets_.chunks.lower_bound({firstX,0,INT32_MIN});
+            it!=assets_.chunks.end();++it){
+            const auto cell=it->first;
+            const double x=double(cell.x)*size,z=double(cell.z)*size;
+            if(x>maxX)break;
+            if(x+size<minX||z>maxZ||z+size<minZ)continue;
+            relevant=true;
+            if(!resident_.contains(cell))return false;
+        }
+        if(!relevant)return false;
+    }
+    // These optional presentation producers have independent coverage and
+    // deformation rules. Residency alone cannot certify their geometry.
+    if(terraForest_ || terraHorizon_ || vegetationTerrain_ ||
+       !replacedTerrainTiles_.empty() || !buildingRenderOwner_.expired() ||
+       !buildingRenderOwners_.empty() || nereidWater_.surfaceCount() ||
+       floodVisual_.cells() || cascades_.count() || confluences_.count())
+        return false;
+
+    uint32_t primitives=0;
+    size_t visitedNodes=0;
+    // Capture every resident draw, including off-camera or outside-region
+    // occluders. Only the receiver domain is clipped; no triangle truncation.
+    for(const auto& [cell,prepared]:resident_){
+        if(!assets_.chunks.contains(cell)||!prepared)return false;
+        const auto& chunk=*prepared;
+        for(const auto& instance:chunk.instances){
+            if(instance.model>=chunk.models.size())return false;
+            const auto& model=chunk.models[instance.model];
+            if(!model || !model->vb.valid() || !model->ib.valid() ||
+               !model->skins.empty() || !model->clips.empty() ||
+               model->nodes.size()!=model->bindWorld.size())
+                return false;
+            // Each instance submits every source node, even off camera.
+            // Node visits are separately bounded for degenerate assets.
+            if(model->nodes.size()>65536u-visitedNodes)return false;
+            visitedNodes+=model->nodes.size();
+            for(const auto& node:model->nodes){
+                if(node.skin>=0 || node.runtimeMutable)return false;
+                if(node.mesh<0)continue;
+                if(size_t(node.mesh)>=model->meshes.size())return false;
+                const auto& mesh=model->meshes[size_t(node.mesh)];
+                for(const auto& primitive:mesh.primitives){
+                    if(!primitive.indexCount || primitive.morphTargets ||
+                       !primitive.jointPalette.empty() || primitives>=primitiveBudget)
+                        return false;
+                    ++primitives;
+                }
+            }
+        }
+    }
+    if(primitiveCount)*primitiveCount=primitives;
+    return primitives!=0;
+}
+
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    // A native caller cannot accidentally certify an incomplete streamed
+    // world simply by opening the automatic capture before draw().
+    if(renderer.wantsAutomaticOpaqueAoGeometry() &&
+       !completeHybridAoCoverage(1024,renderer.automaticOpaqueAoReceiverRegion(),origin,size))
+        renderer.rejectAutomaticOpaqueAoSource();
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {

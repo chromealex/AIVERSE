@@ -298,6 +298,39 @@ public:
 
     // Native Scene must draw ONLY this active source for the cave shards.
     // The rest of the engine's terrain must still draw normally.
+    // Cross-check committed CPU slot epochs against the actual active GPU
+    // shard generations and one-model-per-nonempty-slot presentation.
+    // Includes empty tombstones; missing active scenes never certify void.
+    bool completeHybridAoSources(uint64_t sourceRevision,uint64_t generatorVersion,
+                                 int64_t spanCm,uint32_t primitiveBudget)const{
+        if(!sourceRevision||!generatorVersion||spanCm<=0||primitiveBudget>1024||
+           !pending_.empty()||catalog_.size()>1024||owners_.size()>1024)return false;
+        std::map<CaveShardKey,size_t,CaveShardLess> counts;
+        size_t total=0;
+        for(const auto& key:catalog_.committedKeys()){
+            const auto* c=catalog_.find(key);
+            if(!c||c->sourceRevision!=sourceRevision||c->generatorVersion!=generatorVersion||
+               c->preserveExactSurface||int64_t(c->resolution)*c->spacingCm!=spanCm)return false;
+            auto& count=counts[caveShardFor(key,catalog_.config())];
+            if(!c->mesh.indices.empty()){++count;if(++total>primitiveBudget)return false;}
+        }
+        for(const auto& [key,count]:counts){
+            auto it=owners_.find(key);
+            if(it==owners_.end()||!it->second||
+               !it->second->completeRigidAoSources(catalog_.lastShardRevision(key),count))return false;
+        }
+        for(const auto& [key,owner]:owners_)
+            if(owner&&!counts.contains(key)&&(owner->resident()||owner->hasStaged()))return false;
+        return true;
+    }
+    // Same committed stitched visual Model buffers as the normal cave draw.
+    // The caller already proved exact source coverage; do not use collision
+    // meshes, camera STRATA cuts or staged replacement scenes.
+    void drawCompleteHybridAo(render::Renderer3D& renderer){
+        for(auto& [key,gpu]:owners_){
+            (void)key;if(gpu)gpu->drawExactPlaced(renderer,render::mat4{});
+        }
+    }
     void draw(render::Renderer3D& renderer) {
         for(auto& [key,gpu]:owners_){
             (void)key;

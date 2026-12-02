@@ -1,0 +1,3 @@
+# Stage 3D.8.4.25
+
+Commit 72a25f2a7b8b67611286e8ee26e1b37288a8c14e adds checked Metal/Vulkan clipmap trace pipeline creation and dispatch with five storage buffers, 16-level limit, 1024-step limit and ray*step*level lookup budget. Validates declared buffer sizes, distinct handles and finite settings. Host must validate descriptor payload, immutable slot ownership and globally conservative distance bounds. CPU packing, persistent descriptor buffers, per-page revisions and native lighting integration pending. Five-slot Vulkan layout and shader compilation not verified. No builds/tests or main merge.

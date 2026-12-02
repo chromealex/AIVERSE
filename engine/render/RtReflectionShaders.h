@@ -25,6 +25,8 @@
 //   SSR hit, environment atlas; storage buffers 0/1 (bindings 12/13): RtMaterialGpu[], RtInstanceGpu[];
 //   uniform block binding 16 (RtReflectionUniforms); TLAS binding 17; set 1: bindless texture table.
 #pragma once
+#include "RtTraversalShaders.h"
+#include "RtGeometryShaders.h"
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
@@ -163,118 +165,12 @@ float rtrLightShadow(vec3 p, vec3 l, float d);
     s += rt::kRtHitGlsl;
     s += AIVERSE_GLSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
     s += R"(
-layout(set = 0, binding = 12, std430) readonly buffer RtMaterials { RtMaterial rtMaterials[]; };
-layout(set = 0, binding = 13, std430) readonly buffer RtInstances { RtInstance rtInstances[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtU32 { uint v[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtF32 { float v[]; };
-
-const uint RT_INST_MESH = 2u;
-const float RT_PI = 3.14159265359;
-
-struct RtVertexData { vec3 n; vec2 uv; vec4 t; vec4 c; };
-
-uint rtrIndex(RtInstance inst, uint prim, uint k) {
-    return RtU32(inst.indexAddress).v[inst.firstIndex + prim * 3u + k];
-}
-// Vertex attributes interpolated at barycentrics b (ModelVertex 60 B or MeshVertex 28 B).
-RtVertexData rtrFetch(RtInstance inst, uint prim, vec2 bc) {
-    vec3 w = vec3(1.0 - bc.x - bc.y, bc.x, bc.y);
-    RtF32 vf = RtF32(inst.vertexAddress);
-    RtU32 vu = RtU32(inst.vertexAddress);
-    uint strideWords = inst.vertexStride / 4u;
-    bool mesh = (inst.flags & RT_INST_MESH) != 0u;
-    RtVertexData d;
-    d.n = vec3(0.0); d.uv = vec2(0.0); d.t = vec4(0.0); d.c = vec4(0.0);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
-        d.n += w[k] * vec3(vf.v[base + 3u], vf.v[base + 4u], vf.v[base + 5u]);
-        if (mesh) {
-            d.c += w[k] * unpackUnorm4x8(vu.v[base + 6u]);
-        } else {
-            d.uv += w[k] * vec2(vf.v[base + 6u], vf.v[base + 7u]);
-            d.t += w[k] * vec4(vf.v[base + 8u], vf.v[base + 9u], vf.v[base + 10u], vf.v[base + 11u]);
-            d.c += w[k] * unpackUnorm4x8(vu.v[base + 12u]);
-        }
-    }
-    if (dot(d.n, d.n) < 1e-12) d.n = vec3(0.0, 1.0, 0.0);
-    if (dot(d.t.xyz, d.t.xyz) < 1e-12) d.t = vec4(1.0, 0.0, 0.0, 1.0);
-    d.t.w = d.t.w < 0.0 ? -1.0 : 1.0;
-    return d;
-}
-vec2 rtrUv(RtInstance inst, uint prim, vec2 bc) {
-    if ((inst.flags & RT_INST_MESH) != 0u) return vec2(0.0);
-    vec3 w = vec3(1.0 - bc.x - bc.y, bc.x, bc.y);
-    RtF32 vf = RtF32(inst.vertexAddress);
-    uint strideWords = inst.vertexStride / 4u;
-    vec2 uv = vec2(0.0);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
-        uv += w[k] * vec2(vf.v[base + 6u], vf.v[base + 7u]);
-    }
-    return uv;
-}
-
-// Bounds of a hit record (rt/fixes-m3): the row must be inside the instance table (glass.w rows) and its record
-// complete -- material inside the material table (ao.w), resolved vertex / index addresses, a vertex stride and the
-// primitive inside its index range. A TLAS instance without such a record (rejected / not yet written / stale row)
-// is ignored instead of read: on Apple M3 such reads faulted the GPU (museum hall 1).
-bool rtrRecordOk(uint row, uint prim) {
-    if (float(row) >= cb.glass.w) return false;
-    RtInstance inst = rtInstances[row];
-    return float(inst.materialIndex) < cb.ao.w && inst.vertexAddress != uvec2(0u) && inst.indexAddress != uvec2(0u) &&
-           inst.vertexStride >= 28u && prim < inst.indexCount / 3u;
-}
-// Front face of a hit from the triangle's own winding, independent of the API's facing convention (Metal's
-// intersector and instance winding options vs Vulkan's object-space rule and FLIP_FACING): engine front faces are
-// counter-clockwise seen from outside, so the object-space face normal cross(p1 - p0, p2 - p0), taken to world
-// space by the normal matrix (exact for mirrored transforms too), points out of the front side. `d` is the world
-// ray direction. The same function in the MSL kernel.
-bool rtrFrontFace(RtInstance inst, uint prim, vec3 d) {
-    if (inst.materialIndex == 0xFFFFFFFFu || inst.vertexAddress == uvec2(0u)) return true;   // vacated row: no record
-    RtF32 vf = RtF32(inst.vertexAddress);
-    uint strideWords = inst.vertexStride / 4u;
-    vec3 q[3];
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
-        q[k] = vec3(vf.v[base], vf.v[base + 1u], vf.v[base + 2u]);
-    }
-    vec3 c = cross(q[1] - q[0], q[2] - q[0]);
-    vec3 ng = vec3(dot(inst.normalRow[0].xyz, c), dot(inst.normalRow[1].xyz, c), dot(inst.normalRow[2].xyz, c));
-    return dot(ng, d) <= 0.0;
-}
-
-struct RtrHit { bool hit; float t; uint custom; uint prim; vec2 bc; bool front; };
-
-// Nearest hit. Non-opaque candidates (alpha-tested instances, mask bit2) are accepted only when
-// their material passes the alpha test at the candidate point.
-RtrHit rtrTrace(vec3 o, vec3 d, float tMax, uint cullMask, bool anyHit) {
-    rayQueryEXT q;
-    uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
-    rayQueryInitializeEXT(q, scene, flags, cullMask, o, 0.0, d, tMax);
-    while (rayQueryProceedEXT(q)) {
-        if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
-            uint c = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-            uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
-            bool accept = rtrRecordOk(c, prim);
-            if (accept) {
-                RtInstance inst = rtInstances[c];
-                RtMaterial m = rtMaterials[inst.materialIndex];
-                vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
-                accept = rtAlphaTest(m, inst, rtrUv(inst, prim, bc), 0.0);
-            }
-            if (accept) rayQueryConfirmIntersectionEXT(q);
-        }
-    }
-    RtrHit h;
-    h.hit = rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-    h.t = h.hit ? rayQueryGetIntersectionTEXT(q, true) : 0.0;
-    h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
-    h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
-    h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    if (h.hit && !rtrRecordOk(h.custom, h.prim)) h.hit = false;   // opaque instance without a record: not traced
-    h.front = h.hit && !anyHit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;   // shadow rays need no facing
-    return h;
-}
+)" ;
+    s += kRtGeometryGlsl;
+    s += R"(
+)" ;
+    s += kRtTraversalGlsl;
+    s += R"(
 
 float rtShadowVisibility(vec3 p, vec3 l) {
     return rtrTrace(p, l, 1.0e4, 5u, true).hit ? 0.0 : 1.0;

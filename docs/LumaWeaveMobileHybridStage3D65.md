@@ -1,0 +1,3 @@
+# Stage 3D.6.5
+
+Commit e17cdcd9f2e4b646cfed9ca12d71f65bf5d02d40 adds Metal/Vulkan reduction and packed quantization kernels with checked RHI dispatch. Reduction is serial reference maximum/invalid count; quantization parallel per word uses host-selected scale and floor, with 0x8000 invalid sentinel. Consumer must reject sentinel and account FP32 division/reconstruction error. No automatic GPU scale selection, parallel reduction, direct GPU page publication or runtime ownership yet. Fixed scale permits encoding without readback but publication validity still requires handling invalid samples. No builds/tests or main merge. Next GPU job lifetime and parallel reduction/publication.

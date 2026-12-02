@@ -1,0 +1,5 @@
+# Stage 2D — GPU traversal helpers
+
+Implementation: 81b4ae12ddfb7b9d162ce81eb66f31c763c1b35c. Header engine/render/LumaWeaveHybridScreenShaders.h provides MSL and GLSL helper source, not standalone dispatch kernels.
+
+Contract: vertically packed RG32F depth atlas, ceil-sized levels, normalized device depth, projected endpoints in base pixels, start inside viewport, valid level count 1..15, positive bounded budget, finite inputs, nonnegative thickness. GLSL caller declares hybridDepthAtlas sampler before helper. Host must pack levels from Stage 2C or adapt reduction to atlas regions, check texture extent limits, and synchronize. Output float4: status, segment t, edge confidence, visits. Stackless traversal descends on overlap and advances across cell boundaries otherwise. Small forward bias can miss grazing intersections; CPU parity not established. Offscreen starts require clipping. No shader compilation, GPU dispatch, RHI integration or tests performed. Next: atlas layout and dispatch contract, standalone kernels, RHI integration, GLES compatibility and CPU/GPU parity. No main merge.

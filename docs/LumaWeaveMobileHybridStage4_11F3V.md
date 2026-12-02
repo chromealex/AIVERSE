@@ -1,0 +1,3 @@
+# Stage 4.11F.3V
+
+bcf526ddd8d5b1e63b27e3bf239c4c63fd2a526e adds sorted 32-byte GPU cells and packed uint indices with global prefix, logical budget and exact float spacing requirement. c40a262841ccb7d1f150b470af23585a500b2ab4 adds shared MSL/GLSL binary search helper, invalid coordinate sentinel and bounded 32 iterations. GLSL caller must declare ddgiLightCells after struct and before helper use (source assembly needs splitting or adjustment). Float cell boundary parity needs conservative handling before production. No GPU buffer owner, dispatch integration, directional/zero-light runtime or tests/main merge.

@@ -764,7 +764,7 @@ VkPipeline VulkanDevice::pipelineFor(
     auto ds = vkStruct<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
     ds.depthTestEnable = d.depthTest && depth != VK_FORMAT_UNDEFINED;
     ds.depthWriteEnable = d.depthWrite && depth != VK_FORMAT_UNDEFINED;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    ds.depthCompareOp = d.depthEqualOnly?VK_COMPARE_OP_EQUAL:VK_COMPARE_OP_LESS_OR_EQUAL;
     VkPipelineColorBlendAttachmentState ba[kMaxRenderTargetColors]{};
     for (int i = 0; i < colorCount; ++i) {
         blendState(d.blend, ba[i]);

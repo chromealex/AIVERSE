@@ -89,7 +89,15 @@ in vec3 v_col;
 in vec2 v_uv;
 in vec4 v_splat;
 in float v_sea;
-out vec4 o_color;
+layout(location=0) out vec4 o_color;
+#if PLANET_AO_REPLAY
+layout(location=1) out vec4 o_surface;
+layout(location=2) out vec4 o_indirectDiffuse;
+vec2 planetOct(vec3 n){
+    n/=max(abs(n.x)+abs(n.y)+abs(n.z),1e-8);
+    return n.z>=0.0?n.xy:(1.0-abs(n.yx))*vec2(n.x>=0.0?1.0:-1.0,n.y>=0.0?1.0:-1.0);
+}
+#endif
 
 #if PLANET_TIER >= 1
 vec3 triplanar(sampler2D t, vec3 q, vec3 bw) { return texture(t, q.zy).rgb * bw.x + texture(t, q.xz).rgb * bw.y + texture(t, q.xy).rgb * bw.z; }
@@ -169,6 +177,18 @@ void main() {
         alpha = mix(alpha, 1.0, a);
     }
     o_color = vec4(outc, alpha);
+#if PLANET_AO_REPLAY
+    o_surface=vec4(0.0);o_indirectDiffuse=vec4(0.0,0.0,0.0,-1.0);
+    if(AIVERSE_HDR!=0&&!ocean&&p_opts.z<=0.5){
+        // Ambient diffuse ONLY, through the same linear fog/haze attenuation.
+        // Keep sun, dynamic lights, specular and the artistic rim unchanged.
+        vec3 diffuse=base*amb*exp(-dist*u_fog.w)*(1.0-(1.0-exp(-dist*p_opts.w))*0.6);
+        if(all(greaterThanEqual(diffuse,vec3(0.0)))&&all(lessThanEqual(diffuse,vec3(65504.0)))&&all(lessThanEqual(diffuse,outc))){
+            o_surface=vec4(planetOct(n),0.8,0.0);
+            o_indirectDiffuse=vec4(diffuse,1.0);
+        }
+    }
+#endif
 }
 )";
 
@@ -213,7 +233,17 @@ static float3 triplanar(texture2d<float> t, sampler s, float3 q, float3 bw) {
     return t.sample(s, q.zy).rgb * bw.x + t.sample(s, q.xz).rgb * bw.y + t.sample(s, q.xy).rgb * bw.z;
 }
 #endif
-fragment float4 fs_main(VOut in [[stage_in]], constant PU0& u [[buffer(1)]], constant U1& f [[buffer(2)]],
+#if PLANET_AO_REPLAY
+struct PlanetAoOut { float4 color [[color(0)]];float4 surface [[color(1)]];float4 indirectDiffuse [[color(2)]]; };
+static float2 planetOct(float3 n){
+    n/=max(abs(n.x)+abs(n.y)+abs(n.z),1e-8f);
+    return n.z>=0.0f?n.xy:(1.0f-abs(n.yx))*float2(n.x>=0.0f?1.0f:-1.0f,n.y>=0.0f?1.0f:-1.0f);
+}
+fragment PlanetAoOut fs_main(
+#else
+fragment float4 fs_main(
+#endif
+                        VOut in [[stage_in]], constant PU0& u [[buffer(1)]], constant U1& f [[buffer(2)]],
                         depth2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],
                         constant LightU& l [[buffer(3)]], texture2d<float> tex1 [[texture(1)]], sampler s1 [[sampler(1)]],
                         texture2d<float> tex2 [[texture(2)]], sampler s2 [[sampler(2)]],
@@ -295,7 +325,19 @@ fragment float4 fs_main(VOut in [[stage_in]], constant PU0& u [[buffer(1)]], con
         outc = mix(outc, u.fogColor.rgb, a);
         alpha = mix(alpha, 1.0, a);
     }
+    #if PLANET_AO_REPLAY
+    PlanetAoOut result{float4(outc,alpha),float4(0.0f),float4(0.0f,0.0f,0.0f,-1.0f)};
+    if(AIVERSE_HDR!=0&&!ocean&&u.opts.z<=0.5f){
+        float3 diffuse=base*amb*exp(-dist*f.fog.w)*(1.0f-(1.0f-exp(-dist*u.opts.w))*0.6f);
+        if(all(diffuse>=float3(0.0f))&&all(diffuse<=float3(65504.0f))&&all(diffuse<=outc)){
+            result.surface=float4(planetOct(n),0.8f,0.0f);
+            result.indirectDiffuse=float4(diffuse,1.0f);
+        }
+    }
+    return result;
+    #else
     return float4(outc, alpha);
+    #endif
 }
 )";
 

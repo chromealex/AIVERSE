@@ -1,0 +1,3 @@
+# Stage 3D.6.3
+
+Commit 1cfbf9a3d3b6228ce2f25c316a1880e91fa9af8e adds shared FP32 BVH nearest-distance traversal for Metal and Vulkan, AABB pruning, near-first traversal, 64-entry private stack, node/triangle index checks and per-sample visit limit. Negative output is unknown, not interior distance. Host must validate extents, finite inputs, dispatch counts and conservative arithmetic error; floating point pruning requires validation. Work helper bounds node visits, each leaf up to eight triangles. RHI dispatch, GPU quantization and actual execution remain pending. No builds/tests or main merge.

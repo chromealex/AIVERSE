@@ -1,0 +1,3 @@
+# Stage 3D.8.3.1
+
+Commit cae19d5c5896493161163e3f9c212b4bc1f4971f adds regional Y-up bilinear heightfield with bounded sample storage and global slope bound. Returns unsigned lower and upper distance bounds within patch footprint; lower = vertical separation / hypot(1,slope), upper = vertical separation. Host must subtract numerical and source approximation error, account for neighbouring patches and unknown coverage. Not exact signed distance; cannot directly replace exact samples in existing quantization without accounting for interval width. No native TerraWeave adapter, planet mapping or GPU kernels yet. No builds/tests or main merge.

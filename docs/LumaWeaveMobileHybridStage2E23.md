@@ -1,0 +1,3 @@
+# Stage 2E.23
+
+Runtime bd5cab9566788a34f3f665e2bb9f65c41eddaf3f; coordinator ced2aabef769b07b4b67fba23a54f66de5c588d0. Allocate only requested RGBA16F outputs, retain shared RGBA32F hits, include mask in reuse identity, reject unallocated modes, count actual retirement handles. Fix preexisting invalid std::array.valid() call. Logical output cost 16+8*N bytes/pixel, versus 40 previously; one effect saves 16 bytes/pixel. Mask changes require completion-gated reallocation. Depth hierarchy cost unchanged. Metal/Vulkan share runtime. No builds/tests or main merge. Next: reduce depth duplication and output formats, edge-aware upsample, native activation.

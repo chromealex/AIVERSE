@@ -1,0 +1,3 @@
+# Stage 2E.15
+
+Commit 84911f9f976743b4ea8e1edbd2f7ca267c62e2bf updates HybridViewRuntime to build and pack depth once, then dispatch selected modes using a bitmask (1 reflection, 2 indirect, 4 contact). Separate RGBA16F outputs and shared RGBA32F hit scratch; result(mode) replaces result(). Publication is all-or-nothing on successful encoding. Logical output budget is 40 bytes per output pixel; all three outputs allocated even when modes disabled. Retirement includes all five non-depth textures. Host must ensure read/write ordering between effects and final consumers. Renderer wiring, pipeline ownership, global budget and GPU validation remain pending. No builds/tests or main merge.

@@ -1,0 +1,3 @@
+# Stage 4.5B
+
+4420decdbd1203cfd76bfa8f4f41fce6e3c64eb2 adds checked Metal/Vulkan temporal dispatch, distinct history/fresh/destination validation, full atlas texel budget, temporal policy validation and paired logical history publication state with geometry/lighting revision reset. Caller must invoke both atlas passes and publish only on success, validate actual dimensions, manage resource fences and invalidate on failed submission. State tracks encoding, not GPU completion. Full atlas bandwidth optimization and resource owner pending. No builds/tests or main merge. Next: resource ownership and probe relocation.

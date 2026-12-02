@@ -1,0 +1,3 @@
+# Stage 4.10
+
+c9769902d852ff45fdb06fc7cb562a192c319491 adds shared MSL/GLSL eight-probe trilinear irradiance sampling with relocation offsets, normal bias, facing weight, directional visibility and confidence. Output RGB is unweighted irradiance estimate, A is aggregate confidence. Host must supply seam-aware atlas loads and enabled/offset metadata macros, validate dimensions >=2, positive spacing/range/variance/exponent and normalized finite normals. No standalone GPU kernel, cascade blend or PBR integration yet. No builds/tests or main merge. Next: concrete atlas sampling and cascade blending.

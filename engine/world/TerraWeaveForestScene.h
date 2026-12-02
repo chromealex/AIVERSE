@@ -211,7 +211,14 @@ public:
             for (const world::Cell& cell : asyncCatalog_)
                 async_->remove(cell, [](world::Cell) {});
             asyncCatalog_.clear();
+#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
             std::atomic_store_explicit(&asyncSnapshot_, captureSnapshot(), std::memory_order_release);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
         }
     }
 
@@ -731,7 +738,14 @@ public:
             async_.reset();
             asyncCatalog_.clear();
         }
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
         std::atomic_store_explicit(&asyncSnapshot_, std::shared_ptr<const GenerationSnapshot>{}, std::memory_order_release);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
     }
     ~TerraWeaveForestScene() { shutdownAsync(); }
     const ArborForestAdapter& adapter() const { return adapter_; }
@@ -855,7 +869,14 @@ private:
         residentStarted_ = true;
         observer_ = camera;
         if (!async_) {
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
             std::atomic_store_explicit(&asyncSnapshot_, captureSnapshot(), std::memory_order_release);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
             world::StreamLimits limits;
             limits.residentChunks = settings_.maxResidentChunks;
             limits.residentBytes = asyncReservation_ * settings_.maxResidentChunks;
@@ -864,7 +885,14 @@ private:
                 limits, asyncReservation_ * (settings_.maxPendingJobs + 1u),
                 settings_.maxPendingJobs,
                 [this](world::Cell cell) -> world::AsyncChunkStream::Payload {
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
                     const auto snap = std::atomic_load_explicit(&asyncSnapshot_, std::memory_order_acquire);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
                     if (!snap) return {};
                     auto result = std::make_shared<PreparedPatch>();
                     result->revision = snap->revision;

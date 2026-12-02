@@ -225,8 +225,10 @@ VkBufferUsageFlags VulkanDevice::bufferUsage(BufferType t) const {
     // writable by compute. Legacy CPU-authored indirect buffers still work.
     VkBufferUsageFlags u = VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                            VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    if (t == BufferType::Index) u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-    if (t == BufferType::Vertex) u |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    // Ordinary geometry is also a read-only compute source for software BVH
+    // and deformation. Keep the existing vertex/index input usage.
+    if (t == BufferType::Index) u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (t == BufferType::Vertex) u |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     // GlobalGeometryPool uses ONE Storage page as vertex AND index input.
     // Do not regress that existing pooled-geometry addressing contract.
     // Storage also carries INDIRECT usage: compute-authored draw arguments
@@ -1258,7 +1260,8 @@ void VulkanDevice::destroySampler(SamplerHandle handle) {
 bool VulkanDevice::bufferInfo(BufferHandle h, BufferInfo& out) const {
     const auto* b = buffers_.get(h.id);
     if (!b) return false;
-    out = {b->size,uint32_t(b->versions.size())};
+    out = {b->size,uint32_t(b->versions.size()),
+        bool(bufferUsage(b->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)&&b->size<=gpuProps_.limits.maxStorageBufferRange};
     return true;
 }
 

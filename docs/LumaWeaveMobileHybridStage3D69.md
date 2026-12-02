@@ -1,0 +1,3 @@
+# Stage 3D.6.9
+
+Commit ca01941233541c69f244d04552eed8a8ded3c6bb adds Metal/Vulkan page publication shader sources. Requires inactive writable snapshot, unique host reservation with flags=2, matching slot/generation/revision, validated buffer extents and wordOffset equal to slot times wordsPerBrick. Scans packed words for invalid sentinel, validates metadata and writes scale/error before resident flag. Caller must order all passes and consumers, prevent concurrent page access, validate pageCount against actual buffer and prevent index overflow. Error adds twice scale but caller must supply conservative arithmetic/source error. No RHI dispatch wrapper, GPU arena allocation, reservation writer or automatic orchestration yet. No builds/tests or main merge.

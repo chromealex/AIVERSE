@@ -34,7 +34,7 @@ void ComputerPlayer::send(Simulation& sim, Command c) {
 
 void ComputerPlayer::update(Simulation& sim) {
     auto* m = dynamic_cast<GameCore*>(&sim.module());
-    if (!m || m->rules().scriptedAI) return;
+    if (!m || m->systems() || m->rules().scriptedAI) return;   // host systems (actor, voxel): no grid state to play
     if (const AIControllerKind* k = m->aiKind()) {   // a registered controller keeps its own clock (every tick)
         if (!ctl_.p) { ctl_.p = k->create(player_, rng_.state()); ctlKind_ = k->name; }
         ctl_.p->update(sim);

@@ -1,0 +1,3 @@
+# Stage 2E.26
+
+Commit eb4a26c673a7dd9d944d335da25277ad37a065eb adds Metal and Vulkan streaming depth kernels and dispatch orchestration. Base depth normalizes directly into atlas; first reduction reads original depth; subsequent levels alternate scratch images and pack before reuse. Logical extents bound odd-size reductions. Caller owns scratch allocation, pipeline, physical extent validation and inter-dispatch synchronization. Native Metal depth texture binding and Vulkan storage barriers require verification. Existing view runtime still uses old hierarchy; next stage wires streaming allocation and pipeline lifecycle. No builds/tests or main merge.

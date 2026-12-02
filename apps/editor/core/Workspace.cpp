@@ -519,6 +519,18 @@ void Workspace::startTool(const std::string& args, const std::string& label, boo
                  "$ aiversebuild " + args, label);
 }
 
+static const char* const kCannotCancel = "this run cannot be cancelled here (a command started from a console window)";
+
+bool Workspace::cancelBuild() {
+    std::lock_guard<std::mutex> lk(buildMutex_);
+    // past EOF the command's own result stands; before it starts, one Cancel is applied when it opens
+    if (!building_ || buildReadDone_ || (buildCancelled_ && !buildPipe_)) return false;
+    // a second Cancel while it still runs escalates (SIGKILL on macOS/Linux)
+    if (buildPipe_ && !shellCancel(buildPipe_, buildCancelled_)) throw std::runtime_error(kCannotCancel);
+    buildCancelled_ = true;   // the run ends with === CANCELLED === once its processes are gone
+    return true;
+}
+
 void Workspace::appendBuildLog(const std::string& line) {
     if (building_) return;
     std::lock_guard<std::mutex> lk(buildMutex_);
@@ -547,6 +559,7 @@ Json Workspace::buildLogChunk(int64_t requestedFrom, int64_t expectedRun) {
     out.set("runs", Json::number(int64_t(runs)));
     out.set("running", Json::fromBool(running));
     out.set("exitCode", Json::number(int64_t(buildRc_)));
+    out.set("cancelled", Json::fromBool(buildCancelled_));
     out.set("label", Json::string(runLabel_));
     out.set("logFile", Json::string(logFile_));
     return out;
@@ -566,19 +579,30 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         building_ = true;
         buildLog_ = shown + "\n";
         buildRc_ = 0;
+        buildCancelled_ = false;
+        buildReadDone_ = false;
         runLabel_ = label;
         logFile_ = logFile.string();
     }
     buildThread_ = std::thread([this, cmd, logFile, keep] {
         std::ofstream lf(logFile);
         { std::lock_guard<std::mutex> lk(buildMutex_); lf << buildLog_; }
-#if defined(_WIN32)
         FILE* p = shellOpen(cmd);
-#else
-        FILE* p = popen(cmd.c_str(), "r");
-#endif
-        if (!p) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += "cannot start: " + cmd + "\n"; buildRc_ = -1; }
+        if (!p) {
+            std::lock_guard<std::mutex> lk(buildMutex_);
+            buildLog_ += "cannot start: " + cmd + "\n"; buildRc_ = -1;
+            buildCancelled_ = false; buildReadDone_ = true;
+        }
         else {
+            {
+                std::lock_guard<std::mutex> lk(buildMutex_);
+                buildPipe_ = p;
+                if (buildCancelled_ && !shellCancel(p)) {   // cancelled before it started, and it went to _popen
+                    buildCancelled_ = false;
+                    buildLog_ += std::string(kCannotCancel) + "\n";
+                    lf << kCannotCancel << "\n";
+                }
+            }
             char buf[1024];
             std::string line;
             while (std::fgets(buf, sizeof buf, p)) {
@@ -592,16 +616,20 @@ void Workspace::startCommand(const std::string& command, const std::string& show
                 lf.flush();
             }
             if (!line.empty()) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += lastSegment(line); lf << lastSegment(line); }
-#if defined(_WIN32)
+            { std::lock_guard<std::mutex> lk(buildMutex_); buildPipe_ = nullptr; buildReadDone_ = true; }   // cancelBuild no longer reaches p
             int rc = shellClose(p);
-#else
-            int rc = pclose(p);
+#if !defined(_WIN32)
             if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
 #endif
             std::lock_guard<std::mutex> lk(buildMutex_);
+            // a cancel that came after the command had already succeeded changes nothing
+            if (rc == 0) buildCancelled_ = false;
+            // cancelled: never 0, so callers that check the exit code do not take it for a finished build
+            if (buildCancelled_) rc = 143;
             buildRc_ = rc;
-            buildLog_ += rc == 0 ? "\n=== OK ===\n" : "\n=== FAILED ===\n";
-            lf << (rc == 0 ? "\n=== OK ===\n" : "\n=== FAILED ===\n");
+            const char* status = buildCancelled_ ? "\n=== CANCELLED ===\n" : rc == 0 ? "\n=== OK ===\n" : "\n=== FAILED ===\n";
+            buildLog_ += status;
+            lf << status;
         }
         lf.close();
         std::error_code ec;
@@ -2093,8 +2121,16 @@ void Workspace::registerCoreOps() {
         if (log.size() > tail) log = "..." + log.substr(log.size() - tail);
         Json r = Json::object();
         r.set("running", Json::fromBool(building_));
-        r.set("exitCode", Json::number(int64_t(buildRc_)));
+        r.set("exitCode", Json::number(int64_t(buildResult())));
+        r.set("cancelled", Json::fromBool(buildCancelled()));
         r.set("log", str(log));
+        return r;
+    });
+    add("build_cancel", "Cancel the running build (build_start, toolchain_install, native_build): stops its whole process tree. "
+        "build_status then reports cancelled: true and the log ends with === CANCELLED ===.", R"({"properties": {}})", [this](const Json&) {
+        Json r = ok();
+        r.set("cancelled", Json::fromBool(cancelBuild()));
+        r.set("summary", str(building_ ? "Сборка отменяется" : "Сборка не запущена"));
         return r;
     });
 

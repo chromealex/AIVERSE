@@ -1,0 +1,3 @@
+# Stage 3D.4
+
+Commit 2acadc12133b1ec06401661fb4992fb6ce987173 adds CPU unsigned brick generation from nearest-surface BVH, ghost samples, sample/visit budgets, FP32 conversion error, conservative trilinear Lipschitz bound and INT16 scale selection. Publishes to pool with rollback on failure. Uses unsigned distance for mixed/open geometry; signed classifier is not integrated. Caller must supply complete relevant geometry, correct region/grid identity and source/numeric error bound. No automatic page publication, GPU generation or tests yet. Next Metal/Vulkan generation kernels and shared ABI. No main merge.

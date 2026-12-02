@@ -161,10 +161,11 @@ float clampf(double v, double lo, double hi) { return float(v < lo ? lo : v > hi
 
 uint64_t quantizeAxis(const FieldLayout& f, float v) {
     if (!std::isfinite(v)) return 0;
-    double q = std::llround((double(v) - f.min) / f.precision);
+    // clamp before rounding: llround of a value outside long long range is UB (MSVC gives 0, glibc LLONG_MIN)
+    double q = (double(v) - f.min) / f.precision;
     if (q < 0) q = 0;
     if (q > double(f.steps)) q = double(f.steps);
-    return uint64_t(q);
+    return uint64_t(std::llround(q));
 }
 float dequantizeAxis(const FieldLayout& f, uint64_t q) {
     if (q > f.steps) q = f.steps;

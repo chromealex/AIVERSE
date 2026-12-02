@@ -1,0 +1,3 @@
+# Stage 3B.9
+
+946bd937030600fe181c9c6167020ad58b6591dd adds Metal/Vulkan compute creation, ray/hit allocation and checked batch dispatch with alias checks, uniform validation and ray-step budget. Vulkan dispatchInternal uses ceil(x/64), matching kernel local_size_x=64. Caller supplies true buffer capacities, same device, current valid table version, finite ray data and marks residency slots; these are not independently verified. Ray/hit and pipeline lifetime remains caller-owned. No actual application invocation or shader compilation. Next: residency serialization, version leases and end-to-end runtime, then hybrid integration. No builds/tests or main merge.

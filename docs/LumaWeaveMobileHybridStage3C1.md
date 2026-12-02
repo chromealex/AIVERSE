@@ -1,0 +1,3 @@
+# Stage 3C.1
+
+b6edec79351bb4bb69f2b6947549dea509014da6 adds opt-in dense ray export from fused Hi-Z shader, same origin/direction/seed, validity in origin.w and distance in direction.w; rejects invalid surface guide. e0877c4d0ed8132975fc27c73fa177f3b4f7c521 adds optional pipeline and dispatch arguments. Caller must pair export-enabled pipeline with valid ray buffer and true capacity. SDF kernel does not yet consume validity/distance fields or transform camera-relative coordinates into SDF frame. No fallback queue or native activation yet. Vulkan fused 8x8 dispatch mismatch with existing 64x1 RHI remains to be fixed. No builds/tests or main merge.

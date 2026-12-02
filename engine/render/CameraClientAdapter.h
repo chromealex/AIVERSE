@@ -85,13 +85,13 @@ public:
              class AfterScene=std::nullptr_t>
     CameraExecutionResult renderPrepared(const PreparedFrame& frame,
             CameraVisualFrameId id,float dt,SubmitFn&& submit,
-            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr) {
+            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
         if(!loaded_ || !id.valid())return {};
         auto visual=makeCameraVisualFrame(frame,id,std::forward<SubmitFn>(submit));
         return host_.render(++frame_,id.seconds,dt,
             [&](const EcsCameraView& camera,Renderer3D& renderer) {
                 (void)visual.submit(camera,renderer);
-            },renderOrigin,std::forward<AfterScene>(afterScene));
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
     // Owner-frame hook before any new scene/camera submissions.
     void collectRetiredTargets() {host_.collectRetiredTargets();}

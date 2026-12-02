@@ -1,0 +1,3 @@
+# Stage 4.11F.3Q
+
+7115de63a3dbb7ec8be25f2b464ad4c328b40859 changes reduction ABI to two float4 records per surfel (RGB sum, known energy; total energy). 2bdf1e970ccfb19b2428d9e28386b03e65337856 adds Metal/GLSL accumulation/reset and publication into distinct surfel buffer. Confidence uses aggregate energy; incomplete lighting conservatively invalidates albedo confidence, including emissive contribution. Caller must reset first batch, cover all light batches exactly once, preserve original material source, initialize untouched records, and synchronize. Cache owner swap/revision publication and orchestration remain pending. No builds/tests or main merge.

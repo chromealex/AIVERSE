@@ -12,6 +12,8 @@
 // Vertex / index buffers addressed by the instance records are made resident with
 // Device::useComputeBuffers before the dispatch.
 #pragma once
+#include "RtTraversalShaders.h"
+#include "RtGeometryShaders.h"
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
@@ -69,117 +71,12 @@ static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, flo
     s += R"(
 // Same 112-byte record as RtInstance, read with Metal 3 GPU-address pointers (MTLBuffer.gpuAddress written by
 // the CPU into vertexAddress / indexAddress).
-struct RtInstanceRef {
-    float4 normalRow[3];
-    float4 tint;
-    const device float* vtx; const device uint* idx;
-    uint materialIndex; uint mask; uint firstIndex; uint indexCount;
-    uint baseVertex; uint vertexStride; uint flags; uint reserved;
-};
-constant uint RT_INST_MESH = 2u;
-constant float RT_PI = 3.14159265359f;
-struct RtVertexData { float3 n; float2 uv; float4 t; float4 c; };
-#define RTR_SCENE RTR_TRACE, \
-    constant LightU& lights, texture2d<float> lightTex, constant GiDynamicU& gi, texture2d<float> giTex, \
-    constant U1& probes, texture2d<float> probeAtlas, const device uint4* lumaData
-#define RTR_SCENE_ARGS RTR_TRACE_ARGS, lights, lightTex, gi, giTex, probes, probeAtlas, lumaData
-
-static uint rtrIndex(const device RtInstanceRef& r, uint prim, uint k) {
-    return r.idx[r.firstIndex + prim * 3u + k];
-}
-static RtVertexData rtrFetch(const device RtInstanceRef& r, uint prim, float2 bc) {
-    float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
-    const device uint* vu = reinterpret_cast<const device uint*>(r.vtx);
-    uint strideWords = r.vertexStride / 4u;
-    bool mesh = (r.flags & RT_INST_MESH) != 0u;
-    RtVertexData d;
-    d.n = float3(0.0f); d.uv = float2(0.0f); d.t = float4(0.0f); d.c = float4(0.0f);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
-        d.n += w[k] * float3(r.vtx[base + 3u], r.vtx[base + 4u], r.vtx[base + 5u]);
-        if (mesh) {
-            d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 6u]);
-        } else {
-            d.uv += w[k] * float2(r.vtx[base + 6u], r.vtx[base + 7u]);
-            d.t += w[k] * float4(r.vtx[base + 8u], r.vtx[base + 9u], r.vtx[base + 10u], r.vtx[base + 11u]);
-            d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 12u]);
-        }
-    }
-    if (dot(d.n, d.n) < 1e-12f) d.n = float3(0.0f, 1.0f, 0.0f);
-    if (dot(d.t.xyz, d.t.xyz) < 1e-12f) d.t = float4(1.0f, 0.0f, 0.0f, 1.0f);
-    d.t.w = d.t.w < 0.0f ? -1.0f : 1.0f;
-    return d;
-}
-static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
-    if ((r.flags & RT_INST_MESH) != 0u) return float2(0.0f);
-    float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
-    uint strideWords = r.vertexStride / 4u;
-    float2 uv = float2(0.0f);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
-        uv += w[k] * float2(r.vtx[base + 6u], r.vtx[base + 7u]);
-    }
-    return uv;
-}
-static const device RtInstanceRef& rtrRef(const device RtInstance* instances, uint row) {
-    return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
-}
-// Bounds of a hit record (the GLSL rtrRecordOk): row inside the instance table, material inside the material
-// table, resolved addresses, stride, primitive inside its index range. Records the kernel cannot read are not traced.
-static bool rtrRecordOk(uint2 bounds, const device RtInstance* instances, uint row, uint prim) {
-    if (row >= bounds.x) return false;
-    const device RtInstanceRef& r = rtrRef(instances, row);
-    return r.materialIndex < bounds.y && r.vtx != nullptr && r.idx != nullptr && r.vertexStride >= 28u &&
-           prim < r.indexCount / 3u;
-}
-// Front face from the triangle's winding (the GLSL rtrFrontFace). is_*_triangle_front_facing() is not used: it
-// depends on the intersector winding (default clockwise) combined with the instance option
-// TriangleFrontFacingWindingCCW (gfx::metalInstanceOptions), and on Apple M3 it reported the outside of engine (CCW)
-// triangles as back faces: hit normals flipped, sun-lit faces shaded as unlit, RT reflections darker than raster
-// and SSR, unlit faces lit (rt/fixes-m3, docs/handoffs/rt-fixes-m3-2026-11-30.md).
-static bool rtrFrontFace(const device RtInstanceRef& r, uint prim, float3 d) {
-    if (r.materialIndex == 0xFFFFFFFFu || r.vtx == nullptr) return true;   // vacated row: no record
-    uint strideWords = r.vertexStride / 4u;
-    float3 q[3];
-    for (uint k = 0u; k < 3u; ++k) {
-        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
-        q[k] = float3(r.vtx[base], r.vtx[base + 1u], r.vtx[base + 2u]);
-    }
-    float3 c = cross(q[1] - q[0], q[2] - q[0]);
-    float3 ng = float3(dot(r.normalRow[0].xyz, c), dot(r.normalRow[1].xyz, c), dot(r.normalRow[2].xyz, c));
-    return dot(ng, d) <= 0.0f;
-}
-struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
-static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
-    ray r(o, d, 0.0f, tMax);
-    intersection_params params;
-    params.assume_geometry_type(geometry_type::triangle);
-    params.accept_any_intersection(anyHit);
-    intersection_query<triangle_data, instancing> q;
-    q.reset(r, tlas, mask, params);
-    while (q.next()) {
-        if (q.get_candidate_intersection_type() == intersection_type::triangle) {
-            uint row = q.get_candidate_user_instance_id();
-            bool accept = rtrRecordOk(rtrBounds, instances, row, q.get_candidate_primitive_id());
-            if (accept) {
-                RtInstance inst = instances[row];
-                RtMaterial m = materials[inst.materialIndex];
-                float2 bc = q.get_candidate_triangle_barycentric_coord();
-                accept = rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), q.get_candidate_primitive_id(), bc), 0.0f);
-            }
-            if (accept) q.commit_triangle_intersection();
-        }
-    }
-    RtrHit h;
-    h.hit = q.get_committed_intersection_type() == intersection_type::triangle;
-    h.t = h.hit ? q.get_committed_distance() : 0.0f;
-    h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
-    h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
-    h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;   // opaque instance without a record
-    h.front = h.hit && !anyHit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;   // shadow rays need no facing
-    return h;
-}
+)" ;
+    s += kRtGeometryMsl;
+    s += R"(
+)" ;
+    s += kRtTraversalMsl;
+    s += R"(
 // Glass (same contract as the GLSL rtrTraceGlass): transparent instances are non-opaque in the TLAS; opaque
 // candidates commit, glass candidates are kept as up to 4 layers sorted by distance, never committed.
 constant uint RT_MASK_TRANSPARENT = 2u;

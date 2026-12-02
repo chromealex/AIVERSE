@@ -126,6 +126,11 @@ public:
     void draw(render::Renderer3D& renderer) {
         if(active_)active_->draw(renderer);
     }
+    bool completeRigidAoSources(uint64_t revision,size_t expected)const{
+        if(!revision||revision!=activeRevision_||hasStaged())return false;
+        if(!expected)return !active_;
+        return active_&&active_->completeRigidAoSources(expected);
+    }
     void drawExactPlaced(render::Renderer3D& renderer,const render::mat4& parent){
         if(active_)active_->drawExactPlaced(renderer,parent);
     }

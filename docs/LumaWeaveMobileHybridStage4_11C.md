@@ -1,0 +1,3 @@
+# Stage 4.11C
+
+f6d4095b4b0ddd56670ae7fd7917a5c2c72198c5 adds radiance pipeline/dispatch and runDdgiUpdate orchestration: metadata acquisition, ray generation/SDF trace, caller-provided spatial lighting callback, radiance evaluation, irradiance and visibility integration, paired temporal publication. Bounds ray steps, aggregate integration operations and temporal texels. Caller owns actual matching atlas layouts, buffers, pipelines, provider, scheduler and submission lifetime. No concrete material provider, adaptive scheduling call site, LENS binding or GPU acceptance yet. No builds/tests or main merge.

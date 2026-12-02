@@ -1,0 +1,3 @@
+# Stage 2E.32
+
+8b3cc12381b87306d4f84ae7b1131678af943263 adds HybridHost, explicit frame lifecycle, adaptive view acquisition, post-process configuration and submission fence tracking. Host supplies camera uniforms, timing, thermal signal, exact lighting lobes, output and neutral texture. Call before view rendering and end after submission; no native application call site yet. External output memory is not included in coordinator budget. Do not remove/reallocate views referenced by unsubmitted commands. Metal/Vulkan share host. No builds/tests or main merge. Next: native call sites and device capabilities, then sparse SDF.

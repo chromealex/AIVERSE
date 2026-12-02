@@ -132,7 +132,7 @@ public:
         const auto basis=orientedGround(agent)?groundBasis(p):std::optional<GroundBasis>{};
         if(orientedGround(agent)&&!basis)return false;
         const auto check=[&](int64_t y)->bool {
-            for(const auto [dx,dz]:stencil) {
+            for(const auto& [dx,dz]:stencil) {
                 // Diagonal samples are conservative (at square corners).
                 const PointCm s=basis?offset(p,*basis,r*dx,y-p.y,r*dz):PointCm{p.x+r*dx,y,p.z+r*dz};
                 if(!inBounds(s)||index_->field(s)<=0)return false;

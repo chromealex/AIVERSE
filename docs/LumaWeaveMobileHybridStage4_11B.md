@@ -1,0 +1,3 @@
+# Stage 4.11B
+
+ de4e13f444f5240dd1dae9b8c1621a843ed7f061 adds noncopyable cascade runtime, up to 16 ordered volumes, shared sampling/composition/scroll pipelines, three reusable output buffers, aggregate logical allocation and probe visit budgets, coarse-to-fine composition and explicit idle shutdown. All volumes must have valid history; missing history currently aborts sampling rather than skipping a cascade. Caller owns query buffer, ordered encoding, per-volume update, lighting revision and idle shutdown. Shared trace range supplied by caller must match all volume visibility histories. No native LENS binding, update pipeline or tests. No main merge.

@@ -18,7 +18,7 @@ def run(requests):
     messages = [dict(jsonrpc="2.0", id=i, method=m, params=p) for i, (m, p) in enumerate(requests)]
     proc = subprocess.run([server, "--no-editor", "--engine", engine, "--port", "0"],
                           input="".join(json.dumps(m) + "\n" for m in messages),
-                          capture_output=True, text=True, check=True, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", check=True, timeout=60)
     responses = {r["id"]: r["result"] for r in map(json.loads, proc.stdout.splitlines()) if "id" in r}
     return [responses[i] for i in range(len(messages))]
 

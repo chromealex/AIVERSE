@@ -1,0 +1,3 @@
+# Stage 4.11F.3F
+
+55f086a58f488a046608eff797f7b5c43690ccde adds Metal/GLSL hit-to-spatial-query generation, checked dispatch and DdgiHitProvider callable for runDdgiUpdate. Valid hits reconstruct grid-local position and normalized normal/outgoing; unknown and clear hits yield invalid material queries. Cache lookup writes per-ray surface lighting without CPU readback. Caller owns same-device resources, matching snapshot/lighting revision and actual capacities. Real ECS geometry/material/direct-light producer, automatic scheduler and native renderer invocation remain pending. No builds/tests or main merge.

@@ -113,9 +113,7 @@ inline void registerSceneEntityOps(Workspace& ws) {
     add("scene_render_lighting_set","Patch map renderLighting v1 settings; native validation, Undo history, explicit map_save. Does not imply hardware support.",R"({"properties":{"patch":{"type":"object"}},"required":["patch"]})",[&ws](const Json& p){
         if(!p["patch"].isObject() || p["patch"].size()==0)throw std::runtime_error("Nonempty settings patch required");
         MapDoc draft;draft.data=ws.map.data;auto& document=draft.data.extra;
-        auto settings=render::renderLightingSettings(document["renderLighting"]);
-        for(const auto& [key,value]:p["patch"].members())settings.set(key,value);
-        settings=render::renderLightingSettings(settings);
+        auto settings=render::patchRenderLightingSettings(document["renderLighting"],p["patch"]);
         if(settings!=document["renderLighting"]){document.set("renderLighting",settings);commitSceneDocument(ws,draft);}
         return settings;
     });

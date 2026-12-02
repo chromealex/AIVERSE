@@ -1,0 +1,3 @@
+# Stage 3D.6.11
+
+Commit 064a91e170feec5d137f555bed298e3eaeecf243 adds explicit pipeline owner, initialization rollback, unified encode sequence (generation, reduction, auto quantization, storage copy, publication), nonaliasing checks and fence-protected pipeline shutdown. Caller supplies actual buffers, inactive reserved page, metadata capacity >=16, ordering callback with real backend synchronization, and submission fence. Storage copy support required. Failed encoding may leave partial GPU work and must be submitted or proven idle. No automatic allocation, scratch reuse, CPU fallback, native host integration or validation yet. No builds/tests or main merge.

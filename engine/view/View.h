@@ -436,7 +436,7 @@ public:
         }
         render::ModelDraw draw=obj.draw;
         const ModelLod* chosenLod=nullptr;
-        if(draw.model && !obj.lods.empty()) {
+        if(draw.model && !obj.lods.empty() && !renderer.wantsAutomaticOpaqueAoGeometry()) {
             const render::float3 origin=draw.world.transformPoint({0,0,0});
             const float distance=render::length(renderer.cameraPos()-origin);
             const size_t level=selectCameraLodLevel(
