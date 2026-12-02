@@ -90,7 +90,7 @@ public:
 };
 
 
-int main(){
+int aiverseMain(int, char**) {
     auto source=std::make_shared<game::Surface>();
     game::BodyDef def;def.id="planet";def.radius=100_fx;def.faceSize=8;
     source->bodies.push_back(def);source->build();
@@ -157,4 +157,5 @@ int main(){
     assert(renderer.bindFineSnowMesh({},source,exclusive)&&renderer.fineSnowMeshMatches({})&&dev.snowLive.empty());
     renderer.shutdown(dev);assert(dev.buffers.empty());
     std::printf("Planet snow leaf publication: PASS (%zu source triangles, recorded uploads only)\n",triangles);
+    return 0;
 }
