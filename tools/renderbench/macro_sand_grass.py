@@ -519,6 +519,7 @@ def build(out):
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
+                  reviewGround=dict(materials=[materials[sm]["name"], materials[soil]["name"]], clearanceMetres=.00025),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,

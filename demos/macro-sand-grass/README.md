@@ -24,7 +24,7 @@ Requires Python 3 + numpy + Pillow and the native CMake toolchain.
 Generated assets, build, captures and logs go under
 /Volumes/KINGSTON/AIVERSE-builds/macro-sand-grass (KINGSTON 1 is also accepted).
 
-Review controls (free flight, no physics):
+Review controls (free flight above the sand and meadow terrain):
 - Click the window to capture the mouse; mouse changes view direction.
 - WASD moves in the view direction; Q/E or Ctrl/Space move vertically.
 - Wheel or = / - changes movement speed (0.1 mm/s to 12 m/s).
