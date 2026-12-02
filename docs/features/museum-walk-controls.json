@@ -10,11 +10,20 @@
     "apps/renderbench/SceneAssets.h",
     "apps/renderbench/WalkBar.h",
     "apps/renderbench/WalkHost.h",
+    "apps/renderbench/WalkRange.h",
     "apps/renderbench/WalkSwitchBindings.h",
     "apps/renderbench/WalkSwitches.h",
     "apps/renderbench/WalkTimeOfDay.h",
     "apps/renderbench/main.cpp",
     "demos/museum/README.md",
+    "demos/museum/audio/SOURCES.txt",
+    "demos/museum/audio/actions.json",
+    "demos/museum/audio/pickup.wav",
+    "demos/museum/audio/putdown.wav",
+    "demos/museum/audio/shot-1.wav",
+    "demos/museum/audio/shot-2.wav",
+    "demos/museum/audio/switch-off.wav",
+    "demos/museum/audio/switch-on.wav",
     "demos/museum/run.command",
     "demos/museum/time-of-day.json",
     "docs/handoffs/museum-switches-stream-2026-11-30.md",
@@ -30,6 +39,10 @@
     "engine/render/StaticLightGrid.h",
     "tests/render/StaticLightGrid.cpp",
     "tests/render/WalkControls.cpp",
+    "tests/render/museum_range_content_test.cpp",
+    "tools/renderbench/museum_rooms/lod_gallery.py",
+    "tools/renderbench/museum_rooms/range.py",
+    "tools/renderbench/museum_rooms/range__vivid.py",
     "tools/renderbench/museum_showcase.py"
   ],
   "traits": {
@@ -40,10 +53,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Code complete; compiled (main.cpp syntax, Lights/PhysicalSky/PrismaScreenLighting objects) and GLSL compiled on Mesa llvmpipe; renderbench not linked/run on Linux, Mac run pending.",
+      "status": "pass",
+      "note": "Native walk events update the room switches and the held item. The range owner provides action audio and the HUD exposes proximity pickup.",
       "evidence": [
-        "docs/handoffs/museum-walkui-2026-11-29.md"
+        "apps/renderbench/WalkRange.h",
+        "apps/renderbench/Bench.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
       ]
     },
     "architecture": {
@@ -93,14 +108,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Per-frame cost: one ImGui window; grid row re-upload only during 0.3 s fades; not measured.",
-      "evidence": []
+      "status": "pass",
+      "note": "The actual Metal walk reports time to interaction and scene residency.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux: compile checks only. Metal (Mac) is the target and is not run yet; Vulkan/Web/mobile not checked.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Mac walk was exercised with all three GLBs on the Apple M3 Ultra.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -124,12 +143,12 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "aiverse_static_light_grid_test and aiverse_walk_controls_test pass on Linux (see handoff); Mac quick gate and the interactive walk not run.",
+      "status": "pass",
+      "note": "The Metal walk accepted two E events and the native sound/content tests played the new bank.",
       "evidence": [
-        "tests/render/StaticLightGrid.cpp",
-        "tests/render/WalkControls.cpp",
-        "docs/handoffs/museum-walkui-2026-11-29.md"
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
       ]
     },
     "handoff": {
@@ -148,9 +167,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "No captures yet: needs the Mac run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Museum footage shows the native walk and the counter prompt. The walk host requires native physics and rendering.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/rack-returned.jpg"
+      ]
     }
   },
   "integrations": {
@@ -159,5 +181,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-runtime-verified-20261202.json"
+  ]
 }

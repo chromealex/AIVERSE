@@ -10,6 +10,23 @@
     "apps/studio-native/tests/StudioMaterialValidationTests.cpp",
     "apps/studio-web/src/panels/materialSchema.ts",
     "apps/studio-web/tests/materialSchema.test.mjs",
+    "demos/material-effects/README.md",
+    "demos/material-effects/fx/alpha.json",
+    "demos/material-effects/fx/display.json",
+    "demos/material-effects/fx/fx.json",
+    "demos/material-effects/fx/linear.json",
+    "demos/material-effects/fx/no_shadow.json",
+    "demos/material-effects/fx/shadow.json",
+    "demos/material-effects/fx/unweighted.json",
+    "demos/material-effects/fx/weighted.json",
+    "demos/material-effects/game.json",
+    "demos/material-effects/maps/materials.json",
+    "demos/material-effects/maps/particles.json",
+    "demos/material-effects/maps/shadows.json",
+    "demos/material-effects/models/range.mtl",
+    "demos/material-effects/models/tall-target.obj",
+    "demos/material-effects/models/target.obj",
+    "demos/material-effects/rules.json",
     "docs/models.md",
     "engine/fx/AnimatedModelEffectView.h",
     "engine/fx/FxEffect.cpp",
@@ -28,29 +45,12 @@
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "engine/view/AppearanceAuthoringService.h",
+    "skills/visuals/aiverse-look/SKILL.md",
     "tests/render/additive_blend_frame.cpp",
     "tests/tests.cpp",
     "tools/modeling/Export.cpp",
     "tools/modeling/SurfaceProxy.cpp",
-    "tools/studio/test_reference_pin_zoom.py",
-    "demos/material-effects/README.md",
-    "demos/material-effects/game.json",
-    "demos/material-effects/rules.json",
-    "demos/material-effects/models/target.obj",
-    "demos/material-effects/models/tall-target.obj",
-    "demos/material-effects/models/range.mtl",
-    "demos/material-effects/maps/shadows.json",
-    "demos/material-effects/maps/materials.json",
-    "demos/material-effects/maps/particles.json",
-    "demos/material-effects/fx/fx.json",
-    "demos/material-effects/fx/shadow.json",
-    "demos/material-effects/fx/no_shadow.json",
-    "demos/material-effects/fx/alpha.json",
-    "demos/material-effects/fx/weighted.json",
-    "demos/material-effects/fx/unweighted.json",
-    "demos/material-effects/fx/linear.json",
-    "demos/material-effects/fx/display.json",
-    "skills/visuals/aiverse-look/SKILL.md"
+    "tools/studio/test_reference_pin_zoom.py"
   ],
   "traits": {
     "editable": true,
@@ -243,6 +243,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/issues-mac-quick-final-retained-20261127.json"
+    "docs/evidence/museum-runtime-verified-20261202.json"
   ]
 }

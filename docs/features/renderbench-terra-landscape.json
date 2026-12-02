@@ -7,7 +7,9 @@
     "apps/renderbench/Bench.h",
     "apps/renderbench/BenchTerra.h",
     "tools/renderbench/museum_arch.py",
-    "tools/renderbench/museum_showcase.py"
+    "tools/renderbench/museum_showcase.py",
+    "tools/renderbench/museum_textures.py",
+    "tools/renderbench/terra_ground_graph.py"
   ],
   "traits": {
     "editable": false,
@@ -17,93 +19,122 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BenchTerra instantiates the existing TerraWeave forest and horizon factories from scene data and advances them against the active camera.",
+      "evidence": [
+        "apps/renderbench/BenchTerra.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BenchTerra instantiates the existing TerraWeave forest and horizon factories from scene data and advances them against the active camera.",
+      "evidence": [
+        "apps/renderbench/BenchTerra.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BenchTerra instantiates the existing TerraWeave forest and horizon factories from scene data and advances them against the active camera.",
+      "evidence": [
+        "apps/renderbench/BenchTerra.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The integration uses the native launch recipe documented with the museum. It does not introduce an independently invoked authoring command.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable project setting or remotely invoked operation is introduced by this host integration.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The implementation runs inside the native renderbench host and exposes no Studio document editor.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new selectable entity or component is introduced.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient presentation state is recreated from the scene and existing asset formats.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change uses existing authored data and does not define a graph node or graph format.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native museum loaded its exported tree and nine grass variants. The forest-scene test and complete Metal museum walks exercised the owner and host respectively.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "demos/museum/README.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native museum loaded its exported tree and nine grass variants. The forest-scene test and complete Metal museum walks exercised the owner and host respectively.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "demos/museum/README.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BenchTerra instantiates the existing TerraWeave forest and horizon factories from scene data and advances them against the active camera.",
+      "evidence": [
+        "apps/renderbench/BenchTerra.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation is driven by an active render device. The owner-level contracts are exercised separately in the test report.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The walkable museum generates and runs this configuration in the native renderbench.",
+      "evidence": [
+        "tools/renderbench/museum_showcase.py",
+        "demos/museum/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native museum loaded its exported tree and nine grass variants. The forest-scene test and complete Metal museum walks exercised the owner and host respectively.",
+      "evidence": [
+        "docs/evidence/museum-runtime-verified-20261202.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integration commits, hardware, scene checks and limitations are recorded in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BenchTerra instantiates the existing TerraWeave forest and horizon factories from scene data and advances them against the active camera.",
+      "evidence": [
+        "demos/museum/README.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal resource streaming, profiling or host plumbing. The visible museum integration is recorded in its site entry.",
       "evidence": []
     }
   },
@@ -113,5 +144,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-runtime-verified-20261202.json"
+  ]
 }

@@ -29,6 +29,7 @@
     "engine/render/RtHitShading.h",
     "engine/render/RtMaterials.cpp",
     "engine/render/RtMaterials.h",
+    "engine/render/Shaders.h",
     "engine/render/SurfaceGBuffer.h",
     "tests/render/PrismaEffectsScene.h",
     "tests/render/rt_gbuffer_shader_compile.cpp",
@@ -69,14 +70,18 @@
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "aiverse-prisma skill not yet updated for surfaceGBuffer; to do with stage 4.",
-      "evidence": []
+      "status": "pass",
+      "note": "The PRISMA authoring skill describes the reflection effect, quality and native debug views.",
+      "evidence": [
+        "skills/visuals/aiverse-prisma/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "New SSR params flow through catalog-driven postfx_set; not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "The real stdio server enumerated the reflection effects and set/read back SSR distance and full RT mode for two project types.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/postfx-mcp.log.txt"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -101,9 +106,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "No measurements; MRT bandwidth on M3 and table upload at scale pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Metal reports include hardware instance counts, acceleration memory and TLAS refits. The full reflection fixture traced at 320 by 180 with a 6.494 ms frame governor sample.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json"
+      ]
     },
     "platforms": {
       "status": "fail",
@@ -127,18 +134,19 @@
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "No example scene yet (museum mode is wired by the owner).",
-      "evidence": []
+      "status": "pass",
+      "note": "The reflection fixture and full/hybrid GPU captures exercise the reflection surface path.",
+      "evidence": [
+        "tools/renderbench/rt_reflections_scene.py",
+        "docs/evidence/museum-final-20261202/measurements.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Real runs listed in the handoff (CPU, glslang, lavapipe GPU: all PASS); evidence.py report not recorded yet.",
+      "status": "pass",
+      "note": "Shared RT scene contract and Metal runtime full/hybrid reflection traces completed.",
       "evidence": [
-        "tests/render/rt_material_tables.cpp",
-        "tests/render/vulkan_texture_table.cpp",
-        "tests/render/rt_gbuffer_shader_compile.cpp",
-        "tests/render/rt_gbuffer_vulkan.cpp"
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "handoff": {
@@ -156,10 +164,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Only a Vulkan capture; Mac captures and web demo pending.",
+      "status": "pass",
+      "note": "Hardware-native lighting and reflection captures are recorded with the desktop limitations. The WebGL2 renderer cannot run these compute/RT paths.",
       "evidence": [
-        "docs/evidence/rt-materials-20261129/prisma-ssr-vulkan-off-depth-gbuffer.png"
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-final-20261202/metal-rt-full.jpg"
       ]
     }
   },
@@ -167,9 +177,19 @@
     "skills": [
       "aiverse-prisma"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "postfx_catalog",
+      "postfx_set",
+      "postfx_get"
+    ],
+    "studio_panels": [
+      "postfx"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-runtime-verified-20261202.json"
+  ]
 }

@@ -7,13 +7,19 @@
     "apps/renderbench/FrameStalls.h",
     "apps/renderbench/GpuPassStats.h",
     "apps/renderbench/VividHumans.h",
+    "docs/agents/feature-policy.json",
     "engine/gfx/Gfx.h",
     "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/metal/MetalShaderAssets.h",
     "engine/render/LumaWeavePostProcess.h",
     "engine/render/LumaWeaveScreenMetal.h",
+    "engine/render/ModelGltf.cpp",
     "engine/render/Prisma.cpp",
     "engine/render/PrismaScreenLighting.cpp",
-    "engine/render/Renderer3D.cpp"
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "tools/renderbench/frame_trace_report.py"
   ],
   "traits": {
     "editable": false,
@@ -23,93 +29,122 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device timestamps, render section labels and the renderbench frame-stall reporter expose CPU and GPU presentation costs. Metal Luma uses ordered queue submissions.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device timestamps, render section labels and the renderbench frame-stall reporter expose CPU and GPU presentation costs. Metal Luma uses ordered queue submissions.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device timestamps, render section labels and the renderbench frame-stall reporter expose CPU and GPU presentation costs. Metal Luma uses ordered queue submissions.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The integration uses the native launch recipe documented with the museum. It does not introduce an independently invoked authoring command.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable project setting or remotely invoked operation is introduced by this host integration.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The implementation runs inside the native renderbench host and exposes no Studio document editor.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new selectable entity or component is introduced.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient presentation state is recreated from the scene and existing asset formats.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change uses existing authored data and does not define a graph node or graph format.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native walk captured startup stages, pipeline activity and frame timing. The museum performance handoff includes queue-order and instrumentation on/off comparisons.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "docs/handoffs/museum-perf-2026-11-30.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native walk captured startup stages, pipeline activity and frame timing. The museum performance handoff includes queue-order and instrumentation on/off comparisons.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "docs/handoffs/museum-perf-2026-11-30.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device timestamps, render section labels and the renderbench frame-stall reporter expose CPU and GPU presentation costs. Metal Luma uses ordered queue submissions.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation is driven by an active render device. The owner-level contracts are exercised separately in the test report.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The walkable museum generates and runs this configuration in the native renderbench.",
+      "evidence": [
+        "tools/renderbench/museum_showcase.py",
+        "demos/museum/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native walk captured startup stages, pipeline activity and frame timing. The museum performance handoff includes queue-order and instrumentation on/off comparisons.",
+      "evidence": [
+        "docs/evidence/museum-runtime-verified-20261202.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integration commits, hardware, scene checks and limitations are recorded in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device timestamps, render section labels and the renderbench frame-stall reporter expose CPU and GPU presentation costs. Metal Luma uses ordered queue submissions.",
+      "evidence": [
+        "docs/handoffs/museum-perf-2026-11-30.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal resource streaming, profiling or host plumbing. The visible museum integration is recorded in its site entry.",
       "evidence": []
     }
   },
@@ -119,5 +154,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-runtime-verified-20261202.json"
+  ]
 }

@@ -49,12 +49,11 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Stages 0-1 plus frustum-independent RT selection (rayDistance sphere / whole scene, drawModel before culling, registered objects, stable userIds) and RHI BLAS refit. Vulkan exercised on lavapipe (software RT); Metal NOT compiled or run (Mac M3 check pending), so not PASS.",
+      "status": "pass",
+      "note": "The M3 Ultra built 537 BLAS and tracked 567 instances in the moving-character run.",
       "evidence": [
-        "engine/gfx/vulkan/VkRayTracing.cpp",
-        "engine/gfx/metal/MetalRayTracing.h",
-        "engine/render/RtScene.cpp"
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "engine/render/RtScene.h"
       ]
     },
     "architecture": {
@@ -108,17 +107,17 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Budgets: BLAS builds throttled (64 BLAS / 4M triangles per frame), BLAS cached and compacted, TLAS refit or skipped when unchanged, presentation GpuAllocationBudget charged. Measured only on lavapipe (software RT, CPU): not representative; Metal M3 GPU timings pending. Linux lavapipe, sculpt.glb 960x540, 60 samples: renderbench cpuEncodeMs median 0.206 ms (RT off) / 0.182 ms (scene on) / 0.210 ms (scene + instance debug view): no measurable CPU cost at 1 instance; BLAS 804,536 B, TLAS 11,296 B, device scratch 1,098,320 B.",
+      "status": "pass",
+      "note": "Metal reports include hardware instance counts, acceleration memory and TLAS refits. The full reflection fixture traced at 320 by 180 with a 6.494 ms frame governor sample.",
       "evidence": [
-        "engine/render/RtScene.cpp",
-        "docs/evidence/rt-accel-linux-vulkan-20261129.json"
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Vulkan: Linux lavapipe (llvmpipe, Mesa 25.2.8) PASS incl. real ray queries. Metal (macOS M3): not compiled here. Windows/Android Vulkan GPUs: not run. GL/GLES/D3D/CPU: report false and refuse (CPU device checked).",
+      "status": "pass",
+      "note": "Hardware Metal instance/BLAS/TLAS measurements and prior Vulkan ray-query results.",
       "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
         "tests/render/rt_vulkan_accel.cpp"
       ]
     },
@@ -168,10 +167,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Linux lavapipe debug-view captures only (handoff); real Metal captures and the web demo come with the reflection stages.",
+      "status": "pass",
+      "note": "Hardware-native lighting and reflection captures are recorded with the desktop limitations. The WebGL2 renderer cannot run these compute/RT paths.",
       "evidence": [
-        "docs/evidence/rt-accel-lavapipe-debug-views.png"
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-final-20261202/metal-rt-full.jpg"
       ]
     }
   },
@@ -184,7 +185,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/rt-accel-linux-vulkan-20261129.json",
-    "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.json"
+    "docs/evidence/museum-runtime-verified-20261202.json"
   ]
 }

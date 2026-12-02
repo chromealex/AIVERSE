@@ -78,13 +78,13 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "No MCP surface added; the RT scene switches are native / renderbench / env only.",
+      "status": "not_applicable",
+      "note": "Per-frame deformed acceleration structures derive from submitted render models. They have no editable MCP fields.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "No Studio panel; not opened.",
+      "status": "not_applicable",
+      "note": "Per-frame BLAS/TLAS updates are internal to the renderer. There is no separate editable Studio document.",
       "evidence": []
     },
     "inspector": {
@@ -103,10 +103,10 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "lavapipe only (CPU). Cost is bounded by maxBlasRefitsPerFrame and the distance rate; no GPU timings.",
+      "status": "pass",
+      "note": "Metal reports include hardware instance counts, acceleration memory and TLAS refits. The full reflection fixture traced at 320 by 180 with a 6.494 ms frame governor sample.",
       "evidence": [
-        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md"
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "platforms": {
@@ -162,11 +162,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Lavapipe test captures only; no web demo / Mac captures.",
+      "status": "pass",
+      "note": "Hardware-native lighting and reflection captures are recorded with the desktop limitations. The WebGL2 renderer cannot run these compute/RT paths.",
       "evidence": [
-        "docs/evidence/rt-dynamic-geometry-20261129/skinned-mirror-triptych.png",
-        "docs/evidence/rt-dynamic-geometry-20261129/terrain-mirror-pair.png"
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-final-20261202/metal-rt-full.jpg"
       ]
     }
   },
@@ -179,6 +180,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json"
+    "docs/evidence/museum-runtime-verified-20261202.json"
   ]
 }

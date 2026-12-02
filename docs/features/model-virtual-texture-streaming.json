@@ -5,6 +5,7 @@
   "changed_paths": [
     "apps/renderbench/Bench.h",
     "apps/renderbench/BenchStreaming.h",
+    "engine/gfx/VirtualTexturePrefetch.h",
     "engine/render/ModelVirtualTextureStreaming.h",
     "tools/renderbench/museum_showcase.py"
   ],
@@ -16,93 +17,122 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ModelVirtualTextureStreaming uses the engine archive writer, feedback pass and file streamer for named glTF base colours. A coarse page stays available while reads complete.",
+      "evidence": [
+        "engine/render/ModelVirtualTextureStreaming.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ModelVirtualTextureStreaming uses the engine archive writer, feedback pass and file streamer for named glTF base colours. A coarse page stays available while reads complete.",
+      "evidence": [
+        "engine/render/ModelVirtualTextureStreaming.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ModelVirtualTextureStreaming uses the engine archive writer, feedback pass and file streamer for named glTF base colours. A coarse page stays available while reads complete.",
+      "evidence": [
+        "engine/render/ModelVirtualTextureStreaming.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The integration uses the native launch recipe documented with the museum. It does not introduce an independently invoked authoring command.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable project setting or remotely invoked operation is introduced by this host integration.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The implementation runs inside the native renderbench host and exposes no Studio document editor.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new selectable entity or component is introduced.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient presentation state is recreated from the scene and existing asset formats.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change uses existing authored data and does not define a graph node or graph format.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The museum loaded its page archive on Metal and published a virtual page during the walk. The file streamer, feedback shaders, page table and prefetch tests exercised the shared owners.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "engine/render/ModelVirtualTextureStreaming.h"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The museum loaded its page archive on Metal and published a virtual page during the walk. The file streamer, feedback shaders, page table and prefetch tests exercised the shared owners.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "engine/render/ModelVirtualTextureStreaming.h"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ModelVirtualTextureStreaming uses the engine archive writer, feedback pass and file streamer for named glTF base colours. A coarse page stays available while reads complete.",
+      "evidence": [
+        "engine/render/ModelVirtualTextureStreaming.h",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation is driven by an active render device. The owner-level contracts are exercised separately in the test report.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The walkable museum generates and runs this configuration in the native renderbench.",
+      "evidence": [
+        "tools/renderbench/museum_showcase.py",
+        "demos/museum/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The museum loaded its page archive on Metal and published a virtual page during the walk. The file streamer, feedback shaders, page table and prefetch tests exercised the shared owners.",
+      "evidence": [
+        "docs/evidence/museum-runtime-verified-20261202.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integration commits, hardware, scene checks and limitations are recorded in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ModelVirtualTextureStreaming uses the engine archive writer, feedback pass and file streamer for named glTF base colours. A coarse page stays available while reads complete.",
+      "evidence": [
+        "engine/render/ModelVirtualTextureStreaming.h"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal resource streaming, profiling or host plumbing. The visible museum integration is recorded in its site entry.",
       "evidence": []
     }
   },
@@ -112,5 +142,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-runtime-verified-20261202.json"
+  ]
 }

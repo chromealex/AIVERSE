@@ -8,6 +8,7 @@
     "apps/studio-web/src/panels/RenderLightingControls.tsx",
     "apps/studio-web/src/types.ts",
     "demos/museum/README.md",
+    "demos/museum/time-of-day.json",
     "docs/agent-handoffs/luma-exact-moving-lights-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
@@ -15,6 +16,10 @@
     "docs/features/luma-exact-moving-lights.json",
     "docs/handoffs/museum-corridor-2026-11-29.md",
     "docs/luma-native-lighting.md",
+    "engine/render/GiGpuBvh.h",
+    "engine/render/GiGpuBvhMetalShader.h",
+    "engine/render/LightGridCache.h",
+    "engine/render/LightShaders.h",
     "engine/render/Lights.cpp",
     "engine/render/Lights.h",
     "engine/render/LumaHost.h",
@@ -23,15 +28,22 @@
     "engine/render/LumaWeaveDenoiseMetalShader.h",
     "engine/render/LumaWeaveFullscreenMetalShader.h",
     "engine/render/LumaWeaveGpuPacket.h",
+    "engine/render/LumaWeaveHybridAoNativeAssist.h",
+    "engine/render/LumaWeaveMetalCommon.h",
+    "engine/render/LumaWeaveMetalScreenCommon.h",
     "engine/render/LumaWeavePbrMetalShader.h",
     "engine/render/LumaWeavePostProcess.h",
     "engine/render/LumaWeaveQuality.h",
     "engine/render/LumaWeaveScreenMetal.h",
     "engine/render/LumaWeaveVulkanShaders.h",
     "engine/render/RenderLightingSettings.h",
+    "engine/render/StaticLightGrid.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/editor/scene_entity_mcp.py",
     "tests/render/LumaScene.h",
+    "tests/render/StaticLightGrid.cpp",
     "tests/render/lumaweave_exact.cpp",
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
     "tools/renderbench/flicker_d2.py",
     "tools/renderbench/museum_arch.py",
     "tools/renderbench/museum_check.py",
@@ -78,30 +90,34 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): renderLighting quality 'exact' accepted by the shared normalizer used by scene_render_lighting_get/set; the MCP registry audit binary was not run here. compose/region/movingLights are recipe-level (renderbench) only.",
+      "status": "pass",
+      "note": "Native MCP set/read/save/reopen in isolated FPS and RTS projects.",
       "evidence": [
-        "engine/render/RenderLightingSettings.h"
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "docs/evidence/museum-final-20261202/postfx-mcp.log.txt"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): Studio Lighting panel offers quality 'Exact (no noise)' (studio.renderLightingSet); Studio TypeScript not built or run here; no Studio authoring for movingLights.",
+      "status": "pass",
+      "note": "Studio render-lighting methods exercised the native document, undo and save. Metal lighting acceptance also passed.",
       "evidence": [
-        "apps/studio-web/src/panels/RenderLightingControls.tsx"
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "apps/studio-native/tests/StudioRenderLightingTests.cpp"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "No new entity component; the Lighting panel's quality selector is the only UI. Inspector parity not reviewed.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native Studio lighting document tests cover light identity, intensity edits and undo.",
+      "evidence": [
+        "docs/evidence/museum-runtime-verified-20261202.json",
+        "apps/studio-native/tests/StudioRenderLightingTests.cpp"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): renderLighting quality exact persists through the existing map field; movingLights persists in the renderbench recipe (scene.json). Save/reopen not exercised in Studio.",
+      "status": "pass",
+      "note": "Map settings and entity lights persisted through save/reopen with MCP and Studio.",
       "evidence": [
-        "engine/render/RenderLightingSettings.h",
-        "tools/renderbench/museum_rooms/corridor.py"
+        "docs/evidence/museum-runtime-verified-20261202.json"
       ]
     },
     "graphs": {
@@ -110,16 +126,17 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): Measured here (x86 VM, shared CPU): per-frame CPU for 1000 lights = evaluate 0.06 ms + publish 0.04 ms + cluster rebuild 0.73 ms (was 3.2 ms before the allocation-free rebuild) + pack 0.09 ms; GPU buffers ~0.5 MB per frame. Cluster stats: 11368 cells, max 43 lights per cell, 0 overflows, mean 21 candidates and 3.9 shadow casters per corridor receiver. GPU frame time on Apple M-series NOT measured (no Metal here); lavapipe timings are not meaningful.",
+      "status": "pass",
+      "note": "Native reports include startup, local light count and cluster overflow counters.",
       "evidence": [
-        "docs/evidence/museum-corridor-20261129/corridor-exact-frames-0-5-10-15.jpg"
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): Vulkan (lavapipe) verified: GPU cases 12-14 and the native host; GL falls back to the legacy path (glows only) and was rendered. Metal: MSL edited in step with GLSL but NOT compiled or run (lighting_luma_gpu must be run on the Mac).",
+      "status": "pass",
+      "note": "Metal exact host and 5,102 shadow triangles were verified in the museum; the earlier Vulkan GPU evidence is retained.",
       "evidence": [
+        "docs/evidence/museum-final-20261202/measurements.json",
         "docs/evidence/museum-corridor-20261129/corridor-gl-fallback-glows-only-540p.jpg"
       ]
     },
@@ -152,7 +169,11 @@
         "docs/evidence/museum-corridor-luma-tests-20261129b.log.txt",
         "docs/evidence/museum-corridor-luma-host-vulkan-20261129.log.txt",
         "docs/evidence/museum-corridor-scene-check-20261129.log.txt",
-        "docs/evidence/museum-corridor-merged-tests-20261129.log.txt"
+        "docs/evidence/museum-corridor-merged-tests-20261129.log.txt",
+        "docs/evidence/museum-corridor-luma-tests-20261129b.json",
+        "docs/evidence/museum-corridor-luma-host-vulkan-20261129.json",
+        "docs/evidence/museum-corridor-scene-check-20261129.json",
+        "docs/evidence/museum-corridor-merged-tests-20261129.json"
       ]
     },
     "handoff": {
@@ -171,12 +192,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "PARTIAL (not complete): Real lavapipe captures and flicker masks committed; no Metal captures and no web demo yet.",
+      "status": "pass",
+      "note": "Hardware-native lighting and reflection captures are recorded with the desktop limitations. The WebGL2 renderer cannot run these compute/RT paths.",
       "evidence": [
-        "docs/evidence/museum-corridor-20261129/corridor-still-exact-vulkan-1080p.jpg",
-        "docs/evidence/museum-corridor-20261129/flicker-mask-exact.png",
-        "docs/evidence/museum-corridor-20261129/flicker-mask-high-before.png"
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-final-20261202/metal-rt-full.jpg"
       ]
     }
   },
@@ -197,9 +218,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-corridor-luma-tests-20261129b.json",
-    "docs/evidence/museum-corridor-luma-host-vulkan-20261129.json",
-    "docs/evidence/museum-corridor-scene-check-20261129.json",
-    "docs/evidence/museum-corridor-merged-tests-20261129.json"
+    "docs/evidence/museum-runtime-verified-20261202.json"
   ]
 }

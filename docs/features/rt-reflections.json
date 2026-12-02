@@ -41,13 +41,18 @@
     "engine/gfx/vulkan/VkRayTracing.cpp",
     "engine/render/LumaWeavePostProcess.h",
     "engine/render/ModelShaders.h",
+    "engine/render/PlanarMirror.h",
+    "engine/render/PlanarMirrorShaders.h",
     "engine/render/Prisma.cpp",
     "engine/render/Prisma.h",
     "engine/render/PrismaData.cpp",
     "engine/render/PrismaData.h",
     "engine/render/PrismaScreenLighting.h",
+    "engine/render/PrismaShadersExtra.h",
+    "engine/render/ReflectionProbeShaders.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DMirror.cpp",
     "engine/render/Renderer3DModels.cpp",
     "engine/render/Renderer3DRayTracing.cpp",
     "engine/render/RtDenoiseShaders.h",
@@ -63,6 +68,7 @@
     "engine/render/SurfaceGBuffer.h",
     "engine/view/game/GameTerrainRender.cpp",
     "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/reflection_probes.cpp",
     "tests/render/rt_gbuffer_shader_compile.cpp",
     "tests/render/rt_gbuffer_vulkan.cpp",
     "tests/render/rt_material_tables.cpp",
@@ -115,9 +121,11 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Catalog-driven postfx_set/postfx_catalog pick up the new effect; not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "The real stdio server enumerated the reflection effects and set/read back SSR distance and full RT mode for two project types.",
+      "evidence": [
+        "docs/evidence/museum-final-20261202/postfx-mcp.log.txt"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -142,10 +150,10 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Only lavapipe (CPU) runs; no GPU timings. Cost model heuristic in prismaEffectWork.",
+      "status": "pass",
+      "note": "Metal reports include hardware instance counts, acceleration memory and TLAS refits. The full reflection fixture traced at 320 by 180 with a 6.494 ms frame governor sample.",
       "evidence": [
-        "docs/handoffs/rt-reflections-2026-11-29.md"
+        "docs/evidence/museum-final-20261202/measurements.json"
       ]
     },
     "platforms": {
@@ -199,10 +207,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Lavapipe captures only; Mac captures and web demo pending.",
+      "status": "pass",
+      "note": "Hardware-native lighting and reflection captures are recorded with the desktop limitations. The WebGL2 renderer cannot run these compute/RT paths.",
       "evidence": [
-        "docs/evidence/rt-reflections-20261129/lavapipe-grid-off-ssr-hybrid-full.png"
+        "docs/devlog/entries/2026-12-02-museum-lighting.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-final-20261202/metal-rt-full.jpg"
       ]
     }
   },
@@ -210,11 +220,19 @@
     "skills": [
       "aiverse-prisma"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "postfx_catalog",
+      "postfx_set",
+      "postfx_get"
+    ],
+    "studio_panels": [
+      "postfx"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
   "test_reports": [
-    "docs/evidence/rt-reflections-linux-vulkan-20261129.json"
+    "docs/evidence/museum-runtime-verified-20261202.json"
   ]
 }
