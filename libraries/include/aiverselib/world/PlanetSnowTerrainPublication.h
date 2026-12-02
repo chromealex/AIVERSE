@@ -22,6 +22,7 @@ public:
     using Snapshot=terraweave::PlanetSnowSurfaceSnapshot;
     using Exclusive=std::function<bool()>;
     using RenderPublisher=std::function<bool(std::shared_ptr<const Snapshot>)>;
+    using GiPublisher=std::function<bool(std::shared_ptr<const Snapshot>,uint64_t)>;
 
     // Native host supplies the complete collision pin sets for every
     // body affected by snow, including bodies where snow just melted.
@@ -30,9 +31,12 @@ public:
     // stopped until ready() is true. Individual native publishers are
     // transactional; across bodies/render this is a retry/quarantine
     // barrier, not a rollback of already installed native handles.
+    // Optional GI callback uses the SAME snapshot and epoch. Once opted in,
+    // it must remain present (including melt/rollback) for this owner.
     bool publish(std::shared_ptr<const Snapshot> snapshot,uint64_t epoch,
                  std::span<const PlanetSnowCollisionTarget> targets,
-                 const Exclusive& exclusive,const RenderPublisher& render,bool acceptsFineMesh=false){
+                 const Exclusive& exclusive,const RenderPublisher& render,bool acceptsFineMesh=false,
+                 const GiPublisher& gi={}){
         ready_=false;
         if(!snapshot||!snapshot->geometry||!snapshot->substrate||
            snapshot->geometry->tab!=snapshot->substrate->tab||
@@ -40,7 +44,7 @@ public:
            (epoch==attemptEpoch_&&(attemptGeometry_!=snapshot->geometry||attemptFine_!=snapshot->fine))||
            (snapshot->fine&&(!acceptsFineMesh||snapshot->fine->geometry!=snapshot->geometry||
                              !snapshot->fine->valid()))||
-           !exclusive||!exclusive()||!render||
+           !exclusive||!exclusive()||!render||(giRequired_&&!gi)||
            targets.size()>size_t(game::Surface::kMaxBodies))return false;
         auto required=touched_;
         required.insert(snapshot->snowBodies.begin(),snapshot->snowBodies.end());
@@ -64,12 +68,13 @@ public:
         // Remember all attempted affected bodies before any native writes;
         // a subsequent melt/rollback must restore even a partial attempt.
         bindings_=std::move(bindings);touched_=std::move(required);attemptEpoch_=epoch;attemptGeometry_=snapshot->geometry;
-        attemptFine_=snapshot->fine;
+        attemptFine_=snapshot->fine;giRequired_=giRequired_||bool(gi);
         for(const auto& target:ordered){
             if(!exclusive()||!target.terrain->publish(*target.scene,snapshot->geometry,
                         target.body,epoch,target.config,snapshot->fine))return false;
         }
-        if(!exclusive()||!render(snapshot)||!exclusive())return false;
+        if(!exclusive()||!render(snapshot)||!exclusive()||
+           (gi&&!gi(snapshot,epoch))||!exclusive())return false;
         touched_=snapshot->snowBodies;
         if(snapshot->fine)for(const auto& [body,cells]:snapshot->fine->bodies){(void)cells;touched_.insert(body);}
         committed_=std::move(snapshot);
@@ -79,7 +84,7 @@ public:
     uint64_t epoch()const noexcept{return ready_?epoch_:0;}
     std::shared_ptr<const Snapshot> snapshot()const noexcept{return ready_?committed_:nullptr;}
 private:
-    bool ready_=false;
+    bool ready_=false,giRequired_=false;
     uint64_t attemptEpoch_=0,epoch_=0;
     std::set<int> touched_;
     std::map<int,std::pair<physics::Scene*,PlanetTerrainCollision*>> bindings_;
