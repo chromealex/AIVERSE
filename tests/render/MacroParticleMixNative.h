@@ -37,7 +37,7 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
     const auto far=cameraAt(0,0,.64f);
     const auto aFar=render("direct-a",far,"far"),bFar=render("direct-b",far,"far");
     std::ofstream metrics(folder/"particle-mix.csv");
-    metrics<<"fraction,blueAreaFraction,farFittedFraction,farMeanErrorOverContrast\n";
+    metrics<<"fraction,blueAreaFraction,nearEndpointFraction,farFittedFraction,farMeanErrorOverContrast\n";
     double priorFar=-1;
     for(int percent:{0,25,50,75,100}){
         const auto name="mix-"+std::to_string(percent);
@@ -48,6 +48,24 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
             equalCapture(farResult,percent==0?aFar:bFar,"pure distant endpoint matches standalone HDR and D32");
         }
         require(std::abs(share-expected)<.09,"resolved native population follows authored fraction");
+        // Dominant blue is an observable but depends on pigment brightness.
+        // Project each resolved pixel on its own independent pure-material colours
+        // to estimate second-material coverage including partially covered edges.
+        double nearCoverage=0;
+        for(size_t p=0;p<nearResult.pixels();++p){
+            double projection=0,norm=0;
+            for(int ch=0;ch<3;++ch){
+                const auto offset=p*8+ch*2;
+                const double primary=decodeHalf(a.hdr.pixels.data()+offset);
+                const double delta=decodeHalf(b.hdr.pixels.data()+offset)-primary;
+                projection+=(decodeHalf(nearResult.hdr.pixels.data()+offset)-primary)*delta;
+                norm+=delta*delta;
+            }
+            require(norm>0.0,"different endpoint spectra at every resolved point");
+            nearCoverage+=std::clamp(projection/norm,0.,1.);
+        }
+        nearCoverage/=nearResult.pixels();
+        require(std::abs(nearCoverage-expected)<.06,"resolved spectral coverage follows authored fraction");
         double farError=0,farContrast=0,projection=0,norm=0;
         for(size_t p=0;p<farResult.pixels();++p)for(int ch:{0,2}){
             const auto offset=p*8+ch*2;
@@ -61,9 +79,9 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         }
         require(norm>0&&farContrast>0,"distinct unresolved references");
         const double farShare=projection/norm;
-        metrics<<expected<<','<<share<<','<<farShare<<','<<farError/farContrast<<std::endl;
-        std::printf("[particle-mix] fraction=%.2f measured=%.4f farFitted=%.5f error=%.5f\n",
-                    expected,share,farShare,farError/farContrast);
+        metrics<<expected<<','<<share<<','<<nearCoverage<<','<<farShare<<','<<farError/farContrast<<std::endl;
+        std::printf("[particle-mix] fraction=%.2f measured=%.4f nearFitted=%.5f farFitted=%.5f error=%.5f\n",
+                    expected,share,nearCoverage,farShare,farError/farContrast);
         require(std::abs(farShare-expected)<.04,"unresolved linear HDR proportion follows authored fraction");
         require(farError<.15*farContrast,"unresolved coverage approaches linear mixture of the shaded endpoints");
         require(farShare>priorFar+.025,"unresolved mixture increases monotonically");
@@ -97,6 +115,15 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         std::printf("[particle-mix] selected relief D32 agreement %zu/%zu\n",matchingDepth,distinctCore);
         require(distinctCore>depthMix.pixels()/10&&matchingDepth>.98*distinctCore,
                 "resolved pigment interiors use the corresponding material's actual depth");
+        const auto seeded=render("mix-seed",close,"close");
+        size_t reassigned=0;
+        for(size_t p=0;p<seeded.pixels();++p)reassigned+=blue(seeded,p)!=blue(nearResult,p);
+        require(reassigned>seeded.pixels()*.25&&reassigned<seeded.pixels()*.75,
+                "changing only the seed changes the resolved particle distribution");
+        require(std::abs(blueShare(seeded)-.5)<.09,"a new seed preserves the requested population");
+        equalCapture(farResult,render("mix-seed",far,"far"),"fully unresolved result is independent of seed");
+        std::printf("[particle-mix] changed seed reassigned %.5f of the resolved pixels\n",
+                    double(reassigned)/seeded.pixels());
         constexpr int shift=7;
         const auto moved=render(name,cameraAt(shift*(2*halfHeight/side),0,halfHeight),"shift");
         size_t drift=0;
@@ -115,6 +142,27 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         return sum/(side*32);
     };
     require(edgeChroma(side-32)>edgeChroma(0)+.20,"vertex alpha drives spatial material fraction");
+    const auto plainA=render("plain-a",close,"close"),plainB=render("plain-b",close,"close");
+    const auto plainMixed=render("plain-50",close,"close");
+    const double plainShare=blueShare(plainMixed);
+    require(!plainMixed.detailDraws[3]&&blueShare(plainA)<.01&&blueShare(plainB)>.99&&
+            plainShare>.40&&plainShare<.60,"ordinary opaque PBR materials mix on the metric UV chart");
+    require(plainA.depth==plainB.depth&&plainA.depth==plainMixed.depth,
+            "mixing flat ordinary PBR surfaces preserves exact native depth");
+    const auto plainFarA=render("plain-a",far,"far"),plainFarB=render("plain-b",far,"far");
+    const auto plainFarMix=render("plain-50",far,"far");
+    double ordinaryError=0,ordinaryContrast=0;
+    for(size_t p=0;p<plainFarMix.pixels();++p)for(int ch=0;ch<3;++ch){
+        const auto offset=p*8+2*ch;
+        const double aValue=decodeHalf(plainFarA.hdr.pixels.data()+offset);
+        const double bValue=decodeHalf(plainFarB.hdr.pixels.data()+offset);
+        ordinaryError+=std::abs(decodeHalf(plainFarMix.hdr.pixels.data()+offset)-.5*(aValue+bValue));
+        ordinaryContrast+=std::abs(bValue-aValue);
+    }
+    require(ordinaryContrast>0&&ordinaryError/ordinaryContrast<.05,
+            "ordinary unresolved PBR mixtures preserve the linear mean of the independent shaded responses");
+    std::printf("[particle-mix] ordinary PBR near population %.5f far error/contrast %.5f\n",
+                plainShare,ordinaryError/ordinaryContrast);
     require(bool(metrics),"particle mix metrics written");
     std::puts("[particle-mix] PASS independent PBR pigments, endpoints, relief, motion, and zoom");
 }

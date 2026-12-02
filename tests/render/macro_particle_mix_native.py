@@ -34,6 +34,8 @@ def generate(folder):
                   "TEXCOORD_0": accessor([(0,0),(40,0),(0,40),(40,40)], 2),
                   "COLOR_0": accessor([(1,1,1,0),(1,1,1,1),(1,1,1,0),(1,1,1,1)], 4)}
     accessors[0].update(min=[-.8,-.8,0], max=[.8,.8,0])
+    # The ordinary PBR route uses one metre per unit of UV0.
+    plain_uv = accessor([(0,0),(1.6,0),(0,1.6),(1.6,1.6)], 2)
     indices = accessor([(i,) for i in [0,1,2,1,3,2]], 1, True)
     (folder/"swatch.bin").write_bytes(data)
 
@@ -66,23 +68,31 @@ def generate(folder):
             "textures":[{"source":n} for n in range(5)],"bufferViews":views, "accessors":accessors, "materials":materials,
             "meshes":[{"primitives":[{"attributes":attributes, "indices":indices, "material":0}]}],
             "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}
-    names = ["direct-a","direct-b","mix-0","mix-25","mix-50","mix-75","mix-100","gradient"]
+    names = ["direct-a","direct-b","mix-0","mix-25","mix-50","mix-75","mix-100","gradient","mix-seed","plain-a","plain-b","plain-50"]
     for name in names:
         model = copy.deepcopy(base)
-        if name == "direct-b":
+        plain = name.startswith("plain-")
+        if plain:
+            for m in model["materials"]:
+                del m["extras"]
+            model["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = plain_uv
+        if name in ("direct-b","plain-b"):
             model["meshes"][0]["primitives"][0]["material"] = 1
-        elif not name.startswith("direct-"):
+        elif name not in ("direct-a","plain-a"):
             gradient = name == "gradient"
-            fraction = 1 if gradient else int(name.split("-")[1])/100
-            model["materials"][0]["extras"]["aiverseMacroParticleMix"] = {
+            fraction = 1 if gradient else .5 if name=="mix-seed" else int(name.split("-")[1])/100
+            model["materials"][0].setdefault("extras",{})["aiverseMacroParticleMix"] = {
                 "version":1,"material":1,"fraction":fraction,"weightSource":"COLOR_0.a" if gradient else "constant",
-                "cellMetres":.00055,"seed":12345}
+                "cellMetres":.00055,"seed":513133 if name=="mix-seed" else 12345}
         write_json(folder/(name+".gltf"), model)
-        write_json(folder/(name+".json"), {"id":"two-ceramic-frits","model":name+".gltf","width":512,"height":512,
+        recipe = {"id":"two-ceramic-frits","model":name+".gltf","width":512,"height":512,
                    "macroMode":"auto","near":.0001,"far":10,"fovYDegrees":40,"cameras":[
                        {"name":"close frit","eye":[0,0,.035],"target":[0,0,0]}],
                    "materialQuality":"high","sunDirection":[.35,.45,.85],"sunIntensity":1.,
-                   "sunColor":[1,1,1],"groundColor":[.14,.14,.14],"skyColor":[.45,.49,.56],"postfx":{"hdr":"on","effects":[]}})
+                   "sunColor":[1,1,1],"groundColor":[.14,.14,.14],"skyColor":[.45,.49,.56],"postfx":{"hdr":"on","effects":[]}}
+        if plain:
+            del recipe["macroMode"]
+        write_json(folder/(name+".json"),recipe)
 
 
 if __name__ == "__main__":
