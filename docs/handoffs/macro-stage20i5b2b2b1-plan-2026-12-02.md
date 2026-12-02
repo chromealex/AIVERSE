@@ -1,0 +1,3 @@
+# Stage 20I5B2b2b1 — physical planetary snow GI and optical proxy (in progress)
+
+Base `eced1b45d8ecac722141852eab3a028c36584982`; staging `feature/macro-stage20i5b2b2b1-planet-snow-gi-20261202`; target `feature/macro-microgeometry-20261130`. Reuse exact immutable region meshes, the existing GI scene/BVH and native planet shaders. Explicit GI terrain leaf IDs, complete body cover, host ownership/exclusion/frame proof, staged replacement and retry/restore; no duplicate GI terrain owner. Use shared existing MACRO coating depth/opacity conversion for an approximate optical color layer on the current planetary shader and GI diffuse input. Actual MACRO grain replay and exact picking/ground queries are separate pending work. No main merge or unrun native acceptance claims.
