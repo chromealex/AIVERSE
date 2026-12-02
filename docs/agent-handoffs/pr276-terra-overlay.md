@@ -22,3 +22,7 @@ Earlier red runs exposed outdated generated shader names, an obsolete expectatio
 ## Integration gate
 
 The integrator owns the merged-tree Mac quick gate after adding #275 and the other final deltas. The historical feature records still have outstanding release/platform evidence under `check_feature.py --ready`. Shader compilation on macOS supplies no native Vulkan runtime result.
+
+## Vulkan terrain shader portability
+
+Stage `384dddaf5e3a775d46f6131f677b1fa400ac8768` splits the terrain shader at the helper for local relief axes. The former 21,217-byte raw literal exceeded the Microsoft C++ compiler limit of 16,380 bytes. The repository-wide check now reports zero oversized pieces. Two C++ probes emitted the complete GLSL before and after the edit. The files compared byte for byte and both have SHA-256 `e86f58747a90927376498aea72daf81aedb0540f2408d0a09097004a4b764c15`. Inputs and logs are under `/Volumes/KINGSTON/AIVERSE-builds/macro-terra-msvc-strings`. The limit check ran on macOS; a native Windows compiler run remains separate.
