@@ -17,9 +17,11 @@ inline T reliefViewAngleFade(T cosine) noexcept {
 // inside the 64-candidate rectangle. A zero grainCell means height-only.
 template<class T>
 inline T boundedReliefHeightFade(T footprintFade,T dirX,T dirY,T dirZ,
-        T bound,T pitchU,T pitchV,T grainCell=T(0)) noexcept {
-    if(!(dirZ>T(.2)))return T(0);
-    const T fade=footprintFade*reliefViewAngleFade(dirZ);
+        T bound,T pitchU,T pitchV,T grainCell=T(0),bool denseAuthored=false) noexcept {
+    const T cutoff=denseAuthored?T(.015):T(.2);
+    if(!(dirZ>cutoff))return T(0);
+    const T t=std::clamp((dirZ-cutoff)/((denseAuthored?T(.12):T(.6))-cutoff),T(0),T(1));
+    const T fade=footprintFade*t*t*(T(3)-T(2)*t);
     if(!(fade>T(0)))return T(0);
     const T distance=bound*fade/dirZ;
     const T u=std::abs(dirX)*distance,v=std::abs(dirY)*distance;

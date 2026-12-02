@@ -36,9 +36,9 @@ float macroChartTolerance(vec3 position,vec2 chart,vec2 mx,vec2 my,float jac){
 float macroViewAngleFade(float cosine){
     return smoothstep(0.2,0.6,cosine);
 }
-float macroBoundedHeightFade(float footprintFade,vec3 dir,float bound,vec2 pitchInv,float grainCell){
-    if(!(dir.z>0.2))return 0.0;
-    float fade=footprintFade*macroViewAngleFade(dir.z);
+float macroBoundedHeightFade(float footprintFade,vec3 dir,float bound,vec2 pitchInv,float grainCell,bool denseAuthored){
+    if(!(dir.z>(denseAuthored?0.015:0.2)))return 0.0;
+    float fade=footprintFade*(denseAuthored?smoothstep(0.015,0.12,dir.z):macroViewAngleFade(dir.z));
     if(!(fade>0.0))return 0.0;
     vec2 travel=abs(dir.xy)*(bound*fade/dir.z);
     float scale=60.0/max(60.0,dot(travel,pitchInv));
@@ -383,7 +383,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
     float heightFade=macroBoundedHeightFade(1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y)),
-        dir,abs(shape.w),pitchInv,grain.x);
+        dir,abs(shape.w),pitchInv,grain.x,keys.w==10u&&shape.w<0.0);
     // Limit work to the faded height envelope plus the visible grain radius.
     substrateEnvelope=total*heightFade;swept=true;
 #endif
@@ -602,9 +602,9 @@ float macroChartTolerance(float3 position,float2 chart,float2 mx,float2 my,float
 float macroViewAngleFade(float cosine){
     return smoothstep(0.2f,0.6f,cosine);
 }
-float macroBoundedHeightFade(float footprintFade,float3 dir,float bound,float2 pitchInv,float grainCell){
-    if(!(dir.z>0.2f))return 0.0f;
-    float fade=footprintFade*macroViewAngleFade(dir.z);
+float macroBoundedHeightFade(float footprintFade,float3 dir,float bound,float2 pitchInv,float grainCell,bool denseAuthored){
+    if(!(dir.z>(denseAuthored?0.015f:0.2f)))return 0.0f;
+    float fade=footprintFade*(denseAuthored?smoothstep(0.015f,0.12f,dir.z):macroViewAngleFade(dir.z));
     if(!(fade>0.0f))return 0.0f;
     float2 travel=abs(dir.xy)*(bound*fade/dir.z);
     float scale=60.0f/max(60.0f,dot(travel,pitchInv));
@@ -949,7 +949,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
     float heightFade=macroBoundedHeightFade(1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y)),
-        dir,abs(shape.w),pitchInv,grain.x);
+        dir,abs(shape.w),pitchInv,grain.x,keys.w==10u&&shape.w<0.0);
     // Limit work to the faded height envelope plus the visible grain radius.
     substrateEnvelope=total*heightFade;swept=true;
 #endif

@@ -105,6 +105,8 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
     }
     q.grain[0]=p.heightTex>=0?0.f:1.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
+    if(p.mode==MaterialMode::Granular&&p.grain.layoutVersion==10&&p.heightTex>=0)
+        q.shape[3]=p.grain.cellMetres; // Same horizon and bounded travel as its full composite.
     // Explicit height-only path reuses its reserved rows; composite and
     // granular ABI remain unchanged. Zero preserves old material behavior.
     if(p.mode==MaterialMode::NormalHeight&&p.fineRelief!=FineReliefProfile{}){

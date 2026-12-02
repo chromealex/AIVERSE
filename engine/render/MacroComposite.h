@@ -53,7 +53,7 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
     const double t=std::clamp((query.footprintMetres*std::max(sx,sy)-.25)/.75,0.,1.);
     const float fade=float(boundedReliefHeightFade(1.-t*t*(3.-2.*t),
         double(ray.toward.x),double(ray.toward.y),double(ray.toward.z),
-        double(p.maxDisplacementMetres),sx,sy,grainCell));
+        double(p.maxDisplacementMetres),sx,sy,grainCell,p.grain.layoutVersion==10&&p.heightTex>=0));
     AnalyticSample sample;
     sample.lattice={float(lu),float(lv)};
     sample.toward=ray.toward;

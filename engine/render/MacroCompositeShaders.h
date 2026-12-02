@@ -27,7 +27,7 @@ MacroRayHit macroTraceComposite(vec3 position,vec3 normal,vec2 uv,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength,highp sampler2D supportTex,vec2 normalOptions,float heightRange,highp sampler2D heightTex) {
     MacroRayHit substrate=macroTraceHeight(position,normal,uv,dx,dy,ux,uy,eye,front,
-        baseDepth,viewProj,metric,vec4(shape.w<0.0?0.0:1.0,heightRange,0.0,abs(shape.w)),shape,view,grain.x,keys.x,heightTex);
+        baseDepth,viewProj,metric,vec4(shape.w<0.0?0.0:1.0,heightRange,0.0,abs(shape.w)),shape,view,grain.x,(keys.w&255u)==10u&&shape.w<0.0,keys.x,heightTex);
     if(!substrate.traceComplete)return substrate;
     return macroTraceGrains(position,normal,uv,dx,dy,ux,uy,eye,front,baseDepth,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,normalOptions,heightTex,substrate,heightRange);
@@ -59,7 +59,7 @@ MacroRayHit macroTraceComposite(float3 position,float3 normal,float2 uv,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
     float4 shape,float4 view,float3 sunDirection,float shadowStrength,texture2d<float> supportTex,sampler supportSampler,float2 normalOptions,float heightRange,texture2d<float> heightTex) {
     MacroRayHit substrate=macroTraceHeight(position,normal,uv,dx,dy,ux,uy,eye,front,
-        baseDepth,viewProj,metric,float4(shape.w<0.0f?0.0f:1.0f,heightRange,0.0f,abs(shape.w)),shape,view,grain.x,keys.x,heightTex);
+        baseDepth,viewProj,metric,float4(shape.w<0.0f?0.0f:1.0f,heightRange,0.0f,abs(shape.w)),shape,view,grain.x,(keys.w&255u)==10u&&shape.w<0.0,keys.x,heightTex);
     if(!substrate.traceComplete)return substrate;
     return macroTraceGrains(position,normal,uv,dx,dy,ux,uy,eye,front,baseDepth,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,supportSampler,normalOptions,heightTex,substrate,heightRange);

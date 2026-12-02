@@ -2871,6 +2871,17 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
             raised+=grains.depthAt(p)<base.depthAt(p)-1e-6f;
         std::printf("[macro-substrate] dense swept plateau protruding %zu/%zu\n",raised,base.pixels());
         require(raised>base.pixels()/8,"dense neighbours protrude at oblique view despite conservative height bound");
+        // Both dense tiers use the same height field below the ordinary
+        // height-only cutoff while the camera still resolves its texels.
+        cam.yaw=std::acos(.10f);cam.fovY=.12f;cam.zNear=.000025f;
+        for(int tier:{2,3}){
+            const auto mapped=sample("substrate-real",tier,true);
+            const auto level=sample("substrate-flat",tier,true);
+            size_t different=0;
+            for(size_t p=0;p<mapped.pixels();++p)different+=std::abs(mapped.depthAt(p)-level.depthAt(p))>1e-6f;
+            std::printf("[macro-substrate] dense grazing tier %d distinct D32 %zu/%zu\n",tier,different,mapped.pixels());
+            require(different>mapped.pixels()/2,"resolved authored substrate anchors dense grains at grazing angle");
+        }
     }
 }
 #include "MacroParticleMixNative.h"

@@ -855,8 +855,8 @@ int main(){
         assert(source->find("float transverse=grain.z*")!=std::string::npos);
         assert(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
         assert(source->find("macroBoundedHeightFade")!=std::string::npos);
-        assert(source->find("abs(shape.w),pitchInv,grain.x)")!=std::string::npos);
-        assert(source->find("shape,view,grain.x,keys.x,heightTex)")!=std::string::npos);
+        assert(source->find("abs(shape.w),pitchInv,grain.x,keys.w==10u&&shape.w<0.0")!=std::string::npos);
+        assert(source->find("shape,view,grain.x,(keys.w&255u)==10u&&shape.w<0.0,keys.x,heightTex)")!=std::string::npos);
         assert(source->find("macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0)")!=std::string::npos);
         assert(source->find("macroPoreExit(q,d,localT,gradient,chord)")!=std::string::npos);
         assert(source->find("macroCrystalHit(keys.w,q,d,")!=std::string::npos);

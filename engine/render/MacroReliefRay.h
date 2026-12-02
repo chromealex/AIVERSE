@@ -87,14 +87,16 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
         return ReliefRayStatus::Invalid;
     ReliefRayHit result;
     const auto miss=[&](){out=result;return ReliefRayStatus::Miss;};
-    if(p.maxDetail<2||ray.toward.z<=.2f)return miss();
+    const bool denseAuthored=p.mode==MaterialMode::Granular&&p.grain.layoutVersion==10&&p.heightTex>=0;
+    if(p.maxDetail<2||ray.toward.z<=(denseAuthored?.015f:.2f))return miss();
+    if(denseAuthored)grainCell=p.grain.cellMetres;
     double sx=double(tile.width)/p.tileMetresU,sy=double(tile.height)/p.tileMetresV;
     const double uvPrecision=std::max(std::abs(ray.u)*p.tileMetresU,
                                       std::abs(ray.v)*p.tileMetresV)*4.440892098500626e-16;
     const double ratio=std::max(ray.footprintMetres,uvPrecision)*std::max(sx,sy);
     const double f=std::clamp((ratio-.25)/.75,0.0,1.0);
     const double fade=boundedReliefHeightFade(1-f*f*(3-2*f),double(ray.toward.x),
-        double(ray.toward.y),double(ray.toward.z),double(p.maxDisplacementMetres),sx,sy,grainCell);
+        double(ray.toward.y),double(ray.toward.z),double(p.maxDisplacementMetres),sx,sy,grainCell,denseAuthored);
     if(fade<=0)return miss();
     const double bound=p.maxDisplacementMetres;
     unsigned subU=1,subV=1;
