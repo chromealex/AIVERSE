@@ -1,0 +1,229 @@
+{
+  "control": "91a191a38b37aa27574d72d9fe9229a5cf575543",
+  "candidate": "e45685e1fe9aa845e688aa722a308c90a53f5af8",
+  "device": "Apple M3 Ultra, native Metal HDR at 1920x1080",
+  "environment": "Two existing interactive demo windows kept open. Alternate fixed native binaries before/after/after/before. Each run warms 40 frames and samples 50 frozen frames. Each timing pair is [p50,p95] milliseconds. Depth read separately on frame 65 of a matched run before PRISMA resolves the scene.",
+  "scene": "tree-v2-scene",
+  "geometry": "20bb2f3128c84bcc01fd2efa1e04a827558abfc0d8922197c0beb84162368427",
+  "materials": "a44e4d45670ed2360120536f2a1d34668192aa1e1f89bd63e005e17fe577dfd2",
+  "soilHeight": "a50cc7424a35d1054791a756146154eead33df1af67573ea26c56afa8b2cbc49",
+  "quartzHeight": "6d66f890a7d937ef954bae80e22b5ce96737fdfcc66ac085cb592c9b712a1a59",
+  "binaries": {
+    "exact-baseline": "4907f4e6bab614b5391dadd5d8404a1ac91653e0a0a855d39701bfc4057ffbc0",
+    "exact-candidate": "585f498c26955483bc225a13a6607c7f04064bbaab65aef3a76de6b2edae47ca",
+    "d32-controlled/old": "4ba34410197dd4d76417a5096a947ff2687d4a8912666ae72768aa7bf72555fb",
+    "d32-controlled/new": "8adc298fccc7165dd18cb3d104ab2eed77ab3f2e28649c4380bce5a644b7e465"
+  },
+  "views": {
+    "mix": {
+      "camera": {
+        "name": "seam",
+        "eye": [
+          0.5201188382247623,
+          0.00055,
+          0.10331
+        ],
+        "target": [
+          0.5201188382247623,
+          -0.00165,
+          0.10206999999999998
+        ],
+        "near": 2.5e-05,
+        "fovYDegrees": 50
+      },
+      "gpuMs": {
+        "before": [
+          [
+            25.8867085,
+            30.152679199999998
+          ],
+          [
+            23.71875,
+            28.4409061
+          ]
+        ],
+        "after": [
+          [
+            14.361875000000001,
+            20.50420625
+          ],
+          [
+            18.6495,
+            21.169200149999998
+          ]
+        ]
+      },
+      "depthDifferentPixels": 0,
+      "rgbDifferentPixels": 0,
+      "rgbMeanAbs": 0.0,
+      "rgbMaximum": 0,
+      "capture": {
+        "old": {
+          "tiers": [
+            0,
+            0,
+            0,
+            3
+          ],
+          "complete": true
+        },
+        "new": {
+          "tiers": [
+            0,
+            0,
+            0,
+            3
+          ],
+          "complete": true
+        }
+      }
+    },
+    "neighbor": {
+      "camera": {
+        "name": "seam",
+        "eye": [
+          0.5221188382247623,
+          0.00078,
+          0.1035
+        ],
+        "target": [
+          0.5221188382247623,
+          -0.00234,
+          0.10149999999999999
+        ],
+        "near": 2.5e-05,
+        "fovYDegrees": 50
+      },
+      "gpuMs": {
+        "before": [
+          [
+            28.676187499999997,
+            33.26396875
+          ],
+          [
+            29.529353999999998,
+            33.6692311
+          ]
+        ],
+        "after": [
+          [
+            20.928271000000002,
+            24.3735314
+          ],
+          [
+            20.548395499999998,
+            23.4251814
+          ]
+        ]
+      },
+      "depthDifferentPixels": 0,
+      "rgbDifferentPixels": 0,
+      "rgbMeanAbs": 0.0,
+      "rgbMaximum": 0,
+      "capture": {
+        "old": {
+          "tiers": [
+            0,
+            0,
+            0,
+            3
+          ],
+          "complete": true
+        },
+        "new": {
+          "tiers": [
+            0,
+            0,
+            0,
+            3
+          ],
+          "complete": true
+        }
+      }
+    },
+    "overview": {
+      "camera": {
+        "name": "01_path",
+        "eye": [
+          -0.256968670351473,
+          0.32,
+          1.68
+        ],
+        "target": [
+          0.37566808404546215,
+          0.22,
+          -4.0
+        ],
+        "fovYDegrees": 52
+      },
+      "gpuMs": {
+        "before": [
+          [
+            21.6830625,
+            34.29667309999999
+          ],
+          [
+            22.9225415,
+            34.88999185
+          ]
+        ],
+        "after": [
+          [
+            23.4625415,
+            37.14034375
+          ],
+          [
+            22.790354,
+            36.8844731
+          ]
+        ]
+      },
+      "depthDifferentPixels": 0,
+      "rgbDifferentPixels": 25,
+      "rgbMeanAbs": 0.00012249228395061728,
+      "rgbMaximum": 96,
+      "capture": {
+        "old": {
+          "tiers": [
+            0,
+            207,
+            3,
+            25
+          ],
+          "complete": true
+        },
+        "new": {
+          "tiers": [
+            0,
+            207,
+            3,
+            25
+          ],
+          "complete": true
+        }
+      },
+      "gpuMsRepeat": {
+        "before": [
+          [
+            42.196604,
+            59.384731249999994
+          ],
+          [
+            23.6015,
+            36.70550815
+          ]
+        ],
+        "after": [
+          [
+            23.468771,
+            37.293216699999995
+          ],
+          [
+            22.488957999999997,
+            33.24284565
+          ]
+        ]
+      }
+    }
+  }
+}

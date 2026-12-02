@@ -4605,3 +4605,67 @@ Report (`PrismaStats`, renderbench `rtReflections`): `glass`, `hitAo`, `lumaLigh
 
 Captures: `tools/renderbench/rt_reflections.command "" glass` / `"" quality`, `RT_QUALITY=ultra RT_GLASS=1
 RT_HIT_AO=1 ...` on any scene. Details, tests and limits: `docs/handoffs/rt-shading-complete-2026-11-29.md`.
+
+## MACRO integer raster sampling (Stage 15B, experimental)
+
+`Prisma::setMacroRasterSampling(2 or 4, sampleBudget)` or
+`AIVERSE_MACRO_SSAA=2/4` (when the native request is zero) opt into
+whole-view integer supersampling. Default is native size. The existing
+`renderSizeForOutput` / `beginScene` / `resolvePrisma` path owns all
+colour/depth targets and final exact linear HDR box resolve. The request
+is bounded by 8192 per axis and 16 Mi raster sites, with lower-rate
+fallback; this does not bound total frame memory. Only compatible High/HDR
+Metal/Vulkan/GL33 views are admitted; temporal/upscale or conflicting
+scene/depth effects take priority. Legacy screen-lighting temporal blend
+is disabled only while this raster mode is selected. Full-resolution
+scene depth is retained, never averaged into the output attachment.
+See [MACRO Stage 15B](macro.md#stage-15b--first-whole-view-raster-sampling-baseline).
+Local tile integration, native rendering and visual acceptance remain open.
+
+### Stage 19B8b8 — MACRO Focus (far defocus)
+
+Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. Enable globally with AIVERSE_PRISMA_MACRO_FOCUS=1 or per view with Prisma::setViewMacroFocus. Base off, MACRO1/2/3 radius caps 25/60/100% of authored max (default 18 px, hard cap 24 px), smooth zoom scaling and narrowing metric sharp interval. GPU centre-D32 autofocus by default; sky uses camera target; positive focusDistanceMetres fixes focus. Depth-aware far taps cannot blur the focal plane/foreground. HDR pass runs after canonical temporal/receiver history, before bloom; aligned current native depth sampling even with temporal jitter. Reuses existing size-owned DoF colour target/scratch depth, no new geometry, selector, readback or persistent colour history. Authored DoF/tilt-shift and LENS override take priority; initial contract native-size HDR only, skips oblique projection, motion blur, upscaling and unsupported RHI. CPU policy tests, actual near MACRO/far checker HDR/D32/display/history oracle and strict evidence marker authored. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+```cpp
+// Per LENS/PRISMA view; global opt-in is not required for this override.
+Prisma::MacroFocusSettings focus;
+focus.maxBlurPixels = 18.f;          // 0..24 native pixels
+focus.strength = 1.f;
+focus.autofocus = true;              // current centre D32, target fallback
+focus.focusDistanceMetres = 0.f;     // >0 sets fixed camera-space focus
+focus.sharpRangeFraction = .20f;
+focus.minSharpRangeMetres = .002f;
+focus.fullBlurHalfHeightMetres = .02f;
+prisma.setViewMacroFocus(viewId, focus);
+// focus.enabled=false disables that view even if the global flag is set.
+```
+
+### Stage 19B8b9 — MACRO autofocus adaptation
+
+Stage 19B8b9: per-view GPU MACRO autofocus adaptation. Optional checked 1x1 RGBA32F ping-pong stores filtered and current metric focus plus filtered tier radius cap; no runtime readback. Default responseSeconds=.15 (0 stateless, 2 max), exponential time response, 100 ms delta cap and 2 s idle reset. Current and filtered focal planes both protected; radius can ramp up but never exceed the current tier cap. Fixed focus, disabled/failed/skipped passes, explicit cuts, resize, changed depth projection and unsupported RGBA32F do not reuse old state. Fenced retirement and per-view memory accounting; no changes to canonical colour/D32 history or geometry. CPU policy and actual native 1x1 readback/transition/interleaved-view/cut/opt-out fixtures authored; strict native evidence requires actual adaptation PASS, unsupported devices retain stateless runtime fallback but cannot certify this feature. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::responseSeconds` sets the optical time constant. Set it to `0` for the original stateless autofocus. `macroFocusMeterEncoded` reports the committed 1x1 meter; `macroFocusHistoryUsed` reports encoded prior-state use, not a measured depth. `macroFocusHistoryForDiagnostics` returns a borrowed per-view handle only for an admitted frame; runtime never reads it back.
+
+### Stage 19B8b10 — MACRO autofocus spot
+
+Stage 19B8b10: foreground-biased nine-probe MACRO autofocus spot in the existing 1x1 GPU meter. Default autofocusSpotPixels=3 native pixels, integer 0..8, zero is centre-only; bounded to distinct pixels on tiny targets. Keep valid nearer centre; otherwise choose second-nearest valid D32 sample, rejecting a lone nearer off-centre hit and sky/invalid samples. If no eligible sample, use the existing camera target. Same jitter UV as native meter. At most eight extra depth fetches total per metered view per frame, no additional pass, texture, history bytes or runtime readback. Spot-spacing changes cold seed; far-only gather protects the selected current and filtered planes; when the centre is farther than a supported near edge it can intentionally blur. Stateless/unsupported meter remains centre-only. CPU spot oracle and actual near-edge versus far-centre native readback, raw HDR/D32 parity, and radius-change reset fixtures authored with strict evidence. Source anchor and manifest structure checked; native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::autofocusSpotPixels` sets native pixel spacing (0 = original centre-only meter; default 3). `PrismaStats::macroFocusSpotPixels` reports the encoded spacing, zero for disabled/stateless fallback. The effect remains optional, native-size HDR only, and independent of MACRO geometry selection.
+
+### Stage 19B8b11 — MACRO adaptive disk bokeh
+
+Stage 19B8b11: deterministic equal-area golden-angle far bokeh in existing MACRO focus gather. MacroBokehMode LegacyRings=0 (24 taps), UniformDisk=1 (24 taps), AdaptiveDisk=2 (default, 24 to 48 taps). Second rotated 24-site group ramps by smoothstep at native CoC radius 8..16 px, not a hard weight switch; disk onset blends from the sharp copy at .25..1.25 px. Clipped disk rejects outside taps and renormalizes. Snap colour sample to the actual texel before sampling jitter-adjusted D32, use actual snapped pixel distance for disk footprint reach, preserve sharp foreground, alpha and canonical HDR/D32. Legacy rings available with corrected depth alignment. No new passes, textures or history; additional per-pixel cost bounded by 24 extra depth/colour taps at large radius. CPU disk area/moment/ramp checks and native matched checker, independent repeat, isolated far highlight and sharp foreground captures authored, strict evidence updated. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+Set `Prisma::MacroFocusSettings::bokehMode` to `macro::MacroBokehMode::LegacyRings`, `UniformDisk` or `AdaptiveDisk`. `PrismaStats::macroFocusBokehMode` and `macroFocusBokehTapLimit` report the encoded policy and upper bound, not measured per-pixel work. Current depth-aware gather is a bounded artistic far-defocus approximation, not physical aperture scattering or an upscaled/transparent-depth solution.
+
+### Stage 19B8b12 — MACRO bokeh budget
+
+Stage 19B8b12: resolution/quality-aware MACRO adaptive disk budget and precomputed aperture coordinates. Automatic default: High up to FHD 48 taps max, above FHD through UHD 24, above UHD 12; Medium up to FHD 24, above FHD 12. Small radius <=3 px uses 12 even sites, odd sites fade in at 3..6 px where admitted, rotated extra group 8..16 px where admitted. MaximumQuality override preserves 24/48 sampling at any extent, Economy caps at 12; explicit LegacyRings/UniformDisk stay 24. Static 48-point equal-area table shared numerically by C++ and shader, removing disk per-tap trig and radial sqrt. Reuses existing uniform lanes, passes, textures and history. Preserves native colour/depth pairing, foreground rejection and normalized weights. Stats report encoded maximum, not observed GPU samples or time. CPU policy/geometry tests and actual native matched economy/max checker fixture authored; optional AIVERSE_MACRO_BOKEH_BUDGET_REVIEW=1 adds real FHD and 4K captures. Fixed prior fixture's invalid Capture field reference. Source structure checked; native build, shader compilation, physical GPU and catalog NOT RUN.
+
+Use `Prisma::MacroFocusSettings::bokehBudget = macro::MacroBokehBudget::Automatic` (default), `MaximumQuality` or `Economy`. Budget is deterministic from native pixel area and PRISMA quality; no timing feedback or measured speedup is claimed. Native lens radius is still in pixels, capped at 24. The 4K High upper bound drops from 48 to 24 non-centre taps, not from 48 to 24 measured milliseconds.
+
+### Stage 19B8b13 — MACRO bokeh scoped GPU governor
+
+Stage 19B8b13: opt-in MACRO lens Automatic bokeh now consumes fresh distinct scoped whole-view GPU timings through existing Prisma::acceptViewGpuTiming, with authored bokehTargetGpuMs default 16.67 (0 disables, positive clamped 4..50). Native extent/quality ceiling remains authoritative. Lower one step 48->24->12 after three consecutive samples above 115% target; raise one step after twelve below 80%, four accepted-sample cooldown after either transition. Deadband clears streaks, duplicate tokens do not advance, gaps/stale/invalid samples clear streaks and hold current cap; cold seed baselines existing sequence, no timing initially retains extent budget. Explicit maximum/economy/legacy/uniform bypass; fixed-focus and autofocus share only the CPU policy, not history. Per-view state commits only on successful gather, invalidated on skip/cut/resize/policy change, retired with view. Freshness requires nonzero completed fence at host readout within 8 completed-fence increments; not actual query submission age. No CPU timing fallback, nested queries, new shader uniforms or GPU allocations. CPU hysteresis/guard tests and actual native renderer integration with injected synthetic timing values on real fences authored. Stats distinguish extent ceiling, effective cap, fresh consumed whole-view timing and pressure limitation, not measured bokeh cost. Native build, shader compilation, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::bokehTargetGpuMs = 16.67f` targets total scoped view GPU work, not the lens alone; `0.f` restores extent-only Automatic. Only already completed host-fed samples participate. After a successful pass, `macroFocusBokehCeiling`, `macroFocusBokehTapLimit`, `macroFocusBokehTimingAdaptive`, `macroFocusBokehTimingUsed`, `macroFocusBokehTimingLimited` and `macroFocusBokehGpuMs` describe actual encoded policy and the newly consumed sample, if any. Changes are discrete and hysteretic, not cross-faded between quality caps. Without fresh timing an existing reduction is held until valid recovery or reset.

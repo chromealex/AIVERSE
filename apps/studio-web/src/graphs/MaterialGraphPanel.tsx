@@ -48,7 +48,7 @@ export default function MaterialGraphPanel({documentEpoch,name,material,draft,pr
  };
  const view=materialGraph(name,material,draft);
  const textureNode=view.nodes.find(node=>node.id===selected && node.id.startsWith('shaderTexture:'));
- const fields=materialFields(material,draft).filter(f=>selected==='material'||selected==='factors'?f.type!=='asset':selected==='texture:'+f.key);
+ const fields=materialFields(material,draft).filter(f=>!f.key.startsWith('aiverseMacro.')&&(selected==='material'||selected==='factors'?f.type!=='asset':selected==='texture:'+f.key));
  const reference=textureNode?.label ?? fields.find(f=>f.type==='asset')?.value;
  const [revealError,setRevealError]=useState('');
  const revealRequest=useRef(0);

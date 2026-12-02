@@ -37,6 +37,9 @@
 #include "GpuPassStats.h"
 #include "WalkSwitchBindings.h"
 #include "StreamedStaticGeometry.h"
+#include "ModelWindRigHost.h"
+#include "MacroFlyCamera.h"
+#include "MacroReviewHud.h"
 #include <set>
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
@@ -61,9 +64,11 @@ struct Options {
     int warmup=90, samples=240, camera=-1;
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
+    bool benchmarkTour=false; // sample the complete route at fixed positions without per-frame readback
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    bool macroReview=false; // --macro-review: metric free-flight, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
     // --capture or the autopilot, off elsewhere); --splash-frames DIR saves the frames of the screen and its fade.
@@ -82,7 +87,7 @@ struct Options {
     static Options parse(int argc,const char* const* argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}
+            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -99,9 +104,18 @@ struct Options {
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
+        if(o.benchmarkTour&&(o.tourPath.empty()||!o.videoDir.empty()||o.previewSeconds>0))
+            throw std::runtime_error("--benchmark-tour requires --tour without --video or --preview-seconds");
         if(!o.tourPath.empty())o.camera=0;
         if(!o.videoDir.empty()&&(o.tourPath.empty()||o.walk))throw std::runtime_error("--video needs --tour (and no --walk)");
         if(!std::isfinite(o.videoFps)||o.videoFps<1||o.videoFps>240)throw std::runtime_error("--video-fps must be 1..240");
+        if(o.macroReview){
+            if(o.walk||!o.tourPath.empty()||!o.captureSequence.empty()||!o.capture.empty()||!o.videoDir.empty())
+                throw std::runtime_error("--macro-review cannot be combined with walk, tour or capture");
+            if(o.camera<0)o.camera=0;
+            if(o.previewSeconds==0)o.previewSeconds=3600;
+            o.motionSpeed=0;
+        }
         if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
             if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
         if(!std::isfinite(o.tourStart)||o.tourStart<0)throw std::runtime_error("invalid tour start");
@@ -132,6 +146,7 @@ struct Bench {
     world::NereidManifestHost water;
     double previousWaterPreviewTime=-1;
     DynamicGiHost dynamicGi;
+    ModelWindRigHost modelWindRig;
     LumaHost luma;
     // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
     // Luma sources, published every frame from the frame clock (see draw()). An object or an array of
@@ -185,6 +200,45 @@ struct Bench {
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
+        if(options.macroReview){
+            using platform::Key;
+            if(reviewCameras.empty())return;
+            if(e.type==EventType::FocusLost){reviewFly.clear();platform::setPointerLock(false);return;}
+            if(e.type==EventType::MouseDown&&e.button==0&&!platform::pointerLocked()){
+                platform::setPointerLock(true);return;
+            }
+            if(e.type==EventType::MouseMove&&platform::pointerLocked()){
+                reviewFly.mouse(e.deltaX,e.deltaY);reviewCamera=reviewFly.camera();return;
+            }
+            bool cut=false,speedChanged=false;
+            if(e.type==EventType::MouseWheel){reviewFly.scaleSpeed(e.wheelY);speedChanged=true;}
+            if(e.type==EventType::KeyDown||e.type==EventType::KeyUp){
+                const bool down=e.type==EventType::KeyDown;
+                reviewFly.key(e.key,down);
+                if(down&&!e.repeat)switch(e.key){
+                case Key::Escape:
+                    reviewFly.clear();
+                    if(platform::pointerLocked())platform::setPointerLock(false);
+                    else {done=true;platform::requestQuit();}
+                    return;
+                case Key::PageUp: reviewIndex=(reviewIndex+reviewCameras.size()-1)%reviewCameras.size();cut=true;break;
+                case Key::PageDown: reviewIndex=(reviewIndex+1)%reviewCameras.size();cut=true;break;
+                case Key::Home: cut=true;break;
+                case Key::F2: macroHud.toggle();break;
+                case Key::Equal: reviewFly.scaleSpeed(2);speedChanged=true;break;
+                case Key::Minus: reviewFly.scaleSpeed(-2);speedChanged=true;break;
+                default:break;
+                }
+            }
+            if(cut){
+                reviewFly.reset(reviewCameras[reviewIndex]);reviewCamera=reviewFly.camera();
+                macroShadowAnchored=false;macroHud.cameraCut();
+                screen.reset();post.resetMotionHistory();speedChanged=true;
+            }
+            if(speedChanged)
+                std::fprintf(stderr,"[macro-review] preset=%zu flight speed=%.6f m/s\n",reviewIndex+1,reviewFly.speed);
+            return;
+        }
 #ifdef AIVERSE_BENCH_RANGE
         // Hall 6 range first: E at the weapon stand (or with the pistol in hand), click/R while holding.
         if(walk.enabled&&!walk.autopilot&&range.event(e))return;
@@ -386,7 +440,13 @@ struct Bench {
     std::vector<gfx::TextureHandle> mirrorMasks;   // planarMirrors[].mask textures (owned here)
     gfx::VirtualTextureArchiveVersion vtArchive;std::vector<std::string> vtMaterials;render::ModelVirtualTextureSettings vtSettings;
     std::unique_ptr<Model> model;
-    std::vector<Camera> cameras;
+    std::vector<Camera> cameras,reviewCameras;
+    Camera reviewCamera{};size_t reviewIndex=0;
+    MacroFlyCamera reviewFly; Clock::time_point lastReview{};
+    MacroReviewHud macroHud;
+    float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
+    StaticShadowGeometry reviewShadowSurfaces;
+    float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
@@ -395,6 +455,7 @@ struct Bench {
     bool eachPending=false;std::vector<std::string> cameraTimeOfDay;std::string appliedTimeOfDay;
     std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
+    int drawableCaptureWidth=0,drawableCaptureHeight=0; // mobile drawable may exceed internal HDR size
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
     GpuPassStats gpuPasses;         // AIVERSE_GPU_PASSES=1: per-encoder GPU timeline (GpuPassStats.h)
@@ -407,6 +468,7 @@ struct Bench {
     Clock::time_point lastProgress=Clock::now(), previewStart;
     explicit Bench(Options o):options(std::move(o)) {
         config=Json::parseFile(options.scene);
+        if(options.macroReview&&!config.has("macroMode"))throw std::runtime_error("--macro-review requires a MACRO recipe");
         if(!options.tourPath.empty()){
             auto track=Json::parseFile(options.tourPath);tour.load(track);
             if(options.tourStart>=tour.duration)throw std::runtime_error("tour start is past the end");
@@ -576,16 +638,22 @@ struct Bench {
         if(!st.started) {
             st.started=true;
             for(size_t i=0;i<config["cameras"].size();++i) {
-                if(options.camera>=0&&int(i)!=options.camera)continue;
+                if(!options.macroReview&&options.camera>=0&&int(i)!=options.camera)continue;
                 auto& j=config["cameras"][i];Camera c;c.target=v3(j["target"]);auto delta=v3(j["eye"])-c.target;
                 c.distance=length(delta);if(c.distance<0.001f)throw std::runtime_error("degenerate camera");
                 c.pitch=std::asin(delta.y/c.distance);c.yaw=std::atan2(delta.x,delta.z);
                 c.fovY=float(j["fovYDegrees"].toDouble(config["fovYDegrees"].toDouble(60)))*3.14159265f/180;
-                c.zNear=float(config["near"].toDouble(.1));c.zFar=float(config["far"].toDouble(200));
+                c.zNear=float(j["near"].toDouble(config["near"].toDouble(.1)));c.zFar=float(j["far"].toDouble(config["far"].toDouble(200)));
+                if(!std::isfinite(c.zNear)||!std::isfinite(c.zFar)||c.zNear<=0||c.zFar<=c.zNear)
+                    throw std::runtime_error("invalid camera clip range");
+                if(options.macroReview)reviewCameras.push_back(c);
+                if(options.camera>=0&&int(i)!=options.camera)continue;
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
                 cameraTimeOfDay.push_back(j.getStr("timeOfDay"));   // optional walk.timeOfDay preset for this view
             }
             if(cameras.empty())throw std::runtime_error("no selected cameras");
+            if(options.macroReview){reviewIndex=size_t(options.camera);reviewFly.reset(reviewCameras.at(reviewIndex));
+                reviewCamera=reviewFly.camera();report.set("macroReview",Json::fromBool(true));}
             if(!renderer.init(d)||!post.init(d)||(options.profile=="full"&&!screen.init(d,post)))throw std::runtime_error(d.lastError());
             post.setImageLoader([](const std::string& path,int& w,int& h,std::vector<uint8_t>& rgba){ // postfx LUT images
                 std::string bytes;Image image;if(!platform::readContentFile(path,bytes)||!decodeImage(bytes,image))return false;
@@ -642,6 +710,73 @@ struct Bench {
         const float normalScale=float(config["mainNormalScale"].toDouble(1));
         if(!std::isfinite(normalScale)||normalScale<0||normalScale>2)throw std::runtime_error("mainNormalScale must be in 0..2");
         for(auto& material:model->materials)material.normalScale*=normalScale;
+        // Opt-in MACRO scene comparison. Absent key preserves existing
+        // renderbench behavior; off strips the imported profile, not the
+        // canonical PBR textures or source mesh.
+        if(config.has("macroMode")){
+            const auto macroMode=config.getStr("macroMode");
+            if(macroMode!="auto"&&macroMode!="off")
+                throw std::runtime_error("macroMode requires auto|off");
+            const auto authored=std::count_if(model->materials.begin(),model->materials.end(),
+                [](const Material& m){return m.macro.mode!=macro::MaterialMode::Off;});
+            if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
+            if(config.has("reviewGround")&&(options.macroReview||config.has("macroShadowRadius"))){
+                const auto& ground=config["reviewGround"];
+                std::vector<std::string> materials;
+                for(const auto& item:ground["materials"].items()){
+                    if(!item.isString()||item.str().empty())
+                        throw std::runtime_error("invalid review ground material");
+                    materials.push_back(item.str());
+                }
+                const double clearance=ground["clearanceMetres"].toDouble(-1);
+                if(materials.empty()||!std::isfinite(clearance)||clearance<0||clearance>1)
+                    throw std::runtime_error("invalid review ground settings");
+                StaticShadowGeometry mesh;
+                appendReviewGroundGeometry(mesh,*model,materials,float(clearance));
+                report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
+                reviewFly.setTerrain(std::move(mesh),float(clearance));
+                if(options.macroReview)reviewCamera=reviewFly.camera();
+            }
+            if(config.has("macroShadowSurfaces")){
+                std::vector<std::string> surfaces;
+                for(const auto& item:config["macroShadowSurfaces"].items()){
+                    if(!item.isString()||item.str().empty())throw std::runtime_error("invalid macro shadow surface");
+                    surfaces.push_back(item.str());
+                }
+                if(!surfaces.empty()){
+                    appendCollisionGeometry(reviewShadowSurfaces,*model,mat4{},surfaces);
+                    if(reviewShadowSurfaces.triangles.empty())throw std::runtime_error("missing macro shadow geometry");
+                    reviewShadowSurfaces.build();
+                }
+            }
+            if(options.macroReview){
+                macroHud.setMaterialGroups(*model, config["reviewGrainGroups"]);
+                if(!macroHud.groups.empty())renderer.inspectMacroMaterials(*model);
+                if(!macroHud.snapshot(*model))
+                    std::fprintf(stderr,"[macro-hud] %s\n",macroHud.reason.c_str());
+#ifdef AIVERSE_BENCH_ENGINE_ASSETS
+                const char* hudFont=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#else
+                const char* hudFont="engine/fonts/ui.ttf";
+#endif
+                macroHud.init(d,hudFont);
+            }
+            report.set("macroAuthoredMaterials",Json::number(int64_t(authored)));
+            report.set("macroMode",Json::string(macroMode));
+            // beginScene resets auto admission; apply it per frame below.
+            if(macroMode=="off")for(auto& material:model->materials){
+                // The particle field uses the authored chart even in the
+                // base PBR comparison. Keep the two endpoint masks registered.
+                const auto tileU=material.macro.tileMetresU,tileV=material.macro.tileMetresV;
+                material.macro=macro::MaterialProfile{};
+                material.macro.tileMetresU=tileU;material.macro.tileMetresV=tileV;
+                material.macroDerivedHeightTex=-1;
+            }
+            report.set("macroThinMaterials",Json::number(int64_t(std::count_if(
+                model->materials.begin(),model->materials.end(),[](const Material& m){
+                    return m.subsurface.mode==SubsurfaceMode::Thin&&m.subsurface.thinTransmission>0.f;
+                }))));
+        }
         additions.applyGraphs(*model,config["materialGraphs"]);
         st.bakePointShadows=(config.getBool("staticPointShadows",false)||config.has("probeGI"))&&options.profile!="low";
         if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
@@ -651,6 +786,11 @@ struct Bench {
         st.collectShadows=st.bakePointShadows&&options.readLightCache.empty();
         if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
         if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
+        if(config.has("modelWindRig")){
+            modelWindRig.load(*model,config["modelWindRig"]);
+            report.set("windRigNodes",Json::number(int64_t(modelWindRig.nodes)));
+            report.set("windRigMaterials",Json::number(int64_t(modelWindRig.materials)));
+        }
         stalls.configure(options.walk);gpuPasses.configure();
         streaming.stalls=&stalls;
 #ifdef AIVERSE_BENCH_VIVID
@@ -950,9 +1090,22 @@ struct Bench {
         report.set("loadAndUploadMs",Json::number(ms(st.start,Clock::now())));
         const auto& optim=config["modelOptimization"];
         renderer.setLodDiagnosticsEnabled(true);
+        const double heroBudget = optim["rigidHeroTriangleBudget"].toDouble(0);
+        if (!std::isfinite(heroBudget) || heroBudget < 0 || heroBudget > UINT32_MAX || heroBudget != std::floor(heroBudget))
+            throw std::runtime_error("invalid rigidHeroTriangleBudget");
+        const double heroRadius = optim["rigidHeroRadiusMetres"].toDouble(0);
+        if (!std::isfinite(heroRadius) || heroRadius < 0 || heroRadius > 1e5)
+            throw std::runtime_error("invalid rigidHeroRadiusMetres");
+        renderer.setRigidHeroTriangleBudget(uint64_t(heroBudget),float(heroRadius));
         renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
         renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
         renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
+        // Compare the same native ordinary source route in both demo
+        // modes. Do not silently let MACRO-off enter GPU ICB/MDI.
+        if(config.has("macroMode")){
+            renderer.setModelMultiDrawEnabled(optim.getBool("multiDraw",false));
+            renderer.setGpuAuthoredDrawEnabled(false);
+        }
         renderer.setShadowQuality(options.profile=="low"?ShadowQuality::Low:ShadowQuality::High);
         auto materialQuality=options.profile=="low"?MaterialQuality::Medium:MaterialQuality::High;
         if(config.has("materialQuality")) {
@@ -1028,6 +1181,21 @@ struct Bench {
         if(!renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{})))throw std::runtime_error("invalid probeGI radiance");
         if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
         renderer.setShadowBounds(model->boundsMin,model->boundsMax);
+        if(config.has("macroShadowRadius")){
+            const auto radius=config["macroShadowRadius"].toDouble(-1);
+            if(!config.has("macroMode")||!std::isfinite(radius)||radius<.5||radius>20.)
+                throw std::runtime_error("macroShadowRadius requires a MACRO recipe and .5..20 metres");
+            macroShadowRadius=float(radius);
+            macroShadowMinRadius=float(config["macroShadowMinRadius"].toDouble(radius));
+            if(!std::isfinite(macroShadowMinRadius)||macroShadowMinRadius<.2f||macroShadowMinRadius>macroShadowRadius)
+                throw std::runtime_error("macroShadowMinRadius must be .2..macroShadowRadius metres");
+            if(config.has("macroShadowPrecision")){
+                const auto& q=config["macroShadowPrecision"];
+                if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
+                    float(q["nearMetres"].toDouble(-1)),float(q["farMetres"].toDouble(-1)),
+                    float(q["biasTexels"].toDouble(-1))))throw std::runtime_error("invalid macroShadowPrecision");
+            }
+        }
         renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
         renderer.lighting.sunColor=v3(view["sunColor"]);
         renderer.lighting.sunIntensity=float(view["sunIntensity"].toDouble());
@@ -1397,6 +1565,7 @@ struct Bench {
     void poll(gfx::Device& d) {
         auto& timing=d.gpuTimingRouter();
         timing.poll(d);
+        if(options.macroReview)macroHud.poll(d);
         for(auto t:timing.take(timingSubscriber))
             if(auto it=tags.find(t.tag);it!=tags.end()) {
                 rows.at(it->second).set("gpuMs",
@@ -1428,7 +1597,9 @@ struct Bench {
         // Match the native three-frame timing queue. Explicit Luma/animated GI
         // synchronization is accounted separately from ordinary submission.
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
-        const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
+        const double fixedTourTime=options.benchmarkTour?double(options.previewSeconds)*
+            std::clamp(double(frame-options.warmup)/std::max(1,options.samples-1),0.,1.):0.;
+        const bool measuring=(options.previewSeconds<=0||options.benchmarkTour)&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
         // cameras[].timeOfDay: the view starts in that walk.timeOfDay preset (several presets in one run).
         if(frame==0&&view<int(cameras.size())&&view!=timeOfDayView&&!options.walk){
@@ -1446,7 +1617,7 @@ struct Bench {
         stalls.serial=d.frameSerial();
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
             // A tour streams around its own camera (last frame's pose; the start pose before the first).
-            auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            auto streamEye=options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
             if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}
@@ -1480,6 +1651,7 @@ struct Bench {
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
+                    options.benchmarkTour?float(fixedTourTime+options.tourStart):
                     !options.videoDir.empty()?float(std::max(0,frame-options.warmup)/double(options.videoFps)+options.tourStart):
                     options.previewSeconds>0?(previewStart==Clock::time_point{}?float(options.tourStart):float(ms(previewStart,Clock::now())/1000.0+options.tourStart)):
                     float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
@@ -1492,9 +1664,10 @@ struct Bench {
             }
             auto giScope=stalls.scope("gi.update");
             // Walk: until dynamic GI has converged the frame is drawn without it (offline runs wait, as before).
-            if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())&&!options.walk){if(ownsFrame)d.endFrame();return;}
+            if(!dynamicGi.update(d,options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye())&&!options.walk){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
+        if(options.macroReview)macroHud.requestGpu(d,thisTag);
         bool timed=false;
         if(measuring){
             auto& timing=d.gpuTimingRouter();
@@ -1503,16 +1676,21 @@ struct Bench {
                   timing.request(d,timingSubscriber,thisTag);
             gpuSupported&=timed;
         }
-        if(frame==0&&view<int(cameras.size())){screen.reset();additions.selectLights(cameras[size_t(ci)].eye());}
+        if(frame==0&&view<int(cameras.size())){screen.reset();macroShadowAnchored=false;if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
-        const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
+        const double previewTime=options.benchmarkTour?fixedTourTime:!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
+        if(options.macroReview){
+            const auto now=Clock::now();
+            reviewFly.update(lastReview==Clock::time_point{}?0.:ms(lastReview,now)/1000.);
+            lastReview=now;reviewCamera=reviewFly.camera();camera=reviewCamera;
+        }
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
-            if(shot!=tourShot){screen.reset();additions.selectLights(camera.eye());tourShot=shot;}
+            if(shot!=tourShot){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(camera.eye());tourShot=shot;}
         }
         if(walk.enabled){
             const auto now=Clock::now();
@@ -1529,6 +1707,49 @@ struct Bench {
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
         renderer.setLodDiagnosticsEnabled(true);
+        // One local sun map: a bounded smaller projection near the ground,
+        // with hysteresis within each radius band. Retain the wide map
+        // at overview height, rather than enlarging one texel to a blade.
+        if(macroShadowRadius>0.f){
+            const auto eye=camera.eye();
+            const float altitude=std::abs(eye.y);
+            // Give the full shadow map to a centimetre-scale patch only when
+            // all four view corners hit nearby terrain. A horizon view keeps
+            // its wider map, even with the camera at grass-root height.
+            const float detailRadius=macroShadowMinRadius*.12f;
+            const float reach=detailRadius*(macroShadowActiveRadius==detailRadius?.68f:.46f);
+            const auto forward=normalize(camera.target-eye);
+            bool groundClose=forward.y<0.f&&!reviewFly.terrain.triangles.empty();
+            if(groundClose){
+                const auto right=normalize(cross(forward,float3{0,1,0}));
+                const auto up=cross(right,forward);
+                const float sy=std::tan(camera.fovY*.5f),sx=sy*float(width)/float(height);
+                for(float x:{-sx,sx})for(float y:{-sy,sy}){
+                    const auto ray=normalize(forward+right*x+up*y);
+                    if(reviewFly.terrain.distance(eye,ray,reach)>=reach)groundClose=false;
+                }
+            }
+            const float surfaceRadius=macroShadowMinRadius*.4f;
+            const float surfaceReach=surfaceRadius*(macroShadowActiveRadius==surfaceRadius?.88f:.72f);
+            const float hit=reviewShadowSurfaces.triangles.empty()?surfaceReach:
+                reviewShadowSurfaces.distance(eye,forward,surfaceReach);
+            const bool objectClose=!groundClose&&hit<surfaceReach;
+            const bool local=groundClose||objectClose;
+            const auto anchor=objectClose?eye+forward*hit:eye;
+            const float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
+                altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
+            if(!macroShadowAnchored||macroShadowActiveRadius!=r||
+                std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
+                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
+                const float step=r*.25f;
+                macroShadowAnchor={std::round(anchor.x/step)*step,std::round(anchor.y/step)*step,std::round(anchor.z/step)*step};
+                macroShadowActiveRadius=r;macroShadowAnchored=true;
+            }
+            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
+                {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
+        }
         water.configure(config);
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
@@ -1541,7 +1762,15 @@ struct Bench {
             std::snprintf(ctx,sizeof ctx,"{\"eye\":[%.2f,%.2f,%.2f],\"yaw\":%.3f,\"pitch\":%.3f}",e.x,e.y,e.z,camera.yaw,camera.pitch);stalls.context=ctx;}
         auto submitScope=stalls.scopePtr("scene.submit");   // beginScene .. draws
         {auto s=stalls.scope("scene.submit/beginScene");
-        renderer.beginScene(screen.jittered(camera,width,height),width,height);}
+        // HDR-only profile has no initialized screen-lighting wrapper.
+        // PRISMA is the canonical temporal owner for the MACRO recipe.
+        renderer.beginScene(config.has("macroMode")&&options.profile=="hdr"
+            ?post.jitteredCamera(camera,width,height):screen.jittered(camera,width,height),width,height);}
+        if(config.has("macroMode"))
+            renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
+        if(config.has("modelWindRig"))modelWindRig.apply(renderer,
+            options.freezeTime>=0?double(options.freezeTime):options.previewSeconds>0
+                ?previewTime+options.tourStart:double(frame)/60.0);
         if(options.walk&&dynamicGi.enabled&&!dynamicGi.converged&&!dynamicGi.relighting)renderer.clearDynamicGiOverlay();
         else if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         {auto s=stalls.scope("scene.submit/model");
@@ -1574,6 +1803,8 @@ struct Bench {
 #endif
         renderer.resolvePrisma();
         renderScope.reset();
+        if(options.macroReview)macroHud.frame(camera,width,height,renderer,post,reviewFly.speed,
+            config.getStr("macroMode")=="auto",mainNodeWorld.empty());
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
             const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
         }
@@ -1671,7 +1902,8 @@ struct Bench {
             report.set("cameraUnderwater",Json::fromBool(water.underwater().submerged));
             report.set("underwaterBlend",Json::number(double(post.underwater().blend)));
             auto cb=[this](int w,int h,std::vector<uint8_t> px){
-                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid capture");return;}
+                if(w!=(drawableCaptureWidth?drawableCaptureWidth:width)||h!=(drawableCaptureHeight?drawableCaptureHeight:height)||
+                   px.size()!=size_t(w)*size_t(h)*4){fail("invalid capture");return;}
                 std::ofstream f(options.capture,std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";
                 for(size_t i=0;i<px.size();i+=4)f.write(reinterpret_cast<const char*>(px.data()+i),3);
                 captured=bool(f);if(!captured)fail("cannot write capture");
@@ -1683,13 +1915,42 @@ struct Bench {
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
             r.set("cpuEncodeMs",Json::number(ms(encodeStart,encodeEnd),6));r.set("cpuFrameMs",Json::number(ms(start,end),6));
             r.set("gpuMs",Json());r.set("drawCalls",Json::number(int64_t(renderer.drawCalls())));
+            if(config.has("macroMode")){
+                const auto& tiers=renderer.macroDetailDraws();
+                Json detail=Json::array();
+                for(auto n:tiers)detail.push(Json::number(int64_t(n)));
+                r.set("macroDetailDraws",detail); // base, macro1, macro2, macro3
+                Json thin=Json::array(),granular=Json::array(),windTiers=Json::array();
+                for(auto n:renderer.macroThinDetailDraws())thin.push(Json::number(int64_t(n)));
+                for(auto n:renderer.macroGranularDetailDraws())granular.push(Json::number(int64_t(n)));
+                for(auto n:renderer.macroWindDetailDraws())windTiers.push(Json::number(int64_t(n)));
+                r.set("macroThinDetailDraws",thin);r.set("macroGranularDetailDraws",granular);
+                r.set("macroWindDetailDraws",windTiers);
+                r.set("macroAutoDetail",Json::fromBool(renderer.macroAutoDetail()));
+                r.set("shadowWorldTexelMetres",Json::number(renderer.shadowWorldTexelMetres(),9));
+                r.set("macroShadowActiveRadius",Json::number(macroShadowActiveRadius,6));
+                r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
+                r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
+                r.set("windRigEnabled",Json::fromBool(renderer.sceneWind().enabled()&&modelWindRig.enabled));
+                r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
+                r.set("macroFocusEncoded",Json::fromBool(post.stats().macroFocusEncoded));
+                r.set("macroFocusMeterEncoded",Json::fromBool(post.stats().macroFocusMeterEncoded));
+                r.set("macroFocusTier",Json::number(int64_t(post.stats().macroFocusTier)));
+                r.set("macroFocusReferenceRadiusPixels",Json::number(post.stats().macroFocusReferenceRadiusPixels,6));
+                r.set("macroFocusReferenceDistanceMetres",Json::number(post.stats().macroFocusReferenceDistanceMetres,8));
+                r.set("macroModelError",Json::string(renderer.modelError()));
+            }
             const auto& stats=renderer.modelStats();
             r.set("submittedModelTriangles",Json::number(int64_t(stats.triangles)));
             r.set("cameraModelTriangles",Json::number(int64_t(renderer.profile().cameraModelTriangles)));
             r.set("sunShadowModelTriangles",Json::number(int64_t(renderer.profile().triangles[0])));
             Json cameraLods=Json::array();for(auto n:stats.cameraLodNodes)cameraLods.push(Json::number(int64_t(n)));r.set("cameraLodNodes",cameraLods);
+            r.set("rigidHeroTriangles",Json::number(int64_t(stats.rigidHeroTriangles)));
+            r.set("rigidHeroDenials",Json::number(int64_t(stats.rigidHeroDenials)));
             r.set("cameraShadowLimitedLod",Json::number(int64_t(stats.cameraShadowLimitedLod)));
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
+            r.set("mdiSubmissions",Json::number(int64_t(stats.multiDrawSubmissions)));
+            r.set("mdiCommands",Json::number(int64_t(stats.indirectCommands)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
             if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?std::vector<const render::GeometryScene*>{&geometryScene}:streaming.residentGeometryScenes()));
@@ -1716,12 +1977,18 @@ struct Bench {
                 r.set("nereidWaterResident",Json::number(int64_t(ws.resident)));
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
             }
+            if(options.benchmarkTour){
+                Json eye=Json::array();
+                const auto position=camera.eye();
+                for(float value:{position.x,position.y,position.z})eye.push(Json::number(value,8));
+                r.set("tourEye",eye);r.set("tourSeconds",Json::number(previewTime+options.tourStart,6));
+            }
             if(timed)tags.emplace(thisTag,rows.size());
             rows.push(std::move(r));
         }
         if(view<int(cameras.size())) {
             if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
-            if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
+            if(options.previewSeconds>0&&!options.benchmarkTour ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
         else if((tags.empty()&&(options.capture.empty()||captured)&&!eachPending)||++drain>120) {
             if(!tags.empty()||(!options.capture.empty()&&!captured))fail("GPU/capture completion timeout");else done=true;
@@ -1739,6 +2006,7 @@ struct Bench {
 #ifdef AIVERSE_BENCH_TERRA
         terra.release(d);
 #endif   // closed while loading: joins the worker steps before their inputs go away
+        if(options.macroReview){reviewFly.clear();platform::setPointerLock(false);}
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
@@ -1798,7 +2066,11 @@ struct Bench {
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
-        report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
+        if(options.macroReview){
+            report.set("macroReviewHud",macroHud.report());
+            macroHud.shutdown(d);
+        }
+        report.set("gpuTimingSupported",Json::fromBool(options.macroReview?macroHud.gpuSamples>0:gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));
         report.set("error",Json::string(error));report.set("frames",rows);
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");

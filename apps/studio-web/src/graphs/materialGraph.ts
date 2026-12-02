@@ -1,5 +1,6 @@
 import type {GraphView,NodeView,Link} from './graphFramework';
 import type {MaterialData,MaterialPatch,MaterialKey} from '../panels/materialSchema';
+import {materialFields} from '../panels/materialSchema.ts';
 
 export const textureChannels=[
  ['texture','Albedo'],['normalMap','Normal'],['metallicRoughnessMap','Metallic / roughness'],['occlusionMap','Occlusion'],['emissiveMap','Emission'],['teamMask','Team mask']
@@ -9,8 +10,11 @@ export type TextureOutput='color'|'normal'|'mask';
 export const generatedChannel:Record<TextureOutput,TextureChannel>={color:'texture',normal:'normalMap',mask:'teamMask'};
 export function materialGraph(name:string,material:MaterialData,patch:MaterialPatch={}):GraphView {
  const effective:MaterialData={...material,...patch},nodes:NodeView[]=[],links:Link[]=[];
+ const fields=materialFields(material,patch);
+ const macroHeight=fields.find(f=>f.key==='aiverseMacro.heightTexture')?.value;
+ const macroMode=fields.find(f=>f.key==='aiverseMacro.mode')?.value;
  nodes.push({id:'material',label:name,x:560,y:150,inputs:[
-  ...textureChannels.map(([id])=>({id,type:'texture'})),{id:'factors',type:'pbr'},{id:'shader',type:'shader'},{id:'base',type:'material'}
+  ...textureChannels.map(([id])=>({id,type:'texture'})),{id:'aiverseMacro.heightTexture',type:'texture'},{id:'factors',type:'pbr'},{id:'shader',type:'shader'},{id:'base',type:'material'}
  ],outputs:[{id:'surface',type:'material'}]});
  textureChannels.forEach(([id,label],i)=>{
   const value=effective[id];if(typeof value!=='string'||!value)return;
@@ -18,6 +22,11 @@ export function materialGraph(name:string,material:MaterialData,patch:MaterialPa
   nodes.push({id:nodeId,label,x:30,y:30+i*90,inputs:[],outputs:[{id:'image',type:'texture'}]});
   links.push({id:nodeId,from:nodeId,output:'image',to:'material',input:id});
  });
+ if(typeof macroHeight==='string'&&macroHeight&&(macroMode==='off'||macroMode==='normalHeight')){
+  const id='texture:aiverseMacro.heightTexture';
+  nodes.push({id,label:'MACRO height map',x:30,y:30+textureChannels.length*90,inputs:[],outputs:[{id:'image',type:'texture'}]});
+  links.push({id,from:id,output:'image',to:'material',input:'aiverseMacro.heightTexture'});
+ }
  nodes.push({id:'factors',label:'PBR factors',x:300,y:30,inputs:[],outputs:[{id:'value',type:'pbr'}]});
  links.push({id:'factors',from:'factors',output:'value',to:'material',input:'factors'});
  if(effective.shaderGraph&&typeof effective.shaderGraph==='object'){

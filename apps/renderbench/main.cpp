@@ -7,6 +7,7 @@
 std::string museumBundleScene();
 void museumMemorySample();
 #endif
+#include <chrono>
 int aiverseMain(int argc,char** argv) {
     try {
 #ifdef AIVERSE_MUSEUM_IOS
@@ -46,7 +47,7 @@ int aiverseMain(int argc,char** argv) {
 
 #endif
         static aiverse::gfx::Device* device=nullptr;
-        aiverse::platform::AppConfig c;c.title=bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
+        aiverse::platform::AppConfig c;c.title=bench.options.macroReview?"AIVERSE MACRO — click: mouse look | WASD fly | Q/E up/down | wheel speed | Shift/Alt | PgUp/PgDn presets | F2 HUD | Esc release":bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
         // --gfx gl|vulkan picks the RHI backend (AIVERSE_GFX wins, GraphicsSettings.h). Windows starts on Vulkan
         // (LUMA GPU corridor, planar mirror, compute passes); the platform falls back to OpenGL when no Vulkan
         // driver is present. Linux keeps GL unless asked (its CI hosts run this on software GL).
@@ -65,13 +66,25 @@ int aiverseMain(int argc,char** argv) {
             (void)b;
 #endif
             splash.init(d,bench);};   // without the screen: bench.init(d) here, as before
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point previous{};
         cb.frame=[&](aiverse::gfx::Device& d,double dt){
 #ifdef AIVERSE_MUSEUM_IOS
             static unsigned memoryFrames=0;
             if(std::getenv("AIVERSE_MUSEUM_MEMORY")&&memoryFrames++%60==0)museumMemorySample();
 #endif
+            const auto start = Clock::now();
+            const auto count = bench.rows.size();
             if(splash.active)splash.frame(d,bench,dt);else bench.draw(d);
-            if(bench.done)aiverse::platform::requestQuit();};
+            if (bench.rows.size() > count) {
+                if (previous != Clock::time_point{}) {
+                    const double ms = std::chrono::duration<double,std::milli>(start-previous).count();
+                    bench.rows.at(count).set("submissionIntervalMs", aiverse::Json::number(ms));
+                }
+                previous = start;
+            }
+            if(bench.done)aiverse::platform::requestQuit();
+        };
         cb.event=[&](const aiverse::platform::Event& e){
             if(splash.active&&splash.boot.loading()){   // loading: only the window close / Esc reach the demo
                 if(e.type==aiverse::platform::EventType::KeyDown&&e.key==aiverse::platform::Key::Escape)aiverse::platform::requestQuit();

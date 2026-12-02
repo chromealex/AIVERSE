@@ -1,6 +1,7 @@
 #pragma once
 #include "Model.h"
 #include "Animation.h"
+#include "ModelCpuPosePrimitive.h"
 #include <stdexcept>
 #include "StaticPointShadows.h"
 namespace aiverse::render {
@@ -39,33 +40,16 @@ inline StaticShadowGeometry giModelGeometry(const Model& model,const mat4& trans
         for(const auto& primitive:mesh.primitives) {
             const auto& material=model.materials.at(size_t(primitive.material));
             if(!material.castShadow||material.alpha!=AlphaMode::Opaque||material.transparent)continue;
-            const bool skin=node.skin>=0&&!primitive.jointPalette.empty();
-            std::vector<mat4> palette;
-            if(skin)paletteMatrices(model,model.skins.at(size_t(node.skin)),primitive,world,palette);
-            if(primitive.morphTargets<0||primitive.morphTargets>kMaxMorphTargets)
-                throw std::invalid_argument("GI morph count invalid");
-            const float* weights=pose?(*pose)[i].w:node.weights;
-            auto point=[&](uint32_t index) {
-                const auto& vertex=model.vertices.at(index);
-                float3 local=vertex.pos;
-                for(int target=0;target<primitive.morphTargets;++target) {
-                    const float weight=weights[target];if(weight==0)continue;
-                    if(index<primitive.firstVertex || index-primitive.firstVertex>=primitive.vertexCount)
-                        throw std::invalid_argument("GI morph vertex outside primitive");
-                    const size_t offset=(size_t(target)*primitive.vertexCount+index-primitive.firstVertex)*6;
-                    if(offset+5>=primitive.morphDeltas.size())throw std::invalid_argument("GI requires retained CPU morph data");
-                    local=local+float3{primitive.morphDeltas[offset],primitive.morphDeltas[offset+1],primitive.morphDeltas[offset+2]}*weight;
-                }
+            ModelCpuPosePrimitive deformation;
+            if(!deformation.prepare(model,i,primitive,world,
+                        pose?std::span<const NodePose>(*pose):std::span<const NodePose>{},
+                        transform,false))
+                throw std::invalid_argument("GI invalid or missing retained CPU deformation source");
+            auto point=[&](uint32_t index){
                 float3 positioned;
-                if(skin) {
-                    const float sum=float(vertex.weights[0])+vertex.weights[1]+vertex.weights[2]+vertex.weights[3];
-                    positioned={};
-                    for(int k=0;k<4;++k)if(vertex.weights[k]) {
-                        const auto& matrix=palette.at(vertex.joints[k]);
-                        positioned=positioned+matrix.transformPoint(local)*(vertex.weights[k]/std::max(sum,1e-5f));
-                    }
-                } else positioned=world.at(i).transformPoint(local);
-                return transform.transformPoint(positioned);
+                if(!deformation.position(model.vertices.at(index),index,positioned))
+                    throw std::invalid_argument("GI invalid deformed vertex");
+                return positioned;
             };
             for(uint32_t j=0;j+2<primitive.indexCount;j+=3) {
                 const size_t first=size_t(primitive.firstIndex)+j;

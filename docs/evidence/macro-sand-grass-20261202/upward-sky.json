@@ -1,0 +1,792 @@
+{
+  "implementation": "ad51629dd01820b80f208e2f50e1cc8401ebe1ce",
+  "backend": "Metal / Apple M3 Ultra",
+  "settings": "1920x1080 HDR, native SMAA/TAA, scene geometry/8192 sun shadow and full volumetric rays; user GUI left open. Runs are headless background renderbench, 35 warmup, 48 measured frames per fixed camera; profile reports GPU timestamps, not display FPS. Compared sequentially, not alternating samples.",
+  "cameras": {
+    "full-up": {
+      "name": "up",
+      "eye": [
+        0.0,
+        0.42,
+        0.0
+      ],
+      "target": [
+        0.001,
+        1.42,
+        0.0
+      ],
+      "fovYDegrees": 65
+    },
+    "full-sun": {
+      "name": "sun",
+      "eye": [
+        0.0,
+        0.42,
+        0.0
+      ],
+      "target": [
+        0.64,
+        1.14,
+        0.24
+      ],
+      "fovYDegrees": 65
+    },
+    "full-horizon": {
+      "name": "horizon",
+      "eye": [
+        0.0,
+        0.42,
+        0.0
+      ],
+      "target": [
+        0.35,
+        0.505,
+        -1.0
+      ],
+      "fovYDegrees": 65
+    },
+    "haze-sun": {
+      "name": "volumetric_light_below_clouds",
+      "eye": [
+        0,
+        0.42,
+        0
+      ],
+      "target": [
+        0.74,
+        0.81,
+        0.45
+      ],
+      "fovYDegrees": 68,
+      "near": 0.003
+    }
+  },
+  "hazeBefore": 3.5e-06,
+  "hazeStress": 6e-05,
+  "hazeFinal": 1e-05,
+  "paired": {
+    "up": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.0288,
+      "rgbP99": 1.0,
+      "rgbMax": 1,
+      "pctPixelsOver5": 0.0,
+      "centerRgbMean": 0.04583333333333333,
+      "centerRgbMax": 1,
+      "before": {
+        "gpuMs": [
+          49.4663,
+          64.9393,
+          68.0761
+        ],
+        "cpuFrameMs": [
+          0.9223,
+          0.9749,
+          0.991
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          23.9116,
+          37.19,
+          38.276
+        ],
+        "cpuFrameMs": [
+          0.9163,
+          0.9959,
+          1.0182
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 260,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "sun": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.0328,
+      "rgbP99": 1.0,
+      "rgbMax": 3,
+      "pctPixelsOver5": 0.0,
+      "centerRgbMean": 0.014583333333333334,
+      "centerRgbMax": 1,
+      "before": {
+        "gpuMs": [
+          56.8352,
+          71.5271,
+          76.0737
+        ],
+        "cpuFrameMs": [
+          0.9843,
+          1.0164,
+          1.058
+        ],
+        "drawCalls": [
+          373.0,
+          373.0,
+          373.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          28.806,
+          41.1799,
+          42.473
+        ],
+        "cpuFrameMs": [
+          1.0027,
+          1.0513,
+          1.0982
+        ],
+        "drawCalls": [
+          373.0,
+          373.0,
+          373.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 4810,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "horizon": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.0162,
+      "rgbP99": 1.0,
+      "rgbMax": 5,
+      "pctPixelsOver5": 0.0,
+      "centerRgbMean": 0.040625,
+      "centerRgbMax": 1,
+      "before": {
+        "gpuMs": [
+          55.1946,
+          64.7321,
+          77.4462
+        ],
+        "cpuFrameMs": [
+          1.9378,
+          2.043,
+          2.0651
+        ],
+        "drawCalls": [
+          829.0,
+          829.0,
+          829.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          36.3443,
+          52.8771,
+          54.3175
+        ],
+        "cpuFrameMs": [
+          1.9196,
+          2.0111,
+          2.0373
+        ],
+        "drawCalls": [
+          829.0,
+          829.0,
+          829.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 528200,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "hazeZenith": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.02365,
+      "rgbP99": 1.0,
+      "rgbMax": 1,
+      "pctPixelsOver5": 0.0,
+      "before": {
+        "gpuMs": [
+          69.57235,
+          83.06666,
+          88.22292
+        ],
+        "cpuFrameMs": [
+          0.9194,
+          0.98464,
+          1.07109
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          23.60737,
+          40.05899,
+          41.40458
+        ],
+        "cpuFrameMs": [
+          0.90879,
+          0.97263,
+          0.9992
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 260,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "hazeUnderClouds": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.0169,
+      "rgbP99": 1.0,
+      "rgbMax": 3,
+      "pctPixelsOver5": 0.0,
+      "before": {
+        "gpuMs": [
+          52.42308,
+          74.16835,
+          79.30679
+        ],
+        "cpuFrameMs": [
+          1.01015,
+          1.06096,
+          1.06824
+        ],
+        "drawCalls": [
+          376.0,
+          376.0,
+          376.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          29.00194,
+          42.98803,
+          44.65597
+        ],
+        "cpuFrameMs": [
+          1.01046,
+          1.06441,
+          1.09785
+        ],
+        "drawCalls": [
+          376.0,
+          376.0,
+          376.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 5834,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "finalZenith": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.02767,
+      "rgbP99": 1.0,
+      "rgbMax": 1,
+      "pctPixelsOver5": 0.0,
+      "before": {
+        "gpuMs": [
+          53.41606,
+          64.30717,
+          66.84136
+        ],
+        "cpuFrameMs": [
+          0.92548,
+          1.03139,
+          1.06878
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          31.217,
+          47.1908,
+          51.99249
+        ],
+        "cpuFrameMs": [
+          0.92648,
+          1.01431,
+          1.03701
+        ],
+        "drawCalls": [
+          338.0,
+          338.0,
+          338.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 260,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "finalHorizon": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.01568,
+      "rgbP99": 1.0,
+      "rgbMax": 4,
+      "pctPixelsOver5": 0.0,
+      "before": {
+        "gpuMs": [
+          57.01888,
+          71.39272,
+          74.62741
+        ],
+        "cpuFrameMs": [
+          1.91025,
+          2.01182,
+          2.05761
+        ],
+        "drawCalls": [
+          829.0,
+          829.0,
+          829.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          39.8751,
+          58.07682,
+          62.79891
+        ],
+        "cpuFrameMs": [
+          1.91363,
+          2.01091,
+          2.05073
+        ],
+        "drawCalls": [
+          829.0,
+          829.0,
+          829.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 528200,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "finalUnderClouds": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.02714,
+      "rgbP99": 1.0,
+      "rgbMax": 5,
+      "pctPixelsOver5": 0.0,
+      "before": {
+        "gpuMs": [
+          57.32285,
+          73.5547,
+          75.89523
+        ],
+        "cpuFrameMs": [
+          1.01471,
+          1.06907,
+          1.08341
+        ],
+        "drawCalls": [
+          376.0,
+          376.0,
+          376.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          31.61269,
+          44.86942,
+          46.53117
+        ],
+        "cpuFrameMs": [
+          1.01929,
+          1.08589,
+          1.12067
+        ],
+        "drawCalls": [
+          376.0,
+          376.0,
+          376.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 5834,
+      "shadowSubmittedTriangles": 1080348
+    },
+    "finalBladeSun": {
+      "native": [
+        1920,
+        1080
+      ],
+      "rgbMean": 0.00633,
+      "rgbP99": 0.0,
+      "rgbMax": 24,
+      "pctPixelsOver5": 0.0014949845679012347,
+      "before": {
+        "gpuMs": [
+          61.59917,
+          71.38596,
+          72.15423
+        ],
+        "cpuFrameMs": [
+          0.93496,
+          1.0015,
+          1.01435
+        ],
+        "drawCalls": [
+          133.0,
+          133.0,
+          133.0
+        ],
+        "temporal": true
+      },
+      "after": {
+        "gpuMs": [
+          37.98204,
+          50.3235,
+          54.47759
+        ],
+        "cpuFrameMs": [
+          0.93815,
+          0.99543,
+          1.01035
+        ],
+        "drawCalls": [
+          133.0,
+          133.0,
+          133.0
+        ],
+        "temporal": true
+      },
+      "cameraSubmittedTriangles": 131112,
+      "shadowSubmittedTriangles": 480848
+    }
+  },
+  "finalBladeSunContrast": {
+    "day-control": {
+      "core": 242.996,
+      "ring": 217.0682,
+      "contrast": 25.92780000000002
+    },
+    "day": {
+      "core": 242.996,
+      "ring": 217.0682,
+      "contrast": 25.92780000000002
+    }
+  },
+  "diagnosticOnly": {
+    "before-full-up": {
+      "gpuMs": [
+        62.59063,
+        87.85856,
+        92.79525
+      ],
+      "cpuFrameMs": [
+        0.90612,
+        0.99249,
+        1.00342
+      ],
+      "drawCalls": [
+        338.0,
+        338.0,
+        338.0
+      ]
+    },
+    "before-norays-up": {
+      "gpuMs": [
+        60.43767,
+        79.08455,
+        81.87722
+      ],
+      "cpuFrameMs": [
+        0.89854,
+        0.9609,
+        0.97667
+      ],
+      "drawCalls": [
+        338.0,
+        338.0,
+        338.0
+      ]
+    },
+    "before-nocloud-up": {
+      "gpuMs": [
+        27.14942,
+        39.18493,
+        46.25755
+      ],
+      "cpuFrameMs": [
+        0.87631,
+        0.95901,
+        0.97489
+      ],
+      "drawCalls": [
+        338.0,
+        338.0,
+        338.0
+      ]
+    },
+    "before-air-up": {
+      "gpuMs": [
+        18.67106,
+        31.115,
+        33.54159
+      ],
+      "cpuFrameMs": [
+        0.88665,
+        0.95261,
+        0.97826
+      ],
+      "drawCalls": [
+        338.0,
+        338.0,
+        338.0
+      ]
+    },
+    "before-off-up": {
+      "gpuMs": [
+        14.51171,
+        24.25148,
+        26.51779
+      ],
+      "cpuFrameMs": [
+        0.85498,
+        0.94384,
+        0.95981
+      ],
+      "drawCalls": [
+        338.0,
+        338.0,
+        338.0
+      ]
+    },
+    "day-off-horizon": {
+      "gpuMs": [
+        28.61575,
+        39.79539,
+        40.69063
+      ],
+      "cpuFrameMs": [
+        1.90571,
+        2.02846,
+        2.05065
+      ],
+      "drawCalls": [
+        829.0,
+        829.0,
+        829.0
+      ]
+    },
+    "day-norays-horizon": {
+      "gpuMs": [
+        38.96112,
+        51.92651,
+        53.5563
+      ],
+      "cpuFrameMs": [
+        1.93983,
+        2.03557,
+        2.0601
+      ],
+      "drawCalls": [
+        829.0,
+        829.0,
+        829.0
+      ]
+    }
+  },
+  "motion": {
+    "frozenWorldSeconds": 0,
+    "radiansPerFrame": 0.00065,
+    "frames": [
+      {
+        "index": 0,
+        "channelMAE": 0.03276781121399177,
+        "channelP99": 1.0
+      },
+      {
+        "index": 1,
+        "channelMAE": 0.03288290895061728,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06208397633744856,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4856659915123457,
+        "candidateMeanChange": 0.4842799961419753
+      },
+      {
+        "index": 2,
+        "channelMAE": 0.03280783822016461,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.062133005401234565,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4874514531893004,
+        "candidateMeanChange": 0.4860572595164609
+      },
+      {
+        "index": 3,
+        "channelMAE": 0.033016493055555554,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06210712448559671,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4875265239197531,
+        "candidateMeanChange": 0.4860823366769547
+      },
+      {
+        "index": 4,
+        "channelMAE": 0.0331909079218107,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.0625705697016461,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4847952031893004,
+        "candidateMeanChange": 0.48322675540123455
+      },
+      {
+        "index": 5,
+        "channelMAE": 0.03286570859053498,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06250819830246913,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4895992476851852,
+        "candidateMeanChange": 0.4880205118312757
+      },
+      {
+        "index": 6,
+        "channelMAE": 0.03293852880658436,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.062191197273662555,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4874075681584362,
+        "candidateMeanChange": 0.4859182098765432
+      },
+      {
+        "index": 7,
+        "channelMAE": 0.032981610082304526,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06232735339506173,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4866234246399177,
+        "candidateMeanChange": 0.4850779642489712
+      },
+      {
+        "index": 8,
+        "channelMAE": 0.03307323816872428,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.062352109053497945,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4895482896090535,
+        "candidateMeanChange": 0.48826806841563786
+      },
+      {
+        "index": 9,
+        "channelMAE": 0.03313255529835391,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06250305426954733,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.48803288966049385,
+        "candidateMeanChange": 0.48647762345679013
+      },
+      {
+        "index": 10,
+        "channelMAE": 0.03306921939300411,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.062498713991769546,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.48964779449588475,
+        "candidateMeanChange": 0.4881814236111111
+      },
+      {
+        "index": 11,
+        "channelMAE": 0.0330444637345679,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.062447916666666665,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4899414866255144,
+        "candidateMeanChange": 0.4885792824074074
+      },
+      {
+        "index": 12,
+        "channelMAE": 0.033074041923868314,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06252636316872429,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4894703253600823,
+        "candidateMeanChange": 0.4880129565329218
+      },
+      {
+        "index": 13,
+        "channelMAE": 0.03307709619341564,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06259918338477366,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4935233410493827,
+        "candidateMeanChange": 0.4920535943930041
+      },
+      {
+        "index": 14,
+        "channelMAE": 0.033238168724279836,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06259194958847737,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.4917065329218107,
+        "candidateMeanChange": 0.49016203703703703
+      },
+      {
+        "index": 15,
+        "channelMAE": 0.0330029899691358,
+        "channelP99": 1.0,
+        "changeResidualMAE": 0.06257474922839507,
+        "changeResidualP99": 1.0,
+        "baselineMeanChange": 0.49210117669753084,
+        "candidateMeanChange": 0.49042856224279835
+      }
+    ]
+  },
+  "files": {
+    "full-sun.json": "87a830e2cb6440d88b856bb2ae02b4941edc09bd3bd2e0519621997b75e3dee6",
+    "haze-sun.json": "654e7f78d263c263894c35701c1711ef0938c7328ee0d7b39bc4c1d8594a8681",
+    "scene.gltf": "ceae0a2141fe0a8d1065dd39589feca1026d5d1fbfaf0f049b66dd8aba07d219",
+    "scene.bin": "386be3994b10f21855cdd0287d087e046a7202bf237ea8717d21a319238cfcee"
+  }
+}

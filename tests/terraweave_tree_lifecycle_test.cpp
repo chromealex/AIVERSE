@@ -43,6 +43,49 @@ Straightness straightness(const TreeSkeleton& tree,const ArborMeshSettings& mesh
     return out;
 }
 
+void botanicalArchitecture() {
+    constexpr uint64_t seed=2718;
+    for (const auto& preset:botanicalTreePresets()) {
+        int32_t previousHeight=0;
+        size_t previousBranches=0;
+        for (const uint32_t age:{15u,55u,100u}) {
+            PlantEnvironment e;e.ageTicks=age;e.matureTicks=100;
+            const auto profile=treeProfileAtGrowth(preset,e,seed);
+            const auto tree=generateTree(profile,seed);
+            assert(tree.branches==generateTree(profile,seed).branches);
+            assert(tree.heightCm>previousHeight && tree.branches.size()>previousBranches);
+            previousHeight=tree.heightCm;previousBranches=tree.branches.size();
+            int first=tree.heightCm;
+            std::vector<unsigned> order(tree.branches.size());
+            unsigned counts[4]{},up[4]{},down[4]{};
+            double lowerWidth=0,middleWidth=0;
+            for (size_t i=1;i<tree.branches.size();++i) {
+                const auto& b=tree.branches[i];
+                assert(b.parent>=0 && size_t(b.parent)<i);
+                const auto depth=order[i]=order[size_t(b.parent)]+1;
+                assert(depth<4);
+                ++counts[depth];up[depth]+=b.y1>b.y0;down[depth]+=b.y1<b.y0;
+                if (depth!=1) continue;
+                first=std::min(first,b.y0);
+                const double t=double(b.y0*1000/tree.heightCm-profile.crownStartPermille)/
+                               (1000-profile.crownStartPermille);
+                const double width=std::hypot(b.x1,b.z1);
+                if (t<.3) lowerWidth=std::max(lowerWidth,width);
+                if (t>.35 && t<.65) middleWidth=std::max(middleWidth,width);
+            }
+            if (preset.name=="pine") {
+                if (age==15) assert(first<tree.heightCm/3 && lowerWidth>middleWidth);
+                if (age==55) assert(first<tree.heightCm/3);
+                if (age==100) assert(first>tree.heightCm*.46 && middleWidth>lowerWidth);
+            }
+            if (age==100 && (preset.name=="willow" || preset.name=="birch")) {
+                assert(up[1]*10>=counts[1]*9 && down[3]*4>=counts[3]*3);
+            }
+            if (preset.name=="larch" && age==100) assert(down[1]*4>=counts[1]*3);
+        }
+    }
+}
+
 void naturalLimbs() {
     for(const char* name:{"oak","maple","birch","willow"}) {
         const auto& preset=*findBotanicalPreset(name);
@@ -239,6 +282,7 @@ void limbColliders() {
 int main() {
     std::setvbuf(stdout,nullptr,_IONBF,0);
     naturalLimbs();
+    botanicalArchitecture();
     growthAndDeath();
     limbColliders();
     std::puts("terraweave_tree_lifecycle: ok");

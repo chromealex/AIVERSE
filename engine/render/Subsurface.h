@@ -279,7 +279,11 @@ inline SubsurfaceGpuRows gpuPackSubsurface(const Subsurface& s, int thicknessSou
     r.v[0][3] = fin(s.strength, 0, 4, 0);
     r.v[1][0] = fin(s.transmissionTint.x, 0, 4, 1); r.v[1][1] = fin(s.transmissionTint.y, 0, 4, 1);
     r.v[1][2] = fin(s.transmissionTint.z, 0, 4, 1); r.v[1][3] = fin(s.wrap, 0, 1, 0.5f);
-    const float thickness = s.mode == SubsurfaceMode::Volume ? fin(s.thickness, 0, 100, 0) : 0.0f;
+    // A mapped thin sheet absorbs across its authored thickness, while the
+    // shadow-distance scatter path remains exclusive to volumetric materials.
+    const bool volume=s.mode==SubsurfaceMode::Volume;
+    const bool mappedSheet=s.mode==SubsurfaceMode::Thin && thicknessSource>0;
+    const float thickness=(volume||mappedSheet)?fin(s.thickness,0,100,0):0.0f;
     const float mx = fin(s.mfp.x, 1e-4f, 10, 0.1f), my = fin(s.mfp.y, 1e-4f, 10, 0.1f), mz = fin(s.mfp.z, 1e-4f, 10, 0.1f);
     // thickness / mfp; a ratio within 1e-5 of an integer is stored exactly (legacySubsurface: 3).
     auto ratio = [&](float m) {
@@ -287,7 +291,7 @@ inline SubsurfaceGpuRows gpuPackSubsurface(const Subsurface& s, int thicknessSou
         const float q = thickness / m, k = std::round(q);
         return k > 0 && std::fabs(q - k) <= 1e-5f * k ? k : q;
     };
-    r.v[2][0] = ratio(mx); r.v[2][1] = ratio(my); r.v[2][2] = ratio(mz); r.v[2][3] = thickness;
+    r.v[2][0] = ratio(mx); r.v[2][1] = ratio(my); r.v[2][2] = ratio(mz); r.v[2][3] = volume?thickness:0.0f;
     r.v[3][0] = std::round(fin(s.thinTransmission, 0, 1, 0) * 255.0f);
     r.v[3][1] = fin(s.backlightFalloff, 0, 64, 0);
     r.v[3][2] = fin(s.anisotropy, -0.95f, 0.95f, 0);

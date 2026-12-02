@@ -4,6 +4,7 @@
 // The caller still owns the gfx::Device, SpatialWorld and nav::Mesh lifetimes.
 #pragma once
 #include "engine/world/TerraWeaveNativeWorldBinding.h"
+#include "engine/world/TerraWeaveSnowTerrainBinding.h"
 #include "engine/world/TerraWeaveNavMeshBridge.h"
 #include "engine/world/TerraWeaveStreaming.h"
 #include "engine/world/NereidFloodVisualScene.h"
@@ -29,6 +30,7 @@ struct NativeTerrainPublishResult {
     bool groundReady=false;
     bool forestReady=false;
     bool navigationReady=false;
+    uint64_t snowClimateTick=0,snowSurfaceEpoch=0;
 };
 
 // Native application update phase only: no calls from the deterministic
@@ -46,7 +48,9 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrame(
         RectCm grassArea,
         const TerrainMutationCoordinator::ColliderIdForCell& ids,
         std::string* navError=nullptr,
-        size_t terrainUploadBudget=2u,bool forceRehydrate=false) {
+        size_t terrainUploadBudget=2u,bool forceRehydrate=false,
+        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={},
+        const TerrainMutationCoordinator::MaterialForCell& terrainMaterials={}) {
     if(!ids)throw std::invalid_argument(
         "TerraWeave native host needs collision ID owner");
 
@@ -67,11 +71,17 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrame(
     }
     status.ecsStateChanged=binding.reconcile(
         ecs,worldScene,forceRehydrate);
+    if(snow){
+        if(!snow->reconcile(ecs,terrain,std::move(snowExclusive),forceRehydrate))
+            throw std::logic_error("TerraWeave native snow height publication rejected");
+        status.snowClimateTick=snow->climateTick();status.snowSurfaceEpoch=snow->epoch();
+    }else if(terrain.heightOverlayActive())
+        throw std::logic_error("TerraWeave active snow height layer requires its binding");
 
     status.terrainUploads=terrain.publishVisible(
-        device,spatial,pinnedCells,terrainUploadBudget,ids);
+        device,spatial,pinnedCells,terrainUploadBudget,ids,terrainMaterials);
     status.remainingTiles=terrain.pendingTiles();
-    status.groundReady=binding.groundReady();
+    status.groundReady=binding.groundReady()&&(!snow||snow->ready(terrain));
     status.forestReady=binding.publishScene(worldScene);
     status.groundRevision=terrain.soilRevision();
 
@@ -104,7 +114,9 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrameAuto(
         const TerrainMutationCoordinator::ColliderIdForCell& ids,
         TerraStreamingPlan* planOut=nullptr,
         std::string* navError=nullptr,
-        size_t terrainUploadBudget=2u,bool forceRehydrate=false) {
+        size_t terrainUploadBudget=2u,bool forceRehydrate=false,
+        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={},
+        const TerrainMutationCoordinator::MaterialForCell& terrainMaterials={}) {
     if(observers.empty())
         throw std::invalid_argument("TerraWeave automatic streaming needs an observer");
     if(int64_t(planner.settings().tileSizeCm)!=
@@ -113,7 +125,7 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrameAuto(
     TerraStreamingPlan plan=planner.update(observers);
     auto status=publishNativeTerraWeaveFrame(ecs,binding,terrain,worldScene,
         device,spatial,navmesh,navSource,plan.pinnedCells,plan.grassArea,ids,
-        navError,terrainUploadBudget,forceRehydrate);
+        navError,terrainUploadBudget,forceRehydrate,snow,std::move(snowExclusive),terrainMaterials);
     if(planOut)*planOut=std::move(plan);
     return status;
 }

@@ -12,6 +12,8 @@
 #include "Model.h"
 #include "LightmapUv.h"
 #include "Subsurface.h"
+#include "MacroNormalBake.h"
+#include "MacroSurfaceGraph.h"
 #include "../data/Json.h"
 
 #include <algorithm>
@@ -439,6 +441,79 @@ private:
         m.subsurface = s;
     }
 
+    // Optional engine material extras. Bad metadata must preserve ordinary PBR.
+    void loadMacro(const Json& j,Material& m) {
+        const auto& extra=j["extras"]["aiverseMacro"];
+        if(extra.isNull())return;
+        if(extra.has("surfaceGraph")){
+            macro::MaterialProfile profile;std::string error;
+            if(extra.getStr("mode")!="normalHeight"||extra.has("heightTexture")||
+               j.has("normalTexture")){
+                warn("material '"+m.name+"': MACRO surfaceGraph requires normalHeight and no competing authored normal/height binding");
+                return;
+            }
+            // Index 0 is only a parser placeholder. The adapter publishes
+            // actual generated Model image indices after complete validation.
+            if(!macro::parseMaterialProfile(extra,0,profile,&error)||
+               !macro::prepareMacroSurfaceGraph(*model_,m,extra["surfaceGraph"],profile,&error))
+                warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
+        int heightImage=-1;
+        if(extra.has("heightTexture")) {
+            const auto& info=extra["heightTexture"];
+            const double index=info["index"].toDouble(-1);
+            const auto& coord=info["texCoord"];
+            if(info.isObject()&&info["index"].isNumber()&&std::isfinite(index)&&
+               index>=0&&index<double(texMap_.size())&&index==std::floor(index)&&
+               (!info.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+               !info.has("extensions"))
+                heightImage=texMap_[size_t(index)];
+        }
+        macro::MaterialProfile profile;
+        std::string error;
+        if(!macro::parseMaterialProfile(extra,heightImage,profile,&error)){
+            warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
+        if(profile.mode!=macro::MaterialMode::Off&&m.normalTex<0){
+            warn("material '"+m.name+"': MACRO requires a normal texture; retaining ordinary material");
+            return;
+        }
+        m.macro=profile;
+        if((profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&profile.heightTex<0&&profile.maxDetail>=2){
+            // The engine applies one common transformed UV chart to PBR
+            // maps. Reject independently transformed/nonperiodic normals.
+            const auto& normalInfo=j["normalTexture"];
+            const double index=normalInfo["index"].toDouble(-1);
+            const auto& textures=doc_["textures"].items();
+            const auto& coord=normalInfo["texCoord"];
+            bool periodic=normalInfo.isObject()&&normalInfo["index"].isNumber()&&
+                index>=0&&index<double(textures.size())&&index==std::floor(index)&&
+                (!normalInfo.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+                !normalInfo.has("extensions");
+            if(periodic){
+                const auto& texture=textures[size_t(index)];
+                if(texture.has("sampler")){
+                    const auto& samplers=doc_["samplers"].items();
+                    const auto& sid=texture["sampler"];
+                    const double s=sid.toDouble(-1);
+                    periodic=sid.isNumber()&&s>=0&&s<double(samplers.size())&&s==std::floor(s);
+                    if(periodic){
+                        const auto& sampler=samplers[size_t(s)];
+                        periodic=sampler.isObject()&&
+                            (!sampler.has("wrapS")||(sampler["wrapS"].isNumber()&&sampler["wrapS"].toDouble()==10497))&&
+                            (!sampler.has("wrapT")||(sampler["wrapT"].isNumber()&&sampler["wrapT"].toDouble()==10497));
+                    }
+                }
+            }
+            if(!periodic)
+                warn("material '"+m.name+"': MACRO normal bake requires a common periodic TEXCOORD_0 chart");
+            else if(!macro::prepareNormalReliefImage(*model_,m,&error))
+                warn("material '"+m.name+"': "+error+"; retaining existing material fallback");
+        }
+    }
+
     void loadMaterials() {
         const auto& mats = doc_["materials"].items();
         for (size_t i = 0; i < mats.size(); ++i) {
@@ -501,7 +576,32 @@ private:
                 m.roughness = 1.0f - float(num(sg["glossinessFactor"], 1));
                 if (sg.has("specularGlossinessTexture")) warn("material '" + m.name + "': specular-glossiness texture approximated by factors");
             }
+            loadMacro(j,m);
             model_->materials.push_back(m);
+        }
+        // References may point forward. Validate both endpoints after importing all profiles.
+        for(size_t i=0;i<mats.size();++i){
+            const auto& j=mats[i]["extras"]["aiverseMacroParticleMix"];
+            if(j.isNull())continue;
+            auto& m=model_->materials[i];
+            const auto numeric=[&](const char* name,double fallback){
+                return j.has(name)?(j[name].isNumber()?j[name].toDouble():-1.):fallback;
+            };
+            const double index=numeric("material",-1),seed=numeric("seed",0);
+            const double fraction=numeric("fraction",1),cell=numeric("cellMetres",.00055);
+            const auto source=j.getStr("weightSource","constant");
+            const auto endpoint=[](const Material& v){return v.shading==ShadingModel::Pbr&&
+                v.alpha==AlphaMode::Opaque;};
+            if(!j.isObject()||numeric("version",-1)!=1||!(index>=0&&index<mats.size())||
+               index!=std::floor(index)||size_t(index)==i||!endpoint(m)||!endpoint(model_->materials[size_t(index)])||
+               mats[size_t(index)]["extras"].has("aiverseMacroParticleMix")||
+               !(seed>=0&&seed<=4294967295.0)||seed!=std::floor(seed)||!(fraction>=0&&fraction<=1)||
+               !(cell>=1e-6&&cell<=100.)||(source!="constant"&&source!="COLOR_0.a")||
+               (j.has("weightSource")&&!j["weightSource"].isString())){
+                warn("material '"+m.name+"': invalid MACRO particle mix; using primary material");
+                continue;
+            }
+            m.macroParticleMix={int(index),uint32_t(seed),float(fraction),float(cell),source=="COLOR_0.a"};
         }
     }
 

@@ -434,7 +434,10 @@ inline const char* kMotionBlur = R"(
 // p0.w = reactive rejection. sun.x = depth threshold, sun.y = motion attenuation,
 // sun.z = valid reactive mask, sun.w = confidence rejection (0..1).
 // jitter.xy = current projection jitter UV, jitter.zw = prior projection
-// jitter UV; inputPx.xy=1/internal render width/height, inputPx.z=sharpness. Jitter is intentionally removed from previous history lookup:
+// jitter UV; inputPx.xy=1/internal render width/height, inputPx.z=sharpness.
+// inputPx.w: exclusive moving MACRO depth mapping; do not rescue previous
+// background or mismatched depth using the current-camera neighborhood.
+// Jitter is intentionally removed from previous history lookup:
 // input pixels are sampled in jittered projection space, while history is
 // stored on the stable output pixel grid. History is NEVER sampled as RT.
 inline const char* kTemporalResolveHelpers = R"(
@@ -506,7 +509,8 @@ inline const char* kTemporalResolve = R"(
                     // Jittered frames: a sub-pixel edge (LED strip, leaf, horizon) changes the
                     // receiver between phases. A history depth inside the current 3x3 depth range
                     // is the same surface set; the colour clamp below still rejects ghosts.
-                    if(jitteredFrame && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
+                    if(jitteredFrame && inputPx.w<0.5 && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
+                    if(inputPx.w>0.5 && (previous.a>=0.99999 || expected<0.0 || expected>=0.99999))keep=0.0;
                     float wx=x==0?1.0-fraction.x:fraction.x;
                     float wy=y==0?1.0-fraction.y:fraction.y;
                     float w=keep*wx*wy;

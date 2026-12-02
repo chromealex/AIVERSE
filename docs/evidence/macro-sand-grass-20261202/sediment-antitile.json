@@ -1,0 +1,643 @@
+{
+  "implementation": "2b6e4832ac5eac62f53d1f3523b932c327eaa4a3",
+  "setup": {
+    "material": {
+      "old": "2b6de3b511ff220543cc4dec8aa462eaf1551971e3028aac11510f142049a5a8",
+      "new": "7f34083b31ddd5d5b413b3b4afd87c9112f9c10b4e64f4533dcece2655917f9d"
+    },
+    "source": "7f34083b31ddd5d5b413b3b4afd87c9112f9c10b4e64f4533dcece2655917f9d",
+    "bench": "0542922ca2245f35dd4112878dfafaf51738e1251e04a5e7b1283ec397306b47",
+    "metricPeriod": 0.03125,
+    "metricPitch": 0.0013020833333333333,
+    "cameras": {
+      "top": {
+        "name": "1.8 m metric view",
+        "eye": [
+          0,
+          1.8,
+          0.1
+        ],
+        "target": [
+          0,
+          0,
+          0.10000001
+        ],
+        "fovYDegrees": 42.673718583611304,
+        "near": 0.004
+      },
+      "pan": {
+        "name": "same ground, eight-pixel pan",
+        "eye": [
+          0.010416666666666666,
+          1.8,
+          0.1
+        ],
+        "target": [
+          0.010416666666666666,
+          0,
+          0.10000001
+        ],
+        "fovYDegrees": 42.673718583611304,
+        "near": 0.004
+      },
+      "along": {
+        "name": "trail lengthwise",
+        "eye": [
+          0.1,
+          0.66,
+          1.76
+        ],
+        "target": [
+          0.02,
+          0,
+          0.096
+        ],
+        "fovYDegrees": 50,
+        "near": 0.004
+      },
+      "side": {
+        "name": "trail across",
+        "eye": [
+          1.51,
+          0.91,
+          0.08
+        ],
+        "target": [
+          0,
+          0,
+          0.41
+        ],
+        "fovYDegrees": 50,
+        "near": 0.004
+      },
+      "quartz2": {
+        "name": "05_sand_2mm",
+        "eye": [
+          0.0,
+          0.002,
+          0.1007
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.1
+        ],
+        "fovYDegrees": 38,
+        "near": 4.5e-05
+      },
+      "soil3": {
+        "name": "pure 3mm root soil",
+        "eye": [
+          0.623,
+          0.003,
+          0.10995
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      }
+    }
+  },
+  "controlMetric": {
+    "top/quartz/withSediment": {
+      "highPassLumaRms": 1.153790022120136,
+      "x": {
+        "period": 0.17299808660109758,
+        "doublePeriod": 0.17396354565769737,
+        "nearbyMedian": -0.022816628728895554,
+        "peakAboveNeighbors": 0.19581471532999314,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.21222786939388616,
+        "doublePeriod": 0.1694149161495431,
+        "nearbyMedian": 0.007110759858275667,
+        "peakAboveNeighbors": 0.2051171095356105,
+        "lagPixels": 24
+      }
+    },
+    "top/quartz/normalContribution": {
+      "highPassLumaRms": 0.11481922952256851,
+      "x": {
+        "period": 0.3109196146584549,
+        "doublePeriod": 0.30714473015415605,
+        "nearbyMedian": -0.01112330176271677,
+        "peakAboveNeighbors": 0.32204291642117167,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.3073139311165619,
+        "doublePeriod": 0.3097564389602271,
+        "nearbyMedian": -0.06805070240376723,
+        "peakAboveNeighbors": 0.3753646335203291,
+        "lagPixels": 24
+      }
+    },
+    "top/quartz/flatNormalResult": {
+      "highPassLumaRms": 1.1519128114132164,
+      "x": {
+        "period": 0.17524400482522504,
+        "doublePeriod": 0.17475289838511907,
+        "nearbyMedian": -0.02097490539617536,
+        "peakAboveNeighbors": 0.1962189102214004,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.2144839740690753,
+        "doublePeriod": 0.17138480399347542,
+        "nearbyMedian": 0.005793478090031392,
+        "peakAboveNeighbors": 0.2086904959790439,
+        "lagPixels": 24
+      }
+    },
+    "top/earth/withSediment": {
+      "highPassLumaRms": 3.6396322870058597,
+      "x": {
+        "period": 0.6712955012763381,
+        "doublePeriod": 0.6710762151867422,
+        "nearbyMedian": -0.04148178528361969,
+        "peakAboveNeighbors": 0.7127772865599578,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.6691353114490055,
+        "doublePeriod": 0.6875468177743819,
+        "nearbyMedian": 0.05715098452437334,
+        "peakAboveNeighbors": 0.6119843269246321,
+        "lagPixels": 24
+      }
+    },
+    "top/earth/normalContribution": {
+      "highPassLumaRms": 0.2930587888194315,
+      "x": {
+        "period": 0.5391072738874875,
+        "doublePeriod": 0.5273972762326921,
+        "nearbyMedian": -0.09951843910993266,
+        "peakAboveNeighbors": 0.6386257129974201,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.5238801664112636,
+        "doublePeriod": 0.5288563077815176,
+        "nearbyMedian": -0.10498252500735404,
+        "peakAboveNeighbors": 0.6288626914186176,
+        "lagPixels": 24
+      }
+    },
+    "top/earth/flatNormalResult": {
+      "highPassLumaRms": 3.640746040601447,
+      "x": {
+        "period": 0.6720308561747647,
+        "doublePeriod": 0.6717984746775812,
+        "nearbyMedian": -0.0444836798681343,
+        "peakAboveNeighbors": 0.7165145360428989,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.6697009365329424,
+        "doublePeriod": 0.6880713417228693,
+        "nearbyMedian": 0.04853257095414396,
+        "peakAboveNeighbors": 0.6211683655787984,
+        "lagPixels": 24
+      }
+    },
+    "along/quartz/withSediment": {
+      "highPassLumaRms": 0.5852974960158236,
+      "x": {
+        "period": 0.03944651364085683,
+        "doublePeriod": 0.07039265154012415,
+        "nearbyMedian": -0.04012535021495187,
+        "peakAboveNeighbors": 0.0795718638558087,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.14090348127360716,
+        "doublePeriod": 0.08266643253802305,
+        "nearbyMedian": 0.004437373715557803,
+        "peakAboveNeighbors": 0.13646610755804936,
+        "lagPixels": 25
+      }
+    },
+    "along/quartz/normalContribution": {
+      "highPassLumaRms": 0.02812970998722262,
+      "x": {
+        "period": 0.019473624811480208,
+        "doublePeriod": 0.010766864407348503,
+        "nearbyMedian": -0.0046500496281380865,
+        "peakAboveNeighbors": 0.024123674439618294,
+        "lagPixels": 23
+      },
+      "z": {
+        "period": 0.02873069756508584,
+        "doublePeriod": 0.008950675033050713,
+        "nearbyMedian": 0.006070982832426954,
+        "peakAboveNeighbors": 0.022659714732658886,
+        "lagPixels": 24
+      }
+    },
+    "along/quartz/flatNormalResult": {
+      "highPassLumaRms": 0.5854238036637123,
+      "x": {
+        "period": 0.03914890375021242,
+        "doublePeriod": 0.069800072098781,
+        "nearbyMedian": -0.039861195231234645,
+        "peakAboveNeighbors": 0.07901009898144706,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.14107576535912614,
+        "doublePeriod": 0.08265943946949653,
+        "nearbyMedian": 0.004243822213143224,
+        "peakAboveNeighbors": 0.1368319431459829,
+        "lagPixels": 25
+      }
+    },
+    "along/earth/withSediment": {
+      "highPassLumaRms": 1.5109025612233655,
+      "x": {
+        "period": 0.4369675901365487,
+        "doublePeriod": 0.45514841964546504,
+        "nearbyMedian": -0.022758683294015456,
+        "peakAboveNeighbors": 0.45972627343056416,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.44832493597518175,
+        "doublePeriod": 0.47481457868364874,
+        "nearbyMedian": 0.12882353221717596,
+        "peakAboveNeighbors": 0.3195014037580058,
+        "lagPixels": 24
+      }
+    },
+    "along/earth/normalContribution": {
+      "highPassLumaRms": 0.13206468043294325,
+      "x": {
+        "period": 0.03752608165985604,
+        "doublePeriod": 0.038256706315564985,
+        "nearbyMedian": 0.004363136525531029,
+        "peakAboveNeighbors": 0.03316294513432501,
+        "lagPixels": 23
+      },
+      "z": {
+        "period": 0.033734601574061385,
+        "doublePeriod": 0.025778989148746222,
+        "nearbyMedian": 0.005015225478639454,
+        "peakAboveNeighbors": 0.028719376095421932,
+        "lagPixels": 26
+      }
+    },
+    "along/earth/flatNormalResult": {
+      "highPassLumaRms": 1.5106747597046355,
+      "x": {
+        "period": 0.43652258319781845,
+        "doublePeriod": 0.4547041195876718,
+        "nearbyMedian": -0.022046095529598936,
+        "peakAboveNeighbors": 0.45856867872741736,
+        "lagPixels": 24
+      },
+      "z": {
+        "period": 0.44786726419738443,
+        "doublePeriod": 0.47529061057186917,
+        "nearbyMedian": 0.1277243832542232,
+        "peakAboveNeighbors": 0.32014288094316123,
+        "lagPixels": 24
+      }
+    }
+  },
+  "finalMetric": {
+    "top/quartz/withSediment": {
+      "highPassLumaRms": 1.1198337481233853,
+      "x": {
+        "period": -0.008377749894291605,
+        "doublePeriod": -0.003937010151029579,
+        "nearbyMedian": -0.015637127815508516,
+        "peakAboveNeighbors": 0.007259377921216911,
+        "lagPixels": 27
+      },
+      "z": {
+        "period": 0.03408397926778868,
+        "doublePeriod": -0.008828812327102782,
+        "nearbyMedian": -0.0055809057842519,
+        "peakAboveNeighbors": 0.03966488505204058,
+        "lagPixels": 26
+      }
+    },
+    "top/quartz/normalContribution": {
+      "highPassLumaRms": 0.1040889569861809,
+      "x": {
+        "period": -0.007639572142614769,
+        "doublePeriod": -0.002923236945995959,
+        "nearbyMedian": 0.0021183017535080077,
+        "peakAboveNeighbors": -0.009757873896122777,
+        "lagPixels": 28
+      },
+      "z": {
+        "period": 0.0012119971958965883,
+        "doublePeriod": 0.003017079491126087,
+        "nearbyMedian": 0.002064513517247949,
+        "peakAboveNeighbors": -0.0008525163213513607,
+        "lagPixels": 31
+      }
+    },
+    "top/quartz/flatNormalResult": {
+      "highPassLumaRms": 1.1191789516886919,
+      "x": {
+        "period": -0.007948865009706998,
+        "doublePeriod": -0.004249241715456889,
+        "nearbyMedian": -0.01544549511998878,
+        "peakAboveNeighbors": 0.007496630110281781,
+        "lagPixels": 27
+      },
+      "z": {
+        "period": 0.034247952022469615,
+        "doublePeriod": -0.010675250274219927,
+        "nearbyMedian": -0.0055215133806230604,
+        "peakAboveNeighbors": 0.039769465403092674,
+        "lagPixels": 26
+      }
+    },
+    "top/earth/withSediment": {
+      "highPassLumaRms": 3.303276383687118,
+      "x": {
+        "period": -0.011354886657306443,
+        "doublePeriod": -0.001386651948663525,
+        "nearbyMedian": -0.000813846094866337,
+        "peakAboveNeighbors": -0.010541040562440106,
+        "lagPixels": 29
+      },
+      "z": {
+        "period": -0.023056745075089972,
+        "doublePeriod": -0.012667073568615728,
+        "nearbyMedian": 0.010622028653799152,
+        "peakAboveNeighbors": -0.033678773728889125,
+        "lagPixels": 31
+      }
+    },
+    "top/earth/normalContribution": {
+      "highPassLumaRms": 0.2504108203330429,
+      "x": {
+        "period": -0.00824766273560708,
+        "doublePeriod": -0.003746913907665798,
+        "nearbyMedian": 0.008210198016389227,
+        "peakAboveNeighbors": -0.016457860751996307,
+        "lagPixels": 21
+      },
+      "z": {
+        "period": 0.017340767019295954,
+        "doublePeriod": 0.0013986006549181517,
+        "nearbyMedian": -0.001990035474389017,
+        "peakAboveNeighbors": 0.01933080249368497,
+        "lagPixels": 24
+      }
+    },
+    "top/earth/flatNormalResult": {
+      "highPassLumaRms": 3.300318605710512,
+      "x": {
+        "period": -0.012880211318673866,
+        "doublePeriod": -0.0010212189651577664,
+        "nearbyMedian": -0.0010798748409734471,
+        "peakAboveNeighbors": -0.011800336477700419,
+        "lagPixels": 29
+      },
+      "z": {
+        "period": -0.02531870667653601,
+        "doublePeriod": -0.01280754044838065,
+        "nearbyMedian": 0.010473059081368991,
+        "peakAboveNeighbors": -0.035791765757905006,
+        "lagPixels": 31
+      }
+    },
+    "along/quartz/withSediment": {
+      "highPassLumaRms": 0.5824732174887444,
+      "x": {
+        "period": -0.03417082454971787,
+        "doublePeriod": -0.0022789003455416378,
+        "nearbyMedian": -0.03834947074018802,
+        "peakAboveNeighbors": 0.004178646190470148,
+        "lagPixels": 31
+      },
+      "z": {
+        "period": 0.06637004118504326,
+        "doublePeriod": 0.011191339680323521,
+        "nearbyMedian": -0.002916939164677442,
+        "peakAboveNeighbors": 0.06928698034972071,
+        "lagPixels": 27
+      }
+    },
+    "along/quartz/normalContribution": {
+      "highPassLumaRms": 0.022509584170070734,
+      "x": {
+        "period": -0.010126887191901046,
+        "doublePeriod": 0.003261743300336397,
+        "nearbyMedian": 0.00015193595720483608,
+        "peakAboveNeighbors": -0.010278823149105883,
+        "lagPixels": 27
+      },
+      "z": {
+        "period": -0.0032174369059333793,
+        "doublePeriod": 0.0025285403675441875,
+        "nearbyMedian": -0.002717322393022579,
+        "peakAboveNeighbors": -0.0005001145129108001,
+        "lagPixels": 30
+      }
+    },
+    "along/quartz/flatNormalResult": {
+      "highPassLumaRms": 0.5824886876396532,
+      "x": {
+        "period": -0.034058418339207704,
+        "doublePeriod": -0.0027199748680065534,
+        "nearbyMedian": -0.03831562262660985,
+        "peakAboveNeighbors": 0.004257204287402144,
+        "lagPixels": 31
+      },
+      "z": {
+        "period": 0.06645400158466859,
+        "doublePeriod": 0.01066164240549914,
+        "nearbyMedian": -0.0031752991942667046,
+        "peakAboveNeighbors": 0.0696293007789353,
+        "lagPixels": 27
+      }
+    },
+    "along/earth/withSediment": {
+      "highPassLumaRms": 1.4873719191305401,
+      "x": {
+        "period": -0.0044739488325178395,
+        "doublePeriod": -0.01656324390807884,
+        "nearbyMedian": -0.008691277838980667,
+        "peakAboveNeighbors": 0.004217329006462827,
+        "lagPixels": 28
+      },
+      "z": {
+        "period": -0.03294756469757843,
+        "doublePeriod": -0.010117549880688456,
+        "nearbyMedian": 0.018840353690091675,
+        "peakAboveNeighbors": -0.05178791838767011,
+        "lagPixels": 31
+      }
+    },
+    "along/earth/normalContribution": {
+      "highPassLumaRms": 0.1242380066660499,
+      "x": {
+        "period": -0.003013933597742168,
+        "doublePeriod": 0.01853292813868016,
+        "nearbyMedian": -0.0003090428827631162,
+        "peakAboveNeighbors": -0.002704890714979052,
+        "lagPixels": 26
+      },
+      "z": {
+        "period": 0.0025709442616714986,
+        "doublePeriod": 0.0033914872410262527,
+        "nearbyMedian": 0.0011507525194037862,
+        "peakAboveNeighbors": 0.0014201917422677125,
+        "lagPixels": 26
+      }
+    },
+    "along/earth/flatNormalResult": {
+      "highPassLumaRms": 1.4868347754215947,
+      "x": {
+        "period": -0.006147167026111339,
+        "doublePeriod": -0.014507340864836174,
+        "nearbyMedian": -0.008124969151961117,
+        "peakAboveNeighbors": 0.0019778021258497775,
+        "lagPixels": 28
+      },
+      "z": {
+        "period": -0.03396000279115173,
+        "doublePeriod": -0.00837357641008016,
+        "nearbyMedian": 0.01926876299091293,
+        "peakAboveNeighbors": -0.05322876578206466,
+        "lagPixels": 31
+      }
+    }
+  },
+  "backend": "Metal / Apple M3 Ultra, native HDR 1920x1080, physical sky haze 0.000010 and radiance 6.5; GUI remained open",
+  "measurement": "High-pass luminance on original exposed terrain; remove grass only on metric charts. Reproject a 1.302083 mm XZ grid, subtract its local 11x11 average, Pearson correlation at 24 and 48 sample lag. Normal response is native PBR minus a second draw changing only its normal texture to constant tangent +Z. Timing uses the complete demo; old restores only the previous appearance profiles on the exact same mesh and binary.",
+  "closeCaptures": {
+    "quartz2": {
+      "rgbMean": 0.0,
+      "rgbMax": 0,
+      "pixelsOverOne": 0
+    },
+    "soil3": {
+      "rgbMean": 0.0018176118827160494,
+      "rgbMax": 37,
+      "pixelsOverOne": 749
+    }
+  },
+  "timing": {
+    "top": {
+      "old": {
+        "count": 120,
+        "gpuMs": [
+          11.54304,
+          18.93188,
+          20.15085
+        ],
+        "cpuMs": [
+          1.11121,
+          1.20363,
+          1.25277
+        ]
+      },
+      "new": {
+        "count": 120,
+        "gpuMs": [
+          13.85627,
+          23.7569,
+          24.58446
+        ],
+        "cpuMs": [
+          1.14446,
+          1.2299,
+          1.2657
+        ]
+      }
+    },
+    "along": {
+      "old": {
+        "count": 120,
+        "gpuMs": [
+          18.12981,
+          29.77315,
+          32.72961
+        ],
+        "cpuMs": [
+          2.08613,
+          2.18663,
+          2.206
+        ]
+      },
+      "new": {
+        "count": 120,
+        "gpuMs": [
+          18.31113,
+          29.89167,
+          33.33981
+        ],
+        "cpuMs": [
+          2.26265,
+          2.35649,
+          2.3831
+        ]
+      }
+    },
+    "side": {
+      "old": {
+        "count": 60,
+        "gpuMs": [
+          15.71927,
+          26.45052,
+          30.49217
+        ],
+        "cpuMs": [
+          1.45004,
+          1.52181,
+          1.53573
+        ]
+      },
+      "new": {
+        "count": 60,
+        "gpuMs": [
+          18.952,
+          31.60577,
+          33.68128
+        ],
+        "cpuMs": [
+          1.5475,
+          1.61908,
+          1.67091
+        ]
+      }
+    }
+  },
+  "translation": {
+    "quartz": {
+      "shiftPx": 8,
+      "alignedMeanLumaDifference": 0.33002549999999964,
+      "unalignedMeanLumaDifference": 1.5988830656370643
+    },
+    "earth": {
+      "shiftPx": 8,
+      "alignedMeanLumaDifference": 0.33508632046332065,
+      "unalignedMeanLumaDifference": 4.638545393822396
+    }
+  },
+  "motion": {
+    "old": {
+      "nativeFrames": 16,
+      "yawRadPerFrame": 0.00065,
+      "meanLumaChange": 0.8899687391666671,
+      "largestMeanChange": 1.0916311197916673
+    },
+    "new": {
+      "nativeFrames": 16,
+      "yawRadPerFrame": 0.00065,
+      "meanLumaChange": 0.9967691744444441,
+      "largestMeanChange": 1.2030144666666664
+    }
+  }
+}

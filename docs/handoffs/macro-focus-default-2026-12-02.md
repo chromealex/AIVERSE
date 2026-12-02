@@ -1,0 +1,11 @@
+# Automatic MACRO close-up focus
+
+Engine and independent test commit `3f48a1caaf7162376cba312ddb0855090dfce5fd`. Renderer3D provides the actual submitted MACRO tier and camera projection. PRISMA meters native D32 and applies a bounded tilt around the camera's horizontal axis after sharp temporal history. The automatic preset uses a -0.65 depth/height slope, narrows the sharp slab, and fades the blur radius to zero when focus half-height reaches 0.18 m. Per-view overrides keep their authored settings. The environment value 0 disables the implicit default. Existing authored depth of field, tilt, jitter and incompatible-pass admission rules are preserved.
+
+Changed owner paths are engine/render/MacroFocus.h, engine/render/Prisma.cpp and engine/render/PrismaMacroFocusShaders.h. The gather checks each tap against its own tilted-plane depth, including orthographic projection and render-target Y orientation. The meter remains centred on actual scene depth. No geometry, depth offset, extra GPU attachment or demo opt-in was added.
+
+Apple M3 Ultra Release, arm64, native dedicated render fixtures. The `macro_material` CPU test passed. The independent 96x96 native material scene reported `PASS automatic MACRO focus and explicit per-view off` and compared the unfiltered scene HDR and D32 buffers for exact equality. The complete `macro_renderer_materials_metal` test subsequently stopped at its existing Beer-Lambert absorption assertion. The same assertion failed in a control run with the global focus explicitly disabled. No full-suite or Vulkan acceptance is claimed.
+
+Paired native display captures on the sand/grass consumer at 1920x1080, frozen time, temporal jitter 0, same build with and without `AIVERSE_PRISMA_MACRO_FOCUS=0`: the 8 mm sand camera's top fifth had mean absolute RGB8 difference 28.83, the central 240x108 area and bottom fifth had 0.00. The 4 mm leaf had 9.33, 0.00 and 8.17 respectively. On the overview all three were 0.00. Raw pairs and reports are under /Volumes/KINGSTON/AIVERSE-builds/pr276-lens-aa-20261202/tilt-{0,2,3,4,6} and off-{0,2,3,4,6} (.ppm/.json). The effect runs under native camera ownership; the review recipe contains no tilt-shift opt-in.
+
+Next: validate shared Metal and Vulkan suites after the independent optical material regression is resolved. The Mac merged-tree quick gate remains outstanding.

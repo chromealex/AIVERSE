@@ -4456,3 +4456,34 @@ Slow: exported tree entities (no LOD chain/impostor in that path) — 15.5M tris
 AlpineValley. Next: LOD/impostor tier for exported trees; multi-observer ForestScene residency; grass
 registry spatial index; wire trunk colliders + planner into a live host (WorldScene / native example);
 Studio viewport rendering of the TerraWeave forest overlay.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d3
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d3.md` (parent `9aa8d360ba03a9d12d37b5088c688092e8fd6985`), and the previous 6c7k8d2 handoff. CPU filtered-alpha ModelDraw capture source authored; build/CTest/catalog/native GPU NOT RUN. This is separate from the historical TerraWeave branches above; no main readiness or production activation.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d4
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d4.md` (parent `4f2f454201c32b686cddb3d3bdd17f0cfb721e2d`). Explicit native alpha candidate authored on both backends; mixed GPU refit/terrain mask and native build/CTest/catalog/GPU parity NOT RUN.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d5
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d5.md` (parent `3f806a928d915df7c01239c823885fde68ebe949`). Explicit mixed alpha/status path authored. Native build/CTest/catalog/GPU acceptance NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k8d6
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d6.md`. Stage 6c7k8d6: actual TerraWeave mixed host explicitly opts into alpha visibility; strict renderer proof rechecked, legacy paged cache refused, public request hides alpha-blind CPU spans. Authored recording regression; full build/CTest/catalog/native GPU NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k9
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k9.md` (parent `a2e215ef681ef442c410143ad7dbabc45c296de1`). Retained Horizon/Arbor caster sources and actual host wiring authored; build/CTest/catalog/native GPU NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k10
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k10.md` (parent `cff010f38f173c8ac03058c192f7a569bce75c8b`). Stage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k11a
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k11a.md` (parent `935ee6a651e36645b232ecdf6d9ad3a902e3c8fc`). Standalone MACRO3 direct ray path authored; continuous/composite terrain relief and displaced receivers remain open. Full build/CTest/catalog/native GPU NOT RUN.

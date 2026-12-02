@@ -1,0 +1,172 @@
+{
+  "gpu": "Apple M3 Ultra, native Metal HDR 1920x1080",
+  "focusCommit": "3f48a1caa",
+  "windCapture": {
+    "frames": 30,
+    "framesPerSecond": 30,
+    "warmup": 50,
+    "roiLeftTopRightBottom": [
+      680,
+      487,
+      1220,
+      563
+    ],
+    "scenarios": {
+      "wind": {
+        "cameraTravelMetres": 0,
+        "base": {
+          "meanLuma": 107.9983,
+          "meanSecondDifference": 0.7317,
+          "fractionOver16": 0.0015351,
+          "p99SecondDifference": 2.0,
+          "complete": true
+        },
+        "lod": {
+          "meanLuma": 108.4567,
+          "meanSecondDifference": 0.6883,
+          "fractionOver16": 0.0005996,
+          "p99SecondDifference": 2.0,
+          "complete": true
+        }
+      },
+      "move": {
+        "cameraTravelMetres": 0.018,
+        "base": {
+          "meanLuma": 107.9935,
+          "meanSecondDifference": 4.4384,
+          "fractionOver16": 0.0637584,
+          "p99SecondDifference": 86.0,
+          "complete": true
+        },
+        "lod": {
+          "meanLuma": 108.4583,
+          "meanSecondDifference": 2.6044,
+          "fractionOver16": 0.0358518,
+          "p99SecondDifference": 61.0,
+          "complete": true
+        }
+      }
+    },
+    "units": "8-bit luma; second difference = abs(Y[t+1]-2*Y[t]+Y[t-1]). The same crop is evaluated for both scenes."
+  },
+  "focus": {
+    "01_path": {
+      "nativeFocus": true,
+      "nativeSmaa": true,
+      "jitterPixels": 0,
+      "cameraLodNodes": [
+        243,
+        177,
+        0,
+        0
+      ],
+      "focusReferenceRadiusPixels": 0,
+      "topFifthMeanAbsRGB8": 0.0,
+      "centreMeanAbsRGB8": 0.0,
+      "bottomFifthMeanAbsRGB8": 0.0,
+      "centreGradientRatioAfterSmaaAndGrassLod": 0.92394
+    },
+    "03_sand_20cm": {
+      "nativeFocus": true,
+      "nativeSmaa": true,
+      "jitterPixels": 0,
+      "cameraLodNodes": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "focusReferenceRadiusPixels": 9.432421,
+      "topFifthMeanAbsRGB8": 6.2153,
+      "centreMeanAbsRGB8": 0.0,
+      "bottomFifthMeanAbsRGB8": 0.0,
+      "centreGradientRatioAfterSmaaAndGrassLod": 0.87252
+    },
+    "04_sand_8mm": {
+      "nativeFocus": true,
+      "nativeSmaa": true,
+      "jitterPixels": 0,
+      "cameraLodNodes": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "focusReferenceRadiusPixels": 18,
+      "topFifthMeanAbsRGB8": 28.8326,
+      "centreMeanAbsRGB8": 0.0,
+      "bottomFifthMeanAbsRGB8": 0.0,
+      "centreGradientRatioAfterSmaaAndGrassLod": 0.99761
+    },
+    "05_sand_2mm": {
+      "nativeFocus": true,
+      "nativeSmaa": true,
+      "jitterPixels": 0,
+      "cameraLodNodes": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "focusReferenceRadiusPixels": 18,
+      "topFifthMeanAbsRGB8": 14.0384,
+      "centreMeanAbsRGB8": 0.0006,
+      "bottomFifthMeanAbsRGB8": 0.0,
+      "centreGradientRatioAfterSmaaAndGrassLod": 0.9951
+    },
+    "07_grass_4mm": {
+      "nativeFocus": true,
+      "nativeSmaa": true,
+      "jitterPixels": 0,
+      "cameraLodNodes": [
+        13,
+        0,
+        0,
+        0
+      ],
+      "focusReferenceRadiusPixels": 18,
+      "topFifthMeanAbsRGB8": 9.3337,
+      "centreMeanAbsRGB8": 0.0,
+      "bottomFifthMeanAbsRGB8": 8.1696,
+      "centreGradientRatioAfterSmaaAndGrassLod": 0.96982
+    }
+  },
+  "source": "/Volumes/KINGSTON/AIVERSE-builds/pr276-lens-aa-20261202",
+  "authoredGrass": {
+    "baseMeshesUnchangedByteForByte": 556,
+    "distantLodMeshes": 408,
+    "grassBlades": 39413,
+    "authoredMaxProjectedPixels": 210,
+    "baseCameraLodNodeCounts": [
+      420,
+      0,
+      0,
+      0
+    ],
+    "finalCameraLodNodeCounts": [
+      243,
+      177,
+      0,
+      0
+    ],
+    "smaaThresholdBefore": 0.14,
+    "smaaThresholdAfter": 0.06
+  },
+  "freeFlight": {
+    "3": {
+      "complete": true,
+      "frames": 197,
+      "macroFocusEncoded": true
+    },
+    "0": {
+      "complete": true,
+      "frames": 72,
+      "macroFocusEncoded": true
+    },
+    "6": {
+      "complete": true,
+      "frames": 126,
+      "macroFocusEncoded": true
+    }
+  }
+}

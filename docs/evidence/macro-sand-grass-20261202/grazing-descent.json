@@ -1,0 +1,82 @@
+{
+  "base": "b34f8be484d13b03a630c74552b7945804f37c9a",
+  "fixed": "49abb278ab814e3309ceb182ae1ca8fd24fddd4a",
+  "backend": "Metal",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "nearMetres": 9e-05,
+  "fovYDegrees": 42,
+  "warmup": 35,
+  "samples": 30,
+  "freezeTime": 0,
+  "cameras": [
+    {
+      "eye": [
+        0.614,
+        0.003,
+        0.105
+      ],
+      "target": [
+        0.615,
+        -0.009000000000000001,
+        0.067
+      ],
+      "before": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "58c696a4c91e1a1040ecc2e5a7b45b937206352e0b9d5287c95d1d760cfb466b"
+      },
+      "after": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "6890d3ffc04f6a2c1290b10cf5215bc8b954c3727511bb8df7e2489d433455fc"
+      }
+    },
+    {
+      "eye": [
+        0.614,
+        0.001,
+        0.105
+      ],
+      "target": [
+        0.615,
+        -0.011,
+        0.067
+      ],
+      "before": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "b87661db8a5248d6137c3ba0630851ced3e20ed98262e28e13931098e6776181"
+      },
+      "after": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "f12159f7eee42d8c70bc06f7128fdd08861f2523e79ebff40756dce408200f2d"
+      }
+    },
+    {
+      "eye": [
+        0.614,
+        0.00045,
+        0.105
+      ],
+      "target": [
+        0.615,
+        -0.01155,
+        0.067
+      ],
+      "before": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "94ae18234b368a81e06a57450289c9f4ef654b1bd8bd0f80a2550d114a4425ed"
+      },
+      "after": {
+        "completed": true,
+        "error": "",
+        "captureSha256": "488a7da93d41d3a2367c5a064a01b3b1814262053f066ab36670a9fc918f3be8"
+      }
+    }
+  ]
+}

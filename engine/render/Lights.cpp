@@ -324,10 +324,12 @@ void LightSystem::shutdown() {
     vbCursor_=haloCursor_=beamCursor_=decalCursor_=0;
     spotShadowSize_=reflW_=reflH_=0;
     reflReady_=mapReady_=mapHasLights_=false;
+    rasterSurfaceMapFence_=0;rasterSurfaceMapGrid_=false;
     dev_ = nullptr;
 }
 
 void LightSystem::begin(const Camera& cam, float aspect) {
+    rasterSurfaceMapFence_=0;rasterSurfaceMapGrid_=false;
     contacts_.clear();
     lights_.clear();
     haloOnly_.clear();
@@ -476,7 +478,9 @@ void LightSystem::renderMap() {
     stats_.mapSize = mapSize_;
     struct Done { LightSystem& s; std::chrono::steady_clock::time_point t0;
         ~Done() { s.stats_.mapMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } done{*this, t0};
-    if(staticPointLightsActive()){mapReady_=false;u_.info[0]=0;return;}
+    rasterSurfaceMapFence_=dev_?dev_->gpuSubmissionFence():0;
+    rasterSurfaceMapGrid_=staticPointLightsActive();
+    if(rasterSurfaceMapGrid_){mapReady_=false;u_.info[0]=0;return;}
     pickPixelLights();
     stats_.lights = int(lights_.size());
     stats_.perPixel = int(u_.info[0]);
@@ -622,6 +626,20 @@ void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot, boo
     dev_->setUniforms(uniformSlot, &u_, sizeof u_);
     dev_->setTexture(textureSlot, texture);
     if (reflectionSlot >= 0) dev_->setTexture(reflectionSlot, reflReady_ ? reflColor_ : black_);
+}
+
+void LightSystem::refreshRasterSurfaceMapIfNeeded(){
+    if(dev_&&rasterSurfaceMapFence_&&rasterSurfaceMapFence_==dev_->gpuSubmissionFence()&&
+       rasterSurfaceMapGrid_&&!staticPointLightsActive())renderMap();
+}
+bool LightSystem::rasterSurfaceSnapshot(gfx::Device& d,LightUniforms& uniforms,gfx::TextureHandle& texture){
+    texture={};
+    if(dev_!=&d||!rasterSurfaceLightingAvailable()||!d.gpuHealthy()||
+       !rasterSurfaceMapFence_||rasterSurfaceMapFence_!=d.gpuSubmissionFence()||
+       (rasterSurfaceMapGrid_&&!staticPointLightsActive()))return false;
+    texture=prepareUniforms();uniforms=u_;
+    uniforms.sky[1]=0.f;uniforms.env[0]=0.f;
+    return texture.valid();
 }
 
 bool LightSystem::rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture) {

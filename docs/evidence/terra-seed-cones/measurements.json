@@ -1,0 +1,150 @@
+{
+  "spruce": {
+    "triangles": 45824,
+    "cones": 24,
+    "on": {
+      "gpuMs": [
+        10.211416499999999,
+        13.4748766
+      ],
+      "cpuEncodeMs": [
+        83.7521455,
+        85.24317309999999
+      ],
+      "drawCalls": [
+        598.0,
+        598.0
+      ]
+    },
+    "off": {
+      "gpuMs": [
+        11.501562,
+        15.602049999999998
+      ],
+      "cpuEncodeMs": [
+        82.44116650000001,
+        84.77782515
+      ],
+      "drawCalls": [
+        597.0,
+        597.0
+      ]
+    },
+    "changedClosePixelsAbove10": 711934,
+    "overviewSubmittedTriangleDelta": 2304,
+    "overviewDrawDelta": 1,
+    "closeSubmittedTriangleDelta": 45824,
+    "closeDrawDelta": 2
+  },
+  "pine": {
+    "triangles": 28400,
+    "cones": 24,
+    "on": {
+      "gpuMs": [
+        10.329021000000001,
+        15.448070649999996
+      ],
+      "cpuEncodeMs": [
+        82.57012449999999,
+        84.60524565
+      ],
+      "drawCalls": [
+        624.0,
+        624.0
+      ]
+    },
+    "off": {
+      "gpuMs": [
+        12.5906255,
+        18.22312225
+      ],
+      "cpuEncodeMs": [
+        83.3884795,
+        86.07833124999999
+      ],
+      "drawCalls": [
+        623.0,
+        623.0
+      ]
+    },
+    "changedClosePixelsAbove10": 1241975,
+    "overviewSubmittedTriangleDelta": 2304,
+    "overviewDrawDelta": 1,
+    "closeSubmittedTriangleDelta": 28400,
+    "closeDrawDelta": 2
+  },
+  "fir": {
+    "triangles": 37872,
+    "cones": 16,
+    "on": {
+      "gpuMs": [
+        8.3445005,
+        19.211616149999998
+      ],
+      "cpuEncodeMs": [
+        81.79737499999999,
+        83.6298542
+      ],
+      "drawCalls": [
+        572.0,
+        572.0
+      ]
+    },
+    "off": {
+      "gpuMs": [
+        10.1742715,
+        14.01781875
+      ],
+      "cpuEncodeMs": [
+        83.290437,
+        85.06521045000001
+      ],
+      "drawCalls": [
+        571.0,
+        571.0
+      ]
+    },
+    "changedClosePixelsAbove10": 485705,
+    "overviewSubmittedTriangleDelta": 1536,
+    "overviewDrawDelta": 1,
+    "closeSubmittedTriangleDelta": 37872,
+    "closeDrawDelta": 2
+  },
+  "larch": {
+    "triangles": 18448,
+    "cones": 24,
+    "on": {
+      "gpuMs": [
+        10.061875,
+        16.0943023
+      ],
+      "cpuEncodeMs": [
+        83.67675,
+        84.7189465
+      ],
+      "drawCalls": [
+        519.0,
+        519.0
+      ]
+    },
+    "off": {
+      "gpuMs": [
+        10.468042,
+        14.819556399999998
+      ],
+      "cpuEncodeMs": [
+        83.9650625,
+        86.19786875
+      ],
+      "drawCalls": [
+        518.0,
+        518.0
+      ]
+    },
+    "changedClosePixelsAbove10": 429557,
+    "overviewSubmittedTriangleDelta": 2304,
+    "overviewDrawDelta": 1,
+    "closeSubmittedTriangleDelta": 18448,
+    "closeDrawDelta": 2
+  }
+}

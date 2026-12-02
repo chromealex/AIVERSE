@@ -149,12 +149,29 @@ int aiverseMain(int argc, char** argv) {
         if (frame == 12) renderer.setPlanarMirrors({});
         Camera cam; cam.target = {0, 1.4f, 0}; cam.distance = 6; cam.pitch = 0.05f; cam.yaw = 0.15f; cam.zNear = 0.05f; cam.zFar = 100;
         renderer.beginScene(cam, W, H);
+        const mat4 mainVP=renderer.viewProj();
+        if(frame==6||frame==7){
+            const auto plane=planar_mirror::plane(mirror);
+            const auto expectedVP=planar_mirror::obliqueNearPlane(
+                mat4::scale({-1,1,1})*mainVP*planar_mirror::reflection(plane),
+                plane,d.info().clipDepthZeroToOne);
+            renderer.drawCustomPlanarMirror([&,expectedVP](gfx::Device& active,gfx::PixelFormat format){
+                failed|=&active!=&d||format!=gfx::PixelFormat::RGBA8;
+                for(int i=0;i<16;++i)failed|=!near(renderer.viewProj().m[i],expectedVP.m[i]);
+                return frame!=7; // failure must not publish the mirror target
+            });
+        }
         renderer.drawMesh(floor, {}, {0.55f, 0.55f, 0.55f, 1});
         renderer.drawMesh(panel, {}, {0.08f, 0.08f, 0.09f, 1}, kDrawUnlit);
         renderer.drawMesh(red, {}, {0.9f, 0.1f, 0.08f, 1}, kDrawUnlit);
         renderer.drawMesh(green, {}, {0.1f, 0.9f, 0.1f, 1}, kDrawUnlit);
         gfx::PassDesc pass; renderer.render(pass);
         const auto& st = renderer.planarMirrorStats();
+        const auto& auxiliary=renderer.customAuxiliaryStats();
+        for(int i=0;i<16;++i)failed|=!near(renderer.viewProj().m[i],mainVP.m[i]);
+        if(frame==6)failed|=auxiliary.mirrorAttempted!=1||auxiliary.mirrorFailed!=0;
+        if(frame==7)failed|=st.active!=-1||auxiliary.mirrorAttempted!=1||auxiliary.mirrorFailed!=1;
+        if(frame==8)failed|=st.active!=0||auxiliary.mirrorAttempted!=0||auxiliary.mirrorFailed!=0;
         if (frame == 6) {
             std::printf("mirror active=%d candidates=%d target=%dx%d fraction=%.3f cpu=%.3f ms draws=%u\n",
                         st.active, st.candidates, st.width, st.height, st.screenFraction, st.ms, renderer.drawCalls());

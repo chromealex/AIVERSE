@@ -18,11 +18,11 @@ struct CameraTour {
         if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))throw std::runtime_error("tour: nonfinite position");
         return v;
     }
-    static render::Camera pose(const Json& j) {
+    static render::Camera pose(const Json& j,float minDistance=.01f) {
         render::Camera c;c.target=vector(j["target"]);auto d=vector(j["eye"])-c.target;
         c.distance=render::length(d);
         const float fov=float(j["fovYDegrees"].toDouble(58.5));
-        if(c.distance<0.01f||!std::isfinite(c.distance)||!std::isfinite(fov)||fov<5||fov>150)throw std::runtime_error("tour: invalid camera");
+        if(c.distance<minDistance||!std::isfinite(c.distance)||!std::isfinite(fov)||fov<5||fov>150)throw std::runtime_error("tour: invalid camera");
         c.pitch=std::asin(d.y/c.distance);c.yaw=std::atan2(d.x,d.z);c.fovY=fov*3.14159265f/180;
         if(std::abs(c.pitch)>1.55f)throw std::runtime_error("tour: vertical camera is unsupported");
         return c;
@@ -30,10 +30,16 @@ struct CameraTour {
     void load(const Json& j) {
         shots.clear();duration=0;
         if(!j["shots"].isArray()||j["shots"].size()==0)throw std::runtime_error("tour: shots required");
+        // Explicit macro-scale tours may approach within 1 mm. All existing
+        // tracks retain the 1 cm minimum and vertical-camera guard.
+        const double minimum=j["minDistanceMetres"].toDouble(.01);
+        if((j.has("minDistanceMetres")&&!j["minDistanceMetres"].isNumber())||
+           !std::isfinite(minimum)||minimum<.001||minimum>.01)
+            throw std::runtime_error("tour: minDistanceMetres must be in [0.001,0.01]");
         for(const auto& s:j["shots"].items()) {
             double t=s["duration"].toDouble();
             if(!std::isfinite(t)||t<0.1||t>3600)throw std::runtime_error("tour: invalid duration");
-            shots.push_back({pose(s["from"]),pose(s["to"]),t});duration+=t;
+            shots.push_back({pose(s["from"],float(minimum)),pose(s["to"],float(minimum)),t});duration+=t;
         }
         if(duration>3600)throw std::runtime_error("tour: duration exceeds one hour");
     }

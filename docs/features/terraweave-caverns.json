@@ -10,6 +10,7 @@
     "apps/editor/core/TerraWeaveOps.h",
     "apps/editor/core/TerraWeavePlanetCavernsDoc.h",
     "apps/editor/windows/TerrainWindow.cpp",
+    "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/StudioCavernsPreview.h",
     "apps/studio-native/StudioLightingPreview.h",
     "apps/studio-native/StudioPlanetCavernsRim.h",
@@ -21,6 +22,13 @@
     "apps/studio-web/src/panels/SceneBrushBar.tsx",
     "apps/studio-web/src/panels/generated/CavernsPanel.tsx",
     "apps/studio-web/tests/caveGraphInspection.test.mjs",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k10.md",
+    "docs/agents/caverns.md",
+    "docs/features/terraweave-caverns.json",
+    "docs/features/terraweave-geometry-clipmap.json",
+    "docs/luma-native-lighting.md",
+    "docs/terrain/AGENT_HANDOFF.md",
+    "docs/terrain/geometry-clipmap.md",
     "engine/game/GameCore.cpp",
     "engine/game/GameCore.h",
     "engine/nav/CaveEcsRouteFollow.h",
@@ -42,6 +50,7 @@
     "engine/render/GeometryScene.cpp",
     "engine/render/GeometryScene.h",
     "engine/render/GiGeometryScene.h",
+    "engine/render/LumaMixedSceneOwners.h",
     "engine/render/NativePresentationRetirement.h",
     "engine/render/TerraWeaveCavernsBatchGeometry.h",
     "engine/render/TerraWeaveCavernsEditPresentation.h",
@@ -93,6 +102,7 @@
     "engine/world/TerraWeaveCavernsLodPolicy.h",
     "engine/world/TerraWeaveCavernsLodTransition.h",
     "engine/world/TerraWeaveCavernsLodWeld.h",
+    "engine/world/TerraWeaveCavernsLumaSceneOwner.h",
     "engine/world/TerraWeaveCavernsMesh.h",
     "engine/world/TerraWeaveCavernsMixedLodPlan.h",
     "engine/world/TerraWeaveCavernsMultiNav.h",
@@ -158,18 +168,22 @@
     "engine/world/TerraWeaveCavernsVolumeSnapshot.h",
     "engine/world/TerraWeaveCavernsWorldRecovery.h",
     "engine/world/TerraWeaveCavernsWorldResidency.h",
+    "engine/world/TerraWeaveMixedLumaScene.h",
     "engine/world/TerraWeaveNativeWorldBinding.h",
     "engine/world/TerraWeaveNavMeshBridge.h",
     "engine/world/TerraWeaveTerrainPatch.h",
     "engine/world/TerraWeaveTerrainRuntime.h",
     "engine/world/TerraWeaveWorldSceneBinding.h",
+    "examples/world/building-caverns-web/cave.cpp",
     "examples/world/terraweave_native/PlanetCavernsDemo.cpp",
     "skills/gameplay/aiverse-physics/SKILL.md",
     "skills/world/aiverse-pathfinding/SKILL.md",
     "skills/world/aiverse-terraweave-caverns/SKILL.md",
+    "skills/world/aiverse-terraweave/SKILL.md",
     "tests/caverns/CMakeLists.txt",
     "tests/caverns/IntegrationTests.cmake",
     "tests/caverns/native_demo_smoke.py",
+    "tests/render/rt_deform_visibility_caster.cpp",
     "tests/terraweave_caverns_async_rebuild_test.cpp",
     "tests/terraweave_caverns_authored_nav_stage_test.cpp",
     "tests/terraweave_caverns_batch_geometry_test.cpp",
@@ -208,9 +222,7 @@
     "tests/terraweave_caverns_test.cpp",
     "tests/terraweave_caverns_volume_collision_nav_test.cpp",
     "tools/caverns-stage33-verify.sh",
-    "tools/caverns-stage59-mac.sh",
-    "apps/studio-native/CMakeLists.txt",
-    "examples/world/building-caverns-web/cave.cpp"
+    "tools/caverns-stage59-mac.sh"
   ],
   "traits": {
     "editable": true,
@@ -221,7 +233,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Real ECS planetary authority and Box3D collision fixtures passed on Linux with physics enabled. Native authoring uses the existing Caverns owner and map persistence. The dedicated portal, checkpoint and independent-view fixtures are recorded by the area owner. The read-only Studio projection uses the existing owner snapshot.",
+      "note": "Real ECS planetary authority and Box3D collision fixtures passed on Linux with physics enabled. Native authoring uses the existing Caverns owner and map persistence. The dedicated portal, checkpoint and independent-view fixtures are recorded by the area owner. The read-only Studio projection uses the existing owner snapshot.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/feature-gate-planet-readiness-workloads-2026-11-25.md",
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
@@ -231,7 +243,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Real ECS planetary authority and Box3D collision fixtures passed on Linux with physics enabled. Native authoring uses the existing Caverns owner and map persistence. The dedicated portal, checkpoint and independent-view fixtures are recorded by the area owner. The read-only Studio projection uses the existing owner snapshot.",
+      "note": "Real ECS planetary authority and Box3D collision fixtures passed on Linux with physics enabled. Native authoring uses the existing Caverns owner and map persistence. The dedicated portal, checkpoint and independent-view fixtures are recorded by the area owner. The read-only Studio projection uses the existing owner snapshot.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/feature-gate-planet-readiness-workloads-2026-11-25.md",
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
@@ -241,7 +253,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Native C++ consumers exercised the planetary frame, volume, collision, portal transitions and checkpoint replay. A project-space region created and saved through the editor owner reopened with its stable region and stamp identities.",
+      "note": "Native C++ consumers exercised the planetary frame, volume, collision, portal transitions and checkpoint replay. A project-space region created and saved through the editor owner reopened with its stable region and stamp identities.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
         "examples/world/terraweave_native/PlanetCavernsDemo.cpp",
@@ -251,7 +263,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "The Caverns authoring skill is registered in the validated catalog and the documented stamp workflow passed native readback.",
+      "note": "The Caverns authoring skill is registered in the validated catalog and the documented stamp workflow passed native readback.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "skills/world/aiverse-terraweave-caverns/SKILL.md",
         "docs/evidence/integration-tools-b954cd47a.json",
@@ -304,14 +316,14 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.",
+      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification. Linux ARM64 native focused tests passed on ad5786f5a. Windows execution remains open.",
+      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification. Linux ARM64 native focused tests passed on ad5786f5a. Windows execution remains open.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
         "docs/evidence/integration-ad5786f5a-linux.log.txt"
@@ -345,7 +357,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native Studio read an unauthored map and recovered a saved volume in a fresh process with exact region and stamp identities. The native MCP carve/fill, undo, redo and fresh-process roundtrip passed. Both planetary authority and collision passed on Linux and the owner ran six graphical scenarios on Mac.",
+      "note": "Native Studio read an unauthored map and recovered a saved volume in a fresh process with exact region and stamp identities. The native MCP carve/fill, undo, redo and fresh-process roundtrip passed. Both planetary authority and collision passed on Linux and the owner ran six graphical scenarios on Mac.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
         "docs/agent-handoffs/feature-gate-planet-readiness-workloads-2026-11-25.md",
@@ -355,14 +367,14 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "The owner handoff records the implementation, verification scope and follow-up work.",
+      "note": "The owner handoff records the implementation, verification scope and follow-up work.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "The Caverns owner document and skill describe deterministic generation, authored stamps, planetary ownership and native restore constraints.",
+      "note": "The Caverns owner document and skill describe deterministic generation, authored stamps, planetary ownership and native restore constraints.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agents/caverns.md",
         "skills/world/aiverse-terraweave-caverns/SKILL.md"

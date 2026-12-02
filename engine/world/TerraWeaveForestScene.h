@@ -42,6 +42,9 @@ struct ForestSceneSettings {
     // GPU hierarchical wind masks on near trees (docs/wind-masks.md); with
     // Auto geometry this also selects merged whole-tree draws.
     bool hierarchicalWind = false;
+    bool retainLumaCasterGeometry=false;
+    bool explicitRigidLod=false; // Flora tiers select authored rigid detail in all passes
+    bool lumaImpostorCasters=false; // actual alpha-masked azimuth cards cast shadows
 };
 
 struct ForestSceneStats {
@@ -128,6 +131,8 @@ public:
             windEnd);
         if(settings_.hierarchicalWind)adapter_.enableHierarchicalWind();
         adapter_.setTreeGeometry(settings_.treeGeometry,settings_.treeLod);
+        adapter_.configureHostRigidLod(settings_.retainLumaCasterGeometry,settings_.explicitRigidLod);
+        adapter_.configureLumaImpostorCasters(settings_.lumaImpostorCasters);
     }
 
     // Per-species material hook (e.g. BotanicalMaterialTable textures);
@@ -141,6 +146,7 @@ public:
     void addSpecies(const TreeProfile& profile,
                     const FoliageSpecies& placement,
                     uint64_t prototypeSeed,ArborMeshSettings mesh = {8,true}) {
+        ++lumaPresentationRevision_;
         if (residentStarted_ || gpuUploaded_)
             throw std::logic_error("TerraWeave species registry already in use");
         if (placement.id != profile.speciesId || placement.id == 0)
@@ -201,6 +207,7 @@ public:
     // explicitly changed. Game-specific persistent harvest/removal sets
     // should be applied by the caller before presentation submission.
     void invalidate() {
+        ++lumaPresentationRevision_;
         patches_.clear();
         ++revision_;
         if (revision_ == 0) revision_ = 1;
@@ -226,6 +233,7 @@ public:
     // Any spatial partition generates the same placements and stable IDs.
     // Select nearest candidates deterministically when the budget is full.
     void streamAt(ForestCameraCm camera) {
+        ++lumaPresentationRevision_;
         if (camera.x < -kWorldLimitCm || camera.x > kWorldLimitCm ||
             camera.z < -kWorldLimitCm || camera.z > kWorldLimitCm)
             throw std::out_of_range("TerraWeave forest observer extent");
@@ -301,13 +309,15 @@ public:
     // Advancing this tick changes visibleBatches() without rescattering any
     // resident chunk or canceling in-flight worker jobs.
     void setPresentationTick(uint64_t tick) {
+        ++lumaPresentationRevision_;
         presentationTick_=tick;
         adapter_.setPresentationTick(tick);
     }
     uint64_t presentationTick() const { return presentationTick_; }
-    void setWind(ForestWindState value) {adapter_.setWind(value);}
+    void setWind(ForestWindState value) {++lumaPresentationRevision_;adapter_.setWind(value);}
     const ForestWindState& wind() const {return adapter_.wind();}
     void setWindField(std::shared_ptr<const ForestWindField> field) {
+        ++lumaPresentationRevision_;
         adapter_.setWindField(std::move(field));
     }
     std::shared_ptr<const ForestWindField> windField() const {
@@ -316,6 +326,7 @@ public:
     // Native hosts may tune the CPU/pose memory budget by quality tier.
     // Zero disables articulated branches, preserving root-only sway.
     void setBranchPoseBudgetBytes(size_t bytes) {
+        ++lumaPresentationRevision_;
         adapter_.setBranchPoseBudgetBytes(bytes);
     }
     size_t branchPoseBudgetBytes() const {
@@ -330,6 +341,7 @@ public:
     // Material overrides are updated once; resident scatter and async
     // generation revisions are untouched.
     void setPhenology(CanopyPhenology state) {
+        ++lumaPresentationRevision_;
         adapter_.setPhenology(state);
     }
     const CanopyPhenology& phenology() const {return adapter_.phenology();}
@@ -340,6 +352,7 @@ public:
     // to its original generator scale by matureAtTick. The interval is
     // bounded so integer arithmetic is deterministic and overflow-free.
     void scheduleRegrowth(ForestRegrowthSchedule schedule) {
+        ++lumaPresentationRevision_;
         validateRegrowth(schedule);
         if(regrowth_.size() >= 1000000 && !regrowth_.contains(schedule.tree))
             throw std::length_error("TerraWeave regrowth state too large");
@@ -347,9 +360,11 @@ public:
         removed_.erase(schedule.tree);
     }
     bool cancelRegrowth(ForestTreeIdentity id) {
+        ++lumaPresentationRevision_;
         return regrowth_.erase(id)!=0;
     }
     void setRegrowthSchedules(const std::vector<ForestRegrowthSchedule>& schedules) {
+        ++lumaPresentationRevision_;
         if(schedules.size()>1000000)
             throw std::length_error("TerraWeave regrowth state too large");
         std::map<ForestTreeIdentity,ForestRegrowthSchedule> replacement;
@@ -379,14 +394,16 @@ public:
     // or allocating ECS components for cosmetic plants. Stable identities are
     // caller-owned for save, replay and replication. Grass uses GrassPatch.
     void setPlantEnvironment(ForestTreeIdentity id,PlantEnvironment environment) {
+        ++lumaPresentationRevision_;
         if(!id.speciesId)throw std::invalid_argument("TerraWeave plant id");
         (void)plantAppearance(environment); // validate before insertion
         if(conditions_.size()>=1000000u && !conditions_.contains(id))
             throw std::length_error("TerraWeave condition budget");
         conditions_[id]=environment;
     }
-    void clearPlantEnvironment(ForestTreeIdentity id) {conditions_.erase(id);}
+    void clearPlantEnvironment(ForestTreeIdentity id) {++lumaPresentationRevision_;conditions_.erase(id);}
     void setPlantConditions(const std::vector<ForestPlantCondition>& conditions) {
+        ++lumaPresentationRevision_;
         if(conditions.size()>1000000u)
             throw std::length_error("TerraWeave condition budget");
         std::map<ForestTreeIdentity,PlantEnvironment> next;
@@ -411,6 +428,7 @@ public:
     // soil region changes. Each tree/shrub gets one small RootState, not
     // repeated sampling on every frame. Gameplay consumes fall events.
     void setRootStates(const std::vector<RootState>& states) {
+        ++lumaPresentationRevision_;
         if(states.size()>1000000u)
             throw std::length_error("TerraWeave root-state budget");
         std::map<ForestTreeIdentity,RootState> next;
@@ -444,6 +462,7 @@ public:
     // removals/regrowth. A rollback from fallen->standing cannot accidentally
     // resurrect a tree that gameplay harvested for another reason.
     void setFallenTrees(const std::vector<ForestTreeIdentity>& fallen) {
+        ++lumaPresentationRevision_;
         if(fallen.size()>1000000u)
             throw std::length_error("TerraWeave fallen tree visibility budget");
         std::set<ForestTreeIdentity> next;
@@ -459,6 +478,7 @@ public:
     // Natural ecological death is independent of harvesting and uprooting.
     // A dead tree cannot reappear merely because another tree regrows.
     void setDeadTrees(const std::vector<ForestTreeIdentity>& dead) {
+        ++lumaPresentationRevision_;
         if(dead.size()>1000000u)
             throw std::length_error("TerraWeave dead forest tree budget");
         std::set<ForestTreeIdentity> next;
@@ -476,6 +496,7 @@ public:
     // and the ordinary Flora LOD batches. A separate sparse, CPU-authored
     // list survives chunk streaming but no per-tree GPU geometry is made.
     void setRecruitedPlants(const std::vector<FoliageInstance>& plants) {
+        ++lumaPresentationRevision_;
         if(plants.size()>65536u)
             throw std::length_error("TerraWeave recruited sapling budget");
         std::map<ForestTreeIdentity,FoliageInstance> next;
@@ -519,6 +540,7 @@ public:
     // This is a presentation filter, NOT a substitute for authoritative ECS
     // inventory, collision, save versioning or network replication.
     bool removeTree(ForestTreeIdentity id) {
+        ++lumaPresentationRevision_;
         if (!id.speciesId) throw std::invalid_argument("TerraWeave tree species");
         if (removed_.size() >= 1000000 && !removed_.contains(id))
             throw std::length_error("TerraWeave removed-tree state too large");
@@ -526,12 +548,14 @@ public:
         return removed_.insert(id).second;
     }
     bool restoreTree(ForestTreeIdentity id) {
+        ++lumaPresentationRevision_;
         const bool hadSchedule=regrowth_.erase(id)!=0;
         const bool wasRemoved=removed_.erase(id)!=0;
         return wasRemoved || hadSchedule;
     }
 
     void setRemovedTrees(const std::vector<ForestTreeIdentity>& ids) {
+        ++lumaPresentationRevision_;
         if (ids.size() > 1000000)
             throw std::length_error("TerraWeave removed-tree state too large");
         std::set<ForestTreeIdentity> replacement;
@@ -689,6 +713,7 @@ public:
 
     // Call on GPU-owning render thread AFTER all species are registered.
     bool uploadModels(gfx::Device& device) {
+        ++lumaPresentationRevision_;
         if (!adapter_.uploadModels(device)) {
             // Upload can fail midway through prototype iteration; free
             // successfully uploaded buffers/textures before retry or abort.
@@ -711,6 +736,7 @@ public:
     }
 
     void releaseModels(gfx::Device& device) {
+        ++lumaPresentationRevision_;
         adapter_.releaseModels(device);
         gpuUploaded_ = false;
     }
@@ -728,9 +754,11 @@ public:
     }
 
     const ForestSceneSettings& settings() const { return settings_; }
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
     // Must be called on the owning update thread, before destroying captured
     // terrain snapshots or callback contexts. Also called by the destructor.
     void shutdownAsync() {
+        ++lumaPresentationRevision_;
         if (async_) {
             async_->shutdown([this](world::Cell cell) {
                 patches_.erase({cell.x, cell.z});
@@ -985,6 +1013,7 @@ private:
     std::map<std::pair<int64_t, int64_t>, std::vector<FoliageInstance>> patches_;
     ForestCameraCm observer_;
     uint64_t revision_ = 1;
+    uint64_t lumaPresentationRevision_=1;
     bool residentStarted_ = false;
     bool gpuUploaded_ = false;
     size_t asyncReservation_ = 0;

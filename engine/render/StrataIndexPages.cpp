@@ -69,7 +69,8 @@ bool IndexResidency::initializeIncremental(size_t uploadBudgetBytes,
             const uint32_t* bytes=geometry.indices.data()+node.firstIndex;
             if (diskPages_) {
                 if (!diskPages_->readRoot(uint32_t(p),root,diskRoot,error) ||
-                    diskRoot.size()!=node.indexCount) {
+                    diskRoot.size()!=node.indexCount||
+                    !std::equal(diskRoot.begin(),diskRoot.end(),bytes)) {
                     device_->destroyBuffer(handle);
                     ++stats_.failedUploads;
                     if(error && error->empty())
@@ -257,8 +258,13 @@ bool IndexResidency::updateIncremental(
                     if(!diskPages_->ready(p,id,page)){
                         (void)diskPages_->request(p,id);
                         readyGroup=false;
-                    }else if(page.size()!=nodes[id].indexCount){
-                        if(error)*error="STRATA disk page index count mismatch";
+                    }else if(page.size()!=nodes[id].indexCount||
+                        (!asset_->primitives[p].geometry.indices.empty()&&
+                         (size_t(nodes[id].firstIndex)>asset_->primitives[p].geometry.indices.size()||
+                          page.size()>asset_->primitives[p].geometry.indices.size()-nodes[id].firstIndex||
+                          !std::equal(page.begin(),page.end(),
+                             asset_->primitives[p].geometry.indices.begin()+nodes[id].firstIndex)))){
+                        if(error)*error="STRATA disk page differs from retained CPU source";
                         return false;
                     }else payloads.emplace(id,std::move(page));
                 }

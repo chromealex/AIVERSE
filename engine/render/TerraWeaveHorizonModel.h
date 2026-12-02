@@ -33,7 +33,7 @@ struct HorizonModelBuildStats {
 };
 
 inline std::unique_ptr<render::Model> makeHorizonModel(
-        const HorizonBake& b,HorizonModelBuildStats* stats=nullptr) {
+        const HorizonBake& b,HorizonModelBuildStats* stats=nullptr,bool lumaForestCasters=false) {
     if (b.atlasWidth == 0 || b.atlasWidth != b.atlasHeight ||
         b.atlasRgba.size() != size_t(b.atlasWidth)*b.atlasHeight*4)
         throw std::invalid_argument("TerraWeave Horizon invalid RGBA atlas");
@@ -61,7 +61,7 @@ inline std::unique_ptr<render::Model> makeHorizonModel(
     // not an atlas transparency factor. The cutout atlas owns opacity.
     forest.vertexColors=false;
     forest.doubleSided=true;
-    forest.castShadow=false;
+    forest.castShadow=lumaForestCasters; // only the authored crossed forest cards
     forest.receiveShadow=false;
     forest.roughness=1.0f;
     model->materials.push_back(forest);
@@ -72,8 +72,10 @@ inline std::unique_ptr<render::Model> makeHorizonModel(
     atlas.height=static_cast<int>(b.atlasHeight);
     atlas.repeat=false;
     atlas.nearest=false;
-    // Mutable atlas patches rely on backend automatic mip regeneration.
-    atlas.preserveAlphaCoverage=false;
+    // Legacy mutable atlases regenerate backend mips. The retained caster
+    // mode uses the actual explicit alpha-coverage upload generation instead.
+    atlas.preserveAlphaCoverage=lumaForestCasters;
+    atlas.retainAlphaVisibility=lumaForestCasters;
     atlas.rgba=b.atlasRgba;
     model->images.push_back(std::move(atlas));
 
