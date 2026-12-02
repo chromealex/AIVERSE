@@ -1,3 +1,5 @@
+#include "engine/world/TerraWeaveArborShoots.h"
+#include <set>
 #include "engine/world/TerraWeaveArborMesh.h"
 #include "engine/world/TerraWeaveBranchLod.h"
 #include "engine/world/TerraWeaveTreePresets.h"
@@ -135,7 +137,64 @@ void testInvalidProfiles() {
     assert(threw);
 }
 }
+static void testAttachedBotanicalShoots(){
+    using namespace arbor_detail;
+    const auto distance=[](V3 a,V3 b){const auto d=a-b;return std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);};
+    for(const auto& preset:botanicalTreePresets()){
+        const auto tree=generateTree(preset.profile,2718,TreeLOD::High);
+        auto settings=botanicalArborMeshSettings(preset);
+        const auto layout=buildArborShootLayout(tree,preset,settings);
+        const auto repeat=buildArborShootLayout(tree,preset,settings);
+        const auto alternate=buildArborShootLayout(generateTree(preset.profile,77,TreeLOD::High),preset,settings);
+        const auto curves=branchCurves(tree,settings);
+        assert(!layout.shoots.empty()&&!layout.leaves.empty());
+        assert(layout.shoots.size()==repeat.shoots.size()&&layout.leaves.size()==repeat.leaves.size());
+        assert(layout.shoots.front().id!=alternate.shoots.front().id);
+        std::set<uint64_t> ids;
+        for(size_t i=0;i<layout.shoots.size();++i){
+            const auto& s=layout.shoots[i];
+            assert(ids.insert(s.id).second && s.ownerBranch>=0 && size_t(s.ownerBranch)<curves.size());
+            assert(s.id==repeat.shoots[i].id&&distance(s.midCm,repeat.shoots[i].midCm)==0);
+            assert(s.tipRadiusCm>0 && s.tipRadiusCm<s.baseRadiusCm);
+            assert(distance(s.baseCm,s.midCm)>.1f && distance(s.midCm,s.tipCm)>.1f);
+            if(s.parentShoot<0)assert(distance(s.baseCm,curveSample(curves[s.ownerBranch],s.branchT))==0);
+            else{
+                assert(size_t(s.parentShoot)<i);
+                assert(distance(s.baseCm,arborShootPoint(layout.shoots[s.parentShoot],s.parentStation))==0);
+            }
+        }
+        size_t distalLeaves=0;
+        for(size_t i=0;i<layout.leaves.size();++i){
+            const auto& leaf=layout.leaves[i];
+            assert(ids.insert(leaf.id).second && leaf.id==repeat.leaves[i].id);
+            assert(distance(leaf.direction,repeat.leaves[i].direction)==0);
+            const auto& stem=layout.shoots[leaf.shootIndex];
+            assert(stem.parentShoot>=0 && distance(leaf.baseCm,arborShootPoint(stem,leaf.station))==0);
+            assert(std::abs(distance(leaf.direction,{})-1)<1e-5f&&std::abs(distance(leaf.side,{})-1)<1e-5f);
+            assert(std::abs(leaf.direction.x*leaf.side.x+leaf.direction.y*leaf.side.y+leaf.direction.z*leaf.side.z)<1e-5f);
+            assert(leaf.lengthCm>leaf.widthCm*.8f && leaf.petioleCm>0);
+            distalLeaves+=leaf.station>=.75f;
+            if(preset.name=="larch")assert(leaf.station>=.75f);
+            if((preset.name=="maple"||preset.name=="pine")&&i%2){
+                const auto& left=layout.leaves[i-1];
+                assert(left.station==leaf.station && left.shootIndex==leaf.shootIndex);
+                const float spread=distance(left.direction,leaf.direction);
+                assert(preset.name=="maple"?spread>1.5f:spread<.6f);
+            }
+            if(preset.name=="willow")assert(leaf.lengthCm>leaf.widthCm*4);
+        }
+        if(preset.name=="apple")assert(distalLeaves>layout.leaves.size()/2 && distalLeaves<layout.leaves.size());
+        const auto sparse=buildArborShootLayout(tree,preset,settings,1);
+        for(const auto& s:sparse.shoots)assert(ids.count(s.id));
+        settings.leafCoveragePermille=0;
+        const auto bare=buildArborShootLayout(tree,preset,settings);
+        assert(bare.leaves.empty()&&bare.shoots.size()==layout.shoots.size());
+        assert(buildArborShootLayout(tree,preset,settings,0).shoots.empty());
+    }
+}
+
 int main() {
+    testAttachedBotanicalShoots();
     {
         // A child starts halfway along a sagging parent. Check real ring
         // centroids and leaf stems, not just the mathematical curve helper.

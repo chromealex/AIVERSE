@@ -60,6 +60,14 @@
       ],
       "roadmap": [
         {
+          "id": "terraweave-arbor-shoots",
+          "status": "in-progress",
+          "title": "Древесные побеги и группы листьев по виду дерева",
+          "titleEn": "Species-specific woody shoots and leaf clusters",
+          "text": "Детерминированное размещение боковых приростов и черешков на ветвях Arbor.",
+          "textEn": "Place lateral growth and petioles on Arbor's native branch curves."
+        },
+        {
           "id": "terraweave-impostor-contour",
           "status": "done",
           "title": "Контуры дальних деревьев: полосы и границы слоёв",

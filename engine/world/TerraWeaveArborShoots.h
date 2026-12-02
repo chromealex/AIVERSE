@@ -1,0 +1,151 @@
+// Tree-local centimetres; botanical presentation derived from TreeSkeleton.
+#pragma once
+#include "TerraWeaveBotanicalAppearance.h"
+
+namespace aiverse::terraweave {
+using ArborShootVector=arbor_detail::V3;
+struct ArborShoot {
+    uint64_t id;
+    int32_t ownerBranch,parentShoot; // -1 attaches directly to structural wood
+    float branchT,parentStation;
+    ArborShootVector baseCm,midCm,tipCm;
+    float baseRadiusCm,tipRadiusCm;
+};
+struct ArborShootLeaf {
+    uint64_t id;
+    uint32_t shootIndex;
+    float station;
+    ArborShootVector baseCm,direction,side;
+    float lengthCm,widthCm,petioleCm;
+};
+struct ArborShootLayout {
+    std::vector<ArborShoot> shoots;
+    std::vector<ArborShootLeaf> leaves;
+};
+
+// The two woody segments share the exact midpoint. Consumers can tessellate
+// them independently and still attach any leaf at exactly the same station.
+inline ArborShootVector arborShootPoint(const ArborShoot& shoot,float station) {
+    station=std::clamp(station,0.f,1.f);
+    if(station<=.5f)return shoot.baseCm+(shoot.midCm-shoot.baseCm)*(2.f*station);
+    return shoot.midCm+(shoot.tipCm-shoot.midCm)*(2.f*station-1.f);
+}
+
+namespace arbor_detail {
+enum class ShootHabit { Alternate, Opposite, Spur, TerminalFlush, PairedSpur, Pendulous, RadialNeedle, FlatNeedle, Fascicle, Tuft };
+struct ShootForm { ShootHabit habit; float bladeCm,widthCm,petioleCm,woodCm; };
+// Relative growth habits and nominal blade dimensions correspond to the same
+// ten TreePresets used by the vegetation package and the native forest.
+inline ShootForm shootForm(const TreePreset& preset) {
+    using H=ShootHabit;
+    if(preset.name=="spruce")return {H::RadialNeedle,1.8f,.12f,.06f,7.f};
+    if(preset.name=="pine")return {H::Fascicle,6.5f,.15f,.15f,8.f};
+    if(preset.name=="fir")return {H::FlatNeedle,2.6f,.2f,.08f,8.f};
+    if(preset.name=="larch")return {H::Tuft,2.5f,.1f,.05f,2.5f};
+    if(preset.name=="apple")return {H::Spur,7.2f,3.6f,1.2f,3.2f};
+    if(preset.name=="maple")return {H::Opposite,8.5f,9.5f,4.5f,12.f};
+    if(preset.name=="willow")return {H::Pendulous,8.8f,1.6f,.5f,17.f};
+    if(preset.name=="birch")return {H::PairedSpur,5.5f,4.f,1.6f,9.f};
+    if(preset.name=="poplar")return {H::Alternate,7.2f,6.2f,3.4f,11.f};
+    return {H::TerminalFlush,10.5f,6.2f,.9f,12.f}; // oak or custom broadleaf
+}
+inline float shootUnit(uint64_t seed,uint32_t channel) {
+    return float(detail::mix64(seed+uint64_t(channel)*0x9e3779b97f4a7c15ULL)>>40)*(1.f/16777216.f);
+}
+inline V3 shootRadial(V3 tangent,float azimuth) {
+    V3 side=normalize(cross(tangent,std::abs(tangent.y)<.9f?V3{0,1,0}:V3{1,0,0}));
+    return side*std::cos(azimuth)+cross(tangent,side)*std::sin(azimuth);
+}
+inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const ShootForm& form) {
+    using H=ShootHabit;
+    const auto& shoot=layout.shoots[index];
+    const uint64_t seed=shoot.id;
+    const bool paired=form.habit==H::Opposite||form.habit==H::Fascicle;
+    const bool tip=form.habit==H::Tuft||form.habit==H::Spur||form.habit==H::PairedSpur;
+    const bool needles=form.widthCm<.5f;
+    const int nodes=form.habit==H::PairedSpur?2:tip?(form.habit==H::Tuft?14:5)+int(shootUnit(seed,1)*3):
+        needles?9+int(shootUnit(seed,1)*5):3+int(shootUnit(seed,1)*3);
+    const float phase=6.2831853f*shootUnit(seed,2);
+    for(int node=0;node<nodes;++node) {
+        const float u=(node+.2f+.5f*shootUnit(seed,20+node))/nodes;
+        const float station=tip?.75f+.23f*u:form.habit==H::TerminalFlush?.34f+.63f*(1.f-(1.f-u)*(1.f-u)):.16f+.79f*u;
+        const V3 at=arborShootPoint(shoot,station);
+        const V3 tangent=normalize(station<.5f?shoot.midCm-shoot.baseCm:shoot.tipCm-shoot.midCm);
+        for(int member=0;member<(paired?2:1);++member) {
+            const uint64_t id=detail::mix64(seed^uint64_t(2*node+member+1)*0x632be59bd9b4e019ULL);
+            float azimuth=phase+node*2.39996323f;
+            if(form.habit==H::Opposite)azimuth=phase+node*1.57079633f+member*3.14159265f;
+            if(form.habit==H::FlatNeedle)azimuth=phase+(node%2)*3.14159265f+.22f*shootUnit(id,1);
+            if(form.habit==H::Fascicle)azimuth+=member*.38f;
+            const V3 radial=shootRadial(tangent,azimuth);
+            V3 direction=normalize(radial+tangent*(needles?.65f:.28f)+V3{0,form.habit==H::Pendulous?-.67f:.12f,0});
+            const V3 side=normalize(cross(direction,tangent));
+            const float scale=.82f+.32f*shootUnit(id,3);
+            layout.leaves.push_back({id,index,station,at,direction,side,form.bladeCm*scale,
+                form.widthCm*scale,form.petioleCm*scale});
+        }
+    }
+}
+} // namespace arbor_detail
+
+inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,const TreePreset& preset,
+        const ArborMeshSettings& settings,unsigned maxShootsPerBranch=3) {
+    using namespace arbor_detail;
+    if(livingTree.speciesId!=preset.profile.speciesId||maxShootsPerBranch>12||settings.leafCoveragePermille>1000||settings.deadwoodPermille>1000)
+        throw std::invalid_argument("Arbor shoot layout species or budget");
+    ArborShootLayout layout;
+    if(!maxShootsPerBranch||livingTree.leaves.empty())return layout;
+    TreeSkeleton senescent;
+    if(settings.deadwoodPermille)senescent=senescentTree(livingTree,settings.deadwoodPermille);
+    const auto& tree=settings.deadwoodPermille?senescent:livingTree;
+    const auto curves=branchCurves(tree,settings);
+    const auto form=shootForm(preset);
+    std::vector<unsigned> occupied(tree.branches.size());
+    for(const LeafCluster& cluster:tree.leaves) {
+        if(cluster.parentBranch<0||size_t(cluster.parentBranch)>=tree.branches.size())continue;
+        const auto owner=size_t(cluster.parentBranch);
+        if(occupied[owner]>=maxShootsPerBranch)continue;
+        const auto& wood=tree.branches[owner];
+        const float t=std::clamp(leafBranchStation(cluster,wood),.25f,1.f);
+        const uint64_t seed=detail::mix64(tree.seed^uint64_t(owner+1)*0x9e3779b97f4a7c15ULL^cluster.variation);
+        const V3 start{float(wood.x0),float(wood.y0),float(wood.z0)};
+        const V3 delta{float(wood.x1-wood.x0),float(wood.y1-wood.y0),float(wood.z1-wood.z0)};
+        const auto anchor=settings.organicBranches?curveSample(curves[owner],t):start+delta*t;
+        const auto tangent=settings.organicBranches?curveTangent(curves[owner],t):normalize(delta);
+        const float phase=6.2831853f*shootUnit(seed,4);
+        const auto radial=shootRadial(tangent,phase);
+        const float woodRadius=wood.startRadiusCm+(wood.endRadiusCm-wood.startRadiusCm)*t;
+        const float length=woodRadius*1.8f+form.woodCm*(1.4f+.7f*shootUnit(seed,5));
+        const auto direction=normalize(tangent*.58f+radial*.95f);
+        const auto middle=anchor+direction*(length*.50f);
+        const auto end=middle+normalize(direction+shootRadial(direction,phase+.9f)*.34f)*(length*.50f);
+        const uint32_t axis=uint32_t(layout.shoots.size());
+        const float radius=std::clamp(form.woodCm*.025f,.09f,.42f);
+        layout.shoots.push_back({seed,cluster.parentBranch,-1,t,0.f,anchor,middle,end,radius,radius*.42f});
+        ++occupied[owner];
+        const int children=2+int(shootUnit(seed,6)*2);
+        for(int child=0;child<children;++child) {
+            const uint64_t id=detail::mix64(seed^uint64_t(child+1)*0x94d049bb133111ebULL);
+            const float station=.48f+.46f*(child+.35f*shootUnit(id,1))/(children-1+.35f);
+            const auto base=arborShootPoint(layout.shoots[axis],station);
+            const auto stem=normalize(station<.5f?middle-anchor:end-middle);
+            const auto outward=shootRadial(stem,phase+2.39996323f*child);
+            const auto heading=normalize(stem*.52f+outward+V3{0,form.habit==ShootHabit::Pendulous?-.7f:.19f,0});
+            // Apple carries both short spur rosettes and long extension shoots;
+            // birch alternates paired short-shoot leaves with single long-shoot leaves.
+            auto lateralForm=form;
+            if((form.habit==ShootHabit::Spur||form.habit==ShootHabit::PairedSpur)&&shootUnit(id,7)<.31f){
+                lateralForm.habit=ShootHabit::Alternate;
+                lateralForm.woodCm*=form.habit==ShootHabit::Spur?3.f:1.55f;
+            }
+            const float growth=lateralForm.woodCm*(.72f+.55f*shootUnit(id,2));
+            const auto mid=base+heading*(growth*.48f);
+            const auto tip=mid+normalize(heading+stem*.23f)*(growth*.52f);
+            const uint32_t lateral=uint32_t(layout.shoots.size());
+            layout.shoots.push_back({id,cluster.parentBranch,int32_t(axis),t,station,base,mid,tip,radius*.48f,radius*.19f});
+            if(cluster.variation%1000<settings.leafCoveragePermille)attachShootLeaves(layout,lateral,lateralForm);
+        }
+    }
+    return layout;
+}
+} // namespace aiverse::terraweave

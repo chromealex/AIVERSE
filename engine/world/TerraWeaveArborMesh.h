@@ -84,6 +84,12 @@ inline V3 normalize(V3 v) {
     if (len2 < 1.0e-12f) return {0, 1, 0};
     return v * (1.0f / std::sqrt(len2));
 }
+inline float leafBranchStation(const LeafCluster& leaf,const TreeBranch& branch) {
+    const V3 delta{float(branch.x1-branch.x0),float(branch.y1-branch.y0),float(branch.z1-branch.z0)};
+    const V3 offset{float(leaf.xCm-branch.x0),float(leaf.yCm-branch.y0),float(leaf.zCm-branch.z0)};
+    const float length2=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
+    return length2>.001f?(offset.x*delta.x+offset.y*delta.y+offset.z*delta.z)/length2:1.f;
+}
 // One presentation curve per structural owner. Logical integer skeletons stay
 // unchanged. Sample the ACTUAL tessellated centreline so a child never starts
 // above a coarse parent's chord when the LOD reduces its ring count.
@@ -561,13 +567,9 @@ inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
             if(leaf.parentBranch<0||size_t(leaf.parentBranch)>=tree.branches.size())continue;
             const auto& branch=tree.branches[size_t(leaf.parentBranch)];
             const V3 axis=normalize(V3{float(branch.x1-branch.x0),float(branch.y1-branch.y0),float(branch.z1-branch.z0)});
-            const V3 leafAt{float(leaf.xCm),float(leaf.yCm),float(leaf.zCm)};
             const V3 branchStart{float(branch.x0),float(branch.y0),float(branch.z0)};
             const V3 branchDelta{float(branch.x1-branch.x0),float(branch.y1-branch.y0),float(branch.z1-branch.z0)};
-            const float branchLength2=branchDelta.x*branchDelta.x+branchDelta.y*branchDelta.y+branchDelta.z*branchDelta.z;
-            const V3 fromStart=leafAt-branchStart;
-            const float leafT=growth?growth->leafAt[leafIndex]:
-                branchLength2>.001f?(fromStart.x*branchDelta.x+fromStart.y*branchDelta.y+fromStart.z*branchDelta.z)/branchLength2:1.f;
+            const float leafT=growth?growth->leafAt[leafIndex]:leafBranchStation(leaf,branch);
             const float ownerK=growth?growth->visible[size_t(leaf.parentBranch)]:1.f;
             const V3 helper=std::abs(axis.y)<.9f?V3{0,1,0}:V3{1,0,0};
             const V3 side=normalize(cross(axis,helper));

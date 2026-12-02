@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "terraweave-arbor-shoots",
+  "owner": "terraweave",
+  "changed_paths": [
+    "engine/world/TerraWeaveArborShoots.h",
+    "engine/world/TerraWeaveArborMesh.h",
+    "tests/terraweave_arbor_test.cpp",
+    "docs/terrain/TERRAWEAVE.md",
+    "docs/devlog/systems.json",
+    "docs/agents/feature-policy.json",
+    "docs/features/terraweave-arbor-shoots.json",
+    "skills/world/aiverse-terra-vegetation/SKILL.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Woody axes, lateral growth and species-specific phyllotaxy share the Arbor attachment owner.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Cosmetic output from the existing deterministic TreeSkeleton and sampled woody curves.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h",
+        "engine/world/TerraWeaveArborMesh.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Build with a TreePreset, the living tree and the same ArborMeshSettings.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Native near-field routing for the existing vegetation skill.",
+      "evidence": [
+        "skills/world/aiverse-terra-vegetation/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Apple M3 Ultra optimized C++ generation at age 55/100, seed 2718 took about 0.18\u20130.36 ms per species in one sweep. Integration GPU measurements remain open.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Native Apple Silicon CTest passed. Other platforms have not been run for this stage.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses Arbor TreePresets, branchCurves, stable instance seeds and the existing test target.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Existing native CPU TerraWeave test exercises ten species without a graphics backend.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Executable native examples exercise all ten presets at high detail.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Existing Mac terraweave_arbor CTest passed including ten-species ownership, repeated seed, seasonal foliage and phyllotaxy checks.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Awaiting integrated gallery and publication evidence.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented.",
+      "evidence": [
+        "docs/terrain/TERRAWEAVE.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Awaiting integrated gallery and publication evidence.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terra-vegetation"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

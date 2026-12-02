@@ -170,3 +170,12 @@ compiler). Read vegetation-authoring.md: six layers stay117nodes/13samples/
 3sources, using albedo alpha as physical height and explicit opaque color.
 Retain normalScale0 override in this mode to avoid double normal mapping.
 This is PBR shading only; terrain/entity/erosion ownership stays native Terra.
+
+For individual botanical shoots in a close view, call
+`buildArborShootLayout(tree, preset, botanicalArborMeshSettings(preset))`
+from `engine/world/TerraWeaveArborShoots.h`. Use the same native TreeSkeleton
+that supplies the trunk. Emit woody axes and lateral shoots in array order.
+A shoot's base/mid/tip are in centimetres; its midpoint is at station 0.5.
+A petiole starts at its leaf's baseCm and extends along direction by petioleCm.
+The lamina's U axis is side and its V axis is direction. Group by stable IDs
+for near-field detail. Use the existing branch LODs and impostor for distance.
