@@ -15,7 +15,7 @@ enum class TileModelPass : uint8_t { None, NativeCentre, Base, Candidate, Native
 struct alignas(16) TileModelUniforms {
     float crop[4]{}; // scale xy, bias zw times clip.w
     float screen[4]{}; // original physical pixel origin xy, reciprocal sample rate, reserved
-    float owner[4]{}; // exact uint32 low/high words, source eligible (0/1), reserved
+    float owner[4]{}; // exact uint32 low/high words, source eligible (0/1), graph-history tag opt-in
 };
 static_assert(sizeof(TileModelUniforms)==48&&alignof(TileModelUniforms)==16);
 
@@ -105,6 +105,10 @@ inline bool injectTileModelShaders(std::string& vs,std::string& fs,std::string& 
     const bool native=phase==TileModelPass::NativeCentre;
     const bool candidate=phase==TileModelPass::Candidate;
     const bool analytic=macroMode>=2;
+    const bool graphG=fs.find("float surfaceGraphWeight;")!=std::string::npos;
+    const bool graphM=msl.find("float surfaceGraphWeight;")!=std::string::npos;
+    if(graphG!=graphM)return false;
+    const bool graphNative=native&&macroMode==3&&graphG;
     std::string v=vs,g=fs,m=msl;
     const std::string block="layout(std140) uniform U7 { vec4 macroTileCrop; vec4 macroTileScreen; vec4 macroTileOwner; };\n";
     v.insert(0,block);g.insert(0,block);
@@ -138,9 +142,11 @@ inline bool injectTileModelShaders(std::string& vs,std::string& fs,std::string& 
         "float macroDepth = in.pos.z;\n    float macroTileState = "+stateM+";"))return false;
     if(analytic){
         const std::string gs="gl_FragDepth = macroHit.depth;\n    macroTileMetadata.x = macroHit.depth;"+
-            (candidate?std::string("\n    macroTileMetadata.w = (macroHit.hit && macroHit.traceComplete && macroTileOwner.z == 1.0) ? 1.0 : 0.0;"):std::string());
+            (candidate?std::string("\n    macroTileMetadata.w = (macroHit.hit && macroHit.traceComplete && macroTileOwner.z == 1.0) ? 1.0 : 0.0;"):std::string())+
+            (graphNative?std::string("\n    if(macroTileOwner.w==1.0 && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0) macroTileMetadata.w=3.0;\n    if(macroTileOwner.w==2.0 && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0) macroTileMetadata.w=4.0;"):std::string());
         const std::string ms="macroDepth = macroHit.depth;"+
-            (candidate?std::string("\n    macroTileState = (macroHit.hit && macroHit.traceComplete && macroTile.owner.z == 1.0f) ? 1.0f : 0.0f;"):std::string());
+            (candidate?std::string("\n    macroTileState = (macroHit.hit && macroHit.traceComplete && macroTile.owner.z == 1.0f) ? 1.0f : 0.0f;"):std::string())+
+            (graphNative?std::string("\n    if(macroTile.owner.w==1.0f && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0f) macroTileState=3.0f;\n    if(macroTile.owner.w==2.0f && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0f) macroTileState=4.0f;"):std::string());
         if(!replaceAppearanceAnchor(g,"gl_FragDepth = macroHit.depth;",gs)||
            !replaceAppearanceAnchor(m,"macroDepth = macroHit.depth;",ms))return false;
     }

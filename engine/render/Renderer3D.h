@@ -35,6 +35,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
+#include "MacroSurfaceRayRasterBudget.h"
 #include "MacroTemporalReceivers.h"
 #include "MacroFocus.h"
 #include "MacroTileScratchPool.h"
@@ -58,7 +59,7 @@
 #include <unordered_map>
 
 namespace aiverse::render {
-namespace macro { struct TileReplayContext; struct TileModelUniforms; }
+namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
@@ -203,6 +204,11 @@ public:
     // Optional CPU scheduling history owned by the active presentation view.
     // No stable view owner means stateless scheduling, never shared history.
     virtual macro::ScreenTileHistory* macroTileHistory() {return nullptr;}
+    // Optional view-owned completed GPU timing policy. Default providers
+    // remain stateless and cannot raise the authored analytic budget.
+    virtual macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t,uint32_t,bool){
+        return macro::fixedSurfaceRayLimits(sites);
+    }
     // Optional bounded, current-frame receiver replay. Owner keeps scratch
     // alive through the real submission fence; no history allocation here.
     virtual bool wantsMacroReceiverReplay() const {return false;}
@@ -227,6 +233,9 @@ public:
     // provider certifies the current explicit scene and occluder revision.
     virtual CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t)const{return {};}
     virtual void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan,bool) {}
+    // Only a post owner implementing graph-current-only stamp rejection
+    // can opt into this experimental temporal route. Other hosts stay baked.
+    virtual bool acceptsMacroSurfaceRayTemporal() const { return false; }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -454,6 +463,9 @@ struct ModelDraw {
     // Explicit rigid owner selects the same authored mesh in every raster
     // pass even when automatic model LOD is off. See ModelHostRigidLod.h.
     bool hostSelectedRigidLod = false;
+    // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
+    // Does not enable ordinary motion, static packet or persistent GPU scene caches.
+    uint64_t macroReceiverPersistentId = 0;
 };
 
 enum DrawFlags : uint32_t {
@@ -1858,6 +1870,7 @@ public:
                                uint32_t maxJobs=macro::maxTileScratchSlots);
     struct MacroLocalTileStats {
         uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
+        uint32_t surfaceRayBudgetSkipped=0; // no scratch/pass was attempted
         uint32_t retainedTiles=0,deferredPromotions=0,submissionJobLimit=0;
         uint64_t drawAttempts=0;
         // Planned/encoded work counters, not GPU completion or refined-pixel coverage.
@@ -1874,6 +1887,21 @@ public:
     // charts. beginScene resets to AIVERSE_MACRO_AUTO_DETAIL=1 or false.
     void setMacroAutoDetail(bool enabled) noexcept {macroAutoDetail_=enabled;}
     bool macroAutoDetail()const noexcept{return macroAutoDetail_;}
+    // Explicit native experiment, set after beginScene and before render.
+    // The default remains baked; automatic physical admission operates
+    // within this per-view opt-in, not on incompatible receiver paths.
+    void setMacroSurfaceRay(bool enabled,uint64_t rasterSites=macro::defaultSurfaceRayRasterSites)noexcept{
+        macroSurfaceRayEnabled_=enabled;
+        macroSurfaceRayBudget_.reset(enabled?rasterSites:0);
+    }
+    // Separate opt-in: adapt only from this view's completed scoped GPU
+    // samples, never a CPU/FPS estimate or another camera's timing.
+    void setMacroSurfaceRayAdaptive(bool enabled)noexcept{macroSurfaceRayAdaptive_=enabled;}
+    void setMacroSurfaceRayTemporal(bool enabled)noexcept{macroSurfaceRayTemporal_=enabled;}
+    // Separate opt-in: only the labelled receiver route may accumulate
+    // certified full graph hits on the same native physical ray grid.
+    void setMacroSurfaceRayHistory(bool enabled)noexcept{macroSurfaceRayHistory_=enabled;}
+    const macro::SurfaceRayRasterStats& macroSurfaceRayStats()const noexcept{return macroSurfaceRayBudget_.stats;}
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
@@ -2319,6 +2347,7 @@ private:
         float3 gpuLodBoundsMin{}, gpuLodBoundsMax{};
         mat4 world; float4 tint; float3 team; float flash; uint32_t flags; uint32_t flashColor = 0;
         uint64_t motionPersistentId = 0; // 0: transient, never tracked
+        uint64_t macroReceiverPersistentId = 0; // certified portable receiver domain
         int motionNodeIndex = -1;
         uint32_t opaqueAoMotionRow=0; // transient same-pass row, never a persistent identity
         int32_t joints;     // offset into jointData_ (floats), -1 when not palette-skinned
@@ -2373,12 +2402,14 @@ private:
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
-                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,bool checkedMacro=false);
+                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,
+                                      std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={},bool checkedMacro=false);
     bool macroSlabCandidate(const ModelItem& item)const;
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
-    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false);
+    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false,
+                            bool surfaceGraph=false);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
@@ -2391,6 +2422,8 @@ private:
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
+    uint32_t macroStrataRayBound(const ModelItem& item,const GpuIndexedSelectionPacket& packet)const;
+    bool macroPortableReceiverCandidate(const ModelItem& item) const;
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
     // GPU ICB group index refers to the current frame's prepared token,
@@ -2403,7 +2436,8 @@ private:
     uint8_t macroBatchScreenDetail(const uint32_t* items,uint32_t count,int phase) const;
     bool macroGpuIcbMaterialEligible(const ModelItem& item) const;
     bool canSubmitHomogeneousGpuIcbGroup(uint32_t group,std::span<const uint32_t> members,
-            bool requireReceiverOwners);
+            bool requireReceiverOwners)const;
+    uint64_t macroIcbRayIndices(uint32_t group,std::span<const uint32_t> members)const;
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
@@ -2412,7 +2446,10 @@ private:
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
                         const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
-                        uint8_t* appliedScreenDetail=nullptr,bool checkedMacro=false);
+                        uint8_t* appliedScreenDetail=nullptr,
+                        std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={},
+                        uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr,
+                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr,bool checkedMacro=false);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2990,6 +3027,11 @@ private:
     std::array<uint64_t,4> macroDetailDraws_{},macroThinDetailDraws_{},macroGranularDetailDraws_{},macroWindDetailDraws_{};
     bool macroSlabCaptureReady_=false;
     uint64_t macroSlabDraws_=0;
+    bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false,macroSurfaceRayAdaptive_=false;
+    bool macroSurfaceRayTemporal_=false,macroSurfaceRayHistory_=false;
+    uint32_t macroSurfaceRayWidth_=0,macroSurfaceRayHeight_=0;
+    macro::SurfaceRayRasterBudget macroSurfaceRayBudget_;
+    std::shared_ptr<macro::SurfaceRaySourceCache> macroSurfaceRaySources_;
     macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
     macro::RigidTemporalFrame macroRigidMotion_{};
     std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
@@ -2997,6 +3039,7 @@ private:
     // Armed only around the original main opaque renderModels invocation.
     const gfx::PassDesc* macroReceiverMrtPass_=nullptr;
     bool macroTemporalTracking_=false;
+    bool macroPortableReplaySeen_=false; // always veto canonical fallback after local replay
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),
@@ -3121,10 +3164,11 @@ private:
         bool macroSlab=false; uint8_t particleSide=0,particleOwnerMode=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
         bool sedimentSampling=false;
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
+        std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
-                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode) return false;
+                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.

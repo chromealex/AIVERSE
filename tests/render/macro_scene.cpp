@@ -59,6 +59,11 @@ static void testTemporalStamp(){
     assert(invalidFrame.uncertain&&!permitTemporalHistory(invalidFrame,invalidFrame));
     // Distinct per-view histories are passed by value, no global owner.
     auto otherView=one;assert(permitTemporalHistory(otherView,one));
+    TemporalStamp graph;graph.append(a,true,false,true);
+    assert(graph.involved()&&graph.surfaceGraphMembers==1&&!graph.uncertain);
+    assert(!permitTemporalHistory(graph,graph)&&!permitTemporalHistory(one,graph)&&!permitTemporalHistory(graph,one));
+    RigidTemporalFrame graphRigid{graph,mat4::identity(),true};
+    assert(!validRigidTemporalFrame(graphRigid));
 }
 static void testRigidMacroMotion(){
     TemporalMemberHash a;a.add(71);
@@ -162,6 +167,214 @@ static void testTemporalReceivers(){
     auto edited=now;edited[0].revision++;
     assert(buildReceiverMotionMappings(edited,prior,mat4::identity(),rows)==1);
     assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto graph=now,graphPrior=prior;
+    graph[0].mode=graphPrior[0].mode=3;
+    graph[0].graphCurrentOnly=graphPrior[0].graphCurrentOnly=true;
+    assert(!validTemporalReceiverTable(graph));
+    graph[0].historyEligible=graphPrior[0].historyEligible=false;
+    assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows)==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto baked=graph;baked[0].graphCurrentOnly=false;baked[0].historyEligible=true;
+    assert(!matchPreviousTemporalReceiver(baked[0],graphPrior));
+    assert(!matchPreviousTemporalReceiver(graph[0],baked));
+    assert(!temporalReceiverPreviousProjection(graphPrior[0],baked[0],mat4::identity(),mapped));
+    // A separate exact graph generation + equal physical ray-grid proof
+    // permits one labelled graph row while generic projection stays vetoed.
+    SurfaceRayHistoryProof proof;proof.generation=std::make_shared<const uint8_t>(1);
+    proof.vertex.id=1;proof.index.id=2;proof.geometryRevision=3;proof.materialRevision=4;
+    proof.width=128;proof.height=64;proof.indexCount=6;proof.featureMetres=.002f;proof.orthographic=true;proof.ray={0,0,1};
+    graph[0].graphHistory=proof;graphPrior[0].graphHistory=proof;graphPrior[0].world=graph[0].world;
+    GraphReceiverMappingContext context{mat4::identity(),128,64};uint32_t graphRows=99;
+    assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
+    assert(!matchPreviousTemporalReceiver(graph[0],graphPrior));
+    assert(decodeTemporalReceiver({.3f,1,0,3},.3f,graph)==&graph[0]);
+    assert(!decodeTemporalReceiver({.3f,1,0,3},.3f,now));
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].owners[0]==1.f&&rows[0].owners[2]==-9.f&&rows[0].previousProjection[3]==1.f);
+    assert(rows[0].previousProjection[0]==0.f&&rows[0].previousProjection[1]==0.f);
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,nullptr,&graphRows)==1&&graphRows==0);
+    auto pan=graph;pan[0].graphHistory.projection.at(0,3)=2.f/128.f;
+    pan[0].graphHistory.projection.at(1,3)=-4.f/64.f;context.projection=pan[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(pan,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==-1.f&&rows[0].previousProjection[1]==2.f);
+    auto rejectGraph=[&](auto edited){
+        context.projection=edited[0].graphHistory.projection;
+        assert(buildReceiverMotionMappings(edited,graphPrior,mat4::identity(),rows,&context,&graphRows)==1&&graphRows==0);
+    };
+    auto changedGraph=pan;changedGraph[0].graphHistory.projection.at(0,3)+=1.f/128.f;rejectGraph(changedGraph);
+    changedGraph=pan;changedGraph[0].graphHistory.projection.at(0,0)*=2.f;rejectGraph(changedGraph);
+    changedGraph=pan;changedGraph[0].graphHistory.projection.at(2,3)=.001f;rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].world=mat4::translate({.001f,0,0});rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.generation=std::make_shared<const uint8_t>(1);rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.materialRevision;rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].revision;rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.width;rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.ray={0,1,0};rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.indexCount;assert(!validTemporalReceiverTable(changedGraph));
+    // Material-local integer shifts can originate from receiver motion,
+    // camera motion, or their sum. The graph row and strict D32 remain
+    // separate from the generic ordinary rigid receiver.
+    auto translated=graph;translated[0].world=mat4::translate({2.f/128.f,-4.f/64.f,0});
+    context.projection=translated[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(translated,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==-1.f&&rows[0].previousProjection[1]==2.f);
+    assert(!matchPreviousTemporalReceiver(translated[0],graphPrior));
+    auto compensated=translated;
+    compensated[0].graphHistory.projection.at(0,3)=-2.f/128.f;
+    compensated[0].graphHistory.projection.at(1,3)=4.f/64.f;
+    context.projection=compensated[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(compensated,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==0.f&&rows[0].previousProjection[1]==0.f);
+    changedGraph=translated;changedGraph[0].world.at(2,3)=.001f;rejectGraph(changedGraph);
+    changedGraph=translated;changedGraph[0].world.at(0,3)+=1.f/128.f;rejectGraph(changedGraph);
+    changedGraph=translated;changedGraph[0].world=mat4::rotateY(.1f);rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].world=mat4::translate({2.f,0,0});rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.indexCount+=3;rejectGraph(changedGraph);
+    auto perspective=proof;perspective.orthographic=false;
+    auto perspectivePan=perspective;perspectivePan.projection.at(0,3)=2.f/128.f;float2 shift{};
+    assert(surfaceRayHistoryPixelShift(perspective,perspective,mat4::identity(),mat4::identity(),shift));
+    assert(!surfaceRayHistoryPixelShift(perspective,perspectivePan,mat4::identity(),mat4::identity(),shift));
+    // Synthetic perspective clip matrix with nonconstant W; an exact
+    // common translation of eye/receiver and view leaves every local ray.
+    perspective.projection.at(3,2)=-1.f;perspective.projection.at(3,3)=0.f;
+    auto co=perspective;co.ray={.25f,-.5f,1.f};
+    co.projection.at(0,3)=-.25f;co.projection.at(1,3)=.5f;
+    const auto coWorld=mat4::translate({.25f,-.5f,0});
+    assert(surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift)&&shift.x==0.f&&shift.y==0.f);
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),mat4::identity(),shift));
+    co.ray.x+=.001f;
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
+    co.ray.x=.25f;co.projection.at(2,3)=.000001f;
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
+    // Separate opt-in, exact/ordinary priority and bounded row capacity.
+    auto pointGraph=graph;pointGraph[0].graphHistory.projection.at(0,3)=1.f/128.f;
+    context.projection=pointGraph[0].graphHistory.projection;context.pointHistory=true;
+    uint32_t points=0;
+    assert(buildReceiverMotionMappings(pointGraph,graphPrior,mat4::identity(),rows,&context,&graphRows,&points)==2&&graphRows==1&&points==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==1.f&&rows[1].owners[2]==-9.f&&rows[1].owners[3]<0.f);
+    assert(rows[2].owners[0]==0.f&&rows[2].owners[2]==0.f&&rows[2].previousProjection[0]==1.f);
+    context.projection=graph[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,&context,&graphRows,&points)==2&&graphRows==1&&points==0);
+    std::array<TemporalReceiverSource,32> crowded{},crowdedPrior{};
+    for(uint32_t i=0;i<31;++i){
+        crowded[i]=now[1];crowded[i].key.entity=100+i;crowded[i].owner=i+1;
+        crowdedPrior[i]=crowded[i];
+    }
+    crowded[31]=pointGraph[0];crowded[31].owner=32;
+    crowdedPrior[31]=graphPrior[0];crowdedPrior[31].owner=32;
+    context.projection=pointGraph[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(crowded,crowdedPrior,mat4::identity(),rows,&context,&graphRows,&points)==31&&graphRows==0&&points==0);
+    mat4 pm,pi;float pointLimit=0;
+    assert(surfaceRayHistoryPointProjection(graphPrior[0].graphHistory,pointGraph[0].graphHistory,
+        graphPrior[0].world,pointGraph[0].world,pm,pi,pointLimit));
+    assert(pointLimit>0.f&&pointLimit<=.002f/64.f);
+    auto validPerspective=perspective;
+    validPerspective.projection=mat4::perspective(1.f,1.f,.1f,10.f,true);
+    auto movingPerspective=validPerspective;movingPerspective.ray={.001f,0,-.01f};
+    movingPerspective.projection=validPerspective.projection*mat4::translate({-.001f,0,.01f});
+    assert(surfaceRayHistoryPointProjection(validPerspective,movingPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
+    // Real perspective camera translation changes native D32. The
+    // previous depth must be projected from the reconstructed hit.
+    mat4 currentInv;SurfaceRayPointCandidate pointCandidate;
+    assert(surfaceRayPointInverse(movingPerspective.projection,currentInv));
+    const float2 centre{64.5f/128.f,32.5f/64.f};
+    assert(surfaceRayHistoryPointCandidate(currentInv,pm,centre,.9f,true,128,64,pointCandidate));
+    assert(pointCandidate.x==64&&pointCandidate.y==32&&std::abs(pointCandidate.expectedDepth-.9f)>1e-5f);
+    // Tiny perspective motion must retain the rounded prior D32. Calculate
+    // the same homogeneous projection independently in double precision.
+    auto tinyMove=validPerspective;
+    tinyMove.projection=validPerspective.projection*mat4::translate({-1e-7f,0.f,2e-7f});
+    mat4 tinyInverse;
+    assert(surfaceRayPointInverse(tinyMove.projection,tinyInverse));
+    for(unsigned i=1;i<200;++i){
+        const float input=float(i)/200.f;
+        const double clip[4]={double(centre.x)*2.-1.,double(centre.y)*2.-1.,input,1.};
+        double world[4]{},priorClip[4]{};
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)world[r]+=double(tinyInverse.at(r,c))*clip[c];
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)priorClip[r]+=double(validPerspective.projection.at(r,c))*world[c];
+        assert(surfaceRayHistoryPointCandidate(tinyInverse,validPerspective.projection,centre,input,true,128,64,pointCandidate));
+        assert(pointCandidate.expectedDepth==float(priorClip[2]/priorClip[3]));
+    }
+    assert(!surfaceRayHistoryPointCandidate(currentInv,pm,centre,1.f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::translate({3,0,0}),centre,.3f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),{0,.5f},.3f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),centre,.3f,true,0,64,pointCandidate));
+    assert(surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),centre,.3f,false,128,64,pointCandidate));
+    assert(pointCandidate.x==64&&pointCandidate.y==32&&near(pointCandidate.expectedDepth,.3f));
+    auto singularPerspective=validPerspective;singularPerspective.projection.at(3,2)=0.f;
+    assert(!surfaceRayHistoryPointProjection(validPerspective,singularPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
+    assert(surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.500001f,.5f},.3f,.3f,true,.00003f));
+    assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5001f,.5f},.3f,.3f,true,.00003f));
+    auto imprecise=mat4::scale({1,1,1000});
+    assert(!surfaceRayHistoryPointMatch(imprecise,imprecise,{.5f,.5f},{.5f,.5f},.9f,.9f,true,.00003f));
+    // A small reconstructed coordinate can hide cancellation in a wide
+    // depth range. Never declare such a macro sample precise.
+    for(bool zo:{false,true}){
+        const auto wide=mat4::ortho(-.002f,.002f,-.002f,.002f,-200.f,1000.f,zo);
+        mat4 wideInv;assert(surfaceRayPointInverse(wide,wideInv));
+        const auto clip=wide*float4{0,0,0,1};
+        const float d=zo?clip.z:clip.z*.5f+.5f;
+        float3 at{};float reserve=0;
+        assert(surfaceRayPointUnproject(wideInv,{.5f,.5f},d,zo,at,&reserve));
+        assert(length(at)<.0001f&&reserve>.00005f);
+        assert(!surfaceRayHistoryPointMatch(wideInv,wideInv,{.5f,.5f},{.5f,.5f},d,d,zo,.00005f));
+        const auto narrow=mat4::perspective(.3f,1.f,.004f,.04f,zo);
+        mat4 narrowInv;assert(surfaceRayPointInverse(narrow,narrowInv));
+        const auto q=narrow*float4{0,0,-.01f,1};
+        const float nd=zo?q.z/q.w:q.z/q.w*.5f+.5f;
+        assert(surfaceRayHistoryPointMatch(narrowInv,narrowInv,{.5f,.5f},{.5f,.5f},nd,nd,zo,.000005f));
+    }
+    assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5f,.5f},1.f,1.f,true,.00003f));
+    // Native jitter is a distinct, exact phase-labelled raster grid.
+    // The point route may match two phases, never the ordinary grid.
+    auto jitterGraph=graph,jitterPrior=graphPrior;
+    auto& jnow=jitterGraph[0].graphHistory;
+    auto& jold=jitterPrior[0].graphHistory;
+    jnow.nativeJitterGrid=jold.nativeJitterGrid=true;
+    jnow.jitterUv={.125f/128.f,-.25f/64.f};
+    jold.jitterUv={-.25f/128.f,.125f/64.f};
+    jnow.projection.at(0,3)=2.f*jnow.jitterUv.x;jnow.projection.at(1,3)=2.f*jnow.jitterUv.y;
+    jold.projection.at(0,3)=2.f*jold.jitterUv.x;jold.projection.at(1,3)=2.f*jold.jitterUv.y;
+    assert(validSurfaceRayNativeJitter(jnow.jitterUv,128,64)&&validTemporalReceiverTable(jitterGraph));
+    assert(!validSurfaceRayNativeJitter({},128,64));
+    assert(!validSurfaceRayNativeJitter({.5f/128.f,0},128,64));
+    assert(!validSurfaceRayNativeJitter({0,-.5f/64.f},128,64));
+    assert(!validSurfaceRayNativeJitter(jnow.jitterUv,0,64));
+    assert(!surfaceRayHistoryPixelShift(jold,jnow,jitterPrior[0].world,jitterGraph[0].world,shift));
+    assert(decodeTemporalReceiver({.3f,1,0,4},.3f,jitterGraph)==&jitterGraph[0]);
+    assert(!decodeTemporalReceiver({.3f,1,0,3},.3f,jitterGraph));
+    assert(!decodeTemporalReceiver({.3f,1,0,4},.3f,graph));
+    GraphReceiverMappingContext jitterContext{jnow.projection,128,64,true,true,jnow.jitterUv,jold.jitterUv};
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&jitterContext,
+        &graphRows,&points)==2&&graphRows==1&&points==1);
+    auto wrongPhase=jitterContext;wrongPhase.previousJitterUv.x=0.f;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&wrongPhase,
+        &graphRows,&points)==1&&graphRows==0&&points==0);
+    wrongPhase=jitterContext;wrongPhase.currentJitterUv.y=0.f;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&wrongPhase,
+        &graphRows,&points)==1&&graphRows==0);
+    auto disabled=jitterContext;disabled.pointHistory=false;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&disabled,
+        &graphRows,&points)==1&&graphRows==0);
+    assert(buildReceiverMotionMappings(jitterGraph,graphPrior,mat4::identity(),rows,&jitterContext,
+        &graphRows,&points)==1&&graphRows==0);
+    assert(!surfaceRayHistoryPointProjection(jold,proof,jitterPrior[0].world,graph[0].world,pm,pi,pointLimit));
+    // Entire prior/current frame identity, not merely one mapped source.
+    assert(nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,128,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,128,64,jold.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,64,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,mat4::identity(),128,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(graph,jnow.projection,128,64,jnow.jitterUv));
+    auto inconsistent=jitterGraph;
+    inconsistent[1]=inconsistent[0];inconsistent[1].owner=2;inconsistent[1].key.entity=10001;
+    inconsistent[1].graphHistory.jitterUv=jold.jitterUv;
+    inconsistent[1].graphHistory.projection=jold.projection;
+    assert(!nativeGraphJitterFrameMatches(inconsistent,jnow.projection,128,64,jnow.jitterUv));
+    for(unsigned i=0;i<128;++i)for(float phase:{-.498f,-.2f,0.f,.2f,.498f}){
+        const float u=std::clamp((float(i)+.5f+phase)/128.f,.5f/128.f,127.5f/128.f);
+        assert(unsigned(std::floor(u*128.f))==i);
+    }
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));
@@ -192,6 +405,7 @@ static void testTemporalReceivers(){
     assert(!unpackTemporalReceiverHistory({},raw));
     assert(!unpackTemporalReceiverHistory({2048,0,0,2},raw));
     assert(!unpackTemporalReceiverHistory({0,0,0,65.5f},raw));
+    for(float tag:{66.f,128.f,128.5f,161.f,192.f,192.5f,225.f})assert(!unpackTemporalReceiverHistory({0,0,0,tag},raw));
     const auto roundtrip=[&](uint32_t bits,uint32_t owner,float route){
         const float depth=std::bit_cast<float>(bits);
         assert(packTemporalReceiverHistory({depth,float(owner),0.f,route},packed));
@@ -201,11 +415,11 @@ static void testTemporalReceivers(){
         assert(std::bit_cast<uint32_t>(raw.x)==bits&&raw.y==float(owner)&&raw.z==0.f&&raw.w==route);
     };
     for(uint32_t bits:{0u,1u,0x007fffffu,0x00800000u,0x3e99999au,0x3f7fffffu})
-        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);}
+        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);roundtrip(bits,id,3.f);roundtrip(bits,id,4.f);}
     uint32_t rng=0x9a78be31u;
     for(uint32_t i=0;i<16384;++i){
         rng=rng*1664525u+1013904223u;
-        roundtrip(rng%0x3f800000u,1u+i%32u,1.f+float(i&1u));
+        roundtrip(rng%0x3f800000u,1u+i%32u,1.f+float(i&3u));
     }
     // Real completed-sample tokens, duplicate/stale rejection and recovery.
     ReceiverReplayGovernor governor;

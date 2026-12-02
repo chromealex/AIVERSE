@@ -38,6 +38,7 @@ struct GeometryData;
 struct GeometryPoolPage;
 struct Model;
 namespace strata { class PortableSource; }
+namespace macro { struct SurfaceRayBinding; struct SurfaceRayPlanarCatalog; struct SurfaceRayTrianglePatch; class SurfaceRayStrataAliasCatalog; }
 
 // A source-only, lazily allocated identity. Model value copies/moves must
 // not keep an old Model address certified. Mutation invalidates all aliases
@@ -145,6 +146,7 @@ struct Material {
     macro::MaterialProfile macro;
     macro::ParticleMix macroParticleMix;
     int macroDerivedHeightTex = -1; // runtime-only Model image, never serialized as authored heightTex
+    std::shared_ptr<const macro::SurfaceRayBinding> macroSurfaceRay; // immutable runtime-only closure + chart generations
 };
 
 // A derived height chart is valid only for the immutable decoded normal
@@ -425,7 +427,13 @@ struct Model {
         return portableImageAliasProof.owner_before(empty)||empty.owner_before(portableImageAliasProof);
     }
     uint64_t geometryRevision = 1;
+    // Optional bounded, CPU-only chart certificate for the exact uploaded
+    // graph geometry; never retains source vertices/indices or RHI ownership.
+    std::shared_ptr<const macro::SurfaceRayPlanarCatalog> macroSurfaceRayPlanarCatalog;
+    std::shared_ptr<const macro::SurfaceRayStrataAliasCatalog> macroSurfaceRayStrataAliasCatalog; // selected sidecar proof, CPU only
     void markGeometryChanged() noexcept {
+        macroSurfaceRayPlanarCatalog.reset();
+        macroSurfaceRayStrataAliasCatalog.reset();
         imageAliasEpoch.invalidate();
         if (++geometryRevision == 0) ++geometryRevision;
     }
@@ -523,7 +531,10 @@ inline void setImportedMaterialImage(Material& material,int Material::* slot,int
         for(const auto& pin:*pins)if(pin){any=true;break;}
         material.proceduralGraphPins=any?std::move(pins):GraphMaterialPins{};
     }
-    if(slot==&Material::normalTex&&material.normalTex!=index)material.macroDerivedHeightTex=-1;
+    if(slot==&Material::normalTex){
+        material.macroSurfaceRay.reset(); // an explicit assignment is not graph publication
+        if(material.normalTex!=index)material.macroDerivedHeightTex=-1;
+    }
     material.*slot=index;
 }
 // Runtime generated images are never file-cache identities, even if a

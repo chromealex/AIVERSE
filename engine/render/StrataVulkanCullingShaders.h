@@ -149,6 +149,10 @@ void main(){
         invalid();return;
     }
     mat4 clip=params.viewProjection*instance.objectToWorld;
+    // The host enables this guard only for one instance. A failed bound
+    // sets invalid so the existing safety pass emits the whole original
+    // fallback (which is itself included in the certified cap).
+    uint emittedIndices=0u;
     for(uint r=0u;r<primitiveRoots;++r){
         uint stack[128];
         uint top=0u;
@@ -205,6 +209,10 @@ void main(){
 #endif
             if(node.count==0u || gpuFirstIndex>0xffffffffu-node.firstIndex){
                 invalid();return;
+            }
+            if(params.temporalReserved!=0u){
+                if(node.count%3u!=0u||node.count>params.temporalReserved-emittedIndices){invalid();return;}
+                emittedIndices+=node.count;
             }
             uint at=atomicAdd(counts.c[0],1u);
             if(at>=params.outputCapacity){
