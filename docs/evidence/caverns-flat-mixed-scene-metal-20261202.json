@@ -1,0 +1,15 @@
+{
+  "sha": "136201677e021e0896341fe0bc67621a9fd009e1",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build",
+    "-R",
+    "^terraweave_(flat_caverns_luma|mixed_luma_scene)_metal$",
+    "--output-on-failure",
+    "-V"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/caverns-flat-mixed-scene-metal-20261202.log.txt",
+  "sha256": "07d366ec915b1e51025a8a51e76b8ca2e89fe9e0da4206da65f9f5d31bfc8e8d"
+}

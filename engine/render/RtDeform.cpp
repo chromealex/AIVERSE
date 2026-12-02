@@ -277,7 +277,9 @@ void RtDeform::retire(gfx::Device& dev, Pose& p) {
 }
 
 gfx::BufferHandle RtDeform::poseBuffer(gfx::Device& dev, uint64_t poseKey, uint32_t vertices) {
-    if (!vertices||vertices>SIZE_MAX/sizeof(ModelVertex)) return {};
+    const uint64_t requestedBytes = uint64_t(vertices) * sizeof(ModelVertex);
+    const size_t bytes = static_cast<size_t>(requestedBytes);
+    if (!vertices || bytes != requestedBytes) return {};
     if(purpose_==RtDeformPurpose::CheckedVisibility&&
        (visibilityDevice_!=&dev||poseKey!=kVisibilityScratchKey||vertices>kRtDeformVisibilityMaxVertices))
         return {};
@@ -287,7 +289,6 @@ gfx::BufferHandle RtDeform::poseBuffer(gfx::Device& dev, uint64_t poseKey, uint3
     if (p.buffer.valid() && p.vertices == vertices) return p.buffer;
     if (p.buffer.valid()) retire(dev, p);
     p.lastUsed = frame_;
-    const size_t bytes = size_t(vertices) * sizeof(ModelVertex);
     if (budget_) {
         budget_->collect(dev.gpuCompletedFence());
         if (!budget_->reserve(bytes)) { error_ = "pose buffer refused by the GPU allocation budget"; return {}; }
