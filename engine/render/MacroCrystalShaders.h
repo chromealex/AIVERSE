@@ -43,8 +43,8 @@ bool macroClipCrystalArm(vec3 q,vec3 d,vec2 origin,vec2 axis,float start,float e
 void macroAcceptCrystal(MacroCrystalInterval candidate,bool last,inout bool found,inout MacroCrystalInterval best){
     if(!found||(last?candidate.hi>best.hi:candidate.lo<best.lo)){best=candidate;found=true;}
 }
-bool macroCrystalShapeHit(uint layout,vec3 q,vec3 d,float minRay,float maxRay,float armLength,float branchLength,bool last,out MacroCrystalInterval best){
-    if((layout!=8u&&layout!=9u)||any(isnan(q))||any(isinf(q))||any(isnan(d))||any(isinf(d))||!(dot(d,d)>0.0)||
+bool macroCrystalShapeHit(uint grainLayout,vec3 q,vec3 d,float minRay,float maxRay,float armLength,float branchLength,bool last,out MacroCrystalInterval best){
+    if((grainLayout!=8u&&grainLayout!=9u)||any(isnan(q))||any(isinf(q))||any(isnan(d))||any(isinf(d))||!(dot(d,d)>0.0)||
        !(!isnan(minRay)&&!isinf(minRay))||!(!isnan(maxRay)&&!isinf(maxRay))||!(maxRay>minRay))return false;
     MacroCrystalInterval slab;slab.lo=minRay;slab.hi=maxRay;slab.exitNormal=vec3(0.0);
     best=slab;
@@ -55,9 +55,9 @@ bool macroCrystalShapeHit(uint layout,vec3 q,vec3 d,float minRay,float maxRay,fl
        !macroClipCrystalPlane(q,d,vec3(0.0,1.0,0.0),1.0,slab)||
        !macroClipCrystalPlane(q,d,vec3(0.0,-1.0,0.0),1.0,slab))return false;
     bool found=false;MacroCrystalInterval candidate=slab;
-    if(macroClipCrystalHex(q,d,layout==8u?0.8:0.20,candidate))
+    if(macroClipCrystalHex(q,d,grainLayout==8u?0.8:0.20,candidate))
         macroAcceptCrystal(candidate,last,found,best);
-    if(layout==9u){
+    if(grainLayout==9u){
         for(uint i=0u;i<6u;++i){
             vec2 a=macroCrystalAxis(i);
             candidate=slab;

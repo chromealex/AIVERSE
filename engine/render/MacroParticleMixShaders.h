@@ -1,6 +1,7 @@
 // The two opaque PBR evaluations share this source and the undisplaced surface UV.
 // An unresolved footprint integrates both fully shaded endpoints in the HDR target.
 #pragma once
+#include "MacroCompositeShaders.h"
 #include <string>
 namespace aiverse::render::macro {
 inline constexpr char particleMixKernel[]=R"(
@@ -13,13 +14,16 @@ float mixSiteRank(uint h,float fraction,float weightFootprint) {
     if(weightFootprint<=0.000001)return float(rank<fraction);
     return smoothstep(rank-weightFootprint,rank+weightFootprint,fraction);
 }
-float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha) {
+float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, bool grainHit, MIX_I2 grainCell, MIX_F2 cellsPerGrain) {
     float fraction=params.z<0.0?(-params.z-1.0)*vertexAlpha:params.z;
     float weightFootprint=0.5*(abs(MIX_DX(fraction))+abs(MIX_DY(fraction)));
     MIX_F2 p=uv*params.xy;
     float footprint=max(length(MIX_DX(p)),length(MIX_DY(p)));
     if(fraction<=0.0||fraction>=1.0||footprint>=1.25)return clamp(fraction,0.0,1.0);
     uint seed=MIX_BITS(params.w);
+    // Anchor the clump lookup at the centre of the actual positive-ray winner.
+    // Neighbouring pixels on one sloped facet can have very different base UVs.
+    if(grainHit)p=(MIX_F2(grainCell)+0.5)*cellsPerGrain;
     MIX_I2 origin=MIX_I2(floor(p));
     MIX_F2 local=fract(p);
     float d1=9.0,d2=9.0,r1=0.0,r2=0.0;
@@ -34,11 +38,32 @@ float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha) {
         else if(d<d2){d2=d;r2=rank;}
     }
     float edge=smoothstep(0.0,max(footprint,0.00001),sqrt(d2)-sqrt(d1));
-    float resolved=mix(0.5*(r1+r2),r1,edge);
+    float resolved=grainHit?r1:mix(0.5*(r1+r2),r1,edge);
     return mix(resolved,fraction,smoothstep(0.35,1.25,footprint));
 }
 )";
-inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl){
+// Reuse native grain intersection, including the composite height substrate. A second
+// namespace is needed only if the two native shader permutations have incompatible ABIs.
+inline std::string particleOwnerKernel(bool metal,bool composite){
+    std::string common=metal?kAppearanceMsl:kAppearanceGlsl;
+    common=common.substr(common.find("bool macroFinite2"),common.find("float macroNoise")-common.find("bool macroFinite2"));
+    const auto& analytic=metal?kAnalyticMsl:kAnalyticGlsl;
+    std::string kernel=common+analytic.substr(0,analytic.find("// Rotate the existing normal-map result"));
+    if(composite)kernel+=std::string(metal?kHeightReliefMsl:kHeightReliefGlsl)+(metal?kCompositeMsl:kCompositeGlsl);
+    const auto rename=[&](std::string_view from,std::string_view to){
+        size_t pos=0;
+        while((pos=kernel.find(from,pos))!=std::string::npos){
+            kernel.replace(pos,from.size(),to);pos+=to.size();
+        }
+    };
+    if(composite&&!metal)rename("uniform highp sampler2D tex13;","");
+    rename("Macro","ParticleOwner");rename("macro","particleOwner");
+    rename("AIVERSE_MACRO_COMPOSITE","AIVERSE_PARTICLE_OWNER_COMPOSITE");
+    if(composite)kernel="#define AIVERSE_PARTICLE_OWNER_COMPOSITE 1\n"+kernel;
+    return kernel;
+}
+inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
+                              unsigned side=0,unsigned nativeMode=0,unsigned ownerMode=0){
     const auto replace=[](std::string& s,const char* old,const std::string& value){
         const auto i=s.find(old);if(i==std::string::npos)return false;
         s.replace(i,std::char_traits<char>::length(old),value);return true;
@@ -55,13 +80,55 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl){
        !replace(msl,"o.col = in.col;","o.col = in.col; o.particleUv=in.uv;"))return false;
     for(const bool isMetal:{false,true}){
         auto& source=isMetal?msl:fs;
-        const std::string weight=isMetal?"particleCoverage(in.particleUv,m.eyeOptics,in.col.a)":
-            "particleCoverage(particleUv,m_eyeOptics,v_col.a)";
-        const std::string discard=isMetal?"discard_fragment();":"discard;";
-        if(!replace(source,"// Actor aperture:", "float particleWeight="+weight+";\n"
-            "#if MACRO_PARTICLE_SIDE == 1\n    if(particleWeight>=1.0) "+discard+"\n"
-            "#else\n    if(particleWeight<=0.0) "+discard+"\n#endif\n    // Actor aperture:"))return false;
+        const std::string params=isMetal?"m.eyeOptics":"m_eyeOptics";
+        const std::string uv=isMetal?"in.particleUv":"particleUv";
+        const std::string alphaIn=isMetal?"in.col.a":"v_col.a";
         const char* depth=isMetal?"macroDepth = macroHit.depth;":"gl_FragDepth = macroHit.depth;";
+        std::string anchor="// Actor aperture:", setup;
+        std::string hit="false,MIX_I2(0),MIX_F2(1.0)";
+        if(ownerMode){
+            std::string pitch,metric;
+            if(side==1){
+                anchor=depth;
+                pitch=isMetal?"macroAppearance.grain.x":"macro_grain.x";
+                metric=isMetal?"macroAppearance.metric.xy":"macro_metric.xy";
+                hit="macroHit.grainHit,macroHit.grainCell";
+            }else{
+                const bool reuse=ownerMode==4?nativeMode==4:(nativeMode==2||nativeMode==3);
+                const std::string kernel=reuse?"":particleOwnerKernel(isMetal,ownerMode==4);
+                const std::string args=isMetal?"owner.":"pm_";
+                const std::string f2=isMetal?"float2":"vec2";
+                const std::string function=(reuse?"macro":"particleOwner")+std::string(ownerMode==4?"TraceComposite":"TraceGrains");
+                if(isMetal){
+                    const auto pos=source.rfind("\nfragment ");
+                    source.insert(pos,"\n"+kernel+"\nstruct ParticleOwnerU {float4 metric,detail;uint4 keys;float4 grain,shape,view,pigment,scaleOffset,rotation;};\n");
+                    if(!replace(source,"constant LightU& lu [[buffer(6)]],",
+                        std::string("constant ParticleOwnerU& owner [[buffer(5)]], ")+(ownerMode==4?"texture2d<float> particleHeight [[texture(15)]], ":"")+"constant LightU& lu [[buffer(6)]],"))return false;
+                }else{
+                    const std::string block="layout(std140) uniform U4 {vec4 pm_metric,pm_detail;uvec4 pm_keys;vec4 pm_grain,pm_shape,pm_view,pm_pigment,pm_scaleOffset,pm_rotation;};\n";
+                    if(!replace(source,"void main() {",kernel+block+(ownerMode==4?"uniform highp sampler2D tex15;\n":"")+"void main() {"))return false;
+                }
+                const std::string pos=isMetal?"in.wpos":"v_wpos",norm=isMetal?"in.nrm":"v_nrm";
+                setup=f2+" ownerScaled="+uv+"*"+args+"scaleOffset.xy;\n"+
+                    f2+" ownerUv="+f2+"(dot(ownerScaled,"+args+"rotation.xy),dot(ownerScaled,"+f2+"(-"+args+"rotation.y,"+args+"rotation.x)))+"+args+"scaleOffset.zw;\n"+
+                    "bool ownerGrain=false; MIX_I2 ownerCell=MIX_I2(0);\n"+
+                    "MIX_F2 ownerDu=MIX_DX(ownerUv),ownerDv=MIX_DY(ownerUv);\n"+
+                    "float ownerFraction="+params+".z<0.0?(-"+params+".z-1.0)*"+alphaIn+":"+params+".z;\n"+
+                    "if(ownerFraction>0.0&&ownerFraction<1.0&&max(length(MIX_DX("+uv+")*"+params+".xy),length(MIX_DY("+uv+")*"+params+".xy))<1.25){\n"+
+                    (reuse?"MacroRayHit":"ParticleOwnerRayHit")+" ownerHit="+function+"("+pos+",normalize("+norm+"),ownerUv,MIX_DX("+pos+"),MIX_DY("+pos+"),ownerDu,ownerDv,"+
+                    (isMetal?"f.camPos.xyz,frontFacing,in.pos.z,f.viewProj,":"u_camPos.xyz,gl_FrontFacing,gl_FragCoord.z,u_viewProj,")+
+                    args+"metric,"+args+"keys,"+args+"grain,"+args+"shape,"+args+"view,"+
+                    (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0"+(ownerMode==4?(isMetal?",particleHeight":",tex15"):"")+");\n"+
+                    "ownerGrain=ownerHit.grainHit; ownerCell=ownerHit.grainCell;}\n";
+                pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain,ownerCell";
+            }
+            hit+=","+params+".xy*"+pitch+"/"+metric;
+        }
+        const std::string weight="particleCoverage("+uv+","+params+","+alphaIn+","+hit+")";
+        const std::string discard=isMetal?"discard_fragment();":"discard;";
+        if(!replace(source,anchor.c_str(),setup+"float particleWeight="+weight+";\n"
+            "#if MACRO_PARTICLE_SIDE == 1\n    if(particleWeight>=1.0) "+discard+"\n"
+            "#else\n    if(particleWeight<=0.0) "+discard+"\n#endif\n    "+anchor))return false;
         if(source.find(depth)!=std::string::npos)
             replace(source,depth,std::string(depth)+"\n    if(particleWeight>0.0 && particleWeight<1.0) "+
                 (isMetal?"macroDepth=in.pos.z;":"gl_FragDepth=gl_FragCoord.z;"));
