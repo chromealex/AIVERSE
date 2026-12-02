@@ -1,0 +1,11 @@
+{
+  "sha": "ca471738ee8d9d99cea4ddf88d9e6d291fc7244d",
+  "argv": [
+    "sh",
+    "-ec",
+    "c++ -std=c++20 -O2 -Wall -Wextra -I . tests/terraweave_arbor_test.cpp -o \"$TMPDIR/arbor-seed-cones-final-test\"\n\"$TMPDIR/arbor-seed-cones-final-test\"\nfor sp in spruce pine fir larch; do /Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python tools/renderbench/verify_macro_sand_grass.py \"$TMPDIR/seed-cones-lod/$sp\"; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terraweave-arbor-cones-pr276.log.txt",
+  "sha256": "2a2790df208b5bf2ab62be0b0a04b74e8710d6b49b1fa240e73edfbef3579edf"
+}

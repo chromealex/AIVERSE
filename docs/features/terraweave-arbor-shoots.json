@@ -86,10 +86,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Apple M3 Ultra optimized C++ generation at age 55/100, seed 2718 took about 0.18\u20130.36 ms per species in one sweep. Integration GPU measurements remain open.",
+      "status": "pass",
+      "note": "Native 1080p Metal whole-crown A/B for four conifers records the additional draw, submitted triangles and GPU/CPU p50/p95. Window pacing limits timing precision.",
       "evidence": [
-        "engine/world/TerraWeaveArborShoots.h"
+        "docs/evidence/terra-conifer-boughs/measurements.json",
+        "docs/evidence/terra-seed-cones/measurements.json"
       ]
     },
     "platforms": {
@@ -157,6 +158,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-arbor-shoots-mac.json"
+    "docs/evidence/terraweave-arbor-cones-pr276.json"
   ]
 }
