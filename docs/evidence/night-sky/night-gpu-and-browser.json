@@ -1,0 +1,70 @@
+{
+  "night-wide": {
+    "samples": 40,
+    "gpuMsP50": 1.206,
+    "gpuMsP95": 6.522
+  },
+  "night-moon": {
+    "samples": 40,
+    "gpuMsP50": 2.505,
+    "gpuMsP95": 6.054
+  },
+  "night-crescent": {
+    "samples": 40,
+    "gpuMsP50": 0.713,
+    "gpuMsP95": 5.475
+  },
+  "twilight": {
+    "samples": 40,
+    "gpuMsP50": 4.145,
+    "gpuMsP95": 6.375
+  },
+  "night-off": {
+    "samples": 40,
+    "gpuMsP50": 0.621,
+    "gpuMsP95": 3.19
+  },
+  "sky/no-stars": {
+    "pixelsChangedOverTwoCodesPercent": 14.231
+  },
+  "moon/quarter": {
+    "pixelsChangedOverTwoCodesPercent": 99.824
+  },
+  "night-wide/night-off": {
+    "pixelsChangedOverTwoCodesPercent": 80.36
+  },
+  "device": "Metal Apple M3 Ultra, native HDR fixture, high quality, 960 x 640",
+  "browser": {
+    "times": [
+      [
+        "cold",
+        1260
+      ],
+      [
+        "repeat",
+        37
+      ]
+    ],
+    "errors": []
+  },
+  "notes": "GPU frame timing, fixed pose, 20 warm-up frames then 40 samples; covers the entire HDR frame. Performance depends on concurrent work. Browser measurements use local HTTP in Chrome with SwiftShader.",
+  "night-clouds-before": {
+    "samples": 40,
+    "gpuMsP50": 68.684,
+    "gpuMsP95": 77.257
+  },
+  "night-clouds": {
+    "samples": 40,
+    "gpuMsP50": 35.924,
+    "gpuMsP95": 41.453
+  },
+  "night-clouds-no-celestial": {
+    "samples": 40,
+    "gpuMsP50": 4.535,
+    "gpuMsP95": 5.084
+  },
+  "beforeAfterNativeRgbCodes": {
+    "meanAbsolute": 0.3546,
+    "p95": 1.0
+  }
+}

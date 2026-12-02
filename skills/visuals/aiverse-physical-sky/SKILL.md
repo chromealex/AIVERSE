@@ -14,3 +14,5 @@ For an outdoor scene, start with PRISMA Physical Sky. It renders the atmosphere,
 5. Capture a horizon shot in the actual client with foreground geometry, then switch to a differently configured map and back. For reproducible cloud comparisons freeze the presentation time with `setPhysicalSkyTime`. For weather driven by simulation, use the existing PHYSIS binding.
 
 [Runtime parameters, quality limits and GPU fixtures](../../../docs/physical-sky.md) · [PRISMA atmosphere integration](../aiverse-prisma/references/atmosphere.md)
+
+For night authoring, open Studio Post FX → Night sky or call `postfx_physical_sky_get` for current values, authored overrides and ranges. Write the smallest `settings` patch with `postfx_physical_sky_set` and choose game/map scope. A map can inherit a named field again via `inherit:["moonPhase"]`. Save map edits with `map_save`. Inspect the night scene with the sun below the horizon.

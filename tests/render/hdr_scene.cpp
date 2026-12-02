@@ -7,7 +7,7 @@ int aiverseMain(int, char**) {
     aiverse::platform::AppCallbacks cb;
     cb.init=[&](aiverse::gfx::Device& d){device=&d;scene.init(d);};
     cb.frame=[&](aiverse::gfx::Device& d,double){scene.draw(d,aiverse::platform::framebufferWidth(),aiverse::platform::framebufferHeight());if(scene.captured||scene.failed||
-        scene.frame>(scene.prismaStressVerify || scene.prismaGhostVerify ? 400 : 60))
+        scene.frame>(scene.prismaStressVerify || scene.prismaGhostVerify ? 400 : std::getenv("AIVERSE_PHYSICAL_SKY_TIMING") ? 100 : 60))
         aiverse::platform::requestQuit();};
     cb.shutdown=[&]{scene.shutdown(*device);};
     aiverse::platform::run(cfg,cb);
