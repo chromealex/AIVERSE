@@ -308,6 +308,19 @@ def assets(scene):
                     and fine["twoSided"] and fine["subdivisionsU"]==4 and fine["subdivisionsV"]==2
                     and 0<fine["amplitudeMetres"]<=profile["maxDisplacementMetres"]*.5,
                     "leaf fine procedural height binding")
+    soil = m["soilProfile"]
+    relief = soil["maxDisplacementMetres"]
+    with Image.open(scene/m["maps"]["soil_height"]["uri"]) as im:
+        h = (np.asarray(im)[...,0].astype(np.float64)/255.*2.-1.)*relief
+    require((h>0).mean()>.95 and np.ptp(h)>.00040 and h.max()+soil["grain"]["maxHeight"]<=relief,
+            "earth substrate exposes fine aggregates and stays inside the root clearance")
+    dx=(np.roll(h,-1,1)-np.roll(h,1,1))*h.shape[1]/(2*soil["tileMetres"][0])
+    dy=(np.roll(h,-1,0)-np.roll(h,1,0))*h.shape[0]/(2*soil["tileMetres"][1])
+    n=np.stack((-dx,-dy,np.ones_like(h)),axis=-1)
+    expected=np.rint((.5+.5*n/np.linalg.norm(n,axis=-1,keepdims=True))*255)
+    with Image.open(scene/m["maps"]["soil_normal"]["uri"]) as im:
+        require(np.abs(np.asarray(im,dtype=np.float64)-expected).max()<=1,
+                "gravel normal and signed height disagree at a chip edge")
     track = read(scene/"tour.json")
     require(.001 <= track["minDistanceMetres"] <= .01, "millimetre-scale tour opt-in")
     for camera in auto["cameras"]:

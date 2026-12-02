@@ -4,8 +4,28 @@ import numpy as np
 
 
 def soil_surface(size, relief):
+    # Average coverage in linear space before quantizing the signed relief.
+    # One physical chip spans different texels along its sloping edge.
+    result = None
+    for dx, dy in ((.25,.25),(.75,.25),(.25,.75),(.75,.75)):
+        fields = _sample_soil(size, relief, dx, dy)
+        if result is None:
+            result = list(fields)
+        else:
+            for total, field in zip(result, fields):
+                total += field
+    color, height, roughness = (total*.25 for total in result)
+    # The opaque source triangle is the depth floor. Place compacted earth
+    # above it so fine aggregates can contribute visible relief in hollows.
+    height += .000245
+    return color, height, roughness
+
+
+def _sample_soil(size, relief, dx, dy):
     rng = np.random.default_rng(128037)
-    y, x = np.indices((size, size), dtype=np.float64) + .5
+    y, x = np.indices((size, size), dtype=np.float64)
+    x += dx
+    y += dy
 
     def field(cells):
         samples = rng.uniform(-1, 1, (cells, cells))
