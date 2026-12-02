@@ -116,11 +116,15 @@ public:
                 total+=count;
                 std::vector<render::float3> vertices;vertices.reserve(mesh->vertices.size());
                 std::vector<uint8_t> opacity;opacity.reserve(mesh->vertices.size());
+                // Match the current renderer: only bodies with exact fine
+                // leaves consume the optical proxy. Coarse-only appearance
+                // remains the legacy substrate until that path is wired.
+                const bool optical=snapshot->fine&&snapshot->fine->cells(body);
                 for(const auto& v:mesh->vertices){
                     const auto p=project(r.bodyId,planetSnowVec3(v.sample.position));
                     if(!finite(p))return false;
                     uint8_t alpha=0;
-                    if(!render::macro::snowOpticalByteFromDepth(float(v.sample.depthRaw)/planetSnowMeshOne,{},alpha))return false;
+                    if(optical&&!render::macro::snowOpticalByteFromDepth(float(v.sample.depthRaw)/planetSnowMeshOne,{},alpha))return false;
                     vertices.push_back(p);opacity.push_back(alpha);
                 }
                 std::vector<Geometry::Triangle> triangles;triangles.reserve(count);
