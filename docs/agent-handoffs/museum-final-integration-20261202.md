@@ -11,3 +11,9 @@ Integration base 2adb8c5f3. The museum/final source branch and its staged histor
 * Studio Metal lighting subsequently found a duplicate shader variable in native assisted AO. The parameter binding and the shortened prefix ray now have separate names.
 
 Final acceptance requires the merged-tree Mac quick gate, Windows packaging / Direct3D, and strict shared API manifest validation.
+
+## Range and audio follow-up
+
+80a901b74 uses the real arms material as a stand-only draw filter. The held model retains its whole rig. A native walk at the stand loaded all three GLBs. Two non-repeated E events entered the normal platform callback, picked up the item, and returned it. The ECS reported two station actions. rack-returned.jpg shows the presented frame after return. Reach is local to the stand and the shooting-side floor zone. The visitor can read the action prompt without aiming at the centre of the mat.
+
+e8055fc84 adds six short CC0 recordings in demos/museum/audio and copies them into generated museum packages. At 48 kHz, the native stereo mixer measured peaks of 0.221 / 0.259 for pickup / putdown, 0.187 / 0.175 for switch on / off, and 0.514 for shots. Volume, distance and pitch ranges are in audio/actions.json. The two range asset/content CTests also passed with all three GLBs available. The first Mac quick run after the registry corrections completed 590 tests with 6 skips and 0 failures. The final code has its own gate.
