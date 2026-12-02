@@ -81,9 +81,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Candidate browser fixture and live verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Actual Linux WebKit recovery fixture (deviceScaleFactor 2); published baseline Chromium and WebKit both 4/4. Physical Safari/Mac GPU not verified.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-popup-recovery-20261202.md",
+        "tests/site_webgl_popup.mjs"
+      ]
     },
     "dependencies": {
       "status": "not_applicable",
@@ -102,8 +105,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Run repository publication tests and browser fixture with intentional invalid shader, bounded retry, GPU release, actual pixel readback, and manual reduced-resolution mode.",
-      "evidence": []
+      "note": "Focused site 4/4, full static site build and browser fixture passed at 50d5e49b in run 46887236485. Formal merged-tree native gate and checked-in evidence report not run.",
+      "evidence": [
+        "docs/agent-handoffs/webgl-popup-recovery-20261202.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -119,7 +124,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Publish from verified main after validation.",
+      "note": "Candidate site and recovery fixture verified, owner requested direct publication; catalog WASM rebuild separate.",
       "evidence": []
     }
   },
