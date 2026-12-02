@@ -4,6 +4,8 @@
   "owner": "render",
   "changed_paths": [
     "docs/handoffs/pr276-soil-aggregates.md",
+    "docs/evidence/macro-sand-grass-20261202/soil-aggregates.json",
+    "docs/evidence/macro-sand-grass-20261202/soil-aggregates.webp",
     "docs/handoffs/pr276-material-particle-mix-20261202.md",
     "tools/renderbench/verify_macro_particle_shoulder.py",
     "docs/handoffs/pr276-soil-particle-transition-20261202.md",

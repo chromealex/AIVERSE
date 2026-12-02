@@ -1,0 +1,345 @@
+{
+  "renderer": "db6dbaa2f628c361679f9130e1b8a6a7a750b85b",
+  "authoring": "409ef0c2a",
+  "device": "Apple M3 Ultra, native Metal HDR, 1920x1080",
+  "environment": {
+    "AIVERSE_PRISMA_TEMPORAL": 1,
+    "AIVERSE_PRISMA_AUTO_EXPOSURE": 1,
+    "AIVERSE_PRISMA_MACRO_FOCUS": "1 for ordinary lens, 0 for pinhole"
+  },
+  "sampling": {
+    "warmup": 60,
+    "samples": 30,
+    "freezeTime": 0,
+    "centralRoiPixels": [
+      590,
+      350,
+      1330,
+      730
+    ]
+  },
+  "captures": {
+    "exposed-far": {
+      "camera": {
+        "name": "root_soil_far",
+        "eye": [
+          0.685,
+          3,
+          2.0700000000000003
+        ],
+        "target": [
+          0.685,
+          0,
+          0.12
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        99,
+        0,
+        0,
+        0
+      ],
+      "centralMeanRgb": [
+        150.94,
+        148.99,
+        137.37
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 9.99715,
+      "completedFrames": 30
+    },
+    "exposed-lit": {
+      "camera": {
+        "name": "root_soil_lit",
+        "eye": [
+          0.685,
+          0.003,
+          0.12194999999999999
+        ],
+        "target": [
+          0.685,
+          0,
+          0.12
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": true,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "centralMeanRgb": [
+        153.28,
+        139.83,
+        134.76
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 4.28056,
+      "completedFrames": 30
+    },
+    "exposed-lit1": {
+      "camera": {
+        "name": "root_soil_lit1",
+        "eye": [
+          0.685,
+          0.001,
+          0.12065
+        ],
+        "target": [
+          0.685,
+          0,
+          0.12
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "centralMeanRgb": [
+        160.92,
+        148.3,
+        144.43
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 2.69822,
+      "completedFrames": 30
+    },
+    "exposed-pin1": {
+      "camera": {
+        "name": "root_soil_pin1",
+        "eye": [
+          0.623,
+          0.001,
+          0.10865
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "centralMeanRgb": [
+        95.88,
+        90.66,
+        95.75
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 1.62842,
+      "completedFrames": 30
+    },
+    "exposed-pin3": {
+      "camera": {
+        "name": "root_soil_pin3",
+        "eye": [
+          0.623,
+          0.003,
+          0.10994999999999999
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "centralMeanRgb": [
+        98.79,
+        93.36,
+        98.42
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 2.38413,
+      "completedFrames": 30
+    },
+    "exposed-root": {
+      "camera": {
+        "name": "root_soil_root",
+        "eye": [
+          0.623,
+          0.003,
+          0.10994999999999999
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": true,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "centralMeanRgb": [
+        98.79,
+        93.36,
+        98.42
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 2.38411,
+      "completedFrames": 30
+    },
+    "old-lit": {
+      "camera": {
+        "name": "root_soil_lit",
+        "eye": [
+          0.685,
+          0.003,
+          0.12194999999999999
+        ],
+        "target": [
+          0.685,
+          0,
+          0.12
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": true,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "centralMeanRgb": [
+        153.51,
+        139.83,
+        134.78
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 0.72438,
+      "completedFrames": 30
+    },
+    "old-pin1": {
+      "camera": {
+        "name": "root_soil_pin1",
+        "eye": [
+          0.623,
+          0.001,
+          0.10865
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "centralMeanRgb": [
+        96.89,
+        91.78,
+        97.25
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 0.3691,
+      "completedFrames": 30
+    },
+    "old-pin3": {
+      "camera": {
+        "name": "root_soil_pin3",
+        "eye": [
+          0.623,
+          0.003,
+          0.10994999999999999
+        ],
+        "target": [
+          0.623,
+          0,
+          0.108
+        ],
+        "fovYDegrees": 38,
+        "near": 2.5e-05
+      },
+      "lensEncoded": false,
+      "granularDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "centralMeanRgb": [
+        98.27,
+        93.09,
+        98.65
+      ],
+      "centralMeanAbsHorizontalRgbDifference": 0.44635,
+      "completedFrames": 30
+    }
+  },
+  "heightMicrometres": {
+    "minimum": -40.98,
+    "maximum": 528.431,
+    "baseAboveOpaqueFraction": 0.994175,
+    "maximumGrainHeight": 10,
+    "bound": 550
+  },
+  "source": {
+    "sitesPerSquareMetre": 847750865.0519031,
+    "roots": 39413,
+    "matchingGroundJoins": 980
+  },
+  "shoulder": {
+    "quartzFraction": 0.4898560614786787,
+    "soilFraction": 0.49219454628830733,
+    "adjacentDisagreement": 0.021728753667646213,
+    "distantDisagreement": 0.48223409801876954
+  },
+  "pureQuartz2mmFrameSha256": "c67f4273ea32f0a22124807b0520bb9fde88c5064c51989dd690d06ec0ccb1f8",
+  "rendererBinarySha256": "45315dc7ffd4247d47c2eda0e314ea0a145aa5df4654e7d6acbe99e2bd79c7f9",
+  "d32": {
+    "test": "macro_explicit_grain_substrate_metal",
+    "extent": [
+      256,
+      256
+    ],
+    "samples": 65536,
+    "oneMm": {
+      "realHeightVsFlat": 65536,
+      "grainProtrusionPixels": 13148,
+      "bySubstrateHeightQuartile": [
+        2899,
+        3570,
+        3395,
+        3284
+      ]
+    },
+    "threeMm": {
+      "realHeightVsFlat": 65536,
+      "grainProtrusionPixels": 6653
+    },
+    "oldOneMmRealHeightVsFlat": 34317
+  }
+}
