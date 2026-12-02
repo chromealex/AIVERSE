@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the builds-branch tooling.
 
-    python3 tools/release/test_release.py [path/to/aiversemcp]
+    python3 tools/release/test_release.py [path/to/aiversemcp [templates-directory]]
 
 1. index.json (publish_builds.write_index): fake packages for windows / macos / linux, every field checked.
 2. With an aiversemcp path: package_engine.py --platform linux from a folder holding only that aiversemcp (a
@@ -9,7 +9,7 @@
    MCP stdio WITHOUT --engine: tools/list, create_project from a template, map_generate, map_validate,
    map_ascii, rules_schema. The source path compiled into that copy is overwritten with a missing one
    (as on a machine that never had the sources), so it must find the engine next to itself; the
-   templates it lists must come from the unpacked folder. HOME is a temp folder (recent projects).
+   templates come from the configured package catalog. HOME is a temp folder (recent projects).
 """
 import hashlib, json, os, shutil, stat, struct, subprocess, sys, tempfile, zipfile
 
@@ -122,9 +122,9 @@ def forget_source_dir(src, dst, source_dir):
 
 
 class Mcp:
-    def __init__(self, exe, cwd, home):
+    def __init__(self, exe, cwd, home, templates_dir):
         # no --engine: the packaged aiversemcp must find AIVERSE/ next to itself
-        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        env = dict(os.environ, HOME=home, USERPROFILE=home, AIVERSE_TEMPLATES_DIR=templates_dir)
         env.pop("AIVERSE_ENGINE_DIR", None)
         self.p = subprocess.Popen([exe, "--no-editor", "--port", "1"], cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, env=env)
@@ -149,7 +149,7 @@ class Mcp:
         assert self.p.wait(timeout=60) == 0
 
 
-def test_package(aiversemcp):
+def test_package(aiversemcp, templates_dir):
     with tempfile.TemporaryDirectory(prefix="rts-tools-pkg-") as tmp:
         bin_dir = os.path.join(tmp, "bin")
         os.makedirs(bin_dir)
@@ -165,17 +165,19 @@ def test_package(aiversemcp):
         work, home = os.path.join(tmp, "work"), os.path.join(tmp, "home")
         os.makedirs(work)
         os.makedirs(home)
-        mcp = Mcp(exe, work, home)
+        catalog = os.path.realpath(templates_dir)
+        assert os.path.isfile(os.path.join(catalog, "skirmish", "game.json")), catalog
+        mcp = Mcp(exe, work, home, catalog)
         try:
             init = mcp.request("initialize", {"protocolVersion": "2025-06-18"})
             assert init["serverInfo"]["name"] == "aiverse", init
             tools = {t["name"] for t in mcp.request("tools/list")["tools"]}
             for need in ("create_project", "map_generate", "map_validate", "map_ascii", "match_run", "rules_schema"):
                 assert need in tools, f"tools/list lacks {need}"
-            engine = os.path.realpath(os.path.join(unpacked, "AIVERSE"))
+            # Every listed template must resolve inside the installed catalog.
             templates = json.loads(mcp.call("list_projects"))["templates"]
             dirs = [t["dir"] for t in templates if "dir" in t]
-            assert dirs and all(os.path.realpath(d).startswith(engine + os.sep) for d in dirs), dirs
+            assert dirs and all(os.path.commonpath([catalog, os.path.realpath(d)]) == catalog for d in dirs), dirs
             created = json.loads(mcp.call("create_project", {"name": "Bundle Check", "template": "skirmish",
                                                               "location": os.path.join(tmp, "projects")}))
             assert created.get("ok") and os.path.isfile(os.path.join(created["dir"], "game.json")), created
@@ -194,4 +196,7 @@ def test_package(aiversemcp):
 if __name__ == "__main__":
     test_index()
     if len(sys.argv) > 1:
-        test_package(os.path.abspath(sys.argv[1]))
+        catalog = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("AIVERSE_TEMPLATES_DIR")
+        if not catalog:
+            catalog = os.path.join(os.environ.get("AIVERSE_PACKAGES_HOME", os.path.expanduser("~/.aiverse/packages")), "templates")
+        test_package(os.path.abspath(sys.argv[1]), catalog)
