@@ -1,0 +1,11 @@
+{
+  "sha": "790646288dea8e2ec0b391f0b0a68732e9286cdc",
+  "argv": [
+    "bash",
+    "-ec",
+    "/opt/homebrew/bin/python3.11 tools/agents/check_contracts.py && /opt/homebrew/bin/python3.11 tools/skills/catalog.py check && /opt/homebrew/bin/python3.11 tools/skills/audit.py --skills aiverse-macro --strict"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-publication-skills-20261202.log.txt",
+  "sha256": "80dac5520f72e5e0d1397586e19aea9f483b8a97342bd57051b0db665e3b9c38"
+}

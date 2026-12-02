@@ -1,0 +1,86 @@
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_tests
+[  0%] Built target aiverse_meshoptimizer_lod
+[ 25%] Built target aiverse_ufbx
+[ 25%] Built target aiverse_zstd
+[ 50%] Built target aiverse_macro
+[ 25%] Built target aiverse_engine
+[100%] Built target aiverse_models
+[100%] Built target aiverse_macro_analytic_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_appearance_tests
+[ 25%] Built target aiverse_macro
+[ 50%] Built target aiverse_engine
+[ 50%] Built target aiverse_meshoptimizer_lod
+[ 50%] Built target aiverse_zstd
+[ 50%] Built target aiverse_ufbx
+[100%] Built target aiverse_models
+[100%] Built target aiverse_macro_material_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_review_ground_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_frustum_estimate_tests
+[ 50%] Built target aiverse_macro
+[100%] Built target aiverse_macro_scene_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_virtual_points_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_screen_tests
+[  0%] Built target aiverse_ufbx
+[  0%] Built target aiverse_zstd
+[  0%] Built target aiverse_meshoptimizer_lod
+[ 25%] Built target aiverse_engine
+[ 50%] Built target aiverse_macro
+[100%] Built target aiverse_models
+[100%] Built target aiverse_macro_appearance_shaders_tests
+[100%] Built target aiverse_macro
+[100%] Built target aiverse_macro_gpu
+[100%] Built target aiverse_macro_gpu_screen_tests
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+      Start 27: macro_reference
+ 1/11 Test #27: macro_reference ..................   Passed    1.14 sec
+      Start 28: macro_material
+ 2/11 Test #28: macro_material ...................   Passed    1.75 sec
+      Start 29: macro_review_ground
+ 3/11 Test #29: macro_review_ground ..............   Passed    0.07 sec
+      Start 30: macro_frustum_estimate
+ 4/11 Test #30: macro_frustum_estimate ...........   Passed    0.05 sec
+      Start 31: macro_scene
+ 5/11 Test #31: macro_scene ......................   Passed    0.08 sec
+      Start 32: macro_virtual_points
+ 6/11 Test #32: macro_virtual_points .............   Passed    0.11 sec
+      Start 33: macro_screen
+ 7/11 Test #33: macro_screen .....................   Passed    0.22 sec
+      Start 34: macro_appearance
+ 8/11 Test #34: macro_appearance .................   Passed    0.13 sec
+      Start 35: macro_appearance_shaders
+ 9/11 Test #35: macro_appearance_shaders .........   Passed    1.47 sec
+      Start 36: macro_analytic
+10/11 Test #36: macro_analytic ...................   Passed    3.79 sec
+      Start 37: macro_gpu_screen
+11/11 Test #37: macro_gpu_screen .................   Passed    2.20 sec
+
+100% tests passed, 0 tests failed out of 11
+
+Label Time Summary:
+CPU           =  10.94 sec*proc (10 tests)
+MACRO         =  10.94 sec*proc (10 tests)
+RHI           =   2.20 sec*proc (1 test)
+Renderer3D    =  10.94 sec*proc (10 tests)
+SHADERS       =   5.26 sec*proc (2 tests)
+
+Total Test time (real) =  14.69 sec
+Validated 310 skills and isolated library mappings
+0 error(s), 0 warning(s)
+genre registry: 49 areas, {'core': 9, 'partial': 39, 'planned': 1}
+spruce 4 registered charts
+pine 4 registered charts
+fir 4 registered charts
+larch 4 registered charts
+oak 4 registered charts
+birch 4 registered charts
+maple 4 registered charts
+apple 4 registered charts
+willow 4 registered charts
+poplar 4 registered charts

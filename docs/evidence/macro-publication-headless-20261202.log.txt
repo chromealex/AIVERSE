@@ -1,0 +1,43 @@
+[100%] Built target aiverse_engine
+[100%] Building CXX object CMakeFiles/aiverse_physis_snowpack_test.dir/tests/physis_snowpack_test.cpp.o
+[100%] Linking CXX executable aiverse_physis_snowpack_test
+[100%] Built target aiverse_physis_snowpack_test
+Building CXX object CMakeFiles/aiverse_physis_snowpack_model_test.dir/tests/physis_snowpack_model_test.cpp.o
+Linking CXX executable aiverse_physis_snowpack_model_test
+Built target aiverse_physis_snowpack_model_test
+Building CXX object CMakeFiles/aiverse_physis_area_snowpack_test.dir/tests/physis_area_snowpack_test.cpp.o
+Linking CXX executable aiverse_physis_area_snowpack_test
+Built target aiverse_physis_area_snowpack_test
+Building CXX object CMakeFiles/aiverse_terraweave_snow_lattice_test.dir/tests/terraweave_snow_lattice_test.cpp.o
+Linking CXX executable aiverse_terraweave_snow_lattice_test
+Built target aiverse_terraweave_snow_lattice_test
+Building CXX object CMakeFiles/aiverse_terraweave_snow_refinement_test.dir/tests/terraweave_snow_refinement_test.cpp.o
+Linking CXX executable aiverse_terraweave_snow_refinement_test
+Built target aiverse_terraweave_snow_refinement_test
+Building CXX object CMakeFiles/aiverse_planet_snow_optical_weight_test.dir/tests/planet_snow_optical_weight_test.cpp.o
+Linking CXX executable aiverse_planet_snow_optical_weight_test
+Built target aiverse_planet_snow_optical_weight_test
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+    Start 393: physis_snowpack
+1/6 Test #393: physis_snowpack ..................   Passed    1.26 sec
+    Start 394: physis_snowpack_model
+2/6 Test #394: physis_snowpack_model ............   Passed    2.86 sec
+    Start 395: physis_area_snowpack
+3/6 Test #395: physis_area_snowpack .............   Passed    1.47 sec
+    Start 397: terraweave_snow_lattice
+4/6 Test #397: terraweave_snow_lattice ..........   Passed    0.54 sec
+    Start 401: terraweave_snow_refinement
+5/6 Test #401: terraweave_snow_refinement .......   Passed   28.13 sec
+    Start 405: planet_snow_optical_weight
+6/6 Test #405: planet_snow_optical_weight .......   Passed    1.03 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+MACRO          =  35.29 sec*proc (6 tests)
+PERSISTENCE    =   1.26 sec*proc (1 test)
+PHYSIS         =  33.72 sec*proc (4 tests)
+TerraWeave     =  30.96 sec*proc (4 tests)
+
+Total Test time (real) =  35.51 sec
