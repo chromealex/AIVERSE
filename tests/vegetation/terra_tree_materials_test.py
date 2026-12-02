@@ -37,12 +37,12 @@ def check(out):
             assert m["doubleSided"] is False and m["alphaMode"]=="OPAQUE"
             macro=m["extras"]["aiverseMacro"]
             tile=macro["tileMetres"]
-            assert np.allclose(tile,([p.width,p.length+p.petiole] if i else [.06,.09]))
+            assert np.allclose(tile,([p.width,p.length+p.petiole] if i else [.24,.36]))
             h=read(macro["heightTexture"])
             n=read(m["normalTexture"])*2-1
-            assert h.shape==(512,512) and np.ptp(h)>.05
+            assert h.shape==((512,512) if i else (2048,2048)) and np.ptp(h)>.05
             z=(2*h-1)*macro["maxDisplacementMetres"]
-            slopes=[(np.roll(z,1,k)-np.roll(z,-1,k))*256/s for k,s in [(1,tile[0]),(0,tile[1])]]
+            slopes=[(np.roll(z,1,k)-np.roll(z,-1,k))*h.shape[k]/(2*s) for k,s in [(1,tile[0]),(0,tile[1])]]
             expected=np.stack((*slopes,np.ones_like(z)),axis=-1)
             expected/=np.linalg.norm(expected,axis=-1,keepdims=True)
             assert np.max(np.abs(expected-n))<.0041,(species,i)
