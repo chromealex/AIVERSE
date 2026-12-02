@@ -1,5 +1,5 @@
 // Bake an inspectable native Terra Arbor preset for the offline scene generator.
-// TAR2 stores metres, little-endian words, immutable shoot/leaf IDs and their owners.
+// TAR3 stores metres, little-endian words, immutable shoot/leaf IDs and their owners.
 #include "engine/world/TerraWeaveArborShoots.h"
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
 #include <bit>
@@ -40,7 +40,7 @@ int main(int argc,char** argv) {
         for(unsigned j=0;j<3;++j)indices.push_back(remap[mesh.indices[i+j]]);
     }
 
-    std::fwrite("TAR2",1,4,stdout);word(skeleton.speciesId);
+    std::fwrite("TAR3",1,4,stdout);word(skeleton.speciesId);
     word(woodCount);word(uint32_t(indices.size()));word(uint32_t(skeleton.branches.size()));
     word(uint32_t(layout.shoots.size()));word(uint32_t(layout.leaves.size()));
     for(size_t i=0;i<mesh.vertices.size();++i){
@@ -62,5 +62,21 @@ int main(int argc,char** argv) {
         xyz(l.baseCm,.01f);xyz(l.direction,1.f);xyz(l.side,1.f);
         scalar(l.lengthCm*.01f);scalar(l.widthCm*.01f);scalar(l.petioleCm*.01f);
     }
+    // Native spray geometry already carries the matching 2x2 atlas UVs.
+    std::vector<uint32_t> sprays;
+    uint32_t sprayCount=0;
+    for(size_t i=0;i<mesh.vertices.size();++i)
+        if(mesh.vertices[i].material==1)remap[i]=sprayCount++;
+    for(size_t i=0;i<mesh.indices.size();i+=3){
+        if(mesh.vertices[mesh.indices[i]].material!=1)continue;
+        for(unsigned j=0;j<3;++j)sprays.push_back(remap[mesh.indices[i+j]]);
+    }
+    word(sprayCount);word(uint32_t(sprays.size()));
+    for(const auto& v:mesh.vertices){
+        if(v.material!=1)continue;
+        for(float x:{v.x*.01f,v.y*.01f,v.z*.01f,v.nx,v.ny,v.nz,v.u,v.v})scalar(x);
+        word(uint32_t(v.owner));
+    }
+    for(auto i:sprays)word(i);
     return std::ferror(stdout)?1:0;
 }

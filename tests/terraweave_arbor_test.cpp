@@ -184,6 +184,17 @@ static void testAttachedBotanicalShoots(){
             if(preset.name=="willow")assert(leaf.lengthCm>leaf.widthCm*4);
         }
         if(preset.name=="apple")assert(distalLeaves>layout.leaves.size()/2 && distalLeaves<layout.leaves.size());
+        if(preset.profile.shape!=CrownShape::Conifer){
+            auto buds=tree;
+            for(auto& cluster:buds.leaves)cluster.radiusCm=1;
+            const auto compact=buildArborShootLayout(buds,preset,settings);
+            assert(layout.leaves.size()>compact.leaves.size());
+            assert(layout.shoots.size()>compact.shoots.size());
+            // The same attached first leaf retains its metric size when
+            // the foliage envelope grows additional woody supports.
+            assert(layout.leaves.front().id==compact.leaves.front().id);
+            assert(layout.leaves.front().lengthCm==compact.leaves.front().lengthCm);
+        }
         const auto sparse=buildArborShootLayout(tree,preset,settings,1);
         for(const auto& s:sparse.shoots)assert(ids.count(s.id));
         settings.leafCoveragePermille=0;

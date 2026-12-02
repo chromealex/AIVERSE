@@ -256,12 +256,12 @@ LEAF=np.dtype([("id","<u8"),("shoot","<u4"),("station","<f4"),("base","<f4",3),
                ("forward","<f4",3),("side","<f4",3),("length","<f4"),
                ("width","<f4"),("petiole","<f4")])
 ROLES=("leaf","leafLight","leafMature")
-TREE_TRIANGLE_LIMIT=375000
+TREE_TRIANGLE_LIMIT=460000
 
 
 def native_tree(species):
     raw=gzip.decompress(SOURCE.with_name(f"terra-{species}-2718.bin.gz").read_bytes())
-    if raw[:4]!=b"TAR2":raise ValueError("expected native Terra Arbor TAR2 bake")
+    if raw[:4]!=b"TAR3":raise ValueError("expected native Terra Arbor TAR3 bake")
     _,nv,ni,nb,ns,nl=map(int,np.frombuffer(raw,"<u4",6,4))
     offset=28
     def read(dtype,count):
@@ -273,24 +273,32 @@ def native_tree(species):
     faces=read("<u4",ni).reshape(-1,3)
     parents=read("<i4",nb)
     shoots=read(SHOOT,ns);leaves=read(LEAF,nl)
+    nc,ic=map(int,read("<u4",2))
+    spray=read("<f4",nc*9).reshape(nc,9);cards=read("<u4",ic).reshape(-1,3)
     if offset!=len(raw):raise ValueError("invalid native tree extent")
-    return v,faces,parents,shoots,leaves
+    return v,faces,parents,shoots,leaves,spray,cards
 
 
-def compact_blades(part, rows, species, profile, envelope):
+def compact_blades(part, rows, species, profile, envelope, dense):
     """Batch closed low-detail leaves. One open ring seats the petiole inside wood."""
     if not len(rows):return
     axis=unit(rows["forward"].astype(float));side=unit(rows["side"].astype(float))
     normal=unit(np.cross(side,axis))
     length,width,petiole=(rows[key].astype(float)[:,None] for key in ("length","width","petiole"))
     blade=np.array([0.,.32,.72]) if species not in ("oak","maple") else np.array([0.,.22,.39,.64])
+    if dense:blade=np.array([0.,.46])
     distance=np.concatenate((-petiole,length*blade),axis=1)
     phases=np.r_[-1.,blade]
     span=np.broadcast_to(width*envelope(species,np.maximum(0,phases)),distance.shape).copy()
     span[:,0]=width[:,0]*.032;span[:,1]=width[:,0]*.04
     thick=width*(.16 if profile.needle else .027)*np.ones_like(distance)
     thick[:,0]=span[:,0];thick[:,1]=span[:,1]
-    across=np.array([-1.,0.,1.,0.]);above=np.array([0.,1.,0.,-1.])
+    if profile.needle:
+        across=np.array([-1.,0.,1.,0.]);above=np.array([0.,1.,0.,-1.])
+    else:
+        # Keep the top and bottom of the lamina as sheets. A diamond
+        # cross section shades an ordinary broadleaf like a thick crystal.
+        across=np.array([-1.,1.,1.,-1.]);above=np.array([1.,1.,-1.,-1.])
     centre=rows["base"].astype(float)[:,None]+(distance+petiole)[:,:,None]*axis[:,None]
     p=centre[:,:,None]+(span[:,:,None]*across)[:,:,:,None]*side[:,None,None]+(thick[:,:,None]*above)[:,:,:,None]*normal[:,None,None]
     apex=rows["base"]+(length+petiole)*axis
@@ -324,6 +332,12 @@ def compact_blades(part, rows, species, profile, envelope):
     keep=vertex<top
     normals[batch[keep],vertex[keep]]=(across[lateral[keep],None]*side[batch[keep]]+
                                        above[lateral[keep],None]*normal[batch[keep]])
+    if not profile.needle:
+        # A thin rim contributes little to the smooth blade normal. Near the
+        # basal stem preserve the rounder shape of the attachment.
+        for ring in range(len(v)):
+            edge=.62 if ring<2 else .12
+            normals[:,ring*4:ring*4+4]=unit(normal[:,None]*above[None,:,None]+side[:,None]*across[None,:,None]*edge)
     normals[:,-1]=axis
     start=len(part.p);nv=points.shape[1]
     part.i.extend((faces[None]+(start+np.arange(len(rows))*nv)[:,None,None]).reshape(-1,3))
@@ -335,7 +349,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
     from terra_tree_materials import TREE_PROFILES, leaf_half_width as envelope
     profile=TREE_PROFILES[species]
     if detail not in ("hero","canopy"):raise ValueError("tree detail must be hero or canopy")
-    v,wood,parents,shoots,rows=native_tree(species)
+    v,wood,parents,shoots,rows,spray,cards=native_tree(species)
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
     if species=="apple":settle_root_flare(pos,n,owner==0)
@@ -359,6 +373,19 @@ def load_terra_tree(species="apple", *, detail="hero"):
     lit=int(np.argmax(centres@sun+.7*abs(norm@sun)))
     hero_shoot=int(rows[hero]["shoot"]);lit_shoot=int(rows[lit]["shoot"])
     fine=np.isin(rows["shoot"],[hero_shoot,lit_shoot]) if detail=="hero" else np.zeros(len(rows),bool)
+    dense=len(rows)>10000
+    if detail=="hero":
+        # Neighbours in the same close frame must have the same silhouette
+        # fidelity as the selected subject. Reserve the triangle budget first.
+        proximity=np.minimum(np.linalg.norm(centres-centres[hero],axis=1),
+                             np.linalg.norm(centres-centres[lit],axis=1))
+        compact_faces=20 if dense else (36 if species in ("oak","maple") else 28)
+        fine_faces=565 if species in ("oak","maple") else 277
+        room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces
+        extras=max(0,room//(fine_faces-compact_faces)-int(fine.sum())-3)
+        nearby=np.flatnonzero((~fine)&(proximity<max(.12,2.7*profile.length)))
+        closest=nearby[np.argsort(proximity[nearby],kind="stable")[:min(64,extras)]]
+        fine[closest]=True
     palette=rows["id"]%100
     variants=np.where(palette<49,0,np.where(palette<82,1,2))
     parts={};proof={}
@@ -366,7 +393,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
         part=Geometry();records=[]
         coarse=np.flatnonzero((variants==variant)&~fine)
         if len(coarse):
-            start,nv=compact_blades(part,rows[coarse],species,profile,envelope)
+            start,nv=compact_blades(part,rows[coarse],species,profile,envelope,dense)
             for i,idx in enumerate(coarse):records.append([start+i*nv,nv,int(rows[idx]["shoot"]),float(rows[idx]["station"])])
         for idx in np.flatnonzero((variants==variant)&fine):
             start=len(part.p)
@@ -404,7 +431,14 @@ def load_terra_tree(species="apple", *, detail="hero"):
               branch=camera(fork,facing,max(.22,np.linalg.norm(leader["tip"]-leader["base"])*2.1),54.))
     triangles=sum(len(p["indices"]) for p in (bark,*parts.values()))
     if triangles>TREE_TRIANGLE_LIMIT:raise ValueError(f"{species} exceeds triangle budget: {triangles}")
-    return dict(bark=bark,**parts,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+    sprigs={}
+    source_owners=spray[:,8].view("<i4")
+    for idx,role in enumerate(ROLES):
+        tri=cards[source_owners[cards[:,0]]%3==idx]
+        vertices,indices=np.unique(tri,return_inverse=True)
+        a=spray[vertices]
+        sprigs[role]=group(a[:,:3],a[:,3:6],a[:,6:8],indices.reshape(-1,3))
+    return dict(bark=bark,**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
                 species=species,triangles=triangles,heroOwner=int(s["owner"]),
                 attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
                 geometryProof=dict(shoots=wood_proof,leaves=proof),shootCount=len(shoots))

@@ -527,11 +527,13 @@ def build(out, tree_species="apple"):
             coarse=add_mesh(name+"_LOD1",far_mesh.arrays(),mat,far_mesh.colors)
             meshes[index]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=210)])
     from terra_apple_geometry import load_terra_tree
-    from terra_tree_materials import build_terra_tree_materials
+    from terra_tree_materials import build_terra_sprig_material, build_terra_tree_materials
     botanical = load_terra_tree(tree_species, detail="hero")
     kinds = ("bark", "leaf", "leafLight", "leafMature")
     first_tree_image = len(images)
     tree_materials = build_terra_tree_materials(out, tex, tree_species)
+    spray_material=len(materials)
+    materials.append(build_terra_sprig_material(out,tex,tree_species))
     if len(tree_materials) != len(kinds):
         raise ValueError("Terra crown requires one bark and three foliage materials")
     tree_z = -7.5
@@ -556,6 +558,13 @@ def build(out, tree_species="apple"):
         tree_vertices.append(positions)
         tree["parts"][kind] = dict(node=name,triangles=len(indices)//3)
         triangles += len(indices)//3
+        if kind in botanical["sprigLod"]:
+            far=botanical["sprigLod"][kind]
+            far_pos=np.asarray(far["position"]+tree_origin,dtype="<f4")
+            coarse=add_mesh(name+"_LOD1",(far_pos,far["normal"],far["uv"],far["indices"].ravel()),spray_material)
+            meshes[mesh]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=9000)])
+    if triangles>1_700_000:
+        raise ValueError(f"whole LOD0 trail exceeds 1.7M triangles: {triangles}")
     tree_points = np.concatenate(tree_vertices)
     tree["boundsMetres"] = [tree_points.min(0).tolist(),tree_points.max(0).tolist()]
     (out/"scene.bin").write_bytes(blob)
@@ -668,7 +677,7 @@ def build(out, tree_species="apple"):
     lower, upper = np.asarray(tree["boundsMetres"])
     crown = (lower + upper) * .5
     height = upper[1] - lower[1]
-    tree_views = [cam("01_terra_"+tree_species, crown + height*np.array([-.65,.04,1.35]), crown, 46)]
+    tree_views = [cam("01_terra_"+tree_species, crown + height*np.array([-1.38,.10,2.88]), crown, 22)]
     # Keep the original seven apple shortcuts and add the two crown scales.
     for index,(kind,label) in enumerate((("bark","bark"),("leaf","leaf"),("petiole","leaf_on_branch"),
                         ("backlight","leaf_transmission"),("blade","leaf_surface"),

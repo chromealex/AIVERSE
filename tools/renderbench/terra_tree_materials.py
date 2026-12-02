@@ -50,7 +50,7 @@ def leaf_half_width(species, v):
         width = .48*np.minimum(1,v/.08)**.40*np.minimum(1,(1-v)/tip)**.65
     elif species == "oak":
         width = np.interp(v,[0,.09,.38,.72,.90,1],[0,.12,.34,.50,.33,0])
-        width *= .57 + .43*(.5+.5*np.cos(2*np.pi*(5.3*v+.14*v*v)))**.68
+        width *= .73 + .27*(.5+.5*np.cos(2*np.pi*(3.7*v+.14*v*v)))**.9
     elif species == "maple":
         width = np.interp(v,[0,.09,.18,.27,.39,.56,.64,.78,.85,1],
                             [0,.28,.42,.26,.50,.23,.31,.12,.14,0])
@@ -172,3 +172,14 @@ def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
         orm = np.stack((np.ones_like(rough),rough,np.zeros_like(rough)),axis=-1)
         leaves.append(material(label,color,orm,height,tile,bound,thickness))
     return (bark,*leaves)
+
+def build_terra_sprig_material(out,tex,species,*,vegetation_root=None):
+    """Use Terra's own opacity and pigment atlas with its native spray UVs."""
+    source=_pack_textures(vegetation_root)
+    prefix=TREE_PROFILES[species].foliage
+    image=Image.open(source/(prefix+"_basecolor.png")).convert("RGBA")
+    image.putalpha(Image.open(source/(prefix+"_opacity.png")).convert("L"))
+    name=f"textures/terra-{species}-sprays.png"
+    image.save(out/name)
+    return dict(name="Terra_"+species+"_Sprays",alphaMode="MASK",alphaCutoff=.35,doubleSided=True,
+                pbrMetallicRoughness=dict(baseColorTexture=tex(name),metallicFactor=0,roughnessFactor=.87))

@@ -363,6 +363,14 @@ def assets(scene):
         mesh=g["meshes"][base]
         levels=mesh.get("extras",{}).get("aiverseLods",[])
         for level in levels:
+            if mesh["name"].startswith("Terra_"):
+                far=g["meshes"][level["mesh"]]["primitives"][0]
+                material=g["materials"][far["material"]]
+                require(level["mesh"] not in drawn and level["maxPixels"]>0 and
+                        material["alphaMode"]=="MASK" and material["doubleSided"] and
+                        len(array(far["indices"]))<len(array(mesh["primitives"][0]["indices"])),
+                        "native botanical atlas must be a lower-cost replacement mesh")
+                continue
             require(mesh["name"].startswith("Grass_") and level["mesh"] not in drawn and
                     0<level["maxPixels"]<=256,"grass LOD must replace its parent only at distance")
             source=mesh["primitives"][0]

@@ -115,12 +115,17 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
         const float phase=6.2831853f*shootUnit(seed,4);
         const auto radial=shootRadial(tangent,phase);
         const float woodRadius=wood.startRadiusCm+(wood.endRadiusCm-wood.startRadiusCm)*t;
-        const float length=woodRadius*1.8f+form.woodCm*(1.4f+.7f*shootUnit(seed,5));
+        // Spread the support over the authored cluster envelope. Leaf size
+        // belongs to the species and stays unchanged as its crown grows.
+        const bool broad=form.widthCm>=.5f;
+        const float envelope=float(cluster.radiusCm);
+        const float length=woodRadius*1.8f+std::max(form.woodCm*(1.4f+.7f*shootUnit(seed,5)),
+            broad?envelope*(.75f+.30f*shootUnit(seed,12)):0.f);
         const auto direction=normalize(tangent*.58f+radial*.95f);
         const auto middle=anchor+direction*(length*.50f);
         const auto end=middle+normalize(direction+shootRadial(direction,phase+.9f)*.34f)*(length*.50f);
         const uint32_t axis=uint32_t(layout.shoots.size());
-        const float radius=std::clamp(form.woodCm*.025f,.09f,.42f);
+        const float radius=std::clamp(std::max(form.woodCm*.025f,length*.009f),.09f,.82f);
         layout.shoots.push_back({seed,cluster.parentBranch,-1,t,0.f,anchor,middle,end,radius,radius*.42f});
         ++occupied[owner];
         const int children=2+int(shootUnit(seed,6)*2);
@@ -138,12 +143,32 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
                 lateralForm.habit=ShootHabit::Alternate;
                 lateralForm.woodCm*=form.habit==ShootHabit::Spur?3.f:1.55f;
             }
-            const float growth=lateralForm.woodCm*(.72f+.55f*shootUnit(id,2));
+            const float growth=std::max(lateralForm.woodCm*(.72f+.55f*shootUnit(id,2)),broad?envelope*.34f:0.f);
             const auto mid=base+heading*(growth*.48f);
             const auto tip=mid+normalize(heading+stem*.23f)*(growth*.52f);
             const uint32_t lateral=uint32_t(layout.shoots.size());
             layout.shoots.push_back({id,cluster.parentBranch,int32_t(axis),t,station,base,mid,tip,radius*.48f,radius*.19f});
-            if(cluster.variation%1000<settings.leafCoveragePermille)attachShootLeaves(layout,lateral,lateralForm);
+            const bool foliated=cluster.variation%1000<settings.leafCoveragePermille;
+            if(foliated)attachShootLeaves(layout,lateral,lateralForm);
+            // Slender fruiting / extension wood occupies alternating sides
+            // of a broadleaf lateral. A small isolated bud has no satellites.
+            if(broad&&envelope>1.3f*form.woodCm){
+                const int satellites=form.habit==ShootHabit::Opposite?1:2;
+                for(int k=0;k<satellites;++k){
+                    const uint64_t bud=detail::mix64(id^uint64_t(k+1)*0xd6e8feb86659fd93ULL);
+                    const float u=.34f+.40f*k+.12f*shootUnit(bud,1);
+                    const auto root=arborShootPoint(layout.shoots[lateral],u);
+                    const auto out=shootRadial(heading,phase+2.39996323f*(k+child));
+                    const auto ray=normalize(heading*.48f+out+V3{0,form.habit==ShootHabit::Pendulous?-.6f:.15f,0});
+                    const float extent=lateralForm.woodCm*(.67f+.48f*shootUnit(bud,2));
+                    const auto elbow=root+ray*(extent*.52f);
+                    const auto terminal=elbow+normalize(ray+heading*.22f)*(extent*.48f);
+                    const uint32_t ordinal=uint32_t(layout.shoots.size());
+                    layout.shoots.push_back({bud,cluster.parentBranch,int32_t(lateral),t,u,
+                        root,elbow,terminal,radius*.23f,radius*.09f});
+                    if(foliated)attachShootLeaves(layout,ordinal,lateralForm);
+                }
+            }
         }
     }
     return layout;
