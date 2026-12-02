@@ -389,6 +389,7 @@ struct Bench {
     std::function<void(gfx::Device::CaptureFn)> readOutput;
     int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
     bool sequencePending=false, ownsFrame=true;
+    int drawableCaptureWidth=0,drawableCaptureHeight=0; // mobile drawable may exceed internal HDR size
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
     FrameStalls stalls;             // --walk (or AIVERSE_FRAME_STALLS=1): frames > 25 ms with their owner-thread breakdown
@@ -553,9 +554,12 @@ struct Bench {
                 report.set("windRigMaterials",Json::number(int64_t(modelWindRig.materials)));
             }
             stalls.configure(options.walk);
-            streaming.stalls=&stalls;vivid.stalls=&stalls;
+            streaming.stalls=&stalls;
             streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+#ifdef AIVERSE_BENCH_VIVID
+            vivid.stalls=&stalls;
             vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
+#endif
             additions.collectCollision=options.walk;
             additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
             streamedStatic.load(config,streaming,collectShadows || config.has("dynamicGI") || config.has("luma"),options.walk);
@@ -729,6 +733,13 @@ struct Bench {
             report.set("loadAndUploadMs",Json::number(ms(start,Clock::now())));
             const auto& optim=config["modelOptimization"];
             renderer.setLodDiagnosticsEnabled(true);
+            const double heroBudget = optim["rigidHeroTriangleBudget"].toDouble(0);
+            if (!std::isfinite(heroBudget) || heroBudget < 0 || heroBudget > UINT32_MAX || heroBudget != std::floor(heroBudget))
+                throw std::runtime_error("invalid rigidHeroTriangleBudget");
+            const double heroRadius = optim["rigidHeroRadiusMetres"].toDouble(0);
+            if (!std::isfinite(heroRadius) || heroRadius < 0 || heroRadius > 1e5)
+                throw std::runtime_error("invalid rigidHeroRadiusMetres");
+            renderer.setRigidHeroTriangleBudget(uint64_t(heroBudget),float(heroRadius));
             renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
             renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
             renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
@@ -1343,7 +1354,8 @@ struct Bench {
             report.set("cameraUnderwater",Json::fromBool(water.underwater().submerged));
             report.set("underwaterBlend",Json::number(double(post.underwater().blend)));
             auto cb=[this](int w,int h,std::vector<uint8_t> px){
-                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid capture");return;}
+                if(w!=(drawableCaptureWidth?drawableCaptureWidth:width)||h!=(drawableCaptureHeight?drawableCaptureHeight:height)||
+                   px.size()!=size_t(w)*size_t(h)*4){fail("invalid capture");return;}
                 std::ofstream f(options.capture,std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";
                 for(size_t i=0;i<px.size();i+=4)f.write(reinterpret_cast<const char*>(px.data()+i),3);
                 captured=bool(f);if(!captured)fail("cannot write capture");
@@ -1385,6 +1397,8 @@ struct Bench {
             r.set("cameraModelTriangles",Json::number(int64_t(renderer.profile().cameraModelTriangles)));
             r.set("sunShadowModelTriangles",Json::number(int64_t(renderer.profile().triangles[0])));
             Json cameraLods=Json::array();for(auto n:stats.cameraLodNodes)cameraLods.push(Json::number(int64_t(n)));r.set("cameraLodNodes",cameraLods);
+            r.set("rigidHeroTriangles",Json::number(int64_t(stats.rigidHeroTriangles)));
+            r.set("rigidHeroDenials",Json::number(int64_t(stats.rigidHeroDenials)));
             r.set("cameraShadowLimitedLod",Json::number(int64_t(stats.cameraShadowLimitedLod)));
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));

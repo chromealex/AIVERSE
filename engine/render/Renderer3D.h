@@ -481,6 +481,7 @@ enum DrawFlags : uint32_t {
 };
 
 struct ModelRenderStats {
+    uint64_t rigidHeroTriangles = 0, rigidHeroDenials = 0;
     uint64_t nodes = 0, culledNodes = 0, lodNodes[4] = {};
     // Main-camera source nodes only; excludes shadow/reflection repetitions.
     uint64_t cameraLodNodes[4] = {};
@@ -2146,6 +2147,12 @@ public:
     void setLodDiagnosticsEnabled(bool enabled) { lodDiagnosticsEnabled_ = enabled; }
     const LodDebugSample& lodDebugSample() const { return lodDebugSample_; }
     void setModelLodEnabled(bool enabled) { modelLodEnabled_=enabled; }
+    // Per-view LOD0 triangle allowance for ordinary independent-shadow rigid
+    // chains. Zero preserves authored selection. Shadows use at most LOD1.
+    void setRigidHeroTriangleBudget(uint64_t triangles, float radiusMetres=0) {
+        rigidHeroTriangleBudget_ = triangles;
+        rigidHeroRadius_ = std::isfinite(radiusMetres) ? std::max(radiusMetres, 0.f) : 0.f;
+    }
     bool modelLodEnabled() const { return modelLodEnabled_; }
     // Relative screen-size band around each threshold; 0 restores instant switches.
     void setModelLodFadeWidth(float width) { modelLodFadeWidth_=std::clamp(width,0.0f,0.49f); }
@@ -2748,6 +2755,8 @@ private:
     bool gpuAuthoredDrawEnabled_ = true;
     bool modelCullingEnabled_ = true, modelInstancingEnabled_ = true;
     bool auxiliaryModelPass_ = false;
+    uint64_t rigidHeroTriangleBudget_=0;
+    float rigidHeroRadius_=0;
     bool profiling_=false,modelLodEnabled_=true;
     uint64_t lodDebugTarget_ = 0;
     bool modelLodReportEnabled_ = false;

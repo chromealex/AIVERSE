@@ -1891,8 +1891,36 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             const bool opaque = d.tint.w>=.99f && d.dissolve<=0 && !transparentItem(d.flags) &&
                 std::none_of(mats.begin(),mats.end(),[](const Material& mat){return alphaBlended(mat.alpha) || mat.transparent;});
             const float fadeWidth = opaque && !m->geometry && matQuality_!=MaterialQuality::Low ? modelLodFadeWidth_ : 0;
+            if (independentLod && d.lodLevel < 0 && rigidHeroTriangleBudget_ && rigidHeroRadius_ > 0) {
+                // Distance to the transformed section bounds. An elongated section
+                // can come close at either end while its centre is still distant.
+                const float3 half = (lodMax - lodMin) * .5f;
+                const float3 offset = camPos_ - nodeWorld.transformPoint((lodMin + lodMax) * .5f);
+                const auto axisGap = [&](int row, float delta) {
+                    const float extent = std::fabs(nodeWorld.at(row,0))*half.x +
+                        std::fabs(nodeWorld.at(row,1))*half.y + std::fabs(nodeWorld.at(row,2))*half.z;
+                    return std::max(0.f, std::fabs(delta) - extent);
+                };
+                const float distance = length(float3{axisGap(0,offset.x),axisGap(1,offset.y),axisGap(2,offset.z)});
+                if (distance > 0)
+                    pixels = std::min(pixels,baseMesh.lods.front().maxPixels * rigidHeroRadius_ / distance);
+            }
             lodBlend=d.lodLevel>=0?forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel)
                                    :selectModelLod(node.mesh,baseMesh.lods,pixels,fadeWidth);
+            if (independentLod && d.lodLevel < 0 && rigidHeroTriangleBudget_ != 0) {
+                if (shadowLodMesh == node.mesh) shadowLodMesh = baseMesh.lods.front().mesh;
+                if (lodBlend.mesh == node.mesh) {
+                    uint64_t triangles = 0;
+                    for (const auto& primitive : baseMesh.primitives) triangles += primitive.indexCount / 3;
+                    const uint64_t spent = modelStats_.rigidHeroTriangles;
+                    if (nodeView && spent <= rigidHeroTriangleBudget_ && triangles <= rigidHeroTriangleBudget_ - spent) {
+                        modelStats_.rigidHeroTriangles += triangles;
+                    } else {
+                        lodBlend = forcedModelLod(node.mesh, baseMesh.lods, 1);
+                        if (nodeView) ++modelStats_.rigidHeroDenials;
+                    }
+                }
+            }
             meshIndex=lodBlend.mesh;level=lodBlend.level;
             // This extra camera-only LOD selection is a diagnostic, not
             // part of rendering. Avoid doing it on every frame when the

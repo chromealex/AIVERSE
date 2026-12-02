@@ -16,13 +16,22 @@
     "docs/evidence/arbor-bark-specimens/vine-macro.png",
     "docs/evidence/arbor-bark-specimens/vine-overview.png",
     "docs/features/arbor-bark-specimens.json",
-    "tools/renderbench/bark_specimens.py"
+    "tools/renderbench/bark_specimens.py",
+    "tools/renderbench/bark_mobile.py",
+    "tools/renderbench/ios/CMakeLists.txt",
+    "tools/renderbench/ios/main.mm",
+    "docs/agent-handoffs/arbor-bark-mobile.md",
+    "apps/renderbench/Bench.h",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "tools/renderbench/measure_bark_mobile.py",
+    "tools/renderbench/verify_bark_mobile.py"
   ],
   "traits": {
     "editable": false,
     "visible": true,
     "simulation": false,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {
@@ -42,8 +51,8 @@
       ]
     },
     "native_api": {
-      "status": "not_applicable",
-      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "status": "not_run",
+      "note": "Renderer3D opt-in independent rigid LOD hero triangle budget under device validation.",
       "evidence": [
         "docs/agent-handoffs/arbor-bark-specimens.md"
       ]
@@ -91,8 +100,8 @@
       ]
     },
     "performance": {
-      "status": "pass",
-      "note": "Eight fixed-camera GPU runs, 60 measured frames each.",
+      "status": "not_run",
+      "note": "iPhone local LOD, shadow submissions and round-trip frame budget under verification.",
       "evidence": [
         "docs/agent-handoffs/arbor-bark-specimens.md",
         "docs/evidence/arbor-bark-specimens/measurements.json"
