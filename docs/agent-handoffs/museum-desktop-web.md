@@ -57,3 +57,15 @@ on cd63d6abd, which is recorded in its negative test receipt. After correction,
 Metal again records oak tier 2. See docs/evidence/museum-oak-density-metal-final.json
 and docs/evidence/museum-oak-trunk-comparison.jpg (same lateral camera and light).
 The local Apple Silicon archive passed unzip integrity after the material update.
+
+Museum gallery visual review, 2026-12-03. Geometry stage 4f48c8d26 closes
+the railing ends and smooths ceiling materials. Stage
+6df98d998c4b098f4df74d585b859006563318d5 restores source iris fibre detail
+for Ada and Taro, updates the roof, doorway residency, emitter radius, GI
+probe placement, macro specimens and the homepage loop. Matched native Metal
+captures and measurements are in docs/evidence/museum-review-20261203.
+The material baker regression test command and its output are recorded in
+materials-test.json in that directory. The native showcase decodes to 1800
+frames at 1280x720. The updated Windows archive has no Windows runtime
+verification in this stage. Integration still requires resolving PR #289
+against main and running the combined-tree gates.

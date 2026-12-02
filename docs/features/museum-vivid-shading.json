@@ -35,7 +35,8 @@
    "status": "not_run",
    "note": "Hair Marschner R/TRT/TT + Kajiya-Kay diffuse on a key light, card fringes, procedural lashes, eye caustic/veins/dome refraction, skin via the universal subsurface block, mouth occlusion, alive idle face. Built and rendered on Linux (GL llvmpipe, Vulkan lavapipe); Metal NOT run.",
    "evidence": [
-    "docs/handoffs/museum-vivid-shading-2026-11-30.md"
+    "docs/handoffs/museum-vivid-shading-2026-11-30.md",
+    "docs/evidence/museum-review-20261203/review.json"
    ]
   },
   "architecture": {
@@ -165,6 +166,6 @@
   "studio_methods": []
  },
  "test_reports": [
-  "docs/evidence/museum-review-20261203/review.json"
+  "docs/evidence/museum-review-20261203/materials-test.json"
  ]
 }
