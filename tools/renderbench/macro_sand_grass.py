@@ -526,7 +526,11 @@ def build(out):
     to_sun=unit(np.asarray(sun_direction))
     side=unit(np.cross(to_sun,[0.,1.,0.]))
     # Leave an opening beside the blade for the solar disc in the clouded sky.
-    backlit=cam("08_backlit_blade_and_sun",target-.032*to_sun+.0036*side,target+.0012*side,36)
+    aim=target+.0012*side
+    # Hold the blade framing while resolving the half-degree disc through the tilted lens.
+    lens_ratio=np.tan(np.deg2rad(18.))/np.tan(np.deg2rad(16.))
+    eye=aim+lens_ratio*(-.032*to_sun+.0024*side)
+    backlit=cam("08_backlit_blade_and_sun",eye,aim,32)
     backlit["near"]=.0002
     cameras = [
         cam("01_path", (centre(1.68)+.34,.32,1.68), (centre(-4.)-.60,.22,-4.), 52),
