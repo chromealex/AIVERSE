@@ -1871,7 +1871,13 @@
           "textEn": "Validate remaining GPU cases and integrate after development.",
           "target": null
         }
-      ]
+      ],
+      "cover": {
+        "src": "docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
+        "caption": "Реальный кадр из экспериментальной сцены MACRO: трава и физическое солнце.",
+        "captionEn": "Actual frame from the experimental MACRO scene: grass and the physical sun.",
+        "approved": false
+      }
     },
     {
       "id": "navigation",

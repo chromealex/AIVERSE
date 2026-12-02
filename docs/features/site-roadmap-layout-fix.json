@@ -3,12 +3,21 @@
   "id": "site-roadmap-layout-fix",
   "owner": "build",
   "changed_paths": [
-    "docs/features/site-roadmap-layout-fix.json",
     "docs/agent-handoffs/site-roadmap-layout-20261202.md",
-    "site/style.css",
-    "tools/site/render.py",
+    "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
+    "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
+    "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
+    "docs/evidence/macro-sand-grass-20261202/root-soil-low-comparison.webp",
+    "docs/evidence/macro-sand-grass-20261202/sand-distance.webp",
+    "docs/evidence/macro-sand-grass-20261202/shaft-performance.webp",
+    "docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
+    "docs/features/site-roadmap-layout-fix.json",
     "site/demo-player.js",
-    "tests/site_web_demos.py"
+    "site/style.css",
+    "tests/site_web_demos.py",
+    "tools/site/render.py"
   ],
   "traits": {
     "editable": false,
@@ -19,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Roadmap layout, shared popup and explicit/current-deployment demo URL handling implemented. Live WASM runtime failure remains unverified.",
+      "note": "Roadmap layout, shared popup and explicit/current-deployment demo URL handling implemented. Live WASM runtime failure remains unverified. Added a current-development MACRO section and three verified-scope diary entries.",
       "evidence": [
         "tools/site/render.py",
         "site/style.css",
@@ -116,13 +125,18 @@
       ]
     },
     "documentation": {
-      "status": "not_applicable",
-      "note": "No change to the engine or developer-facing documentation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Added a branch-status MACRO system and three bilingual diary entries with existing native captures; no engine release claim.",
+      "evidence": [
+        "docs/devlog/systems.json",
+        "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
+        "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
+        "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Draft branch only; MAIN integrator must verify, squash and run site publisher. AIVERSE-PACKAGES viewer runtime also requires live verification.",
+      "note": "Owner requested direct publication. Site build, main squash and Pages deployment still pending; actual WASM runtime still unverified.",
       "evidence": [
         "docs/agent-handoffs/site-roadmap-layout-20261202.md"
       ]
