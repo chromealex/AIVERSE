@@ -149,26 +149,88 @@ class Geometry:
     def data(self):
         return group(self.p,self.n,self.uv,self.i)
 
-    def shoot(self, shoot, tile):
+    def shoot(self, shoot, tile, parent_radius=0., collar=False, spur=False, bud=False):
         path=np.stack((shoot["base"],shoot["mid"],shoot["tip"]))
+        lengths=np.linalg.norm(np.diff(path,axis=0),axis=1)
         tangents=unit(np.diff(path,axis=0))
-        tangent=unit(np.stack((tangents[0],tangents.sum(0),tangents[1])))
-        reference=np.eye(3)[np.argmin(abs(tangent[1]))]
-        side=unit(np.cross(tangent,reference))
-        cross=np.cross(tangent,side)
+        mid=unit(tangents.sum(0))
+        reference=np.eye(3)[np.argmin(abs(mid))]
+        # Keep the original three geometric proof rings at indices 0,7,14.
+        # Extra rings share the original piecewise-linear native shoot centre.
+        stations=[0.,.5,1.]
+        insertion=min(.28,max(.014,parent_radius/max(1e-8,2*lengths[0])))
+        if collar:
+            stations.extend((insertion,insertion+min(.12,shoot["r0"]*2.7/(2*lengths[0]))))
+        if spur:
+            stations.extend((.74,.81,.88,.94))
+        station=np.array(stations)
+        half=(station>.5).astype(int);fraction=2*station-half
+        centre=path[half]+fraction[:,None]*(path[half+1]-path[half])
+        tangent=unit((1-fraction[:,None])*np.array([tangents[0],mid])[half]+
+                     fraction[:,None]*np.array([mid,tangents[1]])[half])
+        side=unit(np.cross(tangent,reference));cross=np.cross(tangent,side)
         theta=np.arange(7)*np.pi/3.
         n=np.cos(theta)[None,:,None]*side[:,None]+np.sin(theta)[None,:,None]*cross[:,None]
-        radii=np.linspace(shoot["r0"],shoot["r1"],3)
-        pos=path[:,None]+n*radii[:,None,None]
-        distance=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
-        uv=np.stack((radii[:,None]*theta/tile[0],
-                     np.broadcast_to(distance[:,None]/tile[1],(3,7))),axis=2)
+        radii=shoot["r0"]+(shoot["r1"]-shoot["r0"])*station
+        radius=np.broadcast_to(radii[:,None],(len(station),7)).copy()
+        wood=np.ones((len(station),7,4))
+        phase=(int(shoot["id"])%997)/997*2*np.pi
+        if collar:
+            # Greater shoulder on the lower side of the junction. The raised
+            # neck tapers into the actual child axis, without an internal cap.
+            radius[3]*=1.48+.22*np.cos(theta+phase)
+            radius[4]*=1.09
+            wood[3,:,:3]=(.79,.71,.62)
+        if spur:
+            # Perennial larch short shoots retain overlapping scale bases near
+            # the terminal needle rosette. Follow the measured leaf stations.
+            for index,scale in zip(range(len(station)-4,len(station)),(1.32,2.50,2.05,2.62)):
+                # A woody larch spur retains scale bases from several seasons.
+                # Its mm-scale node can be much wider than this year's shoot.
+                radius[index]=np.maximum(radius[index],.00062)*scale*(1+.12*np.cos(2*theta+phase))
+                wood[index,:,:3]=(.24,.18,.13) if scale>2.3 else (.40,.31,.22)
+            radius[2]=np.maximum(radius[2]*1.28,.00049)
+            wood[2,:,:3]=(.71,.57,.45)
+        pos=centre[:,None]+n*radius[:,:,None]
+        order=np.argsort(station)
+        ring_pos=pos[order]
+        along=np.gradient(ring_pos,axis=0)
+        circum=-np.sin(theta)[None,:,None]*side[:,None]+np.cos(theta)[None,:,None]*cross[:,None]
+        normals=np.empty_like(n)
+        normals[order]=unit(np.cross(circum[order],along))
+        distance=lengths[0]*half+fraction*lengths[half]
+        uv=np.stack((radius*theta/tile[0],np.broadcast_to(distance[:,None]/tile[1],radius.shape)),axis=2)
         start=len(self.p)
-        self.p.extend(pos.reshape(-1,3));self.n.extend(n.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
-        for ring in range(2):
-            for i in range(start+ring*7,start+ring*7+6):
-                self.i.extend(((i,i+1,i+7),(i+1,i+8,i+7)))
-        return start
+        self.p.extend(pos.reshape(-1,3));self.n.extend(normals.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
+        woody_scales=[]
+        for low,high in zip(order,order[1:]):
+            woody_scales.extend([spur and station[high]>=.81]*12)
+            for k in range(6):
+                a=start+low*7+k;b=start+high*7+k
+                self.i.extend(((a,a+1,b),(a+1,b+1,b)))
+        colours=wood.reshape(-1,4)
+        if bud:
+            # Close the native maple tip with its terminal bud. Two offset,
+            # overlapping scale shoulders break the silhouette below the apex.
+            length=np.clip(4.1*shoot["r0"],.0022,.0055)
+            direction=tangents[1]
+            last=start+14
+            for fraction,scale,tint in ((.21,1.9,(.70,.47,.35)),(.64,1.55,(.65,.29,.26))):
+                width=max(shoot["r1"],length*.18)*scale*(1+.10*np.cos(2*theta+phase))
+                base=path[2]+direction*length*fraction
+                ring=base+n[2]*width[:,None]
+                at=len(self.p)
+                self.p.extend(ring);self.n.extend(unit(n[2]+direction*(fraction-.3)))
+                self.uv.extend(np.stack((width*theta/tile[0],np.full(7,(distance[2]+fraction*length)/tile[1])),axis=1))
+                colours=np.vstack((colours,np.tile((*tint,1.),(7,1))))
+                for k in range(6):self.i.extend(((last+k,last+k+1,at+k),(last+k+1,at+k+1,at+k)))
+                last=at
+            woody_scales.extend([True]*30)
+            tip=len(self.p);self.p.append(path[2]+direction*length);self.n.append(direction)
+            self.uv.append([.5,(distance[2]+length)/tile[1]])
+            colours=np.vstack((colours,[.70,.37,.31,1.]))
+            self.i.extend((last+k,last+k+1,tip) for k in range(6))
+        return start,colours,woody_scales
 
     def blade(self, joint, base, forward, side, length, width, collar_v, species, envelope):
         side=unit(side-forward*np.dot(side,forward))
@@ -428,12 +490,29 @@ def load_terra_tree(species="apple", *, detail="hero"):
     if species=="apple":settle_root_flare(pos,n,owner==0)
     old_stages,bark=bark_chart(pos,n,uv,wood,owner)
     stems=Geometry();offset=len(bark["position"])
-    wood_proof=[]; shoot_stages=[]
-    for s in shoots:
+    wood_proof=[]; shoot_stages=[]; tint=[]; collars=[]
+    # Maple has a dense broadleaf shell; reserve a fixed number of native
+    # laterals for close collar detail. Their selection is seed-stable.
+    laterals=np.flatnonzero(shoots["parent"]>=0)
+    if species=="maple":
+        laterals=laterals[np.argsort(shoots["id"][laterals],kind="stable")[:112]]
+    detailed=set(map(int,laterals)) if species in ("larch","maple") else set()
+    # A true larch whorl comes from the native short-shoot attachment
+    # inventory. Long extensions carry separated solitary needles.
+    leaf_counts=np.bincount(rows["shoot"].astype(int),minlength=len(shoots))
+    spurs=set(map(int,np.flatnonzero(leaf_counts>=30))) if species=="larch" else set()
+    for idx,s in enumerate(shoots):
         stage=wood_stage(2*s["r0"])
-        first=len(stems.i)
-        start=stems.shoot(s,WOOD_TILES[stage])
-        shoot_stages.extend([stage]*(len(stems.i)-first))
+        parent=int(s["parent"])
+        parent_radius=0.
+        if parent>=0:
+            previous=shoots[parent]
+            parent_radius=previous["r0"]+(previous["r1"]-previous["r0"])*s["parentStation"]
+        collar=idx in detailed
+        start,colours,scales=stems.shoot(s,WOOD_TILES[stage],parent_radius,collar,collar and idx in spurs,collar and species=="maple")
+        tint.extend(colours)
+        if collar:collars.append(idx)
+        shoot_stages.extend(3 if scale else stage for scale in scales)
         wood_proof.append([int(s["owner"]),int(s["parent"]),float(s["parentStation"]),offset+start])
     stem=stems.data()
     stem["indices"]+=offset
@@ -514,10 +593,10 @@ def load_terra_tree(species="apple", *, detail="hero"):
         vertices,indices=np.unique(tri,return_inverse=True)
         a=spray[vertices]
         sprigs[role]=group(a[:,:3],a[:,3:6],a[:,6:8],indices.reshape(-1,3))
-    return dict(bark=bark,barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+    return dict(bark=bark,barkTint=np.vstack((np.ones((offset,4)),np.asarray(tint))),barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
                 species=species,triangles=triangles,heroOwner=int(s["owner"]),
                 attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
-                geometryProof=dict(shoots=wood_proof,leaves=proof),shootCount=len(shoots))
+                geometryProof=dict(shoots=wood_proof,leaves=proof,shootCollars=collars,shortShoots=sorted(spurs.intersection(detailed))),shootCount=len(shoots))
 
 
 def load_terra_apple():

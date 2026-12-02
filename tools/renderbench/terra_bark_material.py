@@ -186,8 +186,11 @@ def build_shoot_materials(out, tex, species):
     light=mature.mean(2)
     detail=light-np.roll(light,1,1)
     results=[]
-    for stage,role in ((1,"branch"),(2,"shoot")):
-        tile=WOOD_TILES[stage]
+    roles=["branch","shoot"]
+    if species in ("larch","maple"):
+        roles.append("spur" if species=="larch" else "bud")
+    for stage,role in enumerate(roles,1):
+        tile=WOOD_TILES[min(stage,2)]
         young=stage==2
         tint=np.array(TWIG_PIGMENT[species],np.float32)
         color=(.18 if young else .66)*mature+(.82 if young else .34)*tint
@@ -195,6 +198,15 @@ def build_shoot_materials(out, tex, species):
         color+= (.095 if young else .04)*pore[...,None]
         bound=.000045 if young else min(.00032,BARK[species].displacement*.36)
         h=np.rint(255*np.clip(.5+.18*axial+.12*pore+(.20 if young else .78)*(light-light.mean()),0,1))/255
+        if role=="spur":
+            # Mature scale bases on larch spurs are dark, ridged cork.
+            color=mature*np.array([.58,.44,.33])
+            bound=.00012
+            h=np.rint(255*np.clip(.50+(light-light.mean())*1.1,0,1))/255
+        if role=="bud":
+            # Dormant/terminal maple scales carry anthocyanin under their wax.
+            color=np.array([.36,.14,.12])*(.80+.42*light[...,None])
+            bound=.000026
         height=(h*2-1)*bound
         dx=(np.roll(height,1,1)-np.roll(height,-1,1))*512/(2*tile[0])
         dy=(np.roll(height,1,0)-np.roll(height,-1,0))*512/(2*tile[1])
@@ -204,7 +216,7 @@ def build_shoot_materials(out, tex, species):
             name=f"terra_{species}_{role}_{channel}.png"
             Image.fromarray(np.uint8(np.rint(255*np.clip(data,0,1)))).save(dest/name)
             return tex("textures/"+name)
-        rough=(.68 if young else .82)+.04*axial
+        rough=(.50 if role=="bud" else .85 if role=="spur" else .68 if young else .82)+.04*axial
         orm=save("orm",np.stack((.97-.07*pore,rough,np.zeros_like(h)),axis=2))
         results.append(dict(name=f"Terra {species} {role} bark",alphaMode="OPAQUE",doubleSided=False,
             pbrMetallicRoughness=dict(baseColorTexture=save("basecolor",color),

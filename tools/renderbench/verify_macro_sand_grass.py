@@ -182,6 +182,31 @@ def check_tree(scene, model, recipe, manifest, array):
             verts=np.concatenate([array(p["indices"]).reshape(-1,3) for p in primitives])
             require(any(model["materials"][p["material"]]["name"]==f"Terra {species} shoot bark"
                         for p in primitives),"young periderm genuinely drawn")
+            from terra_bark_material import WOOD_TILES
+            for part in primitives[1:]:
+                wood=model["materials"][part["material"]]
+                role=wood["name"].split()[-2]
+                chart=wood["extras"]["aiverseMacro"]
+                tile=WOOD_TILES[1 if role=="branch" else 2]
+                require(tuple(chart["tileMetres"])==tile and
+                        0<chart["maxDisplacementMetres"]<=.00032,"young wood metric calibration")
+                def texture(info):
+                    uri=model["images"][model["textures"][info["index"]]["source"]]["uri"]
+                    with Image.open(scene/uri) as bitmap:return np.asarray(bitmap).copy()
+                h=texture(chart["heightTexture"]).astype(float)
+                n=texture(wood["normalTexture"])
+                require(h.shape==(512,512) and n.shape==(512,512,3),"young wood physical maps")
+                h=(2*h/255-1)*chart["maxDisplacementMetres"]
+                du=(np.roll(h,1,1)-np.roll(h,-1,1))*512/(2*tile[0])
+                dv=(np.roll(h,1,0)-np.roll(h,-1,0))*512/(2*tile[1])
+                slopes=np.stack((du,dv,np.ones_like(h)),axis=2)
+                expected=np.rint(127.5*(1+slopes/np.linalg.norm(slopes,axis=2,keepdims=True)))
+                require(np.max(np.abs(n-expected))<=1,"young bark tangent normal and height disagree")
+            if species in ("larch","maple"):
+                role="spur" if species=="larch" else "bud"
+                require(tree["geometryProof"]["shootCollars"] and
+                        any(model["materials"][p["material"]]["name"]==f"Terra {species} {role} bark"
+                            for p in primitives),"native woody terminal structure")
         require(len(verts)==spec["triangles"] and len(verts)>0 and verts.max()<len(pos)
                 and np.isfinite(pos).all() and np.isfinite(array(attrs["TEXCOORD_0"])).all()
                 and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
@@ -514,7 +539,8 @@ def assets(scene):
     quartz_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["sandProfile"]]
     earth_names=[mat["name"] for mat in g["materials"] if mat.get("extras",{}).get("aiverseMacro")==m["soilProfile"]]
     require(groups[:2]==[dict(label="Sand",materials=quartz_names), dict(label="Soil",materials=earth_names)]
-            and groups[2:]==[dict(label="Bark",materials=[m["tree"]["materials"]["bark"]]),
+            and groups[2:]==[dict(label="Bark",materials=[m["tree"]["materials"]["bark"],
+                                *(mat["name"] for mat in g["materials"] if mat["name"].endswith(" bark") and mat["name"]!=m["tree"]["materials"]["bark"])]),
                             *([dict(label="Leaves",materials=[m["tree"]["materials"][k] for k in ("leaf","leafLight","leafMature")])] if m["tree"]["individualLeaves"] else [])]
             and off["reviewGrainGroups"]==groups,"real granular review groups")
     for profile,pattern in ((m["sandProfile"],"sedimentLight"),(m["soilProfile"],"sedimentDark")):
