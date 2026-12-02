@@ -575,7 +575,35 @@ static void testFineHeight(){
     assert(changed>50&&sloped>50);
     std::puts("MACRO procedural sub-texel relief CPU depth, slope, period and far fade PASS");
 }
+// Enclose the thinnest fibres, tall inclusions and prism caps in the exact
+// chart disk used to reject a candidate before sampling either texture.
+static void testTiltedGrainBroadPhase(){
+    size_t count=0;double worstDisk=0,worstHeight=0;
+    for(uint8_t layout:{2,5,7,8,9,10})
+    for(float h:{.025f,.15f,.46f,1.6f})
+    for(float minor:{.025f,.23f,.46f})
+    for(float angle:{0.f,.3f,.9f,1.4f})
+    for(int orientation=0;orientation<8;++orientation){
+        const float radius=.46f;
+        const float azimuth=orientation*.7853981634f;
+        const float3 normal={std::sin(angle)*std::cos(azimuth),std::sin(angle)*std::sin(azimuth),std::cos(angle)};
+        const GrainSupportFrame frame(normal,radius,h,layout);
+        for(int lat=0;lat<=16;++lat)for(int lon=0;lon<128;++lon){
+            const float phi=lon*.0490873852f, theta=lat*.0981747704f;
+            const float ring=crystalLayout(layout)?1.f:std::cos(theta);
+            const float x=radius*ring*std::cos(phi),y=minor*ring*std::sin(phi);
+            const float3 local={.6f*x-.8f*y,.8f*x+.6f*y,h*std::sin(theta)};
+            auto p=rotateGrainSupport(local,frame.support,1);
+            const double disk=std::hypot(p.x,p.y)*frame.horizontal/radius,top=p.z*frame.vertical/h;
+            worstDisk=std::max(worstDisk,disk);worstHeight=std::max(worstHeight,top);++count;
+            assert(disk*disk<=1.00001&&top<=1.000005);
+        }
+    }
+    std::printf("MACRO tilted envelopes samples=%zu maxRadiusRatio=%.9f maxHeightRatio=%.9f\n",count,worstDisk,worstHeight);
+}
+
 int main(){
+    testTiltedGrainBroadPhase();
     testDenseBed();
     testFineHeight();
     testVariedLayout();

@@ -735,11 +735,12 @@ physical-parameter provenance checks still apply.
 `intersectCompositeRelief` first finds the nearest positive continuous
 substrate hit. Each candidate grain uses the signed, footprint-filtered
 height at its stable canonical centre. Clip its upper ellipsoid radius
-to the remaining `maxDisplacementMetres` above that anchor. Recenter
-the quadratic ray at the anchor plane to avoid a large vertical offset
-in the ellipsoid equation. Grain axes remain aligned to the original
-chart, not tilted by the local slope. Use the closest positive hit of
-the union; never add two independently resolved depths.
+to the remaining `maxDisplacementMetres` above that anchor. Evaluate the material tangent normal at the same jittered site, including
+normal scale and RG reconstruction for BC5. The inverse Jacobian of the
+calibrated metric UV chart supplies its world axes and mirror parity. Rotate
+the seeded grain frame toward that site normal for view and local sunlight
+rays. Bound the rotated solid by its original projected disk and displacement
+envelope. The closest positive hit of the substrate and grains owns depth.
 
 The swept projected ray interval uses the smaller of the displacement cap
 and the sum of the footprint-filtered substrate bound and the visible grain
@@ -756,9 +757,9 @@ admission and view-angle/float precision guards remain in effect.
 PBR shader. The 112-byte U6 is unchanged; shape.w is the total displacement
 bound, grain.w the authored grain upper radius. Reuse tex13 for the
 resident signed RG16 chart and the stable material-cell seed. Only grain
-winners use grain-local pigment and rotate the already evaluated normal-map
-normal onto their ellipsoid normal. Substrate winners preserve the normal
-map once. One depth output and source-gradient PBR sampling are retained.
+winners use grain-local pigment and transfer the difference between the
+fragment normal and the site normal to the geometric hit normal. Substrate
+winners preserve their ordinary normal-map evaluation. One depth output and source-gradient PBR sampling are retained.
 
 Granular Macro2 or profiles outside analytic grain admission can use
 height-only mode 3. Missing/stale normal-derived resources retain the
