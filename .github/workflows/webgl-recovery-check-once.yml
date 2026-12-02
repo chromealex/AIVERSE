@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 654403c4ece583a80c800bfe0de165dec5ae04a5
+          ref: 50d5e49b0643e9bfa3c0516927641f058b76746e
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 654403c4ece583a80c800bfe0de165dec5ae04a5
+          ref: 50d5e49b0643e9bfa3c0516927641f058b76746e
           sparse-checkout: |
             site/demo-player.js
             site/style.css
