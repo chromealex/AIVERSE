@@ -601,5 +601,5 @@
       "studio.materialPreview"
     ]
   },
-  "test_reports": []
+  "test_reports": ["docs/evidence/macro-graph-paired-metal-demo-20261202.json"]
 }
