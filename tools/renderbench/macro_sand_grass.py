@@ -20,7 +20,7 @@ SEED = 20261201
 SAND_TILE = (1./32., 1./32.)
 ROOT_DEPTH = .0008
 SOIL_RELIEF = .00055
-SOIL_CELL = .000070
+SOIL_CELL = .000034
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
@@ -357,13 +357,13 @@ def build(out):
                                         minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
     soil_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
-                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.88,
+                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.98,
                         heightTexture=tex(soil_maps["height"]),
-                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000023,
-                                   maxDiameter=.000069,maxHeight=.000033,minAspect=.49,
+                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000014,
+                                   maxDiameter=.000033,maxHeight=.000010,minAspect=.63,
                                    layoutVersion=2,microShadowStrength=.66),
-                        appearance=dict(strength=.52,chroma=.08,firstScaleMetres=.000050,
-                                        minScaleMetres=.0000005,persistence=.78,grainTint=.42,grainMix=.87))
+                        appearance=dict(strength=.68,chroma=.10,firstScaleMetres=.000025,
+                                        minScaleMetres=.0000005,persistence=.81,grainTint=.28,grainMix=.74,roughnessVariation=.18))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
