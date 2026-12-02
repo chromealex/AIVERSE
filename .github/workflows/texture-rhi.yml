@@ -117,7 +117,8 @@ jobs:
         run: |
           cmake --build build/texture-rhi-vulkan --parallel 4 --target aiverse_texture_graph_vulkan_gpu_test aiverse_shader_graph_tests aiverse_dds_layers_test aiverse_hdr_texture_test
           ctest --test-dir build/texture-rhi-vulkan --verbose --output-on-failure --no-tests=error -R '^(texture_graph_vulkan_offscreen|shader_graph|dds_layers|hdr_texture)$' | tee build/texture-rhi-vulkan/verify-logs/hdr-final.log
-          if grep -E 'Skipped|Not Run|Disabled' build/texture-rhi-vulkan/verify-logs/hdr-final.log; then exit 1; fi
+          # Match CTest status markers only; test output may contain the bare words.
+          if grep -E '\*\*\*(Skipped|Not Run)|The following tests did not run' build/texture-rhi-vulkan/verify-logs/hdr-final.log; then exit 1; fi
       - name: Compile canonical VT GLSL in Vulkan-focused build
         run: |
           command -v glslangValidator

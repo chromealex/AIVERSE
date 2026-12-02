@@ -1,0 +1,28 @@
+{
+  "ai": {
+    "controller": "scripted"
+  },
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "terrain": {
+    "render": false
+  },
+  "types": {
+    "marker": {
+      "name": "Marker",
+      "structure": {
+        "footprint": [
+          2,
+          2
+        ]
+      },
+      "health": {
+        "max": 500
+      },
+      "view": {
+        "shape": "tower"
+      }
+    }
+  }
+}

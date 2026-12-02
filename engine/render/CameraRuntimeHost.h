@@ -55,12 +55,12 @@ public:
     template<class Submit,class AfterScene=std::nullptr_t>
     CameraExecutionResult render(uint64_t frame,double seconds,float dt,
                                  Submit&& submit,Vec3 renderOrigin={},
-                                 AfterScene&& afterScene=nullptr) {
+                                 AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
         if(!pipeline_)return {};
         hierarchy_.update(cameras_);
         return pipeline_->executeManaged(cameras_,frame,seconds,dt,
             std::forward<Submit>(submit),rigs_,post_,renderOrigin,
-            std::forward<AfterScene>(afterScene));
+            std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
     void collectRetiredTargets() {
         if(pipeline_)pipeline_->collectRetiredTargets();
@@ -72,6 +72,7 @@ public:
     CameraRenderPipeline* pipeline(){return pipeline_.get();}
     const CameraRenderPipeline* pipeline()const{return pipeline_.get();}
     CameraPostFxPool& postFx(){return post_;}
+    const CameraPostFxPool& postFx()const{return post_;}
     // Must run after device GPU idle, before its lifetime ends.
     void shutdownAfterGpuIdle() {
         if(pipeline_)pipeline_->shutdownAfterGpuIdle();

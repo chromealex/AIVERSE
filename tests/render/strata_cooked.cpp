@@ -101,8 +101,15 @@ int main(int argc, char** argv) {
         fs::remove_all(tmp);
         fs::create_directories(tmp / "cwd");
         const std::string out = (tmp / "child.txt").string();
+#ifdef _WIN32
+        // cmd.exe: no single quotes and no VAR=x prefix; the line starts with cd, so cmd /c keeps its quotes.
+        const std::string cmd = "cd /d \"" + (tmp / "cwd").string() + "\" && set \"AIVERSE_STRATA_COOK_OUT=/nonexistent\" && "
+            "set \"AIVERSE_AUTOLOD=off\" && set \"AIVERSE_STRATA=on\" && set \"LANG=C\" && set \"HOME=/tmp\" && \"" +
+            self.string() + "\" --key > \"" + out + "\"";
+#else
         const std::string cmd = "cd '" + (tmp / "cwd").string() + "' && AIVERSE_STRATA_COOK_OUT=/nonexistent "
             "AIVERSE_AUTOLOD=off AIVERSE_STRATA=on LANG=C HOME=/tmp '" + self.string() + "' --key > '" + out + "'";
+#endif
         assert(std::system(cmd.c_str()) == 0);
         std::string child = readFile(out);
         while (!child.empty() && (child.back() == '\n' || child.back() == '\r')) child.pop_back();

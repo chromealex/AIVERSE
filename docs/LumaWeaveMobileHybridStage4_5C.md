@@ -1,0 +1,3 @@
+# Stage 4.5C
+
+55a60e9b2b9a9b9826dc31fc5062a091f3bc3dab adds noncopyable per-volume history owner, six RGBA16F atlases under aggregate budget, temporal pipeline ownership, paired accumulation and revision-aware acquisition, fence-gated shutdown. Fresh tiles must be successfully written by caller before accumulation; initial history reset avoids reads, untouched tiles become zero. Ordered same-device GPU stream required; caller must invalidate on submission failure and not retain borrowed handles. Initialization rollback assumes newly created resources have no encoded references. No automatic destructor, world registry, bandwidth optimization or native integration. No builds/tests or main merge. Next: probe relocation.

@@ -64,3 +64,14 @@ test('point and legacy spot light defaults match the renderer, including boolean
   assert.equal(halo({halo:false}),0);
   assert.equal(halo({halo:1.25}),1.25);
 });
+
+test('hybrid AO edits carry only changed fields, or an explicit reset', async () => {
+  const {hybridAoEdit} = await import('../src/panels/hybridAoPatch.ts');
+  const radius = {radius: 3};
+  const outgoing = hybridAoEdit(radius);
+  radius.radius = 5;
+  assert.deepEqual(outgoing, {hybridAo: {radius: 3}});
+  assert.deepEqual(hybridAoEdit({certified: false}), {hybridAo: {certified: false}});
+  assert.deepEqual(hybridAoEdit({strength: 0}), {hybridAo: {strength: 0}});
+  assert.deepEqual(hybridAoEdit(null), {hybridAo: null});
+});

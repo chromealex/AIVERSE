@@ -35,7 +35,7 @@ export default function BuildOutput({ project }: { project: string }) {
     if (page === null && follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [shown.length, page]);
   useEffect(() => { setPage(null); follow.current = true; setNotice(''); }, [state.run]);
-  const status = state.running ? 'Running' : !state.runs ? 'Ready' : state.exitCode === 0 ? 'Completed' : 'Failed';
+  const status = state.running ? 'Running' : !state.runs ? 'Ready' : state.cancelled ? 'Cancelled' : state.exitCode === 0 ? 'Completed' : 'Failed';
   const copy = async (text: string) => setNotice(await copyText(text) ? 'Copied' : 'Copy failed');
   return <>
     <div className="console__bar transcript-tools">
@@ -48,7 +48,7 @@ export default function BuildOutput({ project }: { project: string }) {
       <button className="console__level" disabled={!project} onClick={() => void invoke('studio.buildReveal', { logFolder: true }).catch(e => setNotice(String(e)))}><FolderOpen size={14}/>Open log folder</button>
     </div>
     <div className="transcript-status"><strong>{state.label || 'Build output'}</strong><span data-phase={status}>{status}</span>
-      <small>{shown.length} lines{state.runs > 0 && !state.running && ' · Exit '+state.exitCode}</small></div>
+      <small>{shown.length} lines{state.runs > 0 && !state.running && !state.cancelled && ' · Exit '+state.exitCode}</small></div>
     {(error || notice) && <div className="console__empty" role="status">{error || notice}</div>}
     <div ref={list} className="console__list transcript-lines" tabIndex={0} aria-label="Build transcript"
       onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {

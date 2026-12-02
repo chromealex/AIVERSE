@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -128,6 +129,58 @@ private:
     uint64_t sequence_=0;
     Subscriber nextSubscriber_=0;
     size_t unownedResults_=0,droppedResults_=0;
+};
+
+// Separate scoped timestamp routing, not whole-frame timing. Raw legacy
+// viewport/graph tags keep their meaning. Routed tags occupy a reserved
+// device-local namespace and are never delivered as legacy samples.
+class GpuScopeTimingRouter {
+public:
+    using Sample=GpuTimingRouter::Sample;
+    template<class DeviceLike> uint64_t begin(DeviceLike& d){
+        if(pending_.size()>=64||sequence_==mask_||!d.gpuSubmissionFence())return 0;
+        const uint64_t tag=prefix_|++sequence_;
+        pending_.emplace(tag,Pending{d.gpuSubmissionFence(),{}});
+        try {
+            if(d.beginGpuScope(tag))return tag;
+        }catch(...){pending_.erase(tag);throw;}
+        pending_.erase(tag);return 0;
+    }
+    void cancel(uint64_t tag){pending_.erase(tag);}
+    template<class DeviceLike> void poll(DeviceLike& d){
+        for(const auto& t:d.takeGpuScopeTimings()){
+            if((t.tag&~mask_)==prefix_){
+                auto it=pending_.find(t.tag);
+                if(it!=pending_.end()&&!it->second.sample)
+                    it->second.sample=Sample{t.tag,t.milliseconds,t.valid};
+            }else{
+                if(legacy_.size()>=128)legacy_.pop_front();
+                legacy_.push_back({t.tag,t.milliseconds,t.valid});
+            }
+        }
+        // Abandoned tickets (including destroyed clients) cannot occupy
+        // all routing entries forever. Raw late completions are ignored.
+        const uint64_t completed=d.gpuCompletedFence();
+        for(auto it=pending_.begin();it!=pending_.end();){
+            if(completed>it->second.fence&&completed-it->second.fence>240)it=pending_.erase(it);
+            else ++it;
+        }
+    }
+    std::optional<Sample> take(uint64_t tag){
+        auto it=pending_.find(tag);
+        if(it==pending_.end()||!it->second.sample)return std::nullopt;
+        auto out=it->second.sample;pending_.erase(it);return out;
+    }
+    std::vector<Sample> takeLegacy(){
+        std::vector<Sample> out(legacy_.begin(),legacy_.end());legacy_.clear();return out;
+    }
+    size_t pending()const{return pending_.size();}
+private:
+    struct Pending{uint64_t fence{};std::optional<Sample> sample;};
+    static constexpr uint64_t prefix_=0xD17B000000000000ull,mask_=0x0000ffffffffffffull;
+    uint64_t sequence_{};
+    std::map<uint64_t,Pending> pending_;
+    std::deque<Sample> legacy_;
 };
 
 } // namespace aiverse::gfx

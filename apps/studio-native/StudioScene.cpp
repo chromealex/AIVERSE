@@ -4288,7 +4288,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 proxies_=studioDocumentProxies(doc,fpsProject,levelHeight);
                 showTerrain_=rules["terrain"].getBool("render",true)&&map.extra.getStr("terrainPresentation","legacy")!="entities";
                 lightingSettings_=renderLightingSettings(doc.data.extra["renderLighting"]);
-                useLighting_=lightingSettings_.getStr("indirect")!="off" || lightingSettings_.getStr("direct")!="legacy";
+                useLighting_=lightingSettings_.getStr("indirect")!="off" || lightingSettings_.getStr("direct")!="legacy" ||
+                    lightingSettings_["hybridAo"].getStr("mode","off")!="off";
                 activeLights_=studioAuthoredLights(doc,levelHeight,std::numeric_limits<size_t>::max(),bakedScene);
                 day_=previewDocumentDay(doc);
                 nereid_.configure(fpsProject?Json::object():editor::authoredWaterDocument(doc));
@@ -4384,6 +4385,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     }
     const Json& settings=lightingSettings_;
     const bool useLighting=(useLighting_||bakedScene||weatherEnvironment_.has_value())&&!planetaryChart;
+    const bool legacyLightingGeometry=settings.getStr("indirect")!="off"||settings.getStr("direct")=="luma";
     const auto& activeLights=activeLights_;
     const auto& day=weatherEnvironment_?weatherDay_:day_;
     const Json& lightingSource=doc.data.extra["lighting"];
@@ -4410,7 +4412,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             if(lightingModel_) {
                 if(bakedScene && !fpsProject)studioTerrainLightmapUv(*lightingModel_,sceneBake_->gpu.data().terrain);
                 prepareModelUpload(*lightingModel_);
-                geometry=giModelGeometry(*lightingModel_);
+                if(legacyLightingGeometry)geometry=giModelGeometry(*lightingModel_);
                 if(!uploadModel(*device_,*lightingModel_,true))throw std::runtime_error("Studio lighting upload failed");
             }
             const float3 center=lightingModel_?float3{(lightingModel_->boundsMin.x+lightingModel_->boundsMax.x)*.5f,
@@ -4419,7 +4421,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 // Reuse the shared immutable opaque-geometry snapshot for real
                 // assets. Reject an oversized snapshot explicitly; never crop it
                 // to a misleading subset or substitute proxy geometry silently.
-                if(useLighting)for(const auto& instance:modelInstances_) {
+                if(useLighting&&legacyLightingGeometry)for(const auto& instance:modelInstances_) {
                     size_t faces=0;
                     for(const auto& node:instance.model->nodes)if(node.mesh>=0)
                         for(const auto& p:instance.model->meshes[size_t(node.mesh)].primitives) {
@@ -4543,6 +4545,15 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     renderer_.setStudioDebugMode(cleanMapOutput() ? 0 : natureLayers_.modelDebugMode);
     if(bakedScene)renderer_.setBakedLighting(&sceneBake_->gpu);
     renderer_.beginScene(view, framebufferWidth, framebufferHeight);
+    // Certify only the current native preview representation. Pending asset
+    // loads, alternate planet/cavern/sparse domains and streamed scenery
+    // are not a complete snapshot for this initial integration.
+    const bool aoCoverage=lightingRevision_==doc.revision&&!modelsPending_&&hidden_.empty()&&!map.worldSpace&&
+        !map.planet()&&!planetaryChart&&!sparseTerrain&&!caveAuthored&&
+        !cavernsPreview_.isolate()&&!(staticScenery_&&staticScenery_->loaded)&&
+        (!showTerrain||lightingModel_!=nullptr)&&!bakedScene;
+    if(useLighting)lightingRuntime_.beginHybridAo(*device_,renderer_,post_,
+        uint32_t(framebufferWidth),uint32_t(framebufferHeight),aoCoverage);
     renderer_.setSceneSelectionOutline(!cleanMapOutput()); // editor-only depth-tested silhouette
     {
         const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-windClock_).count();
@@ -5046,6 +5057,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         prismaReportMap_ = doc.path;
     } else prismaReportProject_.clear();
     spectraSources_.finish();
+    lightingRuntime_.finishHybridAo(renderer_);
+    if(lightingRuntime_.hybridAo.requested())lightingStatus_=lightingRuntime_.status();
     lightingRuntime_.presented();
 
     if(lodDiagnostics_&&++diagnosticFrames_%120==0){

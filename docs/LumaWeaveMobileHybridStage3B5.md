@@ -1,0 +1,3 @@
+# Stage 3B.5
+
+d70a563a02aa8309b73c799f08afa46bf2096c00 adds shared MSL/GLSL source for bounded hash lookup, signed floor brick division, packed UNORM16 decoding, cross-brick trilinear interpolation and conservative distance lower bound. Caller declares GLSL readonly buffers or passes Metal pointers, validates finite coordinates/metadata and buffer capacities, supplies level-relative cell coordinates and total error margin. Missing corner returns unknown. No standalone kernel, dispatch, multi-LOD fallback or shader compilation yet. No builds/tests or main merge. Next: multi-LOD sphere tracing kernel and RHI dispatch.

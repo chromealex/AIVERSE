@@ -180,6 +180,9 @@ public:
     // Exact rigid sources with a moving parent (planet body/view frame).
     // No HLOD, STRATA, static world-cache or surface proxy substitution.
     void drawExactPlaced(Renderer3D& renderer,const mat4& parent);
+    // Exact one-primitive resident sources for generated immutable geometry.
+    // Read-only proof; no STRATA/HLOD/proxy or dropped-model substitution.
+    bool completeRigidAoSources(size_t expected)const;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
     // but keep the existing GeometryScene/Renderer3D draw path authoritative.

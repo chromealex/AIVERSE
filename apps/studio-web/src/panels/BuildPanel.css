@@ -19,6 +19,7 @@
 .build__status--failed{border-color:#f0505066;color:#ff9a8a}
 .build__status--missing-toolchain{border-color:#e0a43c66;color:#f3c873}
 .build__status--running{border-color:var(--au-accent)}
+.build__status--cancelled{color:var(--au-text-muted)}
 .build__step{color:var(--au-text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .build__time{margin-left:auto;color:var(--au-text-faint);font-variant-numeric:tabular-nums}
 .build__native-progress{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;font-variant-numeric:tabular-nums}

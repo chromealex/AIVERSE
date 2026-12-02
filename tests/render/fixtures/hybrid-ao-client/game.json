@@ -1,0 +1,65 @@
+{
+  "id": "org.aiverse.tests.hybrid_ao_client",
+  "name": "Hybrid AO finite scene",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "sourceLanguage": "en",
+  "languages": [
+    "en"
+  ],
+  "geometryScene": "geometry.json",
+  "terrain": {
+    "render": false
+  },
+  "postfx": {
+    "enabled": true,
+    "hdr": "on",
+    "replace": true,
+    "effects": []
+  },
+  "renderLighting": {
+    "hybridAo": {
+      "mode": "software",
+      "certified": true,
+      "customSourcesCertified": false,
+      "alpha": "opaque",
+      "divisor": 4,
+      "samples": 2,
+      "maxVisits": 128,
+      "triangles": 4096,
+      "nodes": 4096,
+      "instances": 64,
+      "maxPrimitives": 64,
+      "geometryMiB": 8,
+      "scratchMiB": 16,
+      "targetMiB": 16,
+      "poseMiB": 0,
+      "traceMegaWork": 128,
+      "buildMegaWork": 64,
+      "radius": 2
+    }
+  },
+  "maps": [
+    {
+      "file": "maps/inherited.json",
+      "title": "inherited"
+    },
+    {
+      "file": "maps/uncertified.json",
+      "title": "uncertified"
+    },
+    {
+      "file": "maps/reset.json",
+      "title": "reset"
+    },
+    {
+      "file": "maps/invalid.json",
+      "title": "invalid"
+    },
+    {
+      "file": "maps/explicit.json",
+      "title": "explicit"
+    }
+  ]
+}

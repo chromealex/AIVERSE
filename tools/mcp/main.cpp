@@ -88,7 +88,7 @@ bool startEditor(std::vector<std::string> args) {
 #if defined(_WIN32)
     std::wstring command;
     for (const auto& arg : args) {
-        const auto value = fs::u8path(arg).wstring();
+        const auto value = fs::path(std::u8string(arg.begin(), arg.end())).wstring();
         // These arguments are file names, option names and a port. Quotes cannot occur in Windows paths.
         if (value.find(L'"') != std::wstring::npos) return false;
         if (!command.empty()) command += L' ';

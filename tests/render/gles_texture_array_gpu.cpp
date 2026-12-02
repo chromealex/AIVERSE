@@ -71,7 +71,7 @@ std::vector<uint8_t> packed(int size,std::array<uint8_t,4> color) {
     return result;
 }
 }
-int main() {
+int aiverseMain(int, char**) {
     Context egl;
     if(!egl.init()) {
         std::fprintf(stderr,"FAIL: EGL ES3 context unavailable (never SKIP)\n");

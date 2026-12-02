@@ -1,5 +1,5 @@
 /** Pure helpers of the Publish / Build panel (tested without React). */
-export type BuildPhase = 'idle' | 'running' | 'ok' | 'failed' | 'missing-toolchain';
+export type BuildPhase = 'idle' | 'running' | 'ok' | 'failed' | 'missing-toolchain' | 'cancelled';
 
 export function formatBytes(bytes: unknown): string {
   const n = typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : 0;
@@ -31,8 +31,9 @@ export function missingToolchain(log: string): { target: string; ids: string[] }
   if (!m) return null;
   return { target: m[1], ids: m[2].split(/[,\s]+/).map(s => s.trim()).filter(Boolean) };
 }
-export function buildPhase(running: boolean, runs: number, exitCode: number, log: string): BuildPhase {
+export function buildPhase(running: boolean, runs: number, exitCode: number, log: string, cancelled = false): BuildPhase {
   if (running) return 'running';
+  if (cancelled) return 'cancelled';
   if (!runs && !log) return 'idle';
   if (exitCode === 0 && /=== OK ===/.test(log)) return 'ok';
   if (missingToolchain(log)) return 'missing-toolchain';
@@ -52,4 +53,35 @@ export function runTarget(label: string): { target: string; estimate: boolean } 
   if (label === 'native-editor') return { target: 'Studio with project modules', estimate: false };
   if (label === 'estimate') return { target: '', estimate: true };
   return { target: label.startsWith('build-') ? label.slice(6) : '', estimate: false };
+}
+/** Headline of a run: "Building web", "Build failed", "Tool installation cancelled"… */
+export function buildTitle(phase: BuildPhase, label: string, fallbackTarget = ''): string {
+  const run = runTarget(label), tools = label.startsWith('toolchain-');
+  const what = tools ? 'Tool installation' : run.estimate ? 'Size estimate' : 'Build';
+  switch (phase) {
+    case 'running': return tools ? 'Installing tools' : run.estimate ? 'Estimating size' : 'Building ' + (run.target || fallbackTarget);
+    case 'ok': return tools ? 'Tool installation complete' : run.estimate ? 'Estimate ready' : 'Build succeeded';
+    case 'failed': return what + ' failed';
+    case 'missing-toolchain': return 'Missing tools';
+    case 'cancelled': return what + ' cancelled';
+    default: return 'Ready';
+  }
+}
+/** How long the status bar keeps a finished build that succeeded or was cancelled. A failure stays until seen. */
+export const BUILD_STATUS_LINGER_MS = 8000;
+/** Whether the status bar shows a run. Size estimates run on their own after every setting change: not shown. */
+export function buildStatusShown(label: string, phase: BuildPhase, endedAt: number, now: number): boolean {
+  if (!label || runTarget(label).estimate) return false;
+  if (phase === 'running' || phase === 'failed' || phase === 'missing-toolchain') return true;
+  return (phase === 'ok' || phase === 'cancelled') && now - endedAt < BUILD_STATUS_LINGER_MS;
+}
+/** Last non-empty log lines, for a short preview. */
+export function lastLogLines(log: string, count = 4): string[] {
+  return log.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-count);
+}
+/** What a build-log poll means for the status bar. A short run can start and end between two polls:
+ * `runs` then grows although `running` was never seen. `seen` is null before the first poll. */
+export function buildRunChange(seen: { running: boolean; runs: number } | null, next: { running: boolean; runs: number }) {
+  const missed = !!seen && !seen.running && !next.running && next.runs > seen.runs;
+  return { started: (next.running && !seen?.running) || missed, ended: !next.running && (!!seen?.running || missed) };
 }

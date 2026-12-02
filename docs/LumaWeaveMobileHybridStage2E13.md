@@ -1,0 +1,3 @@
+# Stage 2E.13
+
+Commit f5b7da48ee272f393ef6b924e043ee2a85aca52c updates LumaWeaveHybridFusedTrace.h with homogeneous segment clipping against six frustum planes and positive W guard. Supports both clip-depth conventions and reversed-Z normalization. Projected endpoints are clamped just inside the pixel extent. Existing fused hit UV ABI is preserved. No world hit distance, physical GI weighting, probe fallback or host integration yet. Clipping and boundary bias require CPU/GPU parity tests; no compilation or tests performed. Next: per-view runtime and integration with existing renderer, then fallback and temporal resolve. No main merge.

@@ -1,0 +1,3 @@
+# Stage 2E.36
+
+4455fb9df293bb3bb883b18da02e43cbb03f9f26 restores guided GLSL variant with sampled bindings 18/19 and requests ten slots. b6555a947f5acc989f43890bb7e52c03b2ae14eb selects extended Vulkan pipeline with eight-slot fallback; 9887fb28358d0b49ed010ba7948473535d273609 and 8076f0a621457a4516bea68d4e6702b737114aff propagate layout selection through coordinator and bridge. Metal retains guided path. No builds/tests; actual shader compilation, descriptor validation and GPU parity remain unverified. Native application activation and thermal telemetry remain pending. Next: sparse SDF representation and tracing. No main merge.

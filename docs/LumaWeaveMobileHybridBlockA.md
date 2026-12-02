@@ -1,0 +1,3 @@
+# Block A — Hybrid Lighting Resolver
+
+Commits f8c8c2060cd4e052afb0527de1e6a4fb6269b17a and 6e644d90d571f15196313f9480fd1d718b479456 add shared Metal/Vulkan visibility and radiance resolve and checked RHI dispatch for evidence and hybrid resolve. Inputs 64 bytes, outputs 32 bytes. Contradictory visibility becomes unknown; certified screen radiance preferred, cache fallback, environment only for known visible ray. Host must supply matching ray/frame/world inputs, certified screen nearest-hit radiance, actual cache/environment data, synchronization and lifetime. Native renderer wiring, ray generation, cache sampling and effect consumers remain pending. No builds/tests or main merge.

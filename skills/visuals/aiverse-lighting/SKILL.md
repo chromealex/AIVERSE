@@ -91,3 +91,159 @@ rebake over frames; `reflectionProbeStats()` reports baked/active/bake ms/errors
 smaller one wins. Diffuse ambient is not taken from probes. Not captured: terrain/custom renderers,
 particles, the PRISMA sky. Example: `tools/renderbench/museum_showcase.py` `reflection_probes()`.
 Tests: `reflection_probes_unit`, `ssr_shader_compile` (probe permutations). No MCP/Studio authoring yet.
+
+## LumaWeave Hybrid AO scene hosts
+
+Author the nested renderLighting.hybridAo settings. Keep the existing lighting
+mode and direct-light ownership independent of AO. Software/auto AO admission
+requires explicit certified coverage; missing sources or exhausted budgets
+must refuse the view, not trace a reduced set of occluders.
+- Temporal accumulation is opt-in. The static proof compares exact ordered
+  geometry/material identities, transforms and numerical policy; mutable,
+  deformed, cutout or custom geometry uses raw AO. History has independent
+  memory/work limits and resets on revision/camera discontinuities.
+- Secondary LENS AO is opt-in; each admitted camera owns its own history and
+  GPU resources. Default maximum two secondary owners, configurable 1..4.
+- The finite WorldScene producer admits only when all authored cells are
+  resident and the complete rigid geometry fits the primitive budget.
+  Partially streamed worlds, procedural forest/horizon, water, dynamic ground
+  replacements, building owners, planets and caverns are not certified by
+  this preflight. Never substitute collision meshes for render coverage.
+- Read `docs/LumaWeaveMobileHybridAoTemporalHosts.md`,
+  `docs/LumaWeaveMobileHybridAoLens.md`, and
+  `docs/LumaWeaveMobileHybridAoFiniteWorld.md` before extending these contracts.
+  Distinguish source implementation from real device acceptance.
+
+### Bounded streamed-world AO
+Use renderLighting.hybridAo.regionalWorld (default false) and regionHalfExtent
+(default 32 m; 1..4096) for the primary GameClient. A partially resident
+WorldScene requires the explicit streamedWorld.regionalAoBoundsCertified
+boolean declaration: every authored cell's rigid render geometry obeys
+its manifest meshOverhang, including still-unloaded assets. The owner checks
+every authored cell overlapping the receiver window plus conservative
+ray halo and overhang; missing cells refuse admission. All resident
+geometry is submitted; only receivers/taps outside the window are masked.
+No temporal reuse, native RT, cutouts, custom/vegetation/water producers or
+partial geometry truncation in this initial regional path. See
+`docs/LumaWeaveMobileHybridAoRegionalCoverage.md`.
+
+### Caverns regional AO
+The shared native GameClient/hosted Play visual owner can admit a bounded
+3D receiver region using regionalWorld, regionHalfExtent, and
+regionHalfHeight (default 8 m, range 1..4096). All touching lattice cells,
+including empty committed cells, must match the current cave source epoch
+and active GPU shard revisions. It uses the stitched visual models, never
+collision meshes or pending replacements. Ordinary STRATA, chart/rim and
+planet cave views remain outside this exact-source contract. See
+`docs/LumaWeaveMobileHybridAoCaverns.md`.
+
+### Exact finite planetary AO
+Enable renderLighting.hybridAo.planetaryWorld explicitly (default false) in
+the native GameClient/hosted Play scene, with opaque certified software AO.
+The first producer admits a single bounded dry surface body with no fog,
+atmosphere, vegetation, cave cuts or incompatible opaque immediate draws.
+It warms the actual six-face finest leaf VB/IB stream under the same geometry
+limits, disables CDLOD morph for admitted views and uses its native
+depth-equal HDR diffuse sideband. Never certify a collision mesh or an
+arbitrary custom callback. See `docs/LumaWeaveMobileHybridAoPlanet.md`.
+
+### Reactive temporal history
+Enable temporal=true and reactiveTemporal=true for bounded complete opaque
+presentations. The exact ordered rigid capture supplies old/new source bounds
+expanded by AO ray support and correspondence/numerical slack. The temporal
+compute stage resets affected world-space receivers and retains history only
+outside that support. At most eight reactive boxes; overflow merges instead
+of dropping a changed source. Do not equate receiver motion vectors or an
+approximate skinned bound with unchanged AO transport. Deformed, alpha,
+custom and partial-region domains retain raw AO or the existing exact static
+route until their respective proof is available. See
+`docs/LumaWeaveMobileHybridAoReactiveHistory.md`.
+
+### GPU posed reactive temporal history
+Enable temporal, reactiveTemporal and deformedTemporal together for certified
+complete opaque presentations. Skinning, baked palettes, sparse morphs and
+supported VIVID compute vertex streams use the actual gathered TLAS leaf
+bounds, not approximate CPU pose/culling bounds. Up to four spatial groups
+of current posed support are stored in each fenced history slot and invalidate
+history together with all previous consumed slot groups. Small sets retain one
+box per primitive; larger sets bin centroids along their longest axis and keep
+whole leaf bounds. Empty current support does not discard old occupied regions.
+Up to 128 posed primitive
+instances; excess, unproved sources or missing leaf mappings disable
+temporal proof, never truncate occluders. This path preserves history
+outside the changed support; it does not claim per-vertex motion history
+on the deforming surface itself. No CPU readback or additional pose
+evaluation. See `docs/LumaWeaveMobileHybridAoDeformedHistory.md`.
+
+### Native opaque AO source preflight (not active tracing)
+Primary Auto mode on hardware RT may prepare an exact rigid opaque source
+plan from the same sealed automatic GPU snapshot as software AO. The plan
+includes all instances and deduplicated local chunks; no independent RT
+reflection registrations, distance selection, alpha, partial coverage,
+custom/raw sources or deformations. It carries the current view/fence and
+bounds the staging bytes/work. The new staging helpers use validated gather
+positions and locally generated indices, with one validity word per triangle.
+Never pass unchecked asset indices to an acceleration builder. Native
+query evidence must reject globally invalid staging before using a miss.
+The current scene host remains software-only; plan readiness is diagnostic,
+not proof of hardware numerical equivalence or GPU execution. See
+`docs/LumaWeaveMobileHybridAoNativeOpaque.md`.
+
+The standalone native opaque owner now supports capped initial BLAS/TLAS
+builds, three fenced immutable generations, exact static-scene reuse and
+shared allocation-ledger accounting. Its candidate still carries per-triangle
+GPU validity words, not a complete native trace certificate. It is not wired
+into automatic AO backend selection yet; keep the software scene host active.
+
+Native staging now reduces all triangle validity words on GPU, rejecting
+nonfinite/degenerate triangles; the global word is pinned with the native
+scene. A dedicated Metal/Vulkan ray query reads it before traversal. The
+optional concordance helper independently traces the same rays against a
+matching regional software publication and preserves unknown/conflict;
+accepted evidence copies the conservative reference. This is diagnostic
+validation, not a native-only speedup. Do not select hardware for production
+AO solely because the candidate or query was encoded.
+
+Primary Auto mode now optionally runs native concordance when
+`nativeValidation=true` (default false). Independently budget native
+geometry/build and validation scratch/work. It compares all actual software
+rays after successful software HDR consumption, without retracing software or
+using diagnostic evidence for HDR. The 32-byte asynchronous GPU summary
+reports agreed hits/misses, conflicts, unknown and global validity only for a
+completed view/fence. LENS secondary cameras do not run this diagnostic.
+See the NativeOpaque handoff for limits and remaining physical acceptance.
+
+Experimental `nativeAssist=true` in primary Auto mode uses native hits only
+as shorter-segment hints. The conservative software prefix tracer must
+prove a nearest hit inside the shortened segment; prefix misses, uncertain
+hits and failed proofs use the ordinary full-ray traversal. No native miss
+is accepted, no hardware distance is copied to evidence, and no diagnostic
+agreement promotes native-only tracing. Off by default; nativeValidation
+has priority. Existing native experiment budgets bound extra scratch and
+worst-case prefix work. See the NativeOpaque handoff for numerical scope
+and deferred physical acceptance.
+
+Native-assisted AO now records actual fallback decisions on GPU (invalid,
+no-prefix fallback, accepted prefix, attempted-prefix fallback). Dead hit
+and prefix scratch is reused for the decision histogram; 32-byte async
+readback is fence/source/revision checked. These counts do not measure
+speedup. Ordinary software and alpha/transmission shader bindings are
+unchanged.
+
+When the experimental nativeAssist is opted in, nativeAssistAdaptive=true
+now chooses between assisted and ordinary software tracing from completed
+scoped GPU timestamps on an identical static scene/projection/workload.
+Software is the default until enough comparable samples exist. Cold AS
+construction is excluded and used only to warm the cache. Nested/refused
+scopes, changed keys and stale samples cannot enable assist. Setting the
+adaptive switch false forces the earlier experiment, subject to all bounds
+and fallback gates. Trace timings are not whole-frame speedup; never infer
+native-only correctness from counters or timing.
+
+Native AO acceptance: the CPU GPU-layout fixture covers native source and
+budget contracts and scoped adaptive timing transitions. On hardware Metal,
+`studio_metal_lighting` now additionally compiles eight native kernels and
+checks same-snapshot BLAS/TLAS, controlled evidence and actual GPU decision
+counts, stale fence and malformed-index refusal. The scene-host verify
+script requires the native markers by default on Darwin. An explicit
+`AIVERSE_REQUIRE_NATIVE_AO=0` run is portable-only, not native acceptance.

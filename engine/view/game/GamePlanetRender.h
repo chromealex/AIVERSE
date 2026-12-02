@@ -71,6 +71,9 @@ public:
     uint64_t caveSurfaceCutWatermark(int body)const noexcept;
     struct Options { bool orbits = true, atmosphere = true, sky = true; float lodRange = 48; };
     Options options;
+    // Bounded exact leaf domain for the native opaque AO route. Warm only
+    // a bounded number of missing GPU leaves per owner frame.
+    bool prepareHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget);
     // Queues everything; the lighting of `r` gets the star direction of `lightBody`.
     void draw(render::Renderer3D& r, const render::SphereViewFrame& frame, double seconds, int lightBody, float planetBlend);
 
@@ -154,6 +157,8 @@ private:
     void freeChunk(gfx::Device& dev, Chunk& c);
     render::float3 cornerColor(const PlanetBody& pb, const PlanetSurface& s, int face, int i, int j, uint32_t& splat) const;
     gfx::PipelineHandle terrainPipe(gfx::Device& dev, int tier, bool ocean, bool detail = false);
+    gfx::PipelineHandle terrainAoReplayPipe(gfx::Device& dev,int tier,bool detail);
+    bool completeHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget,bool requireResident) const;
     void initSpace(gfx::Device& dev);
     int tierFor(const render::Renderer3D& r) const;
 
@@ -168,6 +173,9 @@ private:
     gfx::ShaderHandle shaders_[3][2];          // [tier][detail]
     gfx::PipelineHandle pipes_[3][2][2];       // [tier][detail][ocean]
     bool shaderFailed_[3][2] = {};
+    gfx::ShaderHandle aoReplayShaders_[3][2]{};
+    gfx::PipelineHandle aoReplayPipes_[3][2]{};
+    bool aoReplayFailed_[3][2]{};
     gfx::ShaderHandle skyShader_, atmoShader_;
     gfx::PipelineHandle skyPipe_, atmoPipe_;
     render::Mesh sphere_, atmoSphere_;   // unit spheres (stars, distant bodies / atmosphere shell)

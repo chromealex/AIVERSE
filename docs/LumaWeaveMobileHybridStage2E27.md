@@ -1,0 +1,3 @@
+# Stage 2E.27
+
+Runtime b4c30eef94bcc106b629b879c4097ba3828b17ac, pipeline owner ce51a6751d16296c23ff073947fb88d4c7a4b234, coordinator 8f3a5cf06847679d1111f7a7336f8229ffcddcc2. Runtime allocates scratch or full hierarchy, accounts logical bytes, dispatches selected path and retires scratch handles. Coordinator selects streaming if its pipeline is valid; legacy path remains default for direct ensure callers and fallback on streaming pipeline creation failure. No automatic retry after dispatch failure. Native host activation still pending. Verify shader compilation, depth format and barriers on Metal/Vulkan. No builds/tests or main merge. Next: edge-aware reconstruction and adaptive resolution.

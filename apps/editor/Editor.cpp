@@ -2596,7 +2596,7 @@ void Editor::frame(gfx::Device& dev, double dt) {
     // queue from whole-frame timing/benchmark APIs; never consume those.
     syncGraphOwnerProjectLifetime();
     graphGpuProfile_.checkProject(ws_.project.dir);
-    for (const auto& timing : dev.takeGpuScopeTimings()) {
+    for (const auto& timing : dev.takeLegacyGpuScopeTimings()) {
         if (timing.valid && std::isfinite(timing.milliseconds) &&
             timing.milliseconds>0 && (timing.tag==1ULL || timing.tag==2ULL))
             prisma_.acceptViewGpuTiming(timing.tag,timing.milliseconds);

@@ -1,0 +1,3 @@
+# Stage 3D.6.14
+
+Commit f9e4bd64c1ff5e4df05e3a105abfffff063fcb2c adds two budgeted arenas, explicit initialization submission, inactive writer lease, completed-fence promotion and active reader lease. Host must rebuild/copy retained pages, validate complete snapshot and submit all work including failures. Reader lease is exclusive and waits for previous fence, so this conservative implementation may skip tracing on overlapping frames. Zero fence prevents reuse until idle shutdown. No incremental copying, residency integration, camera priority or native renderer integration yet. No builds/tests or main merge.

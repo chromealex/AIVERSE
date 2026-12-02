@@ -11,6 +11,9 @@
 #include "engine/world/TerraWeaveCavernsOwnedRimGroup.h"
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
+#include <exception>
+#include <limits>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -115,9 +118,15 @@ public:
     // and is frame-admitted by the complete-shard geometry host.
     void beforeRender(gfx::Device& device,PointCm focus,
                       uint32_t resolution=16,int32_t spacingCm=100) {
+        aoSpanCm_=0;
         if(!index_)return;
         (void)geometry_.collectCompletedWithoutIdle(device);
         const auto camera=caveStreamingChunkAt(focus,resolution,spacingCm);
+        aoSpanCm_=int64_t(resolution)*spacingCm;aoCenter_=camera;
+        struct InvalidateAoOnUnwind {
+            int64_t& span;int exceptions=std::uncaught_exceptions();
+            ~InvalidateAoOnUnwind(){if(std::uncaught_exceptions()>exceptions)span=0;}
+        } aoGuard{aoSpanCm_};
         residency_.center(camera);
         if(chartDemand_){
             auto lods=caveChartPreviewLods(*chartDemand_,previewRimKeys_,camera,chartLods_);
@@ -308,11 +317,72 @@ public:
         stagedShards_.clear();
         batchCursor_=0;
     }
-    void draw(render::Renderer3D& renderer){if(!previewDemandChanging_)geometry_.draw(renderer);}
+    render::hybrid::HybridAoReceiverRegion hybridAoReceiverRegion(
+            float halfExtent,float halfHeight,float halo)const noexcept{
+        render::hybrid::HybridAoReceiverRegion r{};
+        if(!index_||aoSpanCm_<=0||!(halfExtent>0&&halfHeight>0))return r;
+        const double span=double(aoSpanCm_)/100.0;
+        const double x=(double(aoCenter_.x)+.5)*span;
+        const double y=(double(aoCenter_.y)+.5)*span;
+        const double z=(double(aoCenter_.z)+.5)*span;
+        r.enabled=r.boundedY=true;r.halo=halo;
+        r.bounds={float(x-halfExtent),float(z-halfExtent),float(x+halfExtent),float(z+halfExtent)};
+        r.yBounds={float(y-halfHeight),float(y+halfHeight)};
+        return r;
+    }
+    bool completeHybridAoCoverage(uint32_t primitiveBudget,
+            const render::hybrid::HybridAoReceiverRegion& r)const{
+        // Only ordinary client cave streaming. Chart caps/rim ownership and
+        // STRATA have separate render domains; never substitute their data.
+        if(!index_||!aoSpanCm_||!r.valid()||!r.enabled||!r.boundedY||
+           graphicsOptions_.enableStrata||chartDemand_||previewRimPlan_||
+           previewDemandChanging_||visualBatch_||!pendingRetire_.empty()||
+           !ready_.empty()||workers_.inFlight())return false;
+        const auto& catalog=geometry_.catalog();
+        if(!catalog.size()||catalog.size()>1024)return false;
+        const double span=double(aoSpanCm_)/100.;
+        const double lo[]={r.bounds[0],r.yBounds[0],r.bounds[1]};
+        const double hi[]={r.bounds[2],r.yBounds[1],r.bounds[3]};
+        int64_t first[3]{},last[3]{};uint64_t cells=1;
+        // The procedural field has no sparse manifest: every touching 3D
+        // lattice cell, including empty cells, must have a current ACK.
+        // Generated/stitched chunk positions are within their owning
+        // lattice cell; the existing halo covers rounding/boundary slack.
+        for(unsigned k=0;k<3;++k){
+            first[k]=int64_t(std::ceil(std::nextafter((lo[k]-r.halo)/span,
+                                      -std::numeric_limits<double>::infinity())))-1;
+            last[k]=int64_t(std::floor(std::nextafter((hi[k]+r.halo)/span,
+                                       std::numeric_limits<double>::infinity())));
+            if(last[k]<first[k])return false;
+            const uint64_t n=uint64_t(last[k]-first[k])+1;
+            if(n>1024/cells)return false;
+            cells*=n;
+        }
+        for(int64_t x=first[0];x<=last[0];++x)
+        for(int64_t y=first[1];y<=last[1];++y)
+        for(int64_t z=first[2];z<=last[2];++z){
+            const ChunkKey3 key{x,y,z};
+            const auto* source=catalog.find(key);
+            if(!source||!residency_.ready(key)||source->sourceRevision!=index_->revision())
+                return false;
+        }
+        return geometry_.completeHybridAoSources(index_->revision(),
+            index_->snapshot().generatorVersion,aoSpanCm_,primitiveBudget);
+    }
+    void draw(render::Renderer3D& renderer){
+        if(renderer.wantsAutomaticOpaqueAoGeometry()){
+            if(completeHybridAoCoverage(1024,renderer.automaticOpaqueAoReceiverRegion())){
+                geometry_.drawCompleteHybridAo(renderer);return;
+            }
+            renderer.rejectAutomaticOpaqueAoSource();
+        }
+        if(!previewDemandChanging_)geometry_.draw(renderer);
+    }
     bool closeAfterGpuIdle(gfx::Device& dev){
         workers_.drain();
         cancelPendingVisualBatch();
         if(!geometry_.shutdownAfterGpuIdle(dev))return false;
+        aoSpanCm_=0;aoCenter_={};
         index_.reset();ready_.clear();pendingRetire_.clear();chartDemand_.reset();
         chartLods_.clear();chartCapCm_=0;chartFallbackActive_=chartFallbackPending_=false;
         previewRimPlan_.reset();previewRimRequests_.clear();previewRimKeys_.clear();
@@ -357,5 +427,7 @@ private:
     std::vector<CaveShardKey> stagedShards_;
     size_t batchCursor_=0;
     uint64_t visualRevision_=0;
+    int64_t aoSpanCm_=0;
+    ChunkKey3 aoCenter_{};
 };
 } // namespace aiverse::terraweave::caverns

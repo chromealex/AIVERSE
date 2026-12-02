@@ -1,0 +1,3 @@
+# Stage 4.10C
+
+903998685fa217c02b8281289db3ee86d8d80c3b adds standalone Metal/GLSL spatial query sampling kernel with atlas filtering, probe offsets, exclusion state, grid slot/revision matching and 96-byte uniform ABI. Output is irradiance plus confidence, not outgoing PBR radiance. One volume per dispatch. Host must validate dimensions, parameters, actual capacities and metadata identity. Metal helper resource argument insertion requires shader compilation validation. No query generation dispatch, RHI wrapper, cascade composition, GBuffer reconstruction or PBR integration yet. No builds/tests or main merge.

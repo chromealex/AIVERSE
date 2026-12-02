@@ -39,6 +39,8 @@
 #include "ClientSplash.h"
 #include "NoticeEvents.h"
 #include "GameClient.h"
+#include "engine/render/HybridAoSceneHost.h"
+#include "engine/render/RenderLightingSettings.h"
 #include "StartPlayers.h"
 #include "engine/view/game/EncounterDecals.h"   // boss encounters: ground marks
 #include "engine/platform/ContentReader.h"
@@ -332,6 +334,7 @@ void GameClient::toMenu() {
     audio_.stopAll(0.2f, combatBuses());
     noticeEvents_.reset();
     city_.reset(); sim_.reset();
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     setScreen(Screen::Menu);
     menuMusic();
 }
@@ -540,6 +543,13 @@ void GameClient::shutdown() {
     selectionPortrait_.shutdown();
     portraitModel_.shutdown(*dev_);
     view_.shutdown(*dev_);
+    if(hybridAoHost_&&!hybridAoHost_->shutdown(*dev_)){
+        // Cannot release in-flight resources on a borrowed editor device.
+        std::fprintf(stderr,"[hybrid-ao] GPU idle unavailable; owner quarantined\n");
+        (void)hybridAoHost_.release();
+    }
+    hybridAoHost_.reset();hybridAoController_.reset();hybridAoLastStatus_.clear();
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     prisma_.shutdown();
     r3d_.setBakedLighting(nullptr);
     baked_.release();
@@ -595,8 +605,156 @@ void GameClient::natureUpdate(float dt) {
 
 void GameClient::natureStop() { nature_.stop(natureTargets()); }
 
+void GameClient::configureHybridAo(const Json& map) {
+    // Map settings override the project default. Invalid optional
+    // presentation settings do not prevent loading an otherwise valid map.
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
+    render::hybrid::SceneAoPolicy policy{};
+    try {
+        const auto& local=map["renderLighting"];
+        const auto& project=manifest_["renderLighting"];
+        policy=render::sceneAoPolicy(local.has("hybridAo")?local["hybridAo"]:project["hybridAo"]);
+    }catch(const std::exception& e){hybridAoPolicyInvalid_=true;std::fprintf(stderr,"[hybrid-ao] %s\n",e.what());}
+    if(!hybridAoController_)hybridAoController_=std::make_unique<render::hybrid::SceneAoController>();
+    hybridAoController_->configure(policy);
+    if(lensCamerasActive_)lensCameras_.host().postFx().configureHybridAo(policy);
+    hybridAoLastStatus_.clear();
+}
+
+render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bool coverageReady){
+    if(!hybridAoController_||!hybridAoController_->requested())return &prisma_;
+    if(!hybridAoHost_)hybridAoHost_=std::make_unique<render::LumaHost>();
+    // Count before disabling the producer's early camera culling. Oversized
+    // scenes keep their ordinary rendering policy instead of drawing an
+    // unbounded full world merely to reject the geometry budget later.
+    const auto& policy=hybridAoController_->policy();
+    const auto primitiveBudget=policy.maxPrimitives;
+    coverageReady=coverageReady&&scene_.objects.size()<=primitiveBudget;
+    render::hybrid::HybridAoReceiverRegion region{};
+    if(coverageReady&&planet()){
+        // Independent, opt-in curved presentation producer. Do not warm
+        // expensive leaf buffers on an uncertified or unsupported request.
+        coverageReady=policy.certified&&policy.planetaryWorld&&!policy.cutout()&&
+            !policy.customSourcesCertified&&!worldScene_&&!cavernsVisual_&&
+            prisma_.active()&&!prisma_.wantsSpecularGBuffer()&&
+            render::hybrid::hybridAoCompositeBackend(*dev_)&&
+            render::hybrid::hybridAoTraceBackend(*dev_,true,false)&&
+            render::hybrid::planSceneAo(policy,width,height,true,true,false).ready()&&
+            view_.preparePlanetHybridAoCoverage(scene_,
+                primitiveBudget-uint32_t(scene_.objects.size()),policy.triangles);
+    }else if(coverageReady&&(worldScene_||cavernsVisual_)){
+        const auto remaining=primitiveBudget-uint32_t(scene_.objects.size());
+        coverageReady=!cavernsVisual_&&(!worldScene_||worldScene_->completeHybridAoCoverage(remaining));
+        if(!coverageReady&&policy.regionalWorld&&!policy.cutout()&&!policy.customSourcesCertified){
+            const float halo=std::nextafter(float(render::hybrid::hybridAoRegionMinHalo(
+                policy.radius,policy.bias,policy.epsilon,policy.distanceError,policy.boundsPadding)),1024.f);
+            const float extent=float(policy.regionHalfExtent);
+            if(cavernsVisual_){
+                // Center the 3D receiver box on the actual cave streaming
+                // lattice, not a guessed surface-plane camera altitude.
+                region=cavernsVisual_->hybridAoReceiverRegion(extent,float(policy.regionHalfHeight),halo);
+            }else{
+                const auto target=r3d_.camera().target;
+                const float x=std::floor(target.x),z=std::floor(target.z);
+                region.enabled=true;region.bounds={x-extent,z-extent,x+extent,z+extent};region.halo=halo;
+            }
+            uint32_t worldPrimitives=0;
+            coverageReady=region.enabled&&region.valid()&&
+                (!worldScene_||worldScene_->completeHybridAoCoverage(remaining,region,{},1,&worldPrimitives))&&
+                worldPrimitives<=remaining&&
+                (!cavernsVisual_||cavernsVisual_->completeHybridAoCoverage(remaining-worldPrimitives,region));
+            if(!coverageReady)region={};
+        }
+    }
+    if(hybridAoController_->begin(*hybridAoHost_,*dev_,r3d_,prisma_,width,height,coverageReady,region))
+        return hybridAoHost_->pipeline.get();
+    return &prisma_;
+}
+
+void GameClient::finishHybridAo(){
+    HybridAoFrameDiagnostics report{};
+    report.serial=++hybridAoPrimarySerial_;
+    report.mapIndex=mapIndex_;report.submissionFence=dev_->gpuSubmissionFence();
+    report.invalidPolicy=hybridAoPolicyInvalid_;
+    report.status="off";
+    if(hybridAoController_){
+        auto& controller=*hybridAoController_;
+        report.requested=controller.requested();
+        report.temporalRequested=report.requested&&controller.policy().temporal;
+        report.nativeValidationRequested=report.requested&&controller.policy().nativeValidation;
+        report.nativeAssistRequested=report.requested&&controller.policy().nativeAssist&&!controller.policy().nativeValidation;
+        report.admitted=controller.admitted();
+        if(report.admitted&&hybridAoHost_){
+            // Snapshot this exact view before finish cancels the capture
+            // provider. Never borrow last-view stats for a refused/off map.
+            const auto capture=r3d_.automaticOpaqueAoStats();
+            report.primitives=capture.primitives;report.uniqueGeometry=capture.uniqueGeometry;
+            report.published=capture.published;report.rejected=capture.rejected;
+            report.staticSceneRevision=capture.staticSceneRevision;
+            report.reusedStaticRevision=capture.reusedStaticRevision;
+            report.reactiveHistoryRevision=capture.reactiveHistoryRevision;
+            report.reactiveBoxes=capture.reactiveBoxes;
+            report.reactivePoseSources=capture.reactivePoseSources;
+            report.nativeOpaquePlanReady=capture.nativeOpaquePlanReady;
+            report.nativeOpaqueTriangles=capture.nativeOpaqueTriangles;
+            report.nativeOpaqueInstances=capture.nativeOpaqueInstances;
+            const auto region=r3d_.automaticOpaqueAoReceiverRegion();
+            report.regionalCoverage=region.enabled;
+            report.planetaryCoverage=planet()&&capture.published&&!capture.rejected;
+            report.receiverRegion=region.bounds;report.receiverYBounded=region.boundedY;
+            report.receiverYBounds=region.yBounds;
+            if(hybridAoHost_->pipeline){
+                const auto& post=*hybridAoHost_->pipeline;
+                const auto result=post.hybridNativeAoStats();
+                report.encoded=result.encoded;report.consumed=result.consumed;report.fenced=result.fenced;
+                report.software=result.consumed&&post.hybridAoBackend()==render::hybrid::HybridTraceBackend::SoftwareCompute;
+                const auto temporal=post.hybridNativeAoTemporalStats();
+                report.temporalConsumed=report.consumed&&temporal.consumed;
+                report.historyAvailable=report.temporalConsumed&&temporal.historyUsed;
+                report.legacyDirect=!hybridAoHost_->enabled&&!post.enabled();
+                const auto validation=post.hybridAoNativeValidationReport();
+                report.nativeValidationSceneReady=validation.sceneReady;report.nativeValidationSubmitted=validation.submitted;
+                report.nativeValidationSubmittedView=validation.submittedView;report.nativeValidationSubmittedFence=validation.submittedFence;
+                report.nativeValidationSubmittedRays=validation.submittedRays;
+                const auto& c=validation.completed;
+                report.nativeValidationCompleted=c.valid;report.nativeValidationGeometryValid=c.valid&&c.geometryValid;
+                report.nativeValidationCompletedView=c.view;report.nativeValidationCompletedFence=c.fence;
+                report.nativeValidationCompletedRevision=c.revision;
+                report.nativeValidationAgreedHits=c.agreedHits;report.nativeValidationAgreedMisses=c.agreedMisses;
+                report.nativeValidationConflicts=c.conflicts;report.nativeValidationUnknown=c.unknown;
+                const auto assist=post.hybridAoNativeAssistReport();
+                report.nativeAssistSceneReady=assist.sceneReady;report.nativeAssistEncoded=assist.encoded;
+                report.nativeAssistView=assist.view;report.nativeAssistFence=assist.fence;report.nativeAssistRays=assist.rays;
+                report.nativeAssistAdaptive=assist.adaptive;report.nativeAssistComparable=assist.comparable;
+                report.nativeAssistSelected=assist.selected;report.nativeAssistWarmGeometry=assist.warmGeometry;
+                report.nativeAssistPreferred=assist.timing.preferred;
+                report.nativeAssistSoftwareTraceMs=assist.timing.softwareMs;report.nativeAssistHardwareTraceMs=assist.timing.assistMs;
+                report.nativeAssistSoftwareTimingSamples=assist.timing.softwareSamples;
+                report.nativeAssistHardwareTimingSamples=assist.timing.assistSamples;
+                report.nativeAssistCountsSubmitted=assist.countsSubmitted;
+                const auto& ac=assist.completed;
+                report.nativeAssistCountsCompleted=ac.valid;report.nativeAssistCountsView=ac.view;
+                report.nativeAssistCountsFence=ac.fence;report.nativeAssistCountsRevision=ac.revision;
+                report.nativeAssistCountsRays=ac.rays;report.nativeAssistPrefixAccepted=ac.accepted;
+                report.nativeAssistNoPrefixFallback=ac.noPrefixFallback;report.nativeAssistPrefixFallback=ac.prefixFallback;
+                report.nativeAssistInvalid=ac.invalid;
+            }
+            const auto& plan=controller.plan();
+            report.width=plan.width;report.height=plan.height;report.divisor=plan.divisor;
+            controller.finish(*hybridAoHost_,r3d_);
+        }
+        report.status=controller.status();
+    }
+    hybridAoFrame_=std::move(report);
+    if(hybridAoFrame_.requested&&hybridAoFrame_.status!=hybridAoLastStatus_){
+        hybridAoLastStatus_=hybridAoFrame_.status;
+        std::fprintf(stderr,"[hybrid-ao] %s\n",hybridAoLastStatus_.c_str());
+    }
+}
+
 void GameClient::configurePrisma(const Json& map) {
     prisma_.configure(manifest_["postfx"], map["postfx"]);
+    configureHybridAo(map);
     std::vector<std::string> prismaWarnings;
     prismaVolumes_ = render::parsePrismaVolumes(manifest_["prismaVolumes"], map["prismaVolumes"], &prismaWarnings);
     for (const auto& issue : prismaWarnings)
@@ -2081,6 +2239,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         r3d_.beginScene(renderCam,renderW,renderH);
+        // WorldScene proves either all authored cells or a bounded receiver
+        // column and its ray-support halo. Caverns proves a current 3D box.
+        // A bounded dry planet may use its own exact six-face source proof.
+        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),true);
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(r3d_);
         auto& gs = mod().state(*sim_);
@@ -2175,7 +2337,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_.lighting.fogDensity = 0;
         }
         fx_.contributeVolumes(prisma_);
-        r3d_.render(pass, &prisma_);
+        r3d_.render(pass, mainPost);
         view_.noteRenderedFrame(r3d_.profile().cameraModelTriangles, r3d_.profile().triangles[0], r3d_.drawCalls());
         fx_.render(r3d_.lighting,&r3d_);
         // GPU billboards share this scene depth/pass; no separate pass and no
@@ -2191,6 +2353,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_.lighting.fogDensity = fogBase;
         r3d_.resolvePrisma();   // post effects (if any) under the HUD
+        finishHybridAo();
         g_stages.lap(5);   // render
         prisma_.clearCameraVolumes();
         if (!geometryOnly) {
@@ -2226,6 +2389,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         const auto published=view_.publishedVisualFrame();
         const render::CameraVisualFrameId visualId{
             uint64_t(sim_->tick()),published.id,time_};
+        // Current primary proof + the exact same published visual epoch.
+        // Initial LENS AO admits only complete rigid opaque snapshots;
+        // dynamic/terrain/custom/streamed/planet paths retain ordinary LENS.
+        const bool secondaryAoCoverage=hybridAoController_&&hybridAoController_->policy().secondaryViews&&
+            hybridAoFrame_.consumed&&hybridAoFrame_.published&&hybridAoFrame_.staticSceneRevision&&
+            !hybridAoFrame_.rejected&&lensModelSnapshot_.dropped()==0&&
+            !worldScene_&&!cavernsVisual_&&!planet();
         const auto result=lensCameras_.renderPrepared(
             lensModelSnapshot_,visualId,float(dt),
             [&](const render::CameraModelSnapshot& snapshot,
@@ -2253,7 +2423,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_.renderPrepared(camera.camera,renderer.viewProj(),
                                    width,height,renderer.lighting,&renderer);
-            });
+            },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());

@@ -64,14 +64,14 @@ void projectileSpawnsCase(bool cow) {
     CHECK(restored->checksum()==sim->checksum());
     std::vector<uint64_t> hashes;
     for(uint32_t t=4;t<14;++t){
-        tick(t,t==4?actor::Fire:0,actor::Action::None);
+        tick(t,t==4?uint32_t(actor::Fire):0u,actor::Action::None);
         hashes.push_back(sim->checksum());
     }
     const auto finalChecksum=sim->checksum();
     sim->loadState(checkpoint);
     ordered();
     for(uint32_t t=4;t<14;++t){
-        tick(t,t==4?actor::Fire:0,actor::Action::None);
+        tick(t,t==4?uint32_t(actor::Fire):0u,actor::Action::None);
         CHECK(sim->checksum()==hashes[t-4]);
     }
     CHECK(sim->checksum()==finalChecksum);

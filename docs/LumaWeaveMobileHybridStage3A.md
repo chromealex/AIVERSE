@@ -1,0 +1,3 @@
+# Stage 3A
+
+Commit 635a6569aa5e1475b533df5375de2b2c2d57e56e adds SdfBrickKey, SdfGrid, double-precision floor addressing, level-dependent voxel scale, world/region identity, residency and revision checks, conservative distance step and 16-bit brick byte accounting including shared boundaries and ghost samples. Region metric frames are host-provided, enabling planetary use without global up. Missing/stale bricks are unknown, not empty. Distance error must include quantization, interpolation and generation error; no generator or GPU tracing yet. Metal/Vulkan share the intended storage contract. Next brick storage, clipmap residency, generation and GPU sampling. No builds/tests or main merge.

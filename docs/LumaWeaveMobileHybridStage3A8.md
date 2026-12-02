@@ -1,0 +1,3 @@
+# Stage 3A.8
+
+0c004e111d0c9350e4a5853620e03d52eddfc263 adapts existing GiChunkedGeometrySnapshot::forEachChunkShared to per-chunk SDF BVH cache, reusing unchanged source identity and rebuilding changed chunks transactionally. 83e0d992c3c352da7abeabf41d84f0a65d4b489e adds revision-matched brick generation. One cache per world; owner must publish immutable cache copies to workers, not refresh concurrently. Source triangles are float and copied into double SDF BVHs; this does not restore lost precision. Queries scan chunk indices; top-level acceleration pending. No actual ECS event wiring, planetary frame or GPU integration. No builds/tests or main merge.

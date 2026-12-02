@@ -84,8 +84,18 @@ inline bool validateAccelTriangleGeometry(const AccelTriangleGeometry& g) {
            g.indexOffset % indexSize == 0;
 }
 
+// Budget envelopes are requested bytes, not allocator/driver VRAM metrics.
+inline bool accelInitialBuildFits(uint64_t limit,uint64_t storage,uint64_t scratch,uint64_t instances=0){
+    return storage&&storage<=limit&&scratch<=limit-storage&&instances<=limit-storage-scratch;
+}
+inline uint64_t accelRoundedBytes(uint64_t need,uint64_t floor){
+    if(!floor||(floor&(floor-1)))return 0;
+    while(floor<need){if(floor>UINT64_MAX/2)return 0;floor*=2;}
+    return floor;
+}
 inline bool validateBottomLevelAccelDesc(const BottomLevelAccelDesc& d) {
     if (!d.geometries || !d.geometryCount || d.geometryCount > 4096) return false;
+    if(d.initialBuildByteLimit&&(d.flags&(kAccelAllowUpdate|kAccelAllowCompaction)))return false;
     if ((d.flags & kAccelPreferFastTrace) && (d.flags & kAccelPreferFastBuild)) return false;
     for (uint32_t i = 0; i < d.geometryCount; ++i)
         if (!validateAccelTriangleGeometry(d.geometries[i])) return false;

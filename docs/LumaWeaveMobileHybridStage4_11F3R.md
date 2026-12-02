@@ -1,0 +1,3 @@
+# Stage 4.11F.3R
+
+ba40c6e4563ed8b63d6b3d0820e7ecfce6a65880 adds immutable material source plus two lit surface buffers, budget of 240 bytes per surface, fence-gated publication, active buffer selection and lighting revision update. Publication means successful encoding, not completed GPU execution; caller must invalidate on submission failure. Global fence gate still serializes publication, and source acquisition marks current fence so publication may need a later frame. Caller must ensure all batches completed and own accumulation buffer lifetime. Automatic batch orchestration and native integration remain pending. No builds/tests or main merge.

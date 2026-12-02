@@ -1,0 +1,3 @@
+# Stage 3B.10
+
+fa236d4d91c3e8a42a9715f267e01a25ae4b8e9e connects GPU encoding, residency, checked upload, per-dispatch page publication and batch tracing. Marks all resident slots conservatively before dispatch. One grid per runtime, absolute grid-local int32 brick coordinates, caller supplies matching level origins and ray/hit buffers. Replacement may leave a missing brick under pressure; caller retries. No tombstones for retired revisions, automatic LRU, idle shutdown recovery, CPU geometry scheduling or native application integration yet. No builds/tests or main merge. Next: fix runtime lifetime gaps and integrate Hi-Z ray generation/fallback.

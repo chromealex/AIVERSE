@@ -1,0 +1,3 @@
+# Stage 4.11F.3P
+
+4c55361317b3a85333936ce3ff6e71b5d4dfbf89 adds Metal/GLSL per-surfel reduction of dense light candidates and visibility, HDR RGB known irradiance sum, luminance-weighted resolved energy confidence, checked dispatch and pair budget. Blocked energy is known; unknown contributes zero. Output is per light batch; confidence ratios cannot be averaged across batches without energy denominators. Full multi-batch accumulation and cache publication remain pending. Caller supplies finite initialized candidates, matching visibility, actual capacities and synchronization. No builds/tests or main merge.

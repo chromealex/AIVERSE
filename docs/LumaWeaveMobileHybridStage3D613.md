@@ -1,0 +1,3 @@
+# Stage 3D.6.13
+
+Commit f6053f6971e6c2d8d21ca671f12521009ca7afb5 adds host-side bounded slot residency, unique key/page reservations, generation tokens, revision confirmation, LRU candidate selection and deferred retirement by fence. Zero fence quarantines until proven idle. Host must verify publication, stop new consumers, invalidate mappings and supply fences covering all readers/writers before retirement. Linear scans, one page namespace per manager, logical metadata budget only. No automatic arena integration, camera priority weighting, double arena swap or GPU validation yet. No builds/tests or main merge.

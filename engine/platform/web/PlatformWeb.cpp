@@ -181,7 +181,7 @@ namespace aiverse::platform {
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (pixels && (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h)) return false;
     EM_ASM({
-        if (!$0) { Module.canvas.style.cursor = ''; return; }
+        if (!$0) { Module.canvas.style.cursor = ""; return; }
         var surface = document.createElement('canvas');
         surface.width = $1; surface.height = $2;
         var ctx = surface.getContext('2d');
@@ -219,7 +219,7 @@ void showContextLostNotice(bool show) {
         var old = document.getElementById(id);
         if (!$0) { if (old) old.remove(); return; }
         if (old) return;
-        var ru = (navigator.language || '').toLowerCase().indexOf('ru') === 0;
+        var ru = (navigator.language || "").toLowerCase().indexOf('ru') === 0;
         var d = document.createElement('div');
         d.id = id;
         d.setAttribute('role', 'alert');

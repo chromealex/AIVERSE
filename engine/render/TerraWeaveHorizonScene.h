@@ -119,7 +119,14 @@ public:
                                 settings_.middleTileCm/2;
                 // Retain a coherent generation+surface snapshot per job.
                 // An old generation is never served from the current cache.
+#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
                 const auto generation=std::atomic_load_explicit(&sources_,std::memory_order_acquire);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
                 const uint64_t revision=generation?generation->revision:0;
                 result->sourceRevision=revision; // reject obsolete prepared jobs
                 std::shared_ptr<const HorizonBake> baked;
@@ -194,7 +201,14 @@ public:
                     }
                     if(settings_.maxCachedRegions){
                         std::lock_guard lock(cacheMutex_);
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
                         if(std::atomic_load_explicit(&sources_,std::memory_order_acquire)==generation){
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
                             cache_[cell]={baked,revision,++cacheTick_};
                             while(cache_.size()>settings_.maxCachedRegions){
                                 auto old=cache_.begin();
@@ -238,7 +252,14 @@ public:
             generation->previous=activeBake_;
             generation->edited.assign(edited.begin(),edited.end());
         }
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
         std::atomic_store_explicit(&sources_,std::shared_ptr<const SourceGeneration>(generation),std::memory_order_release);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
         {
             std::lock_guard lock(cacheMutex_);
             cache_.clear(); // old source generation must never escape

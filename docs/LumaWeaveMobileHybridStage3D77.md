@@ -1,0 +1,3 @@
+# Stage 3D.7.7
+
+Commits d039065aaf3a4c2e48a5c5fd0247385b366b746b and da1060ed46e32a8e552a0f3f9356c996449b6349 add normalized surface-area cost proxy, topology/geometry revision controller, refit and threshold-triggered rebuild, deferred rebuild and separate static/dynamic controllers. Default degradation ratio 1.5 is heuristic, not benchmark tuned. Caller supplies stable triangle identity/order, monotonic revisions and rebuild permission/budget; empty geometry unsupported by existing BVH. No partial GPU upload, combined static/dynamic query, native registry integration or tests yet. No main merge.

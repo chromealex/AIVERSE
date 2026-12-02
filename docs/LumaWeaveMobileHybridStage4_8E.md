@@ -1,0 +1,3 @@
+# Stage 4.8E
+
+b15d06ce0d5e3a12d6fbe217ef6574be40facf4f adds metadata-owned remap buffer, staged CPU volume remap, checked uploads, paired history scroll and CPU commit after successful encoding. Failed metadata/history work invalidates history and metadata; caller must resync and retry. Existing fence gate protects overwrites. Remap allocation adds 4 bytes/probe beyond original metadata allocation budget; maxBytes bounds transfer, not total allocation. Requires valid prior history, same-device ordered stream and caller invalidation on submission failure. No automatic LENS call site or new-probe scheduling yet. No builds/tests or main merge. Next: adaptive update budget.

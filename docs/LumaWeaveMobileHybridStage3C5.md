@@ -1,0 +1,3 @@
+# Stage 3C.5
+
+Commits efdb2ca47fe792cf34b0f3f625aa8f66227897a7 and 506a418dd9c345c17087496b14bd4bbdd4b47979 add validated brick export and compact snapshot construction. Validates key, generation, revision, scale/error and residency; packs two INT16 samples per uint32 with odd-tail padding; remaps physical slots to compact snapshot indices. Invalid references become missing. Logical payload budget enforced; budget check before validation can conservatively reject stale pages. CPU vector capacity overhead excluded. Caller publishes export through existing SdfGpuSnapshots and supplies shader metadata including wordsPerBrick. No partial upload or shader binding yet. No builds/tests or main merge. Next mesh-to-SDF generation.

@@ -1,0 +1,3 @@
+# Stage 2E.35
+
+42a89e48dd8133e19017066a966f6c44de0c5dca, 92a271ac4de3a4f810aafbcc667bc9f8d6c8d082, f59dd17bda9e13cf5f304fcd869b33d4f9e4a65b add opt-in sampledTextureSlots 8..12 to mixed Vulkan compute, preserving existing bindings 4..11 and using 18..21 for additional slots. Extended layouts reject ray query and bindless combinations and check descriptor limits. Pool sizes, binding writes and slot validation updated. Composite still uses eight slots on Vulkan until next stage; no backend parity claim. Check aggregate initialization compatibility and all other computeSampled_ uses during compilation. No builds/tests or main merge.

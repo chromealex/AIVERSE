@@ -395,7 +395,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // extra resources or save fields are added without the rules block.
     if(sim.world().resourceConst<world::RegionEntityLedger>())
         sim.addStateRestoredHook([this](Simulation& s){invalidateRegionOwnershipCaches(s);});
-        synchronizeRegionOwnership(sim);
+    synchronizeRegionOwnership(sim);
     meleeAttacks_.clear();
     if(config_.melee.enabled){
         const auto& m=config_.melee;auto total=m.windup+m.active+m.recovery;

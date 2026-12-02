@@ -684,7 +684,7 @@ int aiverseMain(int argc, char** argv) {
         const bool machEndOk = machStartOk &&
             machCurrentThreadCpuNs(machCpuEndNs);
 #else
-        const bool machEndOk = false;
+        const bool machEndOk = machStartOk; // always false without Mach thread timing
 #endif
         const auto endCpu = std::chrono::steady_clock::now();
         const double threadCpuMs = threadEndOk && threadCpuEndNs >= threadCpuStartNs

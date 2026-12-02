@@ -1629,7 +1629,10 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         const char* v = std::getenv("AIVERSE_RTS_VIEW_CULL");
         return !(v && std::strcmp(v, "0") == 0);
     }();
-    const bool viewCull = viewCullSetting && !cameraPreparedCapture_ && !planets_.active();
+    // AO capture needs the complete current presentation list, not the
+    // camera's visible subset. The host bounds the admitted object count.
+    const bool viewCull = viewCullSetting && !cameraPreparedCapture_ && !planets_.active() &&
+                          !r.wantsAutomaticOpaqueAoGeometry();
     const auto cullFrustum = ::aiverse::view::SideFrustum::fromViewProjection(viewProj_);
     float3 sunAway{0, 0, 0};
     {
@@ -1660,13 +1663,17 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             continue;
         }
         if (twoD_ && twoD_->hasSprite(o.modelType())) { // 2D games: sprites instead of models
+            if(o.visible)r.rejectAutomaticOpaqueAoSource();
             float g = heightAt(grid, o.pos.x, o.pos.z);
             EntityFxValues sfx;
             twoD_->addObject(o, g, fxFor(o, sfx) ? &sfx : nullptr);
             bars_[i] = twoD_->barPoint(o, g);
             continue;   // selection rings: overlays
         }
-        if (o.modelType() >= looks_.size() || !typeLoaded(o.modelType())) continue;
+        if (o.modelType() >= looks_.size() || !typeLoaded(o.modelType())) {
+            if(o.visible)r.rejectAutomaticOpaqueAoSource();
+            continue;
+        }
         // editor placements have no entity: key them by position in the list
         const uint64_t key = o.entity.valid() ? o.entity.packed() : (1ull << 63) | uint64_t(i);
         EntityAnim& st = stateFor(key, o);

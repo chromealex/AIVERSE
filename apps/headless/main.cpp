@@ -30,8 +30,8 @@ using namespace aiverse;
 namespace fs = std::filesystem;
 
 static std::unique_ptr<GameModule> makeModule(const std::string& name) {
-    if (name == "game") return std::make_unique<game::GameCore>();
-    return nullptr;
+    if (name == "game" || name == "voxel") return std::make_unique<game::GameCore>();   // voxel worlds run on GameCore (HostSystems.h)
+    throw std::runtime_error("unknown module " + name);
 }
 
 // Map JSON with tile-map terrain applied (2D games: the tileset decides cell kinds/levels/fields).
@@ -127,6 +127,7 @@ static void dumpTypes(Simulation& sim) {
 
 static void status(Simulation& sim) {
     auto* m = dynamic_cast<game::GameCore*>(&sim.module());
+    if (m->systems()) return;   // host systems (voxel) run without the grid state
     auto& gs = m->state(sim);
     std::printf("  t=%4us", sim.tick() / sim.tickRate());
     for (auto& p : sim.players()) {

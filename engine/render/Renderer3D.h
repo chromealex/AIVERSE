@@ -26,6 +26,8 @@
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
+#include "LumaWeaveAoMotionRaster.h"
+#include "HybridAoReceiverRegion.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
@@ -55,6 +57,9 @@
 namespace aiverse::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
+class Renderer3D;
+namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
+    struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
@@ -224,12 +229,29 @@ public:
     // opaque models and before resolve(); invalid handle = not written this frame.
     virtual bool wantsSurfaceGBuffer() const { return false; }
     virtual void acceptSurfaceGBuffer(gfx::TextureHandle, int, int) {}
+    // Optional opaque-only indirect diffuse sideband, with renderer-owned
+    // RGBA16F lobe and storage output (16 logical bytes per full-res pixel).
+    // Zero disables. Called outside passes before mirrors/transparency/UI.
+    // Outside GPU passes, after scene staging and before RT/MRT admission.
+    virtual void prepareOpaqueAoGeometry(Renderer3D&) {}
+    virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
+    virtual hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const {return {};}
+    virtual void acceptOpaqueAoReplayReference(gfx::TextureHandle) {}
+    virtual hybrid::HybridAoMotionRasterRequest opaqueAoMotionRasterRequest(int,int) const {return {};}
+    // Borrowed CPU rows and same-pass identity texture are valid only until the
+    // immediately following resolveOpaqueIndirectDiffuse callback returns.
+    virtual void acceptOpaqueAoMotionRaster(gfx::TextureHandle,std::span<const hybrid::HybridAoRigidMotionRow>) {}
+    virtual void resolveOpaqueIndirectDiffuse(gfx::Device&,gfx::TextureHandle,gfx::TextureHandle,
+        gfx::TextureHandle,gfx::TextureHandle,gfx::TextureHandle,const mat4&,int,int) {}
     // Optional hardware ray-traced reflections (RtReflections.h). True only while the consumer can
     // use them on this device (ray tracing + bindless tables): the renderer then enables its RtScene,
     // the material tables and the specular G-buffer (two more MRT outputs, SurfaceGBuffer.h) and
     // publishes the frame's TLAS/tables before resolve(). acceptRayTracing is called every such
     // frame, with available=false and a reason when nothing can be traced.
     virtual bool wantsRayTracedReflections() const { return false; }
+    // Geometry-only consumers (AO, GI) must not disable the forward SSR.
+    virtual bool wantsRayTracingScene() const { return wantsRayTracedReflections(); }
+    virtual bool wantsSpecularGBuffer() const { return wantsRayTracedReflections(); }
     virtual void acceptRayTracing(const RtFrameResources&) {}
     // Specular G-buffer of the same opaque pass: W (split-sum weight) and E (environment specular
     // radiance the model added). Invalid handles = not written this frame.
@@ -661,6 +683,30 @@ public:
     // Negative resumes the steady clock. Set before beginScene on the render thread.
     void setPresentationTime(float seconds);
     void beginScene(const Camera3D& cam, int fbW, int fbH);
+    // Per-scene source, installed AFTER beginScene. The callback must supply
+    // immutable current-world geometry, including all relevant offscreen
+    // occluders and evaluated deformation. No certification from draw lists.
+    using OpaqueAoGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGeometrySnapshot&)>;
+    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){cancelAutomaticOpaqueAoGeometry();opaqueAoGpuGeometryProvider_={};opaqueAoGeometryProvider_=std::move(source);}
+    bool queryOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGeometrySnapshot& out)const{
+        return token&&opaqueAoGeometryProvider_&&opaqueAoGeometryProvider_(token,out);
+    }
+    // Mutually exclusive GPU geometry provider: returns current-submission
+    // indexed streams after their deformation/streaming writes are encoded.
+    using OpaqueAoGpuGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGpuGeometrySnapshot&)>;
+    void setOpaqueAoGpuGeometryProvider(OpaqueAoGpuGeometryProvider source){
+        cancelAutomaticOpaqueAoGeometry();opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_=std::move(source);
+    }
+    bool queryOpaqueAoGpuGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out)const{
+        return token&&opaqueAoGpuGeometryProvider_&&opaqueAoGpuGeometryProvider_(token,out);
+    }
+    bool hasOpaqueAoGpuGeometryProvider()const{return bool(opaqueAoGpuGeometryProvider_);}
+    // Opt-in automatic pre-culling capture, after beginScene and before draws.
+    // Host certifies world coverage and the supported opaque AO policy.
+    bool beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings);
+    hybrid::HybridAoAutomaticCaptureStats automaticOpaqueAoStats()const;
+    hybrid::HybridAoReceiverRegion automaticOpaqueAoReceiverRegion()const noexcept;
+    void cancelAutomaticOpaqueAoGeometry() noexcept;
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
@@ -1164,6 +1210,16 @@ public:
         customSurfaceReceiver_.push_back(std::move(fn));
     }
     void drawCustomOpaque(CustomDraw fn) { customOpaque_.push_back(std::move(fn)); }
+    // Audited custom producer, not a global customSourcesCertified bypass.
+    // Always queue the ordinary draw. During automatic AO the indexed
+    // sources must describe its complete opaque domain. Replay writes
+    // identical HDR colour, oct normal and indirect diffuse in the existing
+    // three-attachment depth-equal, read-only-depth pass.
+    using CustomAoReplay=std::function<bool(gfx::Device&)>;
+    void drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+                            CustomAoReplay replay);
+    // Audited non-occluding background: depth writes disabled.
+    void drawCustomAoBackground(CustomDraw draw);
     // Optional rigid-model feedback. Animated/skinned/morphed model
     // primitives require a matching deformation pipeline and are excluded
     // until such a pipeline is registered. Callback supplies UV/material
@@ -1438,6 +1494,9 @@ public:
         bool requested = false, written = false;
         int width = 0, height = 0;
         std::string reason;   // why a requested G-buffer was not written
+        bool aoReplayRequested{},aoReplayEncoded{};
+        uint32_t aoReplayDraws{};uint64_t aoReplayTriangles{};
+        std::string aoReplayReason;
     };
     // Valid after render() for the frame that wrote it (also handed to PostProcess::acceptSurfaceGBuffer).
     gfx::TextureHandle surfaceGBuffer() const { return surfaceGBufferStatus_.written ? surfaceGBuffer_ : gfx::TextureHandle{}; }
@@ -1483,8 +1542,13 @@ public:
     // Scene of the last render(): TLAS, instance order and stable object ids (null when off).
     const RtScene* rayTracingScene() const { return rtScene_.get(); }
     // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
-    // frame-scoped, after beginScene and before render(). Ignored while the scene is off.
-    void addRayTracingSource(const RtSourceItem& item);
+    // frame-scoped, after beginScene and before render(). Ignored when both consumers are off.
+    void addRayTracingSource(const RtSourceItem& item,bool includeAutomatic=true);
+    // Custom producers can publish independent full-coverage software geometry
+    // without enabling native RT or changing native reflection LOD policy.
+    bool wantsAutomaticOpaqueAoGeometry()const{return automaticAoCaptureActive();}
+    void addAutomaticOpaqueAoSource(const RtSourceItem& item);
+    void rejectAutomaticOpaqueAoSource() noexcept;
     // RT selection is independent of frustum / shadow culling: every rigid primitive submitted
     // with drawModel (before culling), every drawMesh, every registered object and every
     // addRayTracingSource whose world bounds come within rayDistance of the camera (default 64 m).
@@ -2056,6 +2120,7 @@ private:
         mat4 world; float4 tint; float3 team; float flash; uint32_t flags; uint32_t flashColor = 0;
         uint64_t motionPersistentId = 0; // 0: transient, never tracked
         int motionNodeIndex = -1;
+        uint32_t opaqueAoMotionRow=0; // transient same-pass row, never a persistent identity
         int32_t joints;     // offset into jointData_ (floats), -1 when not palette-skinned
         bool baked;         // skinned from the baked texture (rows in anim)
         float4 anim;        // baked row A, row B, mix
@@ -2222,6 +2287,46 @@ private:
     bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
+    bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
+    gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{},aoReplaySurface_{};
+    // Capture the actual successfully submitted primary direct/instanced
+    // batch stream, including CPU cluster subranges. Replay never owns it.
+    struct AoReplayBatch {uint32_t offset{},count{},firstIndex{},indexCount{};};
+    std::vector<AoReplayBatch> aoReplayBatches_;
+    std::vector<uint32_t> aoReplayIndices_;
+    hybrid::HybridAoReflectionReplayRequest aoReplayLimits_{};
+    uint64_t aoReplayTriangles_{};
+    bool aoReplayCapture_{},aoReplayComplete_{},aoReplayExecuting_{},aoReplayMotion_{},aoReplayDeformed_{};
+    bool prepareAoReplay(const hybrid::HybridAoReflectionReplayRequest&);
+    void recordAoReplay(const uint32_t*,uint32_t);
+    bool executeAoReplay(gfx::TextureHandle depth,int w,int h);
+    void resetAoReplay();
+    bool aoMotionRasterPass_{},aoMotionRasterBroken_{},aoMotionDeformedRasterPass_{},aoMotionIdentityFloat32_{};
+    gfx::TextureHandle aoMotionIdentity_{};
+    struct AoMotionDeformedPose {
+        hybrid::HybridAoPreviousPose pose{};
+        hybrid::HybridAoPreviousMorph morph{};
+        gfx::TextureHandle bakedAtlas{},morphAtlas{};
+        bool skinned{},baked{},morphed{};
+    };
+    struct AoMotionRigidPose {
+        const Model* model{};
+        const Material* material{};
+        mat4 world{};
+        uint64_t geometryRevision{},materialRevision{};
+        uint32_t firstIndex{},indexCount{},surfaceId{};
+        std::shared_ptr<const AoMotionDeformedPose> deformation;
+    };
+    using AoMotionKey=std::tuple<uint64_t,int,uint32_t,uint32_t>;
+    struct AoMotionView {
+        uint64_t epoch{},revision{},sequence{};
+        std::map<AoMotionKey,AoMotionRigidPose> previous;
+    };
+    std::map<std::pair<uint64_t,uint64_t>,AoMotionView> aoMotionViews_;
+    std::vector<hybrid::HybridAoRigidMotionRow> aoMotionRows_;
+    std::vector<std::shared_ptr<const AoMotionDeformedPose>> aoMotionPreviousPoses_;
+    uint32_t aoMotionNextSurfaceId_=1;
+    bool prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& request);
     gfx::TextureHandle surfaceGBuffer_{};
     int surfaceGBufferW_=0, surfaceGBufferH_=0;
     SurfaceGBufferStatus surfaceGBufferStatus_;
@@ -2229,6 +2334,9 @@ private:
     void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
     std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
+    std::vector<CustomAoReplay> customAoReplays_;
+    size_t customAoCertifiedOpaque_{};
+    bool customAoReplayFailed_{};
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning
@@ -2551,6 +2659,16 @@ private:
     ObjectMotionStats objectMotionStats_{};
     std::vector<MotionReactiveDraw> motionReactiveDraws_;
     std::vector<DisplayDraw> displayDraws_;
+    OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
+    OpaqueAoGpuGeometryProvider opaqueAoGpuGeometryProvider_{};
+    std::shared_ptr<hybrid::HybridAoRendererCapture> automaticAoCapture_;
+    bool automaticAoCaptureAllowed_{};
+    bool automaticAoCaptureActive()const;
+    void captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept;
+    bool publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out);
+    void resetAutomaticOpaqueAoGeometry() noexcept;
+    void invalidateAutomaticAoModels();
+    void releaseAutomaticAoCapture();
     // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
     std::shared_ptr<RtScene> rtScene_;
     RtDebugView rtDebugView_{};
@@ -2578,8 +2696,8 @@ private:
     bool updateRayTracingPose(RtSourceItem& item);
     void beginRayTracingFrame();        // beginScene: RT sources + pose jobs of this scene
     void releaseRayTracingDeform();     // shutdown / scene off: pose buffers and the deform kernel
-    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false);
-    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint);
+    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false, bool automatic = false);
+    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic = false);
     void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
     void drawRayTracingDebug(gfx::Device& dev, int width, int height);
     gfx::ShaderHandle objectMotionShader_;
@@ -2739,7 +2857,7 @@ private:
         uint32_t variant;
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
-        uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
+        uint8_t gbuffer = 0;    // MRT permutation 1..5, high bit = read-only depth-equal AO replay
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI

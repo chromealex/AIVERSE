@@ -117,6 +117,8 @@ struct VCompute {
     bool bufferPushConstants = false,storageUniforms=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
+    uint32_t sampledBindings = 8;
+    uint32_t localSizeX=64,localSizeY=1;
     // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
     VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
     uint32_t tableCapacity = 0;
@@ -142,6 +144,8 @@ struct VAccel {
     size_t bytes = 0, uncompactedBytes = 0, scratchBytes = 0;
     uint64_t primitives = 0;
     uint64_t buildSerial = 0;
+    uint64_t initialBuildByteLimit=0,initialBuildBytes=0;
+    bool initialBuildAttempted=false;
     size_t updateScratchBytes = 0;
     std::vector<uint32_t> primitiveCounts;       // per geometry: refit must match
     VkQueryPool compactQuery = VK_NULL_HANDLE;   // BLAS with kAccelAllowCompaction
@@ -712,7 +716,7 @@ private:
     VkDescriptorSet currentSet_ = VK_NULL_HANDLE;
     uint32_t activeComputeId_ = 0;
     std::array<TextureHandle,4> computeStorage_{};
-    std::array<TextureHandle,8> computeSampled_{};
+    std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;

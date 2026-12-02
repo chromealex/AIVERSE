@@ -29,7 +29,8 @@ inline std::optional<std::vector<std::array<uint32_t,2>>> stratified2Q32(uint32_
     for(uint32_t y=0;y<h;++y)for(uint32_t x=0;x<w;++x){
         auto a=((uint64_t(x)<<32)|rng.next())/w,b=((uint64_t(y)<<32)|rng.next())/h;
         out.push_back({uint32_t(a),uint32_t(b)});
-    }return out;
+    }
+    return out;
 }
 // Floating distributions are NOT for cross-platform lockstep.
 inline double randomOpenUnit(Pcg32& rng){return (double(rng.next())+.5)/4294967296.;}

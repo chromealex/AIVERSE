@@ -928,8 +928,9 @@ aiverse::build::BrandingContext branding(const Game& g, const Options& o) {
 
 // ------------------------------------------------------------------ source export
 // Copies everything the runtime needs into `dst` so the generated project is self-contained.
+// Keep the folder list a literal in this loop: tests/tests_services_build.inc and tests/libraries/*.py read it.
 void exportSources(const Options& o, const fs::path& dst) {
-    for (const char* d : {"engine", "modules", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
+    for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
     copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
     if(fs::exists(o.engine / "tools" / "metal")) copyDir(o.engine / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
     copyFile(o.engine / "CMakeLists.txt", dst / "CMakeLists.txt");

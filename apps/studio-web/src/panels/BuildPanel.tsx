@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, CircleAlert, FolderOpen, Hammer, Ruler, Save, ScrollText, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleAlert, FolderOpen, Hammer, Ruler, Save, ScrollText, Square, XCircle } from 'lucide-react';
 import { invoke } from '../bridge';
 import type { StudioBuildEstimate, StudioBuildInfo, StudioSnapshot, StudioToolchain } from '../types';
 import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioField, StudioInput, StudioSelect, StudioLoader } from '../ui';
-import { buildErrors, buildPhase, buildSteps, formatBytes, missingToolchain, nativeBuildProgress, runTarget } from './buildLogic';
+import { buildErrors, buildPhase, buildSteps, buildTitle, formatBytes, missingToolchain, nativeBuildProgress, runTarget } from './buildLogic';
 import { useBuildTranscript } from './useBuildTranscript';
 import BuildGameWindow from './BuildGameWindow';
 import './BuildPanel.css';
@@ -194,17 +194,24 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     try { commitSnapshot(await invoke('studio.save', {})); await refreshInfo(); }
     catch (e) { setError(message(e)); }
   };
+  const cancel = async () => {
+    setPendingEstimate(null);
+    // a cancelled estimate is not started again automatically; a cancelled build keeps the auto estimate
+    // only an estimate is not restarted on its own; the platform list is disabled while it runs, so target is its target
+    if (runTarget(state.label).estimate) requestedEstimates.current.add(target);
+    try { await invoke('studio.buildCancel', {}); }
+    catch (e) { setError(message(e)); }
+  };
   const reveal = (params: { target?: string; log?: boolean }) =>
     void invoke('studio.buildReveal', params).catch(e => setError(message(e)));
 
   const progress = useMemo(() => state.running && state.label === 'native-editor'
     ? nativeBuildProgress(log) : null, [state.running,state.label,log]);
   if (!projectPath) return <div className="build__empty">Open a project to build it.</div>;
-  const phase = buildPhase(state.running, state.runs, state.exitCode, log);
+  const phase = buildPhase(state.running, state.runs, state.exitCode, log, state.cancelled);
   const steps = buildSteps(log);
   const errors = phase === 'failed' || phase === 'missing-toolchain' ? buildErrors(log) : [];
   const missing = missingToolchain(log);
-  const installingTools = state.label.startsWith('toolchain-');
   const installTools = async (installTarget: string) => {
     setPendingEstimate(null);
     setError('');
@@ -318,6 +325,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
           {state.running && !run.estimate ? <StudioLoader size={17}/> : <Hammer size={14}/>}Build {selected?.name ?? target}</StudioButton>
         <StudioButton disabled={!info?.toolFound || state.running || !!info?.dirty} onClick={() => void start('estimate')}
           title="Pack the content only and report the size (no app build)"><Ruler size={14}/>Estimate size</StudioButton>
+        <StudioButton disabled={!state.running} onClick={() => void cancel()}
+          title="Stop the running build and every process it started"><Square size={14}/>Cancel</StudioButton>
         <StudioButton disabled={!selected?.built} onClick={() => reveal({ target })}><FolderOpen size={14}/>Show build</StudioButton>
       </div>
       {info && <p className="build__out" title={info.outDir}>Output: {info.outDir}</p>}
@@ -330,13 +339,12 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
         <StudioButton size="sm" onClick={() => void save()}><Save size={13}/>Save and continue</StudioButton></StudioAlert>}
       <div className={'build__status build__status--' + phase} role="status">
         {phase === 'running' ? <StudioLoader size={19}/> : phase === 'ok' ? <CheckCircle2 size={16}/> :
-          phase === 'idle' ? <Hammer size={16}/> : phase === 'missing-toolchain' ? <CircleAlert size={16}/> : <XCircle size={16}/>}
-        <b>{phase === 'running' ? (installingTools ? 'Installing tools' : run.estimate ? 'Estimating size' : 'Building ' + (run.target || target)) :
-            phase === 'ok' ? (installingTools ? 'Tool installation complete' : run.estimate ? 'Estimate ready' : 'Build succeeded') :
-            phase === 'failed' ? (installingTools ? 'Tool installation failed' : run.estimate ? 'Size estimate failed' : 'Build failed') : phase === 'missing-toolchain' ? 'Missing tools' : 'Ready'}</b>
+          phase === 'idle' ? <Hammer size={16}/> : phase === 'missing-toolchain' ? <CircleAlert size={16}/> :
+          phase === 'cancelled' ? <Square size={16}/> : <XCircle size={16}/>}
+        <b>{buildTitle(phase, state.label, target)}</b>
         {steps.length > 0 && <span className="build__step">{steps[steps.length - 1]}</span>}
         {phase === 'running' && elapsed > 0 && <span className="build__time">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>}
-        {phase !== 'running' && phase !== 'idle' && <span className="build__time">exit {state.exitCode}</span>}
+        {phase !== 'running' && phase !== 'idle' && phase !== 'cancelled' && <span className="build__time">exit {state.exitCode}</span>}
       </div>
       {progress && <div className="build__native-progress">
         <progress aria-label="Native build progress" max={progress.max} value={progress.value}/>

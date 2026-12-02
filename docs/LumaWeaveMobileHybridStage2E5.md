@@ -1,0 +1,3 @@
+# Stage 2E.5 — retirement
+
+Commit 38c09dd00941f4042826ddc868f76c33c29a4e49 updates DepthResources with retire(queue,lastUseFence), reusing LumaWeaveTextureRetirement. Capacity is reserved before transferring any handles; failure leaves the owner unchanged. Zero fence quarantines until proven GPU idle. Caller must supply fence after final consumer submission, not compute completion or a previous frame. Queue collection and device generation ownership remain host responsibilities. Pending allocations must count toward global memory budget; current per-owner bytes do not include retired resources. No builds/tests. Next: atlas packing and trace dispatch, then host lifecycle integration. No main merge.

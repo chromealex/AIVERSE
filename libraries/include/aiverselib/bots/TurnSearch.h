@@ -12,6 +12,7 @@
 // Both return the chosen action plus an explanation: the score of every root action, the principal variation and the
 // depth/nodes reached, so a game can show why the bot played a move. Header-only, no engine state.
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -79,7 +80,7 @@ template<class R> std::optional<SearchResult<typename R::Action>> mcts(const R& 
     for(uint32_t i=0;i<playouts;++i){
         Node* n=top.get();
         while(n->untried.empty()&&!n->kids.empty()){                                             // select
-            int64_t best=std::numeric_limits<int64_t>::min();Node* pick=nullptr;auto lnN=int64_t(64-__builtin_clzll(uint64_t(n->visits)|1))*693;   // ~ln(N)*1000
+            int64_t best=std::numeric_limits<int64_t>::min();Node* pick=nullptr;auto lnN=int64_t(64-std::countl_zero(uint64_t(n->visits)|1))*693;   // ~ln(N)*1000
             for(auto& [a,k]:n->kids){auto exploit=k->wins/std::max<int64_t>(1,k->visits);auto explore=explorationMilli*int64_t(isqrt(uint64_t(lnN*1000/std::max<int64_t>(1,k->visits))))/1000;
                 auto u=exploit+explore;if(u>best){best=u;pick=k.get();}}
             n=pick;}

@@ -245,6 +245,15 @@ else()
             add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-error=dangling-pointer>)
         endif()
     endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # Clang only (Linux clang, Emscripten, NDK, Apple). Embedded shader sources exceed the C++ minimum string
+        # length (65536) that -Wpedantic checks; Clang accepts them (MSVC's own limit: tools/msvc/check_string_limits.py).
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-overlength-strings>)
+    endif()
+    if(EMSCRIPTEN)
+        # EM_ASM blocks name their arguments $0, $1...; -Wpedantic flags each as a '$' in an identifier.
+        add_compile_options(-Wno-dollar-in-identifier-extension)
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -2426,11 +2435,11 @@ if(AIVERSE_BUILD_TESTS)
         add_executable(aiverse_editor_scene_rotation_tests tests/editor/scene_rotation_tests.cpp)
         target_link_libraries(aiverse_editor_scene_rotation_tests PRIVATE aiverse_editor_core)
         add_test(NAME editor_scene_rotation COMMAND aiverse_editor_scene_rotation_tests)
-        if(WIN32)   # Studio's shell commands: no console window, exit codes, output, quoting
-            add_executable(aiverse_editor_shell_command_tests tests/editor/shell_command_tests.cpp)
-            target_link_libraries(aiverse_editor_shell_command_tests PRIVATE aiverse_editor_core)
-            add_test(NAME editor_shell_command COMMAND aiverse_editor_shell_command_tests)
-        endif()
+        # Studio's shell commands: no console window, exit codes, output, quoting (Windows); build cancel (all)
+        add_executable(aiverse_editor_shell_command_tests tests/editor/shell_command_tests.cpp)
+        target_link_libraries(aiverse_editor_shell_command_tests PRIVATE aiverse_editor_core)
+        add_test(NAME editor_shell_command COMMAND aiverse_editor_shell_command_tests)
+        set_tests_properties(editor_shell_command PROPERTIES TIMEOUT 60)
         # Review fixes 2026-11-21: agent-link handshake/token/line-cap and Lua inspector sandbox.
         add_executable(aiverse_editor_agent_link_tests tests/editor/agent_link_tests.cpp)
         target_link_libraries(aiverse_editor_agent_link_tests PRIVATE aiverse_editor_core)
@@ -2933,6 +2942,16 @@ if(_aiverse_test_hosted_view)
             "${PROJECT_SOURCE_DIR}/demos/client-command-controls" "${PROJECT_SOURCE_DIR}/engine/assets")
         set_tests_properties(client_controls_frame PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
             ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
+        add_executable(aiverse_client_hybrid_ao_frame tests/render/client_hybrid_ao_frame.cpp)
+        target_link_libraries(aiverse_client_hybrid_ao_frame PRIVATE aiverse_client_runtime aiverse_hosted_client)
+        add_test(NAME client_hybrid_ao_frame COMMAND aiverse_client_hybrid_ao_frame
+            "${PROJECT_SOURCE_DIR}/tests/render/fixtures/hybrid-ao-client"
+            "${PROJECT_SOURCE_DIR}/engine/assets"
+            "${CMAKE_CURRENT_BINARY_DIR}/hybrid-ao-client-captures")
+        set_tests_properties(client_hybrid_ao_frame PROPERTIES
+            LABELS "Lighting;LumaWeave;HybridTracing;GPU;Metal"
+            TIMEOUT 180 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off;AIVERSE_SEED=7")
     endif()
     add_test(NAME aiverse_hosted_view_tests COMMAND aiverse_hosted_view_tests)
 endif()
@@ -5470,6 +5489,18 @@ endif()
 # TerraWeave genre-independent deterministic terrain/biome/foliage core.
 # Header-only engine/world API: also usable from native project modules.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    # Reproduce duplicate header identity even on filesystems where pragma
+    # once normally succeeds: include both the real header and a separate
+    # copy. No graphics API or GPU required.
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/engine/gfx/Gfx.h"
+        "${CMAKE_CURRENT_BINARY_DIR}/aiverse-gfx-header-alias/Gfx.h" COPYONLY)
+    add_executable(aiverse_gfx_header_include_guard_test tests/render/gfx_header_include_guard.cpp)
+    target_include_directories(aiverse_gfx_header_include_guard_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/gfx"
+        "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(aiverse_gfx_header_include_guard_test PRIVATE cxx_std_20)
+    add_test(NAME gfx_header_include_guard COMMAND aiverse_gfx_header_include_guard_test)
+    set_tests_properties(gfx_header_include_guard PROPERTIES LABELS "RHI")
     # Shared GPU timing service: hardware-free deterministic fan-out test.
     add_executable(aiverse_gpu_timing_router_test tests/gpu_timing_router_test.cpp)
     target_include_directories(aiverse_gpu_timing_router_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -5852,6 +5883,74 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_lighting_lumaweave_exact_test PRIVATE aiverse_engine)
     add_test(NAME lighting_lumaweave_exact COMMAND aiverse_lighting_lumaweave_exact_test)
     set_tests_properties(lighting_lumaweave_exact PROPERTIES LABELS "Lighting")
+
+    add_executable(aiverse_lumaweave_hybrid_ao_geometry_cooker_test tests/render/lumaweave_hybrid_ao_geometry_cooker.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_geometry_cooker_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lumaweave_hybrid_ao_geometry_cooker_test PRIVATE aiverse_engine)
+    add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND aiverse_lumaweave_hybrid_ao_geometry_cooker_test)
+    set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lumaweave_hybrid_ao_gpu_layout_test PRIVATE aiverse_engine)
+    add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND aiverse_lumaweave_hybrid_ao_gpu_layout_test)
+    set_tests_properties(lumaweave_hybrid_ao_gpu_layout PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    # Standalone CPU alpha resource registry: no engine/GPU dependency.
+    add_executable(aiverse_lumaweave_hybrid_ao_alpha_registry_test tests/render/lumaweave_hybrid_ao_alpha_registry.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_alpha_registry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_lumaweave_hybrid_ao_alpha_registry_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_hybrid_ao_alpha_registry COMMAND aiverse_lumaweave_hybrid_ao_alpha_registry_test)
+    set_tests_properties(lumaweave_hybrid_ao_alpha_registry PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_lumaweave_hybrid_ao_transmission_math_test tests/render/lumaweave_hybrid_ao_transmission_math.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_transmission_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_lumaweave_hybrid_ao_transmission_math_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_hybrid_ao_transmission_math COMMAND aiverse_lumaweave_hybrid_ao_transmission_math_test)
+    set_tests_properties(lumaweave_hybrid_ao_transmission_math PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_lumaweave_hybrid_ao_spatial_mips_test tests/render/lumaweave_hybrid_ao_spatial_mips.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_spatial_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_lumaweave_hybrid_ao_spatial_mips_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND aiverse_lumaweave_hybrid_ao_spatial_mips_test)
+    set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
+    target_include_directories(aiverse_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    add_test(NAME hybrid_ao_scene_policy COMMAND aiverse_hybrid_ao_scene_policy_test)
+    set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_gles_compute_source_test tests/render/gles_compute_source.cpp)
+    target_include_directories(aiverse_gles_compute_source_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_gles_compute_source_test PRIVATE cxx_std_20)
+    add_test(NAME gles_compute_source COMMAND aiverse_gles_compute_source_test)
+    set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
+endif()
+
+# Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not
+# substitutes for ES3.1. Optional higher SSBO variants report capability skips.
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
+    add_executable(aiverse_lumaweave_gles_compute_test
+        tests/render/lumaweave_gles_compute.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_lumaweave_gles_compute_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lumaweave_gles_compute_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_lumaweave_gles_compute_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_gles_compute COMMAND aiverse_lumaweave_gles_compute_test)
+    set_tests_properties(lumaweave_gles_compute PROPERTIES
+        SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU" TIMEOUT 90
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    # AO-only host owns the actual Renderer/PostProcess vtable. Use the
+    # packaged runtime archive (not the platform-main OBJECT list).
+    add_executable(aiverse_lumaweave_gles_pbr_test tests/render/lumaweave_gles_pbr.cpp)
+    target_include_directories(aiverse_lumaweave_gles_pbr_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lumaweave_gles_pbr_test PRIVATE aiverse_client_runtime EGL GLESv2)
+    target_compile_features(aiverse_lumaweave_gles_pbr_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_gles_pbr COMMAND aiverse_lumaweave_gles_pbr_test)
+    set_tests_properties(lumaweave_gles_pbr PROPERTIES
+        SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU;PBR" TIMEOUT 90
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
@@ -6118,6 +6217,10 @@ if(AIVERSE_BUILD_TESTS)
     foreach(_aiverse_target IN LISTS _aiverse_all_targets)
         if(_aiverse_target MATCHES "^aiverse_physis_.*_tests?$")
             list(APPEND _aiverse_physis_test_targets ${_aiverse_target})
+            if(EMSCRIPTEN)   # the tests catch exceptions (off by default in wasm); big grids need a growable heap
+                target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
+                target_link_options(${_aiverse_target} PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1)
+            endif()
         endif()
     endforeach()
     add_custom_target(aiverse_physis_tests)

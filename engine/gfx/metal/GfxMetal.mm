@@ -701,7 +701,7 @@ public:
     bool bufferInfo(BufferHandle h, BufferInfo& out) const override {
         const auto* b = buffers_.get(h.id);
         if (!b) return false;
-        out = {b->size,uint32_t(b->count)};
+        out = {b->size,uint32_t(b->count),true};
         return true;
     }
     void destroyBuffer(BufferHandle h) override { buffers_.remove(h.id); }
@@ -1951,7 +1951,7 @@ public:
         }
         if (!p.state) { ++*shaderAssets_->failureCounter(); error_ = std::string("pipeline: ") + (err ? err.localizedDescription.UTF8String : "?"); std::fprintf(stderr,"[metal-assets] pipeline failed: %s\n",error_.c_str()); if(shaderAssets_->strict())MetalShaderAssets::requiredFailure("pipeline archive miss"); return {}; }
         MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
-        dd.depthCompareFunction = d.depthTest ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
+        dd.depthCompareFunction = d.depthTest ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
         dd.depthWriteEnabled = d.depthWrite ? YES : NO;
         p.depth = [device_ newDepthStencilStateWithDescriptor:dd];
         prepareIcbPbrPipeline(p, s);
@@ -1970,7 +1970,7 @@ public:
         auto result=std::make_shared<Result>();
         result->value.desc=d; result->value.desc.label=nullptr;
         MTLDepthStencilDescriptor* depth=[MTLDepthStencilDescriptor new];
-        depth.depthCompareFunction=d.depthTest ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
+        depth.depthCompareFunction=d.depthTest ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
         depth.depthWriteEnabled=d.depthWrite;
         result->value.depth=[device_ newDepthStencilStateWithDescriptor:depth];
         const auto failures=shaderAssets_->failureCounter();

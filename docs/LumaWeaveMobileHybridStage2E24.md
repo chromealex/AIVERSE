@@ -1,0 +1,3 @@
+# Stage 2E.24
+
+Commits 0cebfbf2e909e94008ab4b994bcd7f855e78d8bb, 547d926e9626a230f8bccd48dae0b2a48c1953e8, 8446c2bcaf6a8c6a083c5551f5de38968bfc684c switch fused hit output to RGBA16F in Vulkan shader, allocation helper and shared runtime. Metal float shader writes to the half-format texture. Standalone trace output remains RGBA32F. Depth and traversal arithmetic unchanged. Logical output cost now 8+8*N bytes/pixel. Half UV precision can shift hit sampling by about one pixel at high resolutions; verify thin geometry and edge stability. Storage format capability and actual Metal/Vulkan execution remain unverified. No builds/tests or main merge. Next: reduce depth duplication and implement edge-aware reconstruction.

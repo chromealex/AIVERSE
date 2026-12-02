@@ -1,0 +1,3 @@
+# Stage 3C
+
+Commit a69104cc9b209d23dff81849a55f8b27bfddd1fb adds camera-centered clipmap levels, constant-time dense page indexing within each bounded level, 32-byte aligned GPU page records with slot/generation/revision and scale/error, budget admission, publication and invalidation. World/region and signed 64-bit brick origins remain CPU-side. Reconfigure clears pages; incremental scrolling and GPU upload are not implemented. Publication caller must validate pool residency and generation, and preserve GPU snapshot lifetime. Metal/Vulkan share intended ABI, not yet shader validated. Next incremental residency and GPU snapshots. No builds/tests or main merge.

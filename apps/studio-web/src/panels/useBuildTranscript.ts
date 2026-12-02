@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../bridge';
 import type { StudioBuildLog } from '../types';
 
-const empty:StudioBuildLog={from:0,next:0,run:0,runs:0,size:0,text:'',label:'',logFile:'',exitCode:0,running:false};
+const empty:StudioBuildLog={from:0,next:0,run:0,runs:0,size:0,text:'',label:'',logFile:'',exitCode:0,cancelled:false,running:false};
 
 export function useBuildTranscript(project:string,limit?:number) {
   const [state,setState]=useState(empty);
@@ -20,7 +20,7 @@ export function useBuildTranscript(project:string,limit?:number) {
         const changed=run!==chunk.run;
         run=chunk.run;from=chunk.next;
         setState(previous=>{
-          if(!changed&&!chunk.text&&previous.running===chunk.running&&previous.runs===chunk.runs&&previous.exitCode===chunk.exitCode)return previous;
+          if(!changed&&!chunk.text&&previous.running===chunk.running&&previous.runs===chunk.runs&&previous.exitCode===chunk.exitCode&&previous.cancelled===chunk.cancelled)return previous;
           const text=changed?chunk.text:previous.text+chunk.text;
           return {...chunk,text:limit&&text.length>limit?text.slice(-limit):text};
         });

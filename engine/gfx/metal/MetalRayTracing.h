@@ -25,6 +25,8 @@ struct MTAccel {
     size_t bytes = 0, uncompactedBytes = 0, scratchBytes = 0;
     uint64_t primitives = 0;
     uint64_t buildFrame = 0;
+    uint64_t initialBuildByteLimit = 0, initialBuildBytes = 0;
+    bool initialBuildAttempted = false;
     id<MTLBuffer> compactedSize = nil;     // shared uint32 written after the build
     // TLAS
     uint32_t capacity = 0;
@@ -123,6 +125,10 @@ public:
             MTLPrimitiveAccelerationStructureDescriptor* d = primitiveDescriptor(desc, resolve, triangles, error);
             if (!d) { ++stats_.refusedBuilds; return {}; }
             const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
+            const uint64_t scratchCharge=std::max<NSUInteger>(sizes.buildScratchBufferSize,16);
+            if(desc.initialBuildByteLimit&&!accelInitialBuildFits(desc.initialBuildByteLimit,sizes.accelerationStructureSize,scratchCharge)){
+                error="Metal: BLAS initial build budget";++stats_.refusedBuilds;return {};
+            }
             id<MTLAccelerationStructure> as = [device_ newAccelerationStructureWithSize:sizes.accelerationStructureSize];
             id<MTLBuffer> scratch = [device_ newBufferWithLength:std::max<NSUInteger>(sizes.buildScratchBufferSize, 16)
                                                          options:MTLResourceStorageModePrivate];
@@ -149,6 +155,7 @@ public:
             a.scratchBytes = size_t(sizes.buildScratchBufferSize);
             a.primitives = triangles;
             a.buildFrame = frame;
+            if(desc.initialBuildByteLimit)a.initialBuildBytes=uint64_t(sizes.accelerationStructureSize)+scratchCharge;
             ++stats_.bottomLevelBuilds; ++stats_.liveBottomLevel;
             stats_.accelBytes += a.bytes;
             return {accels_.add(std::move(a))};
@@ -185,6 +192,7 @@ public:
 
     AccelerationStructureHandle createTopLevel(const TopLevelAccelDesc& desc, std::string& error) {
         if (!supported_ || !desc.maxInstances ||
+            (desc.initialBuildByteLimit&&(desc.flags&(kAccelAllowUpdate|kAccelAllowCompaction)))||
             ((desc.flags & kAccelPreferFastTrace) && (desc.flags & kAccelPreferFastBuild))) {
             error = "Metal: invalid TLAS description"; return {};
         }
@@ -192,6 +200,7 @@ public:
         a.topLevel = true;
         a.flags = desc.flags & ~kAccelAllowCompaction;
         a.capacity = desc.maxInstances;
+        a.initialBuildByteLimit=desc.initialBuildByteLimit;
         ++stats_.liveTopLevel;
         return {accels_.add(std::move(a))};
     }
@@ -204,6 +213,12 @@ public:
             if (!supported_ || !cmd || !t || !t->topLevel || count > t->capacity || (count && !instances)) {
                 error = "Metal: TLAS build exceeds capacity or handle is not a TLAS";
                 ++stats_.refusedBuilds; return false;
+            }
+            if(t->initialBuildByteLimit){
+                if(t->initialBuildAttempted||refit||count!=t->capacity){
+                    error="Metal: capped TLAS is single-build";++stats_.refusedBuilds;return false;
+                }
+                t->initialBuildAttempted=true;
             }
             // Distinct BLAS in first-use order; instances index into this array.
             NSMutableArray<id<MTLAccelerationStructure>>* blasList = [NSMutableArray array];
@@ -225,6 +240,10 @@ public:
             if (refit && (!(t->flags & kAccelAllowUpdate) || !sameBlas || t->primitives != count)) refit = false;
             // Instance descriptors: ring of shared buffers not referenced by an in-flight frame.
             const size_t bytes = std::max<size_t>(size_t(count) * sizeof(PackedMetalAccelInstance), 68);
+            const uint64_t ringCharge=accelRoundedBytes(bytes,4096);
+            if(t->initialBuildByteLimit&&(!ringCharge||ringCharge>=t->initialBuildByteLimit)){
+                error="Metal: TLAS instance budget";++stats_.refusedBuilds;return false;
+            }
             MTAccel::InstanceBuffer* ring = nullptr;
             for (auto& r : t->instanceRing)
                 if (r.frame <= completedFrame && r.frame != frame) { ring = &r; break; }
@@ -253,6 +272,10 @@ public:
             d.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
             d.usage = usage(t->flags);
             const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
+            const uint64_t scratchCharge=std::max<NSUInteger>(std::max(sizes.buildScratchBufferSize,sizes.refitScratchBufferSize),16);
+            if(t->initialBuildByteLimit&&!accelInitialBuildFits(t->initialBuildByteLimit,sizes.accelerationStructureSize,scratchCharge,ringCharge)){
+                error="Metal: TLAS initial build budget";++stats_.refusedBuilds;return false;
+            }
             if (!t->as || t->as.size < sizes.accelerationStructureSize) {
                 refit = false;
                 if (t->as) { retire(t->as, frame); stats_.accelBytes -= std::min(stats_.accelBytes, t->bytes); }
@@ -282,6 +305,7 @@ public:
             t->state = AccelState::Encoded;
             t->primitives = count;
             t->buildFrame = frame;
+            if(t->initialBuildByteLimit)t->initialBuildBytes=uint64_t(sizes.accelerationStructureSize)+scratchCharge+ringCharge;
             if (refit) ++stats_.topLevelRefits; else ++stats_.topLevelBuilds;
             return true;
         }
@@ -339,6 +363,7 @@ public:
         out.uncompactedBytes = a->uncompactedBytes;
         out.primitives = a->primitives;
         out.buildFence = a->buildFrame;
+        out.initialBuildBytes=a->initialBuildBytes;
         return true;
     }
 

@@ -1,0 +1,3 @@
+# Stage 3D.8.2.10
+
+Commit 6e8830f40a4145f4168e8f0389acc265d410421b adds offline proxy cook orchestration: original BVH, canonical digest keys, proxy BVH, persistent certificate lookup or two-sided certification, save and exact original fallback. Caller supplies trusted SHA-256 provider and surfaces in final coordinate frame. Build budget is per tree, peak memory includes both trees. Exact fallback source error zero refers to geometric simplification only; numerical error still required downstream. Native STRATA cook call site, archive reader, worker scheduling and tests pending. No main merge.

@@ -763,6 +763,13 @@ public:
     using PlanetCaveDraw=std::function<void(render::Renderer3D&,const render::SphereViewFrame&,double)>;
     void setPlanetCaveDraw(PlanetCaveDraw draw){planetCaveDraw_=std::move(draw);}
     bool hasPlanetCaveDraw()const noexcept{return bool(planetCaveDraw_);}
+    bool preparePlanetHybridAoCoverage(const GameScene& scene,uint32_t primitiveBudget,uint32_t triangleBudget){
+        if(!planets_.active()||planetCam_.body()!=0||
+           std::max(planetCam_.planetBlend(),planetCam_.systemBlend())>=0.5f||
+           planetCaveDraw_||!planetFlora_.instances().empty()||
+           !scene.planetForest.plants.empty())return false;
+        return planets_.prepareHybridAoCoverage(primitiveBudget,triangleBudget);
+    }
     // Native hosts drawing their own planet pass reuse the same callback.
     void drawPlanetCaves(render::Renderer3D& renderer,const render::SphereViewFrame& frame,double seconds){
         if(planetCaveDraw_)planetCaveDraw_(renderer,frame,seconds);

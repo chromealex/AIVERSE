@@ -142,3 +142,16 @@ The TerraWeave isolated GCC/Clang workflow builds this target as well as the
 nine TerraWeave CPU tests. This checks the shared Stage42 infrastructure,
 not the quality of actual Metal/GL/Vulkan timing or the integration of
 real RTS/FPS/Editor frame callbacks. Those still require independent QA.
+
+## Scoped interval routing
+
+The separate Device::gpuScopeTimingRouter() owns routed scoped query tags
+(prefix 0xD17B, at most 64 outstanding). begin() reserves the ticket before
+requesting a nonnested backend scope. End only a successfully begun scope.
+Poll routes exact completed results; take(tag) consumes that ticket only.
+Cancel/expire abandoned tickets. The legacy shared editor collector uses
+Device::takeLegacyGpuScopeTimings(), preserving viewport and graph tags.
+Do not independently drain raw takeGpuScopeTimings() on a shared Device;
+exclusive test devices can still use the raw RHI contract. This queue is
+independent of GpuTimingRouter for whole-frame measurements. No backend
+algorithm change, no synchronous wait, no CPU fallback labeled GPU.
