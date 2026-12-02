@@ -217,7 +217,7 @@ export function visibleMacroFields(fields:MaterialField[]):MaterialField[]{
   if(!isMacroField(f.key))return false;
   if(f.key==='aiverseMacro.mode')return true;
   if(mode==='off'||mode===undefined)return false;
-  if(f.key==='aiverseMacro.heightTexture')return mode==='normalHeight';
+  if(f.key==='aiverseMacro.heightTexture')return mode==='normalHeight'||mode==='granular';
   if(f.key.startsWith('aiverseMacro.transmission.'))return mode==='normal';
   if(f.key==='aiverseMacro.density'||f.key.startsWith('aiverseMacro.grain.')||
      f.key==='aiverseMacro.appearance.grainMix'||f.key==='aiverseMacro.appearance.grainTint')return mode==='granular';
@@ -250,7 +250,7 @@ export function materialSwatchColor(material:MaterialData):string{
 }
 export function editMaterialDraft(patch:MaterialPatch,key:MaterialKey,value:FieldValue):MaterialPatch{
  const next={...patch,[key]:value};
- if(key==='aiverseMacro.mode'&&(value==='normal'||value==='granular'))
+ if(key==='aiverseMacro.mode'&&value==='normal')
   delete next['aiverseMacro.heightTexture'];
  return next;
 }

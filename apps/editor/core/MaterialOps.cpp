@@ -166,7 +166,7 @@ const char* kMaterialDoc =
     "metallicRoughnessMap (glTF layout: G roughness, B metallic) / occlusionMap (R) with occlusionStrength, normalScale, "
     "uvScale [u,v] tiling, uvOffset [u,v], base (inherit another library material), replace (start from a blank material instead of the model's), description. "
     "aiverseMacro: version 1 profile {mode off|normal|normalHeight|granular, tileMetres [u,v], maxDetail 1..3, "
-    "maxDisplacementMetres, density, heightTexture (project-relative path, normalHeight only while enabled), "
+    "maxDisplacementMetres, density, heightTexture (project-relative path, required for normalHeight, optional substrate for granular), "
     "grain {seed (decimal uint64 string), cellMetres,minDiameter,maxDiameter,maxHeight,minAspect}, "
     "appearance {strength,chroma,firstScaleMetres,minScaleMetres,persistence,maxOctaves,grainMix,grainTint}}. "
     "Physical bounds are validated by the engine; off preserves ordinary rendering. Runtime support depends on source/backend.";
@@ -836,7 +836,8 @@ void registerMaterialOps(Workspace& ws) {
                 if (mat[k].isString() && !mat.getStr(k).empty() &&
                     !fs::exists(gameFile(*w, mat.getStr(k)))) warnings.push_back(std::string(k) + " '" + mat.getStr(k) + "' does not exist yet");
             const auto& macro=mat["aiverseMacro"];
-            if(macro.getStr("mode")=="normalHeight"&&!fs::exists(gameFile(*w,macro.getStr("heightTexture"))))
+            if((macro.getStr("mode")=="normalHeight"||macro.getStr("mode")=="granular")&&
+               !macro.getStr("heightTexture").empty()&&!fs::exists(gameFile(*w,macro.getStr("heightTexture"))))
                 warnings.push_back("MACRO heightTexture '"+macro.getStr("heightTexture")+"' does not exist yet");
             const bool existed = lib.has(name);
             lib.set(name, mat);

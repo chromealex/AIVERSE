@@ -74,10 +74,10 @@ Json mergeStudioMacroPatch(const Json& current,const Json& patch,ResolveTexture&
         }
     }
     const auto mode=next.getStr("mode","normal");
-    if((mode=="normal"||mode=="granular")&&next.has("heightTexture")){
+    if(mode=="normal"&&next.has("heightTexture")){
         // Switching away from height mode may discard its old binding.
         // Never silently ignore an explicitly submitted incompatible map.
-        if(explicitHeight||!patch.has("mode"))throw std::runtime_error("MACRO heightTexture requires normalHeight mode");
+        if(explicitHeight||!patch.has("mode"))throw std::runtime_error("MACRO heightTexture requires normalHeight or granular mode");
         next.erase("heightTexture");
     }
     // Existing minimal disabled blocks are valid. Seed default metric

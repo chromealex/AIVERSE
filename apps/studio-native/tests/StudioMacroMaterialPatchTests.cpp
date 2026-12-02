@@ -99,6 +99,9 @@ int main(){
     rejects(granular,R"({"mode":"normalHeight"})");
     const auto height=edit(granular,R"({"mode":"normalHeight","heightTexture":"0123456789abcdef0123456789abcdef"})");
     AIVERSE_TEST_CHECK(height.getStr("heightTexture")=="content/textures/sand_h.png");
+    const auto earth=edit(height,R"({"mode":"granular"})");
+    AIVERSE_TEST_CHECK(earth.getStr("heightTexture")==height.getStr("heightTexture"));
+    AIVERSE_TEST_CHECK(!edit(earth,R"({"heightTexture":""})").has("heightTexture"));
     rejects(height,R"({"heightTexture":""})");
     const auto off=edit(height,R"({"mode":"off"})");
     AIVERSE_TEST_CHECK(off.getStr("heightTexture")==height.getStr("heightTexture"));

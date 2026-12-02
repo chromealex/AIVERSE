@@ -98,7 +98,7 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,1);
  assert.equal(visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':2})).find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,2);
  const faceted=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':3})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
- assert.equal(faceted.value,3);assert.equal(faceted.max,9);
+ assert.equal(faceted.value,3);assert.equal(faceted.max,10);
  const packed=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':4})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
  assert.equal(packed.value,4);
  const pore=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':7}));
@@ -129,7 +129,7 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.microShadowStrength').value,0);
  const shaded=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.microShadowStrength':.65})).find(f=>f.key==='aiverseMacro.grain.microShadowStrength');
  assert.equal(shaded.value,.65);assert.equal(shaded.max,1);
- assert.ok(!granular.some(f=>f.key==='aiverseMacro.heightTexture'));
+ assert.equal(granular.find(f=>f.key==='aiverseMacro.heightTexture').type,'asset');
  const height=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'normalHeight'}));
  assert.equal(height.find(f=>f.key==='aiverseMacro.heightTexture').type,'asset');
  assert.ok(!height.some(f=>f.key==='aiverseMacro.grain.seed'));
@@ -156,7 +156,8 @@ test('MACRO preserves exact uint64 seed and nearest inherited block',()=>{
 test('MACRO mode changes remove only incompatible pending height reference',()=>{
  const draft={'aiverseMacro.mode':'normalHeight','aiverseMacro.heightTexture':'asset-guid','aiverseMacro.maxDetail':3};
  const next=editMaterialDraft(draft,'aiverseMacro.mode','granular');
- assert.deepEqual(next,{'aiverseMacro.mode':'granular','aiverseMacro.maxDetail':3});
+ assert.deepEqual(next,{...draft,'aiverseMacro.mode':'granular'});
+ assert.equal(editMaterialDraft(next,'aiverseMacro.mode','normal')['aiverseMacro.heightTexture'],undefined);
  assert.equal(draft['aiverseMacro.heightTexture'],'asset-guid');
  assert.equal(editMaterialDraft(draft,'aiverseMacro.mode','off')['aiverseMacro.heightTexture'],'asset-guid');
  assert.equal(MACRO_EDIT_KEYS.length,37);
