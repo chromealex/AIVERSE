@@ -3,7 +3,7 @@
 // unchanged. This permutation does NOT advertise analytic depth/points.
 #pragma once
 #include "engine/render/GeometryClipmapFarControlShaders.h"
-#include "engine/render/MacroAppearanceShaders.h"
+#include "engine/render/TerrainControlAppearanceChartShaders.h"
 
 namespace aiverse::render::shaders {
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroShaderSource(
@@ -17,17 +17,17 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroShaderSource(
     terrainVirtualReplace(g,
         "layout(std140) uniform U6 { vec4 macro_metric; vec4 macro_detail; uvec4 macro_keys; };",
         "struct TerrainMacroSlot { vec4 metric; vec4 detail; uvec4 keys; };\n"
-        "layout(std140) uniform U5 { TerrainMacroSlot u_macroSlots[32]; vec4 u_macroChartOffset; };");
+        "layout(std140) uniform U5 { TerrainMacroSlot u_macroSlots[32]; vec4 u_macroChartOffset; uvec4 u_appearanceOrigins[128]; };");
     const std::string glMarker="TerrainControlSurface clipmapMaterial(";
-    terrainVirtualReplace(s.fragment,glMarker,g+glMarker);
+    terrainVirtualReplace(s.fragment,glMarker,g+terrainAppearanceChartKernel(false)+glMarker);
     terrainVirtualReplace(s.fragment,"        if(farWeight<=0.0)return s;",
         "        TerrainMacroSlot mp=u_macroSlots[int(slot)];\n"
-        "        s.base=macroRefineAlbedo(s.base,p+u_macroChartOffset.xy,dx,dy,mp.metric,mp.detail,mp.keys);\n"
+        "        s.base=macroRefineAlbedo(s.base,p,dx,dy,mp.metric,mp.detail,mp.keys,u_appearanceOrigins[4u*slot],u_appearanceOrigins[4u*slot+1u],u_appearanceOrigins[4u*slot+2u],u_appearanceOrigins[4u*slot+3u]);\n"
         "        if(farWeight<=0.0)return s;");
     std::string m=macro::kAppearanceMsl;
-    m+="\nstruct TerrainMacroU { MacroAppearanceU slots[32]; float4 chartOffset; };\n";
+    m+="\nstruct TerrainMacroU { MacroAppearanceU slots[32]; float4 chartOffset; uint4 appearanceOrigins[128]; };\n";
     const std::string mslMarker="static TerrainControlSurface clipmapMaterial(";
-    terrainVirtualReplace(s.metal,mslMarker,m+mslMarker);
+    terrainVirtualReplace(s.metal,mslMarker,m+terrainAppearanceChartKernel(true)+mslMarker);
     terrainVirtualReplace(s.metal,"clipmapMaterial(constant U2& u,uint slot,TerrainControlDecoded c,",
         "clipmapMaterial(constant U2& u,uint slot,TerrainControlDecoded c,constant TerrainMacroU& macroTerrain,");
     terrainVirtualReplace(s.metal,"clipmapMaterial(u,c.baseSlot,c,","clipmapMaterial(u,c.baseSlot,c,macroTerrain,");
@@ -36,7 +36,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroShaderSource(
         "fragment float4 fs_main(VOut in [[stage_in]],constant TerrainMacroU& macroTerrain [[buffer(6)]],");
     terrainVirtualReplace(s.metal,"        if(farWeight<=0.0)return s;",
         "        MacroAppearanceU mp=macroTerrain.slots[slot];\n"
-        "        s.base=macroRefineAlbedo(s.base,p+macroTerrain.chartOffset.xy,dx,dy,mp.metric,mp.detail,mp.keys);\n"
+        "        s.base=macroRefineAlbedo(s.base,p,dx,dy,mp.metric,mp.detail,mp.keys,macroTerrain.appearanceOrigins[4u*slot],macroTerrain.appearanceOrigins[4u*slot+1u],macroTerrain.appearanceOrigins[4u*slot+2u],macroTerrain.appearanceOrigins[4u*slot+3u]);\n"
         "        if(farWeight<=0.0)return s;");
     return s;
 }
