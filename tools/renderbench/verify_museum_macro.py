@@ -12,7 +12,7 @@ def verify(scene, captures):
     recipe = json.loads((scene / "scene.json").read_bytes())
     assert recipe["macroMode"] == "auto"
     models = [scene / recipe["model"], scene / "landscape.gltf"]
-    models.extend(scene / m["path"] for m in recipe["models"] if m["id"].startswith("terra-"))
+    models.extend(scene / m["path"] for m in recipe["models"] if m.get("id", "").startswith("terra-"))
 
     def digest():
         return [hashlib.sha256(path.read_bytes()).digest() for path in models]

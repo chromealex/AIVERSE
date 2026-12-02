@@ -35,6 +35,15 @@ def bind_model(path, assets):
             normal = texture(doc, path.parent, assets / (prefix + "_normal.png"))
             height = texture(doc, path.parent, assets / (prefix + "_height.png"))
             profile = grass_profile(height) if grass else soil_profile(height)
+            if name == "Soil":
+                # The canonical pigment and roughness follow the same grains as the height field.
+                pbr = mat["pbrMetallicRoughness"]
+                maps = dict(baseColorTexture=texture(doc, path.parent, assets / "soil_albedo.png"),
+                            metallicRoughnessTexture=texture(doc, path.parent, assets / "soil_orm.png"),
+                            baseColorFactor=[1, 1, 1, 1], roughnessFactor=1)
+                if any(pbr.get(key) != value for key, value in maps.items()):
+                    pbr.update(maps)
+                    changed = True
             if name == "Meadow":
                 profile["tileMetres"] = [6., 6.]  # Existing outdoor albedo repeats every six metres.
             if mat.get("normalTexture") != normal:
