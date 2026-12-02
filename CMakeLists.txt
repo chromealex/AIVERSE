@@ -786,6 +786,8 @@ target_link_libraries(aiverse_animation_ecs INTERFACE aiverse_motionweave_core)
 # VIVID digital humans (presentation-only facial/runtime and portable GPU morph compute).
 add_subdirectory(engine/character/vivid)
 if(AIVERSE_BUILD_TESTS)
+    add_test(NAME vivid_human_appearance COMMAND aiverse_vivid_human_appearance_tests)
+    set_tests_properties(vivid_human_appearance PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:aiverse_vivid_human_appearance_tests>")
     add_executable(aiverse_animation_ecs_tests tests/animation/ecs_presentation.cpp)
     target_link_libraries(aiverse_animation_ecs_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_ecs_presentation COMMAND aiverse_animation_ecs_tests)

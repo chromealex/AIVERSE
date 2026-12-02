@@ -41,7 +41,7 @@ def main():
                 project = root / 'templates' / genre
                 project.mkdir(parents=True, exist_ok=True)
                 (project / 'game.json').write_text(json.dumps(dict(name='MCP fixture', module=genre, maps=[dict(file='map.json')])))
-                (project / 'rules.json').write_text(json.dumps(dict(fps={}, types=dict(unit=dict(health=dict(max=100))))))
+                (project / 'rules.json').write_text(json.dumps(dict(actor={}, types=dict(unit=dict(health=dict(max=100))))))
                 document = dict(name='Fixture', size=[8, 8]) if genre == 'rts' else dict(name='Fixture', colliders=[], spawns=[[0, 1, 0]], players=[dict(name='P1', team=1)])
                 (project / 'map.json').write_text(json.dumps(document))
                 call('open_game', dict(game=str(project)))

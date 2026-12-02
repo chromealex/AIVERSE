@@ -83,7 +83,6 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_vivid_human_appearance_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_appearance.cpp)
     target_link_libraries(aiverse_vivid_human_appearance_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
-    add_test(NAME vivid_human_appearance COMMAND aiverse_vivid_human_appearance_tests)
 
     add_executable(aiverse_vivid_human_hair_fringe_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_hair_fringe.cpp)
