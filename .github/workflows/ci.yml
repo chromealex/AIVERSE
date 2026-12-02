@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       terrain_receivers:
-        description: Run native Vulkan clipmap receiver and Arbor acceptance on Linux x64 GCC
+        description: Run Linux Vulkan receiver and Arbor acceptance plus Windows terrain contracts
         type: boolean
         default: false
       graph_materials:
@@ -129,6 +129,12 @@ jobs:
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - name: Configure
         run: cmake --preset windows-msvc
+      - name: Native TerraWeave clipmap contracts on Windows
+        if: inputs.terrain_receivers
+        shell: bash
+        run: |
+          cmake --build build/windows-msvc --config Release --parallel 3 --target aiverse_geometry_clipmap_test aiverse_geometry_clipmap_height_test aiverse_geometry_clipmap_coverage_test aiverse_geometry_clipmap_masked_test aiverse_geometry_clipmap_gpu_test
+          ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -R '^geometry_clipmap($|_(height|coverage|masked|gpu_contract)$)'
       - name: Build
         run: cmake --build build/windows-msvc --config Release
       - name: Tests (all CTest cases)
