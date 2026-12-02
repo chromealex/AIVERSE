@@ -13,6 +13,7 @@
 #endif
 #include "tests/AlwaysCheck.h"
 #include "tests/render/TerraWeaveReceiverPixels.h"
+#include "tests/render/TerraWeaveStreamedHeightPixels.h"
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -93,6 +94,7 @@ void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
 }
 
 void run(gfx::Device& dev,bool gpuRoute){
+    if(!gpuRoute)test::streamedTerrainHeightPixels(dev);
     Renderer3D renderer;CHECK(renderer.init(dev));
     renderer.setModelLodEnabled(false);renderer.setTraceEnabled(false);
     renderer.setModelReflectionsEnabled(false);renderer.setReflectionProbesEnabled(false);
