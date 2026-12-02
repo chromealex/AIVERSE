@@ -68,11 +68,12 @@ inline uint8_t projectedDetailMask(const MaterialProfile& p,double pixelsPerMetr
     const bool unknown=!std::isfinite(pixelsPerMetre)||pixelsPerMetre<=0.;
     const auto visible=[&](double metres,double pixels){return unknown||metres*pixelsPerMetre>pixels;};
     uint8_t mask=0;
-    if(appearanceEnabled(p)&&visible(p.appearance.firstScaleMetres,2.))mask|=screenDetailColour;
+    // Coating mean appearance must persist when its patches become unresolved.
+    if(coatingEnabled(p)||(appearanceEnabled(p)&&visible(p.appearance.firstScaleMetres,2.)))mask|=screenDetailColour;
     if(heightReliefProfileEnabled(p)&&(heightWidth<2||heightHeight<2||
        visible(std::min(double(p.tileMetresU)/heightWidth,double(p.tileMetresV)/heightHeight),1.)))
         mask|=screenDetailHeight;
-    if(analyticSurfaceEnabled(p)&&visible(p.grain.maxDiameter,p.grain.layoutVersion==5?.45:2.))mask|=screenDetailGrains;
+    if(analyticSurfaceEnabled(p)&&visible(grainMaximumTransverseMetres(p.grain),p.grain.layoutVersion==10?.45:2.))mask|=screenDetailGrains;
     return mask;
 }
 

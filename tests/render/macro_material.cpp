@@ -10,6 +10,7 @@
 #include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroFocus.h"
+#include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -91,6 +92,128 @@ static void testMacroFocus(){
     settings.enabled=true;settings.strength=0;assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
     settings.strength=1;settings.maxBlurPixels=1000;
     assert(planMacroFocus(frame,settings,.001f,100.f).radiusCapPixels==24.f);
+    assert(settings.bokehMode==MacroBokehMode::AdaptiveDisk);
+    settings.bokehMode=static_cast<MacroBokehMode>(255);
+    assert(sanitizeMacroFocusSettings(settings).bokehMode==MacroBokehMode::AdaptiveDisk);
+    settings.bokehMode=MacroBokehMode::AdaptiveDisk;
+    assert(macroFocusBokehTapLimit(MacroBokehMode::LegacyRings)==24&&
+        macroFocusBokehTapLimit(MacroBokehMode::UniformDisk)==24&&macroFocusBokehTapLimit(settings.bokehMode)==48);
+    assert(macroFocusBokehExtraWeight(8.f,settings.bokehMode)==0.f&&
+        macroFocusBokehExtraWeight(12.f,settings.bokehMode)==.5f&&
+        macroFocusBokehExtraWeight(16.f,settings.bokehMode)==1.f&&
+        macroFocusBokehExtraWeight(24.f,MacroBokehMode::UniformDisk)==0.f);
+    assert(macroFocusBokehMix(.25f)==0.f&&macroFocusBokehMix(.75f)==.5f&&macroFocusBokehMix(1.25f)==1.f);
+    assert(settings.bokehBudget==MacroBokehBudget::Automatic);
+    const auto hd=planMacroBokeh(settings,1920,1080,true);
+    const auto uhd=planMacroBokeh(settings,3840,2160,true);
+    assert(hd.tapLimit==48&&hd.compactSmallRadius&&uhd.tapLimit==24&&uhd.compactSmallRadius);
+    assert(macroBokehTimingAdaptive(settings,hd)&&macroBokehTimingAdaptive(settings,uhd));
+    assert(!macroBokehTimingFresh(0,1,1)&&!macroBokehTimingFresh(1,0,1)&&
+        !macroBokehTimingFresh(1,10,9)&&!macroBokehTimingFresh(1,10,19)&&macroBokehTimingFresh(1,10,18));
+    MacroBokehGovernor governor{},other{};
+    governor.reset(48,16.f,10);other.reset(24,16.f,10);
+    assert(!governor.observe(10,25.,true)&&governor.cap==48);
+    assert(governor.observe(11,25.,true)&&governor.cap==48);
+    assert(!governor.observe(11,25.,true)&&governor.slowSamples==1);
+    assert(governor.observe(12,25.,true)&&governor.cap==48);
+    assert(governor.observe(13,25.,true)&&governor.cap==24&&governor.cooldown==4);
+    assert(other.cap==24&&other.lastSequence==10);
+    for(uint64_t seq=14;seq<=17;++seq)assert(governor.observe(seq,25.,true)&&governor.cap==24);
+    assert(governor.observe(18,25.,true));
+    assert(!governor.observe(19,25.,false)&&governor.slowSamples==0);
+    assert(governor.observe(20,25.,true)&&governor.slowSamples==1);
+    assert(governor.observe(22,25.,true)&&governor.slowSamples==1); // sequence gap
+    assert(governor.observe(23,25.,true)&&governor.cap==24);
+    assert(governor.observe(24,25.,true)&&governor.cap==12);
+    for(uint64_t seq=25;seq<=28;++seq)assert(governor.observe(seq,8.,true)&&governor.cap==12);
+    for(uint64_t seq=29;seq<40;++seq)assert(governor.observe(seq,8.,true)&&governor.cap==12);
+    assert(governor.observe(40,8.,true)&&governor.cap==24);
+    assert(!governor.observe(41,8.,false)&&governor.cap==24);
+    for(uint64_t seq=42;seq<=45;++seq)assert(governor.observe(seq,8.,true)&&governor.cap==24);
+    for(uint64_t seq=46;seq<57;++seq)assert(governor.observe(seq,8.,true)&&governor.cap==24);
+    assert(governor.observe(57,8.,true)&&governor.cap==48);
+    governor.reset(24,16.f,57);
+    for(uint64_t seq=58;seq<=85;++seq)assert(governor.observe(seq,8.,true)&&governor.cap==24);
+    governor.reset(48,16.f,85);
+    assert(governor.observe(86,25.,true)&&governor.observe(87,16.,true)&&governor.slowSamples==0);
+    settings.bokehTargetGpuMs=0.f;
+    assert(!macroBokehTimingAdaptive(settings,hd));
+    settings.bokehTargetGpuMs=100.f;
+    assert(sanitizeMacroFocusSettings(settings).bokehTargetGpuMs==50.f);
+    settings.bokehTargetGpuMs=std::numeric_limits<float>::quiet_NaN();
+    assert(sanitizeMacroFocusSettings(settings).bokehTargetGpuMs==16.67f);
+    settings.bokehTargetGpuMs=16.67f;
+    assert(planMacroBokeh(settings,7680,4320,true).tapLimit==12);
+    assert(planMacroBokeh(settings,1920,1080,false).tapLimit==24);
+    assert(planMacroBokeh(settings,3840,2160,false).tapLimit==12);
+    assert(planMacroBokeh(settings,0,1080,true).tapLimit==0);
+    assert(macroFocusBokehMiddleWeight(3.f,hd)==0.f&&macroFocusBokehMiddleWeight(4.5f,hd)==.5f&&macroFocusBokehMiddleWeight(6.f,hd)==1.f);
+    assert(macroFocusBokehPixelTapLimit(.2f,hd,settings.bokehMode)==0);
+    assert(macroFocusBokehPixelTapLimit(3.f,hd,settings.bokehMode)==12);
+    assert(macroFocusBokehPixelTapLimit(6.f,hd,settings.bokehMode)==24);
+    assert(macroFocusBokehPixelTapLimit(9.f,hd,settings.bokehMode)==48);
+    assert(macroFocusBokehPixelTapLimit(24.f,uhd,settings.bokehMode)==24);
+    settings.bokehBudget=MacroBokehBudget::Economy;
+    const auto economy=planMacroBokeh(settings,3840,2160,true);
+    assert(economy.tapLimit==12&&macroFocusBokehPixelTapLimit(24.f,economy,settings.bokehMode)==12);
+    settings.bokehBudget=MacroBokehBudget::MaximumQuality;
+    const auto maximum=planMacroBokeh(settings,3840,2160,false);
+    assert(maximum.tapLimit==48&&!maximum.compactSmallRadius&&macroFocusBokehPixelTapLimit(1.f,maximum,settings.bokehMode)==24);
+    settings.bokehMode=MacroBokehMode::UniformDisk;
+    assert(planMacroBokeh(settings,3840,2160,false).tapLimit==24);
+    settings.bokehMode=MacroBokehMode::AdaptiveDisk;
+    settings.bokehBudget=static_cast<MacroBokehBudget>(255);
+    assert(sanitizeMacroFocusSettings(settings).bokehBudget==MacroBokehBudget::Automatic);
+    settings.bokehBudget=MacroBokehBudget::Automatic;
+    for(unsigned group=0;group<2;++group){
+        float r2=0,sx=0,sy=0;
+        for(unsigned j=0;j<12;++j){
+            const auto v=macroFocusDiskTap(2*j+group);
+            r2+=v[0]*v[0]+v[1]*v[1];sx+=v[0];sy+=v[1];
+        }
+        assert(std::abs(r2/12.f-.5f)<.03f&&std::abs(sx/12.f)<.1f&&std::abs(sy/12.f)<.1f);
+    }
+    for(unsigned n:{24u,48u}){
+        float sx=0,sy=0,xx=0,yy=0;
+        for(unsigned i=0;i<n;++i){
+            const auto v=macroFocusDiskTap(i);
+            const float rr=v[0]*v[0]+v[1]*v[1];
+            assert(rr>0.f&&rr<1.f&&std::abs(rr-(float(i%24u)+.5f)/24.f)<1e-5f);
+            sx+=v[0];sy+=v[1];xx+=v[0]*v[0];yy+=v[1]*v[1];
+        }
+        assert(std::abs(sx/n)<.03f&&std::abs(sy/n)<.03f);
+        assert(std::abs((xx+yy)/n-.5f)<1e-5f&&std::abs(xx-yy)/n<.03f);
+    }
+    assert(macroFocusSpotRadius(settings,96,96)==3.f);
+    assert(macroFocusSpotRadius(settings,4,10)==1.f&&macroFocusSpotRadius(settings,2,96)==0.f);
+    settings.autofocusSpotPixels=100.f;
+    assert(macroFocusSpotRadius(settings,96,96)==8.f);
+    settings.autofocusSpotPixels=std::numeric_limits<float>::quiet_NaN();
+    assert(macroFocusSpotRadius(settings,96,96)==3.f);
+    std::array<float,9> spot{};spot.fill(.8f);
+    spot[0]=.2f;assert(macroFocusSpotDepth(spot)==.8f);
+    spot[3]=.21f;assert(macroFocusSpotDepth(spot)==.21f);
+    assert(macroFocusSpotDepth(spot,false)==.8f);
+    spot[4]=.1f;assert(macroFocusSpotDepth(spot)==.1f);
+    spot.fill(1.f);spot[0]=.2f;assert(macroFocusSpotDepth(spot)==1.f);
+    spot[1]=.25f;assert(macroFocusSpotDepth(spot)==.25f);
+    spot[0]=std::numeric_limits<float>::quiet_NaN();spot[2]=-1.f;
+    assert(macroFocusSpotDepth(spot)==1.f);
+    spot[4]=.6f;assert(macroFocusSpotDepth(spot)==.6f);
+    assert(macroFocusHistoryContinuous(0.)&&macroFocusHistoryContinuous(2.)&&!macroFocusHistoryContinuous(2.01));
+    assert(macroFocusResponseAlpha(0.,.15f)==0.f&&macroFocusResponseAlpha(.1,0.f)==1.f);
+    assert(macroFocusResponseAlpha(3.,.15f)==1.f);
+    const float alpha=macroFocusResponseAlpha(.016,.15f);
+    assert(alpha>0.f&&alpha<1.f&&macroFocusResponseAlpha(.032,.15f)>alpha);
+    const auto first=filterMacroFocusSample(.01f,4.5f,{},alpha,false);
+    const auto farther=filterMacroFocusSample(.04f,18.f,first,alpha,true);
+    assert(farther.filteredDistance>first.filteredDistance&&farther.filteredDistance<farther.rawDistance);
+    assert(farther.radiusCap>4.5f&&farther.radiusCap<18.f);
+    assert(macroFocusProtectionDistance(farther)==.04f&&macroFarDefocus(.04f,macroFocusProtectionDistance(farther),.002f)==0.f);
+    const auto closer=filterMacroFocusSample(.005f,2.f,farther,alpha,true);
+    assert(closer.radiusCap==2.f&&macroFocusProtectionDistance(closer)==closer.filteredDistance);
+    assert(filterMacroFocusSample(.04f,18.f,first,alpha,false).filteredDistance==.04f);
+    settings.responseSeconds=-1.f;assert(sanitizeMacroFocusSettings(settings).responseSeconds==0.f);
     frame.projectionY=std::numeric_limits<float>::quiet_NaN();
     assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
 }
@@ -243,7 +366,10 @@ int main(){
     assert(packed.grain.layoutVersion==4);
     MaterialProfile dense,fine;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[0.032,0.032],"grain":{"layoutVersion":5,"cellMetres":0.00016,"minDiameter":0.00024,"maxDiameter":0.00032,"maxHeight":0.00022}})"),-1,dense));
-    assert(dense.grain.layoutVersion==5&&analyticSurfaceEnabled(dense));
+    assert(dense.grain.layoutVersion==10&&analyticSurfaceEnabled(dense));
+    MaterialProfile currentDense;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[0.032,0.032],"grain":{"layoutVersion":10,"cellMetres":0.00016,"minDiameter":0.00024,"maxDiameter":0.00032,"maxHeight":0.00022}})"),-1,currentDense));
+    assert(currentDense.grain==dense.grain);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[0.007,0.016],"maxDisplacementMetres":0.00004,"fineRelief":{"subdivisionsU":4,"subdivisionsV":2,"amplitudeMetres":0.000005,"twoSided":true}})"),1,fine));
     assert(fine.fineRelief.twoSided&&fine.fineRelief.subdivisionsU==4&&fine.fineRelief.subdivisionsV==2);
     AnalyticGpuParams fineGpu;
@@ -258,7 +384,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","6","1.5","\"2\""}){
+    for(const char* invalid:{"0","11","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }
@@ -275,6 +401,141 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"maxOctaves":25}})"),-1,appearance));
     assert(appearance.appearance.maxOctaves==20);
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
+
+    // Presets expand to existing geometry/appearance routes, never PBR optics.
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::ClearIceSlab);++i){
+        auto kind=static_cast<MicrostructurePreset>(i);
+        auto preset=microstructurePreset(kind);
+        assert(validMaterialProfile(preset));
+        MicrostructurePreset parsed{};
+        assert(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
+        if(preset.mode==MaterialMode::Granular)
+            assert(analyticSurfaceEnabled(preset));
+    }
+    MaterialProfile wood,metal,glass,sand,legacy;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[0.3,0.2]})"),-1,wood));
+    assert(wood.mode==MaterialMode::Granular&&wood.maxDetail==3&&wood.grain.layoutVersion==5&&wood.appearance.pattern==AppearancePattern::FibresU);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"pattern":"brushedV","strength":0.2}})"),-1,metal));
+    assert(metal.maxDetail==1&&metal.appearance.pattern==AppearancePattern::BrushedV&&metal.appearance.strength==.2f);
+    assert(metal.appearance.roughnessVariation==.45f&&metal.appearance.anisotropy==.8f);
+    MaterialProfile optical;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"appearance":{"strength":0,"roughnessVariation":0.5,"anisotropy":0.8,"pattern":"brushedV"}})"),-1,optical));
+    assert(optical.appearance.strength==0.f&&appearanceEnabled(optical)&&microfacetEnabled(optical));
+    assert(projectedDetailMask(optical,4./optical.appearance.firstScaleMetres,64,64)&screenDetailColour);
+    assert(!(projectedDetailMask(optical,1./optical.appearance.firstScaleMetres,64,64)&screenDetailColour));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"strength":0,"roughnessVariation":0.6,"anisotropy":0.7}})"),optical));
+    assert(optical.appearance.roughnessVariation==.6f&&optical.appearance.anisotropy==.7f);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"anisotropy":1.1}})"),-1,optical));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"roughnessVariation":-0.1}})"),-1,optical));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"anisotropy":"0.5"}})"),optical));
+    assert(optical.appearance.anisotropy==.7f);
+    MaterialProfile dielectric;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"appearance":{"strength":0,"dielectricIor":1.31,"diffuseCoupling":0.65}})"),-1,dielectric));
+    assert(appearanceEnabled(dielectric)&&microOpticsEnabled(dielectric)&&!microfacetEnabled(dielectric));
+    assert(projectedDetailMask(dielectric,4./dielectric.appearance.firstScaleMetres,64,64)&screenDetailColour);
+    assert(!(projectedDetailMask(dielectric,1./dielectric.appearance.firstScaleMetres,64,64)&screenDetailColour));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"frostedGlass","tileMetres":[1,1]})"),dielectric));
+    assert(dielectric.mode==MaterialMode::Normal&&dielectric.maxDetail==1&&dielectric.appearance.dielectricIor==1.5f);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"dielectricIor":0.9}})"),-1,dielectric));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"dielectricIor":2.6}})"),-1,dielectric));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"diffuseCoupling":1.1}})"),-1,dielectric));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"dielectricIor":"1.31"}})"),dielectric));
+    assert(dielectric.appearance.dielectricIor==1.5f);
+    MaterialProfile slab;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"thicknessMetres":0.012,"absorptionR":20}})"),-1,slab));
+    assert(transmissionEnabled(slab)&&!appearanceEnabled(slab)&&slab.maxDetail==1&&slab.transmission.ior==1.5f&&slab.transmission.absorptionR==20.f);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearIceSlab","tileMetres":[1,1]})"),slab));
+    assert(slab.transmission.ior==1.31f&&transmissionEnabled(slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"maxDetail":2})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"ior":0.9}})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"thicknessMetres":1.1}})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"absorptionB":-1}})"),-1,slab));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"unknown":1}})"),slab));
+    assert(slab.transmission.ior==1.31f);
+    MaterialProfile coated;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"coating":{"kind":"snow","coverage":0.65,"thicknessMetres":0.005,"scaleMetres":0.01}})"),-1,coated));
+    assert(coated.mode==MaterialMode::Granular&&coated.grain.layoutVersion==5&&
+        coatingEnabled(coated)&&coated.coating.kind==CoatingKind::Snow&&coated.coating.coverage==.65f);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"coating":{"kind":"wet","coverage":0.8,"thicknessMetres":0.0001}})"),coated));
+    assert(appearanceEnabled(coated)&&coatingEnabled(coated)&&coated.appearance.strength==0.f);
+    assert(projectedDetailMask(coated,1.,64,64)&screenDetailColour);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"unknown","coverage":1}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"dust","coverage":1.1}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"snow","thicknessMetres":0.06}})"),-1,coated));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":"dust","scaleMetres":0.000001}})"),-1,coated));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","coating":{"kind":"rust","coverage":"0.5"}})"),coated));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"coating":{"kind":"dust","coverage":1}})"),coated));
+    assert(coated.coating.kind==CoatingKind::Wet);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"sand","tileMetres":[1,1]})"),-1,sand)&&analyticSurfaceEnabled(sand));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1]})"),-1,legacy)&&legacy.appearance.pattern==AppearancePattern::Isotropic);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"unknown","tileMetres":[1,1]})"),-1,wood));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":2}})"),-1,wood));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":"unknown"}})"),-1,wood));
+    assert(wood.appearance.pattern==AppearancePattern::FibresU);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"appearance":{"pattern":"fibresV"}})"),wood));
+    assert(wood.appearance.pattern==AppearancePattern::FibresV);
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","preset":"wood","appearance":{"pattern":"bad"}})"),wood));
+
+    MaterialProfile fibre;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"layoutVersion":6}})"),-1,fibre));
+    assert(fibre.grain.layoutVersion==6&&analyticSurfaceEnabled(fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"minAspect":0.3}})"),-1,fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"maxDiameter":0.002}})"),-1,fibre));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","tileMetres":[1,1],"grain":{"minAspect":0.01}})"),-1,fibre));
+    assert(fibre.grain.layoutVersion==6);
+    auto colourless=fibre;colourless.appearance.strength=0;
+    const double ppm=3./fibre.grain.maxDiameter;
+    assert(!(projectedDetailMask(colourless,ppm,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(colourless,4./grainMaximumTransverseMetres(fibre.grain),64,64)&screenDetailGrains);
+
+    MaterialProfile pore,snow,packedSnow,frost,ice;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"porousStone","tileMetres":[1,1]})"),-1,pore));
+    assert(pore.grain.layoutVersion==7&&poreLayout(pore.grain.layoutVersion)&&analyticSurfaceEnabled(pore));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"porousConcrete","tileMetres":[1,1]})"),-1,pore)&&pore.grain.layoutVersion==7);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"leather","tileMetres":[1,1]})"),-1,pore)&&pore.grain.layoutVersion==7);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"leather","tileMetres":[1,1],"grain":{"maxDiameter":0.001}})"),-1,pore));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"porousStone","tileMetres":[1,1]})"),pore));
+    const auto rimWidth=grainMaximumTransverseMetres(pore.grain);
+    assert(near(rimWidth,pore.grain.maxDiameter*poreRimWidthRatio));
+    assert(!(projectedDetailMask(pore,3./pore.grain.maxDiameter,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(pore,4./rimWidth,64,64)&screenDetailGrains);
+    Patch porePatch;porePatch.surfaceId=12;porePatch.sideCells=8;porePatch.profile=pore.grain;
+    assert(validatePatch(porePatch));
+    Grain solidProxy;
+    assert(!sampleGrain(porePatch,0,0,solidProxy));
+    ViewConfig poreView;poreView.frustumCull=false;
+    ViewPlan porePlan;
+    assert(planView(porePatch,poreView,porePlan)&&porePlan.aggregateGrains==64&&porePlan.explicitGrains==0);
+    assert(!configureGranularPatch(pore,porePatch));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snow","tileMetres":[1,1]})"),-1,snow));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"packedSnow","tileMetres":[1,1]})"),-1,packedSnow));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"frost","tileMetres":[1,1]})"),-1,frost));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"ice"})"),-1,ice));
+    assert(analyticSurfaceEnabled(snow)&&analyticSurfaceEnabled(frost)&&snow.grain.cellMetres>frost.grain.cellMetres);
+    assert(snow.appearance.chroma==0.f&&snow.grain.microShadowStrength<sand.grain.microShadowStrength);
+    assert(packedSnow.mode==MaterialMode::Normal&&packedSnow.maxDetail==2&&!analyticSurfaceEnabled(packedSnow));
+    assert(ice.mode==MaterialMode::Off&&frost.grain.layoutVersion==8);
+    assert(snow.appearance.dielectricIor==1.31f&&frost.appearance.dielectricIor==1.31f&&packedSnow.appearance.diffuseCoupling>0.f);
+    MaterialProfile crystals,flakes;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"iceCrystals","tileMetres":[0.1,0.1]})"),-1,crystals));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[0.1,0.1]})"),-1,flakes));
+    assert(crystals.grain.layoutVersion==8&&flakes.grain.layoutVersion==9&&
+        analyticSurfaceEnabled(crystals)&&analyticSurfaceEnabled(flakes));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1],"grain":{"minAspect":0.8}})"),-1,flakes));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1],"grain":{"maxDiameter":0.003}})"),-1,flakes));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[1,1]})"),flakes));
+    const auto branchWidth=grainMaximumTransverseMetres(flakes.grain);
+    assert(near(branchWidth,flakes.grain.maxDiameter*snowflakeFeatureRatio));
+    assert(!(projectedDetailMask(flakes,3./flakes.grain.maxDiameter,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(flakes,4./branchWidth,64,64)&screenDetailGrains);
+    auto crystalPatch=porePatch;crystalPatch.profile=flakes.grain;
+    assert(validatePatch(crystalPatch)&&!sampleGrain(crystalPatch,0,0,solidProxy));
+    ViewPlan crystalPlan;
+    assert(planView(crystalPatch,poreView,crystalPlan)&&crystalPlan.aggregateGrains==64&&crystalPlan.explicitGrains==0);
+    assert(!configureGranularPatch(flakes,crystalPatch));
 
     // Derived RG16 chart: zero is exactly representable and all physical
     // values round trip within half a quantization step.

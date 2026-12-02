@@ -39,7 +39,49 @@ int main(){
     const auto packed=edit(granular,R"({"grain.layoutVersion":4})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(packed,profile,&error)&&profile.grain.layoutVersion==4);
     rejects(packed,R"({"grain.maxDiameter":0.0006})");
-    rejects(granular,R"({"grain.layoutVersion":5})");
+    rejects(granular,R"({"grain.layoutVersion":5})"); // default aspect is too wide
+    const auto fibre=edit(granular,R"({"grain.layoutVersion":5,"grain.minAspect":0.12,"appearance.pattern":"fibresU"})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibre,profile,&error)&&profile.grain.layoutVersion==5&&profile.appearance.pattern==AppearancePattern::FibresU);
+    const auto fibreV=edit(fibre,R"({"grain.layoutVersion":6,"appearance.pattern":"fibresV"})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibreV,profile,&error)&&profile.grain.layoutVersion==6&&profile.appearance.pattern==AppearancePattern::FibresV);
+    const auto pore=edit(packed,R"({"grain.layoutVersion":7})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(pore,profile,&error)&&profile.grain.layoutVersion==7);
+    rejects(fibre,R"({"grain.layoutVersion":8})"); // crystals require circular metric radius
+    const auto hex=edit(pore,R"({"grain.layoutVersion":8,"grain.minAspect":1})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(hex,profile,&error)&&profile.grain.layoutVersion==8);
+    const auto flake=edit(hex,R"({"grain.layoutVersion":9})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(flake,profile,&error)&&profile.grain.layoutVersion==9);
+    rejects(flake,R"({"grain.layoutVersion":10})");
+    rejects(flake,R"({"grain.minAspect":0.8})");
+    rejects(pore,R"({"grain.maxDiameter":0.001})");
+    rejects(fibre,R"({"appearance.pattern":"unknown"})");
+    const auto optical=edit(fibreV,R"({"appearance.roughnessVariation":0.5,"appearance.anisotropy":0.8})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(optical,profile,&error)&&
+        profile.appearance.roughnessVariation==.5f&&profile.appearance.anisotropy==.8f);
+    rejects(optical,R"({"appearance.anisotropy":1.1})");
+    rejects(optical,R"({"appearance.roughnessVariation":-0.01})");
+    rejects(optical,R"({"appearance.anisotropy":"0.5"})");
+    const auto dielectric=edit(optical,R"({"appearance.dielectricIor":1.31,"appearance.diffuseCoupling":0.65})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(dielectric,profile,&error)&&
+        profile.appearance.dielectricIor==1.31f&&profile.appearance.diffuseCoupling==.65f);
+    rejects(dielectric,R"({"appearance.dielectricIor":0.9})");
+    rejects(dielectric,R"({"appearance.dielectricIor":2.6})");
+    rejects(dielectric,R"({"appearance.diffuseCoupling":1.1})");
+    rejects(dielectric,R"({"appearance.dielectricIor":"1.31"})");
+    const auto slab=edit(Json(),R"({"mode":"normal","maxDetail":1,"transmission.strength":1,"transmission.ior":1.31,"transmission.thicknessMetres":0.02,"transmission.absorptionR":20})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(slab,profile,&error)&&transmissionEnabled(profile)&&profile.transmission.ior==1.31f&&profile.transmission.absorptionR==20.f);
+    rejects(slab,R"({"transmission.ior":0.9})");
+    rejects(slab,R"({"transmission.thicknessMetres":1.1})");
+    rejects(slab,R"({"transmission.absorptionR":-1})");
+    rejects(slab,R"({"maxDetail":3})");
+    const auto coated=edit(fibreV,R"({"coating.kind":"snow","coating.coverage":0.65,"coating.thicknessMetres":0.005,"coating.scaleMetres":0.01})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(coated,profile,&error)&&coatingEnabled(profile)&&
+        profile.coating.kind==CoatingKind::Snow&&profile.coating.coverage==.65f&&profile.grain.layoutVersion==6);
+    rejects(coated,R"({"coating.kind":"unknown"})");
+    rejects(coated,R"({"coating.coverage":1.1})");
+    rejects(coated,R"({"coating.thicknessMetres":0.06})");
+    rejects(coated,R"({"coating.scaleMetres":0})");
+    rejects(slab,R"({"coating.kind":"dust","coating.coverage":1})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

@@ -142,7 +142,7 @@ def assets(scene):
     for profile in profiles:
         if profile["mode"] == "granular":
             grain=profile["grain"]
-            require("heightTexture" not in profile and grain["layoutVersion"]==5
+            require("heightTexture" not in profile and grain["layoutVersion"]==10
                     and profile["density"]==1. and 1.4*grain["cellMetres"]<=grain["minDiameter"]
                     <=grain["maxDiameter"]<=2.*grain["cellMetres"]
                     and m["sandSitesPerSquareMetre"]>=3.8e7,

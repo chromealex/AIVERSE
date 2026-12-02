@@ -20,9 +20,16 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
     const auto& version=j["version"];
     if(!version.isNumber()||version.toDouble()!=1.0)return fail("aiverseMacro version must be 1");
     MaterialProfile p;
+    p.mode=MaterialMode::Normal; // legacy v1 default
+    if(j.has("preset")){
+        MicrostructurePreset preset{};
+        if(!j["preset"].isString()||!parseMicrostructurePreset(j["preset"].str(),preset))
+            return fail("unknown MACRO microstructure preset");
+        p=microstructurePreset(preset);
+    }
     if(j.has("mode")&&!j["mode"].isString())return fail("MACRO mode must be a string");
-    const auto mode=j.getStr("mode","normal");
-    if(mode=="off"){out=p;if(error)error->clear();return true;}
+    const auto mode=j.getStr("mode",std::string(materialModeName(p.mode)));
+    if(mode=="off"){out=MaterialProfile{};if(error)error->clear();return true;}
     if(mode=="normal")p.mode=MaterialMode::Normal;
     else if(mode=="normalHeight")p.mode=MaterialMode::NormalHeight;
     else if(mode=="granular")p.mode=MaterialMode::Granular;
@@ -59,7 +66,7 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
         }
         if(g.has("layoutVersion")){
             const auto& layout=g["layoutVersion"];const double v=layout.toDouble();
-            if(!layout.isNumber()||(v!=1.0&&v!=2.0&&v!=3.0&&v!=4.0&&v!=5.0))return fail("MACRO grain layoutVersion must be 1..5");
+            if(!layout.isNumber()||(v!=1.0&&v!=2.0&&v!=3.0&&v!=4.0&&v!=5.0&&v!=6.0&&v!=7.0&&v!=8.0&&v!=9.0&&v!=10.0))return fail("MACRO grain layoutVersion must be 1..10");
             p.grain.layoutVersion=uint8_t(v);
         }
         const auto field=[&](const char* name,float& dst){return !g.has(name)||readFloat(g[name],dst);};
@@ -67,16 +74,25 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
             !field("maxDiameter",p.grain.maxDiameter)||!field("maxHeight",p.grain.maxHeight)||
             !field("minAspect",p.grain.minAspect)||!field("microShadowStrength",p.grain.microShadowStrength))
             return fail("invalid MACRO grain parameters");
+        // Legacy Sand & Grass assets used 5 before the fibre layouts were assigned.
+        // Overlapping wide grains are disjoint from all legal U-fibre dimensions.
+        if (g.has("layoutVersion") && !j.has("preset") && p.grain.layoutVersion==5 &&
+            p.grain.maxDiameter>p.grain.cellMetres && p.grain.minAspect>.25f)
+            p.grain.layoutVersion=10;
     }
     if(j.has("appearance")){
         const auto& a=j["appearance"];
         if(!a.isObject())return fail("MACRO appearance must be an object");
+        if(a.has("pattern")&&(!a["pattern"].isString()||!parseAppearancePattern(a["pattern"].str(),p.appearance.pattern)))
+            return fail("unknown MACRO appearance pattern");
         const auto field=[&](const char* name,float& dst){return !a.has(name)||readFloat(a[name],dst);};
         if(!field("strength",p.appearance.strength)||!field("chroma",p.appearance.chroma)||
            !field("firstScaleMetres",p.appearance.firstScaleMetres)||
            !field("minScaleMetres",p.appearance.minScaleMetres)||
            !field("persistence",p.appearance.persistence)||
-           !field("grainMix",p.appearance.grainMix)||!field("grainTint",p.appearance.grainTint))
+           !field("grainMix",p.appearance.grainMix)||!field("grainTint",p.appearance.grainTint)||
+           !field("roughnessVariation",p.appearance.roughnessVariation)||!field("anisotropy",p.appearance.anisotropy)||
+           !field("dielectricIor",p.appearance.dielectricIor)||!field("diffuseCoupling",p.appearance.diffuseCoupling))
             return fail("invalid MACRO appearance parameters");
         if(a.has("maxOctaves")){
             const auto& level=a["maxOctaves"];
@@ -100,6 +116,36 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
            (f.has("amplitudeMetres")&&!readFloat(f["amplitudeMetres"],p.fineRelief.amplitudeMetres))||
            (f.has("twoSided")&&f["twoSided"].type()!=Json::Type::Bool))return fail("invalid MACRO fineRelief");
         p.fineRelief.twoSided=f.getBool("twoSided",false);
+    }
+    if(j.has("transmission")){
+        const auto& t=j["transmission"];
+        if(!t.isObject())return fail("MACRO transmission must be an object");
+        for(const auto& [key,value]:t.members()){
+            (void)value;
+            if(key!="strength"&&key!="ior"&&key!="thicknessMetres"&&key!="absorptionR"&&key!="absorptionG"&&key!="absorptionB")
+                return fail("unknown MACRO transmission parameter");
+        }
+        const auto field=[&](const char* name,float& dst){return !t.has(name)||readFloat(t[name],dst);};
+        auto& optical=p.transmission;
+        if(!field("strength",optical.strength)||!field("ior",optical.ior)||
+           !field("thicknessMetres",optical.thicknessMetres)||!field("absorptionR",optical.absorptionR)||
+           !field("absorptionG",optical.absorptionG)||!field("absorptionB",optical.absorptionB))
+            return fail("invalid MACRO transmission parameters");
+    }
+    if(j.has("coating")){
+        const auto& c=j["coating"];
+        if(!c.isObject())return fail("MACRO coating must be an object");
+        for(const auto& [key,value]:c.members()){
+            (void)value;
+            if(key!="kind"&&key!="coverage"&&key!="thicknessMetres"&&key!="scaleMetres")
+                return fail("unknown MACRO coating parameter");
+        }
+        auto& layer=p.coating;
+        if(c.has("kind")&&(!c["kind"].isString()||!parseCoatingKind(c["kind"].str(),layer.kind)))
+            return fail("unknown MACRO coating kind");
+        const auto field=[&](const char* name,float& dst){return !c.has(name)||readFloat(c[name],dst);};
+        if(!field("coverage",layer.coverage)||!field("thicknessMetres",layer.thicknessMetres)||
+           !field("scaleMetres",layer.scaleMetres))return fail("invalid MACRO coating parameters");
     }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
     else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");

@@ -12,7 +12,9 @@ inline bool studioMacroField(std::string_view key) noexcept {
     for(auto allowed:{"mode","tileMetres","maxDetail","maxDisplacementMetres","density","heightTexture",
             "grain.seed","grain.cellMetres","grain.minDiameter","grain.maxDiameter","grain.maxHeight","grain.minAspect","grain.layoutVersion","grain.microShadowStrength",
             "appearance.strength","appearance.chroma","appearance.firstScaleMetres","appearance.minScaleMetres",
-            "appearance.persistence","appearance.maxOctaves","appearance.grainMix","appearance.grainTint"})
+            "appearance.persistence","appearance.maxOctaves","appearance.grainMix","appearance.grainTint","appearance.pattern","appearance.roughnessVariation","appearance.anisotropy","appearance.dielectricIor","appearance.diffuseCoupling",
+            "transmission.strength","transmission.ior","transmission.thicknessMetres","transmission.absorptionR","transmission.absorptionG","transmission.absorptionB",
+            "coating.kind","coating.coverage","coating.thicknessMetres","coating.scaleMetres"})
         if(key==allowed)return true;
     return false;
 }
@@ -36,7 +38,7 @@ inline Json studioMacroMetricPair(const Json& value){
 // must be possible in one existing material transaction.
 template<class ResolveTexture>
 Json mergeStudioMacroPatch(const Json& current,const Json& patch,ResolveTexture&& resolveTexture){
-    if(!patch.isObject()||!patch.size()||patch.size()>22)
+    if(!patch.isObject()||!patch.size()||patch.size()>37)
         throw std::runtime_error("Invalid MACRO patch");
     Json next=current;
     if(current.isNull())next=Json::parse(R"({"version":1,"mode":"off","tileMetres":[1,1]})");
@@ -56,7 +58,7 @@ Json mergeStudioMacroPatch(const Json& current,const Json& patch,ResolveTexture&
                 throw std::runtime_error("MACRO height texture not available");
             next.set(key,std::move(resolved));continue;
         }
-        if(key=="mode"||key=="grain.seed"){
+        if(key=="mode"||key=="grain.seed"||key=="appearance.pattern"||key=="coating.kind"){
             if(!value.isString()||value.str().size()>32)
                 throw std::runtime_error("Invalid MACRO text: "+key);
         }else if(!value.isNumber()||!std::isfinite(value.toDouble()))

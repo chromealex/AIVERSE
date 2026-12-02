@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -53,6 +54,7 @@ public:
     // real reader-exclusion barrier. No callback may mutate terrain state.
     using SurfaceTransform=std::function<TerrainPatch(TerrainPatch)>;
     void setSurfaceTopology(uint64_t epoch,SurfaceTransform transform){
+        if(heightOverlay_)throw std::logic_error("TerraWeave height overlay and cut topology require a composed owner");
         if(!epoch||epoch<=surfaceEpoch_||!transform)
             throw std::invalid_argument("TerraWeave surface epoch must increase");
         auto next=pending_;
@@ -71,8 +73,57 @@ public:
         surfaceGroupCells_.swap(cells);surfaceGroupSoilRevision_=soilRevision;
         surfaceGroupExclusive_=std::move(exclusive);
     }
+    // Optional continuous height-only surface owner (e.g. snow). It is
+    // exclusive with a cut topology. Dirty rectangles cover all changed
+    // offset samples, including interpolation halos. nullopt = all tiles.
+    // Once enabled, the binding must survive until coordinator shutdown;
+    // a zero sampler removes the layer without resetting the epoch.
+    using HeightOverlay=EarthworksNavSource::HeightOffset;
+    bool heightOverlayActive()const noexcept{return bool(heightOverlay_);}
+    void setHeightOverlay(uint64_t epoch,HeightOverlay offset,
+            const std::optional<std::vector<RectCm>>& dirty,
+            std::function<bool()> exclusive,bool snowAppearance=false,
+            std::shared_ptr<const SnowRefinementPlan> refinement={}){
+        if(refinement&&(!snowAppearance||!refinement->valid()||refinement->base!=resolution_||
+           refinement->tileMetres!=cellSizeMetres_))
+            throw std::invalid_argument("TerraWeave invalid physical snow refinement plan");
+        // Once enabled, the reservation and nested grid are immutable
+        // for this coordinator lifetime; only the marked tile set changes.
+        if(heightOverlay_&&(bool(snowRefinement_)!=bool(refinement)||
+           (refinement&&(refinement->fine!=snowRefinement_->fine||
+                         refinement->reservedIds!=snowRefinement_->reservedIds))))
+            throw std::invalid_argument("TerraWeave snow refinement policy changed in place");
+        if(surfaceTransform_||!surfaceGroupCells_.empty()||!offset||
+           !epoch||epoch<=surfaceEpoch_||!exclusive||!exclusive())
+            throw std::invalid_argument("TerraWeave height overlay requires exclusive full-height ownership");
+        auto next=pending_;
+        const int64_t span=int64_t(cellSizeMetres_)*100;
+        for(const auto& [cell,resident]:residents_){
+            (void)resident;
+            const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
+            // Initial activation also replaces any old adaptive visuals.
+            const bool topologyChanged=refinement&&(!snowRefinement_||
+                refinement->tile(cell.x,cell.z)!=snowRefinement_->tile(cell.x,cell.z));
+            const bool hit=!heightOverlay_||topologyChanged||snowAppearance!=heightOverlaySnow_||!dirty||
+                std::any_of(dirty->begin(),dirty->end(),[&](const RectCm& r){
+                    return x<=r.maxX&&x+span>=r.minX&&z<=r.maxZ&&z+span>=r.minZ;
+                });
+            if(hit)next.insert_or_assign(cell,earth_.revision());
+        }
+        if(snowAppearance||heightOverlaySnow_)
+            grassRhi_.setSnowDepth(snowAppearance?offset:HeightOverlay{},
+                snowAppearance!=heightOverlaySnow_?std::optional<std::vector<RectCm>>{}:dirty);
+        heightOverlay_=std::move(offset);heightOverlayExclusive_=std::move(exclusive);
+        heightOverlaySnow_=snowAppearance;snowRefinement_=std::move(refinement);
+        surfaceEpoch_=epoch;pending_.swap(next);
+    }
     uint32_t terrainResolution()const noexcept{return resolution_;}
+    uint32_t snowColliderReservation()const noexcept{return snowRefinement_?snowRefinement_->reservedIds:0;}
+    SnowRefinedTile snowTileSpec(world::Cell tile)const noexcept{
+        return snowRefinement_?snowRefinement_->tile(tile.x,tile.z):SnowRefinedTile{resolution_,0};
+    }
     bool surfaceGroupReady()const noexcept{
+        if(heightOverlay_)return pending_.empty();
         if(surfaceGroupCells_.empty())return true;
         if(surfaceGroupSoilRevision_!=earth_.revision()||!pending_.empty()||residents_.size()!=surfaceGroupCells_.size())return false;
         for(const auto& cell:surfaceGroupCells_){
@@ -225,14 +276,80 @@ public:
             throw std::logic_error("TerraWeave surface group pins/soil changed: reconcile a new certified group");
         if(!surfaceGroupCells_.empty()&&!surfaceGroupReady()&&(!surfaceGroupExclusive_||!surfaceGroupExclusive_()))
             throw std::logic_error("TerraWeave surface group publication requires exclusive readers");
+        // A budgeted update may span several frames; no renderer, physics
+        // or nav reader may observe a partially published snow seam.
+        if(heightOverlay_&&(!heightOverlayExclusive_||!heightOverlayExclusive_()))
+            throw std::logic_error("TerraWeave height overlay publication requires exclusive readers");
+        // Preflight the complete physical pin set and retained leases
+        // BEFORE modifying a model or collider. Reserve the *maximum*
+        // possible triangle count, not the current coarse count.
+        std::map<world::Cell,uint32_t> reservedStarts;
+        if(snowRefinement_){
+            const auto reserve=snowRefinement_->reservedIds;
+            const auto& leases=colliders_.ranges();
+            std::map<uint32_t,uint64_t> intervals;
+            uint64_t requiredTriangles=0;
+            const auto check=[&](world::Cell tile,uint32_t start){
+                const uint64_t end=uint64_t(start)+reserve;
+                if(!start||end>uint64_t(UINT32_MAX)+1||
+                   !snowRefinement_->legalTile(tile.x,tile.z)||
+                   !intervals.emplace(start,end).second)
+                    throw std::invalid_argument("TerraWeave invalid snow collider reservation");
+                const auto old=leases.find(tile);
+                uint64_t freeStart=start;
+                if(old!=leases.end()){
+                    if(old->second.firstId!=start||old->second.count>reserve)
+                        throw std::logic_error("TerraWeave changed snow collider reservation");
+                    freeStart+=old->second.count;
+                }
+                if(freeStart<end){
+                    const auto foreign=spatial.colliders().lower_bound(uint32_t(freeStart));
+                    if(foreign!=spatial.colliders().end()&&foreign->first<end)
+                        throw std::invalid_argument("TerraWeave snow reservation overlaps foreign collider");
+                }
+            };
+            for(const auto& tile:needed){
+                const auto spec=snowTileSpec(tile);
+                const uint64_t count=spec.resolution==resolution_?trisPerTile:
+                    snowNestedTriangleCount(resolution_,spec.resolution,spec.fineEdges);
+                const auto old=leases.find(tile);
+                const uint64_t retained=old==leases.end()?0:old->second.count;
+                const auto highWater=std::max(count,retained);
+                if(!count||highWater>reserve||requiredTriangles+highWater>4000000u)
+                    throw std::invalid_argument("TerraWeave refined snow triangle budget");
+                requiredTriangles+=highWater;
+                const auto start=ids(tile);
+                check(tile,start);reservedStarts.emplace(tile,start);
+            }
+            // Load-first/unload-last: even unneeded resident blocks are
+            // unavailable until their owner retires them.
+            for(const auto& [tile,lease]:leases)if(!needed.contains(tile)){
+                check(tile,lease.firstId);
+                if(requiredTriangles+lease.count>4000000u)
+                    throw std::invalid_argument("TerraWeave retained snow triangle budget");
+                requiredTriangles+=lease.count;
+            }
+            uint64_t end=0;
+            for(const auto& [start,limit]:intervals){
+                if(start<end)throw std::invalid_argument("TerraWeave overlapping snow collider reservations");
+                end=limit;
+            }
+            for(const auto& tile:needed){
+                const auto resident=residents_.find(tile);const auto spec=snowTileSpec(tile);
+                if(resident!=residents_.end()&&
+                   (resident->second.visualResolution()!=spec.resolution||
+                    resident->second.snowFineEdges()!=spec.fineEdges))
+                    pending_.insert_or_assign(tile,earth_.revision());
+            }
+        }
         std::map<world::Cell,SparseTerrainView> visualPlan;
-        if(!surfaceTransform_)for(const auto& tile:adaptive) {
+        if(!surfaceTransform_&&!heightOverlay_)for(const auto& tile:adaptive) {
             if(!needed.contains(tile.cell) ||
                tile.resolution<2 || tile.resolution>129 ||
                !visualPlan.emplace(tile.cell,tile).second)
                 throw std::invalid_argument("TerraWeave invalid adaptive terrain plan");
         }
-        if(!surfaceTransform_&&!adaptive.empty() && visualPlan.size()!=needed.size())
+        if(!surfaceTransform_&&!heightOverlay_&&!adaptive.empty() && visualPlan.size()!=needed.size())
             throw std::invalid_argument("TerraWeave incomplete adaptive terrain plan");
         // A camera move can require re-meshing with no soil mutation.
         // Do not publish the same stale LOD when neighbor edge ratios changed.
@@ -278,7 +395,8 @@ public:
             if(published>=maxUploads)break;
             const auto it=pending_.find(tile);
             if(it==pending_.end())continue;
-            // The physics mesh always uses the original fixed resolution.
+            // Ordinary physics uses the original fixed resolution; an
+            // explicit physical snow plan may refine both mesh and collision.
             // Pure camera-distance LOD updates upload ONLY a visual model.
             // All residents share the same authoritative Earthworks source.
             auto [slot,created]=residents_.try_emplace(tile);
@@ -301,7 +419,11 @@ public:
                         break; // keep prior GPU model safely resident
                     notified=std::move(visual);
                 }else{
-                    auto baked=bakeEarthworksTerrainPatch(earth_,tile,cellSizeMetres_,resolution_);
+                    const auto snowSpec=snowTileSpec(tile);
+                    auto baked=bakeEarthworksTerrainPatch(earth_,tile,cellSizeMetres_,snowSpec.resolution);
+                    if(heightOverlay_)
+                        baked=composeTerrainHeightOverlay(std::move(baked),surfaceEpoch_,heightOverlay_,
+                            heightOverlaySnow_,snowSpec.resolution!=resolution_?resolution_:0,snowSpec.fineEdges);
                     if(surfaceTransform_){
                         const auto soilRevision=baked.sourceRevision;
                         baked=surfaceTransform_(std::move(baked));
@@ -311,7 +433,7 @@ public:
                     }
                     const TerrainPatch& patch=notified.emplace(std::move(baked));
                     if(!slot->second.publish(
-                            device,spatial,colliders_,patch,ids(tile),
+                            device,spatial,colliders_,patch,snowRefinement_?reservedStarts.at(tile):ids(tile),
                             material,uvScale,visual?&*visual:nullptr,
                             visual?spec->second.neighborResolution:
                                    std::array<uint32_t,4>{})){
@@ -417,6 +539,12 @@ public:
                 dirty.push_back(change.bounds);
         }
         if(dirty.empty())return true;
+        if(heightOverlay_){
+            // Same frozen continuous offset field at nav column centres.
+            // As with baseline Earthworks navigation, this samples height,
+            // not exact triangle contacts; physical collision is separate.
+            return refreshEarthworksNav(mesh,source.withHeightOffset(heightOverlay_),dirty,error);
+        }
         if(!surfaceEpoch_)return refreshEarthworksNav(mesh,source,dirty,error);
         if(!pending_.empty()){
             if(error)*error="TerraWeave surface topology is not fully published";
@@ -486,8 +614,13 @@ private:
                            d.bounds.maxZ==region.bounds.maxZ;
                 });
             if(same==retiredDirty_.end())retiredDirty_.push_back(region);
-            else same->sourceRevision=std::max(same->sourceRevision,
-                                               region.sourceRevision);
+            else if(region.surfaceEpoch>same->surfaceEpoch){
+                // A new derived epoch may be a rollback to older soil.
+                // Keep the actual pair instead of mixing two timelines.
+                same->sourceRevision=region.sourceRevision;
+                same->surfaceEpoch=region.surfaceEpoch;
+            }else if(region.surfaceEpoch==same->surfaceEpoch)
+                same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
         }
     }
     void schedule(const EarthworkChange& change){
@@ -526,6 +659,10 @@ private:
     int32_t cellSizeMetres_=256;
     uint32_t resolution_=33;
     SurfaceTransform surfaceTransform_;
+    HeightOverlay heightOverlay_;
+    bool heightOverlaySnow_=false;
+    std::shared_ptr<const SnowRefinementPlan> snowRefinement_;
+    std::function<bool()> heightOverlayExclusive_;
     std::set<world::Cell> surfaceGroupCells_;
     std::function<bool()> surfaceGroupExclusive_;
     uint64_t surfaceGroupSoilRevision_=0;

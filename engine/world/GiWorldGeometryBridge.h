@@ -6,6 +6,7 @@
 // GiMainGpuBridge or GiMainCpuBridge.
 #pragma once
 #include "engine/world/WorldAssets.h"
+#include "engine/world/TerraWeaveSnowRefinement.h"
 #include "engine/render/GiGeometryScene.h"
 #include "engine/render/GiWorldDirtyAccumulator.h"
 #include <algorithm>
@@ -112,6 +113,16 @@ public:
                     throw std::invalid_argument("GI TerraWeave clipped patch topology");
                 expected=patch.collision.size();
             }
+        }
+        if constexpr(requires{patch.snowBaseResolution;patch.snowFineEdges;patch.surfaceEpoch;patch.clippedSurface;}){
+            if(patch.snowBaseResolution){
+                const auto count=terraweave::snowNestedTriangleCount(patch.snowBaseResolution,
+                                                                   patch.resolution,patch.snowFineEdges);
+                if(!count||!patch.surfaceEpoch||patch.clippedSurface)
+                    throw std::invalid_argument("GI TerraWeave invalid nested snow topology");
+                expected=count;
+            }else if(patch.snowFineEdges)
+                throw std::invalid_argument("GI TerraWeave unexpected snow edge mask");
         }
         if(patch.collision.size()!=expected)
             throw std::invalid_argument("GI TerraWeave patch collision triangle count");

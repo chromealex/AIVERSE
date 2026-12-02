@@ -2,6 +2,8 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroAppearanceShaders.h"
+#include "engine/render/MacroSlabTransmissionShaders.h"
+#include "engine/render/MacroMicroOptics.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
 #include "engine/gfx/GpuIcbMacroContract.h"
@@ -66,6 +68,46 @@ int main(){
     a.macro.appearance.strength=0;b.macro={};
     assert(equivalentGpuMaterial(model,a,model,b));
     assert(gpuMaterialStateHash(model,a)==legacy);
+    a.macro=p;a.macro.appearance.strength=0.f;
+    a.macro.appearance.anisotropy=.8f;a.macro.appearance.roughnessVariation=.5f;
+    b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.appearance.anisotropy=.2f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.appearance.roughnessVariation=.1f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro={};
+    assert(!equivalentGpuMaterial(model,a,model,b));
+
+    a.macro=p;a.macro.appearance.strength=0.f;a.macro.appearance.dielectricIor=1.31f;
+    b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.appearance.dielectricIor=1.5f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.appearance.diffuseCoupling=.65f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    a.macro.appearance.dielectricIor=0.f;b.macro={};
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==legacy);
+
+    a.macro=microstructurePreset(MicrostructurePreset::ClearGlassSlab);
+    b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.transmission.thicknessMetres=.01f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    a.macro.transmission.strength=0.f;b.macro={};
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==legacy);
+
+    a.macro=p;a.macro.appearance.strength=0.f;
+    a.macro.coating={CoatingKind::Rust,.7f,.002f,.01f};b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.coating.coverage=.2f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.coating.thicknessMetres=.001f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.coating.scaleMetres=.02f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    a.macro.coating.coverage=0.f;b.macro={};
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==legacy);
 
     const std::string source=shaders::kModelFS,metal=shaders::kModelMSL;
     std::string fs=source,msl=metal;
@@ -75,6 +117,16 @@ int main(){
     assert(fs.find("base.rgb = macroRefineAlbedo(")<fs.find("base.rgb *= v_tint.rgb;"));
     assert(msl.find("base.rgb = macroRefineAlbedo(")<msl.find("base.rgb *= in.tint.rgb;"));
     assert(fs.find("macroRefineAlbedo")!=std::string::npos&&msl.find("macroRefineAlbedo")!=std::string::npos);
+    for(const auto* body:{&fs,&msl}){
+        assert(body->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
+        assert(body->find("rough=macroRefineRoughness(rough,macroFacet.x)")!=std::string::npos);
+        assert(body->find("macroOpticsF0(macroOptics)")!=std::string::npos);
+        assert(body->find("macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
+        assert(body->find("macroApplyCoating(layerBase,rough,metallic,")!=std::string::npos);
+        assert(body->find("F=macroOpticsFresnel(F,macroOptics")!=std::string::npos);
+        assert(body->find("direct*=macroOpticsDiffuse(macroOptics,ndl,ndv)")!=std::string::npos);
+        assert(body->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy")!=std::string::npos);
+    }
     auto again=fs,againMetal=msl;
     assert(!injectAppearanceShaders(again,againMetal)&&again==fs&&againMetal==msl);
     std::string broken=source,brokenMetal="invalid";
@@ -102,6 +154,26 @@ int main(){
         const bool ok=gfx::vk::compileProgram(vertex,fragment,mrt!=0,spv);
         if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
         assert(ok);
+#endif
+    }
+    // Slab uses a separate U6 contract, never a depth-writing MACRO mode.
+    for(int qLevel:{1,2}){
+        const std::string defs="#define AIVERSE_INST 1\n#define AIVERSE_Q "+std::to_string(qLevel)+"\n#define NORMALMAP 1\n";
+        std::string fragment=defs+source,mslBody=defs+metal;
+        assert(injectSlabTransmissionShaders(fragment,mslBody));
+        assert(fragment.find("macroSlabTransmission(u_viewProj")!=std::string::npos);
+        assert(mslBody.find("macroSlabTransmission(tex11,s11,tex12,s12")!=std::string::npos);
+        assert(fragment.find("texelFetch(tex12,index,0)")!=std::string::npos);
+        assert(mslBody.find("sceneDepth.sample(depthSampler,centre)")!=std::string::npos);
+        assert(fragment.find("gl_FragDepth")==std::string::npos&&mslBody.find("[[depth(any)]]")==std::string::npos);
+        auto copy=fragment,copyMetal=mslBody;
+        assert(!injectSlabTransmissionShaders(copy,copyMetal)&&copy==fragment&&copyMetal==mslBody);
+#if defined(AIVERSE_MACRO_GLSLANG)
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                               gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram spv;
+        assert(gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,true,spv));
 #endif
     }
     // Real model source permutations: mode 0/1 ordinary shading and

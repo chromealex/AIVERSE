@@ -69,7 +69,15 @@ struct PrismaStats {
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
+    bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
+    float macroFocusSpotPixels=0.f; // actual encoded meter spacing, zero = centre
     uint8_t macroFocusTier=0;
+    uint8_t macroFocusBokehMode=0,macroFocusBokehTapLimit=0; // encoded mode/upper bound, not GPU sample count
+    uint8_t macroFocusBokehBudget=0;
+    bool macroFocusBokehCompact=false;
+    uint8_t macroFocusBokehCeiling=0;
+    bool macroFocusBokehTimingAdaptive=false,macroFocusBokehTimingUsed=false,macroFocusBokehTimingLimited=false;
+    double macroFocusBokehGpuMs=0; // newly consumed scoped whole-view timing, not lens cost
     // CPU reference values at target/fixed focus, NOT measured autofocus.
     float macroFocusRadiusCapPixels=0,macroFocusReferenceRadiusPixels=0;
     float macroFocusReferenceDistanceMetres=0,macroFocusReferenceSharpRangeMetres=0;
@@ -453,9 +461,21 @@ public:
     // enabled=false disables that view, including the global opt-in.
     using MacroFocusSettings=macro::MacroFocusSettings;
     void setViewMacroFocus(uint64_t id,MacroFocusSettings settings){
-        viewMacroFocus_[id]=macro::sanitizeMacroFocusSettings(settings);
+        const auto sanitized=macro::sanitizeMacroFocusSettings(settings);
+        if(!sanitized.enabled||!sanitized.autofocus||sanitized.focusDistanceMetres>0.f||sanitized.responseSeconds==0.f)
+            if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end())it->second.valid=false;
+        if(!sanitized.enabled||sanitized.bokehMode!=macro::MacroBokehMode::AdaptiveDisk||
+           sanitized.bokehBudget!=macro::MacroBokehBudget::Automatic||sanitized.bokehTargetGpuMs==0.f)
+            macroBokehViews_.erase(id);
+        else if(auto it=macroBokehViews_.find(id);it!=macroBokehViews_.end()&&
+                it->second.governor.targetGpuMs!=sanitized.bokehTargetGpuMs)macroBokehViews_.erase(it);
+        viewMacroFocus_[id]=sanitized;
     }
-    void clearViewMacroFocus(uint64_t id){viewMacroFocus_.erase(id);}
+    void clearViewMacroFocus(uint64_t id){
+        viewMacroFocus_.erase(id);
+        macroBokehViews_.erase(id);
+        if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end())it->second.valid=false;
+    }
     // Optional subpixel jitter for a COPY of the current render camera.
     // Call after setViewId/applyCameraVolumes and BEFORE Renderer3D::beginScene;
     // retain the original camera for gameplay picking and 2D overlays.
@@ -598,6 +618,7 @@ public:
     // of this view. The caller must not write, retain or destroy them.
     gfx::TextureHandle macroReceiverHistoryForDiagnostics(uint64_t id) const;
     gfx::TextureHandle macroReceiverColorForDiagnostics(uint64_t id) const;
+    gfx::TextureHandle macroFocusHistoryForDiagnostics(uint64_t id) const;
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
@@ -635,6 +656,13 @@ private:
         bool valid = false;
         double time = 0;
     };
+    struct MacroFocusView {
+        gfx::TextureHandle history[2]; // 1x1 RGBA32F, metric focus + cap
+        int current=0;
+        bool valid=false,orthographic=false;
+        float depthNear=0,depthFar=0,spotPixels=0;
+        double time=0;
+    };
     struct TemporalView {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
         int width = 0, height = 0;
@@ -669,7 +697,7 @@ private:
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
-                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kProgCount };
+                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kMacroFocusMeter, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -808,6 +836,12 @@ private:
     std::map<uint64_t, ManualExposureOverride> viewManualExposure_;
     std::map<uint64_t, DepthOfFieldOverride> viewDepthOfField_;
     std::map<uint64_t, MacroFocusSettings> viewMacroFocus_;
+    std::map<uint64_t, MacroFocusView> macroFocusViews_;
+    struct MacroBokehView {
+        macro::MacroBokehGovernor governor;
+        bool valid=false;
+    };
+    std::map<uint64_t, MacroBokehView> macroBokehViews_; // CPU-only, independent of autofocus
     std::map<uint64_t, MotionView> motionViews_;
     // Sparse CPU-only scheduling preferences; independent of render-size
     // targets and object-motion/temporal effect enablement.

@@ -3,6 +3,7 @@
 // triangle's raster footprint. No new mesh, topology or persistent points.
 #include "MacroAppearanceShared.h"
 #include "MacroReliefVisibility.h"
+#include "MacroCrystal.h"
 #include "Math3D.h"
 #include <algorithm>
 #include <cmath>
@@ -11,12 +12,12 @@ namespace aiverse::render::macro {
 
 // Conservative admission for the bounded candidate window and view-angle cap.
 // Layouts 1..4 retain the original half-cell radius/height envelope.
-// Layout 5 permits a one-cell radius and caps its swept ray explicitly.
+// Layout 10 permits a one-cell radius and caps its swept ray explicitly.
 inline bool analyticSurfaceEnabled(const MaterialProfile& p) noexcept {
     return p.mode==MaterialMode::Granular&&validMaterialProfile(p)&&p.maxDetail>=3&&
            p.density>0&&p.grain.maxHeight>0&&
-           p.grain.maxDiameter<=(p.grain.layoutVersion==5?2.f:1.f)*p.grain.cellMetres&&
-           std::min(p.grain.maxHeight,p.maxDisplacementMetres)<=(p.grain.layoutVersion==5?2.f:.5f)*p.grain.cellMetres;
+           p.grain.maxDiameter<=(p.grain.layoutVersion==10?2.f:1.f)*p.grain.cellMetres&&
+           std::min(p.grain.maxHeight,p.maxDisplacementMetres)<=(p.grain.layoutVersion==10?2.f:.5f)*p.grain.cellMetres;
 }
 inline bool equivalentAnalyticSurface(const MaterialProfile& a,const MaterialProfile& b) noexcept {
     const bool x=analyticSurfaceEnabled(a),y=analyticSurfaceEnabled(b);
@@ -64,8 +65,8 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.keys[2]=p.maxDetail;
     }
     // The existing U6 reserved word carries the opt-in geometry algorithm.
-    // Appearance-only and height-only permutations retain zero in this word.
-    q.appearance.keys[3]=p.grain.layoutVersion>=2?p.grain.layoutVersion:0u;
+    // Low byte is the geometry layout; preserve independent coating bytes.
+    q.appearance.keys[3]=(q.appearance.keys[3]&0xffffff00u)|(p.grain.layoutVersion>=2?p.grain.layoutVersion:0u);
     q.grain[0]=p.grain.cellMetres;q.grain[1]=p.grain.minDiameter;
     q.grain[2]=p.grain.maxDiameter;
     q.grain[3]=std::min(p.grain.maxHeight,p.maxDisplacementMetres);
@@ -110,8 +111,11 @@ inline AnalyticGrainSite analyticGrainSite(uint32_t seed,int32_t u,int32_t v,uin
     if(layout>=2){
         site.jitter={.08f+.84f*analyticRandom(seed,u,v,1),.08f+.84f*analyticRandom(seed,u,v,2)};
         site.heightScale=.55f+.45f*analyticRandom(seed,u,v,5);
-        const float angle=6.28318530718f*analyticRandom(seed,u,v,6);
-        site.axis={std::cos(angle),std::sin(angle)};
+        if(fibreLayout(layout))site.axis=layout==5?float2{1,0}:float2{0,1};
+        else {
+            const float angle=6.28318530718f*analyticRandom(seed,u,v,6);
+            site.axis={std::cos(angle),std::sin(angle)};
+        }
     }else{
         site.jitter={.35f+.3f*analyticRandom(seed,u,v,1),.35f+.3f*analyticRandom(seed,u,v,2)};
     }
@@ -127,8 +131,8 @@ inline AnalyticMaterialGrain analyticMaterialGrain(const GrainProfile& p,uint32_
     float t=analyticRandom(seed,u,v,3);
     if(p.layoutVersion>=4)t=t*(2.f-t);
     const float radius=.5f*(p.minDiameter+(p.maxDiameter-p.minDiameter)*t)/p.cellMetres;
-    const float minor=radius*(p.minAspect+(1.f-p.minAspect)*analyticRandom(seed,u,v,4));
-    if(p.layoutVersion==4){
+    const float minor=radius*(p.minAspect+(grainAspectUpper(p)-p.minAspect)*analyticRandom(seed,u,v,4));
+    if(p.layoutVersion>=4&&p.layoutVersion<10){
         // The entire rotated ellipse fits inside its canonical cell. Facet
         // clipping can only remove volume; it cannot reintroduce overlap.
         const float ax=site.axis.x,ay=site.axis.y;
@@ -146,11 +150,11 @@ inline float analyticSmooth(float a,float b,float v) {
 
 // Resolution uses the actual minor diameter rather than the material's
 // largest possible grain. The latter remains a conservative admission bound.
-inline float grainViewCutoff(uint8_t layout) noexcept {return layout==5?.015f:.2f;}
+inline float grainViewCutoff(uint8_t layout) noexcept {return layout==10?.015f:.2f;}
 inline float analyticGrainVisibility(float minorRadius,float footprintCells,float viewCosine,
         uint8_t layout=1) noexcept {
     const float pixels=2.f*minorRadius/std::max(footprintCells,1e-8f);
-    if(layout==5)return analyticSmooth(.45f,3.f,pixels)*analyticSmooth(.015f,.12f,viewCosine);
+    if(layout==10)return analyticSmooth(.45f,3.f,pixels)*analyticSmooth(.015f,.12f,viewCosine);
     return analyticSmooth(2.f,8.f,pixels)*reliefViewAngleFade(viewCosine);
 }
 // A finite positive ray through the overlapping bed must fit the whole
@@ -158,7 +162,7 @@ inline float analyticGrainVisibility(float minorRadius,float footprintCells,floa
 // Substrate travel has already been bounded by its own fade.
 inline float denseGrainHeightScale(uint8_t layout,float3 dir,float heightCells,
         float substrateEnvelopeCells) noexcept {
-    if(layout!=5||heightCells<=0.f)return 1.f;
+    if(layout!=10||heightCells<=0.f)return 1.f;
     const float travel=std::abs(dir.x)+std::abs(dir.y);
     const float cap=8.f*dir.z/std::max(travel,1e-8f);
     return std::clamp((cap-substrateEnvelopeCells)/heightCells,0.f,1.f);
@@ -229,6 +233,50 @@ inline bool intersectFacetedUnitSphere(float3 q,float3 d,uint32_t seed,int32_t u
     out={hi,gradient,facet,std::max(0.f,hi-upperLo)*std::sqrt(a)};return true;
 }
 
+// Subtract a central open elliptical cylinder from a closed upper
+// ellipsoid ray interval. Keep the nearest-to-eye (last) solid piece for
+// primary rays or the first piece for light rays. A through cavity reveals
+// the existing base/substrate, never moves depth behind source coverage.
+inline bool poreSolidInterval(float3 q,float3 d,float& lo,float& hi,
+        bool last,bool& cavityExit) noexcept {
+    cavityExit=false;
+    const auto finite=[](float v){return std::isfinite(v);};
+    if(!finite(lo)||!finite(hi)||!(hi>lo))return false;
+    const float a=d.x*d.x+d.y*d.y,b=q.x*d.x+q.y*d.y;
+    const float c=q.x*q.x+q.y*q.y-poreRadiusRatio*poreRadiusRatio;
+    if(!finite(a)||!finite(b)||!finite(c))return false;
+    if(a==0.f)return c>=0.f; // vertical ray inside the bore sees no rim
+    const float disc=b*b-a*c;
+    if(!finite(disc))return false;
+    if(disc<=0.f)return true; // tangent has zero removed interval
+    const float root=std::sqrt(disc),qr=-b-std::copysign(root,b);
+    float h0=qr/a,h1=qr==0.f?(-b+root)/a:c/qr;
+    if(!finite(h0)||!finite(h1))return false;
+    const float holeLo=std::min(h0,h1),holeHi=std::max(h0,h1);
+    if(holeHi<=lo||holeLo>=hi)return true;
+    const bool left=holeLo>lo,right=holeHi<hi;
+    if(last&&right){lo=holeHi;return true;}
+    if(left){hi=holeLo;cavityExit=true;return true;}
+    if(right){lo=holeHi;return true;}
+    return false;
+}
+inline bool intersectPoreUnitSphere(float3 q,float3 d,AnalyticFacetExit& out) noexcept {
+    const auto finite=[](float v){return std::isfinite(v);};
+    const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
+    if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f||!(d.z>0.f))return false;
+    const float root=std::sqrt(disc);
+    float lo=std::max({0.f,-q.z/d.z,(-b-root)/a}),hi=(-b+root)/a;
+    bool inner=false;
+    if(!poreSolidInterval(q,d,lo,hi,true,inner))return false;
+    const auto l=q+d*hi;
+    if(!finite(l.x)||!finite(l.y)||!finite(l.z)||l.z<0.f)return false;
+    const float3 gradient=inner?float3{-l.x,-l.y,0.f}:l;
+    out={hi,gradient,false,(hi-lo)*std::sqrt(a)};return true;
+}
+inline float grainVisibilityRadius(uint8_t layout,float radius) noexcept {
+    return radius*(poreLayout(layout)?poreRimWidthRatio:layout==9?snowflakeFeatureRatio:1.f);
+}
+
 // CPU numerical reference of the live shader's bounded local grain
 // intersections. Returns a base miss on unsupported angle/precision/size.
 // Candidate IDs are material lattice cells, not pixels or source triangles.
@@ -278,11 +326,11 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         complete=false;return {};
     }
     const float total=p.maxDisplacementMetres/cell;
-    const float fade=analyticGrainVisibility(.5f*p.grain.maxDiameter/cell,fp,s.toward.z,layout);
+    const float fade=analyticGrainVisibility(.5f*grainMaximumTransverseMetres(p.grain)/cell,fp,s.toward.z,layout);
     const float baseH0=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     const float hScale=denseGrainHeightScale(layout,s.toward,baseH0,composite?total*substrateFade:0.f);
     const float baseH=baseH0*hScale;
-    const float radius=layout==5?1.f:.5f;
+    const float radius=layout==10?1.f:.5f;
     if(baseH<=1e-6f)return best;
     const int32_t iu=int32_t(std::floor(s.lattice.x)),iv=int32_t(std::floor(s.lattice.y));
     const float fu=s.lattice.x-float(iu),fv=s.lattice.y-float(iv);
@@ -312,7 +360,8 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const auto& site=geometry.site;
         const float radius=geometry.radius,rv=geometry.minorRadius;
         if(radius<=1e-6f||rv<=1e-6f)continue;
-        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z,layout);
+        const float visibleRadius=grainVisibilityRadius(p.grain.layoutVersion,rv);
+        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z,layout);
         if(grainFade<=0.f)continue;
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
@@ -336,9 +385,18 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         }
         float localT=0, chord=0;
         AnalyticFacetExit clipped;
-        if(p.grain.layoutVersion>=3){
+        if(facetedLayout(p.grain.layoutVersion)){
             if(!intersectFacetedUnitSphere(q,d,seed,x,y,clipped))continue;
             localT=clipped.ray;chord=clipped.chord;
+        }else if(poreLayout(p.grain.layoutVersion)){
+            if(!intersectPoreUnitSphere(q,d,clipped))continue;
+            localT=clipped.ray;chord=clipped.chord;
+        }else if(crystalLayout(p.grain.layoutVersion)){
+            const auto variation=crystalVariation(analyticRandom(seed,x,y,12),analyticRandom(seed,x,y,13));
+            CrystalInterval hit;
+            if(!intersectCrystalShape(p.grain.layoutVersion,q,d,0.f,1e20f,variation,true,hit))continue;
+            clipped.gradient=hit.exitNormal;localT=hit.hi;
+            chord=(hit.hi-hit.lo)*length(d);
         }else{
             const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
             if(!finite(disc)||disc<0||a<=0)continue;
@@ -350,14 +408,14 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        const auto gradient=p.grain.layoutVersion>=3?clipped.gradient:l;
+        const auto gradient=(facetedLayout(p.grain.layoutVersion)||analyticOnlyLayout(p.grain.layoutVersion))?clipped.gradient:l;
         float3 n=normalize(float3{gradient.x/radius,gradient.y/rv,gradient.z/h});
         if(p.grain.layoutVersion>=2){
             const auto axis=site.axis;
             n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
         }
         if(n.z<0)continue;
-        const float visibility=grainFade*analyticGrainEdgeWeight(chord,rv,fp);
+        const float visibility=grainFade*analyticGrainEdgeWeight(chord,visibleRadius,fp);
         if(visibility<=0.f)continue;
         // Use the unblended analytical normal for the footprint estimate;
         // the base footprint is enlarged at glancing hits on the grain.

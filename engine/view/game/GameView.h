@@ -61,6 +61,7 @@ namespace kingston { struct CabinResidentDraw; }
 #include "engine/view/ProjectilePresentation.h"
 #include "EntityFx.h"
 
+namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
 namespace aiverse::render { class CameraModelSnapshot; }
 namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; }
 namespace aiverse::view {
@@ -783,6 +784,14 @@ public:
     void setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& grid, const Json& map);
     // Render-owner barrier; compares immutable snapshot identity (also rollback).
     bool syncSimPlanetTerrain(const MapGrid& grid);
+    // Explicit owner barrier for a derived snow-top surface. Null restores
+    // canonical substrate. The actual Simulation MapGrid remains unchanged.
+    // Requires matching native collision publication and reader exclusion;
+    // changed bodies currently require the coarse corner terrain (no detail).
+    bool bindPlanetSnowSurface(const MapGrid& grid,
+        std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> snow,
+        const std::function<bool()>& exclusive);
+    bool planetSnowSurfaceQuarantined()const noexcept{return planetSnowQuarantined_;}
     // Sim-space positions (anchor(body) + local, Surface.h) <-> body + body-local position.
     static bool simToBody(render::float3 sim, int& body, render::float3& local);
     static render::float3 bodyToSim(int body, render::float3 local) { return anchorF(body) + local; }
@@ -1238,6 +1247,9 @@ private:
     render::float3 camPos_;
     // planets
     PlanetRenderer planets_;
+    std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> planetSnowSurface_;
+    bool planetSnowQuarantined_=false;
+    bool syncPlanetGeometry(const MapGrid& grid,std::shared_ptr<const Surface> geometry);
     // Authored visual detail retained only for bodies with explicit fine relief.
     struct PlanetDetailBaseline { std::vector<int16_t> corners,detail; int scale=0; };
     std::vector<PlanetDetailBaseline> planetDetailBaseline_;

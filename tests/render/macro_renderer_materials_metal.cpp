@@ -8,6 +8,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/CameraPng.h"
+#include "engine/render/MacroProjectedDetail.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/Subsurface.h"
@@ -55,10 +56,16 @@ struct Capture {
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
-    uint8_t macroFocusTier=0;
-    float macroFocusRadius=0;
+    bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false,macroFocusReadReady=false;
+    gfx::TextureReadbackResult macroFocusRead;
+    uint8_t macroFocusTier=0,macroFocusBokehMode=0,macroFocusBokehTapLimit=0,macroFocusBokehBudget=0;
+    bool macroFocusBokehCompact=false;
+    uint8_t macroFocusBokehCeiling=0;
+    bool macroFocusBokehTimingAdaptive=false,macroFocusBokehTimingUsed=false,macroFocusBokehTimingLimited=false;
+    double macroFocusBokehGpuMs=0;
+    float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
-    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
+    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0,macroSlabDraws=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
@@ -66,7 +73,7 @@ struct Capture {
     std::array<uint64_t,4> detailDraws{};
     bool temporalResolved=false,macroHistoryEligible=false,macroHistoryRejected=false,macroRigidMotionUsed=false;
     bool ready()const{return hdrReady&&depthReady&&displayReady&&(!receiversRequested||receiversReady)&&
-        (!receiverHistoryStored||(receiverHistoryReady&&receiverColorReady));}
+        (!receiverHistoryStored||(receiverHistoryReady&&receiverColorReady))&&(!macroFocusMeterEncoded||macroFocusReadReady);}
     size_t pixels()const{return size_t(w)*h;}
     float depthAt(size_t p)const{
         float d=0;std::memcpy(&d,depth.data()+p*sizeof(d),sizeof(d));return d;
@@ -142,6 +149,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     prisma.capture=&c;
     renderer.render(output,&prisma);
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
+    c.macroSlabDraws=renderer.macroSlabDraws();
     c.instancedDraws=renderer.modelStats().instancedDraws;
     c.drawnInstances=renderer.modelStats().drawnInstances;
     c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
@@ -184,9 +192,26 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
+    c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
+    c.macroFocusHistoryUsed=prisma.stats().macroFocusHistoryUsed;
     c.macroFocusTier=prisma.stats().macroFocusTier;
     c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
+    c.macroFocusSpotPixels=prisma.stats().macroFocusSpotPixels;
+    c.macroFocusBokehMode=prisma.stats().macroFocusBokehMode;
+    c.macroFocusBokehTapLimit=prisma.stats().macroFocusBokehTapLimit;
+    c.macroFocusBokehBudget=prisma.stats().macroFocusBokehBudget;
+    c.macroFocusBokehCompact=prisma.stats().macroFocusBokehCompact;
+    c.macroFocusBokehCeiling=prisma.stats().macroFocusBokehCeiling;
+    c.macroFocusBokehTimingAdaptive=prisma.stats().macroFocusBokehTimingAdaptive;
+    c.macroFocusBokehTimingUsed=prisma.stats().macroFocusBokehTimingUsed;
+    c.macroFocusBokehTimingLimited=prisma.stats().macroFocusBokehTimingLimited;
+    c.macroFocusBokehGpuMs=prisma.stats().macroFocusBokehGpuMs;
     dev.endPass();
+    if(c.macroFocusMeterEncoded){
+        require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
+            c.macroFocusRead=std::move(r);c.macroFocusReadReady=true;
+        }),"actual 1x1 GPU autofocus readback");
+    }
     if(c.receiverHistoryStored){
         require(dev.readTextureAsync(prisma.macroReceiverHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
             c.receiverHistory=std::move(r);c.receiverHistoryReady=true;
@@ -544,6 +569,177 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto base=run(off,false,0,"tier0_base");
     const auto one=run(macro1,true,0,"tier1_colour");
     require(base.depth==one.depth&&changedHdr(base,one)>100,"Macro1 real colour-only refinement");
+    // All patterns exercise the existing opaque U6 material permutation.
+    // Same physical chart and PBR inputs; only synthetic colour morphology changes.
+    auto fibresU=macro1,fibresV=macro1,brushedU=macro1;
+    fibresU[0].macro.appearance.pattern=macro::AppearancePattern::FibresU;
+    fibresV[0].macro.appearance.pattern=macro::AppearancePattern::FibresV;
+    brushedU[0].macro.appearance.pattern=macro::AppearancePattern::BrushedU;
+    const auto fu=run(fibresU,false,0,"microstructure_fibres_u");
+    const auto fv=run(fibresV,false,0,"microstructure_fibres_v");
+    const auto bu=run(brushedU,false,0,"microstructure_brushed_u");
+    require(fu.detailDraws[1]&&fv.detailDraws[1]&&bu.detailDraws[1],"actual directional appearance permutation");
+    require(fu.depth==one.depth&&fv.depth==one.depth&&bu.depth==one.depth,
+        "colour morphology cannot change native depth");
+    require(changedHdr(one,fu)>100&&changedHdr(fu,fv)>100&&changedHdr(fu,bu)>100,
+        "actual material directional patterns differ");
+    equalCapture(fu,run(fibresU,false,0,"microstructure_fibres_repeat"),"directional appearance stable on repeat");
+    std::puts("[macro-materials] PASS directional material microstructure U V brushed and native depth parity");
+
+    // Optical-only MACRO1: no colour variation or geometry. Hold metal,
+    // normal, roughness, camera and light fixed; change only optical axis.
+    {
+        const auto priorLighting=renderer.lighting;
+        renderer.lighting.sunDir=normalize(float3{.60f,.05f,.80f});
+        renderer.lighting.sunIntensity=1.1f;
+        auto optical=macro1;auto& m=optical[0];
+        m.baseColor={.72f,.72f,.72f,1.f};m.metallic=1.f;m.roughness=.45f;m.normalScale=0.f;
+        auto& a=m.macro.appearance;
+        a.strength=0.f;a.pattern=macro::AppearancePattern::BrushedU;a.firstScaleMetres=.0008f;
+        a.roughnessVariation=0.f;a.anisotropy=.85f;
+        auto opticalV=optical;opticalV[0].macro.appearance.pattern=macro::AppearancePattern::BrushedV;
+        auto iso=optical;iso[0].macro.appearance.anisotropy=0.f;
+        auto scratches=iso;scratches[0].macro.appearance.roughnessVariation=.85f;
+        const auto ref=run(iso,false,0,"microfacet_iso");
+        const auto u=run(optical,false,0,"microfacet_brushed_u");
+        const auto v=run(opticalV,false,0,"microfacet_brushed_v");
+        const auto r=run(scratches,false,0,"microfacet_roughness_only");
+        require(u.detailDraws[1]&&v.detailDraws[1]&&r.detailDraws[1],
+            "actual optical-only appearance admission without albedo detail");
+        require(ref.depth==u.depth&&u.depth==v.depth&&r.depth==ref.depth,"optical field preserves D32");
+        require(changedHdr(u,v)>100&&changedHdr(ref,u)>100&&changedHdr(ref,r)>100,
+            "anisotropic axis and coherent roughness modify actual HDR");
+        equalCapture(u,run(optical,false,0,"microfacet_brushed_repeat"),"deterministic optical repeat");
+        renderer.lighting.sunIntensity=0.f;
+        const auto noSunU=run(optical,false,0,"microfacet_no_sun_u");
+        const auto noSunV=run(opticalV,false,0,"microfacet_no_sun_v");
+        equalCapture(noSunU,noSunV,"direct-only anisotropic lobe does not alter ambient or local lights");
+        renderer.lighting=priorLighting;
+    }
+    // Dielectric-only microstructure: IOR and diffuse coupling are isolated
+    // from geometry, normal perturbation, albedo and metallic factors.
+    {
+        const auto priorLighting=renderer.lighting;
+        renderer.lighting.sunDir=normalize(float3{.60f,.05f,.80f});
+        renderer.lighting.sunIntensity=1.1f;
+        auto ice=macro1;auto& m=ice[0];
+        m.baseColor={.72f,.72f,.72f,1.f};m.metallic=0.f;m.roughness=.45f;m.normalScale=0.f;
+        m.macro.appearance={};m.macro.appearance.firstScaleMetres=.0008f;
+        m.macro.appearance.dielectricIor=1.31f;
+        auto glass=ice;glass[0].macro.appearance.dielectricIor=1.8f;
+        auto coupled=ice;coupled[0].macro.appearance.diffuseCoupling=.9f;
+        const auto a=run(ice,false,0,"microoptics_ice");
+        const auto b=run(glass,false,0,"microoptics_dielectric_high_ior");
+        const auto c=run(coupled,false,0,"microoptics_coupled");
+        require(a.detailDraws[1]&&b.detailDraws[1]&&c.detailDraws[1],"actual dielectric-only appearance route");
+        require(a.depth==b.depth&&a.depth==c.depth,"dielectric optics preserve native D32");
+        require(changedHdr(a,b)>100&&changedHdr(a,c)>100,"actual IOR and diffuse coupling change HDR");
+        equalCapture(a,run(ice,false,0,"microoptics_ice_repeat"),"deterministic dielectric repeat");
+        renderer.lighting.sunIntensity=0.f;
+        const auto noSun=run(ice,false,0,"microoptics_no_sun");
+        equalCapture(noSun,run(coupled,false,0,"microoptics_coupled_no_sun"),"coupling does not create ambient or emissive light");
+        renderer.lighting.sunIntensity=1.1f;
+        auto metalA=ice;metalA[0].metallic=1.f;
+        auto metalB=coupled;metalB[0].metallic=1.f;metalB[0].macro.appearance.dielectricIor=1.8f;
+        // The fixture uses no metallic texture, so the authored factor is
+        // the actual full-metal workflow in both renders.
+        metalA[0].mrTex=metalB[0].mrTex=-1;
+        equalCapture(run(metalA,false,0,"microoptics_metal_a"),run(metalB,false,0,"microoptics_metal_b"),
+            "fully metallic material is unaffected by dielectric optics");
+        renderer.lighting=priorLighting;
+    }
+    // Real HDR background with a sharp red/green boundary. With all
+    // lighting disabled, a hue switch cannot be a specular highlight or
+    // scalar absorption: it requires sampling a different background pixel.
+    {
+        const auto savedLighting=renderer.lighting;
+        renderer.lighting.sunIntensity=0.f;
+        renderer.lighting.skyColor={0,0,0};renderer.lighting.groundColor={0,0,0};
+        const auto slabCamera=cameraAt(.0072f,0,.003f);
+        auto red=off,green=off;
+        red[0].shading=green[0].shading=ShadingModel::Unlit;
+        red[0].baseColor={.75f,.08f,.08f,1};green[0].baseColor={.08f,.75f,.08f,1};
+        ModelDraw back;back.model=model.get();back.materials=&red;back.world=mat4::translate({0,0,-.025f});
+        ModelDraw edge=back;edge.materials=&green;edge.world=mat4::translate({.0272f,0,-.024f});
+        const std::array<ModelDraw,2> backgrounds{back,edge};
+        const auto background=captureView(dev,renderer,prisma,*model,&red,slabCamera,96,96,17,false,0,
+            "slab_background",folder,false,true,back.world,false,false,nullptr,nullptr,std::span<const ModelDraw>(&edge,1));
+        auto pane=off;auto& m=pane[0];
+        m.alpha=AlphaMode::Blend;m.doubleSided=false;m.transparent=false;m.metallic=0.f;
+        m.baseColor={0,0,0,1};m.normalScale=0.f;m.roughness=.15f;
+        m.macro=macro::microstructurePreset(macro::MicrostructurePreset::ClearGlassSlab);
+        m.macro.tileMetresU=m.macro.tileMetresV=chartMetres;
+        m.macro.transmission.thicknessMetres=.004f;m.macro.transmission.ior=1.f;
+        const auto capturePane=[&](const std::vector<Material>& mats,const char* label){
+            return captureView(dev,renderer,prisma,*model,&mats,slabCamera,96,96,17,false,0,
+                label,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,backgrounds);
+        };
+        const auto clear=capturePane(pane,"slab_index_matched");
+        require(clear.macroSlabDraws==1,"actual slab phase-2 draw, not CPU preview");
+        auto absorbing=pane;absorbing[0].macro.transmission.absorptionR=80.f;
+        const auto absorbed=capturePane(absorbing,"slab_beer_lambert");
+        require(absorbed.macroSlabDraws==1&&absorbed.depth==clear.depth,"absorption preserves native depth");
+        const auto channel=[](const Capture& c,size_t pixel,unsigned ch){return decodeHalf(c.hdr.pixels.data()+pixel*8+ch*2);};
+        for(int y=16;y<80;y+=7)for(int x:{12,83}){
+            const size_t pixel=size_t(y)*96+x;
+            const float before=channel(clear,pixel,0),after=channel(absorbed,pixel,0);
+            require(before>.01f&&std::abs(after-before*std::exp(-.32f))<.004f+.01f*before,"actual Beer-Lambert absorption");
+            for(unsigned ch=0;ch<3;++ch)
+                require(std::abs(channel(clear,pixel,ch)-channel(background,pixel,ch))<.004f,"index-matched slab preserves sampled opaque color");
+            require(std::abs(channel(absorbed,pixel,1)-channel(clear,pixel,1))<.004f,"independent RGB absorption");
+        }
+        auto flat=pane;flat[0].macro.transmission.ior=1.5f;
+        auto tilted=flat;tilted[0].normalScale=3.f;
+        const auto undistorted=capturePane(flat,"slab_flat");
+        const auto refracted=capturePane(tilted,"slab_refracted");
+        require(undistorted.macroSlabDraws==1&&refracted.macroSlabDraws==1&&
+            refracted.depth==undistorted.depth&&refracted.depth==clear.depth,"refraction preserves opaque D32");
+        size_t switched=0;
+        for(int y=12;y<84;++y)for(int x=20;x<76;++x){
+            const size_t pixel=size_t(y)*96+x;
+            const float a=channel(undistorted,pixel,0)-channel(undistorted,pixel,1);
+            const float b=channel(refracted,pixel,0)-channel(refracted,pixel,1);
+            switched+=(a>.1f&&b<-.1f)||(a<-.1f&&b>.1f);
+        }
+        require(switched>16,"slab changes actual background hue boundary");
+        equalCapture(refracted,capturePane(tilted,"slab_refracted_repeat"),"deterministic slab repeat");
+        auto unsupported=tilted;unsupported[0].doubleSided=true;
+        auto ordinary=unsupported;ordinary[0].macro.transmission.strength=0.f;
+        const auto fallback=capturePane(unsupported,"slab_unsupported_double_sided");
+        require(fallback.macroSlabDraws==0,"unsupported slab stays on ordinary PBR");
+        equalCapture(fallback,capturePane(ordinary,"slab_ordinary_fallback"),"unsupported slab fallback parity");
+        renderer.lighting=savedLighting;
+        std::puts("[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback");
+    }
+    // Coating-only route, including exact fallback to mean when the
+    // independent patch scale is smaller than the native pixel footprint.
+    {
+        auto plain=macro1;plain[0].macro.appearance={};plain[0].macro.coating={};
+        auto wet=plain;wet[0].macro.coating={macro::CoatingKind::Wet,.8f,.0002f,.001f};
+        auto dust=plain;dust[0].macro.coating={macro::CoatingKind::Dust,.8f,.002f,.001f};
+        auto snow=plain;snow[0].macro.coating={macro::CoatingKind::Snow,.8f,.005f,.001f};
+        auto rust=plain;rust[0].macro.coating={macro::CoatingKind::Rust,.8f,.002f,.001f};
+        const auto original=run(plain,false,0,"coating_base");
+        const auto a=run(wet,false,0,"coating_wet");
+        const auto b=run(dust,false,0,"coating_dust");
+        const auto c=run(snow,false,0,"coating_snow");
+        const auto d=run(rust,false,0,"coating_rust");
+        for(const auto* coating:{&a,&b,&c,&d})
+            require(coating->detailDraws[1]&&coating->depth==original.depth&&changedHdr(original,*coating)>100,
+                "actual coating-only HDR with unchanged D32");
+        require(changedHdr(a,b)>100&&changedHdr(b,c)>100&&changedHdr(b,d)>100,"distinct coating materials");
+        equalCapture(c,run(snow,false,0,"coating_snow_repeat"),"deterministic coating repeat");
+        auto thin=snow;thin[0].macro.coating.thicknessMetres=.00002f;
+        require(changedHdr(c,run(thin,false,0,"coating_thin"))>100,"coating thickness affects optical hiding");
+        auto zero=snow;zero[0].macro.coating.coverage=0.f;
+        equalCapture(original,run(zero,false,0,"coating_zero"),"zero coverage is exact disabled fallback");
+        auto mean=snow;mean[0].macro.coating.scaleMetres=macro::coatingMinScale;
+        const auto meanManual=run(mean,false,0,"coating_unresolved_manual");
+        const auto meanAuto=captureView(dev,renderer,prisma,*model,&mean,cam,96,96,17,false,0,
+            "coating_unresolved_auto",folder,true);
+        require(meanAuto.detailDraws[1]&&changedHdr(original,meanAuto)>100,"unresolved coating retains mean optical coverage");
+        equalCapture(meanManual,meanAuto,"automatic detail retains nominal coating");
+    }
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");
@@ -569,7 +765,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     // view: a selected shader permutation alone is not proof of grain hits.
     auto dense=macro3;auto& dp=dense[0].macro;
     dense[0].macroDerivedHeightTex=-1;
-    dp.grain.seed=6968129;dp.grain.layoutVersion=5;dp.grain.cellMetres=.00016f;
+    dp.grain.seed=6968129;dp.grain.layoutVersion=10;dp.grain.cellMetres=.00016f;
     dp.grain.minDiameter=.00024f;dp.grain.maxDiameter=.00032f;
     dp.grain.maxHeight=.00022f;dp.grain.minAspect=.78f;dp.density=1.f;
     require(macro::analyticSurfaceEnabled(dp),"dense native grain profile");
@@ -589,6 +785,27 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto threeLocal=run(macro3,true,4,"tier3_composite_local");
     nearerDepth(two,three,"Macro3 composite vs Macro2");
     compareLocal(three,threeLocal,"Macro3 composite local",true);
+    auto microfacetComposite=macro3;
+    microfacetComposite[0].macro.appearance.roughnessVariation=.7f;
+    const auto microfacetCompositeNative=run(microfacetComposite,false,0,"microfacet_composite_native");
+    require(microfacetCompositeNative.depth==three.depth&&changedHdr(three,microfacetCompositeNative)>32,
+        "optical roughness on analytical geometry preserves existing depth");
+    compareLocal(microfacetCompositeNative,run(microfacetComposite,true,4,"microfacet_composite_local"),"microfacet composite local",true);
+    auto dielectricComposite=macro3;dielectricComposite[0].metallic=0.f;
+    auto dielectricReference=dielectricComposite;
+    dielectricComposite[0].macro.appearance.dielectricIor=1.31f;
+    dielectricComposite[0].macro.appearance.diffuseCoupling=.8f;
+    const auto dielectricBase=run(dielectricReference,false,0,"microoptics_composite_reference");
+    const auto dielectricNative=run(dielectricComposite,false,0,"microoptics_composite_native");
+    require(dielectricNative.depth==dielectricBase.depth&&changedHdr(dielectricBase,dielectricNative)>32,
+        "dielectric optics on analytical geometry preserve D32");
+    compareLocal(dielectricNative,run(dielectricComposite,true,4,"microoptics_composite_local"),"dielectric composite local",true);
+    auto coatedComposite=macro3;
+    coatedComposite[0].macro.coating={macro::CoatingKind::Snow,.65f,.003f,.001f};
+    const auto coatedNative=run(coatedComposite,false,0,"coating_composite_native");
+    require(coatedNative.detailDraws[3]&&coatedNative.depth==three.depth&&changedHdr(three,coatedNative)>32,
+        "coating does not corrupt packed geometry layout or native depth");
+    compareLocal(coatedNative,run(coatedComposite,true,4,"coating_composite_local"),"coating composite local",true);
     equalCapture(one,run(macro1,true,0,"tier1_return"),"tier downgrade restores exact colour and depth");
     equalCapture(three,run(macro3,false,0,"tier3_return"),"tier promotion restores exact native result");
     equalCapture(run(noChart,false,0,"no_chart_reference"),run(stale,true,0,"stale_chart_fallback"),
@@ -683,6 +900,123 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(changedHdr(standalone3,standalone4)>32&&standalone3.depth!=standalone4.depth,
         "packed standalone changes actual grain hits");
     compareLocal(standalone4,run(packedStandalone,true,4,"layout4_standalone_local"),"layout4 standalone local",true);
+    // Actual elongated fibre solids on the same base chart. Use a closer
+    // pose so their transverse width, not just length, is resolved.
+    auto fibresU3=macro3;auto& fibreProfile=fibresU3[0].macro;
+    fibreProfile.grain.layoutVersion=5;fibreProfile.grain.minAspect=.12f;
+    fibreProfile.grain.maxHeight=.00015f;fibreProfile.grain.microShadowStrength=0.f;
+    fibreProfile.appearance.pattern=macro::AppearancePattern::Isotropic;
+    auto fibresV3=fibresU3;fibresV3[0].macro.grain.layoutVersion=6;
+    auto fibresStandaloneU=fibresU3;fibresStandaloneU[0].macroDerivedHeightTex=-1;
+    auto fibresStandaloneV=fibresV3;fibresStandaloneV[0].macroDerivedHeightTex=-1;
+    require(macro::analyticSurfaceEnabled(fibreProfile)&&
+        macro::residentHeightReliefTexture(dev,*model,fibresU3[0])==macro::residentHeightReliefTexture(dev,*model,macro3[0]),
+        "fibre geometry reuses the actual resident substrate");
+    const auto fibreCamera=cameraAt(cx,cy,.0015f);
+    const auto runFibre=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,fibreCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto fibreBase=runFibre(off,false,"fibre_base");
+    const auto fibreU=runFibre(fibresStandaloneU,false,"fibre_u_standalone");
+    const auto fibreV=runFibre(fibresStandaloneV,false,"fibre_v_standalone");
+    require(fibreU.detailDraws[3]&&fibreV.detailDraws[3],"actual standalone analytical fibre draws");
+    nearerDepth(fibreBase,fibreU,"fibre U");
+    nearerDepth(fibreBase,fibreV,"fibre V");
+    require(fibreU.depth!=fibreV.depth&&changedHdr(fibreU,fibreV)>32,"axis changes actual fibre geometry and shading");
+    equalCapture(fibreU,runFibre(fibresStandaloneU,false,"fibre_u_repeat"),"fibre standalone repeat");
+    compareLocal(fibreU,runFibre(fibresStandaloneU,true,"fibre_u_standalone_local"),"fibre standalone local",true);
+    const auto fibreSubstrate=runFibre(normal2,false,"fibre_substrate");
+    const auto fibreComposite=runFibre(fibresU3,false,"fibre_u_anchored");
+    const auto fibreCompositeV=runFibre(fibresV3,false,"fibre_v_anchored");
+    require(fibreComposite.detailDraws[3]&&fibreCompositeV.detailDraws[3],"actual anchored fibre draws");
+    nearerDepth(fibreSubstrate,fibreComposite,"anchored fibre U");
+    require(fibreComposite.depth!=fibreCompositeV.depth&&changedHdr(fibreComposite,fibreCompositeV)>32,
+        "anchored U/V differ with identical substrate");
+    compareLocal(fibreComposite,runFibre(fibresU3,true,"fibre_u_anchored_local"),"fibre anchored local",true);
+    equalCapture(fibreComposite,runFibre(fibresU3,false,"fibre_u_anchored_repeat"),"fibre anchored repeat");
+    // Analytic cavity on the same source chart: target the actual stable
+    // material-space cell centre to inspect the bore and its raised rim.
+    auto pores=macro3;auto& poreProfile=pores[0].macro;
+    poreProfile.grain.layoutVersion=7;poreProfile.grain.minAspect=.85f;
+    poreProfile.grain.minDiameter=poreProfile.grain.maxDiameter=.9f*poreProfile.grain.cellMetres;
+    poreProfile.grain.maxHeight=.00025f;poreProfile.grain.microShadowStrength=0.f;poreProfile.density=1.f;
+    auto poresStandalone=pores;poresStandalone[0].macroDerivedHeightTex=-1;
+    const auto poreSeed=macro::appearanceSeed(poreProfile.grain.seed,0);
+    const float poreCell=poreProfile.grain.cellMetres;
+    const int32_t pu=int32_t(std::floor((cx+chartMetres*.5f)/poreCell));
+    const int32_t pv=int32_t(std::floor((cy+chartMetres*.5f)/poreCell));
+    const auto poreSite=macro::analyticMaterialGrain(poreProfile.grain,poreSeed,pu,pv).site;
+    const auto poreCamera=cameraAt((float(pu)+poreSite.jitter.x)*poreCell-chartMetres*.5f,
+        (float(pv)+poreSite.jitter.y)*poreCell-chartMetres*.5f,.0012f);
+    const auto runPore=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,poreCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto poreBase=runPore(off,false,"pore_floor_base");
+    const auto poreNative=runPore(poresStandalone,false,"pore_standalone");
+    require(poreNative.detailDraws[3]&&changedHdr(poreBase,poreNative)>32,"actual pore analytic draw");
+    nearerDepth(poreBase,poreNative,"pore raised rim");
+    for(int y=46;y<50;++y)for(int x=46;x<50;++x){
+        const size_t pixel=size_t(y)*96+x;
+        const float a=poreBase.depthAt(pixel),b=poreNative.depthAt(pixel);
+        require(b>=std::nextafter(a,0.f)&&b<=std::nextafter(a,1.f),"central cavity reveals the original floor");
+    }
+    equalCapture(poreNative,runPore(poresStandalone,false,"pore_repeat"),"pore deterministic repeat");
+    compareLocal(poreNative,runPore(poresStandalone,true,"pore_standalone_local"),"pore local replay",true);
+    require(macro::residentHeightReliefTexture(dev,*model,pores[0])==macro::residentHeightReliefTexture(dev,*model,macro3[0]),
+        "pore layout retains resident substrate");
+    const auto poreSubstrate=runPore(normal2,false,"pore_substrate");
+    const auto poreComposite=runPore(pores,false,"pore_anchored");
+    require(poreComposite.detailDraws[3]&&poreComposite.depth!=poreSubstrate.depth,"actual anchored pore geometry");
+    compareLocal(poreComposite,runPore(pores,true,"pore_anchored_local"),"pore anchored replay",true);
+    equalCapture(poreComposite,runPore(pores,false,"pore_anchored_repeat"),"pore anchored repeat");
+
+    // Snow preset is an actual existing granular geometry route. Optics
+    // remain authored here: pale base colour is a fixture choice, not
+    // a hidden effect of the MACRO preset.
+    auto snow=macro3;
+    snow[0].macro=macro::microstructurePreset(macro::MicrostructurePreset::Snow);
+    snow[0].macro.tileMetresU=snow[0].macro.tileMetresV=chartMetres;
+    snow[0].macroDerivedHeightTex=-1;snow[0].baseColor={.82f,.86f,.91f,1.f};
+    auto snowBaseMaterials=snow;snowBaseMaterials[0].macro={};
+    const auto snowBase=runPore(snowBaseMaterials,false,"snow_aggregate_base");
+    const auto snowNative=runPore(snow,false,"snow_aggregate_native");
+    require(snowNative.detailDraws[3],"actual loose snow aggregate route");
+    nearerDepth(snowBase,snowNative,"snow aggregate");
+    equalCapture(snowNative,runPore(snow,false,"snow_aggregate_repeat"),"snow aggregate deterministic repeat");
+
+    // Same physical site, metric scale and seed for compact crystal and
+    // branched crystal; compare actual depth coverage rather than albedo.
+    auto hexCrystals=pores;hexCrystals[0].macro.grain.layoutVersion=8;
+    hexCrystals[0].macro.grain.minAspect=1.f;
+    auto snowflakeCrystals=hexCrystals;snowflakeCrystals[0].macro.grain.layoutVersion=9;
+    auto hexStandalone=hexCrystals;hexStandalone[0].macroDerivedHeightTex=-1;
+    auto flakeStandalone=snowflakeCrystals;flakeStandalone[0].macroDerivedHeightTex=-1;
+    auto crystalCamera=poreCamera;crystalCamera.orthoHalfHeightOverride=.00055f;
+    const auto runCrystal=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,crystalCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto crystalBase=runCrystal(off,false,"crystal_base");
+    const auto hexNative=runCrystal(hexStandalone,false,"crystal_hex_native");
+    const auto flakeNative=runCrystal(flakeStandalone,false,"crystal_snowflake_native");
+    require(hexNative.detailDraws[3]&&flakeNative.detailDraws[3],"actual crystal analytic draws");
+    const auto hexRaised=nearerDepth(crystalBase,hexNative,"hexagonal crystal");
+    const auto flakeRaised=nearerDepth(crystalBase,flakeNative,"branched snowflake");
+    require(hexRaised>flakeRaised&&changedHdr(hexNative,flakeNative)>32,"branched shape exposes real gaps");
+    size_t gaps=0;
+    for(size_t pixel=0;pixel<crystalBase.pixels();++pixel){
+        const float baseDepth=crystalBase.depthAt(pixel),h=hexNative.depthAt(pixel),f=flakeNative.depthAt(pixel);
+        if(h<std::nextafter(baseDepth,0.f)&&f>=std::nextafter(baseDepth,0.f))++gaps;
+    }
+    require(gaps>32,"snowflake gaps expose base depth, not just a painted mask");
+    equalCapture(hexNative,runCrystal(hexStandalone,false,"crystal_hex_repeat"),"hex crystal repeat");
+    equalCapture(flakeNative,runCrystal(flakeStandalone,false,"crystal_snowflake_repeat"),"snowflake repeat");
+    compareLocal(flakeNative,runCrystal(flakeStandalone,true,"crystal_snowflake_local"),"snowflake native/local",true);
+    const auto crystalSubstrate=runCrystal(normal2,false,"crystal_substrate");
+    const auto flakeComposite=runCrystal(snowflakeCrystals,false,"crystal_snowflake_anchored");
+    require(flakeComposite.detailDraws[3]&&flakeComposite.depth!=crystalSubstrate.depth,"actual anchored snowflake geometry");
+    compareLocal(flakeComposite,runCrystal(snowflakeCrystals,true,"crystal_snowflake_anchored_local"),"snowflake anchored/local",true);
+    equalCapture(flakeComposite,runCrystal(snowflakeCrystals,false,"crystal_snowflake_anchored_repeat"),"anchored snowflake repeat");
+
     // Test a raking directional light independently of shadow maps.
     const auto savedLighting=renderer.lighting;
     renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
@@ -1093,6 +1427,251 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 if(tier==0)require(changed==0,"Base has no far blur");
                 else require(changed>32&&blurEdges<rawEdges,"actual far checker softens");
                 prisma.retireView(rawView);prisma.retireView(blurView);
+            }
+            // Exercise the new disk kernel with matched native HDR/D32,
+            // using fixed metric focus so meter variation is not a factor.
+            {
+                auto optics=enabledFocus;
+                optics.focusDistanceMetres=1.f;optics.autofocus=false;
+                const auto runBokeh=[&](uint64_t id,Prisma::MacroFocusSettings policy,const char* name,
+                        std::span<const ModelDraw> draws){
+                    prisma.setViewMacroFocus(id,policy);
+                    auto result=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,nearWorld,false,false,nullptr,nullptr,draws,0);
+                    prisma.retireView(id);return result;
+                };
+                auto legacyPolicy=optics;legacyPolicy.bokehMode=macro::MacroBokehMode::LegacyRings;
+                auto diskPolicy=optics;diskPolicy.bokehMode=macro::MacroBokehMode::UniformDisk;
+                optics.bokehMode=macro::MacroBokehMode::AdaptiveDisk;
+                const auto raw=runBokeh(1013,disabledFocus,"macro_bokeh_sharp",extras);
+                const auto legacy=runBokeh(1014,legacyPolicy,"macro_bokeh_legacy_rings",extras);
+                const auto disk=runBokeh(1015,diskPolicy,"macro_bokeh_uniform_disk",extras);
+                const auto adaptive=runBokeh(1016,optics,"macro_bokeh_adaptive_disk",extras);
+                const auto repeat=runBokeh(1017,optics,"macro_bokeh_adaptive_repeat",extras);
+                require(legacy.macroFocusBokehMode==0&&legacy.macroFocusBokehTapLimit==24&&
+                    disk.macroFocusBokehMode==1&&disk.macroFocusBokehTapLimit==24&&
+                    adaptive.macroFocusBokehMode==2&&adaptive.macroFocusBokehTapLimit==48,
+                    "actual encoded legacy uniform and adaptive bokeh modes");
+                require(adaptive.macroFocusRadius>16.f,"actual requested large blur reference");
+                require(adaptive.display.pixels==repeat.display.pixels&&adaptive.hdr.pixels==repeat.hdr.pixels&&
+                    adaptive.depth==repeat.depth,"frame-independent deterministic bokeh");
+                uint64_t rawEdges=0,diskEdges=0,adaptiveEdges=0;size_t changed=0;
+                for(const auto* focused:{&legacy,&disk,&adaptive}){
+                    require(focused->macroFocusEncoded&&!focused->macroFocusMeterEncoded&&
+                        raw.hdr.pixels==focused->hdr.pixels&&raw.depth==focused->depth,
+                        "bokeh is post-only with explicit fixed focus");
+                }
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        for(const auto* focused:{&legacy,&disk,&adaptive})
+                            require(std::memcmp(raw.display.pixels.data()+4*p,focused->display.pixels.data()+4*p,4)==0,
+                                "all bokeh modes preserve sharp foreground exactly");
+                    }else if(x>=66){
+                        changed+=std::memcmp(disk.display.pixels.data()+4*p,adaptive.display.pixels.data()+4*p,4)!=0;
+                        if(x>66){
+                            rawEdges+=unsigned(std::abs(int(raw.display.pixels[4*p])-int(raw.display.pixels[4*(p-1)])));
+                            diskEdges+=unsigned(std::abs(int(disk.display.pixels[4*p])-int(disk.display.pixels[4*(p-1)])));
+                            adaptiveEdges+=unsigned(std::abs(int(adaptive.display.pixels[4*p])-int(adaptive.display.pixels[4*(p-1)])));
+                        }
+                    }
+                }
+                require(rawEdges>0&&diskEdges<rawEdges&&adaptiveEdges<rawEdges&&changed>32,
+                    "both disks soften real checker and extra samples change large-radius output");
+                // Actual isolated bright patch on the far opaque chart.
+                auto highlight=makeReliefScene();
+                highlight->path="macro-focus-far-highlight";
+                highlight->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+                auto& im=highlight->images[0];im.name="macro-focus-highlight.png";im.width=im.height=64;
+                std::vector<uint8_t> pixels(64u*64u*4u,255);
+                for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x){
+                    const uint8_t v=(x>=47&&x<51&&y>=30&&y<34)?255:0;
+                    const size_t i=(size_t(y)*64+x)*4;
+                    pixels[i]=pixels[i+1]=pixels[i+2]=v;
+                }
+                im.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(pixels));im.rgba.clear();
+                auto& hm=highlight->materials[0];
+                hm.macro={};hm.macroDerivedHeightTex=-1;hm.normalTex=-1;hm.baseTex=0;hm.baseColor={1,1,1,1};
+                hm.shading=ShadingModel::Unlit;hm.vertexColors=false;
+                require(uploadModel(dev,*highlight),"real far isolated highlight model");
+                ModelDraw highlightDraw=farDraw;highlightDraw.model=highlight.get();
+                const std::array<ModelDraw,1> highlightExtras{highlightDraw};
+                const auto bright=runBokeh(1018,disabledFocus,"macro_bokeh_highlight_sharp",highlightExtras);
+                const auto halo=runBokeh(1019,optics,"macro_bokeh_highlight_disk",highlightExtras);
+                require(halo.macroFocusEncoded&&halo.macroFocusBokehMode==2&&bright.hdr.pixels==halo.hdr.pixels&&
+                    bright.depth==halo.depth,"highlight gather preserves native inputs");
+                unsigned rawPeak=0,blurPeak=0;size_t spread=0;
+                for(int y=12;y<84;++y)for(int x=8;x<96;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(bright.display.pixels.data()+4*p,halo.display.pixels.data()+4*p,4)==0,
+                            "bright far aperture cannot change near grains");
+                    }else if(x>=66){
+                        const unsigned a=bright.display.pixels[4*p],b=halo.display.pixels[4*p];
+                        rawPeak=std::max(rawPeak,a);blurPeak=std::max(blurPeak,b);spread+=b>a+3u;
+                    }
+                }
+                require(rawPeak>0&&blurPeak<rawPeak&&spread>12,"actual far highlight spreads into neighbouring dark pixels");
+                require(dev.waitForResourceIdle(),"macro bokeh highlight resource lifetime");
+                releaseModel(dev,*highlight);
+                std::puts("[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground");
+                auto economyPolicy=optics;economyPolicy.bokehBudget=macro::MacroBokehBudget::Economy;
+                auto maxPolicy=optics;maxPolicy.bokehBudget=macro::MacroBokehBudget::MaximumQuality;
+                const auto economy=runBokeh(1020,economyPolicy,"macro_bokeh_budget_economy",extras);
+                const auto maxQuality=runBokeh(1021,maxPolicy,"macro_bokeh_budget_maximum",extras);
+                require(economy.macroFocusEncoded&&economy.macroFocusBokehTapLimit==12&&economy.macroFocusBokehCompact&&
+                    economy.macroFocusBokehBudget==2&&maxQuality.macroFocusEncoded&&maxQuality.macroFocusBokehTapLimit==48&&
+                    !maxQuality.macroFocusBokehCompact&&maxQuality.macroFocusBokehBudget==1,
+                    "actual encoded economy and maximum quality aperture budgets");
+                require(economy.hdr.pixels==raw.hdr.pixels&&economy.depth==raw.depth&&
+                    maxQuality.hdr.pixels==raw.hdr.pixels&&maxQuality.depth==raw.depth,
+                    "aperture budget cannot change scene HDR or depth");
+                size_t different=0;uint64_t economyEdges=0;
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(raw.display.pixels.data()+4*p,economy.display.pixels.data()+4*p,4)==0&&
+                            std::memcmp(raw.display.pixels.data()+4*p,maxQuality.display.pixels.data()+4*p,4)==0,
+                            "both budgets preserve sharp foreground");
+                    }else if(x>=66){
+                        different+=std::memcmp(economy.display.pixels.data()+4*p,maxQuality.display.pixels.data()+4*p,4)!=0;
+                        if(x>66)economyEdges+=unsigned(std::abs(int(economy.display.pixels[4*p])-int(economy.display.pixels[4*(p-1)])));
+                    }
+                }
+                require(different>32&&economyEdges<rawEdges,"bounded economy gather still defocuses the far checker");
+                // Expensive native-resolution review is explicit. It uses
+                // real renderer/PRISMA output, not fake dimensions or CPU timing.
+                if(const char* review=std::getenv("AIVERSE_MACRO_BOKEH_BUDGET_REVIEW");review&&std::strcmp(review,"1")==0){
+                    for(int scale:{1,2}){
+                        const int width=1920*scale,height=1080*scale;
+                        const uint64_t id=1022+uint64_t(scale);
+                        const auto reviewCamera=cameraAt(0,0,.010f);
+                        prisma.setViewMacroFocus(id,optics);
+                        const auto frame=captureView(dev,renderer,prisma,*model,&macro3,reviewCamera,width,height,id,
+                            false,0,scale==1?"macro_bokeh_budget_fhd":"macro_bokeh_budget_4k",folder,
+                            false,true,nearWorld,false,false,nullptr,nullptr,extras,0);
+                        require(frame.macroFocusEncoded&&frame.macroFocusBokehCompact&&
+                            frame.macroFocusBokehTapLimit==(scale==1?48:24),"actual FHD/4K admitted aperture limit");
+                        std::printf("[macro-materials] PASS macro bokeh native budget extent=%dx%d taps=%u\n",width,height,unsigned(frame.macroFocusBokehTapLimit));
+                        prisma.retireView(id);
+                    }
+                }
+                std::puts("[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget");
+                // Inject deterministic timing values through the actual host
+                // scoped timing API, with real completed fence stamps. This
+                // proves policy integration, NOT measured GPU milliseconds.
+                constexpr uint64_t gv=1025,iv=1026;
+                auto governed=optics;governed.bokehTargetGpuMs=16.f;
+                const auto govFrame=[&](uint64_t id,Prisma::MacroFocusSettings policy,double injected,
+                        const char* label,uint8_t cap,bool timingUsed){
+                    prisma.setViewMacroFocus(id,policy);
+                    if(injected>0.){
+                        require(dev.gpuCompletedFence()!=0,"actual completed fence for injected timing");
+                        prisma.acceptViewGpuTiming(id,injected);
+                    }
+                    const auto c=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,label,folder,false,true,nearWorld,false,false,nullptr,nullptr,extras,0);
+                    require(c.macroFocusEncoded&&c.macroFocusBokehCeiling==48&&
+                        c.macroFocusBokehTapLimit==cap&&c.macroFocusBokehTimingUsed==timingUsed&&
+                        c.macroFocusBokehTimingLimited==(cap<48),"actual renderer bokeh governor cap");
+                    require(c.macroFocusBokehGpuMs==(timingUsed?injected:0.),"only newly consumed scoped timing reported");
+                    require(c.hdr.pixels==raw.hdr.pixels&&c.depth==raw.depth,"governor must preserve native HDR/D32");
+                    return c;
+                };
+                require(govFrame(gv,governed,30.,"macro_bokeh_governor_seed",48,false).macroFocusBokehTimingAdaptive,
+                    "cold automatic governor baselines prior timing");
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow1",48,true);
+                govFrame(gv,governed,0.,"macro_bokeh_governor_duplicate",48,false);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow2",48,true);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_slow3",24,true);
+                govFrame(iv,governed,0.,"macro_bokeh_governor_independent",48,false);
+                govFrame(gv,governed,8.,"macro_bokeh_governor_cooldown",24,true);
+                require(!govFrame(gv,maxPolicy,30.,"macro_bokeh_governor_override",48,false).macroFocusBokehTimingAdaptive,
+                    "MaximumQuality bypasses timing pressure");
+                govFrame(gv,governed,30.,"macro_bokeh_governor_resume",48,false);
+                prisma.resetMotionHistory(gv);
+                govFrame(gv,governed,30.,"macro_bokeh_governor_cut",48,false);
+                prisma.retireView(gv);prisma.retireView(iv);
+                std::puts("[macro-materials] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation");
+            }
+            // Read actual GPU focus between metric planes, not only host counters.
+            if(dev.supports(gfx::PixelFormat::RGBA32F)){
+                constexpr uint64_t av=1009,bv=1010;
+                auto smooth=enabledFocus;smooth.responseSeconds=2.f;
+                prisma.setViewMacroFocus(av,smooth);prisma.setViewMacroFocus(bv,smooth);
+                const auto runFocus=[&](uint64_t id,float z,const char* name){
+                    return captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,mat4::translate({0,0,z}),false,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto state=[](const Capture& c){
+                    std::array<float,4> v{};
+                    require(c.macroFocusEncoded&&c.macroFocusMeterEncoded&&c.macroFocusRead.success()&&
+                        c.macroFocusRead.width==1&&c.macroFocusRead.height==1&&
+                        c.macroFocusRead.format==gfx::PixelFormat::RGBA32F&&c.macroFocusRead.pixels.size()==16,
+                        "actual full precision focus meter bytes");
+                    std::memcpy(v.data(),c.macroFocusRead.pixels.data(),16);
+                    require(std::isfinite(v[0])&&std::isfinite(v[1])&&v[2]>0.f&&v[2]<=18.f&&v[3]>.5f,"valid focus state");
+                    return v;
+                };
+                const auto a=runFocus(av,0,"macro_focus_adapt_seed");const auto sa=state(a);
+                const auto b=runFocus(bv,-.035f,"macro_focus_adapt_other_view");const auto sb=state(b);
+                require(!a.macroFocusHistoryUsed&&!b.macroFocusHistoryUsed&&sa[0]==sa[1]&&sb[0]==sb[1]&&
+                    std::abs(sa[1]-sb[1])>.01f,"cold metric focus and independent views");
+                const auto moved=runFocus(av,-.035f,"macro_focus_adapt_moved");const auto sm=state(moved);
+                require(moved.macroFocusHistoryUsed&&std::abs(sm[1]-sb[1])<.002f&&
+                    std::abs(sm[0]-sa[0])<std::abs(sm[1]-sa[0])&&std::abs(sm[0]-sm[1])>.005f,
+                    "actual GPU focus adapts instead of jumping to the new plane");
+                prisma.resetMotionHistory(av);
+                const auto cut=runFocus(av,-.035f,"macro_focus_adapt_cut");const auto sc=state(cut);
+                require(!cut.macroFocusHistoryUsed&&sc[0]==sc[1],"camera cut seeds current focus");
+                prisma.setViewMacroFocus(av,disabledFocus);
+                const auto skipped=runFocus(av,0,"macro_focus_adapt_disabled");
+                require(!skipped.macroFocusEncoded&&!prisma.macroFocusHistoryForDiagnostics(av).valid(),"disabled autofocus cannot publish stale state");
+                prisma.setViewMacroFocus(av,smooth);
+                const auto resumed=runFocus(av,0,"macro_focus_adapt_resume");const auto sr=state(resumed);
+                require(!resumed.macroFocusHistoryUsed&&sr[0]==sr[1],"resumed focus cold seeds");
+                prisma.retireView(av);prisma.retireView(bv);
+                require(!prisma.macroFocusHistoryForDiagnostics(av).valid()&&!prisma.macroFocusHistoryForDiagnostics(bv).valid(),"focus view retirement");
+                std::puts("[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation");
+                // Actual edge of the near quad crosses the nine-probe spot
+                // but misses the centre pixel. The ordinary far checker fills it.
+                constexpr uint64_t edgeView=1011,centerView=1012;
+                auto spot=smooth;spot.autofocusSpotPixels=3.f;
+                auto centerOnly=spot;centerOnly.autofocusSpotPixels=0.f;
+                prisma.setViewMacroFocus(edgeView,spot);
+                prisma.setViewMacroFocus(centerView,centerOnly);
+                const auto edgeCapture=[&](uint64_t id,const char* name){
+                    return captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,mat4::translate({-.02075f,0,0}),false,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto edge=edgeCapture(edgeView,"macro_focus_spot_edge");
+                const auto single=edgeCapture(centerView,"macro_focus_spot_center");
+                const auto se=state(edge),ss=state(single);
+                require(edge.macroFocusSpotPixels==3.f&&single.macroFocusSpotPixels==0.f&&
+                    !edge.macroFocusHistoryUsed&&!single.macroFocusHistoryUsed,
+                    "actual spot and centre-only meter modes");
+                require(edge.depth==single.depth&&edge.hdr.pixels==single.hdr.pixels,
+                    "spot policy cannot change native scene colour or D32");
+                // Orthographic native D32 is monotonic. Verify the scene
+                // actually has a far centre and >=2 near support pixels.
+                std::array<float,9> rawProbes{};
+                for(int i=0;i<9;++i){
+                    const int x=48+(i%3-1)*3,y=48+(i/3-1)*3;
+                    rawProbes[size_t(i)]=edge.depthAt(size_t(y)*96+x);
+                }
+                require(macro::macroFocusSpotDepth(rawProbes)<rawProbes[4]&&se[1]<ss[1]-.05f,
+                    "near supported edge wins over actual far centre");
+                prisma.setViewMacroFocus(edgeView,centerOnly);
+                const auto changed=edgeCapture(edgeView,"macro_focus_spot_changed");
+                const auto sk=state(changed);
+                require(!changed.macroFocusHistoryUsed&&changed.macroFocusSpotPixels==0.f&&
+                    sk[0]==sk[1]&&std::abs(sk[1]-ss[1])<.002f,"spot policy change cold seeds");
+                prisma.retireView(edgeView);prisma.retireView(centerView);
+                std::puts("[macro-materials] PASS PRISMA macro autofocus nine-probe edge support and policy reset");
+            }else{
+                std::puts("[macro-materials] PRISMA macro autofocus RGBA32F unsupported; stateless fallback");
             }
             // Existing authored camera lens takes priority over the
             // automatic lens even when a view explicitly requests it.
@@ -1552,6 +2131,15 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             fine?"combined_leaves_macro3_local":"combined_parent_macro3_local",folder);
         require(l3.stats.replayDrawsPerPass>=unsigned(fine?2:1),"actual combined replay frontier commands");
         compareLocal(c3,l3,"combined Macro3 local",true);
+        const auto opticalAlias=captureView(dev,renderer,prisma,*alias,&microfacetComposite,cam,96,96,17,false,0,
+            fine?"microfacet_leaves":"microfacet_parent",folder);
+        equalCapture(microfacetCompositeNative,opticalAlias,"optical microstructure native frontier parity");
+        const auto dielectricAlias=captureView(dev,renderer,prisma,*alias,&dielectricComposite,cam,96,96,17,false,0,
+            fine?"microoptics_leaves":"microoptics_parent",folder);
+        equalCapture(dielectricNative,dielectricAlias,"dielectric microstructure native frontier parity");
+        const auto coatedAlias=captureView(dev,renderer,prisma,*alias,&coatedComposite,cam,96,96,17,false,0,
+            fine?"coating_leaves":"coating_parent",folder);
+        equalCapture(coatedNative,coatedAlias,"coating native frontier parity");
         const auto variedAlias=captureView(dev,renderer,prisma,*alias,&varied,cam,96,96,17,false,0,
             fine?"layout2_leaves":"layout2_parent",folder);
         equalCapture(variedNative,variedAlias,"varied layout native frontier parity");
@@ -1570,6 +2158,24 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto packedAliasLocal=captureView(dev,renderer,prisma,*alias,&packed,cam,96,96,17,true,4,
             fine?"layout4_leaves_local":"layout4_parent_local",folder);
         compareLocal(packedAlias,packedAliasLocal,"layout4 STRATA local",true);
+        const auto fibreAlias=captureView(dev,renderer,prisma,*alias,&fibresU3,fibreCamera,96,96,17,false,0,
+            fine?"fibre_leaves":"fibre_parent",folder);
+        equalCapture(fibreComposite,fibreAlias,"fibre native frontier parity");
+        const auto fibreAliasLocal=captureView(dev,renderer,prisma,*alias,&fibresU3,fibreCamera,96,96,17,true,4,
+            fine?"fibre_leaves_local":"fibre_parent_local",folder);
+        compareLocal(fibreAlias,fibreAliasLocal,"fibre STRATA local",true);
+        const auto poreAlias=captureView(dev,renderer,prisma,*alias,&pores,poreCamera,96,96,17,false,0,
+            fine?"pore_leaves":"pore_parent",folder);
+        equalCapture(poreComposite,poreAlias,"pore native frontier parity");
+        const auto poreAliasLocal=captureView(dev,renderer,prisma,*alias,&pores,poreCamera,96,96,17,true,4,
+            fine?"pore_leaves_local":"pore_parent_local",folder);
+        compareLocal(poreAlias,poreAliasLocal,"pore STRATA local",true);
+        const auto flakeAlias=captureView(dev,renderer,prisma,*alias,&snowflakeCrystals,crystalCamera,96,96,17,false,0,
+            fine?"crystal_snowflake_leaves":"crystal_snowflake_parent",folder);
+        equalCapture(flakeComposite,flakeAlias,"snowflake native frontier parity");
+        const auto flakeAliasLocal=captureView(dev,renderer,prisma,*alias,&snowflakeCrystals,crystalCamera,96,96,17,true,4,
+            fine?"crystal_snowflake_leaves_local":"crystal_snowflake_parent_local",folder);
+        compareLocal(flakeAlias,flakeAliasLocal,"snowflake STRATA local",true);
         renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
         renderer.lighting.sunIntensity=1.1f;
         const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
@@ -1605,6 +2211,13 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity");
+    std::puts("[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity");
+    std::puts("[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity");
+    std::puts("[macro-materials] PASS snow granular aggregate native depth and deterministic repeat");
+    std::puts("[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity");
+    std::puts("[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity");
+    std::puts("[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity");
+    std::puts("[macro-materials] PASS layered coating coverage thickness unresolved mean depth and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");

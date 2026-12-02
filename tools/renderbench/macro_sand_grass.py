@@ -338,7 +338,7 @@ def build(out):
                         maxDisplacementMetres=SAND_RELIEF,maxDetail=3,density=1.,
                         grain=dict(seed=6968129,cellMetres=SAND_CELL,minDiameter=SAND_DIAMETER[0],
                                    maxDiameter=SAND_DIAMETER[1],maxHeight=SAND_GRAIN_HEIGHT,minAspect=.78,
-                                   layoutVersion=5,microShadowStrength=.86),
+                                   layoutVersion=10,microShadowStrength=.86),
                         appearance=dict(strength=.48,chroma=.10,firstScaleMetres=.00040,
                                         minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)

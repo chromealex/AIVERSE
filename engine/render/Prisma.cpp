@@ -285,6 +285,12 @@ gfx::TextureHandle Prisma::macroReceiverColorForDiagnostics(uint64_t id) const {
         it->second.history[it->second.current]:gfx::TextureHandle{};
 }
 
+gfx::TextureHandle Prisma::macroFocusHistoryForDiagnostics(uint64_t id) const {
+    const auto it=macroFocusViews_.find(id);
+    return it!=macroFocusViews_.end()&&it->second.valid?
+        it->second.history[it->second.current]:gfx::TextureHandle{};
+}
+
 void Prisma::destroySized(Sized& s) {
     // Only when the last GPU submission that may reference these targets
     // has completed (or the host has confirmed a fully idle device).
@@ -335,6 +341,11 @@ void Prisma::retireView(uint64_t id) {
     viewManualExposure_.erase(id);
     viewDepthOfField_.erase(id);
     viewMacroFocus_.erase(id);
+    macroBokehViews_.erase(id);
+    if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end()){
+        for(auto& h:it->second.history)retireTarget(h);
+        macroFocusViews_.erase(it);
+    }
     if (auto it = temporalViews_.find(id); it != temporalViews_.end()) {
         for (auto& h : it->second.history) retireTarget(h);
         retireMacroReceiverHistory(it->second);
@@ -383,6 +394,9 @@ size_t Prisma::retireUnregisteredViews(
     append(adaptivePressure_);
     append(motionViews_);
     append(macroTileHistories_);
+    append(viewMacroFocus_);
+    append(macroFocusViews_);
+    append(macroBokehViews_);
     append(viewDimensions_);
     append(requestedOutputSizes_);
     size_t count=0;
@@ -588,6 +602,13 @@ Prisma::MemoryStats Prisma::memoryStats() const {
             out.liveTextures += view.ownedHistoryTextures;
             out.viewHistoryKnownBytes += view.ownedHistoryKnownBytes;
         }
+        if(const auto focus=macroFocusViews_.find(id);focus!=macroFocusViews_.end()){
+            uint64_t bytes=0;size_t textures=0,unknown=0;
+            for(const auto& h:focus->second.history)addTexture(h,bytes,textures,unknown);
+            view.ownedHistoryKnownBytes+=bytes;view.ownedHistoryTextures+=textures;
+            view.unknownTextures+=unknown;out.unknownTextures+=unknown;
+            out.liveTextures+=textures;out.viewHistoryKnownBytes+=bytes;
+        }
         if (const auto history = temporalViews_.find(id);
             history != temporalViews_.end()) {
             for (const auto& h : history->second.history) {
@@ -615,6 +636,10 @@ Prisma::MemoryStats Prisma::memoryStats() const {
         for (const auto& h : history.history)
             addTexture(h, out.viewHistoryKnownBytes,
                        out.liveTextures, out.unknownTextures);
+    }
+    for(const auto& [id,focus]:macroFocusViews_){
+        if(viewDimensions_.count(id))continue;
+        for(const auto& h:focus.history)addTexture(h,out.viewHistoryKnownBytes,out.liveTextures,out.unknownTextures);
     }
     // Count unattributed camera histories once without repeatedly querying
     // RHI metadata; these may be awaiting the next retireView() call.
@@ -674,6 +699,9 @@ void Prisma::shutdown() {
     viewExposureMeterRegions_.clear();
     viewManualExposure_.clear();
     viewMacroFocus_.clear();
+    for(auto& [id,focus]:macroFocusViews_)for(auto& h:focus.history)release(h);
+    macroFocusViews_.clear();
+    macroBokehViews_.clear();
     for (auto& [id, view] : temporalViews_){
         for (auto& h : view.history) release(h);
         release(view.receiverHistory);
@@ -1365,6 +1393,8 @@ macro::ScreenTileHistory* Prisma::macroTileHistory() {
 
 void Prisma::resetMotionHistory(uint64_t id) {
     macroTileHistories_.erase(id);
+    macroBokehViews_.erase(id);
+    if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end())it->second.valid=false;
     // Epoch is created even if the camera has not rendered before; this
     // prevents a renderer's prior transform history from surviving a cut.
     auto& view = motionViews_[id];
@@ -1381,6 +1411,8 @@ void Prisma::resetMotionHistory(uint64_t id) {
 }
 void Prisma::resetMotionHistory() {
     macroTileHistories_.clear();
+    macroBokehViews_.clear();
+    for(auto& [id,focus]:macroFocusViews_)focus.valid=false;
     for (auto& [id, view] : motionViews_) {
         view.valid = false;
         ++view.cutEpoch;
@@ -1563,18 +1595,23 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
 
 gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
-    if(p==kMacroFocus){
-        Built b=buildProgram(kMacroFocusFields,5,3u,"",
-            prisma::kMacroFocusHelpers,prisma::kMacroFocusFar,1u<<1);
+    if(p==kMacroFocus||p==kMacroFocusMeter){
+        const bool meter=p==kMacroFocusMeter;
+        const std::string helpers=std::string(prisma::kMacroFocusHelpers)+
+            (meter?"":prisma::kMacroFocusDiskTable);
+        Built b=buildProgram(kMacroFocusFields,5,7u,"",
+            helpers.c_str(),meter?prisma::kMacroFocusMeter:prisma::kMacroFocusFar,1u<<1);
         gfx::ShaderDesc sd;
         sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
-        sd.textureSlots=2;sd.uniformSlots=1;sd.linearTarget=true;sd.label="PRISMA MACRO far defocus";
+        sd.textureSlots=3;sd.uniformSlots=1;sd.linearTarget=true;
+        sd.label=meter?"PRISMA MACRO autofocus meter":"PRISMA MACRO far defocus";
         shaders_[p]=dev_->createShader(sd);
         if(!shaders_[p].valid()){failed_[p]=true;return {};}
         gfx::PipelineDesc pd;
         pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
         pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
-        pd.depthTest=false;pd.depthWrite=false;pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
+        pd.depthTest=false;pd.depthWrite=false;
+        pd.colorFormat=meter?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;pd.label=sd.label;
         pipes_[p]=dev_->createPipeline(pd);
         if(!pipes_[p].valid())failed_[p]=true;
         return pipes_[p];
@@ -2295,6 +2332,17 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool rasterSceneReady=macroRasterSceneReady_&&macroRasterView_==viewId_;
     macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
+    // Only successful consecutive lens resolves may carry a governor.
+    // The local candidate below commits after the checked gather.
+    bool previousBokehValid=false;
+    if(auto it=macroBokehViews_.find(viewId_);it!=macroBokehViews_.end()){
+        previousBokehValid=it->second.valid;it->second.valid=false;
+    }
+    // Skipped or failed resolve must never seed the next autofocus frame.
+    bool previousMacroFocusValid=false;
+    if(auto it=macroFocusViews_.find(viewId_);it!=macroFocusViews_.end()){
+        previousMacroFocusValid=it->second.valid;it->second.valid=false;
+    }
     stats_.macroRasterBudgetLimited=rasterPlan.budgetLimited;
     stats_.macroReceiverReplayThrottled=macroReceiverSceneThrottled_&&
         macroReceiverSceneView_==viewId_&&macroReceiverSceneFence_==dev.gpuSubmissionFence()&&
@@ -3540,7 +3588,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
            !motionBlurEncoded&&!depthOfFieldEncoded&&!find(PrismaType::DepthOfField)&&
            !find(PrismaType::TiltShift)&&viewDepthOfField_.count(viewId_)==0&&
            f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f&&
-           src.tex.valid()&&src.w==w&&src.h==h&&sceneDepth.valid()&&program(kMacroFocus).valid()){
+           src.tex.valid()&&src.w==w&&src.h==h&&sceneDepth.valid()&&black_.valid()&&program(kMacroFocus).valid()){
             // Borrow the existing size-owned DoF colour target and scratch
             // depth; the actual sampled scene depth is never attached.
             const Target destination=target(set,kDof,w,h);
@@ -3550,15 +3598,91 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                scratch.valid()&&scratch!=sceneDepth&&
                dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
                depthInfo.format==gfx::PixelFormat::Depth){
+                auto bokeh=macro::planMacroBokeh(focusSettings,w,h,quality_==PrismaQuality::High);
+                const uint8_t bokehCeiling=bokeh.tapLimit;
+                const bool adaptBokeh=macro::macroBokehTimingAdaptive(focusSettings,bokeh);
+                macro::MacroBokehGovernor bokehGovernor{};
+                bool bokehTimingUsed=false;
+                double bokehGpuMs=0.;
+                if(adaptBokeh){
+                    const auto timing=scopedGpuTimings_.find(viewId_);
+                    const bool hasTiming=timing!=scopedGpuTimings_.end();
+                    const uint64_t seq=hasTiming?timing->second.sampleSequence:0;
+                    const auto prior=macroBokehViews_.find(viewId_);
+                    if(previousBokehValid&&previousValid&&prior!=macroBokehViews_.end()&&
+                       prior->second.governor.ceiling==bokehCeiling&&
+                       prior->second.governor.targetGpuMs==focusSettings.bokehTargetGpuMs){
+                        bokehGovernor=prior->second.governor;
+                        const bool fresh=hasTiming&&macro::macroBokehTimingFresh(seq,
+                            timing->second.gpuFenceAtRead,dev.gpuCompletedFence());
+                        const double ms=hasTiming?timing->second.lastGpuMs:0.;
+                        bokehTimingUsed=bokehGovernor.observe(seq,ms,fresh);
+                        if(bokehTimingUsed)bokehGpuMs=ms;
+                    }else{
+                        // Baseline the current sequence: timings from before
+                        // this lens policy/cut/extent may not steer it.
+                        bokehGovernor.reset(bokehCeiling,focusSettings.bokehTargetGpuMs,seq);
+                    }
+                    bokeh.tapLimit=bokehGovernor.cap;
+                }
                 MacroFocusU u{};
-                put(u.px,1.f/float(w),1.f/float(h),flip,0);
-                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,0);
+                put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
+                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
                 put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
-                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,0);
+                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,bokeh.compactSmallRadius?1.f:0.f);
                 // Temporal resolves colour onto the unjittered grid, but
                 // original D32 remains in current native sample positions.
                 const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
-                put(u.source,depthJitter.x,depthJitter.y,0,0);
+                const float spotPixels=macro::macroFocusSpotRadius(focusSettings,w,h);
+                put(u.source,depthJitter.x,depthJitter.y,0,spotPixels);
+                gfx::TextureHandle meteredFocus;
+                MacroFocusView* meterView=nullptr;
+                int meterIndex=0;bool meterUsedHistory=false;
+                double meterTime=0;
+                // Checked 1x1 GPU pass. Unsupported meter keeps the
+                // original stateless centre-D32/fixed-focus shader.
+                if(plan.autofocus&&focusSettings.responseSeconds>0.f&&
+                   dev.supports(gfx::PixelFormat::RGBA32F)&&program(kMacroFocusMeter).valid()){
+                    auto& mv=macroFocusViews_[viewId_];
+                    for(auto& handle:mv.history)if(!handle.valid()){
+                        gfx::TextureDesc td;td.width=td.height=1;
+                        td.format=gfx::PixelFormat::RGBA32F;td.renderTarget=true;
+                        td.filter=gfx::Filter::Nearest;td.label="MACRO per-view autofocus history";
+                        handle=dev.createTexture(td);
+                    }
+                    const auto meterDepth=depthFor(set,1,1,true);
+                    meterIndex=1-mv.current;
+                    meterTime=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                    const double elapsed=meterTime-mv.time;
+                    meterUsedHistory=previousMacroFocusValid&&previousValid&&
+                        mv.orthographic==f.orthographic&&mv.depthNear==f.depthNear&&mv.depthFar==f.depthFar&&
+                        mv.spotPixels==spotPixels&&
+                        macro::macroFocusHistoryContinuous(elapsed);
+                    if(mv.history[0].valid()&&mv.history[1].valid()&&meterDepth.valid()&&meterDepth!=sceneDepth){
+                        MacroFocusU mu=u;
+                        mu.source[2]=meterUsedHistory?1.f:0.f;
+                        mu.focus[3]=macro::macroFocusResponseAlpha(elapsed,focusSettings.responseSeconds);
+                        gfx::RenderTargetPassDesc mp;
+                        mp.colorCount=1;mp.colors[0].texture=mv.history[meterIndex];
+                        mp.colors[0].clearColor[3]=0.f;mp.depth.texture=meterDepth;
+                        if(dev.beginRenderTargets(mp)){
+                            bool encoded=false;
+                            if(dev.setPipelineChecked(pipes_[kMacroFocusMeter])){
+                                dev.setViewport({0,0,1,1});dev.setVertexBuffer(triangle_);
+                                dev.setUniforms(0,&mu,sizeof mu);
+                                dev.setTexture(0,black_);dev.setTexture(1,sceneDepth);
+                                dev.setTexture(2,meterUsedHistory?mv.history[mv.current]:black_);
+                                dev.draw(3);encoded=dev.gpuHealthy();
+                            }
+                            dev.endPass();
+                            if(encoded&&dev.gpuHealthy()){
+                                meteredFocus=mv.history[meterIndex];meterView=&mv;
+                                ++stats_.passes;
+                            }
+                        }
+                    }
+                }
+                u.source[2]=meteredFocus.valid()?1.f:0.f;
                 gfx::RenderTargetPassDesc pass;
                 pass.colorCount=1;pass.colors[0].texture=destination.tex;
                 pass.colors[0].clearColor[3]=1.f;pass.depth.texture=scratch;
@@ -3568,13 +3692,31 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         dev.setViewport({0,0,w,h});dev.setVertexBuffer(triangle_);
                         dev.setUniforms(0,&u,sizeof u);
                         dev.setTexture(0,src.tex);dev.setTexture(1,sceneDepth);
+                        dev.setTexture(2,meteredFocus.valid()?meteredFocus:black_);
                         dev.draw(3);encoded=dev.gpuHealthy();
                     }
                     dev.endPass();
                     if(encoded&&dev.gpuHealthy()){
                         src=destination;++stats_.passes;++stats_.effects;
                         stats_.macroFocusEncoded=true;stats_.macroFocusAutoDepth=plan.autofocus;
+                        if(meterView){
+                            meterView->current=meterIndex;meterView->valid=true;meterView->time=meterTime;
+                            meterView->orthographic=f.orthographic;meterView->depthNear=f.depthNear;meterView->depthFar=f.depthFar;
+                            meterView->spotPixels=spotPixels;stats_.macroFocusSpotPixels=spotPixels;
+                            stats_.macroFocusMeterEncoded=true;stats_.macroFocusHistoryUsed=meterUsedHistory;
+                        }
                         stats_.macroFocusTier=plan.tier;
+                        stats_.macroFocusBokehMode=uint8_t(focusSettings.bokehMode);
+                        stats_.macroFocusBokehTapLimit=bokeh.tapLimit;
+                        stats_.macroFocusBokehBudget=uint8_t(focusSettings.bokehBudget);
+                        stats_.macroFocusBokehCompact=bokeh.compactSmallRadius;
+                        stats_.macroFocusBokehCeiling=bokehCeiling;
+                        stats_.macroFocusBokehTimingAdaptive=adaptBokeh;
+                        stats_.macroFocusBokehTimingUsed=bokehTimingUsed;
+                        stats_.macroFocusBokehTimingLimited=bokeh.tapLimit<bokehCeiling;
+                        stats_.macroFocusBokehGpuMs=bokehGpuMs;
+                        if(adaptBokeh)macroBokehViews_[viewId_]={bokehGovernor,true};
+                        else macroBokehViews_.erase(viewId_);
                         stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
                         stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
                         stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;
