@@ -4,6 +4,9 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/macro-sand-grass/README.md",
+    "tools/renderbench/macro_sand_grass.py",
+    "tools/renderbench/verify_macro_sand_grass.py",
     "apps/editor/core/MaterialOps.cpp",
     "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/StudioAssetReferences.h",
