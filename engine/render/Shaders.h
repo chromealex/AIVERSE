@@ -532,7 +532,7 @@ namespace aiverse::render::shaders {
     "    if (u_quality.y > 1.5) {\n" \
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
-    "        bool magnified = thinSheet && max(length(dx), length(dy)) < u_shadow.w;\n" \
+    "        bool magnified = stablePlane && max(length(dx), length(dy)) < u_shadow.w;\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
     "        for (int i = -1; i < 8; ++i) {\n" \
     "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * r;\n" \
@@ -722,7 +722,7 @@ namespace aiverse::render::shaders {
     "    if (f.quality.y > 1.5) {\n" \
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
-    "        bool magnified = thinSheet && max(length(dx), length(dy)) < f.shadow.w;\n" \
+    "        bool magnified = stablePlane && max(length(dx), length(dy)) < f.shadow.w;\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
     "        for (int i = -1; i < 8; ++i) {\n" \
     "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * r;\n" \

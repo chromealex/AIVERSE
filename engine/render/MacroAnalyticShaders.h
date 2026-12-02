@@ -1286,12 +1286,12 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
        !replaceAppearanceAnchor(g,"texture(tex6, macroHit.uv)","textureGrad(tex6, macroHit.uv, macroMapDx, macroMapDy)")||
        !replaceAppearanceAnchor(m,"tex6.sample(s6, macroHit.uv)","tex6.sample(s6, macroHit.uv, gradient2d(macroMapDx,macroMapDy))"))return false;
     // The high-frequency hit positions are discontinuous across pixels.
-    // Use the stable receiver plane for the new dense bed and explicit fine
-    // height sheet, while retaining actual displaced position for visibility.
+    // Use the stable receiver plane for resolved granular and continuous
+    // relief, including the substrate between grains. Keep the actual hit depth.
     if(!replaceAppearanceAnchor(g,"shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, false, thin > 0.0)",
-        "shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, (macro_keys.w&255u)==10u || (macro_keys.w==0u && macro_grain.x<0.5 && macro_grain.y>=1.0), thin > 0.0)")||
+        "shadowAtSurfaceMetric(macroHit.position, shadowNormal, m_emissive.w, true, thin > 0.0)")||
        !replaceAppearanceAnchor(m,"shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, false, thin > 0.0f)",
-        "shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, (macroAppearance.keys.w&255u)==10u || (macroAppearance.keys.w==0u && macroAppearance.grain.x<0.5f && macroAppearance.grain.y>=1.0f), thin > 0.0f)"))return false;
+        "shadowAtSurfaceMetric(f, macroHit.position, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, true, thin > 0.0f)"))return false;
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",

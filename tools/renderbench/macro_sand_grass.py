@@ -672,6 +672,9 @@ def build(out):
         view["near"] = pose.get("near", .00005)
         tree_views.append(view)
     dump(out/"scene-tree-review.json",dict(recipe,cameras=tree_views))
+    shoulder = cam("ground_shadow_at_shoulder", (.5710943,.0041286,.0905778), (.5732175,0,.0876288), 43)
+    shoulder["near"] = .000045
+    dump(out/"scene-ground-shadow-review.json", dict(recipe, cameras=[shoulder, *tree_views]))
     dump(out/"scene-sediment-review.json",dict(recipe,cameras=sediment_views))
 
     # Keep one chart point, view direction, lens and resolution fixed.

@@ -479,24 +479,24 @@ struct Bench {
                 const auto authored=std::count_if(model->materials.begin(),model->materials.end(),
                     [](const Material& m){return m.macro.mode!=macro::MaterialMode::Off;});
                 if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
-                if(options.macroReview){
-                    if(config.has("reviewGround")){
-                        const auto& ground=config["reviewGround"];
-                        std::vector<std::string> materials;
-                        for(const auto& item:ground["materials"].items()){
-                            if(!item.isString()||item.str().empty())
-                                throw std::runtime_error("invalid review ground material");
-                            materials.push_back(item.str());
-                        }
-                        const double clearance=ground["clearanceMetres"].toDouble(-1);
-                        if(materials.empty()||!std::isfinite(clearance)||clearance<0||clearance>1)
-                            throw std::runtime_error("invalid review ground settings");
-                        StaticShadowGeometry mesh;
-                        appendReviewGroundGeometry(mesh,*model,materials,float(clearance));
-                        report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
-                        reviewFly.setTerrain(std::move(mesh),float(clearance));
-                        reviewCamera=reviewFly.camera();
+                if(config.has("reviewGround")&&(options.macroReview||config.has("macroShadowRadius"))){
+                    const auto& ground=config["reviewGround"];
+                    std::vector<std::string> materials;
+                    for(const auto& item:ground["materials"].items()){
+                        if(!item.isString()||item.str().empty())
+                            throw std::runtime_error("invalid review ground material");
+                        materials.push_back(item.str());
                     }
+                    const double clearance=ground["clearanceMetres"].toDouble(-1);
+                    if(materials.empty()||!std::isfinite(clearance)||clearance<0||clearance>1)
+                        throw std::runtime_error("invalid review ground settings");
+                    StaticShadowGeometry mesh;
+                    appendReviewGroundGeometry(mesh,*model,materials,float(clearance));
+                    report.set("reviewGroundTriangles",Json::number(int64_t(mesh.triangles.size())));
+                    reviewFly.setTerrain(std::move(mesh),float(clearance));
+                    if(options.macroReview)reviewCamera=reviewFly.camera();
+                }
+                if(options.macroReview){
                     macroHud.setMaterialGroups(*model, config["reviewGrainGroups"]);
                     if(!macroHud.groups.empty())renderer.inspectMacroMaterials(*model);
                     if(!macroHud.snapshot(*model))
@@ -1168,17 +1168,33 @@ struct Bench {
         if(macroShadowRadius>0.f){
             const auto eye=camera.eye();
             const float altitude=std::abs(eye.y);
-            const float r=std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
+            // Give the full shadow map to a centimetre-scale patch only when
+            // all four view corners hit nearby terrain. A horizon view keeps
+            // its wider map, even with the camera at grass-root height.
+            const float detailRadius=macroShadowMinRadius*.12f;
+            const float reach=detailRadius*(macroShadowActiveRadius==detailRadius?.68f:.46f);
+            const auto forward=normalize(camera.target-eye);
+            bool groundClose=forward.y<0.f&&!reviewFly.terrain.triangles.empty();
+            if(groundClose){
+                const auto right=normalize(cross(forward,float3{0,1,0}));
+                const auto up=cross(right,forward);
+                const float sy=std::tan(camera.fovY*.5f),sx=sy*float(width)/float(height);
+                for(float x:{-sx,sx})for(float y:{-sy,sy}){
+                    const auto ray=normalize(forward+right*x+up*y);
+                    if(reviewFly.terrain.distance(eye,ray,reach)>=reach)groundClose=false;
+                }
+            }
+            const float r=groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
             if(!macroShadowAnchored||macroShadowActiveRadius!=r||
                 std::abs(eye.x-macroShadowAnchor.x)>r*.45f||
-                std::abs(eye.z-macroShadowAnchor.z)>r*.45f){
+                std::abs(eye.z-macroShadowAnchor.z)>r*.45f||(groundClose&&std::abs(eye.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;
-                macroShadowAnchor={std::round(eye.x/step)*step,0,std::round(eye.z/step)*step};
+                macroShadowAnchor={std::round(eye.x/step)*step,std::round(eye.y/step)*step,std::round(eye.z/step)*step};
                 macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            const float ylo=r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
-            const float yhi=r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            const float ylo=groundClose?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=groundClose?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
             renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }
