@@ -2780,6 +2780,8 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-gallery] PASS five procedural materials, 25 matched full-HD views");
 }
 
+#include "MacroParticleMixNative.h"
+
 } // namespace
 
 int aiverseMain(int argc,char** argv){
@@ -2787,7 +2789,8 @@ int aiverseMain(int argc,char** argv){
     require(argc==3||argc==4,"capture directory, dedicated/pooled mode and optional gallery");
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
     const bool icb=argc==4&&std::strcmp(argv[3],"icb")==0;
-    require(argc==3||gallery||icb,"known optional fixture mode");
+    const bool particleMix=argc==4&&std::strcmp(argv[3],"particle-mix")==0;
+    require(argc==3||gallery||icb||particleMix,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!gallery||!pooled,"gallery uses dedicated source storage");
@@ -2822,7 +2825,8 @@ int aiverseMain(int argc,char** argv){
     prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
-    if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
+    if(particleMix)particleMixCases(dev,renderer,prisma,folder);
+    else if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
     else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);

@@ -4556,6 +4556,14 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             aiverse_client_runtime aiverse_strata_portable Threads::Threads)
         add_test(NAME macro_renderer_materials_metal COMMAND aiverse_macro_renderer_materials_metal
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-metal-captures" dedicated)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME macro_particle_material_mix_metal
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/macro_particle_mix_native.py
+                    "${CMAKE_CURRENT_BINARY_DIR}/macro-particle-mix-captures" --native $<TARGET_FILE:aiverse_macro_renderer_materials_metal>)
+            set_tests_properties(macro_particle_material_mix_metal PROPERTIES
+                LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 120
+                ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_METAL_CPU_MDI=0;AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_PRISMA_MACRO_FOCUS=0")
+        endif()
         add_test(NAME macro_renderer_materials_pooled_metal COMMAND aiverse_macro_renderer_materials_metal
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-pooled-metal-captures" pooled)
         set_tests_properties(macro_renderer_materials_metal macro_renderer_materials_pooled_metal PROPERTIES
