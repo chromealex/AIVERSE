@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -262,6 +263,7 @@ public:
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        stopBackgroundWork(); // the loop can also end without WM_DESTROY (WebView2 failure)
         CoUninitialize();
         return int(msg.wParam);
     }
@@ -363,10 +365,24 @@ public:
     }
     void runInBackground(std::function<void()> work, std::function<void()> then) override {
         HWND target = main_;
-        std::thread([work = std::move(work), then = std::move(then), target]() mutable {
+        {
+            std::lock_guard<std::mutex> lock(backgroundMutex_);
+            ++backgroundRunning_;
+        }
+        std::thread([this, work = std::move(work), then = std::move(then), target]() mutable {
             work();
-            postTask(target, std::move(then));
+            work = nullptr; // captures go before stopBackgroundWork lets the session be released
+            std::lock_guard<std::mutex> lock(backgroundMutex_);
+            if (!backgroundStopped_) postTask(target, std::move(then));
+            then = nullptr;
+            if (--backgroundRunning_ == 0) backgroundIdle_.notify_all();
         }).detach();
+    }
+    // Called on the UI thread before the StudioHost shuts down: work may still use the session.
+    void stopBackgroundWork() {
+        std::unique_lock<std::mutex> lock(backgroundMutex_);
+        backgroundStopped_ = true;
+        backgroundIdle_.wait(lock, [this] { return backgroundRunning_ == 0; });
     }
     bool confirmDiscardChanges(const std::string& title, const std::string& message, const std::string& discardLabel) override {
         const std::wstring text = widen(message + "\n\nChoose Yes to " + discardLabel + ".");
@@ -637,6 +653,7 @@ public:
             return 0;
         case WM_DESTROY:
             KillTimer(h, kTickTimer);
+            s->stopBackgroundWork();
             // Hosted game and Scene release their GPU devices before the child windows go away.
             if (s->core_) s->core_->shutdown();
             if (s->controller_) s->controller_->Close();
@@ -1476,6 +1493,10 @@ private:
     HWND focus_ = nullptr; // surface that had keyboard focus when the main window was deactivated
     Com<ICoreWebView2Controller> controller_;
     Com<ICoreWebView2> web_;
+    std::mutex backgroundMutex_;
+    std::condition_variable backgroundIdle_;
+    int backgroundRunning_ = 0;
+    bool backgroundStopped_ = false;
     std::unique_ptr<studio::StudioHost> core_;
     int captured_ = -1;
     bool sceneMenuPress_ = false;
