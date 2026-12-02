@@ -1,0 +1,9 @@
+# Night sky authoring, rendering and publish bundle
+
+Roadmap stage d7909eb61. Studio, MCP and shared celestial WebGL source 168bd2458. Moonlit field and publications 9160c56fb. Combined code tested on a3c9632559265fade6bdc39dbd0c15fdbf7279be.
+
+The Post FX inspector reads the native field schema, effective values and scope-specific overrides. The two Workspace operations preserve unrelated atmosphere fields, legacy effect lists and game/map layering. The stdio test opened the existing triggerlab example, validated a rejected invalid patch, reset an individual field, saved the map and reopened it in a fresh process. Four PRISMA/PHYSIS CTest cases passed. The full Studio TypeScript check and the mounted NightSkyInspector from the actual source passed with a schema produced by the native backend. The browser test checked numeric edit, boolean edit and inherited reset. See docs/evidence/night-sky-native-and-authoring-20261202.json, docs/evidence/night-sky/studio-night-inspector.jpg and tools/mcp/test_night_sky_stdio.py.
+
+Six fixed views were captured with native Metal on M3 Ultra. OpenGL 4.1 also rendered the Moon. The WebGL2 viewer compiles PhysicalSkyShaders.h and uses the native celestial calculation via WASM. The native cloudy High fixture at 960×640 improved from 68.68 to 35.92 ms median on the measured run (77.26 to 41.45 ms p95). Native RGB drift was 0.355/255 mean absolute, 1/255 at p95. This scene still exceeds the 60 Hz frame budget. Captures and raw summary are under docs/evidence/night-sky. Vulkan, Android and native iOS night rendering have no new measurements.
+
+The bilingual devblog entry links the demo at /demos/physical-sky-night/. Rebuild with sh demos/physical-sky-night/web/build.sh OUTPUT using Emscripten 7.0.1. The distributable is present in /Volumes/KINGSTON/AIVERSE-builds/pr276-site/web-demos/physical-sky-night. The production Pages deploy and shared quick gate follow integration of the complete PR into main.

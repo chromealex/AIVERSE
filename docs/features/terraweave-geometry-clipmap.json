@@ -3,6 +3,7 @@
   "id": "terraweave-geometry-clipmap",
   "owner": "terraweave",
   "changed_paths": [
+    "tests/render/TerraWeaveReceiverPixels.h",
     "docs/agent-handoffs/pr276-terra-overlay.md",
     "CMakeLists.txt",
     "engine/render/GeometrySceneData.cpp",

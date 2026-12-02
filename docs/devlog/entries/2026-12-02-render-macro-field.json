@@ -76,6 +76,10 @@
       "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
     },
     {
+      "title": "Birch leaf transmission · Свет сквозь лист",
+      "href": "https://chromealex.github.io/AIVERSE/demos/subsurface-leaf/"
+    },
+    {
       "title": "Native scene · Нативная сцена",
       "href": "demos/macro-sand-grass/README.md"
     },

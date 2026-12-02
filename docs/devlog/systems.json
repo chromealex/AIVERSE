@@ -74,7 +74,7 @@
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
           "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac.",
-          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native verification of displaced receivers is in progress."
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native per-pixel verification compares scene and receiver depth, albedo and signed world normals."
         },
         {
           "id": "terraweave-impostor-contour",
@@ -1490,8 +1490,8 @@
         },
         {
           "id": "night-sky",
-          "status": "in-progress",
-          "date": "2026-11-30",
+          "status": "done",
+          "date": "2026-12-02",
           "title": "Ночное небо: звёзды, Млечный Путь и луна с фазами",
           "titleEn": "Night sky: stars, Milky Way and a phased moon"
         },
@@ -3799,8 +3799,8 @@
           "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
           "titleEn": "Universal subsurface scattering and translucency for any material",
           "target": null,
-          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
-          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
+          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов. В браузерном образце берёзового листа можно менять направление света и проверять пропускание по карте толщины.",
+          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials. The browser birch leaf sample exposes mapped transmission under a movable light.",
           "date": "2026-11-29"
         }
       ]

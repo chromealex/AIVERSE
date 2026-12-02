@@ -143,6 +143,21 @@
       "engine.wasm": "6600dbcb54474bcc80fb09ff451163b73206d28111a1d221c26984d2bc10158b",
       "index.html": "dc636458acfee3d138f6a45371287def42fc9eecbcae4f5708fe906d93c2f4ea",
       "viewer.js": "ecda945ed69767a35588a101e1d52033acbf2eddf4a8293a4ecf654ee6365d63"
+    },
+    "physical-sky-night": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "de79d15b6da8ca49ecb11b02f4ef0ef38f173311c86fcf20de67ebed697d70b2",
+      "engine.wasm": "8aae915662595dd5db084c1bd2b7bd96ba8282af983257aec4a000d686632441",
+      "index.html": "3572d0cb24db0b2c3187431c4412a9968a54f0c9ac8a1ba504d787417da0bf54",
+      "viewer.js": "52680d3514d4b70ee9bf112eee0cfb1cc28d68171ca77c6bce3b5a09eb5b59f4"
+    },
+    "subsurface-leaf": {
+      "index.html": "6ce75ad9c9e003cb0372248ee595da1811bb619f3ab1e1d7a98494b770aa462e",
+      "leaf.frag": "fbacdc5274b7e7d4e4802411c8a7e7076238cc94011534c629240b2fce2cae9f",
+      "normal.png": "cc66237fed174b5e9f3da68735a9842528c46e4cd8bef6336bf18f91d38390a7",
+      "pigment.png": "9a0ed95377194ba98c7e81f6d647e4772a84de0c0477ac2d7260d43a6c70fa7a",
+      "thickness.png": "f426fdda2a548fdb05a22cacb97b117fb4a5accb18c6f9e68d5ce144e7c14e8b",
+      "viewer.js": "92a957d460c44a258a0e87333ff67147e4bf7e646061f3be9a8bd55fcd04568c"
     }
   }
 }
