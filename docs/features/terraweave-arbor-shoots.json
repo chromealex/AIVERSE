@@ -3,6 +3,7 @@
   "id": "terraweave-arbor-shoots",
   "owner": "terraweave",
   "changed_paths": [
+    "demos/macro-sand-grass/README.md",
     "apps/renderbench/ModelWindRigHost.h",
     "docs/agent-handoffs/arbor-crown-architecture.md",
     "docs/agent-handoffs/pr276-cone-platform.md",
@@ -14,6 +15,8 @@
     "docs/evidence/terra-cone-reference-native.log.txt",
     "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg",
     "docs/evidence/terra-seed-cones/platform/iphone.jpg",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-profile.json",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-comparison.jpg",
     "docs/evidence/terra-seed-cones/platform/mac.jpg",
     "docs/evidence/terra-seed-cones/platform/measurements.json",
     "docs/evidence/terraweave-arbor-shoots-mac.json",
