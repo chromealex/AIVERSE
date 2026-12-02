@@ -25,6 +25,8 @@
     "docs/evidence/arbor-bark-mobile/metal-comparison.jpg",
     "docs/evidence/arbor-bark-mobile/metal-frames.json.gz",
     "docs/evidence/arbor-bark-mobile/summary.json",
+    "docs/evidence/arbor-bark-plates-integrated-metal.json",
+    "docs/evidence/arbor-bark-plates-integrated-metal.log.txt",
     "docs/evidence/arbor-bark-plates-metal.json",
     "docs/evidence/arbor-bark-plates-metal.log.txt",
     "docs/evidence/arbor-bark-plates/after.png",
@@ -227,6 +229,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/arbor-bark-plates-metal.json"
+    "docs/evidence/arbor-bark-plates-integrated-metal.json"
   ]
 }

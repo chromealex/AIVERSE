@@ -61,3 +61,14 @@ The hero bark cooks a periodic elongated plate field, fissures, curled edges and
 M3 Ultra Metal, 960 × 540, HDR. The 5 mm tip uses camera 2 with automatic focus enabled (18 px reference radius). The cap control moves three draws from tier 3 to tier 2. Three 120-frame tours per version following 30 warmup frames per run, paired in AB/BA/AB order. CPU median/P95 0.61/1.29 → 0.59/0.77 ms, GPU 4.27/12.40 → 4.26/12.06 ms, submission interval 10.02/19.65 → 10.01/12.76 ms. All three new runs passed the interval P95 target individually (12.17, 12.10, 14.61 ms). Eight of 357 new intervals exceeded 16.7 ms, maximum 30.54 ms. The third baseline run contained a 10.03 s stall, included in all statistics. Run-to-run variability limits speedup attribution. Intervals measure callback start to start and include display scheduling. Camera and sun-shadow median triangles were 195398.5 and 105710 for both materials. These measurements cover the desktop route only.
 
 To repeat, use the baseline and new cook directories as the first two arguments. Build aiverse_renderbench from the tested tree and run the command in [the recorded verification](../evidence/arbor-bark-plates-metal.json). The script checks source geometry and winding, identical routes and per-frame triangle counts, valid GPU timings and the MACRO 2 control. The integrator retains the main merged-tree quick gate and web publication.
+
+## Shared renderer integration
+
+Tested 43751dda11117cb8c2866680aea36d64a64b9544 after integrating the MACRO graph renderer at 6aa9f0f35. Reconfigured and rebuilt Release renderbench on KINGSTON. A separate fresh cook reproduced the three hero images, both mobile glTFs, scene and route byte-for-byte. The comparison images, sample archive and summary linked above now show this integrated revision. The earlier stage timings remain above for provenance.
+
+| Integrated route | CPU median / P95 ms | GPU median / P95 ms | Callback interval median / P95 ms | Over 16.7 ms | Worst interval ms |
+|---|---:|---:|---:|---:|---:|
+| before | 0.57 / 1.61 | 4.68 / 14.61 | 9.98 / 14.55 | 12 / 357 | 41.79 |
+| after | 0.59 / 1.80 | 4.44 / 12.70 | 9.98 / 15.24 | 15 / 357 | 29.83 |
+
+Individual new route interval P95s in order (ms): 15.34, 11.95, 19.00. See [integrated verification](../evidence/arbor-bark-plates-integrated-metal.json).

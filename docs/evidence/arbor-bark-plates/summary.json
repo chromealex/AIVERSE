@@ -7,22 +7,22 @@
   "route": {
     "before": {
       "cpuFrameMs": {
-        "median": 0.6132705,
-        "p95": 1.2870375,
-        "maximum": 10018.668292,
-        "overBudget": 7
+        "median": 0.565229,
+        "p95": 1.6112711500000025,
+        "maximum": 35.012958,
+        "overBudget": 3
       },
       "gpuMs": {
-        "median": 4.2736665,
-        "p95": 12.4002069,
-        "maximum": 22.668875,
-        "overBudget": 5
+        "median": 4.6793335,
+        "p95": 14.6095229,
+        "maximum": 23.870459,
+        "overBudget": 10
       },
       "submissionIntervalMs": {
-        "median": 10.019,
-        "p95": 19.650999999999993,
-        "maximum": 10027.729,
-        "overBudget": 22
+        "median": 9.978,
+        "p95": 14.554799999999998,
+        "maximum": 41.79,
+        "overBudget": 12
       },
       "cameraModelTriangles": {
         "median": 195398.5,
@@ -39,22 +39,22 @@
     },
     "after": {
       "cpuFrameMs": {
-        "median": 0.591125,
-        "p95": 0.7658121500000002,
-        "maximum": 19.659167,
+        "median": 0.593437,
+        "p95": 1.7950191,
+        "maximum": 20.978667,
         "overBudget": 3
       },
       "gpuMs": {
-        "median": 4.2645415,
-        "p95": 12.059717,
-        "maximum": 18.971416,
-        "overBudget": 5
+        "median": 4.441083,
+        "p95": 12.70162675,
+        "maximum": 30.000333,
+        "overBudget": 7
       },
       "submissionIntervalMs": {
-        "median": 10.005,
-        "p95": 12.763599999999993,
-        "maximum": 30.543,
-        "overBudget": 8
+        "median": 9.981,
+        "p95": 15.236799999999997,
+        "maximum": 29.833,
+        "overBudget": 15
       },
       "cameraModelTriangles": {
         "median": 195398.5,
