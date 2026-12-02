@@ -408,7 +408,7 @@ private:
         const auto& extra=j["extras"]["aiverseMacro"];
         if(extra.isNull())return;
         int heightImage=-1;
-        if(extra.getStr("mode")=="normalHeight") {
+        if(extra.has("heightTexture")) {
             const auto& info=extra["heightTexture"];
             const double index=info["index"].toDouble(-1);
             const auto& coord=info["texCoord"];
@@ -429,7 +429,7 @@ private:
             return;
         }
         m.macro=profile;
-        if((profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&profile.maxDetail>=2){
+        if((profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&profile.heightTex<0&&profile.maxDetail>=2){
             // The engine applies one common transformed UV chart to PBR
             // maps. Reject independently transformed/nonperiodic normals.
             const auto& normalInfo=j["normalTexture"];

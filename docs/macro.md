@@ -201,8 +201,13 @@ In glTF/GLB, the existing Material owns the optional block:
 }
 ```
 
-For normalHeight, add heightTexture: {"index": 1} inside aiverseMacro
-and use the same material UV channel and transform. For granular, add
+The `normalHeight` profile requires `"heightTexture": {"index": 1}`. The
+`granular` profile accepts the same optional binding for its substrate. The
+authored red channel decodes as `(2 * red - 1) * maxDisplacementMetres`;
+the height and normal textures share a periodic material UV chart and extent.
+At MACRO 2 the renderer traces the height field. At MACRO 3 it traces the
+union of that field and the grains anchored to it. A granular profile without
+the binding can use the existing normal-derived substrate. For granular, add
 density (0..1) and grain {seed,cellMetres,minDiameter,maxDiameter,maxHeight,
 minAspect}; seed accepts an unsigned decimal string or integer.
 Off or absent metadata retains the original rendering. Invalid extras,

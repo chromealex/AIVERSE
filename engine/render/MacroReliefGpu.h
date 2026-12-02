@@ -12,13 +12,13 @@ constexpr uint32_t heightReliefMaxCells=64;
 
 inline bool heightReliefMaterialEnabled(const Material& m) noexcept {
     return heightReliefProfileEnabled(m.macro)&&
-        (m.macro.mode==MaterialMode::NormalHeight||m.macroDerivedHeightTex>=0);
+        (m.macro.heightTex>=0||m.macroDerivedHeightTex>=0);
 }
 inline bool fusedMacroMaterialEnabled(const Material& m) noexcept {
     return appearanceEnabled(m.macro)||analyticSurfaceEnabled(m.macro)||heightReliefMaterialEnabled(m);
 }
 inline int heightReliefImageIndex(const Material& m) noexcept {
-    return m.macro.mode==MaterialMode::NormalHeight?m.macro.heightTex:m.macroDerivedHeightTex;
+    return m.macro.heightTex>=0?m.macro.heightTex:m.macroDerivedHeightTex;
 }
 
 // Match the exact descriptor copied by PortableSource. A borrowed handle
@@ -42,7 +42,7 @@ inline bool matchesPortableReliefImage(const Image& alias,const Image& owner) no
 inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m,
         const gfx::Device* device=nullptr) noexcept {
     if(!heightReliefMaterialEnabled(m))return {};
-    const bool derived=m.macro.mode!=MaterialMode::NormalHeight;
+    const bool derived=m.macro.heightTex<0;
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
     const auto* height=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
     if(model.hasPortableImageAlias()) {
@@ -88,7 +88,7 @@ inline gfx::TextureHandle residentHeightReliefTexture(const gfx::Device& dev,
     if(!image||!normal||!dev.textureInfo(height,hi)||!dev.textureInfo(normal->tex,ni)||
        hi.format!=gfx::PixelFormat::RGBA8||hi.width!=image->width||hi.height!=image->height||
        ni.width!=hi.width||ni.height!=hi.height||
-       (m.macro.mode!=MaterialMode::NormalHeight&&ni.format!=gfx::PixelFormat::RGBA8))return {};
+       (m.macro.heightTex<0&&ni.format!=gfx::PixelFormat::RGBA8))return {};
     return height;
 }
 
@@ -103,7 +103,7 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.keys[2]=p.maxDetail;
         if(p.fineRelief.amplitudeMetres>0.f)q.appearance.keys[0]=appearanceSeed(p.grain.seed,0);
     }
-    q.grain[0]=p.mode==MaterialMode::NormalHeight?0.f:1.f; // signed RG16 vs authored red UNORM8
+    q.grain[0]=p.heightTex>=0?0.f:1.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
     // Explicit height-only path reuses its reserved rows; composite and
     // granular ABI remain unchanged. Zero preserves old material behavior.
@@ -123,7 +123,9 @@ inline bool packCompositeReliefGpu(const MaterialProfile& p,float3 towardCamera,
         bool orthographic,bool depthZeroToOne,AnalyticGpuParams& out) noexcept {
     AnalyticGpuParams q;
     if(!packAnalyticGpu(p,towardCamera,orthographic,depthZeroToOne,q))return false;
-    q.shape[3]=p.maxDisplacementMetres;
+    // Both the substrate solver and grain anchors read this height source.
+    // Its sign carries the encoding in the existing composite-only ABI.
+    q.shape[3]=p.heightTex>=0?-p.maxDisplacementMetres:p.maxDisplacementMetres;
     out=q;return true;
 }
 

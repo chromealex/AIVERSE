@@ -324,6 +324,18 @@ static void testParticleMixImport(){
 }
 int main(){
     testParticleMixImport();
+    {
+        std::vector<std::string> warnings;
+        auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"granular","tileMetres":[0.04,0.04],"heightTexture":{"index":1}}}})",warnings);
+        assert(model&&warnings.empty());
+        const auto& m=model->materials[0];
+        assert(m.macro.mode==MaterialMode::Granular&&m.macro.heightTex==1&&m.macroDerivedHeightTex<0);
+        NormalHeightTile tile;assert(prepareMaterialRelief(*model,m,tile)&&tile.explicitHeight);
+        assert(near(tile.heights[0],m.macro.maxDisplacementMetres));
+        AnalyticGpuParams u;assert(packCompositeReliefGpu(m.macro,{0,0,1},true,true,u)&&u.shape[3]<0.f);
+        assert(packHeightReliefGpu(m.macro,{0,0,1},true,true,u)&&u.grain[0]==0.f);
+        assert(!residentNormalReliefRequested(m));
+    }
     testProjectedDetail();
     testThinMacroShaderComposition();
     testMacroFocus();

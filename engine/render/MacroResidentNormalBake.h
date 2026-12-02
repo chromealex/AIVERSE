@@ -10,7 +10,7 @@ namespace aiverse::render::macro {
 
 inline bool residentNormalReliefRequested(const Material& m)noexcept{
     return (m.macro.mode==MaterialMode::Normal||m.macro.mode==MaterialMode::Granular)&&
-        m.macro.maxDetail>=2&&validMaterialProfile(m.macro)&&
+        m.macro.heightTex<0&&m.macro.maxDetail>=2&&validMaterialProfile(m.macro)&&
         m.alpha==AlphaMode::Opaque&&!m.transparent&&m.shading==ShadingModel::Pbr&&
         !m.shaderGraph&&m.normalTex>=0&&std::isfinite(m.normalScale)&&std::abs(m.normalScale)<=16.f;
 }

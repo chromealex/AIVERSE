@@ -73,7 +73,7 @@ inline bool configureModelVirtualFallback(
         if (material.mrTex == idx || material.normalTex == idx ||
             material.occlusionTex == idx || material.emissiveTex == idx ||
             material.teamTex == idx ||
-            (material.macro.mode==macro::MaterialMode::NormalHeight&&material.macro.heightTex==idx)||
+            (material.macro.heightTex>=0&&material.macro.heightTex==idx)||
             material.macroDerivedHeightTex==idx)
             return fail("image also supplies a non-base material texture");
         for (int graphIndex : material.graphTextures)

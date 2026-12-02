@@ -68,6 +68,17 @@ def generate(folder):
             "textures":[{"source":n} for n in range(5)],"bufferViews":views, "accessors":accessors, "materials":materials,
             "meshes":[{"primitives":[{"attributes":attributes, "indices":indices, "material":0}]}],
             "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}
+    # Preserve the source chart and grain seed; vary only the red height channel.
+    for name in ("real","flat"):
+        value=copy.deepcopy(base)
+        image("height-"+name+".png",lambda x,y:(215 if name=="real" else 128,255,255,255))
+        value["images"].append({"uri":"height-"+name+".png"})
+        value["textures"].append({"source":5})
+        # The raised fixture exceeds the full height of a free-standing grain.
+        # Any protrusions measured there must be anchored to the raised field.
+        value["materials"][0]["extras"]["aiverseMacro"]["maxDisplacementMetres"]=.00055
+        value["materials"][0]["extras"]["aiverseMacro"]["heightTexture"]={"index":5}
+        write_json(folder/("substrate-"+name+".gltf"),value)
     names = ["direct-a","direct-b","mix-0","mix-25","mix-50","mix-75","mix-100","gradient","mix-seed","plain-a","plain-b","plain-50"]
     for name in names:
         model = copy.deepcopy(base)
@@ -99,7 +110,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--substrate",action="store_true")
     args = parser.parse_args()
     generate(args.folder)
     if args.native:
-        subprocess.run([str(args.native.resolve()),str(args.folder.resolve()),"dedicated","particle-mix"],check=True)
+        subprocess.run([str(args.native.resolve()),str(args.folder.resolve()),"dedicated","substrate" if args.substrate else "particle-mix"],check=True)

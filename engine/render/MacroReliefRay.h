@@ -75,7 +75,7 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
     const double norm2=double(ray.toward.x)*ray.toward.x+
         double(ray.toward.y)*ray.toward.y+double(ray.toward.z)*ray.toward.z;
     if(!validMaterialProfile(p)||p.mode==MaterialMode::Off||
-       (p.mode==MaterialMode::NormalHeight)!=tile.explicitHeight||
+       (p.heightTex>=0)!=tile.explicitHeight||
        tile.width<2||tile.height<2||tile.width>maxNormalTileSide||tile.height>maxNormalTileSide||
        tile.heights.size()!=size_t(tile.width)*tile.height||
        tile.normals.size()!=tile.heights.size()||

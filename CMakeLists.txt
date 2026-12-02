@@ -4560,7 +4560,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME macro_particle_material_mix_metal
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/macro_particle_mix_native.py
                     "${CMAKE_CURRENT_BINARY_DIR}/macro-particle-mix-captures" --native $<TARGET_FILE:aiverse_macro_renderer_materials_metal>)
-            set_tests_properties(macro_particle_material_mix_metal PROPERTIES
+            add_test(NAME macro_explicit_grain_substrate_metal
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/macro_particle_mix_native.py
+                    "${CMAKE_CURRENT_BINARY_DIR}/macro-substrate-captures" --substrate --native $<TARGET_FILE:aiverse_macro_renderer_materials_metal>)
+            set_tests_properties(macro_particle_material_mix_metal macro_explicit_grain_substrate_metal PROPERTIES
                 LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 120
                 ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_METAL_CPU_MDI=0;AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_PRISMA_MACRO_FOCUS=0")
         endif()
