@@ -99,6 +99,7 @@ struct Args {
 
 static void dumpTypes(Simulation& sim) {
     auto* m = dynamic_cast<game::GameCore*>(&sim.module());
+    if (m->systems()) { std::printf("  --dump: no unit list, voxel projects run without the grid state\n"); return; }
     for (auto& p : sim.players()) {
         std::map<std::string, int> n;
         sim.world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == p.slot) n[m->rules().types[u.type].id]++; });
@@ -506,6 +507,10 @@ static int play(const Args& a) {
     if (a.maxSeconds == 0) return 0;   // --max-seconds 0: set up (and generate) only
 
     if (a.profile) sim.setProfileClock([] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); });
+    if ((a.benchPaths > 0 || a.benchNav > 0 || a.benchGroup > 0) && dynamic_cast<game::GameCore&>(sim.module()).systems()) {
+        std::fprintf(stderr, "--bench-paths/--bench-nav/--bench-group: not supported on voxel projects (no grid state)\n");
+        return 2;
+    }
     if (a.benchPaths > 0) return benchPaths(sim, a);
     if (a.benchNav > 0) return benchNav(sim, a);
     if (a.benchGroup > 0) return benchGroup(sim, a);
