@@ -30,3 +30,19 @@ reached the first walking frame at 25.74 s, then 13.25 s on the repeat launch
 prototype uses two real eight-second Metal captures of the atrium. Chrome
 verified the background loop crossing its endpoint, modal playback, resume,
 and reduced-motion pause. The website player loads independently on demand.
+
+### MACRO and downloadable museum, revision 9cfc1264e402bb3dc429fb15aa7a8b02de1a5e5b
+
+The material verifier checked the packaged scene and Metal frames on Apple M3 Ultra.
+The tree bark and all nine authored grass patches have the MACRO binding. Close-ups
+exercised tier 2 on bark and grass and tier 3 on planter soil. See
+`docs/evidence/museum-macro-platforms-9cfc1264e.json` and
+`docs/evidence/museum-macro-captures.jpg`.
+
+The WebGL2 player fetched zero exhibit chunks at the atrium and completed 38
+chunks for seven exhibit files when approaching the range. Chrome on this Mac
+reached the walking frame in 63.708 seconds cold and 53.713 seconds warm on
+localhost. The standalone WebGL test passed two context-loss cycles. The export
+entry point is `demos/museum/stage_website.py`, taking the built player directory,
+site output directory, --mac archive and optional --windows archive.
+Windows packaging and the merged-tree Mac quick gate require separate evidence.
