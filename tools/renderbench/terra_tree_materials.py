@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from macro_tree_materials import BARK_TILE, _pack_textures, _read, _resize, build_tree_materials
+from terra_bark_material import build_bark
+from macro_tree_materials import _pack_textures, _read, _resize, build_tree_materials
 
 
 @dataclass(frozen=True)
@@ -216,12 +217,7 @@ def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
             result["occlusionTexture"] = result["pbrMetallicRoughness"]["metallicRoughnessTexture"]
         return result
 
-    # Start from the registered species bark instead of reusing apple pigment.
-    color = _read(source,p.bark+"_basecolor")[...,:3]
-    orm = _read(source,p.bark+"_orm")[...,:3]
-    field = _resize(_read(source,p.bark+"_height").astype(np.float32),512)
-    bound = {"oak_bark":.0005,"birch_bark":.00023,"pine_bark":.00065,"spruce_bark":.00045}[p.bark]
-    bark = material("bark",color,orm,(field-.38)*1.5*bound,BARK_TILE,bound)
+    bark = build_bark(species,p.bark,source,_read,save)
     tile = (p.width,p.length+p.petiole)
     leaves = []
     for i,label in enumerate(("leaf_lamina","leaf_sunlit_growth","leaf_mature")):

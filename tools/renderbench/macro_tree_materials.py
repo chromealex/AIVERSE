@@ -1,12 +1,11 @@
 """Terra apple materials for metric Arbor bark and individual leaves."""
 from pathlib import Path
-import shutil
 import sys
 
 import numpy as np
 from PIL import Image
 
-BARK_TILE = (.060, .090)
+from terra_bark_material import build_bark
 LEAF_TILE = (.036, .072)
 RELIEF_SIZE = 1024
 PACKAGE_VERSION = "1.0.0"
@@ -32,33 +31,6 @@ def _read(source, name):
 
 def _resize(field, size):
     return np.asarray(Image.fromarray(field).resize((size, size), Image.Resampling.LANCZOS))
-
-
-def _bark_scales(source):
-    # At centimetre range the transverse fissures, plates and small fibres
-    # occupy different bandwidths. Start each band from the native oak maps.
-    color = _read(source, "oak_bark_basecolor")[..., :3]
-    height = _read(source, "oak_bark_height")
-    y, x = np.indices(height.shape)
-    rows, cols = height.shape
-    def repeat(field, sx, sy, ox, oy):
-        return field[(sy*y+oy) % rows, (sx*x+ox) % cols]
-    lum = color @ np.array([.2126, .7152, .0722])
-    def creases(sx, sy, ox, oy):
-        pigment = repeat(lum, sx, sy, ox, oy)
-        # Isolate narrow, dark negative excursions along the native grain.
-        shoulders = .5*(np.roll(pigment, 5, 1)+np.roll(pigment,-5,1))
-        return np.clip((shoulders-pigment-.025)*4.5, 0, 1)
-    cracks = creases(1,1,0,0)
-    fibres = creases(4,2,193,51)
-    flecks = creases(11,5,39,109)
-    fine = repeat(lum,4,2,193,51)
-    # sRGB source pigment, warm exposed wood and dark fibrous recesses.
-    detail = np.clip(1+.55*(fine-fine.mean())-.16*cracks-.20*fibres-.31*flecks,.49,1.20)
-    color = np.clip(color*detail[..., None]*np.array([.88,.79,.69]), 0, 1)
-    # The low band carries broad plates, without large spherical bulges.
-    elevation = .00017 + .00010*(height-.5) - .00020*cracks - .00010*fibres - .000055*flecks
-    return color, _resize(elevation.astype(np.float32), RELIEF_SIZE)
 
 
 def _leaf_lamina(variant):
@@ -173,11 +145,6 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         Image.fromarray(np.uint8(np.rint(255*np.clip(pixels, 0, 1)))).save(path)
         return tex("textures/" + path.name)
 
-    def copy(name):
-        path = dest / ("terra_" + name + ".png")
-        shutil.copyfile(source / (name + ".png"), path)
-        return tex("textures/" + path.name)
-
     def pbr(name, albedo, orm, normal, leaf=False):
         # Each apple leaf has outward-facing top and underside geometry.
         result = dict(name=name, doubleSided=False, alphaMode="OPAQUE",
@@ -199,14 +166,7 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         n /= np.linalg.norm(n,axis=-1,keepdims=True)
         return image(name+"_normal",.5+.5*n), image(name+"_height",encoded)
 
-    bark_bound = .00030
-    bark_color, bark_field = _bark_scales(source)
-    bark_n, bark_h = relief("bark", bark_field, BARK_TILE, bark_bound)
-    bark = pbr("Terra apple bark",image("bark_basecolor",bark_color),copy("oak_bark_orm"),bark_n)
-    bark["extras"]["aiverseMacro"] = dict(version=1, mode="normalHeight", maxDetail=3,
-        tileMetres=list(BARK_TILE), maxDisplacementMetres=bark_bound, heightTexture=bark_h,
-        grain=dict(seed=17829), fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004),
-        appearance=dict(pattern="fibresV", strength=.22, chroma=.045, firstScaleMetres=.0009))
+    bark = build_bark("apple","oak_bark",source,_read,image)
 
     from terra_apple_geometry import LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH
     leaf_chart=(LEAF_WIDTH, LEAF_LENGTH+PETIOLE_LENGTH)

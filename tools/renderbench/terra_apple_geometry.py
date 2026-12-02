@@ -5,10 +5,11 @@ import gzip
 import subprocess
 import numpy as np
 
+from terra_bark_material import BARK_TILE
+
 SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
 LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH = .036, .072, .012
 COLLAR_V = PETIOLE_LENGTH/(PETIOLE_LENGTH+LEAF_LENGTH)
-BARK_TILE = np.array([.060, .090])
 
 
 def leaf_half_width(v):

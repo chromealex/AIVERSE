@@ -100,6 +100,34 @@ def check_root_ground(gltf, array, manifest, rig):
           f"{burial.max()*1000:.3f} mm, {4*len(sections)} welded section ends")
 
 
+def check_bark_maps(scene, model, material, species):
+    from terra_bark_material import BARK, BARK_TILE
+
+    def pixels(info, role):
+        image = model["textures"][info["index"]]["source"]
+        uri = model["images"][image]["uri"]
+        require(Path(uri).name == f"terra_{species}_bark_{role}.png", "species bark map " + role)
+        with Image.open(scene / uri) as bitmap:
+            return np.asarray(bitmap).copy()
+
+    pbr = material["pbrMetallicRoughness"]
+    macro = material["extras"]["aiverseMacro"]
+    require(tuple(macro["tileMetres"]) == BARK_TILE and
+            macro["maxDisplacementMetres"] == BARK[species].displacement, "metric bark chart")
+    colour = pixels(pbr["baseColorTexture"], "basecolor")
+    normal = pixels(material["normalTexture"], "normal")
+    height = pixels(macro["heightTexture"], "height")
+    require(colour.shape == (2048,2048,3) and np.ptp(colour) > 40 and
+            normal.shape == (512,512,3) and height.shape == (512,512) and np.ptp(height) > 25,
+            "bark texture data")
+    metres = (height.astype(float)/255*2-1)*macro["maxDisplacementMetres"]
+    dx = (np.roll(metres,1,1)-np.roll(metres,-1,1))*512/(2*BARK_TILE[0])
+    dy = (np.roll(metres,1,0)-np.roll(metres,-1,0))*512/(2*BARK_TILE[1])
+    direction = np.stack((dx,dy,np.ones_like(dx)),axis=-1)
+    expected = np.rint(127.5*(1+direction/np.linalg.norm(direction,axis=-1,keepdims=True)))
+    require(np.max(np.abs(normal-expected)) <= 1, "bark optical normal and signed height disagree")
+
+
 def check_tree(scene, model, recipe, manifest, array):
     tree = manifest["tree"]
     groups = tree["materials"]
@@ -135,6 +163,8 @@ def check_tree(scene, model, recipe, manifest, array):
         mat = model["materials"][prim["material"]]
         require(mat["name"]==name and "normalTexture" in mat and
                 "baseColorTexture" in mat["pbrMetallicRoughness"], "tree PBR material "+kind)
+        if kind == "bark":
+            check_bark_maps(scene,model,mat,species)
         if kind=="bark" or kind.startswith("leaf"):
             require("heightTexture" in mat["extras"]["aiverseMacro"] and
                     mat["extras"]["aiverseMacro"]["maxDetail"]==3, "tree close relief "+kind)

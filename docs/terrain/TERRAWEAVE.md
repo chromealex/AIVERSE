@@ -3356,3 +3356,9 @@ at a node; pine bears paired needles, larch short-shoot tufts, spruce radial
 needles and fir two-ranked needles. Birch mixes paired short shoots and alternate
 long shoots, oak crowds leaves toward shoot ends, willow droops, and poplar
 retains a longer petiole. The generated detail is cosmetic.
+
+### Metric bark for the native Arbor gallery
+
+The ten tree presets export separate `terra_<species>_bark_{basecolor,normal,height,orm}.png` files through `tools/renderbench/macro_sand_grass.py OUT --tree SPECIES`. The registered vegetation-pbr bark scans supply the pigment, roughness and height structure. Fir, larch, maple, apple, willow and poplar adapt those four source scans with species-specific plate proportions, lenticels, pigment and physical displacement. Every woody surface uses a 0.24 × 0.36 m chart with V along growth.
+
+Base color is sRGB at 2048². The 512² R8 height map is linear. Decode height in metres as `(2*R/255-1)*maxDisplacementMetres` from the generated material. Its 512² tangent-space normal contains the metric central derivatives of that exact quantized surface, including wraparound boundaries. Packed 1024² ORM carries ambient occlusion, roughness and zero metallic. The height-ray runtime accepts a maximum 512² height tile. The registered photos, larger chart and varying plate spacing reduce visible repeats. The chart remains periodic.
