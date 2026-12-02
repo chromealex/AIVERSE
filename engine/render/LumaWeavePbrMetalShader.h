@@ -9,15 +9,7 @@
 #include "LumaWeaveMetalCommon.h"
 #include "LumaWeaveMetalScreenCommon.h"
 
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR \
-    "\n" \
-    "#include <metal_stdlib>\n" \
-    "using namespace metal;\n" \
-    AIVERSE_MSL_GI_BVH_RAYQUERY \
-    AIVERSE_MSL_LUMAWEAVE_COMMON \
-    "\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_COMMON \
-    "\n" \
+#define AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static float3 lumaPbrReflected(LumaLight l,float3 p,float3 n,float3 v,\n" \
     "                               float3 base,float metallic,float rough) {\n" \
     "    float3 cosineRadiance=directUnshadowed(l,p,n);\n" \
@@ -56,7 +48,18 @@
     "    const float3 specular=(D*G*F)/max(4.0f*ndl*ndv,1e-5f);\n" \
     "    return cosineRadiance*(diffuse+specular);\n" \
     "}\n" \
+    "\n"
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR \
     "\n" \
+    "#include <metal_stdlib>\n" \
+    "using namespace metal;\n" \
+    AIVERSE_MSL_GI_BVH_RAYQUERY \
+    AIVERSE_MSL_LUMAWEAVE_COMMON \
+    "\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_COMMON \
+    "\n" \
+    AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static bool lumaShadowVisibleAt(float3 target,float3 world,float3 N,\n" \
     "                                device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
     "    const float3 origin=world+N*.02f;\n" \

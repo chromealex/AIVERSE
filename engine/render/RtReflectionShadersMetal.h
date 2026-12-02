@@ -31,10 +31,7 @@ namespace aiverse::render::rtrefl {
 // LumaWeave lights at hits: AIVERSE_MSL_LUMAWEAVE_COMMON (struct LumaLight, lumaLightPoint, directUnshadowed) and
 // the PBR-reflected lumaPbrReflected of the LumaWeave Metal PBR kernel (its text, without buffers / kernel).
 inline std::string rtLumaMsl() {
-    const std::string pbrKernel = AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR;
-    const std::string pbr = rtBetween(pbrKernel, "static float3 lumaPbrReflected(", "kernel void cs_main(");
-    if (pbr.empty()) return {};
-    return std::string("#define RT_LUMA 1\n") + AIVERSE_MSL_LUMAWEAVE_COMMON + pbr;
+    return "#define RT_LUMA 1\n" AIVERSE_MSL_LUMAWEAVE_COMMON AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED;
 }
 
 inline std::string mslKernel(uint32_t textureCapacity) {
