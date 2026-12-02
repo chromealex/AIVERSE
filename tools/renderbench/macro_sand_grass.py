@@ -613,7 +613,7 @@ def build(out, tree_species="apple", season="summer"):
             raise ValueError("stored conifer crown exceeds triangle budget")
         triangles+=sprig_faces
     from terra_seed_cones import emit_seed_cones,cone_review_view
-    cones=emit_seed_cones(tree_species,tree_origin,materials,nodes,meshes,add_mesh)
+    cones=emit_seed_cones(tree_species,tree_origin,materials,nodes,meshes,add_mesh,push,out,tex)
     if cones:
         tree["seedCones"]=cones
         triangles+=cones["triangles"]
@@ -752,6 +752,19 @@ def build(out, tree_species="apple", season="summer"):
         _,_,branch_ray=cone_review_view(dict(subjects=[q]),botanical,tree_origin,whole_branch=True)
         views=[cam("seed_cone",cone_centre+ray*q["length"]*1.94,cone_centre,41),
                cam("seed_cone_on_branch",cone_centre+branch_ray*max(.35,q["length"]*5.2),cone_centre,48)]
+        surface=np.asarray(q["surfaceSamples"])
+        front=(surface[:,0]-cone_centre)@ray
+        # Pick an exposed scale near the middle of the visible side.
+        v=front-.9*np.linalg.norm(surface[:,0]-cone_centre-front[:,None]*ray,axis=1)
+        v[surface[:,1]@ray<.55]=-1e8
+        target,normal=surface[np.argmax(v)]
+        along=ray-normal*(ray@normal)
+        if np.linalg.norm(along)<.001:along=np.cross(normal,q["axis"])
+        detail_ray=unit(.76*normal+.65*unit(along))
+        detail=cam("seed_cone_scale_oblique_4mm",target+.004*detail_ray,target,42)
+        detail["near"]=.000035
+        views.append(detail)
+        for subject in cones["subjects"]:subject.pop("surfaceSamples")
         dump(out/"scene-cone-review.json",dict(recipe,cameras=views))
 
     shoulder = cam("ground_shadow_at_shoulder", (.5710943,.0041286,.0905778), (.5732175,0,.0876288), 43)
