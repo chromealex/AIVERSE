@@ -1,0 +1,30 @@
+{
+  "id": "2026-12-02-museum-lighting",
+  "date": "2026-12-02",
+  "system": "render",
+  "status": "in-progress",
+  "title": "Свет вдоль пандуса музея",
+  "titleEn": "Lighting the museum ramp",
+  "summary": "Вертикальные светильники освещают бетон, а полоса под поручнем подсвечивает бортик и пол вдоль спирали.",
+  "summaryEn": "Vertical fixtures wash the concrete wall with light. The strip beneath the handrail lights the kerb and floor along the spiral.",
+  "body": [
+    "Трубчатые источники повторяют изгиб поручня и продолжаются по лестнице на крышу. У входа во второй зал видны тени от кроны дерева и английские таблички экспозиции.",
+    "При открытии музея начинается прогулка. Снимки всех камер и предварительный прогрев можно запустить отдельно."
+  ],
+  "bodyEn": [
+    "Tube lights follow the curved handrail up the stairs to the roof. Tree shadows and English exhibit signs are visible at the entrance to Hall 2.",
+    "Opening the museum starts a walk. Camera stills and offline shader preparation are available separately."
+  ],
+  "verified": "Кадры сняты в Metal на Apple M3 Ultra с одной камеры при постоянной экспозиции.",
+  "verifiedEn": "Captured on Apple M3 Ultra using Metal with a fixed camera and exposure.",
+  "limits": "Подсветка использует вычислительные шейдеры Luma. Музей с этим освещением работает в нативном renderbench. В WebGL2 этот путь отсутствует.",
+  "limitsEn": "The fixtures use Luma compute shaders in the native renderbench. WebGL2 lacks this lighting path.",
+  "media": [
+    {
+      "src": "docs/evidence/museum-final-20261202/wall-and-rail-lit.jpg",
+      "caption": "Свет на стене и бортике пандуса у второго зала.",
+      "captionEn": "Light on the wall and kerb beside Hall 2."
+    }
+  ],
+  "links": []
+}
