@@ -159,8 +159,11 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     // pass for downward macro/ground views, orthographic views and low resolutions.
     const float3 forward={viewProj.at(3,0),viewProj.at(3,1),viewProj.at(3,2)};
     const bool seesDeck=length(forward)>.5f&&forward.y>-.06f*length(forward);
+    // A moonlit deck incurs the cloud-light march even with the sun below
+    // the horizon. Reuse its angular field at medium frame sizes as well.
+    const int minimumCloudPixels=nightness>.99f && u.moonLight.w>0 && sky.moonDir.y>0 ? 640*480 : 1024*768;
     if(seesDeck&&cameraY<s.cloudBase&&s.clouds&&s.coverage>0&&s.extinction>0&&
-       int64_t(f.width)*f.height>=1024*768&&d.supportsRenderTargetPasses()){
+       int64_t(f.width)*f.height>=minimumCloudPixels&&d.supportsRenderTargetPasses()){
         const int width=(f.width+1)/2,height=(f.height+1)/2;
         if(width!=cloudWidth_||height!=cloudHeight_){
             if(cloudLight_.valid())d.destroyTexture(cloudLight_);

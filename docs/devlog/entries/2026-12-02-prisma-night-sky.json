@@ -1,0 +1,52 @@
+{
+  "id": "2026-12-02-prisma-night-sky",
+  "date": "2026-12-02",
+  "system": "prisma",
+  "title": "Луна, звёзды и облака после заката",
+  "titleEn": "Moon phases and stars after sunset",
+  "summary": "Меняйте фазу Луны и широту в браузере или задайте ночное небо для карты в Studio.",
+  "summaryEn": "Change the Moon’s phase and latitude in the browser, or set the night sky for a map in Studio.",
+  "body": [
+    "Звёзды, Млечный Путь и Луна следуют за направлением солнца. На одной карте можно изменить фазу и оставить широту и яркость звёзд из настроек игры.",
+    "В браузере камера направлена на Луну. Уменьшите поле зрения, чтобы увидеть освещённую часть диска."
+  ],
+  "bodyEn": [
+    "Stars, the Milky Way and the Moon follow the scene sun. A map can set its own lunar phase and inherit the game’s latitude and star brightness.",
+    "The browser camera points at the Moon. Narrow the field of view to inspect its illuminated disk."
+  ],
+  "status": "done",
+  "verified": "Кадры сняты в Metal на Mac. Фаза Луны также проверена в OpenGL и в браузере.",
+  "verifiedEn": "The native captures were taken on Metal on Mac. Lunar phases were also checked on desktop OpenGL and in a browser.",
+  "limits": "Облака показаны на нативных кадрах. Интерактивный браузерный вид открывает ясное небо.",
+  "limitsEn": "The native captures show the cloud layer. The interactive browser view shows a clear sky.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "168bd2458",
+  "media": [
+    {
+      "src": "docs/evidence/night-sky/metal-night-crescent.jpg",
+      "caption": "Тонкий серп над горизонтом.",
+      "captionEn": "A young crescent above the horizon."
+    },
+    {
+      "src": "docs/evidence/night-sky/metal-night-clouds.jpg",
+      "caption": "Полнолуние за объёмными облаками.",
+      "captionEn": "Moonlight behind volumetric clouds."
+    },
+    {
+      "src": "docs/evidence/night-sky/milkyway-zenith.jpg",
+      "caption": "Млечный Путь вблизи зенита.",
+      "captionEn": "The Milky Way near the zenith."
+    }
+  ],
+  "links": [
+    {
+      "title": "Night sky · Интерактивное небо",
+      "href": "https://chromealex.github.io/AIVERSE/demos/physical-sky-night/"
+    },
+    {
+      "title": "Physical sky",
+      "href": "docs/physical-sky.md"
+    }
+  ],
+  "author": "AIVERSE"
+}
