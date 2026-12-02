@@ -10,7 +10,10 @@
     "docs/devlog/systems.json",
     "docs/agents/feature-policy.json",
     "docs/features/terraweave-arbor-shoots.json",
-    "skills/world/aiverse-terra-vegetation/SKILL.md"
+    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "docs/agent-handoffs/terraweave-arbor-shoots.md",
+    "docs/evidence/terraweave-arbor-shoots-mac.json",
+    "docs/evidence/terraweave-arbor-shoots-mac.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -112,13 +115,16 @@
       "status": "pass",
       "note": "Existing Mac terraweave_arbor CTest passed including ten-species ownership, repeated seed, seasonal foliage and phyllotaxy checks.",
       "evidence": [
-        "tests/terraweave_arbor_test.cpp"
+        "tests/terraweave_arbor_test.cpp",
+        "docs/evidence/terraweave-arbor-shoots-mac.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Awaiting integrated gallery and publication evidence.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage SHA, reproduction, CPU timing, routing, and integration work recorded.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-arbor-shoots.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -141,5 +147,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/terraweave-arbor-shoots-mac.json"
+  ]
 }
