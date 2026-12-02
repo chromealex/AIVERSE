@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-29T20:19:13+00:00",
+ "generated": "2026-12-02T10:30:12+00:00",
  "lang": "ja",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -42,6 +42,10 @@
   {
    "id": "motionweave",
    "name": "MotionWeave animation"
+  },
+  {
+   "id": "macro",
+   "name": "MACRO"
   },
   {
    "id": "navigation",
@@ -121,6 +125,148 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-02-render-macro-sky-performance",
+   "date": "2026-12-02",
+   "system": "render",
+   "title": "Light shafts: faster volumetric lighting in the MACRO scene",
+   "summary": "Volumetric sunlight reuses computed transmission beneath clouds, reducing wide-view cost without changing the primary cloud geometry.",
+   "body": [
+    "On the same camera route, whole-frame GPU p95 fell from 48.32 to 32.96 ms across two repeated comparison series. This is a whole-frame measurement, not a guaranteed frame rate.",
+    "The native grass comparison matched byte-for-byte; other control views showed small differences."
+   ],
+   "status": "in-progress",
+   "verified": "Apple M3 Ultra, Metal, HDR 1920×1080, 450 measurements per variant.",
+   "limits": "Development branch; Vulkan, mobile, night scenes and full acceptance remain unverified.",
+   "branch": "demo/macro-sand-grass-20261201",
+   "commit": "4b758f293e6b8da8d687a44095a14e38090e1dbe",
+   "media": [
+    {
+     "src": "../media/docs/evidence/macro-sand-grass-20261202/shaft-performance.webp",
+     "caption": "Paired native control frames for the lighting optimization."
+    }
+   ],
+   "links": [
+    {
+     "title": "Technical details",
+     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-shaft-profiling-20261202.md"
+    }
+   ],
+   "author": "render"
+  },
+  {
+   "id": "2026-12-02-macro-sand-grain-distance",
+   "date": "2026-12-02",
+   "system": "macro",
+   "title": "MACRO: sand from wide views to individual grains",
+   "summary": "The sandy trail uses microgeometry up close and returns to the base material at a distance. Animated grass no longer forces the sand to stay at maximum detail.",
+   "body": [
+    "The same animated grass scene exercises changing sand detail with camera distance. Individual grains stay resolved close up, while the base material represents the distant surface.",
+    "In the native camera series, MACRO 3 was used at 8 mm through 1.5 m; at 4, 10 and 25 m the base material was selected. At 8 mm the before and after frames matched."
+   ],
+   "status": "in-progress",
+   "verified": "Verified in native Metal on Apple M3 Ultra at 1920×1080, seven camera poses with wind.",
+   "limits": "Development branch; full GPU acceptance and browser execution are pending.",
+   "branch": "demo/macro-sand-grass-20261201",
+   "commit": "31f16b95c29fa02a5d606250b6092e9f020e192c",
+   "media": [
+    {
+     "src": "../media/docs/evidence/macro-sand-grass-20261202/sand-distance.webp",
+     "caption": "Native camera series of the sandy trail."
+    }
+   ],
+   "links": [
+    {
+     "title": "Technical details",
+     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-sand-distance-20261202.md"
+    }
+   ],
+   "author": "render"
+  },
+  {
+   "id": "2026-12-02-macro-grass-soil-light",
+   "date": "2026-12-02",
+   "system": "macro",
+   "title": "MACRO: root soil, grass transmission and microshadows",
+   "summary": "Fine soil detail appears at the boundary between the sandy trail and meadow. Grass placement, leaf transmission and close-up contact shadows have been refined.",
+   "body": [
+    "The soil uses coordinated color, roughness, normal and microrelief height maps. In the test scene all 39,413 root points are below meadow triangles while blades emerge above the surface.",
+    "Separate native comparisons show thin-sheet grass transmission in sunlight and smoother contact shadows at close range."
+   ],
+   "status": "in-progress",
+   "verified": "Comparisons captured on Apple M3 Ultra, Metal, 1920×1080. Real frames and root placement were checked.",
+   "limits": "Development branch; a separate anchored fibre depth regression remains. Web demo and full acceptance are pending.",
+   "branch": "demo/macro-sand-grass-20261201",
+   "commit": "b52232685",
+   "media": [
+    {
+     "src": "../media/docs/evidence/macro-sand-grass-20261202/root-soil-low-comparison.webp",
+     "caption": "Native comparison of the surface at grass roots."
+    },
+    {
+     "src": "../media/docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
+     "caption": "Thin-leaf shadows before and after correction."
+    },
+    {
+     "src": "../media/docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
+     "caption": "Native grass view against the physical sun."
+    }
+   ],
+   "links": [
+    {
+     "title": "Technical details",
+     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-soil-contact-20261202.md"
+    }
+   ],
+   "author": "render"
+  },
+  {
+   "id": "2026-11-29-world-archon-buildings-bridges",
+   "date": "2026-11-29",
+   "system": "world",
+   "title": "ARCHON: architectural buildings, enterable interiors, and 16 bridge schemes",
+   "summary": "Building generation expands into ARCHON: structural facades and frames, enterable interiors with staircases and shafts, 16 constructive bridge schemes, spline-road and NEREID water integration, and a unified panel in AIVERSE Studio.",
+   "body": [
+    "ARCHON buildings are assembled at real-world scale with sub-grade footings for sloped TerraWeave terrain, architectural facades (plinths, cornices, pilasters, curtain-wall and spider glazing, diagrids, flush facade signs), and configurable window lighting. Ready-to-use templates cover a curved-ribbon diagrid hotel, commercial mall, L-shaped police station, U-courtyard hospital, headquarters, and an octagonal stone watchtower, exporting unified LOD0–LOD3 or STRATA high-poly .glb assets.",
+    "Enterable interiors build Blondel-proportioned staircases (switchback, public U-turn with rest galleries, straight, and spiral with guardrails), elevator shafts, exterior steel fire escapes, caged vertical ladders, and flat roofs with safety parapets.",
+    "The bridge generator covers 16 constructive schemes (beam, continuous, cantilever, rigid frame, frame-suspended, under-deck and through arches, deck and through trusses, cable-stayed, suspension, combined, bascule/lift/swing movable drawbridges with live opening fraction, and pontoons) across five material systems: steel, prestressed and precast reinforced concrete, stone masonry, and timber. Bridges attach to spline roads (blocking road decks while drawbridges are raised) and bind piers and pontoons to NEREID water flow and buoyancy.",
+    "Everything works directly inside AIVERSE Studio in the Building Generator panel (World workspace, Ctrl+2): live Vulkan 3D orbit preview, dedicated building and bridge controls, .glb export into content/, and one-click placement at the map centre."
+   ],
+   "status": "in-progress",
+   "verified": "Captured on Windows (D3D11, high shadows): hotel, police station, hospital, octagonal watchtower, and 65%-open bascule drawbridge; 3D preview, .glb export, and empty-project scene placement verified in AIVERSE Studio.",
+   "limits": "Interactive browser web demo and macOS/Metal verification are planned for the next stage; interior furnishing is scheduled as a separate follow-up module.",
+   "branch": "feature/aiv20261127_building_gen",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hotel-renaissance.png",
+     "caption": "Hotel: diagrid glazing, curved white ribbons, and evening window lighting"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/police-station.png",
+     "caption": "Police station: L-shaped plan, parapet facade sign, and glass elevator shaft"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hospital-clinic.png",
+     "caption": "Hospital: U-courtyard massing, structural facade, and sub-grade foundation"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/watchtower-octagonal.png",
+     "caption": "Octagonal stone watchtower with internal spiral stairs and continuous parapet"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/bascule-bridge-open65.png",
+     "caption": "Movable bascule drawbridge (65% open) with piers, cutwaters, and street lamps"
+    }
+   ],
+   "links": [
+    {
+     "title": "docs/building-style.md",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/building-style.md"
+    }
+   ],
+   "author": "world"
+  },
   {
    "id": "2026-11-27-studio-additive-materials",
    "date": "2026-11-27",
