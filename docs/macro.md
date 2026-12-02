@@ -2122,3 +2122,20 @@ Exact standalone region helper/test built and run on Linux Clang and GCC C++20 w
 `engine/world/PlanetSnowGiPublication.h` replaces explicit existing host-owned terrain GI chunk IDs through the existing GiGeometryScene and CPU/GPU target publication API. The host supplies complete six-face region covers, ownership/no-overlap proof, frozen body-local -> GI projection, actual linear substrate albedo per triangle, and reader/target/frame proof. Uses the identical fixed physical region triangles (fine replaces coarse), caps aggregate work (default 1M triangles, max 4M, 4096 regions), rejects malformed geometry/IDs, conflicting epoch and foreign chunk identity, and stages the existing scene before target acknowledgement. Unrelated chunks retain identities; target refusal leaves the live GI scene unchanged. Frame revision changes require explicit host reprojection of unrelated sources and full probe invalidation. Dry/current snapshots rebuild existing slots rather than restoring stale baseline. Scope is fixed for adapter lifetime; host owns initial baseline and retirement. `PlanetSnowTerrainPublication::publish` adds optional GI callback receiving the same snapshot and epoch after collision/renderer. Once opted in it cannot be omitted, including melt; readers must remain excluded until global readiness (no multi-owner rollback).
 `MacroSnowOpticalWeight.h` shares the existing bounded far-opacity approximation from MACRO coating depth. Fine planet vertices carry quantized opacity in the existing color alpha byte; existing GLSL/MSL planet shading blends a linear snow tint after authored triplanar shading, only on exact fine bodies and never on ocean/ordinary terrain. No vertex/uniform size change. GI uses the mean of the three exact alpha bytes for diffuse color with the same tint and supplied substrate albedo. Planar PBR fallback reuses the helper. This is an optical proxy, NOT real MACRO grain replay or BRDF; coarse-only planetary appearance remains legacy. Exact picking/ground queries still pending. Native host must explicitly bind GI; no automatic application wiring or live probe proof. Existing `CavePlanetGiViewFrame::capture(...).projector()` can supply the actual LENS/body transform without another projection implementation.
 Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples and all 16777216 alpha triplets, monotonicity, quantization bound, mean/permutation, invalid input and dry preservation. Exact Git blobs verified. Authored native GI scene/BVH target-refusal/rebase/melt/lease fixture, recording-RHI alpha check and optional Box3D multi-owner GI acknowledgement regression, **NOT RUN**. Full engine, native CTest, actual GI/Metal/Vulkan shaders, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2b1-2026-12-02.md`.
+
+## Authoring a transition between two materials
+
+Place `aiverseMacroParticleMix` in the primary glTF material's `extras`, alongside its existing `aiverseMacro` profile. The `material` index refers to a distinct secondary entry in the same asset's `materials` array. Use two opaque PBR materials with valid MACRO profiles and an unmixed secondary material. Use the same `TEXCOORD_0` chart and phase at a shared boundary so a particle remains attached to the surface during camera motion.
+
+```json
+{
+  "version": 1,
+  "material": 1,
+  "fraction": 1.0,
+  "weightSource": "COLOR_0.a",
+  "cellMetres": 0.00055,
+  "seed": 31
+}
+```
+
+With `weightSource` set to `COLOR_0.a`, paint vertex alpha on the transition surface. Set `fraction` to 1 to use the full painted range. A zero weight selects the primary material, a unit weight selects the secondary, and an intermediate weight controls the share occupied by secondary particles. Use `weightSource` set to `constant` and set `fraction` directly for a uniformly mixed patch. `cellMetres` sets the physical scale of the selection pattern. Reuse the seed and chart across adjacent primitives that share the same mix.
