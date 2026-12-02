@@ -56,7 +56,7 @@ float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,ui
 }
 float macroDenseHeightScale(uint grainLayout,vec3 dir,float heightCells,float substrateCells){
     if(grainLayout!=10u||heightCells<=0.0)return 1.0;
-    float cap=8.0*dir.z/max(abs(dir.x)+abs(dir.y),1e-8);
+    float cap=(substrateCells>0.0?9.0:8.0)*dir.z/max(abs(dir.x)+abs(dir.y),1e-8);
     return clamp((cap-substrateCells)/heightCells,0.0,1.0);
 }
 float macroGrainEdgeWeight(float chord,float minorRadius,float footprint){
@@ -559,7 +559,7 @@ float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,ui
 }
 float macroDenseHeightScale(uint layout,float3 dir,float heightCells,float substrateCells){
     if(layout!=10u||heightCells<=0.0f)return 1.0f;
-    float cap=8.0f*dir.z/max(abs(dir.x)+abs(dir.y),1e-8f);
+    float cap=(substrateCells>0.0f?9.0f:8.0f)*dir.z/max(abs(dir.x)+abs(dir.y),1e-8f);
     return clamp((cap-substrateCells)/heightCells,0.0f,1.0f);
 }
 float macroGrainEdgeWeight(float chord,float minorRadius,float footprint){

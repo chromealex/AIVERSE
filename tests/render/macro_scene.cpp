@@ -394,6 +394,39 @@ int main(){
     combined=intersectCompositeRelief(cp,ct,cr);
     assert(combined.surface==CompositeSurface::Grain&&combined.grain.cellU==8&&combined.grain.cellV==3);
     assert(std::abs(combined.rayMetres-.008)<1e-7&&!combined.grainBudgetLimited);
+    // A conservative high bound may use the substrate's full eight-cell
+    // travel. On a low plateau the dense grains must still protrude, and
+    // an oblique ray must reach the same grain after its base is raised.
+    {
+        auto dense=cp;dense.grain.layoutVersion=10;dense.maxDisplacementMetres=.040f;
+        auto plateau=ct;plateau.heights.assign(16,0.f);
+        ReliefRay graze;graze.toward={.8f,0,.6f};graze.footprintMetres=1e-6;
+        graze.v=.227;
+        bool found=false;
+        for(int i=0;i<64&&!found;++i){
+            graze.u=.15+i*.0008;
+            const auto low=intersectCompositeRelief(dense,plateau,graze);
+            if(low.surface!=CompositeSurface::Grain||low.grain.visibility<.8f)continue;
+            auto raised=plateau;
+            for(size_t k=0;k<raised.heights.size();++k)raised.heights[k]=.011f+.003f*float(k%4);
+            const auto site=analyticGrainSite(seed,low.grain.cellU,low.grain.cellV,10);
+            const float2 siteUv{(low.grain.cellU+site.jitter.x)*dense.grain.cellMetres/dense.tileMetresU,
+                                (low.grain.cellV+site.jitter.y)*dense.grain.cellMetres/dense.tileMetresV};
+            ReliefSample landing;
+            assert(sampleNormalHeight(raised,siteUv,landing));
+            const double siteLift=landing.heightMetres*boundedReliefHeightFade(1.,.8,0.,.6,
+                double(dense.maxDisplacementMetres),100.,100.,double(dense.grain.cellMetres));
+            auto shifted=graze;
+            shifted.u-=siteLift*.8/.6/dense.tileMetresU;
+            const auto high=intersectCompositeRelief(dense,raised,shifted);
+            assert(high.surface==CompositeSurface::Grain&&!high.grainBudgetLimited);
+            assert(high.grain.cellU==low.grain.cellU&&high.grain.cellV==low.grain.cellV);
+            assert(std::abs(high.rayMetres-low.rayMetres-siteLift/.6)<2e-7);
+            assert(low.grain.cellU-int(std::floor(shifted.u*dense.tileMetresU/dense.grain.cellMetres))>1);
+            found=true;
+        }
+        assert(found);
+    }
     auto noGrains=cp;noGrains.density=0;
     assert(intersectCompositeRelief(noGrains,ct,cr).surface==CompositeSurface::Substrate);
     auto macro2=cp;macro2.maxDetail=2;

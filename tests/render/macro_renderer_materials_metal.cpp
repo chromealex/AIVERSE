@@ -2785,7 +2785,7 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
                                  const std::filesystem::path& folder,float cameraDistance,bool metricFixture){
     Camera cam=cameraAt(0,0,.002f);
     cam.ortho=false;cam.distance=cameraDistance;cam.fovY=.72f;cam.zNear=.00025f;cam.zFar=.02f;
-    const auto sample=[&](const char* name,int tier){
+    const auto sample=[&](const char* name,int tier,bool denseOblique=false){
         std::vector<std::string> warnings;
         auto model=loadModel((folder/(std::string(name)+".gltf")).string(),[](const std::string& path,std::string& bytes){
             std::ifstream f(path,std::ios::binary);if(!f)return false;
@@ -2793,9 +2793,14 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
         },&warnings);
         require(model&&!model->materials.empty()&&warnings.empty(),"imported explicit grain substrate");
         auto& m=model->materials[0];m.macro.maxDetail=uint8_t(tier);
+        if(denseOblique){
+            m.macro.grain.layoutVersion=10;m.macro.grain.cellMetres=.0001f;
+            m.macro.grain.minDiameter=.00014f;m.macro.grain.maxDiameter=.00018f;
+            m.macro.grain.maxHeight=.00004f;m.macro.maxDisplacementMetres=.004f;
+        }
         require(m.macro.heightTex>=0&&m.macroDerivedHeightTex<0&&uploadModel(dev,*model)&&
                 macro::residentHeightReliefTexture(dev,*model,m).valid(),"using resident authored R8 height");
-        const auto label=std::string(name)+"-m"+std::to_string(tier);
+        const auto label=std::string(name)+"-m"+std::to_string(tier)+(denseOblique?"-swept":"");
         const auto result=captureView(dev,renderer,prisma,*model,nullptr,cam,256,256,704,false,0,label.c_str(),folder,true);
         require(result.detailDraws[tier]>0,"requested native height/composite shader executed");
         require(dev.waitForResourceIdle(),"finished explicit substrate readback");
@@ -2840,6 +2845,18 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
                             q+1,count,elevations.size()/4);
             }
         }
+    }
+    if(metricFixture){
+        // The large authored height envelope saturates substrate travel.
+        // On this low plateau the dense grains must still move real D32.
+        cam.yaw=.9272952f;cam.fovY=.30f;
+        const auto base=sample("substrate-flat",2,true);
+        const auto grains=sample("substrate-flat",3,true);
+        size_t raised=0;
+        for(size_t p=0;p<base.pixels();++p)
+            raised+=grains.depthAt(p)<base.depthAt(p)-1e-6f;
+        std::printf("[macro-substrate] dense swept plateau protruding %zu/%zu\n",raised,base.pixels());
+        require(raised>base.pixels()/8,"dense neighbours protrude at oblique view despite conservative height bound");
     }
 }
 #include "MacroParticleMixNative.h"

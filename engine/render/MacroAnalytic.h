@@ -167,7 +167,11 @@ inline float denseGrainHeightScale(uint8_t layout,float3 dir,float heightCells,
         float substrateEnvelopeCells) noexcept {
     if(layout!=10||heightCells<=0.f)return 1.f;
     const float travel=std::abs(dir.x)+std::abs(dir.y);
-    const float cap=8.f*dir.z/std::max(travel,1e-8f);
+    // Substrate travel is capped at eight cells. A dense projected disc
+    // needs a one-cell margin on each side. At nine total Manhattan cells
+    // the two integer span lengths sum to at most 16: at most 8*8 tests.
+    const float cellBudget=substrateEnvelopeCells>0.f?9.f:8.f;
+    const float cap=cellBudget*dir.z/std::max(travel,1e-8f);
     return std::clamp((cap-substrateEnvelopeCells)/heightCells,0.f,1.f);
 }
 // One-sided analytic edge prefilter from the clipped normalized ray chord.
