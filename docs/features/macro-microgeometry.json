@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "demos/macro-sand-grass/run.command",
     "CMakeLists.txt",
     "demos/macro-sand-grass/README.md",
     "tools/renderbench/macro_sand_grass.py",
