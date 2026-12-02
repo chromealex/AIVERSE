@@ -1,0 +1,171 @@
+"""TerraWeave apple in metres. Regenerate its native source with --bake NATIVE_EXPORTER."""
+from pathlib import Path
+import argparse
+import gzip
+import subprocess
+import numpy as np
+
+SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
+LEAF_WIDTH, LEAF_LENGTH = .036, .072
+BARK_TILE = np.array([.12, .24])
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def group(p, n, uv, indices):
+    return dict(position=np.asarray(p, dtype="<f4"), normal=np.asarray(n, dtype="<f4"),
+                uv=np.asarray(uv, dtype="<f4"), indices=np.asarray(indices, dtype="<u4").reshape(-1, 3))
+
+
+def bark_chart(p, n, source_uv, triangles):
+    # The native U winds once at every radius. Develop each emitted face from
+    # its actual positions; a tapered branch does not have one global metres/U.
+    tri = p[triangles]
+    edge, other = tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]
+    area = np.cross(edge, other)
+    keep = np.linalg.norm(area, axis=1) > 1e-12
+    triangles, tri, edge, other, area = (x[keep] for x in (triangles, tri, edge, other, area))
+    src = source_uv[triangles]
+    du, dv = src[:, 1]-src[:, 0], src[:, 2]-src[:, 0]
+    det = du[:, 0]*dv[:, 1]-du[:, 1]*dv[:, 0]
+    raw = edge*dv[:, 1, None]-other*du[:, 1, None]
+    tangent = unit(np.where((np.linalg.norm(raw, axis=1)>1e-12)[:, None],
+                            raw*np.where(det>=0,1,-1)[:,None],edge))
+    bitangent = unit(np.cross(unit(area),tangent))*np.where(det>=0,1,-1)[:,None]
+    circumference = np.divide(np.linalg.norm(raw,axis=1),abs(det),out=np.ones(len(det)),where=abs(det)>1e-9)
+    origin = src[:,0]*np.stack((circumference,np.ones(len(det))),axis=-1)
+    relative = tri-tri[:, :1]
+    uv = (origin[:,None]+np.stack(((relative*tangent[:,None]).sum(2),
+                                   (relative*bitangent[:,None]).sum(2)),axis=-1))/BARK_TILE
+    return group(tri.reshape(-1,3),n[triangles].reshape(-1,3),uv.reshape(-1,2),np.arange(tri.size//3))
+
+
+class Geometry:
+    def __init__(self):
+        self.p, self.n, self.uv, self.i = [], [], [], []
+
+    def data(self):
+        return group(self.p,self.n,self.uv,self.i)
+
+    def shoot(self, a, b, radius):
+        axis=unit(b-a)
+        side=unit(np.cross(axis,[1,0,0] if abs(axis[0])<.9 else [0,1,0]))
+        across=np.cross(axis,side)
+        start=len(self.p)
+        for t in (0,1):
+            for k in range(7):
+                angle=2*np.pi*k/6
+                normal=np.cos(angle)*side+np.sin(angle)*across
+                self.p.append(a+(b-a)*t+normal*radius*(1.-.18*t))
+                self.n.append(normal)
+                self.uv.append([k*radius/BARK_TILE[0],t*np.linalg.norm(b-a)/BARK_TILE[1]])
+        for k in range(6):
+            i=start+k
+            self.i.extend([(i,i+1,i+7),(i+1,i+8,i+7)])
+
+    def blade(self, base, forward, side):
+        # Elliptic ovate outline with a small folded midrib, pointed apex and
+        # asymmetric taper. V=0 is the joint with the actual woody petiole.
+        side=unit(side-forward*np.dot(side,forward))
+        normal=unit(np.cross(side,forward))
+        first=len(self.p)
+        sections=(0.,.10,.23,.39,.56,.73,.88,1.)
+        width=(0.,.20,.38,.50,.47,.35,.17,0.)
+        rows=[]
+        for t,w in zip(sections,width):
+            row=[]
+            for x in ((0.,) if w==0 else (-w,0.,w)):
+                fold=.00065*(1.-2.*abs(x))*np.sin(t*np.pi)
+                arch=.001*np.sin(t*np.pi)
+                row.append(len(self.p))
+                self.p.append(base+forward*(t*LEAF_LENGTH)+side*(x*LEAF_WIDTH)+normal*(arch+fold))
+                self.n.append(np.zeros(3))
+                self.uv.append((.5+x,t))
+            rows.append(row)
+        for lo,hi in zip(rows,rows[1:]):
+            if len(lo)==1:
+                self.i.extend([(lo[0],hi[1],hi[0]),(lo[0],hi[2],hi[1])])
+            elif len(hi)==1:
+                self.i.extend([(lo[0],lo[1],hi[0]),(lo[1],lo[2],hi[0])])
+            else:
+                for k in range(2):
+                    self.i.extend([(lo[k],lo[k+1],hi[k+1]),(lo[k],hi[k+1],hi[k])])
+        for a,b,c in self.i[-24:]:
+            if min(a,b,c)<first:continue
+            face=np.cross(self.p[b]-self.p[a],self.p[c]-self.p[a])
+            for i in [a,b,c]: self.n[i]+=face
+        self.n[first:]=list(unit(np.asarray(self.n[first:])))
+        return base+forward*.037+normal*.00165,normal
+
+
+def camera(point, normal, distance, fov=40., near=.000025):
+    return dict(eye=(point+distance*normal).tolist(),target=point.tolist(),
+                up=[0,1,0] if abs(normal[1])<.97 else [0,0,1],
+                fovYDegrees=fov,near=near)
+
+
+def load_terra_apple():
+    raw=gzip.decompress(SOURCE.read_bytes())
+    nv,ni=map(int,np.frombuffer(raw,"<u4",2))
+    vertices=np.frombuffer(raw,"<f4",nv*10,8).reshape(-1,10)
+    p,n,uv=vertices[:,:3].astype(float),vertices[:,3:6].astype(float),vertices[:,6:8].astype(float)
+    mat,owner=vertices.view("<i4")[:,8:].T
+    triangles=np.frombuffer(raw,"<u4",ni,8+nv*40).reshape(-1,3)
+    wood=triangles[mat[triangles[:,0]]==0]
+    bark=bark_chart(p,n,uv,wood)
+    # Choose one side of the tree and distributed terminal twigs elsewhere.
+    # Each retained source quad starts exactly on its curved Arbor owner.
+    cards=np.flatnonzero(mat==1).reshape(-1,4)
+    stems=Geometry();leaves=Geometry()
+    retained=[];targets=[];attachments=[]
+    for branch in np.unique(owner[cards[:,0]]):
+        local=cards[owner[cards[:,0]]==branch]
+        centres=p[local[:,:2]].mean(axis=1)
+        outer=np.linalg.norm(centres[:,[0,2]],axis=1).max()
+        if outer<.6 or (branch%3==0 and centres[:,2].mean()<.9):
+            retained.extend(local);continue
+        # Pick three distinct positions on each native shoot cluster. Other
+        # branch owners keep the original connected two-by-two atlas sprays.
+        for card in local[::max(2,len(local)//3)][:3]:
+            q=p[card]
+            anchor=(q[0]+q[1])*.5
+            forward=unit(q[2]+q[3]-q[0]-q[1])
+            side=unit(q[1]-q[0])
+            shootEnd=anchor+forward*.115
+            stems.shoot(anchor,shootEnd,.00155)
+            attachments.append((int(branch),anchor.tolist()))
+            for t,sign in ((.42,-1),(.61,1),(.81,-1),(1.,1)):
+                joint=anchor+(shootEnd-anchor)*t
+                direction=unit(.53*forward+sign*.83*side+np.array([0.,-.12,0.]))
+                base=joint+direction*.012
+                stems.shoot(joint,base,.00065)
+                point,normal=leaves.blade(base,direction,unit(np.cross(forward,side))*.38+forward*.92)
+                targets.append((point,normal,base,joint,int(branch)))
+    keep=np.asarray(retained).reshape(-1,4)
+    sprite=group(p[keep].reshape(-1,3),n[keep].reshape(-1,3),uv[keep].reshape(-1,2),
+                 (np.arange(len(keep))[:,None]*4+np.array([0,1,2,0,2,3])).reshape(-1,3))
+    stem=stems.data()
+    stem['indices']+=len(bark['position'])
+    for k in bark:bark[k]=np.concatenate((bark[k],stem[k]))
+    # Front/lower canopy on the open side of the tree; prefer a blade facing
+    # that side so the selected view has an unobstructed approach.
+    point,normal,base,joint,branch=max(targets,key=lambda t:t[0][2]+.35*abs(t[1][2])-.8*abs(t[0][1]-1.15))
+    if normal[2]<0:normal=-normal
+    trunk=wood[owner[wood[:,0]]==0]
+    face=min(trunk,key=lambda f: np.linalg.norm(p[f].mean(0)-np.array([0,.52,.18])))
+    barkPoint=p[face].mean(0);barkNormal=unit(np.cross(p[face[1]]-p[face[0]],p[face[2]]-p[face[0]]))
+    return dict(bark=bark,sprig=sprite,leaf=leaves.data(),
+                cameras=dict(bark=camera(barkPoint,barkNormal,.008),
+                             leaf=camera(point,normal,.006),
+                             petiole=camera((base+joint)*.5,normal,.095,48.,.00015)),
+                leafCount=len(targets),branchCount=len(set(x[0] for x in attachments)),
+                heroOwner=branch,attachments=attachments)
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bake",type=Path,required=True,help="compiled terra_apple_export.cpp binary")
+    args=parser.parse_args()
+    SOURCE.write_bytes(gzip.compress(subprocess.check_output([args.bake.resolve()]),compresslevel=9,mtime=0))
