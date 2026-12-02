@@ -633,6 +633,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         macroSlabCandidate(it);
     if(slabApplied)*slabApplied=macroSlab;
     if(macroApplied)*macroApplied=macroAppearance;
+    const uint8_t particleOwnerMode=!particleSide||!it.particleTraceEligible?0:
+        particleSide==2?particleOwnerMode_:(macroAppearance==2||macroAppearance==4?macroAppearance:0);
     const bool aoPreviousDeformation=gbufferMrt==5&&(skinned||baked||morph)&&!normalMap&&!graph&&!vtSampling&&!dynamicGi&&!environment&&!lightmap&&!probes&&!subsurface&&!materialPalette;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
@@ -664,10 +666,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
     const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u);
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode};
     const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -917,7 +919,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelPipes_.push_back({pkey,{}});
             return {};
         }
-        if(particleSide&&!macro::injectParticleMix(vs,fs,msl)){
+        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode)){
             modelError_="particle material shader interface mismatch";
             return {};
         }
@@ -933,6 +935,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.textureSlots=std::max(sd.textureSlots,dynamicGi ? dynamicGiTextureSlot+1 : 0);
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
         if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
+        if(particleSide==2&&particleOwnerMode==4)sd.textureSlots=std::max(sd.textureSlots,16);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
@@ -2131,7 +2134,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             if (materialRole == 2) it.paletteMaterials = &mats;
             if (shadowRole == 2) it.inView = false;   // the batch exists only for shadow passes
             const auto& mix=it.mat->macroParticleMix;
-            if(mix.material>=0&&size_t(mix.material)<mats.size()&&mix.fraction>0&&
+            if(mix.material>=0&&size_t(mix.material)<mats.size()&&mix.cellMetres>=1e-6f&&mix.cellMetres<=100.f&&
+               mix.fraction>0.f&&mix.fraction<=1.f&&it.mat->shading==ShadingModel::Pbr&&
                mix.material!=materialIndex&&materialRole==0&&shadowRole!=2&&it.tint.w>=.99f&&
                !transparentItem(it.flags)&&it.mat->alpha==AlphaMode::Opaque){
                 const auto& secondary=mats[size_t(mix.material)];
@@ -2141,6 +2145,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                     }else{
                         it.particleParams={it.mat->macro.tileMetresU/mix.cellMetres,it.mat->macro.tileMetresV/mix.cellMetres,
                             mix.vertexAlpha?-(1.f+mix.fraction):mix.fraction,std::bit_cast<float>(mix.seed)};
+                        it.particleTraceEligible=it.gi==0&&it.morph<0&&!it.mat->shaderGraph&&!secondary.shaderGraph&&
+                            dev_->maxFragmentTextureSlots()>=16;
                         it.particleSide=1;
                         modelItems_.push_back(it);
                         it.particleSide=2;it.mat=&secondary;it.materialIndex=mix.material;
@@ -3298,6 +3304,17 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
+    if(phase==1&&it.particleSide==1&&it.particleTraceEligible&&(macroApplied==2||macroApplied==4)){
+        particleOwnerMode_=macroApplied;
+        particleOwner_.surface=macroDepthParams;
+        particleOwner_.scaleOffset={mt.uvScale.x,mt.uvScale.y,mt.uvOffset.x,mt.uvOffset.y};
+        particleOwner_.rotation={std::cos(mt.uvRotation),std::sin(mt.uvRotation),0,0};
+        particleOwnerHeight_=macroHeightTexture;
+    }
+    if(phase==1&&it.particleSide==2&&particleOwnerMode_){
+        dev_->setUniforms(4,&particleOwner_,sizeof(particleOwner_));
+        if(particleOwnerMode_==4)dev_->setTexture(15,particleOwnerHeight_);
+    }
     if(tilePass&&!nativeReceiver)dev_->setUniforms(7,tileUniforms,sizeof(*tileUniforms));
     if(slabApplied){
         // Phase 2 borrows the current view's immutable opaque snapshot.
@@ -4821,6 +4838,7 @@ void Renderer3D::renderModels(int phase) {
             if (phase == 1 || phase == 2) ++geometryStats_.occluded;
             take = false;
         }
+        if(it.particleSide==1)particleOwnerMode_=0;
         if(it.particleSide==2&&phase!=1)take=false;
         if(take&&phase==1&&it.particleSide){
             // Preserve source order for each pair. The secondary uses the exact same mesh and
