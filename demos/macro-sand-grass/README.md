@@ -85,6 +85,13 @@ The leaf pair runs both the ordinary WindRig and MACRO relief materials.
 The verifier measures contact darkening on the sand and discontinuities
 across the leaves at native screen resolution.
 
+To check individual soil and quartz particles in the middle of the shoulder,
+pass the Release renderbench executable, generated scene directory and a fresh
+capture directory to `tools/renderbench/verify_macro_particle_shoulder.py`.
+It captures both original material endpoints and the mixed surface from the
+same camera at fixed exposure, then measures endpoint occupancy and
+neighbouring pixel agreement on the focused chart.
+
 ## Material maps
 
 All generated PBR PNGs are 512x512. BaseColor sRGB, normal/height/ORM linear.

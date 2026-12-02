@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "tools/renderbench/verify_macro_particle_shoulder.py",
     "docs/handoffs/pr276-soil-particle-transition-20261202.md",
     "apps/renderbench/MacroReviewHud.h",
     "engine/render/MacroFrustumEstimate.h",
