@@ -1,6 +1,7 @@
 // Planet renderer (see GamePlanetRender.h).
 #include "GamePlanetRender.h"
 #include "engine/world/PlanetSnowFineMeshSet.h"
+#include "engine/render/MacroSnowDepthCoating.h"
 #include "engine/view/Frustum.h"
 #include "engine/view/Horizon.h"
 #include "engine/view/GridGeometry.h"
@@ -409,7 +410,11 @@ bool PlanetRenderer::bindFineSnowMesh(std::shared_ptr<const terraweave::PlanetSn
                     const float weight[4]={1.f-std::max(u,w),std::max(0.f,u-w),std::max(0.f,w-u),std::min(u,w)};
                     const Attr* a[4]={&attr(x,y),&attr(x+1,y),&attr(x,y+1),&attr(x+1,y+1)};
                     float3 col{};for(size_t k=0;k<4;++k)col+=a[k]->color*weight[k];
-                    pv.rgba=rgbaf({col.x,col.y,col.z,1});
+                    uint8_t snow=0;
+                    if(!render::macro::snowOpticalByteFromDepth(float(v.sample.depthRaw)/tw::planetSnowMeshOne,{},snow))return fail();
+                    // Alpha is unused by ordinary terrain shading. Fine
+                    // bodies interpret it as the shared coating opacity.
+                    pv.rgba=(rgbaf({col.x,col.y,col.z,1})&0x00ffffffu)|(uint32_t(snow)<<24);
                     pv.splat=0;
                     for(unsigned shift=0;shift<32;shift+=8){
                         float value=0;for(size_t k=0;k<4;++k)value+=float((a[k]->splat>>shift)&255)*weight[k];
@@ -1139,7 +1144,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     // detail: cavity, and rock colour on steep slopes where no cliff texture is drawn (Low tier, no cliff texture)
     const bool cliffDrawn = tier >= 1 && look_.materials() && cliffTex_.valid();
     put(base.detail, {0.8f, cliffDrawn ? 0.0f : 1.0f, look_.slopeStart}, look_.slopeEnd);
-    put(base.rock, look_.rockColor, 1);
+    put(base.rock, look_.rockColor, 0);
     base.water[0] = look_.waterColor.x; base.water[1] = look_.waterColor.y; base.water[2] = look_.waterColor.z; base.water[3] = look_.waterColor.w;
     const bool shadows = r.shadowQuality() != ShadowQuality::Off && planetBlend < 0.5f;
     struct BodyU { PU0 u; int body; };
@@ -1148,6 +1153,10 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         const PlanetBody& pb = world_.bodies[size_t(bd.body)];
         const Body& b = bodies_[size_t(bd.body)];
         PU0 u = base;
+        // The rock.xyz detail tint is unused on this explicitly no-detail
+        // physical path. Its w enables the optical proxy; no uniform ABI change.
+        if(!b.snowLeaves.empty())put(u.rock,{render::macro::snowOpticalTintR,
+            render::macro::snowOpticalTintG,render::macro::snowOpticalTintB},1);
         std::memcpy(u.model, rot.m, sizeof u.model);
         put(u.body, bd.center, pb.radius);
         u.morph[2] = bd.sea;
