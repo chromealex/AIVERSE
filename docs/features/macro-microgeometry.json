@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "engine/render/MacroSedimentSampling.h",
     "docs/handoffs/pr276-ground-mesoscale.md",
     "docs/handoffs/pr276-root-grain-quality-20261202.md",
     "docs/handoffs/pr276-soil-aggregates.md",
