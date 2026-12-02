@@ -371,17 +371,17 @@ public:
         }
         std::thread([this, work = std::move(work), then = std::move(then), target]() mutable {
             work();
-            if (!backgroundStopped_) postTask(target, std::move(then));
             work = nullptr; // captures go before stopBackgroundWork lets the session be released
-            then = nullptr;
             std::lock_guard<std::mutex> lock(backgroundMutex_);
+            if (!backgroundStopped_) postTask(target, std::move(then));
+            then = nullptr;
             if (--backgroundRunning_ == 0) backgroundIdle_.notify_all();
         }).detach();
     }
     // Called on the UI thread before the StudioHost shuts down: work may still use the session.
     void stopBackgroundWork() {
-        backgroundStopped_ = true;
         std::unique_lock<std::mutex> lock(backgroundMutex_);
+        backgroundStopped_ = true;
         backgroundIdle_.wait(lock, [this] { return backgroundRunning_ == 0; });
     }
     bool confirmDiscardChanges(const std::string& title, const std::string& message, const std::string& discardLabel) override {
@@ -1478,7 +1478,7 @@ private:
     std::mutex backgroundMutex_;
     std::condition_variable backgroundIdle_;
     int backgroundRunning_ = 0;
-    std::atomic<bool> backgroundStopped_{false};
+    bool backgroundStopped_ = false;
     std::unique_ptr<studio::StudioHost> core_;
     int captured_ = -1;
     bool sceneMenuPress_ = false;
