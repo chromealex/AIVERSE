@@ -409,7 +409,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: actual streamed-height continuity, production asset loader/host activation, shadow/GI/SSR/temporal receiver parity, arbitrary slope/composite residual, camera-local precision, Studio/MCP and native visual/performance gates pending.",
+      "note": "Host activation in progress through WorldScene native frame submission. Exact-mip streaming measured on Metal. Remaining gates include production asset loading/host activation, shadow/GI/SSR/temporal receiver parity, arbitrary slope/composite residual, camera-local precision, Studio/MCP and native visual/performance gates pending.",
       "evidence": []
     }
   },
