@@ -450,6 +450,46 @@ class RoomContext:
 RECIPE_EXTRA = {}   # recipe keys contributed by room modules ({"recipe": {...}} in their returned dict)
 
 
+def add_room_fixture_lights(arch, detail, room_nodes):
+    # Use the same mesh, transform, colour and room switch for the visible slot and its light.
+    room_by_node = {node: room for room, nodes in room_nodes.items() for node in nodes}
+    room_fixtures = {}
+    for model, scene in (("museum.gltf", arch), ("detail.gltf", detail)):
+        for name, mesh, material, position, yaw in scene.objects:
+            room = room_by_node.get((model, name))
+            if room is None or not any(tag in name for tag in ("Led", "NeonStrip", "GuideStrip")):
+                continue
+            if name.startswith("Hall_gi_CeilLed"):
+                continue  # These two slots already have distributed shadow-casting emitters.
+            coords = np.asarray(mesh.p)
+            low, high = coords.min(axis=0), coords.max(axis=0)
+            axis = int(np.argmax(high - low))
+            centre = (low + high) / 2
+            angle = math.radians(yaw)
+            c, sn = math.cos(angle), math.sin(angle)
+            ends = []
+            for limit in (low, high):
+                x, y, z = [limit[k] if k == axis else centre[k] for k in range(3)]
+                ends.append([round(position[0] + c * x + sn * z, 4), round(position[1] + y, 4),
+                             round(position[2] - sn * x + c * z, 4)])
+            ceiling = "CeilLed" in name or "LaneLed" in name
+            guide = "GuideStrip" in name
+            reach, power = (8.0, 42.0) if ceiling else ((1.1, 0.6) if guide else (3.0, 3.2))
+            group = {"type": "tube", "from": ends[0], "to": ends[1], "radius": reach,
+                     "intensity": power, "sourceRadius": 0.06,
+                     "colors": [scene.materials[material]["emissiveFactor"]]}
+            room_fixtures.setdefault(room, []).append(group)
+    for index, (room, groups) in enumerate(sorted(room_fixtures.items())):
+        region = {
+            "min": [min(min(g["from"][k], g["to"][k]) - g["radius"] for g in groups) for k in range(3)],
+            "max": [max(max(g["from"][k], g["to"][k]) + g["radius"] for g in groups) for k in range(3)],
+        }
+        cell = "strata" if room == "lod_gallery" else room
+        HALL_LUMA_BLOCKS.append({"namespace": 1000 + index, "switch": room, "cell": "hall-" + cell,
+                                 "region": region, "groups": groups})
+        FIXTURE_RECEIVER_REGIONS.append(region)
+
+
 def run_room_module(hall_id, hall, ctx):
     """Import tools/renderbench/museum_rooms/<hall_id>.py if present and call build(hall, ctx), then
     every companion module museum_rooms/<hall_id>__<part>.py (sorted; a second owner's area of the
@@ -847,7 +887,7 @@ def build(with_strata=True):
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
         sign(name, [(R_OUT - 0.08) * math.cos(a), fy + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
         # Linear LED slots (after the reference): two ceiling lines that run down the back wall,
-        # and broken vertical slots on the side walls. Emissive geometry; a few real lights wash the walls.
+        # and broken vertical slots on the side walls. Each slot drives its corresponding tube light.
         yaw = -math.degrees(th)
         for v in (-2.2, 2.2):
             arch.add(f"Hall_{name}_CeilLed{v}", box(u1 - ROOM_U0 - 1.2, 0.02, 0.04), M(arch, "led"),
@@ -1133,6 +1173,8 @@ def build(with_strata=True):
         if data:
             hall["data"] = data
 
+    add_room_fixture_lights(arch, detail, room_nodes)
+
     # --- light switches beside every room entrance (data for walk mode; geometry is draw-only) ---
     per_room = {}
     for l in lights:                                   # stable ids: <room>-<n-th light of the room>
@@ -1392,7 +1434,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         lu = r.setdefault("luma", {"backend": "auto", "quality": "exact", "compose": "staticGrid", "cellSize": 1.0})
         rail_extent = A.R_IN + 2.0
         lu["additionalReceiverRegions"] = [{"min": [-rail_extent, 0, -rail_extent],
-                                            "max": [rail_extent, A.ROOF_TOP + 2, rail_extent]}]
+                                            "max": [rail_extent, A.ROOF_TOP + 2, rail_extent]}] + FIXTURE_RECEIVER_REGIONS
         reg = lu.get("region")
         lu["region"] = ([reg] if isinstance(reg, dict) else list(reg or [])) + HALL_LUMA_REGIONS
     if "luma" in r:   # speed-5/7: Exact shadow rays dominate hall 3 and corridor views; share them per 2x2 block
@@ -1405,6 +1447,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
 # ----------------------------------------------------------------------------------- streaming
 
 HALL_LUMA_BLOCKS = []    # per-room Luma light blocks (recipe movingLights array), e.g. hall 3's LED lines
+FIXTURE_RECEIVER_REGIONS = []
 HALL_LUMA_REGIONS = []   # their Luma shadow-geometry regions (recipe luma.region array)
 STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file, bounds, portal)
 
