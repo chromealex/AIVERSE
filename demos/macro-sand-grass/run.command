@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 MODE="${1:-review}"
-case "$MODE" in assets|review|sediment|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|sediment|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
+case "$MODE" in assets|review|tree|sediment|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tree|sediment|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
   if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
@@ -104,6 +104,9 @@ if [ "$MODE" = distance ] || [ "$MODE" = all ]; then
     index=$((index+1))
   done
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --distance-captures "$DIST"
+fi
+if [ "$MODE" = tree ]; then
+  "$BIN" --scene "$SCENE/scene-tree-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$OUT/tree.json"
 fi
 if [ "$MODE" = sediment ]; then
   "$BIN" --scene "$SCENE/scene-sediment-review.json" --profile hdr --macro-review --camera 0 --warmup 60 --samples 30 --output "$OUT/sediment.json"

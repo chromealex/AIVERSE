@@ -503,26 +503,55 @@ def build(out):
         accessors.append(a)
         return len(accessors)-1
 
-    def add_mesh(name,mesh,mat):
-        p, n, uv, i = mesh.arrays()
+    def add_mesh(name, arrays, mat, colors=()):
+        p, n, uv, i = arrays
         attrs = dict(POSITION=push(p, "VEC3", 5126, 34962, True),
                      NORMAL=push(n, "VEC3", 5126, 34962),
                      TEXCOORD_0=push(uv, "VEC2", 5126, 34962))
-        if mesh.colors:
-            assert len(mesh.colors)==len(p)
-            attrs["COLOR_0"]=push(np.asarray(mesh.colors,dtype="<f4"),"VEC4",5126,34962)
+        if len(colors):
+            assert len(colors)==len(p)
+            attrs["COLOR_0"]=push(np.asarray(colors,dtype="<f4"),"VEC4",5126,34962)
         meshes.append(dict(name=name, primitives=[dict(attributes=attrs,
                           indices=push(i, "SCALAR", 5125, 34963), material=mat)]))
         return len(meshes)-1
 
     triangles = 0
     for name,mesh,mat in objects:
-        index=add_mesh(name,mesh,mat)
+        index=add_mesh(name,mesh.arrays(),mat,mesh.colors)
         nodes.append(dict(name=name,mesh=index))
         triangles+=len(mesh.i)//3
         if name in far_by_name:
-            coarse=add_mesh(name+"_LOD1",far_by_name[name],mat)
+            far_mesh=far_by_name[name]
+            coarse=add_mesh(name+"_LOD1",far_mesh.arrays(),mat,far_mesh.colors)
             meshes[index]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=210)])
+    from terra_apple_geometry import load_terra_apple
+    from macro_tree_materials import build_tree_materials
+    apple = load_terra_apple()
+    kinds = ("bark", "sprig", "leaf")
+    tree_materials = build_tree_materials(out, tex)
+    if len(tree_materials) != len(kinds):
+        raise ValueError("Terra apple requires bark, sprig and individual leaf materials")
+    tree_z = -7.5
+    tree_x = centre(tree_z) + 1.28
+    tree_origin = np.array([tree_x, landscape_height(tree_x,tree_z) - .025, tree_z])
+    tree = dict(preset="apple", originMetres=tree_origin.tolist(), parts={},
+                materials={kind:mat["name"] for kind,mat in zip(kinds,tree_materials)})
+    tree_vertices = []
+    for kind, mat in zip(kinds, tree_materials):
+        part = apple[kind]
+        positions = np.asarray(np.asarray(part["position"]) + tree_origin, dtype="<f4")
+        normals = np.asarray(part["normal"], dtype="<f4")
+        uv = np.asarray(part["uv"], dtype="<f4")
+        indices = np.asarray(part["indices"], dtype="<u4").reshape(-1)
+        name = "Terra_Apple_" + kind
+        mesh = add_mesh(name, (positions,normals,uv,indices), len(materials))
+        materials.append(mat)
+        nodes.append(dict(name=name, mesh=mesh))
+        tree_vertices.append(positions)
+        tree["parts"][kind] = dict(node=name,triangles=len(indices)//3)
+        triangles += len(indices)//3
+    tree_points = np.concatenate(tree_vertices)
+    tree["boundsMetres"] = [tree_points.min(0).tolist(),tree_points.max(0).tolist()]
     (out/"scene.bin").write_bytes(blob)
     gltf = dict(asset=dict(version="2.0", generator="AIVERSE MACRO sand/grass"),
          scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes,
@@ -627,6 +656,18 @@ def build(out):
     # Separate diagnostic poses preserve the eight ordinary review shortcuts.
     sediment_views=[cam("along_trail_1.79m",(.10,.66,1.76),(.02,0,.096),50),
                     cam("across_trail_1.79m",(1.51,.91,.08),(0,0,.41),50)]
+    lower, upper = np.asarray(tree["boundsMetres"])
+    crown = (lower + upper) * .5
+    height = upper[1] - lower[1]
+    tree_views = [cam("01_terra_apple", crown + height*np.array([-.65,.04,1.35]), crown, 46)]
+    for kind in ("bark","leaf"):
+        pose = apple["cameras"][kind]
+        view = cam("02_apple_bark" if kind=="bark" else "03_apple_leaf",
+                   tree_origin + pose["eye"], tree_origin + pose["target"],
+                   pose.get("fovYDegrees",38))
+        view["near"] = pose.get("near", .00005)
+        tree_views.append(view)
+    dump(out/"scene-tree-review.json",dict(recipe,cameras=tree_views))
     dump(out/"scene-sediment-review.json",dict(recipe,cameras=sediment_views))
 
     # Keep one chart point, view direction, lens and resolution fixed.
@@ -661,7 +702,7 @@ def build(out):
     shots = [dict(**{"from":cameras[a], "to":cameras[b]}, duration=3.0)
              for a, b in zip(order, order[1:])]
     dump(out/"tour.json", dict(minDistanceMetres=.0015, shots=shots))
-    manifest = dict(version=1, seed=SEED, units="metres", triangles=triangles, blades=count,
+    manifest = dict(version=1, tree=tree, seed=SEED, units="metres", triangles=triangles, blades=count,
                     overhangingBlades=overhang, coreBlades=core_blades, heroLeafTarget=target.tolist(),
                     coreLengthMetres=CORE_LENGTH, pathWidthMetres=1.2, featherMetres=FEATHER,
                     pathLengthMetres=float(Z[-1]-Z[0]), landscapeWidthMetres=2*WORLD_HALF_WIDTH,

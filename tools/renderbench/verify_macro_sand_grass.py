@@ -100,6 +100,59 @@ def check_root_ground(gltf, array, manifest, rig):
           f"{burial.max()*1000:.3f} mm, {4*len(sections)} welded section ends")
 
 
+def check_tree(scene, model, recipe, manifest, array):
+    tree = manifest["tree"]
+    groups = tree["materials"]
+    require(tree["preset"] == "apple" and set(groups)=={"bark","sprig","leaf"}
+            and len(set(groups.values()))==3, "Terra apple material roles")
+    require(not set(groups.values()).intersection(recipe["reviewGround"]["materials"]),
+            "tree must be excluded from free-flight ground collision")
+    review = read(scene/"scene-tree-review.json")
+    poses = review["cameras"]
+    require(len(poses)==3 and review==dict(recipe,cameras=poses) and
+            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf"],
+            "tree review must share the ordinary trail scene and lighting")
+    nodes = {node["name"]:node for node in model["nodes"]}
+    visible = set(model["scenes"][model["scene"]]["nodes"])
+    origin = np.asarray(tree["originMetres"])
+    vertices = []
+    for kind, name in groups.items():
+        spec = tree["parts"][kind]
+        node = nodes[spec["node"]]
+        require(model["nodes"].index(node) in visible and set(node)=={"name","mesh"},
+                "tree draw must be present in ordinary scene")
+        prim = model["meshes"][node["mesh"]]["primitives"][0]
+        mat = model["materials"][prim["material"]]
+        require(mat["name"]==name and "normalTexture" in mat and
+                "baseColorTexture" in mat["pbrMetallicRoughness"], "tree PBR material "+kind)
+        if kind in ("bark","leaf"):
+            require("heightTexture" in mat["extras"]["aiverseMacro"] and
+                    mat["extras"]["aiverseMacro"]["maxDetail"]==3, "tree close relief "+kind)
+        attrs = prim["attributes"]
+        pos = array(attrs["POSITION"])
+        verts = array(prim["indices"]).reshape(-1,3)
+        require(len(verts)==spec["triangles"] and len(verts)>0 and verts.max()<len(pos)
+                and np.isfinite(pos).all() and np.isfinite(array(attrs["TEXCOORD_0"])).all()
+                and np.allclose(np.linalg.norm(array(attrs["NORMAL"]),axis=1),1.,atol=.02),
+                "native tree mesh attributes "+kind)
+        vertices.append(pos)
+    points = np.concatenate(vertices)
+    lower, upper = np.asarray(tree["boundsMetres"])
+    require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)
+            and 1.<upper[1]-lower[1]<20., "metre-scaled Terra apple bounds")
+    # Plant on the flat inner meadow at the precise sampled trail section.
+    section = next(row for row in manifest["trailSections"] if row["z"]==origin[2])
+    require(origin[0]>section["right"] and lower[1]<section["y"]<upper[1]
+            and 0<=section["y"]-origin[1]<.05,"apple trunk must cross the inner meadow")
+    for idx, pose in enumerate(poses):
+        target = np.asarray(pose["target"])
+        require(np.all((target>=lower-.001)&(target<=upper+.001)), "tree review target outside tree")
+        offset = np.linalg.norm(np.asarray(pose["eye"])-target)
+        require((offset>upper[1]-lower[1]) if idx==0 else .0015<=offset<.5,
+                "tree review distance")
+
+
+
 def assets(scene):
     m = read(scene/"asset-manifest.json")
     g = read(scene/"scene.gltf")
@@ -187,7 +240,7 @@ def assets(scene):
         temporal = next(effect for effect in recipe["postfx"]["effects"] if effect["type"] == "temporalResolve")
         require(temporal["jitterPixels"] == 0 and temporal["historyWeight"] > 0 and temporal["renderScale"] == 1,
                 "sand review requires fixed native sample centres and temporal history")
-    leaves = [x for x in g["materials"] if "aiverseSubsurface" in x.get("extras", {})]
+    leaves = [x for x in g["materials"] if x["name"] in auto["modelWindRig"]["materials"]]
     require(len(leaves)==3 and all(x["extras"]["aiverseSubsurface"]["mode"]=="thin"
             and x["extras"]["aiverseSubsurface"]["thicknessTexture"]["index"]<len(g["textures"])
             and "occlusionTexture" not in x for x in leaves), "leaf SSS/texture-slot binding")
@@ -208,6 +261,7 @@ def assets(scene):
         return np.frombuffer(blob, dtype=dtype, count=a["count"]*nc,
                              offset=view["byteOffset"]).reshape(-1,nc)
     check_root_ground(g,array,m,rig)
+    check_tree(scene,g,auto,m,array)
     checked = 0
     terrain_checked=0
     wind_names=set(auto["modelWindRig"]["materials"])
@@ -276,7 +330,8 @@ def assets(scene):
             require(im.size == (info["width"],info["height"]) == (512,512) and im.mode == "RGB", "map format "+name)
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
-    profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
+    trail_materials = set(auto["modelWindRig"]["materials"] + auto["reviewGround"]["materials"])
+    profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if x["name"] in trail_materials]
     require(len(profiles) == 6 and [x["mode"] for x in profiles].count("granular") == 3
             and [x["mode"] for x in profiles].count("normalHeight") == 3, "import profiles")
     groups=auto["reviewGrainGroups"]

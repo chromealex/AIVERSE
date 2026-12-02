@@ -21,6 +21,8 @@ From the repository root:
     bash demos/macro-sand-grass/run.command review
 
 Requires Python 3 + numpy + Pillow and the native CMake toolchain.
+Run `bash demos/macro-sand-grass/run.command tree` to visit the Terra apple on the meadow shoulder. The three presets frame the complete tree, trunk bark and an individual leaf. The ordinary trail review retains its original eight presets and includes the same tree.
+
 Run `bash demos/macro-sand-grass/run.command sediment` for the midrange trail. The two camera presets look along and across the path from approximately 1.79 m, with the same sun, post-processing and lens as the main demo. `distance` also checks the retreat from resolved pigment at 4–25 m to Base at 120 m.
 
 Generated assets, build, captures and logs go under
