@@ -246,7 +246,12 @@ struct Bench {
             const auto& sw=switches.items[size_t(switches.targeted)];
             walkBar.hint=std::string(walk.flying?"Клик — свет":"E / клик — свет")+(sw.label.empty()?"":" · "+sw.label)+(sw.on?" (вкл.)":" (выкл.)")+
                          "   "+(walk.flying?"Click: light":"E / click: light")+(sw.on?" (on)":" (off)");
-        } else walkBar.hint.clear();
+        }
+#ifdef AIVERSE_BENCH_RANGE
+        else if (range.held || range.atPickupStand)
+            walkBar.hint = range.held ? "E · Return pistol" : "E · Pick up pistol";
+#endif
+        else walkBar.hint.clear();
         if(switchToggled) {
             switchToggled=false;
             if(dynamicGi.enabled&&dynamicGi.lights.size()==additions.lights.size()) {

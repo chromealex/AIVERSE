@@ -49,8 +49,8 @@ WEAPONS = [
         "muzzle": {"node": "Rif_059", "point": [-0.045, 0.108, 0.52]},
         # Specular-glossiness materials import as factors (roughness 0): give them plausible values.
         "materials": {"arms": {"roughness": 0.62, "metallic": 0.0}, "Material": {"roughness": 0.4, "metallic": 0.55}},
-        # On the counter: the pistol alone (arm bones collapsed), lying on its side, muzzle downrange.
-        "standHideNodes": ["Arm_L", "Arm_R", "IK_Hand", "IK_PoleTrgt"],
+        # On the counter: the pistol alone (exclude the arms mesh by material), lying on its side, muzzle downrange.
+        "standHideMaterials": ["arms"],
         "standPose": {"rotationDegrees": [0.0, 0.0, 90.0], "offset": [0.0525, 0.102, -0.416]},
         "author": "Cransh (animations), bumstrum (FP Arms), raimeiyonke (pistol)",
         "licence": "CC BY 4.0",
