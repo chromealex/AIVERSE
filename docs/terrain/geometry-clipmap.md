@@ -2158,6 +2158,8 @@ The direct near masked terrain can explicitly request displaced receivers. Both 
 
 ## Stage 6c7k12i2 — checked ModelDraw displaced receivers
 
+Native pixel acceptance in progress: read scene D32, independent material and surface D32, linear albedo/metallic and signed normal/roughness on the actual mixed-host frame.
+
 Stage 6c7k12i2: explicit retained rigid ModelDraw MACRO2/standalone/composite MACRO3 displaced receivers, exact selected direct ModelItems and same camera/U6/geometry/material proof across colour/albedo/normal, shared roughness AA, checked group failure gate; native pixel parity and production activation pending.
 
 The explicit modelDisplacedReceivers route preflights actual retained rigid ModelItems and three warmed HDR permutations, reuses the canonical MACRO hit/material/depth source with receiver returns after shared roughness AA, and freezes the exact selected primitive, resource generations, camera and U6. Checked single-primitive direct draws occur in the same three passes; unrelated ordinary geometry/batches are unchanged. Any missing/duplicate/stale/failed group member poisons checked Luma composition. Coexists with ALR2/ALR3 and the independent selected-terrain displaced switch. Tests authored for shader source and native Vulkan host, not executed; native pixel parity and production gates remain pending.

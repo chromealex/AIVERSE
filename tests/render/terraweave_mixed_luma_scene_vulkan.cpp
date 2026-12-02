@@ -1,6 +1,6 @@
 // Native mixed-scene integration: actual loaded WorldScene, selected GeometryScene,
 // hierarchy-derived ECS ModelDraw, masked terrain and the checked Luma receiver.
-// NOT a raster/pixel parity certificate. Test-only STRATA gates are explicit.
+// Native framebuffer probes also exercise the displaced receiver paths.
 #include "engine/world/TerraWeaveMixedLumaScene.h"
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
@@ -16,6 +16,7 @@
 #include <mutex>
 #endif
 #include "tests/AlwaysCheck.h"
+#include "tests/render/TerraWeaveReceiverPixels.h"
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -139,6 +140,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         geometry.setStrataVulkanGpuParityGates(true,true);
     }
     auto dynamic=makeQuad("ecs-probe");
+    dynamic->materials[0].baseColor={.125f,.75f,.25f,1.f};
     auto shell=makeQuad("building-shell-probe");
     auto leaf=makeQuad("building-leaf-probe");
     auto buildingOwner=std::make_shared<building::BuildingRenderer3DScene>();
@@ -389,6 +391,13 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
             ((bakeBudget&&expectTerrain&&*bakeBudget!=0)?1u:0u));
         CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
         CHECK(buildingCalls==1&&shellDraws==1&&grassDraws==1);
+        const bool inspectPixels=expectTerrain&&!lateModelStale&&(displacedReceivers||modelDisplacedReceivers);
+        test::TerrainReceiverPixels pixels(kWidth,kHeight);
+        if(inspectPixels) {
+            renderer.consumeResolvedSceneDepth([&](gfx::Device& d,gfx::TextureHandle depth,const mat4&,float3){
+                pixels.capture(d,depth,post.receiverAttachments(token));
+            });
+        }
         if(expectTerrain){
             CHECK(result.casterStats.cpuDraws==3&&result.casterStats.skipped>=1); // authored, shell, ECS; legacy grass is noncasting
             if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
@@ -451,6 +460,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         dev.endFrame();
         if(expectTerrain&&!lateModelStale)waitPost(dev,post,gpuRoute);
         else CHECK(dev.waitForResourceIdle());
+        if(inspectPixels)pixels.verify(dev,terrainMacro,modelDisplacedReceivers);
         ++revision;
         return true;
     };
