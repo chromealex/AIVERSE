@@ -1,0 +1,15 @@
+{
+  "sha": "80a901b74eec64bff06f3412f34971973c882f76",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests",
+    "--output-on-failure",
+    "--no-tests=error",
+    "-R",
+    "^(gfx_cpu|cpu_renderer|model_additive|particle_display|lighting_lumaweave_exact|lighting_model_vt_shader_injection|virtual_texture|splash_boot|terraweave_forest_scene|rt_dynamic|rt_material|rt_scene|rt_accel|reflection_probes|static_light_grid|museum_range_content)"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-shared-api-mac-20261202.log.txt",
+  "sha256": "47c0a24cd0b3d70b29c3ee969e3fbb8418b3b11e516b99ce3d0f5b2dba4cc2c0"
+}
