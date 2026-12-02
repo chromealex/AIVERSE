@@ -1,0 +1,171 @@
+{
+  "hardware": "Metal Apple M3 Ultra",
+  "roi": [
+    480,
+    270,
+    960,
+    540
+  ],
+  "rows": {
+    "walk_static": {
+      "revision": "v3.1.0-1808-g5ff040da1",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 7.3545379638671875,
+      "p95AbsFrameDelta8bit": 25.0,
+      "fractionDeltaAbove2": 0.6507398405349795,
+      "meanAbsHorizontalGradient8bit": 12.054659843444824,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "sunShadowTriangles": 1080398
+    },
+    "fixed_walk_static": {
+      "revision": "v3.1.0-1811-g38b5c9c41",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 0.3680015504360199,
+      "p95AbsFrameDelta8bit": 1.0,
+      "fractionDeltaAbove2": 0.004647633744855967,
+      "meanAbsHorizontalGradient8bit": 14.78165054321289,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "sunShadowTriangles": 1080398
+    },
+    "walk_move": {
+      "revision": "v3.1.0-1808-g5ff040da1",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 7.348620414733887,
+      "p95AbsFrameDelta8bit": 25.0,
+      "fractionDeltaAbove2": 0.6475127314814815,
+      "meanAbsHorizontalGradient8bit": 12.048856735229492,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "sunShadowTriangles": 1080398
+    },
+    "fixed_walk_move": {
+      "revision": "v3.1.0-1811-g38b5c9c41",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 4.548854351043701,
+      "p95AbsFrameDelta8bit": 21.0,
+      "fractionDeltaAbove2": 0.35316743827160496,
+      "meanAbsHorizontalGradient8bit": 14.761372566223145,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "sunShadowTriangles": 1080398
+    },
+    "close_static": {
+      "revision": "v3.1.0-1808-g5ff040da1",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 2.0153634548187256,
+      "p95AbsFrameDelta8bit": 11.0,
+      "fractionDeltaAbove2": 0.15586316872427983,
+      "meanAbsHorizontalGradient8bit": 7.528478145599365,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sunShadowTriangles": 483902
+    },
+    "fixed_close_static": {
+      "revision": "v3.1.0-1811-g38b5c9c41",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 0.3445234000682831,
+      "p95AbsFrameDelta8bit": 1.0,
+      "fractionDeltaAbove2": 0.0016154835390946502,
+      "meanAbsHorizontalGradient8bit": 7.744294166564941,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sunShadowTriangles": 483902
+    },
+    "close_move": {
+      "revision": "v3.1.0-1808-g5ff040da1",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 2.115908145904541,
+      "p95AbsFrameDelta8bit": 11.0,
+      "fractionDeltaAbove2": 0.16077494855967078,
+      "meanAbsHorizontalGradient8bit": 7.5210747718811035,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sunShadowTriangles": 483902
+    },
+    "fixed_close_move": {
+      "revision": "v3.1.0-1811-g38b5c9c41",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 1.1007500886917114,
+      "p95AbsFrameDelta8bit": 3.0,
+      "fractionDeltaAbove2": 0.0543275462962963,
+      "meanAbsHorizontalGradient8bit": 7.738574028015137,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sunShadowTriangles": 483902
+    },
+    "walk_noshadow": {
+      "revision": "v3.1.0-1808-g5ff040da1",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 7.3545379638671875,
+      "p95AbsFrameDelta8bit": 25.0,
+      "fractionDeltaAbove2": 0.6507398405349795,
+      "meanAbsHorizontalGradient8bit": 12.054659843444824,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "sunShadowTriangles": 1080398
+    },
+    "control_no_micro": {
+      "revision": "v3.1.0-1811-g38b5c9c41",
+      "frames": 16,
+      "meanAbsFrameDelta8bit": 0.33884376287460327,
+      "p95AbsFrameDelta8bit": 1.0,
+      "fractionDeltaAbove2": 0.0011342592592592593,
+      "meanAbsHorizontalGradient8bit": 7.6245903968811035,
+      "temporalResolved": true,
+      "grainTiers": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sunShadowTriangles": 483902
+    }
+  }
+}
