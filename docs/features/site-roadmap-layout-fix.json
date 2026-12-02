@@ -6,7 +6,9 @@
     "docs/features/site-roadmap-layout-fix.json",
     "docs/agent-handoffs/site-roadmap-layout-20261202.md",
     "site/style.css",
-    "tools/site/render.py"
+    "tools/site/render.py",
+    "site/demo-player.js",
+    "tests/site_web_demos.py"
   ],
   "traits": {
     "editable": false,
@@ -16,14 +18,22 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Fix the homepage roadmap label collision and dense station sizing.",
-      "evidence": []
+      "status": "pass",
+      "note": "Roadmap layout, shared popup and explicit/current-deployment demo URL handling implemented. Live WASM runtime failure remains unverified.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/style.css",
+        "site/demo-player.js",
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Retain the shared renderer and stylesheet; preserve milestone data and detailed roadmap links.",
-      "evidence": []
+      "status": "pass",
+      "note": "One shared renderer and media popup; existing package and roadmap contracts preserved.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/demo-player.js"
+      ]
     },
     "native_api": {
       "status": "not_applicable",
@@ -31,9 +41,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Reuse the existing aiverse-site-publish and aiverse-devlog workflows.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuse existing static site publishing and devlog workflows; no new runtime skill.",
+      "evidence": [
+        "skills/workflow/aiverse-site-publish/SKILL.md",
+        "skills/workflow/aiverse-devlog/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -67,8 +80,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Browser acceptance at desktop, tablet and mobile widths across locales remains required.",
-      "evidence": []
+      "note": "Local Chromium fixture PASS at 320–1920px for layout and 320/1288px for modal UI. Generated site and actual WebAssembly/WebGL browser runtime NOT RUN (network blocked).",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
     },
     "dependencies": {
       "status": "not_applicable",
@@ -87,13 +102,18 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Run site check/build and visual overlap regression checks on the committed tree.",
-      "evidence": []
+      "note": "Actual source JS parse and local fixtures passed; new repository regression test, full site check/build and Mac gate remain NOT RUN.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md",
+        "tests/site_web_demos.py"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Record exact implementation SHA, verification and limits after implementation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA and explicit verification limits documented.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
     },
     "documentation": {
       "status": "not_applicable",
@@ -102,8 +122,10 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Integrator must merge and publish from clean origin/main.",
-      "evidence": []
+      "note": "Draft branch only; MAIN integrator must verify, squash and run site publisher. AIVERSE-PACKAGES viewer runtime also requires live verification.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
     }
   },
   "integrations": {
