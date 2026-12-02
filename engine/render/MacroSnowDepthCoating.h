@@ -2,6 +2,7 @@
 // Shared optical conversion from a validated physical depth. Geometry
 // consumers never need to invent an SWE value just to set appearance.
 #include "MacroMaterialBlock.h"
+#include "MacroSnowOpticalWeight.h"
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +24,14 @@ inline bool snowCoatingFromDepth(float depth,SnowCoatingPolicy policy,CoatingPro
         next.scaleMetres=policy.patchScaleMetres;
     }
     out=next;return true;
+}
+// Quantize the far-appearance opacity for an existing normalized color
+// attribute. Invalid physical input must not masquerade as dry snow.
+inline bool snowOpticalByteFromDepth(float depth,SnowCoatingPolicy policy,uint8_t& out)noexcept{
+    CoatingProfile coat;
+    if(!snowCoatingFromDepth(depth,policy,coat))return false;
+    out=snowOpticalByte(snowCoatingOpticalWeight(coat.coverage,coat.thicknessMetres));
+    return true;
 }
 inline bool applySnowDepthCoating(const MaterialProfile& base,float depth,
                                   SnowCoatingPolicy policy,MaterialProfile& out)noexcept{
