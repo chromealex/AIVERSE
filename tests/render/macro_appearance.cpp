@@ -243,6 +243,16 @@ static void testSedimentPigments(){
         greatestDark=std::max(greatestDark,double(dark.baseLinear.x-light.baseLinear.x));
     }
     assert(greatestLight>.08&&greatestDark>.015);
+    sample.footprintMetres=.000001;AppearanceResult fine;
+    assert(evaluateAppearance(p,sample,fine)&&fine.evaluatedBands==1);
+    for(double limit:{.00055,.0025}){
+        AppearanceResult below,above;
+        sample.footprintMetres=p.appearance.firstScaleMetres*limit*(1.-1.e-5);
+        assert(evaluateAppearance(p,sample,below));
+        sample.footprintMetres=p.appearance.firstScaleMetres*limit*(1.+1.e-5);
+        assert(evaluateAppearance(p,sample,above));
+        assert(std::abs(below.baseLinear.x-above.baseLinear.x)<1.e-4);
+    }
     sample.footprintMetres=.08;AppearanceResult far;
     assert(evaluateAppearance(p,sample,far)&&same(far.baseLinear,sample.baseLinear));
     AppearancePattern parsed;

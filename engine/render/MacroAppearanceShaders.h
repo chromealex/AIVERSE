@@ -57,6 +57,20 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     else if(pattern==3u)p.x*=0.03125;
     else if(pattern==4u)p.y*=0.03125;
     bool sediment=pattern==5u||pattern==6u;
+    // Resolved grains carry their own pigment. Only one fine chart band is
+    // needed while the footprint is far smaller than a sediment deposit.
+    float meso=sediment?smoothstep(0.00055,0.0025,footprint/metric.z):1.0;
+    float fine=0.0;
+    if(meso<1.0){
+        float fineScale=min(metric.z,metric.w*32.0);
+        vec2 q=p/fineScale;
+        if(footprint<0.5*fineScale&&max(abs(q.x),abs(q.y))<1048576.0){
+            vec2 t=q-floor(q);t=t*t*(3.0-2.0*t);
+            fine=0.16*detail.x*(1.0-smoothstep(0.125,0.5,footprint/fineScale))*
+                macroNoise(keys.x^0x23ccb491u,ivec2(floor(q)),t,0u);
+        }
+        if(meso==0.0)return base+min(base,vec3(1.0)-base)*fine;
+    }
     float pocket=0.0;
     if(sediment){
         vec2 q=p/metric.z;
@@ -94,6 +108,7 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
         amplitude *= detail.z; scale *= 0.5;
     }
     vec3 delta = clamp(sum * (detail.x / detail.w),vec3(-1.0),vec3(1.0));
+    if(meso<1.0)delta=mix(vec3(fine),delta,meso);
     return base + min(base,vec3(1.0)-base)*delta;
 }
 
@@ -301,6 +316,20 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     else if(pattern==3u)p.x*=0.03125f;
     else if(pattern==4u)p.y*=0.03125f;
     bool sediment=pattern==5u||pattern==6u;
+    // Resolved grains carry their own pigment. Only one fine chart band is
+    // needed while the footprint is far smaller than a sediment deposit.
+    float meso=sediment?smoothstep(0.00055f,0.0025f,footprint/metric.z):1.0f;
+    float fine=0.0f;
+    if(meso<1.0f){
+        float fineScale=min(metric.z,metric.w*32.0f);
+        float2 q=p/fineScale;
+        if(footprint<0.5f*fineScale&&max(abs(q.x),abs(q.y))<1048576.0f){
+            float2 t=q-floor(q);t=t*t*(3.0f-2.0f*t);
+            fine=0.16f*detail.x*(1.0f-smoothstep(0.125f,0.5f,footprint/fineScale))*
+                macroNoise(keys.x^0x23ccb491u,int2(floor(q)),t,0u);
+        }
+        if(meso==0.0f)return base+min(base,float3(1.0f)-base)*fine;
+    }
     float pocket=0.0f;
     if(sediment){
         float2 q=p/metric.z;
@@ -338,6 +367,7 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
         amplitude *= detail.z; scale *= 0.5f;
     }
     float3 delta = clamp(sum * (detail.x / detail.w),float3(-1.0f),float3(1.0f));
+    if(meso<1.0f)delta=mix(float3(fine),delta,meso);
     return base + min(base,float3(1.0f)-base)*delta;
 }
 

@@ -90,7 +90,8 @@ SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
     SR2 chart=uv*metric.xy;
     du*=metric.xy;dv*=metric.xy;
     float footprint=max(max(length(du),length(dv)),max(abs(chart.x),abs(chart.y))*0.00000024);
-    if(footprint>=metric.z*0.19)return n;
+    if(footprint>=metric.z*0.19||footprint<=metric.z*0.00055)return n;
+    float meso=smoothstep(0.00055,0.0025,footprint/metric.z);
     bool dark=pattern==6u;
     SR2 slope;
     if(dark){
@@ -120,7 +121,7 @@ SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
     float area2=dot(area,area);
     if(area2<=1e-32)return n;
     SR3 gradient=(dot(slope,du)*cross(dy,area)+dot(slope,dv)*cross(area,dx))/area2;
-    return normalize(n-gradient*clamp(detail.x,0.0,1.0));
+    return normalize(n-gradient*(meso*clamp(detail.x,0.0,1.0)));
 }
 #undef SR2
 #undef SR3

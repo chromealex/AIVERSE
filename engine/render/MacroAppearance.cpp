@@ -74,6 +74,24 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
     double sums[3]{};
     const auto axes=appearanceAxisScale(p.pattern);
     const bool sediment=p.pattern==AppearancePattern::SedimentLight||p.pattern==AppearancePattern::SedimentDark;
+    const double ratio=s.footprintMetres/p.firstScaleMetres;
+    const double meso=sediment?smooth(std::clamp((ratio-.00055)/(.0025-.00055),0.,1.)):1.;
+    double fine=0.;
+    if(meso<1.){
+        const double fineScale=std::min(double(p.firstScaleMetres),32.*p.minScaleMetres);
+        const double fineRatio=s.footprintMetres/fineScale;
+        Cell local;
+        if(fineRatio<.5&&cell(s.uMetres,s.vMetres,fineScale,local)){
+            fine=.16*p.strength*s.mask*(1.-smooth(std::clamp((fineRatio-.125)/.375,0.,1.)))*
+                noise(local,seed^0x23ccb491u,0);
+            next.evaluatedBands=1;
+        }
+        if(meso==0.){
+            next.baseLinear={channel(s.baseLinear.x,fine),channel(s.baseLinear.y,fine),channel(s.baseLinear.z,fine)};
+            out=next;return true;
+        }
+        next.evaluatedBands=0;
+    }
     Cell pockets;
     const double pocket=sediment&&cell(s.uMetres,s.vMetres,p.firstScaleMetres,pockets)?
         std::clamp(.05+1.5*noise(pockets,seed^0xe828a99bu,0),-.9,.95):0.;
@@ -102,9 +120,9 @@ bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
         amplitude*=p.persistence;scale*=.5;
     }
     const double gain=double(p.strength)*s.mask/normalizer;
-    next.baseLinear={channel(s.baseLinear.x,sums[0]*gain),
-                     channel(s.baseLinear.y,sums[1]*gain),
-                     channel(s.baseLinear.z,sums[2]*gain)};
+    next.baseLinear={channel(s.baseLinear.x,blend(fine,sums[0]*gain,meso)),
+                     channel(s.baseLinear.y,blend(fine,sums[1]*gain,meso)),
+                     channel(s.baseLinear.z,blend(fine,sums[2]*gain,meso))};
     out=next;return true;
 }
 } // namespace
