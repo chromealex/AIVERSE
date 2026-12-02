@@ -15,73 +15,83 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The fixture follows the external package catalog selected at configure time.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no native_api feature.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no skill feature.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no mcp feature.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no studio feature.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no inspector feature.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no persistence feature.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no graphs feature.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no performance feature.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The packaging path was exercised end to end with the native Mac binary. Linux ARM ray-query acceptance is pending.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The package test uses its installed template catalog. The arm64 diagnostic uses GDB only after the selected CTest case fails.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The packaged MCP server initialized and answered requests without an editor.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no examples feature.",
       "evidence": []
     },
     "tests": {
@@ -90,18 +100,22 @@
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The handoff distinguishes local packaging coverage from Linux Vulkan driver acceptance.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The test docstring documents the external template argument and resource lookup.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no publishing feature.",
       "evidence": []
     }
   },
