@@ -286,13 +286,13 @@ class Geometry:
                 skin_normal=unit(np.cross(across,along[:,section]))
                 blend=morph((levels-.035)/.15)[:,None,None]
                 target=normals[:-1].reshape(grid.shape)[:,section]
-                # Give the margin an outward component. On a serrated
-                # edge its true outward direction also has a longitudinal
-                # component; derive it from the local contour tangent.
+                # A shallow outward tilt keeps the shared margin in the
+                # sidewall's hemisphere. Larger angles turn the final band of
+                # epidermis into a glossy bevel, even on a flat blade.
                 left=unit(np.cross(along[:,section][:,0],skin_normal[:,0]))
                 right=unit(np.cross(along[:,section][:,-1],skin_normal[:,-1]))
-                skin_normal[:,0]=unit(skin_normal[:,0]-.28*left)
-                skin_normal[:,-1]=unit(skin_normal[:,-1]+.28*right)
+                skin_normal[:,0]=unit(skin_normal[:,0]-.025*left)
+                skin_normal[:,-1]=unit(skin_normal[:,-1]+.025*right)
                 target[:]=unit((1.-blend)*target+blend*skin_normal)
         normals[-1]=forward if species=="fir" else unit(apex-grid[-1].mean(0))
         for _ in range(96):

@@ -260,6 +260,20 @@ def check_tree(scene, model, recipe, manifest, array):
                     require(envelope<TREE_PROFILES[tree["preset"]].width*.08 and
                             np.percentile(agreement,5)>np.cos(np.deg2rad(12.)),
                             "bulging broadleaf lamina or vertex normals "+kind)
+                    # Pair the outer and adjacent epidermal samples by chart
+                    # station, lateral side and top/bottom normal orientation.
+                    lateral=abs(chart[:,0]-.5)/np.maximum(span[rows],1.e-8)
+                    leaf_normals=normals[start:start+count]
+                    side=(chart[:,0]>.5).astype(int)*2+(leaf_normals@plane>0)
+                    keys=4*rows+side
+                    def ring_samples(mask):
+                        ids=np.flatnonzero(body&mask)
+                        return ids[np.argsort(keys[ids])]
+                    rim=ring_samples(lateral>.995)
+                    adjacent=ring_samples((lateral>.90)&(lateral<.96))
+                    require(len(rim)>0 and np.array_equal(keys[rim],keys[adjacent]) and
+                            np.percentile(np.sum(leaf_normals[rim]*leaf_normals[adjacent],axis=1),5)>
+                            np.cos(np.deg2rad(12.)), "glossy broadleaf bevel "+kind)
                 cursor+=count
             require(cursor==len(pos),"unowned leaf vertices")
             collars+=np.count_nonzero(uv[:,1]==1.)
