@@ -85,11 +85,18 @@ The leaf pair runs both the ordinary WindRig and MACRO relief materials.
 The verifier measures contact darkening on the sand and discontinuities
 across the leaves at native screen resolution.
 
+To check individual soil and quartz particles in the middle of the shoulder,
+pass the Release renderbench executable, generated scene directory and a fresh
+capture directory to `tools/renderbench/verify_macro_particle_shoulder.py`.
+It captures both original material endpoints and the mixed surface from the
+same camera at fixed exposure, then measures endpoint occupancy and
+neighbouring pixel agreement on the focused chart.
+
 ## Material maps
 
 All generated PBR PNGs are 512x512. BaseColor sRGB, normal/height/ORM linear.
 World-space vertex tint supplies broad sand/soil variation without changing
-MACRO's periodic metric normal chart. The meadow uses dry, compacted earth with patches of angular mineral grit. Its 31.25 mm tile binds signed height, tangent normals, albedo and roughness from the same material field. The M2 relief bound is 0.55 mm. Roots cross the indexed meadow mesh below that envelope. The sand shoulder meets the meadow along the same serialized vertex rows. Free-flight clearance follows each ground material’s own maximum upward relief plus the camera near-plane allowance.
+MACRO's periodic metric normal chart. The meadow uses dry, compacted earth with patches of angular mineral grit. Its 31.25 mm tile binds signed height, tangent normals, albedo and roughness from the same material field. The M2 relief bound is 0.55 mm. Roots cross the indexed meadow mesh below that envelope. The 17 cm shoulders sit inside the path. Each cell belongs to one indexed strip. The endpoint positions, normals, texture coordinates and RGB tint match the adjoining strips. The shared particle mix reads the soil fraction from vertex alpha and selects quartz or dry earth at a 0.20 mm chart scale. The centre of the trail uses the original granular quartz material. The HUD weights expected grain sites by the material fractions on the clipped surface. Free-flight clearance follows each ground material’s own maximum upward relief plus the camera near-plane allowance.
 ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
 reserves the occlusion texture slot for its authored thickness image.
 

@@ -4,6 +4,8 @@
   "owner": "render",
   "changed_paths": [
     "docs/handoffs/pr276-material-particle-mix-20261202.md",
+    "tools/renderbench/verify_macro_particle_shoulder.py",
+    "docs/handoffs/pr276-soil-particle-transition-20261202.md",
     "apps/renderbench/MacroReviewHud.h",
     "engine/render/MacroFrustumEstimate.h",
     "tests/render/macro_frustum_estimate.cpp",

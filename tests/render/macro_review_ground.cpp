@@ -69,5 +69,17 @@ int main() {
         flight.constrainToTerrain();
         if(std::abs(flight.eye.y-(bounds[i]+1.6f*flight.camera().zNear))>1.e-6f)return 7;
     }
+    model.materials[0].macroParticleMix.material=1;
+    render::StaticShadowGeometry mixedShoulder;
+    bench::appendReviewGroundGeometry(mixedShoulder,model,names,.00025f);
+    flight.setTerrain(std::move(mixedShoulder),.00025f);
+    flight.eye={.2f,-1,.2f};flight.constrainToTerrain();
+    if(std::abs(flight.eye.y-(bounds[1]+1.6f*flight.camera().zNear))>1.e-6f)return 8;
+    model.materials[0].macroParticleMix.fraction=0.f;
+    render::StaticShadowGeometry pureShoulder;
+    bench::appendReviewGroundGeometry(pureShoulder,model,names,.00025f);
+    flight.setTerrain(std::move(pureShoulder),.00025f);
+    flight.eye={.2f,-1,.2f};flight.constrainToTerrain();
+    if(std::abs(flight.eye.y-(bounds[0]+1.6f*flight.camera().zNear))>1.e-6f)return 9;
     std::puts("Macro review terrain: descent, seam, uphill flight and ascent passed");
 }

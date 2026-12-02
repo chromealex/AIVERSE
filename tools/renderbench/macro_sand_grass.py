@@ -77,13 +77,17 @@ def terrain_color(x,z,kind):
     a=.5+.5*math.sin(4.3*x+1.6*z+.8*math.sin(2.1*z))
     b=.5+.5*math.cos(10.3*x-5.7*z)
     q=.87+.13*(.7*a+.3*b)
+    earth=(.89+.10*a,.87+.12*a,.83+.14*b)
+    if kind=="meadow":
+        return (*earth,1.)
     if kind=="trail":
-        distance = min(x-edge(z,-1),edge(z,1)-x)
-        t = min(1.,max(0.,distance/FEATHER))
-        t=t*t*(3.-2.*t)
-        # Tint the narrow quartz shoulder towards the dry earth at the seam.
-        return tuple(q*(lo+(1.-lo)*t) for lo in (.30,.20,.14))+(1.,)
-    return (.89+.10*a,.87+.12*a,.83+.14*b,1.)
+        return (q,q,q,1.)
+    # A continuous areal fraction for the runtime particle selector. At both
+    # joints the tint also reaches the exact continuous neighbouring field.
+    inward=max(0.,min(x-edge(z,-1),edge(z,1)-x))
+    t=min(1.,inward/FEATHER)
+    sand=t*t*(3.-2.*t)
+    return tuple(e+(q-e)*sand for e in earth)+(1.-sand,)
 
 
 def noise(rng, nx, ny, n=SIZE):
@@ -355,6 +359,10 @@ def build(out):
                         maxDisplacementMetres=SOIL_RELIEF, maxDetail=2,
                         heightTexture=tex(soil_maps["height"]))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
+    mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
+    particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
+                      cellMetres=.00020,seed=315876)
+    materials[mixed]["extras"]["aiverseMacroParticleMix"]=particle_mix
     leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
                         maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
                         heightTexture=tex(grass["height"]),
@@ -386,7 +394,13 @@ def build(out):
         e=min(j+5,len(Z)-1)
         left=lambda z:edge(z,-1)
         right=lambda z:edge(z,1)
-        objects.append(("Sand_%03d"%j,ground(left,right,j,e,trail_fractions,"trail"),sm))
+        # Partition the existing indexed surface; shared rows have identical
+        # positions, normals and UVs. No extra coplanar shell is rendered.
+        spans=(("ShoulderL",trail_fractions[:6],"mix",mixed),
+               ("Sand",trail_fractions[5:-5],"trail",sm),
+               ("ShoulderR",trail_fractions[-6:],"mix",mixed))
+        for name,fractions,kind,mat in spans:
+            objects.append((f"{name}_{j:03d}",ground(left,right,j,e,fractions,kind),mat))
         objects.append(("MeadowL_%03d"%j,ground(lambda z:-WORLD_HALF_WIDTH,left,j,e,
                         [1.-t for t in reversed(meadow_fractions)],"meadow"),soil))
         objects.append(("MeadowR_%03d"%j,ground(right,lambda z:WORLD_HALF_WIDTH,j,e,
@@ -552,7 +566,7 @@ def build(out):
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
-                  reviewGround=dict(materials=[materials[sm]["name"], materials[soil]["name"]], clearanceMetres=.00025),
+                  reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,
@@ -635,6 +649,7 @@ def build(out):
                     trailSections=[dict(z=float(z),left=edge(float(z),-1),right=edge(float(z),1),
                                         y=path_height(float(z))) for z in Z],
                     sandProfile=sand_profile, soilProfile=soil_profile, grassProfile=leaf_profile,
+                    shoulderParticleMix=particle_mix,
                     sandSitesPerSquareMetre=1./(SAND_CELL*SAND_CELL),
                     maps=records, unboundAuthoringMaps=["sand_height",
                                                          "grass_direction","grass_density"],

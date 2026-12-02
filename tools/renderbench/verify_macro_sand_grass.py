@@ -19,7 +19,8 @@ def check_root_ground(gltf, array, manifest, rig):
     sections=manifest["trailSections"]
     roots=np.array([node["pivot"] for node in rig["nodes"]])
     ground=np.full(len(roots),-np.inf)
-    boundaries={"Sand":{},"MeadowL":{},"MeadowR":{}}
+    strips=("MeadowL","ShoulderL","Sand","ShoulderR","MeadowR")
+    boundaries={name:{} for name in strips}
     for node in gltf["nodes"]:
         name=node["name"].split("_")[0]
         if name not in boundaries:
@@ -29,17 +30,36 @@ def check_root_ground(gltf, array, manifest, rig):
         for prim in mesh["primitives"]:
             pos=array(prim["attributes"]["POSITION"]).astype(float)
             tri=pos[array(prim["indices"]).reshape(-1,3)]
-            mat=gltf["materials"][prim["material"]]["extras"]["aiverseMacro"]
-            require(mat==manifest["sandProfile" if name=="Sand" else "soilProfile"],
+            extras=gltf["materials"][prim["material"]]["extras"]
+            meadow=name.startswith("Meadow")
+            shoulder=name.startswith("Shoulder")
+            mix=extras.get("aiverseMacroParticleMix")
+            require((mix==manifest["shoulderParticleMix"]) if shoulder else mix is None,
+                    "particle mixing escaped its authored shoulder")
+            if shoulder:
+                partner=gltf["materials"][mix["material"]]
+                require(partner["extras"]["aiverseMacro"]==manifest["soilProfile"]
+                        and mix["weightSource"]=="COLOR_0.a" and mix["fraction"]==1
+                        and 0<mix["cellMetres"]<.001,"invalid soil particle partner/scale")
+            require(extras["aiverseMacro"]==manifest["soilProfile" if meadow else "sandProfile"],
                     "incorrect material on terrain strip")
+            at=prim["attributes"]
+            chart=np.column_stack((pos,array(at["NORMAL"]),array(at["TEXCOORD_0"]),array(at["COLOR_0"])))
             by_z=boundaries[name]
             for z in np.unique(pos[:,2]):
-                row=pos[pos[:,2]==z]
-                ends=(row[np.argmin(row[:,0])],row[np.argmax(row[:,0])])
+                row=chart[pos[:,2]==z]
+                row=row[np.argsort(row[:,0])]
+                require(np.all(np.diff(row[:,0])>0),"overlapping or reversed terrain columns")
+                if shoulder:
+                    coverage=row[:,-1] if name=="ShoulderL" else row[::-1,-1]
+                    require(coverage[0]==1 and coverage[-1]==0 and np.all(np.diff(coverage)<=0)
+                            and np.count_nonzero((coverage>0)&(coverage<1))>=3,
+                            "soil particle coverage must taper continuously towards quartz")
+                ends=(row[0],row[-1])
                 if z in by_z:
                     require(np.array_equal(ends,by_z[z]),"ground strip changes at chunk boundary")
                 by_z[z]=ends
-            if name=="Sand":
+            if not meadow:
                 continue
             inside=(roots[:,2]>=pos[:,2].min())&(roots[:,2]<=pos[:,2].max())
             ids=np.flatnonzero(inside)
@@ -63,18 +83,21 @@ def check_root_ground(gltf, array, manifest, rig):
     require(all(len(rows)==len(sections) for rows in boundaries.values()),"missing terrain rows")
     for section in sections:
         z=np.float32(section["z"])
-        left,right=boundaries["Sand"][z]
-        for point,adjacent,key in [(left,boundaries["MeadowL"][z][1],"left"),
-                                   (right,boundaries["MeadowR"][z][0],"right")]:
+        for first,second in zip(strips,strips[1:]):
+            # Ignore vertex alpha here: opaque endpoint materials do not consume
+            # particle coverage. Position, normal, UV and visible tint must match.
+            require(np.array_equal(boundaries[first][z][1][:-1],boundaries[second][z][0][:-1]),
+                    f"mismatched {first}/{second} position, normal, UV or colour")
+        for strip,index,key in (("ShoulderL",0,"left"),("ShoulderR",1,"right")):
             expected=np.float32([section[key],section["y"],section["z"]])
-            require(np.array_equal(point,adjacent) and np.allclose(point,expected,rtol=0,atol=2.e-6),
-                    "trail/soil seam or terrain manifest disagrees with actual vertices")
+            require(np.allclose(boundaries[strip][z][index][:3],expected,rtol=0,atol=2.e-6),
+                    "trail/soil seam disagrees with terrain manifest")
     burial=ground-roots[:,1]
     require(np.isfinite(ground).all() and burial.min()>manifest["soilProfile"]["maxDisplacementMetres"]
             and np.all(np.array([node["tip"][1] for node in rig["nodes"]])>ground),
             "root fails to span actual meadow surface and relief envelope")
     print(f"ROOTS PASS: {len(roots)} crossing soil, burial {burial.min()*1000:.3f}.."
-          f"{burial.max()*1000:.3f} mm, {2*len(sections)} welded section ends")
+          f"{burial.max()*1000:.3f} mm, {4*len(sections)} welded section ends")
 
 
 def assets(scene):
@@ -212,12 +235,12 @@ def assets(scene):
             at = primitive["attributes"]
             mat=g["materials"][primitive["material"]]
             if mat["name"] not in wind_names:
-                if mesh["name"].startswith(("Sand_","MeadowL_","MeadowR_")):
+                if mesh["name"].startswith(("Sand_","ShoulderL_","ShoulderR_","MeadowL_","MeadowR_")):
                     require("COLOR_0" in at,"missing world-space ground tint")
                     color=array(at["COLOR_0"])
                     require(np.isfinite(color).all() and np.all((color>=0)&(color<=1)),
                             "ground tint outside linear vertex colour range")
-                    if mesh["name"].startswith("Sand_"):
+                    if mesh["name"].startswith(("Sand_","ShoulderL_","ShoulderR_")):
                         position = array(at["POSITION"])
                         uv = array(at["TEXCOORD_0"])
                         tile = np.asarray(mat["extras"]["aiverseMacro"]["tileMetres"],dtype=np.float32)
@@ -253,7 +276,7 @@ def assets(scene):
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
     profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
-    require(len(profiles) == 5 and [x["mode"] for x in profiles].count("granular") == 1
+    require(len(profiles) == 6 and [x["mode"] for x in profiles].count("granular") == 2
             and [x["mode"] for x in profiles].count("normalHeight") == 4, "import profiles")
     for profile in profiles:
         if profile["mode"] == "granular":
@@ -293,7 +316,7 @@ def captures(folder, cameras):
             stem = folder/("%02d-%s"%(i, mode))
             report = read(stem.with_suffix(".json"))
             require(report.get("complete") is True, "incomplete native report "+str(stem))
-            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 5,
+            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 6,
                     "invalid MACRO import / mode "+str(stem))
             require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu"
                     and report.get("windRigMaterials")==3 and report.get("windRigNodes",0)>3000,
