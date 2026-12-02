@@ -142,9 +142,14 @@ inline constexpr const char* kMacroFocusFar=R"(
     if(!(halfHeight>0.0))RETURN(center);
     float sharpRange=clamp(2.0*halfHeight*lens.w,lens.z,1e8);
     float maxRadius=cap*sqrt(clamp(focus.y/halfHeight,0.0,1.0));
+    if(plane.y>0.0)maxRadius*=1.0-smoothstep(plane.y*0.5,plane.y,halfHeight);
+    if(!(maxRadius>=0.25))RETURN(center);
     float d=TEX1(clamp(centerUV+TDIR(source.xy),lo,hi)).r;
     float centerDistance=macroFocusViewDepth(clamp(d,0.0,1.0),depthInfo);
-    float radius=maxRadius*macroFocusFarCoc(centerDistance,protectedDistance,sharpRange);
+    // Signed axial distance to z=focus+slope*y, evaluated at this texel's
+    // own view-space height. s is screen-up and TUV maps either backend origin.
+    float centerY=(TUV(centerUV).y*2.0-1.0)*(depthInfo.z>0.5?1.0:centerDistance)/lens.y;
+    float radius=maxRadius*macroFocusFarCoc(centerDistance,protectedDistance+plane.x*centerY,sharpRange);
     // Preserve foreground and the focal plane EXACTLY, not just with
     // reduced weight. Background taps may never bleed into these pixels.
     if(!(radius>=0.25))RETURN(center);
@@ -179,7 +184,8 @@ inline constexpr const char* kMacroFocusFar=R"(
         vec2 tapUV=(tapIndex+vec2(0.5))*px.xy;
         float tapDepth=TEX1(clamp(tapUV+TDIR(source.xy),lo,hi)).r;
         float tapDistance=macroFocusViewDepth(clamp(tapDepth,0.0,1.0),depthInfo);
-        float coc=macroFocusFarCoc(tapDistance,protectedDistance,sharpRange);
+        float tapY=(TUV(tapUV).y*2.0-1.0)*(depthInfo.z>0.5?1.0:tapDistance)/lens.y;
+        float coc=macroFocusFarCoc(tapDistance,protectedDistance+plane.x*tapY,sharpRange);
         if(!(coc>0.0))continue;
         float sampleOffset=disk?length(tapIndex-centerIndex):offset;
         float reach=clamp(maxRadius*coc-sampleOffset+1.0,0.0,1.0)*coc;

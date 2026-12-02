@@ -27,7 +27,18 @@ struct MacroFocusSettings {
     MacroBokehMode bokehMode=MacroBokehMode::AdaptiveDisk; // bounded deterministic disk gather
     MacroBokehBudget bokehBudget=MacroBokehBudget::Automatic;
     float bokehTargetGpuMs=16.67f; // completed scoped whole-view GPU time; 0 disables timing adaptation
+    // dz/dy of the focal plane in camera space. Zero preserves frontoparallel focus.
+    float focalPlaneSlope=0.f;
+    float fadeEndHalfHeightMetres=0.f; // zero keeps the authored range unrestricted
 };
+inline MacroFocusSettings automaticMacroFocusSettings() noexcept {
+    MacroFocusSettings s;
+    s.focalPlaneSlope=-.65f;
+    s.sharpRangeFraction=.14f;
+    s.fadeEndHalfHeightMetres=.18f;
+    s.minSharpRangeMetres=.00025f;
+    return s;
+}
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
         return std::isfinite(v)?std::clamp(v,lo,hi):fallback;
@@ -44,6 +55,8 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     if(uint8_t(s.bokehBudget)>uint8_t(MacroBokehBudget::Economy))s.bokehBudget=MacroBokehBudget::Automatic;
     s.bokehTargetGpuMs=std::isfinite(s.bokehTargetGpuMs)?
         (s.bokehTargetGpuMs<=0.f?0.f:std::clamp(s.bokehTargetGpuMs,4.f,50.f)):16.67f;
+    s.focalPlaneSlope=safe(s.focalPlaneSlope,-1.f,1.f,0.f);
+    s.fadeEndHalfHeightMetres=safe(s.fadeEndHalfHeightMetres,0.f,1000.f,0.f);
     return s;
 }
 struct MacroFocusPlan {
@@ -52,6 +65,7 @@ struct MacroFocusPlan {
     float focusDistance=0,projectionY=0,radiusCapPixels=0;
     float fullBlurHalfHeight=0,sharpFraction=0,minSharpRange=0;
     float referenceRadiusPixels=0,referenceSharpRange=0;
+    float fadeEndHalfHeightMetres=0;
 };
 struct MacroFocusAtDistance {
     float radiusPixels=0,sharpRange=0;
@@ -64,7 +78,9 @@ inline MacroFocusAtDistance macroFocusAtDistance(const MacroFocusPlan& plan,floa
     const double zoom=std::sqrt(std::clamp(double(plan.fullBlurHalfHeight)/halfHeight,0.,1.));
     const double range=std::clamp(2.*halfHeight*plan.sharpFraction,
         double(plan.minSharpRange),1e8);
-    return {float(plan.radiusCapPixels*zoom),float(range)};
+    const double t=plan.fadeEndHalfHeightMetres>0.f ?
+        std::clamp((plan.fadeEndHalfHeightMetres-halfHeight)/(.5*plan.fadeEndHalfHeightMetres),0.,1.):1.;
+    return {float(plan.radiusCapPixels*zoom*t*t*(3.-2.*t)),float(range)};
 }
 inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSettings settings,
         float depthNear,float depthFar) noexcept {
@@ -85,6 +101,7 @@ inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSett
     p.fullBlurHalfHeight=settings.fullBlurHalfHeightMetres;
     p.sharpFraction=settings.sharpRangeFraction;p.minSharpRange=settings.minSharpRangeMetres;
     if(!(p.radiusCapPixels>0.f))return {};
+    p.fadeEndHalfHeightMetres=settings.fadeEndHalfHeightMetres;
     const auto reference=macroFocusAtDistance(p,distance);
     if(!(reference.sharpRange>0.f))return {};
     p.referenceRadiusPixels=reference.radiusPixels;p.referenceSharpRange=reference.sharpRange;

@@ -41,6 +41,7 @@ bool prismaOptIn(const char* key) {
     const char* flag = std::getenv(key);
     if (std::strcmp(key, "AIVERSE_PRISMA_DOF") == 0 ||
         std::strcmp(key, "AIVERSE_PRISMA_MOTION_BLUR") == 0 ||
+        std::strcmp(key, "AIVERSE_PRISMA_MACRO_FOCUS") == 0 ||
         std::strcmp(key, "AIVERSE_PRISMA_TEMPORAL") == 0)
         return !(flag && std::strcmp(flag, "0") == 0);
     return flag && std::strcmp(flag, "1") == 0;
@@ -82,8 +83,8 @@ struct DepthOfFieldU {
     float px[4], p0[4], depthInfo[4], focusInfo[4];
 };
 const char* kDepthOfFieldFields[] = {"px", "p0", "depthInfo", "focusInfo"};
-struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4];};
-const char* kMacroFocusFields[]={"px","depthInfo","lens","focus","source"};
+struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4],plane[4];};
+const char* kMacroFocusFields[]={"px","depthInfo","lens","focus","source","plane"};
 struct MotionBlurU {
     float px[4], p0[4], sun[4], depthInfo[4], tapInfo[4];
 };
@@ -1599,7 +1600,7 @@ gfx::PipelineHandle Prisma::program(Prog p) {
         const bool meter=p==kMacroFocusMeter;
         const std::string helpers=std::string(prisma::kMacroFocusHelpers)+
             (meter?"":prisma::kMacroFocusDiskTable);
-        Built b=buildProgram(kMacroFocusFields,5,7u,"",
+        Built b=buildProgram(kMacroFocusFields,6,7u,"",
             helpers.c_str(),meter?prisma::kMacroFocusMeter:prisma::kMacroFocusFar,1u<<1);
         gfx::ShaderDesc sd;
         sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
@@ -3578,7 +3579,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // history, and never apply a second blur over an authored LENS/DoF/tilt
     // effect. Only native-size HDR depth/colour grids are certified here.
     {
-        auto focusSettings=macro::MacroFocusSettings{};
+        auto focusSettings=macro::automaticMacroFocusSettings();
         focusSettings.enabled=prismaOptIn("AIVERSE_PRISMA_MACRO_FOCUS");
         if(const auto it=viewMacroFocus_.find(viewId_);it!=viewMacroFocus_.end())
             focusSettings=it->second;
@@ -3629,6 +3630,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
                 put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
                 put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
+                put(u.plane,focusSettings.focalPlaneSlope,focusSettings.fadeEndHalfHeightMetres,0,0);
                 put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,bokeh.compactSmallRadius?1.f:0.f);
                 // Temporal resolves colour onto the unjittered grid, but
                 // original D32 remains in current native sample positions.

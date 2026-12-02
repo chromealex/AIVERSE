@@ -60,6 +60,12 @@ static std::unique_ptr<Model> importMaterial(const std::string& material,std::ve
 }
 
 static void testMacroFocus(){
+    const auto defaults=automaticMacroFocusSettings();
+    assert(defaults.enabled&&defaults.focalPlaneSlope<0.f);
+    MacroFocusFrame defaultFrame{3,.012f,2.f,false,true};
+    const auto closeDefault=planMacroFocus(defaultFrame,defaults,.0001f,65.f);
+    assert(closeDefault.valid&&closeDefault.referenceRadiusPixels>1.f);
+    assert(macroFocusAtDistance(closeDefault,2.f).radiusPixels==0.f);
     MacroFocusFrame frame{0,1.f,50.f,true,true};
     MacroFocusSettings settings;
     assert(!planMacroFocus(frame,settings,-200.f,1000.f).valid);

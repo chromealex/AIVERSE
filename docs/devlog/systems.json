@@ -3620,7 +3620,7 @@
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
           "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C2a/b (в работе): проверка стабильности микротеней в демо песка. Запросы на тайлы реальных draw calls, локальная проекция и GPU-упаковка точных цветовых/служебных текстур в checked resolve. Реальный проход видимости и композиция остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): verify sand demo microshadow stability. Actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open."
+          "textEn": "Automatic close-up lens verification is in progress. Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): verify sand demo microshadow stability. Actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open."
         },
         {
           "status": "in-progress",
