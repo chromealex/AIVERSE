@@ -1,0 +1,5 @@
+rts: real postfx catalog/get/add/set SSR+RT PASS
+rts: MCP entity/component/GI/save/reopen PASS
+fps: real postfx catalog/get/add/set SSR+RT PASS
+fps: MCP entity/component/GI/save/reopen PASS
+Scene entity MCP PASS
