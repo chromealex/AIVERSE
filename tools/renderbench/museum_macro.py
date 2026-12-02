@@ -71,8 +71,8 @@ def bind_model(path, assets):
                     if extensions.get("KHR_texture_transform") != transform:
                         extensions["KHR_texture_transform"] = transform
                         changed = True
-            for binding in (normal, height):
-                binding["extensions"] = {"KHR_texture_transform": transform}
+            # MACRO height inherits the material UV and accepts a plain texture index.
+            normal["extensions"] = {"KHR_texture_transform": transform}
             used = doc.setdefault("extensionsUsed", [])
             if "KHR_texture_transform" not in used:
                 used.append("KHR_texture_transform")
