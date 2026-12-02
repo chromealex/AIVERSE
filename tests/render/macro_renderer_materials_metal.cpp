@@ -555,6 +555,25 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     auto off=normal2;off[0].macro={};off[0].macroDerivedHeightTex=-1;
     auto macro1=normal2;macro1[0].macro.maxDetail=1;
     auto macro3=normal2;macro3[0].macro.mode=macro::MaterialMode::Granular;macro3[0].macro.maxDetail=3;
+    {
+        const auto close=cameraAt(0,0,.002f);
+        const uint64_t automaticView=9001,disabledView=9002;
+        Prisma::MacroFocusSettings disabled;disabled.enabled=false;
+        prisma.setViewMacroFocus(disabledView,disabled);
+        const auto reference=captureView(dev,renderer,prisma,*model,&macro3,close,96,96,
+            disabledView,false,0,"default_lens_disabled",folder);
+        const auto automatic=captureView(dev,renderer,prisma,*model,&macro3,close,96,96,
+            automaticView,false,0,"default_lens_automatic",folder);
+        const char* global=std::getenv("AIVERSE_PRISMA_MACRO_FOCUS");
+        const bool lensEnabled=!global||std::strcmp(global,"0")!=0;
+        require(!reference.macroFocusEncoded&&automatic.macroFocusEncoded==lensEnabled&&
+                automatic.macroFocusAutoDepth==lensEnabled,
+                "fresh close-up view automatically encodes a depth-metered MACRO lens");
+        require(reference.depth==automatic.depth&&reference.hdr.pixels==automatic.hdr.pixels,
+                "default lens preserves native scene colour and depth");
+        prisma.retireView(disabledView);prisma.retireView(automaticView);
+        std::puts("[macro-materials] PASS automatic MACRO focus and explicit per-view off");std::fflush(stdout);
+    }
     require(macro::analyticSurfaceEnabled(macro3[0].macro)&&
             macro::residentHeightReliefTexture(dev,*model,macro3[0]).valid(),"composite grain+height admission");
     auto stale=normal2;stale[0].normalScale=.5f;
