@@ -49,7 +49,13 @@ def verify(args, fixture):
     if assignments.get("Turret") != material:
         raise ValueError("Missing assignment on the saved model")
 
-    graph = next(row["graph"] for row in invoke("texture_graph_templates")["templates"] if row["name"] == "macro_bark")
+    starters = invoke("macro_material_templates")["templates"]
+    bark = next(row for row in starters if row["name"] == "macro_bark")
+    if len({row["name"] for row in starters}) != len(starters):
+        raise ValueError("Duplicate MACRO starter")
+    if any(row["profile"]["mode"] != "normalHeight" for row in starters):
+        raise ValueError("Invalid metric starter")
+    graph = bark["graph"]
     graph["size"] = 32
     name = "qa_bark_graph"
     invoke("texture_graph_validate", graph=graph)
@@ -62,7 +68,9 @@ def verify(args, fixture):
     for field, role in [(baked["normalMap"], "normal"), (baked["aiverseMacro"]["heightTexture"], "height")]:
         if field != f"content/textures/{name}/{role}.png" or not (fixture / field).is_file():
             raise ValueError(f"Missing baked {role} map")
-    return {"materialTileMetres": tile, "assignment": assignments, "bakedMaterial": baked}
+    if baked["aiverseMacro"]["tileMetres"] != bark["profile"]["tileMetres"]:
+        raise ValueError("Baked tile differs from the native starter")
+    return {"starters": [row["name"] for row in starters], "materialTileMetres": tile, "assignment": assignments, "bakedMaterial": baked}
 
 
 if __name__ == "__main__":

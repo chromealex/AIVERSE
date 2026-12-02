@@ -997,6 +997,21 @@ void registerMaterialOps(Workspace& ws) {
     });
     add("texture_graph_catalog","Native typed procedural CPU node catalog.",R"({"type":"object"})",[](const Json&){return render::texture_graph::describeCatalog();});
     add("texture_graph_templates","Validated native PBR starter graph documents.",R"({"type":"object"})",[](const Json&){Json r=okJson();r.set("templates",render::texture_graph::templates());return r;});
+    add("macro_material_templates", "List editable native MACRO starter graphs with validated metric tile and displacement profiles.", R"({"type":"object","properties":{}})", [](const Json&) {
+        const auto templates = render::texture_graph::templates();
+        Json compatible = Json::array();
+        for (const auto& entry : templates.items()) {
+            Json profile;
+            if (render::macro::surfaceGraphProfile(render::texture_graph::compile(entry["graph"]), profile)) {
+                Json row = entry;
+                row.set("profile", std::move(profile));
+                compatible.push(std::move(row));
+            }
+        }
+        Json result = okJson();
+        result.set("templates", std::move(compatible));
+        return result;
+    });
     add("texture_graph_list","List saved texture graph documents.",R"({"type":"object"})",[graphPath](const Json&){
         auto dir=graphPath("placeholder").parent_path();std::vector<std::string> names;
         if(fs::exists(dir))for(const auto& e:fs::directory_iterator(dir))if(!e.is_symlink()&&e.is_regular_file()&&e.path().extension()==".json"&&render::texture_graph::safeId(e.path().stem().string()))names.push_back(e.path().stem().string());
