@@ -89,9 +89,10 @@ void particleMixCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& pris
         if(percent!=50)continue;
         require(nearResult.depth!=a.depth&&nearResult.depth!=b.depth,"interior mixture changes both actual relief controls");
         // A 1.2 km orthographic depth range cannot resolve all micrometre
-        // differences. Use the same chart in a tight perspective frustum for D32.
-        Camera depthCamera=close;depthCamera.ortho=false;depthCamera.distance=.035f;
-        depthCamera.fovY=.70f;depthCamera.zNear=.01f;depthCamera.zFar=.15f;
+        // differences. Use a tight perspective frustum. The .35 mm smallest grain
+        // spans over 8 pixels here, exercising fully resolved grain assignment.
+        Camera depthCamera=close;depthCamera.ortho=false;depthCamera.distance=.015f;
+        depthCamera.fovY=.70f;depthCamera.zNear=.006f;depthCamera.zFar=.15f;
         const auto depthA=render("direct-a",depthCamera,"relief");
         const auto depthB=render("direct-b",depthCamera,"relief");
         const auto depthMix=render(name,depthCamera,"relief");
