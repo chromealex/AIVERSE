@@ -52,28 +52,50 @@ struct MacroReviewHud {
             for(const auto& primitive:model.meshes[size_t(node.mesh)].primitives){
                 if(primitive.material<0||size_t(primitive.material)>=model.materials.size())return reject("invalid material");
                 const auto& m=model.materials[size_t(primitive.material)];
-                const auto& p=m.macro;
-                if(p.mode!=macro::MaterialMode::Granular)continue;
-                if(node.skin>=0||primitive.morphTargets||m.shaderGraph||m.alpha!=AlphaMode::Opaque||m.transparent)
+                const auto& mix=m.macroParticleMix;
+                const Material* partner=mix.material>=0&&size_t(mix.material)<model.materials.size()&&mix.fraction>0.f
+                    ?&model.materials[size_t(mix.material)]:nullptr;
+                const auto granular=[](const Material& mat){return mat.macro.mode==macro::MaterialMode::Granular;};
+                if(!granular(m)&&(!partner||!granular(*partner)))continue;
+                const auto supported=[](const Material& mat){
+                    return !mat.shaderGraph&&mat.alpha==AlphaMode::Opaque&&!mat.transparent;
+                };
+                if(node.skin>=0||primitive.morphTargets||!supported(m)||
+                   (partner&&(!supported(*partner)||partner->doubleSided!=m.doubleSided)))
                     return reject("unsupported dynamic or nonopaque granular source");
-                const double cell=p.grain.cellMetres,density=p.density;
-                const double scale=std::abs(double(m.uvScale.x)*m.uvScale.y*p.tileMetresU*p.tileMetresV);
-                if(!std::isfinite(cell)||cell<=0||!std::isfinite(density)||density<0||density>1||
-                    !std::isfinite(scale)||scale<=0||!std::isfinite(m.uvRotation))
-                    return reject("invalid metric material");
-                const double sites=density/(cell*cell);
-                if(!std::isfinite(sites))return reject("invalid site density");
+                const auto chartScale=[](const Material& mat){
+                    return std::abs(double(mat.uvScale.x)*mat.uvScale.y*mat.macro.tileMetresU*mat.macro.tileMetresV);
+                };
+                const auto& reference=granular(m)?m:*partner;
+                const double scale=chartScale(reference);
+                // Both layers use source UV0, but each may have a different
+                // physical chart area. Express both rates on one reference chart.
+                const auto rate=[&](const Material& mat){
+                    if(!granular(mat))return 0.;
+                    const double cell=mat.macro.grain.cellMetres,density=mat.macro.density,uvScale=chartScale(mat);
+                    if(!std::isfinite(cell)||cell<=0||!std::isfinite(density)||density<0||density>1||
+                       !std::isfinite(uvScale)||uvScale<=0||!std::isfinite(mat.uvRotation))return -1.;
+                    return density/(cell*cell)*uvScale/scale;
+                };
+                const double sites=rate(m),second=partner?rate(*partner):0.;
+                if(!std::isfinite(scale)||scale<=0||!std::isfinite(sites)||sites<0||
+                   !std::isfinite(second)||second<0)return reject("invalid granular chart rate");
                 const size_t first=primitive.firstIndex,count=primitive.indexCount;
                 if(first>model.indices.size()||count>model.indices.size()-first||count%3)
                     return reject("invalid source indices");
                 if(count/3>maxSourceTriangles-source.size())return reject("granular snapshot exceeds 100k triangles");
                 for(size_t i=first;i<first+count;i+=3){
                     macro::GrainEstimateTriangle t;std::array<float2,3> uv{};
+                    if(partner)t.mixedSitesPerChartM2.emplace();
                     for(size_t j=0;j<3;++j){
                         const auto index=model.indices[i+j];
                         if(index>=model.vertices.size())return reject("invalid vertex");
                         const auto& v=model.vertices[index];
                         t.points[j]=point(world.transformPoint(v.pos));uv[j]=v.uv;
+                        if(partner){
+                            const double weight=mix.fraction*(mix.vertexAlpha?double(v.color>>24)/255.:1.);
+                            (*t.mixedSitesPerChartM2)[j]=(1.-weight)*sites+weight*second;
+                        }
                         if(!macro::estimateFinite(t.points[j])||!std::isfinite(uv[j].x)||!std::isfinite(uv[j].y))
                             return reject("nonfinite granular chart");
                     }
@@ -83,6 +105,8 @@ struct MacroReviewHud {
                     const double vx=double(uv[2].x)-uv[0].x,vy=double(uv[2].y)-uv[0].y;
                     t.chartArea=.5*std::abs(ux*vy-uy*vx)*scale;
                     t.sitesPerChartM2=sites;t.doubleSided=m.doubleSided;
+                    if(t.mixedSitesPerChartM2&&std::all_of(t.mixedSitesPerChartM2->begin(),
+                       t.mixedSitesPerChartM2->end(),[](double rate){return rate==0.;}))continue;
                     if(!std::isfinite(t.chartArea))return reject("nonfinite chart area");
                     if(t.chartArea>0)source.push_back(t);
                 }

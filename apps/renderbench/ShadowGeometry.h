@@ -52,6 +52,12 @@ inline void appendReviewGroundGeometry(render::StaticShadowGeometry& out,const r
             matched=true;
             if(m.macro.mode!=render::macro::MaterialMode::Off)
                 relief=std::max(relief,m.macro.maxDisplacementMetres);
+            const int second=m.macroParticleMix.material;
+            if(m.macroParticleMix.fraction>0.f&&second>=0&&size_t(second)<model.materials.size()){
+                const auto& partner=model.materials[size_t(second)].macro;
+                if(partner.mode!=render::macro::MaterialMode::Off)
+                    relief=std::max(relief,partner.maxDisplacementMetres);
+            }
         }
         if(!matched)throw std::runtime_error("review ground material missing: "+name);
         const float lift=std::max(0.f,relief-minimumClearance);

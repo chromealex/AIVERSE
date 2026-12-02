@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <span>
 
 namespace aiverse::render::macro {
@@ -19,6 +20,7 @@ struct GrainEstimateTriangle {
     double chartArea=0; // transformed UV area times authored tile metres squared
     double sitesPerChartM2=0;
     bool doubleSided=false;
+    std::optional<std::array<double,3>> mixedSitesPerChartM2;
 };
 struct GrainEstimateView {
     EstimatePoint eye{},right{1,0,0},up{0,1,0},forward{0,0,-1};
@@ -64,6 +66,8 @@ inline GrainFrustumEstimate estimateGrainsInFrustum(std::span<const GrainEstimat
     GrainFrustumEstimate result;result.valid=true;
     for(const auto& t:triangles){
         if(!std::isfinite(t.chartArea)||!std::isfinite(t.sitesPerChartM2)||t.chartArea<0||t.sitesPerChartM2<0)return {};
+        if(t.mixedSitesPerChartM2)
+            for(double rate:*t.mixedSitesPerChartM2)if(!std::isfinite(rate)||rate<0)return {};
         for(auto p:t.points)if(!estimateFinite(p))return {};
         if(t.chartArea==0)continue;
         const auto n=estimateCross(t.points[1]-t.points[0],t.points[2]-t.points[0]);
@@ -124,7 +128,21 @@ inline GrainFrustumEstimate estimateGrainsInFrustum(std::span<const GrainEstimat
         }
         const double area=t.chartArea*fraction;
         result.chartAreaM2+=area;result.worldAreaM2+=worldArea*fraction;
-        result.expectedSites+=area*t.sitesPerChartM2;
+        if(t.mixedSitesPerChartM2){
+            const auto& rates=*t.mixedSitesPerChartM2;
+            const auto rate=[&](const Vertex& p){
+                return std::max(0.,rates[0]*(1.-p.u-p.v)+rates[1]*p.u+rates[2]*p.v);
+            };
+            // Coverage is affine in the source chart; the exact mean over a
+            // clipped fan triangle is the arithmetic mean of its corner rates.
+            const double first=rate(a[0]);
+            for(size_t i=1;i+1<count;++i){
+                const auto& b=a[i];const auto& c=a[i+1];
+                const double uvAreaFraction=std::abs((b.u-a[0].u)*(c.v-a[0].v)-
+                                                      (b.v-a[0].v)*(c.u-a[0].u));
+                result.expectedSites+=t.chartArea*uvAreaFraction*(first+rate(b)+rate(c))/3.;
+            }
+        }else result.expectedSites+=area*t.sitesPerChartM2;
         // NDC square has area 4; sum projected triangle footprints. This is
         // not unique covered pixels (overlapping triangles can double count).
         result.projectedPixels+=std::abs(screenSum)*.125*double(v.width)*double(v.height);

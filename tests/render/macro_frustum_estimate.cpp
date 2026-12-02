@@ -50,6 +50,12 @@ int main(){
     assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
     std::reverse(layered.begin(),layered.end());
     assert(close(estimateGrainsInFrustum(layered,v).centreChartMetres,.002));
+    // Near clipping removes a low-density corner. Simply averaging the
+    // uncut corners would incorrectly return 0.75 instead of 0.875 sites.
+    v.nearMetres=.5;v.tanX=v.tanY=4.;
+    cut.mixedSitesPerChartM2=std::array<double,3>{0.,3.,0.};
+    e=estimateGrainsInFrustum(std::span(&cut,1),v);
+    assert(e.valid&&close(e.expectedSites,.875));
     v.nearMetres=std::numeric_limits<double>::quiet_NaN();assert(!estimateGrainsInFrustum(micro,v).valid);
     std::puts("MACRO frustum area, clipping, expected sites and projected footprint PASS");
 }

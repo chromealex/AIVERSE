@@ -510,7 +510,11 @@ struct Bench {
                 report.set("macroMode",Json::string(macroMode));
                 // beginScene resets auto admission; apply it per frame below.
                 if(macroMode=="off")for(auto& material:model->materials){
+                    // The particle field uses the authored chart even in the
+                    // base PBR comparison. Keep the two endpoint masks registered.
+                    const auto tileU=material.macro.tileMetresU,tileV=material.macro.tileMetresV;
                     material.macro=macro::MaterialProfile{};
+                    material.macro.tileMetresU=tileU;material.macro.tileMetresV=tileV;
                     material.macroDerivedHeightTex=-1;
                 }
                 report.set("macroThinMaterials",Json::number(int64_t(std::count_if(

@@ -361,7 +361,7 @@ def build(out):
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
-                      cellMetres=.00055,seed=315876)
+                      cellMetres=.00020,seed=315876)
     materials[mixed]["extras"]["aiverseMacroParticleMix"]=particle_mix
     leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
                         maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
