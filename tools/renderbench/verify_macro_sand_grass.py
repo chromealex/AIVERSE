@@ -342,6 +342,13 @@ def check_tree(scene, model, recipe, manifest, array):
         require(resolved==sprigs["count"],"missing native sprig placements")
     cones=tree.get("seedCones")
     if cones:
+        full = read(scene/"scene-cone-review.json")
+        mobile = read(scene/"scene-cone-mobile.json")
+        post = full["postfx"]
+        expected_post = dict(post, physicalSky=dict(post["physicalSky"], godRays=False))
+        require(full["postfx"]["physicalSky"]["godRays"] and
+                mobile == dict(full, width=960, height=540, postfx=expected_post),
+                "mobile cone recipe must preserve cameras, maps, shadows, clouds and post effects")
         primitive=model["meshes"][nodes[cones["node"]]["mesh"]]["primitives"][0]
         cone_vertices=array(primitive["attributes"]["POSITION"])
         require(len(cone_vertices)==3*cones["triangles"] and np.all(np.isfinite(cone_vertices)) and
