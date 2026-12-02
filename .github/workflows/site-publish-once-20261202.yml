@@ -1,4 +1,4 @@
-name: One-time site publication 2026-12-02
+name: Site publication — WebGL recovery 2026-12-02
 on:
   push:
     branches: [feature/aiv20261202_site_publish_runner]
