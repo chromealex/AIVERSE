@@ -24,6 +24,10 @@ PEDESTAL_H = 0.12                                   # MetaHumans stand on low ro
 # Per-package VIVID look values (HumanAppearance keys; empty = the export's own look under VIVID BRDFs).
 LOOKS = {"ada": {"skin.roughness": 0.55, "eyes.tearFilm": 0.8}, "taro": {"skin.roughness": 0.6},
          "bo": {"skin.roughness": 0.58}, "bruce": {"skin.roughness": 0.66, "hair.gray": 0.15}}
+for name in ("ada", "taro"):
+    LOOKS[name].update({"eyes.bakedIris": 1.0, "eyes.depth": 0.003, "eyes.roughness": 0.24,
+                        "eyes.tearFilm": 0.60, "hair.roughness": 0.78, "hair.coverage": 1.08,
+                        "hair.cutoff": 0.44, "hair.shine": 0.28})
 ARC_CENTRE = (6.2, -1.7)          # (u, v): the key light hangs above it; busts face it
 ARC_RADIUS = 2.75
 ARC_ANGLES = (-51.0, -17.0, 17.0, 51.0)

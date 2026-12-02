@@ -35,6 +35,21 @@ def bind_model(path, assets):
             normal = texture(doc, path.parent, assets / (prefix + "_normal.png"))
             height = texture(doc, path.parent, assets / (prefix + "_height.png"))
             profile = grass_profile(height) if grass else soil_profile(height)
+            if grass:
+                maps = assets / "specimens"
+                pbr = mat["pbrMetallicRoughness"]
+                for key, file in (("baseColorTexture", "grass_albedo.png"), ("metallicRoughnessTexture", "grass_orm.png")):
+                    info = texture(doc, path.parent, maps / file)
+                    if pbr.get(key) != info:
+                        pbr[key] = info
+                        changed = True
+                transmission = mat.setdefault("extras", {}).setdefault("aiverseSubsurface", {})
+                for key, value in {"preset": "grass", "mode": "thin", "thinTransmission": .50,
+                                   "thickness": .00016, "thicknessChannel": "r",
+                                   "thicknessTexture": texture(doc, path.parent, maps / "grass_thickness.png")}.items():
+                    if transmission.get(key) != value:
+                        transmission[key] = value
+                        changed = True
             if name == "Soil":
                 # The canonical pigment and roughness follow the same grains as the height field.
                 pbr = mat["pbrMetallicRoughness"]
@@ -99,6 +114,8 @@ def bind_scene(scene, recipe, assets):
     primary = scene / recipe["model"]
     if primary.suffix == ".gltf" and bind_model(primary, assets):
         recipe["macroMode"] = "auto"
+        recipe["macroShadowRadius"] = recipe["macroShadowMinRadius"] = 14.0
+        recipe["macroShadowPrecision"] = {"lateralMetres": 1.0, "nearMetres": 28.0, "farMetres": 9.0, "biasTexels": 0.65}
     landscape = scene / "landscape.gltf"
     if landscape.exists():
         bind_model(landscape, assets)
@@ -107,3 +124,15 @@ def bind_scene(scene, recipe, assets):
             path = scene / model["path"]
             if path.suffix == ".gltf":
                 bind_model(path, assets)
+
+
+def bind_planter_details(scene, recipe, assets):
+    """Metric static soil and blade samples at the base of the living central tree."""
+    dest = scene / "specimens"
+    shutil.copytree(assets / "specimens", dest, dirs_exist_ok=True)
+    offsets = {"soil-relief": [.25, .30, .25], "meadow-blade": [.32, .30, .29]}
+    models = recipe["models"]
+    for name, position in offsets.items():
+        key = "macro-" + name
+        if not any(model.get("id") == key for model in models):
+            models.append({"id": key, "path": f"specimens/{name}.gltf", "translation": position, "bake": False})

@@ -53,7 +53,9 @@
     "tools/renderbench/museum_rooms/__init__.py",
     "tools/renderbench/museum_rooms/range__vivid_studio.py",
     "tools/renderbench/museum_showcase.py",
-    "tools/renderbench/museum_textures.py"
+    "tools/renderbench/museum_textures.py",
+    "tools/renderbench/museum_rooms/corridor.py",
+    "tools/renderbench/terra_ground_graph.py"
   ],
   "traits": {
     "editable": false,
@@ -188,5 +190,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-review-20261203/review.json"
+  ]
 }

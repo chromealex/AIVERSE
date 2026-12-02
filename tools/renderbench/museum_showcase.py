@@ -567,15 +567,13 @@ TERRAIN_PBR = ("grass_basecolor_repeat.png", "forest_floor_basecolor_repeat.png"
 
 
 def terra_ground_material():
-    """Textured ground (engine package terrain-pbr, AIVERSE-PACKAGES, MIT): AIVERSE_MUSEUM_TERRAIN_PBR = folder with
-    its textures; they are copied to scene/terra-pbr and the graph terra-ground-graph.json is written. Without the
-    package the tiles keep their weight colours (a plain ramp) - the scene still runs."""
-    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
-    if not src or not all(os.path.exists(os.path.join(src, f)) for f in TERRAIN_PBR):
-        print("museum: no terrain-pbr textures (AIVERSE_MUSEUM_TERRAIN_PBR unset or incomplete): untextured mountains")
-        return None
+    """Decode terrain layer weights with the optional PBR pack or the built-in landscape palette."""
     import shutil
     import terra_ground_graph
+    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
+    if not src or not all(os.path.isfile(os.path.join(src, f)) for f in TERRAIN_PBR):
+        terra_ground_graph.write(OUT / "terra-ground-graph.json")
+        return {"graph": "terra-ground-graph.json"}
     dst = OUT / "terra-pbr"
     dst.mkdir(parents=True, exist_ok=True)
     for f in TERRAIN_PBR:
@@ -620,9 +618,9 @@ def terra_recipe():
         # (terra-9: +40 M triangles and ~2x GPU in indoor views). Closed halls come from interiorVolumes.
         "hiddenInside": [{"center": [0.0, 0.0], "radius": round(A.R_W, 3), "y": [-2.0, round(A.ROOF_TOP - 0.4, 3)]}],
         "horizonCanopy": False,      # flat canopy cards read as dark blotches on the slopes (terra-7/8)
-        # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
-        "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
-        **({"material": terra_ground_material()} if os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR") else {}),
+        # Detailed ground (engine terrain patches + LOD): 8 m grid out to 3 km, then Horizon to ~6 km.
+        "terrainTiles": {"cellM": 512, "resolution": 65, "extentM": 3072},
+        "material": terra_ground_material(),
         "terraweaveForest": {
             "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
             # A real forest up to the museum (owner 2026-11-30: "the forest is only somewhere in the background"):
@@ -719,11 +717,7 @@ def build(with_strata=True):
     arch.add("AtriumFloor", A.atrium_floor(), M(arch, "floor"))
     arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
-    # Roof puddles reflect exactly (engine planar mirror, masked to the water film of roof_deck): sky colour,
-    # parapets, the drum rim, the forest and the ranges, with water Fresnel.
-    mirrors.append({"id": "roof-puddles", "center": [0.0, round(A.ROOF_TOP, 4), 0.0], "normal": [0, 1, 0], "up": [0, 0, 1],
-                    "size": [mt.ROOF_TILE, mt.ROOF_TILE], "tint": [0.95, 0.97, 1.0], "resolutionScale": 0.5,
-                    "maxDistance": 40, "mask": roof_tex[3]})
+    # The wet deck uses the material roughness, screen-space reflections and the rooftop probe.
     arch.add("RoofUnderside", slab, shell_m("white"))
     arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
@@ -962,15 +956,8 @@ def build(with_strata=True):
             # along the room, so it no longer reads as one central hotspot.
             lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=8.0,
                                shadowResolution=208, sourceRadius=0.35))
-            # speed-5 (Metal walk): the Luma Exact estimator traces one shadow ray per shadowed source per
-            # pixel, and this hall's 28 sources cost ~70 ms a frame when it fills the view. 7 sources a line at
-            # twice the intensity and twice the source radius (half the new spacing) give the same light and
-            # the same jittered soft penumbra with half the rays.
-            # Reach 6.5 m (was 8, intensity x1.25 for the floor): at 8 m they reached hall 5's plinths a floor
-            # below, where rays leaking past the slab printed noise (owner 2026-12-01).
-            # The two ceiling LED lines as Luma line lights: (was 14) shadowed sources each. Source radius 0.36 (half
-            # their spacing): Luma jitters each shadow ray over the source sphere per frame, so the 14 sources
-            # merge into one soft penumbra instead of 14 stacked hard copies (owner 2026-11-30: "square steps").
+            # Keep each shadow sample below the ceiling. The LED centres are 6 cm
+            # below the slab: a larger source samples through it into the STRATA hall.
             u_a, u_b = ROOM_U0 + 0.9, A.HALL_U1 - 0.9
             box_pts = [W(u, y, v) for u in (ROOM_U0 - 0.3, A.HALL_U1 + 0.3) for y in (-0.3, ROOM_H + 0.3) for v in (-ROOM_V - 0.3, ROOM_V + 0.3)]
             region = {"min": [round(min(p[k] for p in box_pts), 3) for k in range(3)],
@@ -978,7 +965,7 @@ def build(with_strata=True):
             HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
                 "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
                             "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 7, "floor": 1.0,
-                            "waveSpeed": 0.0, "radius": 6.5, "intensity": 2.25, "sourceRadius": 0.72,
+                            "waveSpeed": 0.0, "radius": 6.5, "intensity": 2.25, "sourceRadius": 0.045,
                             "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
             HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
@@ -1357,7 +1344,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # noise. Luma's screen-space light buffer is capped at 32-64 k pixels (1/8 of 1080p).
         "staticPointLightGrid": True, "staticPointShadows": True, "pointShadowResolution": 128,
         "staticLightCellSize": 1.5,
-        "dynamicGI": {"backend": "cpu", "origin": [-22, 0.5, -22], "dimensions": [19, 7, 19], "spacing": 2.5,
+        # The top probe centres stay below the slab, while the GI volume covers its underside.
+        "dynamicGI": {"backend": "cpu", "origin": [-22, -2.3, -22], "dimensions": [19, 7, 19], "spacing": 2.5,
                       "samples": 32, "distance": 24, "cascades": 1, "scroll": False, "cpuBudgetMs": 6,
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
@@ -1373,9 +1361,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
             "effects": [
-                # Contact occlusion where objects meet the floor and walls (owner, hall 3: the sphere floated): stronger
-                # than the 1.0 default, same radius.
-                {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.6, "power": 1.5},
+                # Keep contact darkening close to the plinths and avoid grazing-angle self-occlusion.
+                {"type": "ambientOcclusion", "radius": 0.42, "intensity": 1.0, "power": 1.1, "bias": 0.075},
                 # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
@@ -1570,6 +1557,10 @@ def add_streaming(r, with_strata):
                                  "releaseBehind": False},
                       "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3,
                       "releaseDelaySeconds": 6, "models": [model_id]})
+        # Materials is entered both from the atrium and through the back corridor.
+        # Box distance can prefetch its lamps and exhibits from either entrance.
+        if name == "materials":
+            cells[-1].pop("portal")
     if with_strata:
         th, fy = HALLS[4][1], HALLS[4][2]
         cell = next((c for c in cells if c["id"] == "hall-strata"), None)

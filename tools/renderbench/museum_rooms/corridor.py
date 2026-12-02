@@ -77,7 +77,8 @@ def build(hall, ctx):
     count = sum(g["count"] for g in groups)
     assert count == 1000, count
 
-    lo, hi = A.corridor_bounds()
+    # A lamp behind the doorway can still illuminate a visible surface in the next room.
+    lo, hi = A.corridor_bounds(max(g["radius"] for g in groups))
     region = {"min": lo, "max": hi}
     shadow_lo, shadow_hi = A.corridor_bounds(0.3)
     ctx.camera("Corridor-Lights", (u0 + 1.4, 1.65, 0.55), (u0 + 26.0, 1.5, -0.35), 62)

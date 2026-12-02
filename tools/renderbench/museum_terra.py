@@ -18,7 +18,7 @@ import os
 import shutil
 from pathlib import Path
 
-from museum_macro import bind_scene
+from museum_macro import bind_planter_details, bind_scene
 
 
 def main():
@@ -66,7 +66,10 @@ def main():
     else:
         print("museum: no TerraWeave export (scene/terra): the atrium opens without the tree and grass")
     s["models"] = models
-    bind_scene(Path(scene), s, Path(args.source) / "demos/museum/macro")
+    assets = Path(args.source) / "demos/museum/macro"
+    bind_scene(Path(scene), s, assets)
+    if os.path.isdir(root) and grass:
+        bind_planter_details(Path(scene), s, assets)
     walk = s.setdefault("walk", {})
     # --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
     if args.time_of_day:

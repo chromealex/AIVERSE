@@ -21,7 +21,8 @@
   "skills/editor/aiverse-human-creator/SKILL.md",
   "tests/vivid/human_appearance.cpp",
   "tests/vivid/human_hair_fringe.cpp",
-  "tools/renderbench/museum_rooms/range__vivid.py"
+  "tools/renderbench/museum_rooms/range__vivid.py",
+  "tools/vivid-dna-import/bake_materials.cjs"
  ],
  "traits": {
   "editable": false,
@@ -163,5 +164,7 @@
   "studio_panels": [],
   "studio_methods": []
  },
- "test_reports": []
+ "test_reports": [
+  "docs/evidence/museum-review-20261203/review.json"
+ ]
 }

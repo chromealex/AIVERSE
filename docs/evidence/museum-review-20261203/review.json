@@ -1,0 +1,81 @@
+{
+  "hardware": "Apple M3 Ultra, native Metal, full profile",
+  "doorway": {
+    "door-before": {
+      "frames": 120,
+      "maxMeanLumaStep": 95.95
+    },
+    "door-two-openings": {
+      "frames": 120,
+      "maxMeanLumaStep": 3.24
+    }
+  },
+  "roof": {
+    "before": {
+      "samples": 30,
+      "medianGpuMs": 57.785812500000006,
+      "medianSubmittedTriangles": 26484848.0
+    },
+    "after": {
+      "samples": 30,
+      "medianGpuMs": 55.222229,
+      "medianSubmittedTriangles": 13500096.0
+    }
+  },
+  "temporalNoise": {
+    "original": {
+      "wall": {
+        "grayStdDevMean": 0.947,
+        "frames": 12,
+        "roi": [
+          420,
+          48,
+          530,
+          93
+        ]
+      },
+      "plinth": {
+        "grayStdDevMean": 1.363,
+        "frames": 12,
+        "roi": [
+          297,
+          249,
+          331,
+          264
+        ]
+      }
+    },
+    "contained": {
+      "wall": {
+        "grayStdDevMean": 0.428,
+        "frames": 12,
+        "roi": [
+          420,
+          48,
+          530,
+          93
+        ]
+      },
+      "plinth": {
+        "grayStdDevMean": 0.516,
+        "frames": 12,
+        "roi": [
+          297,
+          249,
+          331,
+          264
+        ]
+      }
+    }
+  },
+  "eyes": {
+    "ada": [
+      "7dc4f76a58636a4822c3e076635fbaf540d412ffaf3e55f270ae4a07de6dfbef",
+      "e82f21d120435a624bebef8ec1243e42bba97a5eb6480e3b4e52cfe6ce7ebf6b"
+    ],
+    "taro": [
+      "04701f95fee705d8d247dea50b447ac7c444266c09a2612ee234148854f1ce07",
+      "ac2dae431e85fc9587184c09b12098da619301acca79c96cd9191768f8cf8964"
+    ]
+  }
+}

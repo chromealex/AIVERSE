@@ -231,24 +231,36 @@ def flat_sector(mesh, r0, r1, a0, a1, y, up=True, uv=planar_uv):
             mesh.quad(*q, n, [uv(p) for p in q])
 
 
+def _wall_v(y):
+    # The roof deck and its parapet each end on a horizontal panel joint.
+    if y >= ROOF_TOP:
+        return -0.5 * (y - ROOF_TOP) / (PARAPET - ROOF_TOP)
+    return (ROOF_TOP - y) / BLOCK_V
+
+
 def cyl_face(mesh, r, a0, a1, y0, y1, inward=True):
     """Vertical cylinder piece with smooth radial normals and block-panel uvs."""
     if y1 - y0 < 1e-6:
         return
     s = -1 if inward else 1
+    # Keep one continuous panel grid through the individual drum wedges.
+    repeats = round(TAU * r / (BLOCK_U / 2)) / 2
     ps = phis(a0, a1)
+    heights = [y0, ROOF_TOP, y1] if y0 < ROOF_TOP < y1 else [y0, y1]
     for b0, b1 in zip(ps, ps[1:]):
-        q = (polar(r, b0, y0), polar(r, b1, y0), polar(r, b1, y1), polar(r, b0, y1))
-        u0, u1 = b0 * r / BLOCK_U, b1 * r / BLOCK_U
-        mesh.quad(*q, [radial(b0, s), radial(b1, s), radial(b1, s), radial(b0, s)],
-                  ((u0, -y0 / BLOCK_V), (u1, -y0 / BLOCK_V), (u1, -y1 / BLOCK_V), (u0, -y1 / BLOCK_V)))
+        u0, u1 = b0 * repeats / TAU, b1 * repeats / TAU
+        for low, high in zip(heights, heights[1:]):
+            q = (polar(r, b0, low), polar(r, b1, low), polar(r, b1, high), polar(r, b0, high))
+            mesh.quad(*q, [radial(b0, s), radial(b1, s), radial(b1, s), radial(b0, s)],
+                      ((u0, _wall_v(low)), (u1, _wall_v(low)), (u1, _wall_v(high)), (u0, _wall_v(high))))
 
 
 def radial_face(mesh, a, r0, r1, y0, y1, facing):
-    """Vertical face along a radial line at angle a; facing = +1 (towards +phi) or -1."""
+    """Vertical end face of the roof opening, with whole panels across its width."""
     t = [-math.sin(a) * facing, 0.0, math.cos(a) * facing]
+    u1 = max(1, round((r1 - r0) / (BLOCK_U / 2))) / 2
     q = (polar(r0, a, y0), polar(r1, a, y0), polar(r1, a, y1), polar(r0, a, y1))
-    mesh.quad(*q, t, ((r0 / BLOCK_U, -y0 / BLOCK_V), (r1 / BLOCK_U, -y0 / BLOCK_V), (r1 / BLOCK_U, -y1 / BLOCK_V), (r0 / BLOCK_U, -y1 / BLOCK_V)))
+    mesh.quad(*q, t, ((0, _wall_v(y0)), (u1, _wall_v(y0)), (u1, _wall_v(y1)), (0, _wall_v(y1))))
 
 
 def box(sx, sy, sz, uv=0.5):
