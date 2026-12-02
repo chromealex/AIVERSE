@@ -1,0 +1,137 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build
+UpdateCTestConfiguration  from :/Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build/DartConfiguration.tcl
+Test project /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 554
+    Start 554: terraweave_flat_caverns_luma_metal
+
+554: Test command: /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build/aiverse_terraweave_mixed_luma_scene_metal_test "--flat-cave"
+554: Working Directory: /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build
+554: Test timeout computed to be: 100
+554: [gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+554: [metal-assets] libraries=0 sourceMisses=23 pipelines=27 pipelineFailures=0 archive=0 strict=0
+554: flat-cave volume revision=2 retained-source-bytes=20736 live-shard-scenes=1
+554: flat-cave phase=committed sample=0 current=1 triangles=118 external=112 gpu_ms=7.9455 cpu_submit_ms=5.85171 submit_to_idle_wall_ms=16.1328
+554: flat-cave phase=committed sample=1 current=1 triangles=118 external=112 gpu_ms=0.27325 cpu_submit_ms=0.67375 submit_to_idle_wall_ms=1.80158
+554: flat-cave phase=committed sample=2 current=1 triangles=118 external=112 gpu_ms=0.320583 cpu_submit_ms=0.851 submit_to_idle_wall_ms=3.07421
+554: flat-cave phase=committed sample=3 current=1 triangles=118 external=112 gpu_ms=0.371458 cpu_submit_ms=0.498417 submit_to_idle_wall_ms=1.48458
+554: flat-cave phase=committed sample=4 current=1 triangles=118 external=112 gpu_ms=0.666416 cpu_submit_ms=0.623583 submit_to_idle_wall_ms=2.43454
+554: flat-cave phase=committed sample=5 current=1 triangles=118 external=112 gpu_ms=0.506625 cpu_submit_ms=0.536167 submit_to_idle_wall_ms=1.69004
+554: flat-cave phase=committed sample=6 current=1 triangles=118 external=112 gpu_ms=0.371875 cpu_submit_ms=0.497125 submit_to_idle_wall_ms=1.69854
+554: flat-cave phase=committed sample=7 current=1 triangles=118 external=112 gpu_ms=0.429458 cpu_submit_ms=0.533708 submit_to_idle_wall_ms=2.30517
+554: flat-cave phase=committed sample=8 current=1 triangles=118 external=112 gpu_ms=0.396042 cpu_submit_ms=0.558583 submit_to_idle_wall_ms=2.27029
+554: flat-cave phase=committed sample=9 current=1 triangles=118 external=112 gpu_ms=0.386125 cpu_submit_ms=0.522041 submit_to_idle_wall_ms=1.84554
+554: flat-cave phase=committed sample=10 current=1 triangles=118 external=112 gpu_ms=0.290375 cpu_submit_ms=0.500125 submit_to_idle_wall_ms=2.07342
+554: flat-cave phase=committed sample=11 current=1 triangles=118 external=112 gpu_ms=0.35125 cpu_submit_ms=0.588209 submit_to_idle_wall_ms=2.20562
+554: flat-cave phase=committed sample=12 current=1 triangles=118 external=112 gpu_ms=0.288542 cpu_submit_ms=0.578792 submit_to_idle_wall_ms=2.01471
+554: flat-cave phase=committed sample=13 current=1 triangles=118 external=112 gpu_ms=0.267625 cpu_submit_ms=0.528375 submit_to_idle_wall_ms=1.61358
+554: flat-cave phase=committed sample=14 current=1 triangles=118 external=112 gpu_ms=0.2985 cpu_submit_ms=0.49375 submit_to_idle_wall_ms=1.97071
+554: flat-cave phase=committed sample=15 current=1 triangles=118 external=112 gpu_ms=0.289125 cpu_submit_ms=0.496125 submit_to_idle_wall_ms=1.80971
+554: flat-cave phase=committed sample=16 current=1 triangles=118 external=112 gpu_ms=0.3645 cpu_submit_ms=0.4875 submit_to_idle_wall_ms=2.00096
+554: flat-cave phase=committed sample=17 current=1 triangles=118 external=112 gpu_ms=0.344208 cpu_submit_ms=0.497041 submit_to_idle_wall_ms=1.59429
+554: flat-cave phase=committed sample=18 current=1 triangles=118 external=112 gpu_ms=0.586375 cpu_submit_ms=0.433625 submit_to_idle_wall_ms=1.97258
+554: flat-cave phase=committed sample=19 current=1 triangles=118 external=112 gpu_ms=0.3155 cpu_submit_ms=0.572209 submit_to_idle_wall_ms=2.20129
+554: flat-cave phase=committed sample=20 current=1 triangles=118 external=112 gpu_ms=0.55225 cpu_submit_ms=0.463833 submit_to_idle_wall_ms=1.74146
+554: flat-cave phase=committed sample=21 current=1 triangles=118 external=112 gpu_ms=0.292792 cpu_submit_ms=0.427959 submit_to_idle_wall_ms=1.746
+554: flat-cave phase=committed sample=22 current=1 triangles=118 external=112 gpu_ms=0.3725 cpu_submit_ms=0.517875 submit_to_idle_wall_ms=2.10167
+554: flat-cave phase=committed sample=23 current=1 triangles=118 external=112 gpu_ms=0.301417 cpu_submit_ms=0.451708 submit_to_idle_wall_ms=2.08254
+554: flat-cave phase=committed sample=24 current=1 triangles=118 external=112 gpu_ms=0.292667 cpu_submit_ms=0.428125 submit_to_idle_wall_ms=1.87146
+554: flat-cave phase=committed sample=25 current=1 triangles=118 external=112 gpu_ms=0.468542 cpu_submit_ms=0.507167 submit_to_idle_wall_ms=1.53971
+554: flat-cave phase=committed sample=26 current=1 triangles=118 external=112 gpu_ms=0.299458 cpu_submit_ms=0.445083 submit_to_idle_wall_ms=1.913
+554: flat-cave actual raster pixels=16384/16384
+554: flat-cave phase=stale-fallback sample=0 current=0 triangles=0 external=0 gpu_ms=0.0819582 cpu_submit_ms=0.107459 submit_to_idle_wall_ms=1.86667
+554: flat-cave phase=stale-fallback sample=1 current=0 triangles=0 external=0 gpu_ms=0.0546251 cpu_submit_ms=0.10175 submit_to_idle_wall_ms=0.756542
+554: flat-cave phase=stale-fallback sample=2 current=0 triangles=0 external=0 gpu_ms=0.0716667 cpu_submit_ms=0.074917 submit_to_idle_wall_ms=1.31446
+554: flat-cave phase=stale-fallback sample=3 current=0 triangles=0 external=0 gpu_ms=0.0563751 cpu_submit_ms=0.069125 submit_to_idle_wall_ms=0.673833
+554: flat-cave phase=stale-fallback sample=4 current=0 triangles=0 external=0 gpu_ms=0.0868749 cpu_submit_ms=0.044292 submit_to_idle_wall_ms=1.57471
+554: flat-cave phase=stale-fallback sample=5 current=0 triangles=0 external=0 gpu_ms=0.0534167 cpu_submit_ms=0.069541 submit_to_idle_wall_ms=0.649833
+554: flat-cave phase=stale-fallback sample=6 current=0 triangles=0 external=0 gpu_ms=0.0681251 cpu_submit_ms=0.077791 submit_to_idle_wall_ms=1.43633
+554: flat-cave phase=stale-fallback sample=7 current=0 triangles=0 external=0 gpu_ms=0.0679998 cpu_submit_ms=0.071417 submit_to_idle_wall_ms=1.29375
+554: flat-cave phase=stale-fallback sample=8 current=0 triangles=0 external=0 gpu_ms=0.0887082 cpu_submit_ms=0.0545 submit_to_idle_wall_ms=1.30038
+554: flat-cave phase=stale-fallback sample=9 current=0 triangles=0 external=0 gpu_ms=0.0765 cpu_submit_ms=0.092375 submit_to_idle_wall_ms=1.87017
+554: flat-cave phase=stale-fallback sample=10 current=0 triangles=0 external=0 gpu_ms=0.05425 cpu_submit_ms=0.099792 submit_to_idle_wall_ms=1.53229
+554: flat-cave phase=stale-fallback sample=11 current=0 triangles=0 external=0 gpu_ms=0.059 cpu_submit_ms=0.057666 submit_to_idle_wall_ms=1.04967
+554: flat-cave phase=stale-fallback sample=12 current=0 triangles=0 external=0 gpu_ms=0.06375 cpu_submit_ms=0.0775 submit_to_idle_wall_ms=3.20108
+554: flat-cave phase=stale-fallback sample=13 current=0 triangles=0 external=0 gpu_ms=0.0612501 cpu_submit_ms=0.114666 submit_to_idle_wall_ms=1.07088
+554: flat-cave phase=stale-fallback sample=14 current=0 triangles=0 external=0 gpu_ms=0.053375 cpu_submit_ms=0.110875 submit_to_idle_wall_ms=0.673583
+554: flat-cave phase=stale-fallback sample=15 current=0 triangles=0 external=0 gpu_ms=0.0917085 cpu_submit_ms=0.083459 submit_to_idle_wall_ms=1.20663
+554: flat-cave phase=stale-fallback sample=16 current=0 triangles=0 external=0 gpu_ms=0.0713752 cpu_submit_ms=0.077541 submit_to_idle_wall_ms=1.22754
+554: flat-cave phase=stale-fallback sample=17 current=0 triangles=0 external=0 gpu_ms=0.073625 cpu_submit_ms=0.045583 submit_to_idle_wall_ms=1.05675
+554: flat-cave phase=stale-fallback sample=18 current=0 triangles=0 external=0 gpu_ms=0.0547916 cpu_submit_ms=0.133125 submit_to_idle_wall_ms=0.556792
+554: flat-cave phase=stale-fallback sample=19 current=0 triangles=0 external=0 gpu_ms=0.0742499 cpu_submit_ms=0.042125 submit_to_idle_wall_ms=1.19467
+554: flat-cave phase=stale-fallback sample=20 current=0 triangles=0 external=0 gpu_ms=0.0779582 cpu_submit_ms=0.064541 submit_to_idle_wall_ms=1.04279
+554: flat-cave phase=stale-fallback sample=21 current=0 triangles=0 external=0 gpu_ms=0.0762499 cpu_submit_ms=0.092542 submit_to_idle_wall_ms=1.09271
+554: flat-cave phase=stale-fallback sample=22 current=0 triangles=0 external=0 gpu_ms=0.0721249 cpu_submit_ms=0.181875 submit_to_idle_wall_ms=1.45575
+554: flat-cave phase=stale-fallback sample=23 current=0 triangles=0 external=0 gpu_ms=0.0756667 cpu_submit_ms=0.254084 submit_to_idle_wall_ms=1.32725
+554: flat-cave phase=stale-fallback sample=24 current=0 triangles=0 external=0 gpu_ms=0.075625 cpu_submit_ms=0.052333 submit_to_idle_wall_ms=1.23083
+554: flat-cave phase=stale-fallback sample=25 current=0 triangles=0 external=0 gpu_ms=0.0545001 cpu_submit_ms=0.099792 submit_to_idle_wall_ms=0.602708
+554: flat-cave phase=stale-fallback sample=26 current=0 triangles=0 external=0 gpu_ms=0.0680001 cpu_submit_ms=0.062833 submit_to_idle_wall_ms=1.39983
+554: flat-cave volume revision=3 retained-source-bytes=26496 live-shard-scenes=2
+554: flat-cave phase=recommitted sample=0 current=1 triangles=148 external=142 gpu_ms=0.297583 cpu_submit_ms=0.521542 submit_to_idle_wall_ms=2.07667
+554: flat-cave phase=recommitted sample=1 current=1 triangles=148 external=142 gpu_ms=0.262208 cpu_submit_ms=0.515125 submit_to_idle_wall_ms=2.05196
+554: flat-cave phase=recommitted sample=2 current=1 triangles=148 external=142 gpu_ms=0.350792 cpu_submit_ms=0.509417 submit_to_idle_wall_ms=1.98758
+554: flat-cave phase=recommitted sample=3 current=1 triangles=148 external=142 gpu_ms=0.232167 cpu_submit_ms=0.471416 submit_to_idle_wall_ms=1.76958
+554: flat-cave phase=recommitted sample=4 current=1 triangles=148 external=142 gpu_ms=0.328875 cpu_submit_ms=0.548958 submit_to_idle_wall_ms=1.75633
+554: flat-cave phase=recommitted sample=5 current=1 triangles=148 external=142 gpu_ms=0.266458 cpu_submit_ms=0.455791 submit_to_idle_wall_ms=1.70583
+554: flat-cave phase=recommitted sample=6 current=1 triangles=148 external=142 gpu_ms=0.368375 cpu_submit_ms=0.549458 submit_to_idle_wall_ms=2.15817
+554: flat-cave phase=recommitted sample=7 current=1 triangles=148 external=142 gpu_ms=0.228292 cpu_submit_ms=0.519708 submit_to_idle_wall_ms=1.54383
+554: flat-cave phase=recommitted sample=8 current=1 triangles=148 external=142 gpu_ms=0.329375 cpu_submit_ms=0.658875 submit_to_idle_wall_ms=1.84542
+554: flat-cave phase=recommitted sample=9 current=1 triangles=148 external=142 gpu_ms=0.233458 cpu_submit_ms=0.756208 submit_to_idle_wall_ms=2.30012
+554: flat-cave phase=recommitted sample=10 current=1 triangles=148 external=142 gpu_ms=0.23475 cpu_submit_ms=0.53225 submit_to_idle_wall_ms=1.90967
+554: flat-cave phase=recommitted sample=11 current=1 triangles=148 external=142 gpu_ms=0.233708 cpu_submit_ms=0.542167 submit_to_idle_wall_ms=2.31263
+554: flat-cave phase=recommitted sample=12 current=1 triangles=148 external=142 gpu_ms=0.269625 cpu_submit_ms=0.544292 submit_to_idle_wall_ms=1.95821
+554: flat-cave phase=recommitted sample=13 current=1 triangles=148 external=142 gpu_ms=0.250542 cpu_submit_ms=0.511709 submit_to_idle_wall_ms=1.48492
+554: flat-cave phase=recommitted sample=14 current=1 triangles=148 external=142 gpu_ms=0.486292 cpu_submit_ms=0.533125 submit_to_idle_wall_ms=2.26762
+554: flat-cave phase=recommitted sample=15 current=1 triangles=148 external=142 gpu_ms=0.349875 cpu_submit_ms=0.514958 submit_to_idle_wall_ms=1.60379
+554: flat-cave phase=recommitted sample=16 current=1 triangles=148 external=142 gpu_ms=0.280958 cpu_submit_ms=0.56625 submit_to_idle_wall_ms=1.69183
+554: flat-cave phase=recommitted sample=17 current=1 triangles=148 external=142 gpu_ms=0.280458 cpu_submit_ms=0.535416 submit_to_idle_wall_ms=1.6765
+554: flat-cave phase=recommitted sample=18 current=1 triangles=148 external=142 gpu_ms=0.3355 cpu_submit_ms=0.533542 submit_to_idle_wall_ms=1.79925
+554: flat-cave phase=recommitted sample=19 current=1 triangles=148 external=142 gpu_ms=0.365667 cpu_submit_ms=0.491916 submit_to_idle_wall_ms=1.94171
+554: flat-cave phase=recommitted sample=20 current=1 triangles=148 external=142 gpu_ms=0.361375 cpu_submit_ms=0.571875 submit_to_idle_wall_ms=1.77662
+554: flat-cave phase=recommitted sample=21 current=1 triangles=148 external=142 gpu_ms=0.323 cpu_submit_ms=0.52775 submit_to_idle_wall_ms=1.96892
+554: flat-cave phase=recommitted sample=22 current=1 triangles=148 external=142 gpu_ms=0.494583 cpu_submit_ms=0.518 submit_to_idle_wall_ms=2.40871
+554: flat-cave phase=recommitted sample=23 current=1 triangles=148 external=142 gpu_ms=0.290958 cpu_submit_ms=0.565708 submit_to_idle_wall_ms=1.48246
+554: flat-cave phase=recommitted sample=24 current=1 triangles=148 external=142 gpu_ms=0.332875 cpu_submit_ms=0.491333 submit_to_idle_wall_ms=1.73021
+554: flat-cave phase=recommitted sample=25 current=1 triangles=148 external=142 gpu_ms=0.30275 cpu_submit_ms=0.438834 submit_to_idle_wall_ms=1.90633
+554: flat-cave phase=recommitted sample=26 current=1 triangles=148 external=142 gpu_ms=0.252417 cpu_submit_ms=0.615416 submit_to_idle_wall_ms=2.16033
+554: [mixed-luma-scene] portable STRATA checked scene registration/receiver/status and refusal cases PASS
+1/2 Test #554: terraweave_flat_caverns_luma_metal ...   Passed    0.28 sec
+test 555
+    Start 555: terraweave_mixed_luma_scene_metal
+
+555: Test command: /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build/aiverse_terraweave_mixed_luma_scene_metal_test
+555: Working Directory: /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build
+555: Test timeout computed to be: 240
+555: [gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+555: receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+555: receiver pixels terrain=2 model=1 hits=12954 depthMismatch=0 maxD32=0 signedNegative=12835 authoredTerrain=12597 authoredModel=66 pigmentSpan=0.0644531
+555: receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+555: receiver pixels terrain=3 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+555: receiver pixels terrain=2 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+555: receiver pixels terrain=3 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+555: [metal-assets] libraries=0 sourceMisses=50 pipelines=54 pipelineFailures=0 archive=0 strict=0
+555: [mixed-luma-scene] portable STRATA checked scene registration/receiver/status and refusal cases PASS
+2/2 Test #555: terraweave_mixed_luma_scene_metal ....   Passed    0.30 sec
+
+The following tests passed:
+	terraweave_flat_caverns_luma_metal
+	terraweave_mixed_luma_scene_metal
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+Caverns       =   0.28 sec*proc (1 test)
+ECS           =   0.30 sec*proc (1 test)
+GPU           =   0.57 sec*proc (2 tests)
+LumaWeave     =   0.57 sec*proc (2 tests)
+Metal         =   0.57 sec*proc (2 tests)
+STRATA        =   0.30 sec*proc (1 test)
+TerraWeave    =   0.57 sec*proc (2 tests)
+
+Total Test time (real) =   1.35 sec
