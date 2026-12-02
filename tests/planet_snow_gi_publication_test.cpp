@@ -60,23 +60,30 @@ int main(){
     source->bodies.push_back(def);source->build();
     const auto original=source->corners;
     auto geometry=std::make_shared<game::Surface>(*source);
-    for(auto& h:geometry->corners)h=int16_t(h+16);
+    for(auto& h:geometry->corners)h=int16_t(h+1);
     const auto& cube=source->cubeOf(0);
     tw::PlanetSnowChord chord;
     for(int y=0;y<2;++y)for(int x=0;x<2;++x){
         const auto radius=def.radius+Fixed::fromRatio(geometry->corner(0,0,x,y),16);
         chord.top[size_t(y*2+x)]=tw::planetSnowPoint(cube.cornerDir(0,x,y)*radius);
-        chord.depthRaw[size_t(y*2+x)]=tw::planetSnowMeshOne;
+        chord.depthRaw[size_t(y*2+x)]=tw::planetSnowMeshOne/16;
     }
     auto cell=tw::buildPlanetSnowCellMesh(8,0,[&](uint32_t u,uint32_t v){
         const auto up=cube.dirFromFace(0,Fixed::fromRaw(u),Fixed::fromRaw(v));
-        const int64_t depth=(u&&v&&u<tw::planetSnowMeshOne&&v<tw::planetSnowMeshOne)?-Fixed::kOne/2:0;
+        const int64_t depth=(u&&v&&u<tw::planetSnowMeshOne&&v<tw::planetSnowMeshOne)?-Fixed::fromRatio(9,160).raw:0;
         return chord.sample(u,v,tw::planetSnowPoint(up),depth);
     });assert(cell);
     auto fine=std::make_shared<tw::PlanetSnowFineMeshSet>();fine->geometry=geometry;
     fine->triangleCount=cell->indices.size()/3;
     fine->bodies[0].emplace(tw::PlanetTrackKey{0,0,0},std::make_shared<const tw::PlanetSnowCellMesh>(std::move(*cell)));
     assert(fine->valid());
+    bool partial=false;
+    for(const auto& v:fine->bodies.at(0).begin()->second->vertices){
+        uint8_t alpha=0;
+        assert(render::macro::snowOpticalByteFromDepth(float(v.depthRaw)/tw::planetSnowMeshOne,{},alpha));
+        partial|=alpha>0&&alpha<255;
+    }
+    assert(partial);
     auto snow=std::make_shared<tw::PlanetSnowSurfaceSnapshot>();
     snow->geometry=geometry;snow->substrate=source;snow->fine=fine;snow->snowBodies.insert(0);
     auto dry=std::make_shared<tw::PlanetSnowSurfaceSnapshot>();dry->geometry=dry->substrate=source;
