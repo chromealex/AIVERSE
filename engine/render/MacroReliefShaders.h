@@ -109,7 +109,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     // The full-resolution linear red channel represents signed metres:
     // h = (2*r-1)*bound. Use integer texels, not implicit sampler LOD.
     ivec2 size=textureSize(heightTex,0);
-    if(any(lessThan(size,ivec2(2)))||any(greaterThan(size,ivec2(512))))return result;
+    if(any(lessThan(size,ivec2(2)))||any(greaterThan(size,ivec2(relief.x<0.5?2048:512))))return result;
     vec2 texels=vec2(size),pitchInv=texels/metric.xy;
     vec2 lattice=uv*texels;
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0)return result;
@@ -298,7 +298,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     // The full-resolution linear red channel represents signed metres:
     // h = (2*r-1)*bound. Use integer texels, not implicit sampler LOD.
     int2 size=int2(heightTex.get_width(),heightTex.get_height());
-    if(any(size<int2(2))||any(size>int2(512)))return result;
+    if(any(size<int2(2))||any(size>int2(relief.x<0.5f?2048:512)))return result;
     float2 texels=float2(size),pitchInv=texels/metric.xy;
     float2 lattice=uv*texels;
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return result;

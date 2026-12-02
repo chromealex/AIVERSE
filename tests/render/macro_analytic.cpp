@@ -718,6 +718,11 @@ int main(){
     normal.width=height.width=32;normal.height=height.height=64;
     normal.tex={101};height.tex={102};
     assert(resolvedHeightReliefTexture(reliefModel,relief)==height.tex);
+    normal.width=height.width=2048;normal.height=height.height=2048;
+    assert(resolvedHeightReliefTexture(reliefModel,relief)==height.tex);
+    normal.width=height.width=2049;
+    assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());
+    normal.width=height.width=32;normal.height=height.height=64;
     assert(heightReliefTextureSlot==13&&heightReliefTextureSlots==14&&heightReliefMaxCells==64);
     height.repeat=false;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.repeat=true;
     height.nearest=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.nearest=false;

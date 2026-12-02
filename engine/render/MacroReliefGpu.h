@@ -58,6 +58,8 @@ inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const M
         // the actual source, never to an arbitrary borrowed alias descriptor.
         normal=originalNormal;height=originalHeight;
     }
+    const int maxSide=(!derived && m.macro.mode==MaterialMode::NormalHeight)
+        ? int(maxExplicitReliefTextureSide) : int(maxNormalTileSide);
     if(!normal||!height||!normal->tex.valid()||!height->tex.valid()||
        !normal->repeat||!height->repeat||height->nearest!=derived||
        normal->virtualFallbackMaxDimension>0||height->virtualFallbackMaxDimension>0||
@@ -66,8 +68,8 @@ inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const M
        height->gpuNormalXY||height->gpuCompressed||height->importedLinearRadiance||
        height->proceduralLinearRadiance||
        (height->borrowedTexture&&!height->textureLease)||
-       height->width<2||height->height<2||height->width>int(maxNormalTileSide)||
-       height->height>int(maxNormalTileSide)||
+       height->width<2||height->height<2||height->width>maxSide||
+       height->height>maxSide||
        height->width!=normal->width||height->height!=normal->height)return {};
     if(derived&&(normal->nearest||normal->gpuCompressed||normal->gpuNormalXY||
        normal->importedLinearRadiance||normal->proceduralLinearRadiance||
