@@ -2175,3 +2175,10 @@ The Studio and MCP authoring stage targets the WorldScene manifest used by the c
 Native host integration will read the authored policy at scene submission. Complete native terrain and scene owners are required to replace resident tiles. Missing, disabled, stale or incompatible inputs keep the ordinary terrain.
 
 The next import check uses encoded author-supplied raster mip chains and the standard material image decoder. The PBR arrays and the MACRO import source share those exact decoded pixels. A failed layer must leave the preceding material publication usable.
+
+
+### Loading map material arrays
+
+The native render-thread owner loads packed base colour/AO, tangent normal/roughness and linear height from project-relative raster paths through `TerrainControlRasterPackage::load`. Each layer specifies every mip through 1×1. Layers share the same dimensions and are charged against the device allocation budget. The generation supplies both the PBR material and the source receipts for `buildTerrainMacroImport`. Its `streamedHeight(pageSize,gutter)` verifier checks physical page texels against the uploaded direct height. For an authored Texture Graph, compile the graph using its normal bindings and pass the result of `bakeTerrainControlGraphHeight` as the layer's height chain. Leave the corresponding height filenames empty.
+
+A corrupt file or failed upload produces no material publication. Keep the prior package active and release the candidate at a safe resource barrier with `shutdown(device,true)`. Release all source plans, materials and view leases before shutting down a published package. The package pins the upload and all draws to the device submission fence.
