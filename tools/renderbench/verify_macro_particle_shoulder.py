@@ -29,7 +29,8 @@ def capture(binary, scene, output, variant):
     if variant!="mixture":
         soil=mats[mixed]["extras"]["aiverseMacroParticleMix"]["material"]
         quartz=next(i for i,mat in enumerate(mats)
-                    if i!=mixed and mat.get("extras",{}).get("aiverseMacro",{}).get("mode")=="granular")
+                    if i!=mixed and mat.get("extras",{}).get("aiverseMacro")==mats[mixed]["extras"]["aiverseMacro"]
+                    and mat.get("pbrMetallicRoughness")==mats[mixed].get("pbrMetallicRoughness"))
         mats[mixed]=dict(mats[soil if variant=="pure-soil" else quartz],name=mats[mixed]["name"])
     (folder/"scene.gltf").write_text(json.dumps(model))
     manifest=read(scene/"asset-manifest.json")
