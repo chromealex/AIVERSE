@@ -128,9 +128,12 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Post effects window is catalog-driven (Text param mode, numbers, flags); not opened.",
-      "evidence": []
+      "status": "pass",
+      "note": "The built native Studio opened its Post FX panel, added the effect, disabled and re-enabled it via the panel controls.",
+      "evidence": [
+        "docs/evidence/museum-native-panels-and-blend-20261202.json",
+        "apps/studio-web/src/panels/PostFxPanel.tsx"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -234,6 +237,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-runtime-verified-20261202.json"
+    "docs/evidence/museum-main-api-20261202.json",
+    "docs/evidence/museum-native-panels-and-blend-20261202.json"
   ]
 }

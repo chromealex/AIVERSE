@@ -1,0 +1,20 @@
+/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/tmpzu1u4r9b/PreviewTest.app/Contents/MacOS/aiversemcp: replacing existing signature
+/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/tmpzu1u4r9b/PreviewTest.app: replacing existing signature
+2026-12-02 17:51:12.605 AiverseStudioHTML5[7021:104231998] [studio-web] JS: CROSS main VERIFIED native Post FX add, disable and re-enable screenSpaceReflections
+2026-12-02 17:51:13.960 AiverseStudioHTML5[7021:104231998] [studio-web] JS: CROSS main VERIFIED native Post FX add, disable and re-enable rayTracedReflections
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/museum-final-integration/all-tests
+    Start 125: render_cpu_device
+1/2 Test #125: render_cpu_device ................   Passed    0.29 sec
+    Start 365: additive_blend_frame
+2/2 Test #365: additive_blend_frame .............   Passed    7.08 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+GPU          =   7.08 sec*proc (1 test)
+Material     =   7.08 sec*proc (1 test)
+Metal        =   7.08 sec*proc (1 test)
+SpectraFX    =   7.08 sec*proc (1 test)
+
+Total Test time (real) =   7.40 sec

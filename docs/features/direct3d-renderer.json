@@ -121,9 +121,10 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Windows Server 2022 x64 native MSVC run exercising WARP and HAL, including HWND presentation and resize.",
+      "note": "Windows acceptance passed for the museum renderer and sound code (e8055fc84, GitHub Actions run 46904040015). The temporary workflow was restored to disabled_manually.",
       "evidence": [
-        "docs/evidence/direct3d-windows-45609748449.json"
+        "docs/evidence/direct3d-windows-45609748449.json",
+        "docs/agent-handoffs/museum-final-integration-20261202.md"
       ]
     },
     "dependencies": {
@@ -190,6 +191,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-runtime-verified-20261202.json"
+    "docs/evidence/museum-main-api-20261202.json"
   ]
 }

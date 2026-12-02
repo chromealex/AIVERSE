@@ -152,10 +152,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. CPU createPipeline retains its explicit Opaque/Alpha-only rejection contract; no new CPU additive support is claimed. Current render_cpu_device passed.",
+      "note": "The current combined tree passed render_cpu_device and the Metal additive_blend_frame image test. Historical cross-platform coverage is retained in the evidence list.",
       "evidence": [
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
-        "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml"
+        "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml",
+        "docs/evidence/museum-native-panels-and-blend-20261202.json"
       ]
     },
     "handoff": {
@@ -190,6 +191,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-runtime-verified-20261202.json"
+    "docs/evidence/museum-main-api-20261202.json",
+    "docs/evidence/museum-native-panels-and-blend-20261202.json"
   ]
 }

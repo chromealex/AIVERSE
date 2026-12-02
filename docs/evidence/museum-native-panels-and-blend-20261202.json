@@ -1,0 +1,13 @@
+{
+  "sha": "4ad2f9ad8d50c287eb81e82291feb050d08b6fbc",
+  "argv": [
+    "bash",
+    "-ec",
+    "b=\"$1\"; python3 /private/tmp/museum-studio-qa/run.py \"$b/apps/studio-native/AiverseStudioHTML5.app\" \"$b\"; ctest --test-dir \"$b/all-tests\" -R \"^(render_cpu_device|additive_blend_frame)$\" --no-tests=error --output-on-failure",
+    "verify",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-native-panels-and-blend-20261202.log.txt",
+  "sha256": "9fca9505671ec106df8402e2aa54c9ca9a22bcf9aa7816cf7898fe2fe4114de7"
+}
