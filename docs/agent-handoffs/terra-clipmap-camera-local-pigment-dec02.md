@@ -1,0 +1,7 @@
+# Camera-local terrain pigment and stable global chart identity
+
+Source `f2b808967` supplies the metric origin of the material's global noise cells independently from the local floating-point geometry. The GPU reconstructs each octave from the low 32 hash bits and a Q0.32 fractional origin. Plain, directional, fine and the two rotated sediment lattices retain their original physical scales. The fixed terrain U5 now uses 3,600 bytes. Existing grain intersection and depth packing are unchanged.
+
+The CPU fixture compares periods across a 37 cm/−16 cm render-origin displacement, for all seven patterns, both axes and all four lattice bases near the world limits. Error at octave 23 stays below 0.004 cell. On native Metal the imported sediment material rendered at chart origin (−987654321, 678123456) cm separated up to 0.06445 linear red within the authored receiver samples. Base material showed zero spread. All covered scene and replay D32 samples matched exactly. The 32 GLSL pairs linked and 32 Metal sources compiled for ordinary, VT, far, transition, relief and replay paths. See [the recorded run](../evidence/terrain-clipmap-camera-local-pigment-dec02.json).
+
+The earlier Linux x64 GCC job executed the Arbor CPU binary and the native Vulkan receiver test with a required device on source `39bad0221`. Its target step [completed successfully](https://github.com/chromealex/AIVERSE/actions/runs/46938357172/job/143665871262). That job predates the camera-local pigment work. The next steps cover streamed height continuity and production asset/host integration.

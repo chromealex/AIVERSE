@@ -4,6 +4,8 @@
   "owner": "terraweave",
   "changed_paths": [
     "tests/render/TerraWeaveReceiverPixels.h",
+    "engine/render/TerrainControlAppearanceChart.h",
+    "engine/render/TerrainControlAppearanceChartShaders.h",
     "docs/agent-handoffs/pr276-terra-overlay.md",
     "CMakeLists.txt",
     "engine/render/GeometrySceneData.cpp",

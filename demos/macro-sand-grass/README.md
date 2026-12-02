@@ -15,6 +15,10 @@ The capped WindRig uses at most 42,001 per-blade nodes. The separate
 hero leaf supports repeatable millimetre-scale review. Distant landscape
 has a lower grass density and is finite, not an infinite world.
 
+## Native cone review on iPhone
+
+Cook a conifer gallery with `tools/renderbench/macro_sand_grass.py OUT --tree spruce` and open `OUT/scene-cone-mobile.json` in the device bench with the HDR profile. Cameras 0, 1 and 2 show the cone, its branch and the 4 mm scale detail. This 960×540 preset keeps the physical sky, clouds and 8192² shadow map and disables volumetric sunlight shafts. The full gallery uses `OUT/scene-cone-review.json`.
+
 ## Browser material microscope
 
 [Open the material microscope](https://chromealex.github.io/AIVERSE/demos/macro-materials/).
