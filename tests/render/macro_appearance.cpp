@@ -228,7 +228,30 @@ static void testCoatings(){
     assert(((geom.appearance.keys[3]>>8u)&255u)==microfacetStrengthByte(.75f));
 }
 
+static void testSedimentPigments(){
+    MaterialProfile p;p.mode=MaterialMode::Normal;p.appearance.strength=1.f;
+    p.appearance.chroma=0.f;p.appearance.firstScaleMetres=.10f;p.appearance.minScaleMetres=.0001f;
+    p.appearance.maxOctaves=10;p.appearance.persistence=.73f;
+    AppearanceSample sample;sample.baseLinear={.35f,.35f,.35f};sample.footprintMetres=.0004;
+    double greatestLight=0.,greatestDark=0.;
+    for(int y=0;y<40;++y)for(int x=0;x<40;++x){
+        sample.uMetres=.00067*x-.011;sample.vMetres=.00074*y+.018;
+        AppearanceResult light,dark;
+        p.appearance.pattern=AppearancePattern::SedimentLight;assert(evaluateAppearance(p,sample,light));
+        p.appearance.pattern=AppearancePattern::SedimentDark;assert(evaluateAppearance(p,sample,dark));
+        greatestLight=std::max(greatestLight,double(light.baseLinear.x-dark.baseLinear.x));
+        greatestDark=std::max(greatestDark,double(dark.baseLinear.x-light.baseLinear.x));
+    }
+    assert(greatestLight>.08&&greatestDark>.015);
+    sample.footprintMetres=.08;AppearanceResult far;
+    assert(evaluateAppearance(p,sample,far)&&same(far.baseLinear,sample.baseLinear));
+    AppearancePattern parsed;
+    assert(parseAppearancePattern("sedimentLight",parsed)&&parsed==AppearancePattern::SedimentLight);
+    assert(parseAppearancePattern("sedimentDark",parsed)&&parsed==AppearancePattern::SedimentDark);
+}
+
 int main(){
+    testSedimentPigments();
     testCoatings();
     testMicrofacets();
     testMicroOptics();

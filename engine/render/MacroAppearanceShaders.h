@@ -23,6 +23,20 @@ float macroNoise(uint seed, ivec2 cell, vec2 f, uint ch) {
     return mix(mix(macroHash(seed,cell,ch),macroHash(seed,cell+ivec2(1,0),ch),f.x),
                mix(macroHash(seed,cell+ivec2(0,1),ch),macroHash(seed,cell+ivec2(1,1),ch),f.x),f.y);
 }
+float macroSedimentBand(ivec2 cell,vec2 f,uint seed,uint band,float ratio,float field,float pocket,bool dark){
+    if(band<2u)return 0.18*field;
+    vec2 d=f-0.5-0.29*vec2(macroHash(seed,cell,6u),macroHash(seed,cell,7u));
+    float radius=0.035+0.076*(1.0+macroHash(seed,cell,8u));
+    float slope=0.55*macroHash(seed,cell,9u);
+    vec2 axis=abs(vec2(d.x+slope*d.y,(d.y-0.38*slope*d.x)*1.45));
+    float distance=max(axis.x,axis.y)+0.28*min(axis.x,axis.y);
+    float edge=max(0.022,ratio*0.75);
+    float fleck=1.0-smoothstep(radius-edge,radius+edge,distance);
+    float filtered=1.0-smoothstep(0.08,0.33,ratio);
+    float occupied=macroHash(seed,cell,10u)<pocket?1.0:0.0;
+    float pigment=(dark?-0.90:0.33)*(fleck-0.045)*occupied*filtered*(1.3+0.7*field);
+    return 0.23*field+pigment*2.8;
+}
 vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
                        vec4 metric, vec4 detail, uvec4 keys) {
     if (!macroFinite3(base) || !macroFinite2(uv) ||
@@ -41,6 +55,15 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     else if(pattern==2u)p.y*=0.125;
     else if(pattern==3u)p.x*=0.03125;
     else if(pattern==4u)p.y*=0.03125;
+    bool sediment=pattern==5u||pattern==6u;
+    float pocket=0.0;
+    if(sediment){
+        vec2 q=p/metric.z;
+        if(max(abs(q.x),abs(q.y))<1048576.0){
+            vec2 f=q-floor(q);f=f*f*(3.0-2.0*f);
+            pocket=clamp(0.05+1.5*macroNoise(keys.x^0xe828a99bu,ivec2(floor(q)),f,0u),-0.9,0.95);
+        }
+    }
     float scale = metric.z, amplitude = 1.0;
     vec3 sum = vec3(0.0);
     for (uint i = 0u; i < 24u; ++i) {
@@ -48,6 +71,10 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
         float ratio = footprint / scale;
         if (ratio >= 0.5) break;
         vec2 lattice = p / scale;
+        if(sediment){
+            vec2 axis=(i&1u)!=0u?vec2(0.28,-0.96):vec2(0.8,0.6);
+            lattice=vec2(dot(axis,lattice),dot(vec2(-axis.y,axis.x),lattice));
+        }
         if (!macroFinite2(lattice) || max(abs(lattice.x),abs(lattice.y)) >= 1048576.0) break;
         vec2 floorCell = floor(lattice);
         ivec2 cell = ivec2(floorCell);
@@ -56,6 +83,7 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
         float weight = amplitude * (1.0-smoothstep(0.125,0.5,ratio));
         uint bandSeed = macroMix32(keys.x ^ macroMix32(i));
         float mono = macroNoise(bandSeed,cell,t,0u);
+        if(pattern==5u||pattern==6u)mono=macroSedimentBand(cell,lattice-floorCell,bandSeed,i,ratio,mono,pocket,pattern==6u);
         vec3 n = vec3(mono);
         if (detail.y > 0.0)
             n = mix(n,vec3(macroNoise(bandSeed,cell,t,1u),
@@ -239,6 +267,20 @@ float macroNoise(uint seed, int2 cell, float2 f, uint ch) {
     return mix(mix(macroHash(seed,cell,ch),macroHash(seed,cell+int2(1,0),ch),f.x),
                mix(macroHash(seed,cell+int2(0,1),ch),macroHash(seed,cell+int2(1,1),ch),f.x),f.y);
 }
+float macroSedimentBand(int2 cell,float2 f,uint seed,uint band,float ratio,float field,float pocket,bool dark){
+    if(band<2u)return 0.18f*field;
+    float2 d=f-0.5f-0.29f*float2(macroHash(seed,cell,6u),macroHash(seed,cell,7u));
+    float radius=0.035f+0.076f*(1.0f+macroHash(seed,cell,8u));
+    float slope=0.55f*macroHash(seed,cell,9u);
+    float2 axis=abs(float2(d.x+slope*d.y,(d.y-0.38f*slope*d.x)*1.45f));
+    float distance=max(axis.x,axis.y)+0.28f*min(axis.x,axis.y);
+    float edge=max(0.022f,ratio*0.75f);
+    float fleck=1.0f-smoothstep(radius-edge,radius+edge,distance);
+    float filtered=1.0f-smoothstep(0.08f,0.33f,ratio);
+    float occupied=macroHash(seed,cell,10u)<pocket?1.0f:0.0f;
+    float pigment=(dark?-0.90f:0.33f)*(fleck-0.045f)*occupied*filtered*(1.3f+0.7f*field);
+    return 0.23f*field+pigment*2.8f;
+}
 float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
                        float4 metric, float4 detail, uint4 keys) {
     if (!macroFinite3(base) || !macroFinite2(uv) ||
@@ -257,6 +299,15 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     else if(pattern==2u)p.y*=0.125f;
     else if(pattern==3u)p.x*=0.03125f;
     else if(pattern==4u)p.y*=0.03125f;
+    bool sediment=pattern==5u||pattern==6u;
+    float pocket=0.0f;
+    if(sediment){
+        float2 q=p/metric.z;
+        if(max(abs(q.x),abs(q.y))<1048576.0f){
+            float2 f=q-floor(q);f=f*f*(3.0f-2.0f*f);
+            pocket=clamp(0.05f+1.5f*macroNoise(keys.x^0xe828a99bu,int2(floor(q)),f,0u),-0.9f,0.95f);
+        }
+    }
     float scale = metric.z, amplitude = 1.0f;
     float3 sum = float3(0.0f);
     for (uint i = 0u; i < 24u; ++i) {
@@ -264,6 +315,10 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
         float ratio = footprint / scale;
         if (ratio >= 0.5f) break;
         float2 lattice = p / scale;
+        if(sediment){
+            float2 axis=(i&1u)!=0u?float2(0.28f,-0.96f):float2(0.8f,0.6f);
+            lattice=float2(dot(axis,lattice),dot(float2(-axis.y,axis.x),lattice));
+        }
         if (!macroFinite2(lattice) || max(abs(lattice.x),abs(lattice.y)) >= 1048576.0f) break;
         float2 floorCell = floor(lattice);
         int2 cell = int2(floorCell);
@@ -272,6 +327,7 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
         float weight = amplitude * (1.0f-smoothstep(0.125f,0.5f,ratio));
         uint bandSeed = macroMix32(keys.x ^ macroMix32(i));
         float mono = macroNoise(bandSeed,cell,t,0u);
+        if(pattern==5u||pattern==6u)mono=macroSedimentBand(cell,lattice-floorCell,bandSeed,i,ratio,mono,pocket,pattern==6u);
         float3 n = float3(mono);
         if (detail.y > 0.0f)
             n = mix(n,float3(macroNoise(bandSeed,cell,t,1u),
