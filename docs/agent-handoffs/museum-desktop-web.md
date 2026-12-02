@@ -69,3 +69,5 @@ materials-test.json in that directory. The native showcase decodes to 1800
 frames at 1280x720. The updated Windows archive has no Windows runtime
 verification in this stage. Integration still requires resolving PR #289
 against main and running the combined-tree gates.
+
+Specimen and exhibit cut, fd038c9723ed9f886cb9b8f5a757fc38bd97f8e3. The oak midrib uses a separate opaque primitive sharing the surface boundary with the lamina. On Metal, 240 oak and 192 meadow-blade exposures follow the same point source across each subject. Adjacent downsampled grayscale mean absolute differences peak at 0.69 and 1.65 respectively (0–255). Nine low soil relief tiles and a higher camera angle fill the soil frame. Offline renderbench tours now initialize the display exhibits. The capture log reported three resident weapons and frame inspection confirmed all three on the counter. The v2 film and both homepage encodes decoded to 2136 frames (89 seconds at 24 fps). See docs/evidence/museum-review-20261203/gallery-edit.json and macro-display-cut.jpg. Two feature manifests pass structural validation. Public deployment and platform integration gates are separate.
