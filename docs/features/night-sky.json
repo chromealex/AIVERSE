@@ -73,7 +73,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "No physicalSky-specific MCP operation exists yet (the whole physical sky is authored through map/game postfx JSON). Night fields are authored the same way; a typed sky MCP op is a follow-up.",
+      "note": "No physicalSky-specific MCP operation exists yet (the whole physical sky is authored through map/game postfx JSON). Night fields are authored the same way; the next delivery adds typed game/map edits, Studio inspection, native GPU validation and a browser demonstration.",
       "evidence": []
     },
     "studio": {
