@@ -213,7 +213,8 @@ inline const char* body=R"(
     vec4 nh=invVP*vec4(s*2.0-1.0,1.0-px.w,1.0);
     // Only the clear depth belongs to the sky. A fixed 1e-5 threshold
     // incorrectly erases distant geometry when the near plane is in microns.
-    bool skyPixel=z>=1.0;
+    bool cloudPass=options.w<0.0;
+    bool skyPixel=cloudPass||z>=1.0;
     float sampleDepth=skyPixel?.99999:z;
     vec4 fh=invVP*vec4(s*2.0-1.0,sampleDepth*px.w+1.0-px.w,1.0);
     vec3 origin=nh.xyz/nh.w,endpoint=fh.xyz/fh.w;
@@ -223,6 +224,23 @@ inline const char* body=R"(
     vec3 sd=sun.xyz;
     vec2 interval=skyLayer(o,direction,layer,reach);
     bool crossesCloud=interval.y>interval.x&&layer.w>0.0;
+    bool dayField=abs(options.w)>1.5;
+    bool reuseDay=false;
+    if(options.w>1.5&&skyPixel&&dot(direction,sd)<.99985&&abs(direction.y)>.012){
+        // Sample a clear-sky field only if its shaft samples cannot intersect a
+        // sharp local shadow. The affine shadow projection makes each clip axis
+        // monotonic along the segment, so an excluded axis is sufficient.
+        bool localShadow=false;
+        if(options.x>.5&&options.z>.5&&weather.w>0.0){
+            float reachAir=min(reach,options.y),halfStep=.5*reachAir/budget.w;
+            vec3 start=(o+direction*halfStep+vec3(0,world.y,0))/world.x;
+            vec3 end=(o+direction*(reachAir-halfStep)+vec3(0,world.y,0))/world.x;
+            vec4 a=lightVP*vec4(start,1),b=lightVP*vec4(end,1);
+            vec3 lo=min(a.xyz/a.w,b.xyz/b.w),hi=max(a.xyz/a.w,b.xyz/b.w);
+            localShadow=a.w*b.w<=0.0||!(hi.x< -1.0||hi.y< -1.0||hi.z<1.0-px.w||lo.x>1.0||lo.y>1.0||lo.z>1.0);
+        }
+        reuseDay=!localShadow;
+    }
     if(!skyPixel&&!crossesCloud){
         // No visible cloud or sky lies on this segment. Extinction, sun
         // transmission and both shadow terms are bounded by one. Thus
@@ -242,17 +260,21 @@ inline const char* body=R"(
     float sampleOffset=.2+.6*skyHash(vec3(floor(s/px.xy),0));
     vec3 lunar=o.y<=layer.x?layerLunar:skyLunar(moon,moonLight,air,o.y);
     vec3 background=center.rgb;
-    if(skyPixel){
+    if(skyPixel&&(!cloudPass||dayField)){
         vec4 nh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,1.0-px.w,1.0);
         vec4 fh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,.99999*px.w+1.0-px.w,1.0);
         vec3 neighbour=normalize(fh2.xyz/fh2.w-nh2.xyz/nh2.w);
         float pix=length(cross(direction,neighbour));
         vec3 atmo=skyAtmosphere(o,direction,sd,air,budget.x)*sunColor.rgb;
-        background=atmo+skyNight(direction,max(o.y,1.0),atmo,air,sd,sunColor.rgb,celX,celY,celZ,moon,moonLight,night,night2,pix,lunar);
+        // Only smooth daytime light enters the angular field. The moon,
+        // stars and their angular footprint remain native, including in daylight.
+        vec3 celestial=(cloudPass&&dayField)?vec3(0):skyNight(direction,max(o.y,1.0),atmo,air,sd,sunColor.rgb,celX,celY,celZ,moon,moonLight,night,night2,pix,lunar);
+        if(reuseDay){vec4 sky=CLOUD_LAYER(uv);RETURN(vec4(sky.rgb+sky.a*celestial,center.a));}
+        background=atmo+celestial;
     }
     // Separate near-air interval gives shafts enough samples below a distant cloud deck.
     vec3 rays=vec3(0);float airTransmit=1.0;
-    if(options.x>0.5&&weather.w>0.0){
+    if((!cloudPass||dayField)&&options.x>0.5&&weather.w>0.0){
         float rayReach=min(reach,options.y),ds=rayReach/budget.w;
         float rayCloudTransmit=1.0;
         float phase=skyPhase(dot(direction,sd),.65);
@@ -291,7 +313,12 @@ inline const char* body=R"(
         +night2.x*night2.w*vec3(.0012,.0018,.003)+lunar*vec3(.012,.016,.024);
     float moonPhaseCloud=.85*skyPhase(dot(direction,moon.xyz),sun.w)+.15*skyPhase(dot(direction,moon.xyz),-.2);
     bool moonClouds=dot(lunar,lunar)>1e-8&&moon.y>0.0;
-    if(crossesCloud){
+    // Compose only the cloud slab from this frame's angular samples. The
+    // scene, shafts, atmosphere and solar disk are evaluated on native rays.
+    // Keep direct integration at the disk and on rays clipped by scene depth.
+    if(options.w==1.0&&skyPixel&&crossesCloud&&dot(direction,sd)<.99985){
+        vec4 slab=CLOUD_LAYER(uv);cloud=slab.rgb;transmit=slab.a;
+    }else if(crossesCloud){
         float ds=(interval.y-interval.x)/budget.y;
         for(int i=0;i<96;++i){if(float(i)>=budget.y||transmit<.005)break;
             vec3 p=o+direction*(interval.x+(float(i)+sampleOffset)*ds);
@@ -306,8 +333,9 @@ inline const char* body=R"(
             transmit*=tr;
         }
     }
+    if(cloudPass&&!dayField){RETURN(vec4(cloud,transmit));}
     // Rays below clouds remain visible; cloud opacity suppresses background radiance.
     vec3 result=(background*transmit+cloud)*airTransmit+rays;
-    RETURN(vec4(max(result,vec3(0)),center.a));
+    RETURN(vec4(max(result,vec3(0)),cloudPass?transmit*airTransmit:center.a));
 )";
 }

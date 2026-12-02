@@ -16,6 +16,9 @@ void PhysicalSky::shutdown(gfx::Device& d) {
     if(shader_.valid())d.destroyShader(shader_);
     if(shaftLight_.valid())d.destroyTexture(shaftLight_);
     if(shaftDepth_.valid())d.destroyTexture(shaftDepth_);
+    if(cloudLight_.valid())d.destroyTexture(cloudLight_);
+    if(cloudDepth_.valid())d.destroyTexture(cloudDepth_);
+    cloudLight_={};cloudDepth_={};cloudWidth_=cloudHeight_=0;
     shaftLight_={};shaftDepth_={};shaftReady_=false;shaftUnavailable_=false;
     pipe_={};shader_={};failed_=false;error_.clear();
 }
@@ -40,10 +43,10 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
         const std::string vs=block+"layout(location=0) in vec2 a_pos;out vec2 v_screen;"
             "flat out vec3 layerSolar;flat out vec3 layerLunar;flat out vec3 ambientSky;\n"+optical+
             "void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);"+layerLight+"}";
-        const std::string fs=block+"uniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;uniform sampler2D tex3;\nin vec2 v_screen;flat in vec3 layerSolar;flat in vec3 layerLunar;flat in vec3 ambientSky;out vec4 o_color;\n"
+        const std::string fs=block+"uniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;uniform sampler2D tex3;uniform sampler2D tex4;\nin vec2 v_screen;flat in vec3 layerSolar;flat in vec3 layerLunar;flat in vec3 ambientSky;out vec4 o_color;\n"
             "#define COLOR(p) texture(tex0,p)\n#define DEPTH(p) texture(tex1,p).r\n#define RETURN(c) {o_color=(c);return;}\n"
             AIVERSE_GLSL_SUN_FILTER("tex2")
-            "#define SHADOW(p,z) sunCompare(p,z)\n#define SHAFT_LIGHT(p) texture(tex3,p).r\n"+uv+optical+"void main(){vec2 s=v_screen;"+physicalsky::body+"}";
+            "#define SHADOW(p,z) sunCompare(p,z)\n#define SHAFT_LIGHT(p) texture(tex3,p).r\n#define CLOUD_LAYER(p) texture(tex4,p)\n"+uv+optical+"void main(){vec2 s=v_screen;"+physicalsky::body+"}";
         const std::string msl="#include <metal_stdlib>\nusing namespace metal;\n#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\nstruct U0{"+fields+"};\n"
             "struct VIn{float2 pos [[attribute(0)]];};struct VOut{float4 pos [[position]];float2 screen;float3 layerSolar [[flat]],layerLunar [[flat]],ambientSky [[flat]];};\n"+
             optical+"vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]){VOut o;o.pos=float4(in.pos,0,1);o.screen=in.pos*.5+.5;"
@@ -51,12 +54,12 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
             "float3 layerSolar,layerLunar,ambientSky;"+layerLight+
             "o.layerSolar=layerSolar;o.layerLunar=layerLunar;o.ambientSky=ambientSky;return o;}\n"
             AIVERSE_MSL_SUN_FILTER
-            "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define SHAFT_LIGHT(p) tex3.sample(s3,p).r\n#define RETURN(c) return (c)\n"+uv+
-            "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]],texture2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]]){"
+            "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define SHAFT_LIGHT(p) tex3.sample(s3,p).r\n#define CLOUD_LAYER(p) tex4.sample(s4,p)\n#define RETURN(c) return (c)\n"+uv+
+            "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]],texture2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]],texture2d<float> tex4 [[texture(4)]],sampler s4 [[sampler(4)]]){"
             "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,world=u.world,sun=u.sun,sunColor=u.sunColor,air=u.air,layer=u.layer,weather=u.weather,budget=u.budget,options=u.options,celX=u.celX,celY=u.celY,celZ=u.celZ,moon=u.moon,moonLight=u.moonLight,night=u.night,night2=u.night2,shaftGrid=u.shaftGrid;vec2 s=in.screen;"
             "const float3 layerSolar=in.layerSolar,layerLunar=in.layerLunar,ambientSky=in.ambientSky;"+physicalsky::body+"}";
         gfx::ShaderDesc desc;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
-        desc.uniformSlots=1;desc.textureSlots=4;desc.label="physical sky and volumetric clouds";
+        desc.uniformSlots=1;desc.textureSlots=5;desc.label="physical sky and volumetric clouds";
         shader_=d.createShader(desc);
         if(shader_.valid()) {
             gfx::PipelineDesc p;p.shader=shader_;p.attrs[0]={0,gfx::VertexFormat::Float2,0};
@@ -136,19 +139,46 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
                 field.clearColorEnabled=field.clearDepthEnabled=false;
                 d.beginPass(field);d.setViewport({0,0,gridSize,gridSize});d.setPipeline(pipe_);
                 d.setUniforms(0,&u,sizeof u);d.setTexture(0,source);d.setTexture(1,depth);
-                d.setTexture(2,depth);d.setTexture(3,source);d.setVertexBuffer(triangle);d.draw(3);d.endPass();
+                d.setTexture(2,depth);d.setTexture(3,source);d.setTexture(4,source);d.setVertexBuffer(triangle);d.draw(3);d.endPass();
                 shaftKey_=key;shaftReady_=true;
             }
             u.shaftGrid={shaftCenter_.x,shaftCenter_.y,span,1};
         }
     }
-    gfx::PassDesc pass;pass.colorTarget=target;pass.depthTarget=scratchDepth;
-    pass.clearColorEnabled=pass.clearDepthEnabled=false;
-    d.beginPass(pass);d.setViewport({0,0,f.width,f.height});d.setPipeline(pipe_);
-    d.setUniforms(0,&u,sizeof u);d.setTexture(0,source);d.setTexture(1,depth);
-    // A valid depth binding is required even when scene shadows are disabled.
-    d.setTexture(2,f.sunShadow.valid()?f.sunShadow:depth);
-    d.setTexture(3,u.shaftGrid.w>0?shaftLight_:source);
-    d.setVertexBuffer(triangle);d.draw(3);d.endPass();return true;
+    auto renderLayer=[&](gfx::TextureHandle color,gfx::TextureHandle z,int width,int height,gfx::TextureHandle cloud){
+        gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=z;
+        pass.clearColorEnabled=pass.clearDepthEnabled=false;
+        d.beginPass(pass);d.setViewport({0,0,width,height});d.setPipeline(pipe_);
+        d.setUniforms(0,&u,sizeof u);d.setTexture(0,source);d.setTexture(1,depth);
+        d.setTexture(2,f.sunShadow.valid()?f.sunShadow:depth);
+        d.setTexture(3,u.shaftGrid.w>0?shaftLight_:source);d.setTexture(4,cloud);
+        d.setVertexBuffer(triangle);d.draw(3);d.endPass();
+    };
+    // In a perspective matrix clip W is forward distance. Skip the extra cloud
+    // pass for downward macro/ground views, orthographic views and low resolutions.
+    const float3 forward={viewProj.at(3,0),viewProj.at(3,1),viewProj.at(3,2)};
+    const bool seesDeck=length(forward)>.5f&&forward.y>-.06f*length(forward);
+    if(seesDeck&&cameraY<s.cloudBase&&s.clouds&&s.coverage>0&&s.extinction>0&&
+       int64_t(f.width)*f.height>=1024*768&&d.supportsRenderTargetPasses()){
+        const int width=(f.width+1)/2,height=(f.height+1)/2;
+        if(width!=cloudWidth_||height!=cloudHeight_){
+            if(cloudLight_.valid())d.destroyTexture(cloudLight_);
+            if(cloudDepth_.valid())d.destroyTexture(cloudDepth_);
+            gfx::TextureDesc td;td.width=width;td.height=height;td.renderTarget=true;
+            td.format=gfx::PixelFormat::RGBA16F;td.label="sky cloud radiance and transmission";
+            cloudLight_=d.createTexture(td);
+            td.format=gfx::PixelFormat::Depth;td.filter=gfx::Filter::Nearest;td.label="sky cloud pass depth";
+            cloudDepth_=d.createTexture(td);cloudWidth_=width;cloudHeight_=height;
+        }
+        if(cloudLight_.valid()&&cloudDepth_.valid()){
+            // Narrow sources (stars and the moon) remain per native pixel even
+            // when the daylit angular field can integrate smooth atmospheric light.
+            const float mode=(sun.y>.08f&&nightness<=.00001f)?2.f:1.f;
+            u.options.w=-mode;renderLayer(cloudLight_,cloudDepth_,width,height,source);
+            u.options.w=mode;
+        }
+    }
+    renderLayer(target,scratchDepth,f.width,f.height,u.options.w>0?cloudLight_:source);
+    return true;
 }
 }
