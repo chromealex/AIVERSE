@@ -314,12 +314,23 @@ def check_tree(scene, model, recipe, manifest, array):
     sprigs=tree.get("coniferSprigs")
     if sprigs:
         start=sprigs["firstNode"]
-        instances=model["nodes"][start:start+sprigs["count"]]
+        instances=model["nodes"][start:start+sprigs["nodeCount"]]
         roots=set(model["scenes"][model["scene"]]["nodes"])
-        require(len(instances)==sprigs["count"] and all(start+i in roots for i in range(len(instances))),
+        require(len(instances)==sprigs["nodeCount"] and all(start+i in roots for i in range(len(instances))),
                 "missing conifer scene occurrence")
+        resolved=0
         for n in instances:
             info=n["extras"]
+            if "arborAttachments" in info:
+                records=info["arborAttachments"]
+                primitive=model["meshes"][n["mesh"]]["primitives"][0]
+                require(len(array(primitive["indices"]))==12*len(records),"batched sprig cardinality")
+                for owner,station,*root in records:
+                    require(0<=owner<len(shoot_rows) and 0<=station<=1 and
+                            np.linalg.norm(root-on_wood(owner,station))<.000006,"detached batched conifer sprig")
+                resolved+=len(records)
+                continue
+            resolved+=1
             owner=info["arborParentShoot"]
             station=info["arborParentStation"]
             m=np.asarray(n["matrix"]).reshape(4,4).T
@@ -328,6 +339,7 @@ def check_tree(scene, model, recipe, manifest, array):
                     abs(np.linalg.det(m[:3,:3])-1)<.00001 and
                     np.allclose(m[:3,:3].T@m[:3,:3],np.eye(3),atol=.00001),
                     "stretched or detached conifer occurrence")
+        require(resolved==sprigs["count"],"missing native sprig placements")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])
     require(np.allclose(points.min(0),lower) and np.allclose(points.max(0),upper)

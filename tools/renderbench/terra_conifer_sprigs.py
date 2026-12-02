@@ -69,23 +69,43 @@ def emit_conifer_sprigs(tree, origin, meshes, nodes, push, add_mesh, wood_materi
         far=add_mesh("Terra_sprig_card_"+str(source),(np.asarray(quads,"<f4"),np.asarray(normals,"<f4"),uv.astype("<f4"),quad),atlas)
         near=len(meshes)
         meshes.append(dict(name="Terra_sprig_"+str(source),primitives=primitives,extras=dict(aiverseLods=[dict(mesh=far,maxPixels=420)])))
-        # A dedicated scene mesh references the same atlas buffers. The runtime
-        # exclusively owns visibility of the replacement LOD mesh itself.
-        atlas_ids[source]=len(meshes)
-        meshes.append(dict(name="Terra_sprig_fixed_"+str(source),primitives=meshes[far]["primitives"]))
+        atlas_ids[source]=(np.asarray(quads),np.asarray(normals),uv.astype("<f4"),quad)
         mesh_ids[source]=near
-        inventory[str(source)]=dict(needles=leaf_count,triangles=face_count,mesh=near,atlasMesh=atlas_ids[source])
+        inventory[str(source)]=dict(needles=leaf_count,triangles=face_count,mesh=near)
         unique_triangles+=face_count
-    first=len(nodes);total=0
-    # Keep additional individually resolved source whorls distributed through
-    # every crown. Other repeated intermediate sprays use the native atlas;
-    # all first-generation boughs retain their original individual needles.
+    first=len(nodes)
+    total=0;groups={source:[] for source in mesh_ids}
     for ordinal,q in enumerate(placements):
-        source=int(q["source"]);h=q["heading"].astype(float);x=q["side"].astype(float)
-        matrix=np.eye(4);matrix[:3,:3]=np.column_stack((x,np.cross(h,x),h));matrix[:3,3]=q["root"]+origin
-        nodes.append(dict(name="Terra_sprig_"+str(len(nodes)-first),mesh=mesh_ids[source] if ordinal%12==0 else atlas_ids[source],
-                          matrix=matrix.T.ravel().tolist(),
-                          extras=dict(arborParentShoot=int(q["parent"]),arborParentStation=float(q["station"]))))
+        source=int(q["source"])
+        heading=q["heading"].astype(float);side=q["side"].astype(float)
+        matrix=np.eye(4)
+        matrix[:3,:3]=np.column_stack((side,np.cross(heading,side),heading))
+        matrix[:3,3]=q["root"]+origin
+        parent=int(q["parent"]);station=float(q["station"])
+        # First-generation native needles already span the crown. A sample
+        # of secondary occurrences also resolves to its complete source.
+        if ordinal%48==0:
+            nodes.append(dict(name=f"Terra_sprig_{ordinal}",mesh=mesh_ids[source],
+                              matrix=matrix.T.ravel().tolist(),
+                              extras=dict(arborParentShoot=parent,arborParentStation=station)))
+        else:
+            groups[source].append((matrix,parent,station))
         total+=inventory[str(source)]["needles"]
-    return dict(firstNode=first,count=len(placements),prototypes=inventory,needles=total,
+    # One indexed draw per atlas source. Preserve attachment records and
+    # contiguous eight-vertex ranges for branch extraction and validation.
+    for source,items in groups.items():
+        if not items:continue
+        pos,norm,uv,indices=atlas_ids[source]
+        matrices=np.asarray([r[0] for r in items])
+        rotations=matrices[:,:3,:3]
+        p=np.einsum("nij,kj->nki",rotations,pos)+matrices[:,None,:3,3]
+        n=np.einsum("nij,kj->nki",rotations,norm)
+        faces=indices[None,:]+8*np.arange(len(items),dtype="<u4")[:,None]
+        name=f"Terra_sprig_atlas_batch_{source}"
+        mesh=add_mesh(name,(p.astype("<f4").reshape(-1,3),n.astype("<f4").reshape(-1,3),
+                      np.tile(uv,(len(items),1)),faces.ravel()),atlas)
+        records=[[r[1],r[2],*r[0][:3,3].tolist()] for r in items]
+        nodes.append(dict(name=name,mesh=mesh,extras=dict(arborSprigSource=source,arborAttachments=records)))
+        unique_triangles+=4*len(items)
+    return dict(firstNode=first,count=len(placements),nodeCount=len(nodes)-first,prototypes=inventory,needles=total,
                 storedTriangles=unique_triangles,atlasTriangles=4*len(placements))

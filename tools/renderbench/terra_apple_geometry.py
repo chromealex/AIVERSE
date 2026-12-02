@@ -586,7 +586,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
                              np.linalg.norm(centres-centres[lit],axis=1))
         compact_faces=7 if species in ("spruce","fir","pine") else 20 if dense else (36 if species in ("oak","maple") else 28)
         fine_faces=1854 if species in ("oak","maple","birch","willow") else 846
-        room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces-(13000 if placements is not None else 0)
+        room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces-(7000+4*len(placements) if placements is not None else 0)
         extras=max(0,room//(fine_faces-compact_faces)-int(fine.sum())-3)
         nearby=np.flatnonzero((~fine)&(proximity<max(.12,2.7*profile.length)))
         closest=nearby[np.argsort(proximity[nearby],kind="stable")[:min(64,extras)]]
