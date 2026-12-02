@@ -13,7 +13,9 @@
     "skills/world/aiverse-terra-vegetation/SKILL.md",
     "docs/agent-handoffs/terraweave-arbor-shoots.md",
     "docs/evidence/terraweave-arbor-shoots-mac.json",
-    "docs/evidence/terraweave-arbor-shoots-mac.log.txt"
+    "docs/evidence/terraweave-arbor-shoots-mac.log.txt",
+    "engine/world/TerraWeaveTreePresets.h",
+    "tools/renderbench/assets/terra-canopy-seasons.json"
   ],
   "traits": {
     "editable": false,
