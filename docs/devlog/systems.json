@@ -3639,6 +3639,15 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "status": "done",
+          "date": "2026-12-02",
+          "id": "macro-material-microscope",
+          "title": "Веб-микроскоп материалов MACRO",
+          "titleEn": "MACRO material microscope",
+          "text": "Интерактивное сравнение зерна и рельефа при одинаковом масштабе и освещении.",
+          "textEn": "Compare material grains and relief at a matched scale and light direction."
+        },
+        {
           "status": "in-progress",
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
