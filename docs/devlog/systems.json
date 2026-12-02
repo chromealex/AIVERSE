@@ -3187,6 +3187,36 @@
       ],
       "roadmap": [
         {
+          "id": "studio-windows-session-end",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Подтверждать выход при несохранённом проекте",
+          "titleEn": "Confirm sign-out with unsaved edits",
+          "text": "Подтверждать выход при несохранённом проекте.",
+          "textEn": "Windows asks before sign-out and closes the Studio host on session end."
+        },
+        {
+          "id": "studio-windows-worker-lifetime",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Дождаться фоновых операций при закрытии Studio",
+          "titleEn": "Wait for Studio workers before shutdown",
+          "text": "Дождаться фоновых операций при закрытии Studio.",
+          "textEn": "Windows waits for background work before releasing the Studio session."
+        },
+        {
+          "id": "windows-project-type-name",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Обновить подписи файлов проектов Windows",
+          "titleEn": "Update Windows project file labels",
+          "text": "Обновить подписи файлов проектов Windows.",
+          "textEn": "Explorer identifies the project file type and the registering application."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
@@ -3578,6 +3608,36 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "voxel-headless-grid-options",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Обрабатывать параметры сетки для воксельных проектов",
+          "titleEn": "Handle grid options for voxel projects",
+          "text": "Обрабатывать параметры сетки для воксельных проектов.",
+          "textEn": "Headless dump and benchmarks check whether a grid exists."
+        },
+        {
+          "id": "web-idbfs-flush",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Сохранять браузерные данные без перекрывающихся вызовов",
+          "titleEn": "Serialize browser save flushes",
+          "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
+          "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
+        },
+        {
+          "id": "linux-release-validation",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Проверять шаблоны из установленного каталога Linux",
+          "titleEn": "Check Linux templates against the installed catalog",
+          "text": "Проверять шаблоны из установленного каталога Linux.",
+          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. ARM64 CI records a backtrace if the ray-query regression fails."
+        },
         {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
           "id": "minimap-background-packaging",
@@ -3723,6 +3783,26 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {
+          "id": "modelview-key-routing",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Восстановить клавиши просмотра модели",
+          "titleEn": "Restore model viewer shortcuts",
+          "text": "Восстановить клавиши просмотра модели.",
+          "textEn": "The material, variant, pause and team keys are evaluated outside the Space loop."
+        },
+        {
+          "id": "rtdeform-buffer-size",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Проверять размер буфера деформации до выделения",
+          "titleEn": "Check deformation buffer size before allocation",
+          "text": "Проверять размер буфера деформации до выделения.",
+          "textEn": "The vertex byte count uses a wide intermediate on every architecture."
+        },
         {"id": "render-frame-perf", "status": "in-progress", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing"},
         {"id": "model-virtual-texture-streaming", "status": "in-progress", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures"},
         {
