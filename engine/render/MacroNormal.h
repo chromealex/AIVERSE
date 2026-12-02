@@ -9,6 +9,8 @@
 namespace aiverse::render::macro {
 
 constexpr uint32_t maxNormalTileSide = 512;
+// Explicit, already uploaded height fields need no normal integration workspace.
+constexpr uint32_t maxExplicitReliefTextureSide = 2048;
 struct NormalTileInput {
     uint32_t width = 0, height = 0;
     std::span<const uint8_t> normalRgba; // linear UNORM8 tangent-space XYZ or XY

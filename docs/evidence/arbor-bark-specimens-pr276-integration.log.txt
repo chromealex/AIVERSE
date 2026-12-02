@@ -1,0 +1,27 @@
+ROOTS PASS: 39413 crossing soil, burial 0.800..3.908 mm, 980 welded section ends
+ASSETS PASS: 1580624 triangles, 39413 blades, 3043 overhangs, 15 maps
+{
+  "bare": {
+    "triangles": 92160
+  },
+  "moss": {
+    "shoots": 1949,
+    "leaves": 23388,
+    "rootGapMm": [
+      -0.12000000000014668,
+      -0.11999999999985454
+    ],
+    "triangles": 388408
+  },
+  "vine": {
+    "nodes": 9,
+    "turns": 2.2972603187601033,
+    "innerRingTangentPlaneGapMm": [
+      -0.213671457338621,
+      -0.10346052109544808
+    ],
+    "samples": 641,
+    "triangles": 120188
+  }
+}
+All three models and buffers reproduced byte for byte.

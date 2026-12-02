@@ -1,0 +1,11 @@
+{
+  "sha": "a41c369ca36b7ebd528be560ad6463f32ddb1b30",
+  "argv": [
+    "sh",
+    "-ec",
+    "\n/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python tools/renderbench/verify_macro_sand_grass.py /Volumes/KINGSTON/AIVERSE-builds/pr276-publish-bark-specimens/gallery\n/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python tools/renderbench/bark_specimens.py /Volumes/KINGSTON/AIVERSE-builds/pr276-publish-bark-specimens/repeat /Volumes/KINGSTON/AIVERSE-builds/pr276-publish-bark-specimens/gallery/textures\nfor m in bare moss vine; do for ext in gltf bin; do cmp /Volumes/KINGSTON/AIVERSE-builds/pr276-publish-bark-specimens/specimens/$m.$ext /Volumes/KINGSTON/AIVERSE-builds/pr276-publish-bark-specimens/repeat/$m.$ext; done; done\necho \"All three models and buffers reproduced byte for byte.\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/arbor-bark-specimens-pr276-integration.log.txt",
+  "sha256": "9e23e7980f15b8636b4f1533ee996f9cf9a19e6d71377f031667e315b8e92e60"
+}

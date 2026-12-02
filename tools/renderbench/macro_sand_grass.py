@@ -532,6 +532,10 @@ def build(out, tree_species="apple", season="summer"):
     kinds = ("bark", "leaf", "leafLight", "leafMature")
     first_tree_image = len(images)
     tree_materials = build_terra_tree_materials(out, tex, tree_species)
+    from terra_bark_material import build_shoot_materials
+    branch_material=len(materials)
+    woody_materials=build_shoot_materials(out,tex,tree_species)
+    materials.extend(woody_materials)
     spray_material=len(materials)
     materials.append(build_terra_sprig_material(out,tex,tree_species))
     pigment = json.loads((Path(__file__).parent/"assets/terra-canopy-seasons.json").read_text())[tree_species][season]
@@ -572,7 +576,17 @@ def build(out, tree_species="apple", season="summer"):
         uv = np.asarray(part["uv"], dtype="<f4")
         indices = np.asarray(part["indices"], dtype="<u4").reshape(-1)
         name = "Terra_"+tree_species.title()+"_"+kind
-        mesh = add_mesh(name, (positions,normals,uv,indices), len(materials))
+        faces=indices.reshape(-1,3)
+        primary=faces[botanical["barkStage"]==0].ravel() if kind=="bark" else indices
+        mesh = add_mesh(name, (positions,normals,uv,primary), len(materials),
+                        botanical["barkTint"] if kind=="bark" else ())
+        if kind=="bark":
+            primitives=meshes[mesh]["primitives"]
+            for stage in range(1,len(woody_materials)+1):
+                subset=faces[botanical["barkStage"]==stage].ravel()
+                if len(subset):
+                    primitives.append(dict(attributes=primitives[0]["attributes"],
+                        indices=push(subset,"SCALAR",5125,34963),material=branch_material+stage-1))
         if kind.startswith("leaf"):
             attrs=meshes[mesh]["primitives"][0]["attributes"]
             attrs["TANGENT"]=push(chart_tangents(part),"VEC4",5126,34962)
@@ -644,10 +658,10 @@ def build(out, tree_species="apple", season="summer"):
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
                   reviewGrainGroups=[dict(label="Sand", materials=[materials[sm]["name"],materials[mixed]["name"]]),
                                      dict(label="Soil", materials=[materials[soil]["name"]]),
-                                     dict(label="Bark", materials=[tree["materials"]["bark"]]),
+                                     dict(label="Bark", materials=[tree["materials"]["bark"],*(m["name"] for m in woody_materials)]),
                                      *([dict(label="Leaves", materials=[value for key,value in tree["materials"].items() if key.startswith("leaf")])] if foliage_visible else [])],
                   reviewGround=dict(materials=[materials[i]["name"] for i in (sm,mixed,soil)], clearanceMetres=.00025),
-                  macroShadowSurfaces=list(tree["materials"].values()),
+                  macroShadowSurfaces=[*tree["materials"].values(),*(m["name"] for m in woody_materials)],
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,

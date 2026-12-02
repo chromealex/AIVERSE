@@ -5,7 +5,7 @@ import gzip
 import subprocess
 import numpy as np
 
-from terra_bark_material import BARK_TILE
+from terra_bark_material import BARK_TILE, WOOD_TILES, wood_stage
 
 SOURCE = Path(__file__).with_name("assets") / "terra-apple-2718.bin.gz"
 LEAF_WIDTH, LEAF_LENGTH, PETIOLE_LENGTH = .036, .072, .012
@@ -132,9 +132,13 @@ def bark_chart(p, n, source_uv, triangles, owners):
             theta = np.arctan2(cross,dot)*.9
             cs,sn=np.cos(theta)[:,None],np.sin(theta)[:,None]
             target=np.stack((rest[:,:,0]*cs-rest[:,:,1]*sn,rest[:,:,0]*sn+rest[:,:,1]*cs),axis=-1)
-        result.append((pos,n[ids],chart/BARK_TILE,local))
+        basal=pos[rows==0]
+        diameter=np.linalg.norm(np.ptp(basal,axis=0))/np.sqrt(2) if len(basal)>1 else 0.
+        stage=0 if owner==0 else wood_stage(diameter)
+        result.append((pos,n[ids],chart/WOOD_TILES[stage],local,stage))
     offsets=np.cumsum([0]+[len(r[0]) for r in result])
-    return group(*(np.concatenate([r[k] for r in result]) for k in range(3)),
+    stages=np.concatenate([np.full(len(r[3]),r[4],dtype=np.uint8) for r in result])
+    return stages,group(*(np.concatenate([r[k] for r in result]) for k in range(3)),
                  np.concatenate([r[3]+offset for r,offset in zip(result,offsets)]))
 
 
@@ -145,26 +149,96 @@ class Geometry:
     def data(self):
         return group(self.p,self.n,self.uv,self.i)
 
-    def shoot(self, shoot):
+    def shoot(self, shoot, tile, parent_radius=0., collar=False, spur=False, bud=False):
         path=np.stack((shoot["base"],shoot["mid"],shoot["tip"]))
+        lengths=np.linalg.norm(np.diff(path,axis=0),axis=1)
         tangents=unit(np.diff(path,axis=0))
-        tangent=unit(np.stack((tangents[0],tangents.sum(0),tangents[1])))
-        reference=np.eye(3)[np.argmin(abs(tangent[1]))]
-        side=unit(np.cross(tangent,reference))
-        cross=np.cross(tangent,side)
+        mid=unit(tangents.sum(0))
+        reference=np.eye(3)[np.argmin(abs(mid))]
+        # Keep the original three geometric proof rings at indices 0,7,14.
+        # Extra rings share the original piecewise-linear native shoot centre.
+        stations=[0.,.5,1.]
+        insertion=min(.28,max(.014,parent_radius/max(1e-8,2*lengths[0])))
+        if collar:
+            stations.extend((insertion,insertion+min(.12,shoot["r0"]*2.7/(2*lengths[0]))))
+        if spur:
+            stations.extend((.74,.81,.88,.94))
+        station=np.array(stations)
+        half=(station>.5).astype(int);fraction=2*station-half
+        centre=path[half]+fraction[:,None]*(path[half+1]-path[half])
+        tangent=unit((1-fraction[:,None])*np.array([tangents[0],mid])[half]+
+                     fraction[:,None]*np.array([mid,tangents[1]])[half])
+        side=unit(np.cross(tangent,reference));cross=np.cross(tangent,side)
         theta=np.arange(7)*np.pi/3.
         n=np.cos(theta)[None,:,None]*side[:,None]+np.sin(theta)[None,:,None]*cross[:,None]
-        radii=np.linspace(shoot["r0"],shoot["r1"],3)
-        pos=path[:,None]+n*radii[:,None,None]
-        distance=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
-        uv=np.stack((radii[:,None]*theta/BARK_TILE[0],
-                     np.broadcast_to(distance[:,None]/BARK_TILE[1],(3,7))),axis=2)
+        radii=shoot["r0"]+(shoot["r1"]-shoot["r0"])*station
+        radius=np.broadcast_to(radii[:,None],(len(station),7)).copy()
+        wood=np.ones((len(station),7,4))
+        phase=(int(shoot["id"])%997)/997*2*np.pi
+        if collar:
+            # Greater shoulder on the lower side of the junction. The raised
+            # neck tapers into the actual child axis, without an internal cap.
+            radius[3]*=1.48+.22*np.cos(theta+phase)
+            radius[4]*=1.09
+            wood[3,:,:3]=(.79,.71,.62)
+        if spur:
+            # Perennial larch short shoots retain overlapping scale bases near
+            # the terminal needle rosette. Follow the measured leaf stations.
+            for index,scale in zip(range(len(station)-4,len(station)),(1.32,2.50,2.05,2.62)):
+                # A woody larch spur retains scale bases from several seasons.
+                # Its mm-scale node can be much wider than this year's shoot.
+                radius[index]=np.maximum(radius[index],.00062)*scale*(1+.12*np.cos(2*theta+phase))
+                wood[index,:,:3]=(.72,.65,.56) if scale>2.3 else (.90,.80,.69)
+            radius[2]=np.maximum(radius[2]*1.28,.00049)
+            wood[2,:,:3]=(.71,.57,.45)
+        pos=centre[:,None]+n*radius[:,:,None]
+        order=np.argsort(station)
+        ring_pos=pos[order]
+        along=np.gradient(ring_pos,axis=0)
+        circum=-np.sin(theta)[None,:,None]*side[:,None]+np.cos(theta)[None,:,None]*cross[:,None]
+        normals=np.empty_like(n)
+        normals[order]=unit(np.cross(circum[order],along))
+        distance=lengths[0]*half+fraction*lengths[half]
+        uv=np.stack((radius*theta/tile[0],np.broadcast_to(distance[:,None]/tile[1],radius.shape)),axis=2)
         start=len(self.p)
-        self.p.extend(pos.reshape(-1,3));self.n.extend(n.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
-        for ring in range(2):
-            for i in range(start+ring*7,start+ring*7+6):
-                self.i.extend(((i,i+1,i+7),(i+1,i+8,i+7)))
-        return start
+        self.p.extend(pos.reshape(-1,3));self.n.extend(normals.reshape(-1,3));self.uv.extend(uv.reshape(-1,2))
+        woody_scales=[]
+        for low,high in zip(order,order[1:]):
+            woody_scales.extend([spur and station[high]>=.81]*12)
+            for k in range(6):
+                a=start+low*7+k;b=start+high*7+k
+                self.i.extend(((a,a+1,b),(a+1,b+1,b)))
+        colours=wood.reshape(-1,4)
+        if bud:
+            # Close the native maple tip with its terminal bud. Two offset,
+            # overlapping scale shoulders break the silhouette below the apex.
+            length=np.clip(4.1*shoot["r0"],.0022,.0055)
+            direction=tangents[1]
+            last=start+14
+            phi=np.arange(13)*np.pi/6.
+            radial=np.cos(phi)[:,None]*side[2]+np.sin(phi)[:,None]*cross[2]
+            for ring_index,(fraction,scale,tint) in enumerate(((.21,1.9,(.86,.75,.66)),(.64,1.55,(1.,.91,.86)),(.84,.9,(1.,.93,.89)))):
+                width=max(shoot["r1"],length*.18)*scale*(1+.07*np.cos(2*phi+phase))
+                base=path[2]+direction*length*fraction
+                ring=base+radial*width[:,None]
+                at=len(self.p)
+                self.p.extend(ring);self.n.extend(unit(radial+direction*(fraction-.3)))
+                self.uv.extend(np.stack((phi/(2*np.pi),np.full(13,fraction)),axis=1))
+                colours=np.vstack((colours,np.tile((*tint,1.),(13,1))))
+                if ring_index==0:
+                    for k in range(6):
+                        a=last+k;b=at+2*k
+                        self.i.extend(((a,a+1,b+1),(a,b+1,b),(a+1,b+2,b+1)))
+                    woody_scales.extend([True]*18)
+                else:
+                    for k in range(12):self.i.extend(((last+k,last+k+1,at+k),(last+k+1,at+k+1,at+k)))
+                    woody_scales.extend([True]*24)
+                last=at
+            tip=len(self.p);self.p.append(path[2]+direction*length);self.n.append(direction)
+            self.uv.append([.5,1.]);colours=np.vstack((colours,[1.,.88,.82,1.]))
+            self.i.extend((last+k,last+k+1,tip) for k in range(12))
+            woody_scales.extend([True]*12)
+        return start,colours,woody_scales
 
     def blade(self, joint, base, forward, side, length, width, collar_v, species, envelope):
         side=unit(side-forward*np.dot(side,forward))
@@ -172,6 +246,7 @@ class Geometry:
         phase=float(np.dot(base,[17.3,53.1,29.7]))
         petiole=np.linalg.norm(base-joint)
         size=width/LEAF_WIDTH
+        needle=species in ("fir","spruce","pine","larch")
 
         def morph(x):
             x=np.clip(x,0.,1.)
@@ -180,6 +255,10 @@ class Geometry:
         def centre(t):
             positive=np.maximum(t,0.)
             lift=size*.0024*np.sin(np.pi*positive)-size*.0024*np.cos(phase)*positive**2
+            if not needle:
+                # Shallow whole-blade flex follows its length, independent of
+                # how widely the margin flares at a lobe.
+                lift=length*(.010*np.sin(np.pi*positive)-.008*np.cos(phase)*positive**2)
             # Start the blade's curvature over several sections of the collar.
             return (base+forward*(t*length)+side*(size*.003*np.sin(phase)*positive**2)+
                     normal*(lift*morph((t+.04)/.12)))
@@ -195,7 +274,6 @@ class Geometry:
         angles=np.deg2rad([8,22,42,66,90,114,138,158,172,
                             188,202,222,246,270,294,318,338,352])
         u,v=-np.cos(angles)/np.cos(angles[0]),np.sin(angles)
-        needle=species in ("fir","spruce","pine","larch")
         from terra_tree_materials import leaf_edge_station
         grid=np.empty((len(levels),len(u),3))
         uv=np.empty((len(levels),len(u),2))
@@ -207,14 +285,23 @@ class Geometry:
             stemWidth=size*(.00055+.00032*morph((t-stem)/(.12-stem)))
             span=stemWidth*(1.-morph(t/.17))+flare*width*envelope(species,blade)
             thin=morph((t+.018)/.23)
-            halfDepth=size*((1.-thin)*.00046+thin*(.000065+.00012*(1.-blade)))
+            x=span*u
             if needle:
                 halfDepth=(1.-thin)*stemWidth+thin*span*{"fir":.12,"spruce":.74,"pine":.47,"larch":.20}[species]
-            x=span*u
-            bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
-            twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
-            edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
-            grid[j]=centre(t)+x[:,None]*side+(v*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
+                bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
+                twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
+                edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
+            else:
+                # Evaluate the camber in metric coordinates. An identical
+                # transverse position has the same height as a lobe widens
+                # and narrows; the margin cannot create an accordion fold.
+                camber=width*.008*np.sin(np.pi*blade)
+                bow=camber*(1.-4.*(x/width)**2)*thin
+                twist=x*.026*np.sin(phase+.9*blade)*thin
+                edge=np.zeros_like(x)
+                halfDepth=(1.-thin)*stemWidth*.70+thin*(.000065+.000035*(1.-blade))
+            shell=v if needle else (1.-thin)*v+thin*np.sign(v)
+            grid[j]=centre(t)+x[:,None]*side+(shell*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
             station=leaf_edge_station(species,blade)
             shift=(station-blade)*length*abs(u)**1.4*(.16 if species=="maple" else .62)
             if species=="maple":
@@ -230,7 +317,7 @@ class Geometry:
             grid[j]+=shift[:,None]*forward
             if species=="birch":
                 vein=blade-.20*abs(u)
-                pleat=width*.0045*np.sin(vein*13*np.pi)*np.sin(np.pi*blade)*abs(u)*thin
+                pleat=width*.0011*np.sin(vein*13*np.pi)*np.sin(np.pi*blade)*abs(u)*thin
                 grid[j]+=pleat[:,None]*normal
             uv[j,:,0]=.5+x/width
             uv[j,:,1]=collar_v+(1.-collar_v)*t if t>=0 else collar_v*(1.-t/stem)
@@ -262,6 +349,25 @@ class Geometry:
         # very different face areas. Keep the shared shading normal in
         # every incident face's outward hemisphere.
         normals=unit(normals)
+        if not needle:
+            # At the two shared cut-edge vertices, angle averaging includes
+            # the vertical sidewall. Use one-sided derivatives from each
+            # epidermis so the rim cannot shade the upper blade like a tube.
+            along=np.gradient(grid,levels,axis=0)
+            for section in (slice(0,cols//2),slice(cols//2,cols)):
+                skin=grid[:,section]
+                across=np.gradient(skin,axis=1)
+                skin_normal=unit(np.cross(across,along[:,section]))
+                blend=morph((levels-.035)/.15)[:,None,None]
+                target=normals[:-1].reshape(grid.shape)[:,section]
+                # A shallow outward tilt keeps the shared margin in the
+                # sidewall's hemisphere. Larger angles turn the final band of
+                # epidermis into a glossy bevel, even on a flat blade.
+                left=unit(np.cross(along[:,section][:,0],skin_normal[:,0]))
+                right=unit(np.cross(along[:,section][:,-1],skin_normal[:,-1]))
+                skin_normal[:,0]=unit(skin_normal[:,0]-.025*left)
+                skin_normal[:,-1]=unit(skin_normal[:,-1]+.025*right)
+                target[:]=unit((1.-blend)*target+blend*skin_normal)
         normals[-1]=forward if species=="fir" else unit(apex-grid[-1].mean(0))
         for _ in range(96):
             agreement=np.sum(normals[faces]*faceNormal[:,None],axis=2)
@@ -273,7 +379,7 @@ class Geometry:
         self.i.extend(faces+len(self.p))
         self.p.extend(points);self.n.extend(unit(normals))
         self.uv.extend(chart)
-        return centre(.5)+normal*size*.0018,normal
+        return centre(.5)+normal*(size*.0018 if needle else width*.008),normal
 
 
 
@@ -325,7 +431,7 @@ def compact_blades(part, rows, species, profile, envelope, dense):
     phases=np.r_[-1.,blade]
     span=np.broadcast_to(width*envelope(species,np.maximum(0,phases)),distance.shape).copy()
     span[:,0]=width[:,0]*.032;span[:,1]=width[:,0]*.04
-    thick=width*(.16 if profile.needle else .027)*np.ones_like(distance)
+    thick=(width*.16 if profile.needle else np.full_like(width,.000085))*np.ones_like(distance)
     thick[:,0]=span[:,0];thick[:,1]=span[:,1]
     if profile.needle:
         across=np.array([-1.,0.,1.,0.]);above=np.array([0.,1.,0.,-1.])
@@ -373,7 +479,7 @@ def compact_blades(part, rows, species, profile, envelope, dense):
         # A thin rim contributes little to the smooth blade normal. Near the
         # basal stem preserve the rounder shape of the attachment.
         for ring in range(len(v)):
-            edge=.62 if ring<2 else .12
+            edge=.62 if ring<2 else .027
             normals[:,ring*4:ring*4+4]=unit(normal[:,None]*above[None,:,None]+side[:,None]*across[None,:,None]*edge)
     normals[:,-1]=axis
     start=len(part.p);nv=points.shape[1]
@@ -390,11 +496,31 @@ def load_terra_tree(species="apple", *, detail="hero"):
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
     if species=="apple":settle_root_flare(pos,n,owner==0)
-    bark=bark_chart(pos,n,uv,wood,owner)
+    old_stages,bark=bark_chart(pos,n,uv,wood,owner)
     stems=Geometry();offset=len(bark["position"])
-    wood_proof=[]
-    for s in shoots:
-        start=stems.shoot(s)
+    wood_proof=[]; shoot_stages=[]; tint=[]; collars=[]
+    # Maple has a dense broadleaf shell; reserve a fixed number of native
+    # laterals for close collar detail. Their selection is seed-stable.
+    laterals=np.flatnonzero(shoots["parent"]>=0)
+    if species=="maple":
+        laterals=laterals[np.argsort(shoots["id"][laterals],kind="stable")[:64]]
+    detailed=set(map(int,laterals)) if species in ("larch","maple") else set()
+    # A true larch whorl comes from the native short-shoot attachment
+    # inventory. Long extensions carry separated solitary needles.
+    leaf_counts=np.bincount(rows["shoot"].astype(int),minlength=len(shoots))
+    spurs=set(map(int,np.flatnonzero(leaf_counts>=30))) if species=="larch" else set()
+    for idx,s in enumerate(shoots):
+        stage=wood_stage(2*s["r0"])
+        parent=int(s["parent"])
+        parent_radius=0.
+        if parent>=0:
+            previous=shoots[parent]
+            parent_radius=previous["r0"]+(previous["r1"]-previous["r0"])*s["parentStation"]
+        collar=idx in detailed
+        start,colours,scales=stems.shoot(s,WOOD_TILES[stage],parent_radius,collar,collar and idx in spurs,collar and species=="maple")
+        tint.extend(colours)
+        if collar:collars.append(idx)
+        shoot_stages.extend(3 if scale else stage for scale in scales)
         wood_proof.append([int(s["owner"]),int(s["parent"]),float(s["parentStation"]),offset+start])
     stem=stems.data()
     stem["indices"]+=offset
@@ -475,10 +601,10 @@ def load_terra_tree(species="apple", *, detail="hero"):
         vertices,indices=np.unique(tri,return_inverse=True)
         a=spray[vertices]
         sprigs[role]=group(a[:,:3],a[:,3:6],a[:,6:8],indices.reshape(-1,3))
-    return dict(bark=bark,**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
+    return dict(bark=bark,barkTint=np.vstack((np.ones((offset,4)),np.asarray(tint))),barkStage=np.r_[old_stages,np.asarray(shoot_stages,np.uint8)],**parts,sprigLod=sprigs,cameras=cams,leafCount=len(rows),branchCount=len(np.unique(shoots["owner"])),
                 species=species,triangles=triangles,heroOwner=int(s["owner"]),
                 attachments=[(int(q["owner"]),q["base"].tolist()) for q in shoots],
-                geometryProof=dict(shoots=wood_proof,leaves=proof),shootCount=len(shoots))
+                geometryProof=dict(shoots=wood_proof,leaves=proof,shootCollars=collars,shortShoots=sorted(spurs.intersection(detailed))),shootCount=len(shoots))
 
 
 def load_terra_apple():

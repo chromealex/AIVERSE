@@ -65,8 +65,8 @@
           "status": "in-progress",
           "title": "Древесные побеги и группы листьев по виду дерева",
           "titleEn": "Species-specific woody shoots and leaf clusters",
-          "text": "Детерминированное размещение боковых приростов и черешков на ветвях Arbor.",
-          "textEn": "Place lateral growth and petioles on Arbor's native branch curves."
+          "text": "Размещение приростов и черешков и проверка строения кроны на трёх стадиях роста.",
+          "textEn": "Place lateral growth and petioles on native limbs; compare juvenile, intermediate and mature crown architecture at one seed."
         },
         {
           "id": "terraweave-geometry-clipmap",

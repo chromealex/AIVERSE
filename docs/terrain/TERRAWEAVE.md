@@ -3340,6 +3340,8 @@ Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples
 
 ### Native botanical shoot layout
 
+The botanical growth review compares scaffold position, crown taper and the direction of terminal axes at three life stages.
+
 The Arbor shoot-layout stage adds stable woody shoot and leaf attachments to the existing native species presets. The near-field consumer uses the same structural tree and branch curves as the canopy. Layout positions are centimetres in tree-local Y-up coordinates.
 
 Include `engine/world/TerraWeaveArborShoots.h` and call
@@ -3359,6 +3361,6 @@ retains a longer petiole. The generated detail is cosmetic.
 
 ### Metric bark for the native Arbor gallery
 
-The ten tree presets export separate `terra_<species>_bark_{basecolor,normal,height,orm}.png` files through `tools/renderbench/macro_sand_grass.py OUT --tree SPECIES`. The registered vegetation-pbr bark scans supply the pigment, roughness and height structure. Fir, larch, maple, apple, willow and poplar adapt those four source scans with species-specific plate proportions, lenticels, pigment and physical displacement. Every woody surface uses a 0.24 × 0.36 m chart with V along growth.
+The ten tree presets export separate `terra_<species>_bark_{basecolor,normal,height,orm}.png` files through `tools/renderbench/macro_sand_grass.py OUT --tree SPECIES`. The registered vegetation-pbr bark scans supply the pigment, roughness and height structure. Fir, larch, maple, apple, willow and poplar adapt those four source scans with species-specific coarse plate proportions, pigment and physical displacement. Every woody surface uses a 0.24 × 0.36 m chart with V along growth.
 
-Base color is sRGB at 2048². The 512² R8 height map is linear. Decode height in metres as `(2*R/255-1)*maxDisplacementMetres` from the generated material. Its 512² tangent-space normal contains the metric central derivatives of that exact quantized surface, including wraparound boundaries. Packed 1024² ORM carries ambient occlusion, roughness and zero metallic. The height-ray runtime accepts a maximum 512² height tile. The registered photos, larger chart and varying plate spacing reduce visible repeats. The chart remains periodic.
+Base color is sRGB at 4096². The 2048² R8 height map is linear. Decode height in metres as `(2*R/255-1)*maxDisplacementMetres` from the generated material. Its 2048² tangent-space normal contains the metric central derivatives of that exact quantized surface, including wraparound boundaries. Packed 1024² ORM carries ambient occlusion, roughness and zero metallic. The raster height-ray path admits explicit normalHeight textures up to 2048² and walks at most 64 cells per ray. Integration from normals, granular substrate admission and the optional GI upload cache retain their previous 512² limits. Four native scan periods span each chart, giving 0.059 mm pigment and 0.117 mm relief spacing across the grain. Broader plate variation comes from a filtered version of the same captured topography. The chart remains periodic.

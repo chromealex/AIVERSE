@@ -142,7 +142,8 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
 
     def image(name, pixels):
         path = dest / ("terra_apple_" + name + ".png")
-        Image.fromarray(np.uint8(np.rint(255*np.clip(pixels, 0, 1)))).save(path)
+        data = pixels if pixels.dtype == np.uint8 else np.uint8(np.rint(255*np.clip(pixels, 0, 1)))
+        Image.fromarray(data).save(path)
         return tex("textures/" + path.name)
 
     def pbr(name, albedo, orm, normal, leaf=False):
