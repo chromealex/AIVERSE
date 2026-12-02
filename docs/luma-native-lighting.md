@@ -135,6 +135,12 @@ Moving lights: `engine/render/LumaLightChoreography.h` (recipe `"movingLights"`)
 travelling pulses, every light a pure function of time (fixed 1/fps steps in `--video`), keys
 `(namespace << 32) | index`. `LightSystem::addHalo` draws their glow sprites without adding light.
 
+For a fixed linear fixture, set the group type to `tube` and give its two world-space endpoints
+in `from` and `to`. Each segment contributes one Luma tube. Its `radius` sets the reach from
+the axis and `sourceRadius` describes its luminous surface. Join short segments along a curve.
+When an unshadowed fixture extends beyond the declared caster regions, include its receiving
+surfaces in `luma.additionalReceiverRegions` (an array of boxes with `min` and `max`).
+
 Tests: `lighting_lumaweave_exact` (CPU: bounded grid exactness, packet flag, Exact admission,
 choreography determinism and wrap fade), `lighting_luma_gpu` / `lighting_luma_vulkan` cases 12
 (Exact GGX), 13 (Exact BVH shadow) and 14 (Exact composed over an active static grid).

@@ -36,7 +36,7 @@
 namespace aiverse::render {
 
 struct LumaLightChoreography {
-    enum class Kind : uint8_t { Lane, Orbit, Pulse };
+    enum class Kind : uint8_t { Lane, Orbit, Pulse, Tube };
     struct Group {
         Kind kind=Kind::Lane;
         float3 from{},to{},side{0,0,1};        // lane / pulse segment; lateral axis
@@ -87,11 +87,17 @@ struct LumaLightChoreography {
         for(const auto& g:j["groups"].items()) {
             Group out;const auto type=g.getStr("type","lane");
             if(type=="lane")out.kind=Kind::Lane;else if(type=="orbit")out.kind=Kind::Orbit;else if(type=="pulse")out.kind=Kind::Pulse;
-            else throw std::runtime_error("movingLights: group type must be lane, orbit or pulse");
-            const double n=g["count"].toDouble(0);
+            else if(type=="tube")out.kind=Kind::Tube;
+            else throw std::runtime_error("movingLights: group type must be lane, orbit, pulse or tube");
+            const double n=g["count"].toDouble(out.kind==Kind::Tube?1:0);
             if(!(n>=0&&n<=LumaWeaveRegistry::kMaxSources)||n!=std::floor(n))throw std::runtime_error("movingLights: count must be 0..4096");
             out.count=uint32_t(n);
             out.from=vec(g["from"],{},"from");out.to=vec(g["to"],out.from,"to");
+            if(out.kind==Kind::Tube) {
+                const float extent=length(out.to-out.from);
+                if(n!=1 || !std::isfinite(extent) || extent<1e-5f || extent>2000)
+                    throw std::runtime_error("movingLights: tube requires one nonzero segment up to 2000 m");
+            }
             out.side=vec(g["side"],{0,0,1},"side");
             const float sl=std::sqrt(dot(out.side,out.side));out.side=sl>1e-6f?out.side*(1/sl):float3{0,0,1};
             out.center=vec(g["center"],{},"center");
@@ -146,7 +152,10 @@ struct LumaLightChoreography {
                 l.radius=g.radius;l.castsShadows=g.shadows;
                 double gain=1;
                 const double phase=double(i)/std::max<uint32_t>(g.count,1);
-                if(g.kind==Kind::Orbit) {
+                if(g.kind==Kind::Tube) {
+                    l.kind=LumaLightKind::Tube;l.position=(g.from+g.to)*.5f;
+                    l.direction=axis*(1/length);l.halfLength=.5f*length;l.sourceRadius=g.sourceRadius;
+                } else if(g.kind==Kind::Orbit) {
                     const double a=phase*tau+double(g.angularSpeed)*seconds;
                     const double bob=g.bob*std::sin(tau*(g.bobHz*seconds+phase));
                     l.position={g.center.x+float(g.orbitRadius*std::cos(a)),g.center.y+float(bob),g.center.z+float(g.orbitRadius*std::sin(a))};
@@ -170,7 +179,7 @@ struct LumaLightChoreography {
                     l.position=p;
                 }
                 l.intensity=float(g.intensity*gain*level);
-                if(g.sourceRadius>0){l.kind=LumaLightKind::Sphere;l.sourceRadius=g.sourceRadius;}
+                if(g.kind!=Kind::Tube && g.sourceRadius>0){l.kind=LumaLightKind::Sphere;l.sourceRadius=g.sourceRadius;}
                 if(!lumaValidLight(l))throw std::runtime_error("movingLights: invalid light (check radius/colour)");
                 out.push_back(l);
                 if(halos&&g.halo>0&&l.intensity>0) {

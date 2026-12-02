@@ -695,6 +695,23 @@ def build(with_strata=True):
     arch.add("RampRail", r["rail"], M(arch, "steel"))
     detail.add("RampGlass", r["glass"], M(detail, "railglass"))
     detail.add("HandrailLed", r["led"], M(detail, "led"))
+    # Follow the same nosing line as the LED mesh, including the roof stair.
+    # One short tube per chord keeps the curved light continuous around the rail.
+    rail_radius = A.R_IN + 0.18
+    sections = math.ceil((A.RAMP_END - A.RAMP_START) * rail_radius / 1.2)
+    rail_points = []
+    for i in range(sections + 1):
+        angle = A.RAMP_START + (A.RAMP_END - A.RAMP_START) * i / sections
+        rail_points.append(A.polar(rail_radius, angle, A.top_line(angle) + 0.94))
+    for start in range(0, sections, 8):
+        pts = rail_points[start:start + 9]
+        reach = 1.65
+        region = {"min": [min(p[k] for p in pts) - reach for k in range(3)],
+                  "max": [max(p[k] for p in pts) + reach for k in range(3)]}
+        HALL_LUMA_BLOCKS.append({"namespace": 300 + start, "region": region,
+            "groups": [{"type": "tube", "from": a, "to": b, "radius": reach,
+                        "intensity": 2.0, "sourceRadius": 0.055, "colors": [[1.0, 0.96, 0.90]]}
+                       for a, b in zip(pts, pts[1:])]})
     for th, fy, half, height, kind in A.doors():                 # clean reveals + thresholds
         frame, sill = A.portal(th, fy, half, height)
         tag = f"{kind}{int(round(math.degrees(th)))}_{fy:g}"
@@ -1373,6 +1390,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         ml = r.get("movingLights")
         r["movingLights"] = ([ml] if isinstance(ml, dict) else list(ml or [])) + HALL_LUMA_BLOCKS
         lu = r.setdefault("luma", {"backend": "auto", "quality": "exact", "compose": "staticGrid", "cellSize": 1.0})
+        rail_extent = A.R_IN + 2.0
+        lu["additionalReceiverRegions"] = [{"min": [-rail_extent, 0, -rail_extent],
+                                            "max": [rail_extent, A.ROOF_TOP + 2, rail_extent]}]
         reg = lu.get("region")
         lu["region"] = ([reg] if isinstance(reg, dict) else list(reg or [])) + HALL_LUMA_REGIONS
     if "luma" in r:   # speed-5/7: Exact shadow rays dominate hall 3 and corridor views; share them per 2x2 block

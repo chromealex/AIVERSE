@@ -83,6 +83,19 @@ int main() {
         bool threw=false;try{(void)LumaLightChoreography::parse(Json::parse(R"({"namespace":0,"groups":[]})"));}catch(const std::exception&){threw=true;}
         AIVERSE_TEST_CHECK(threw);
     }
+    {
+        const auto tube=LumaLightChoreography::parse(Json::parse(
+            R"({"groups":[{"type":"tube","from":[0,1,1],"to":[0,1,5],"radius":1.5,"sourceRadius":0.05}]})"));
+        std::vector<LumaLight> lights;
+        tube.evaluate(0,1,lights);
+        AIVERSE_TEST_CHECK(lights.size()==1 && lights[0].kind==LumaLightKind::Tube);
+        AIVERSE_TEST_CHECK(lights[0].position.z==3 && lights[0].direction.z==1 && lights[0].halfLength==2);
+        AIVERSE_TEST_CHECK(lights[0].sourceRadius==.05f);
+        bool rejected=false;
+        try { (void)LumaLightChoreography::parse(Json::parse(R"({"groups":[{"type":"tube"}]})")); }
+        catch(const std::runtime_error&) { rejected=true; }
+        AIVERSE_TEST_CHECK(rejected);
+    }
     std::printf("lumaweave exact: PASS\n");
     return 0;
 }

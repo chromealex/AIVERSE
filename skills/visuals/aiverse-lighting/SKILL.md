@@ -55,7 +55,7 @@ resolution, every cluster candidate evaluated, one shadow ray per `castsShadows`
 temporal history, so nothing flickers or ghosts. Keep most lights unshadowed and a few shadowed.
 Next to a baked static grid use `"compose":"staticGrid"` (grid keeps the scene lights, Luma only
 its dynamic sources) and `"region"` for its shadow casters (8192 triangles). Describe the motion
-with recipe `"movingLights"` (`engine/render/LumaLightChoreography.h`: lane, orbit, pulse; keys
+with recipe `"movingLights"` (`engine/render/LumaLightChoreography.h`: lane, orbit, pulse, or a stationary tube between `from` and `to`; keys
 >= 2^32; a pure function of time) or publish your own `LumaHost::setDynamicLights` every frame.
 Exact is Metal/Vulkan; GL keeps the legacy fallback. See docs/luma-native-lighting.md.
 

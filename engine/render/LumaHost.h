@@ -134,6 +134,19 @@ struct LumaHost {
         {   // the declared rooms bound the receivers too (shadow casters stop at them)
             std::vector<std::pair<render::float3,render::float3>> boxes;
             for(const auto& r:regions)boxes.push_back({r.min,r.max});
+            // Unshadowed fixtures may illuminate surfaces outside the shadow-caster BVH.
+            // With no explicit regions the producer already uses the fitted light bounds.
+            if(hasRegion && settings.has("additionalReceiverRegions")) {
+                const auto& extra=settings["additionalReceiverRegions"];
+                if(!extra.isArray())throw std::runtime_error("additionalReceiverRegions must be an array");
+                for(const auto& item:extra.items()){
+                    Box b;
+                    if(!parseVec(item["min"],b.min)||!parseVec(item["max"],b.max)||
+                       b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z)
+                        throw std::runtime_error("invalid additional Luma receiver bounds");
+                    boxes.push_back({b.min,b.max});
+                }
+            }
             pipeline->setReceiverRegions(std::move(boxes));
         }
     }
