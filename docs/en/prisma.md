@@ -3195,6 +3195,7 @@ Exposure owner or mandatory JSON parameters.
 | Field | Default | Semantics |
 |---|---|---|
 | `freezeExposure` | false | Hold the last valid 1×1 Auto Exposure value of this camera |
+| `meterInterval` | 1 | Measure luminance every N frames (1..8); between meters the last adapted exposure is reused, adaptation stays time-based |
 | `meterRegionEnabled` | false | Enable local luminance weighting of a circular frame region |
 | `meterCenterX`, `meterCenterY` | 0.5, 0.5 | Normalized region center, X left to right, Y bottom to top |
 | `meterRadius` | 0.25 | Circle radius relative to the frame **height**, aspect-corrected |

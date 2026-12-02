@@ -828,7 +828,7 @@ public:
         auto* state=computes_.get(h.id);
         if (!cmd_ || enc_ || compute_ || gpuIcbEncoder_ || !state) return false;
         activeComputeId_=h.id;boundComputeTable_=0;
-        compute_=[cmd_ computeCommandEncoder];[compute_ setComputePipelineState:*state];return compute_!=nil;
+        compute_=newTimedComputeEncoder();[compute_ setComputePipelineState:*state];return compute_!=nil;
     }
     void setComputeBuffer(int slot,BufferHandle h) override {
         if (auto* b=buffers_.get(h.id)) [compute_ setBuffer:current(*b) offset:0 atIndex:NSUInteger(slot)];
@@ -1703,10 +1703,17 @@ public:
     }
 
     // ---------- shaders / pipelines ----------
+    // AIVERSE_METAL_SOURCE_SALT=<text> (diagnostic): a comment line before every render shader source, so the
+    // OS Metal compiler cache and packaged libraries miss as on a machine that never ran this build (cold launch
+    // measurement without deleting system caches).
+    static const std::string& sourceSalt() {
+        static const std::string salt=[]{const char* e=std::getenv("AIVERSE_METAL_SOURCE_SALT");return e&&*e?std::string("// salt ")+e+"\n":std::string();}();
+        return salt;
+    }
     ShaderHandle createShader(const ShaderDesc& d) override {
         if (!d.msl) { error_ = "shader has no MSL source"; return {}; }
         NSError* err = nil;
-        const auto source=colorShaderPrefix(true,d.linearTarget)+d.msl;
+        const auto source=sourceSalt()+colorShaderPrefix(true,d.linearTarget)+d.msl;
         id<MTLLibrary> lib=shaderAssets_->library(source);
         if(!lib && !shaderAssets_->strict()) lib=[device_ newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()] options:nil error:&err];
         if (!lib) {
@@ -1745,7 +1752,7 @@ public:
         auto result=cached;
         if (start) {
         result->value.source=d.msl; result->value.linear=d.linearTarget;
-        const auto text=colorShaderPrefix(true,d.linearTarget)+d.msl;
+        const auto text=sourceSalt()+colorShaderPrefix(true,d.linearTarget)+d.msl;
         id<MTLLibrary> precompiled=shaderAssets_->library(text);
         if(precompiled) {
             result->value.vs=[precompiled newFunctionWithName:@"vs_main"];
@@ -1935,6 +1942,7 @@ public:
             p.state = [device_ newRenderPipelineStateWithDescriptor:pd options:shaderAssets_->options() reflection:nil error:&err];
         }
         if (!p.state) { ++*shaderAssets_->failureCounter(); error_ = std::string("pipeline: ") + (err ? err.localizedDescription.UTF8String : "?"); std::fprintf(stderr,"[metal-assets] pipeline failed: %s\n",error_.c_str()); if(shaderAssets_->strict())MetalShaderAssets::requiredFailure("pipeline archive miss"); return {}; }
+        shaderAssets_->remember(pd);   // runtime pipeline cache (background; no-op with a packaged archive)
         MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
         dd.depthCompareFunction = d.depthTest ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
         dd.depthWriteEnabled = d.depthWrite ? YES : NO;
@@ -1990,10 +1998,11 @@ public:
             }
             result->done.store(true,std::memory_order_release);
         }];
-        return [this,result](PipelineHandle& out) {
+        return [this,result,pd](PipelineHandle& out) {
             if (!result->done.load(std::memory_order_acquire)) return false;
             if (!result->error.empty()) { error_=result->error; out={}; return true; }
             if (!result->published.valid()) {
+                shaderAssets_->remember(pd);
                 prepareIcbPbrPipeline(result->value, shaders_.get(result->value.desc.shader.id));
                 result->published = {pipelines_.add(std::move(result->value))};
             }
@@ -2059,11 +2068,18 @@ public:
         return p->hdrFailed ? PipelineColorWarmStatus::Failed
                             : PipelineColorWarmStatus::Ready;
     }
+    bool asyncPipelineVariants_ = false;
+    void setAsyncPipelineVariants(bool on) override { asyncPipelineVariants_ = on; }
     PipelineHandle hdrPipeline(PipelineHandle h) {
         auto* p = pipelines_.get(h.id);
         if (!p) return {};
         if (p->hdr.valid()) return p->hdr;
         if (p->hdrFailed) return {};
+        if (asyncPipelineVariants_) {   // interactive: compile in the background, skip this draw meanwhile
+            if (warmPipelineColorStatus(h, PixelFormat::RGBA16F) != PipelineColorWarmStatus::Ready) return {};
+            p = pipelines_.get(h.id);
+            return p && p->hdr.valid() ? p->hdr : PipelineHandle{};
+        }
         p->hdrFailed = true; // compile at most once; a broken variant must not stall every frame
         PipelineDesc pd = p->desc;
         auto* s = shaders_.get(pd.shader.id);
@@ -2370,6 +2386,159 @@ public:
             }
         }];
         firstPass_ = true;
+        beginPassTimelineFrame();
+    }
+    // ---- Opt-in GPU pass timeline (Device::enableGpuPassTimeline): stage-boundary timestamps on every
+    // render / compute encoder of the frame, one shared counter sample buffer per frame (pooled).
+    struct PassTimelineFrame {
+        id<MTLCommandBuffer> command = nil;
+        id<MTLCounterSampleBuffer> samples = nil;
+        std::vector<std::pair<const char*, bool>> encoders;   // label, compute
+        MTLTimestamp cpuStart = 0, gpuStart = 0;
+        uint64_t frame = 0;
+        uint32_t dropped = 0;
+    };
+    static constexpr NSUInteger kPassTimelineEncoders = 192;
+    bool passTimeline_ = false;
+    const char* passLabel_ = "frame";
+    id<MTLCounterSet> passTimelineSet_ = nil;
+    std::vector<PassTimelineFrame> passFrames_;
+    std::vector<id<MTLCounterSampleBuffer>> passSamplePool_;
+    PassTimelineFrame* passCurrent_ = nullptr;
+    bool enableGpuPassTimeline(bool enabled) override {
+        passTimeline_ = false;
+        if (!enabled) return true;
+        if (@available(macOS 11.0, iOS 14.0, *)) {
+            if (![device_ supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) return false;
+            for (id<MTLCounterSet> entry in device_.counterSets)
+                if ([entry.name isEqualToString:MTLCommonCounterSetTimestamp]) passTimelineSet_ = entry;
+            passTimeline_ = passTimelineSet_ != nil;
+        }
+        return passTimeline_;
+    }
+    void setGpuPassLabel(const char* label) override { passLabel_ = label && *label ? label : "frame"; }
+    void beginPassTimelineFrame() {
+        passCurrent_ = nullptr;
+        passLabel_ = "frame";
+        if (!passTimeline_ || !cmd_ || passFrames_.size() >= 8) return;
+        if (@available(macOS 11.0, iOS 14.0, *)) {
+            id<MTLCounterSampleBuffer> samples = nil;
+            if (!passSamplePool_.empty()) { samples = passSamplePool_.back(); passSamplePool_.pop_back(); }
+            else {
+                MTLCounterSampleBufferDescriptor* desc = [MTLCounterSampleBufferDescriptor new];
+                desc.counterSet = passTimelineSet_;
+                desc.sampleCount = kPassTimelineEncoders * 4;
+                desc.storageMode = MTLStorageModeShared;
+                desc.label = @"AIVERSE GPU pass timeline";
+                NSError* error = nil;
+                samples = [device_ newCounterSampleBufferWithDescriptor:desc error:&error];
+            }
+            if (!samples) return;
+            PassTimelineFrame f;
+            f.command = cmd_; f.samples = samples; f.frame = frame_;
+            [device_ sampleTimestamps:&f.cpuStart gpuTimestamp:&f.gpuStart];
+            passFrames_.push_back(std::move(f));
+            passCurrent_ = &passFrames_.back();
+        }
+    }
+    // Base sample index for the next encoder, or NSNotFound (timeline off / frame full).
+    NSUInteger passTimelineSlot(bool compute) {
+        if (!passCurrent_ || passCurrent_->command != cmd_) return NSNotFound;
+        if (passCurrent_->encoders.size() >= kPassTimelineEncoders) { ++passCurrent_->dropped; return NSNotFound; }
+        const NSUInteger base = NSUInteger(passCurrent_->encoders.size()) * 4;
+        passCurrent_->encoders.push_back({passLabel_, compute});
+        return base;
+    }
+    void attachPassTimeline(MTLRenderPassDescriptor* rp) {
+        if (@available(macOS 11.0, iOS 14.0, *)) {
+            if (modelCounterEnabled_ && modelCounterCurrent_) return;   // attachment 0 is the model counter's
+            const NSUInteger base = passTimelineSlot(false);
+            if (base == NSNotFound) return;
+            auto* a = rp.sampleBufferAttachments[0];
+            a.sampleBuffer = passCurrent_->samples;
+            a.startOfVertexSampleIndex = base; a.endOfVertexSampleIndex = base + 1;
+            a.startOfFragmentSampleIndex = base + 2; a.endOfFragmentSampleIndex = base + 3;
+        }
+    }
+    // Encoder labels = the current GPU pass label (setGpuPassLabel), so Xcode GPU captures and
+    // Instruments' Metal System Trace show render/compute work by engine pass. Only while the GPU
+    // pass timeline or AIVERSE_METAL_LABELS=1 is on: one NSString per encoder.
+    template <class E> void labelEncoder(E encoder) {
+        static const bool always = [] { const char* v = std::getenv("AIVERSE_METAL_LABELS"); return v && *v == '1'; }();
+        if (encoder && (always || passCurrent_)) encoder.label = [NSString stringWithUTF8String:passLabel_];
+    }
+    id<MTLComputeCommandEncoder> newTimedComputeEncoder() {
+        id<MTLComputeCommandEncoder> encoder = newTimedComputeEncoderRaw();
+        labelEncoder(encoder);
+        return encoder;
+    }
+    id<MTLComputeCommandEncoder> newTimedComputeEncoderRaw() {
+        if (@available(macOS 11.0, iOS 14.0, *)) {
+            const NSUInteger base = passTimelineSlot(true);
+            if (base != NSNotFound) {
+                MTLComputePassDescriptor* cd = [MTLComputePassDescriptor computePassDescriptor];
+                cd.dispatchType = MTLDispatchTypeSerial;
+                auto* a = cd.sampleBufferAttachments[0];
+                a.sampleBuffer = passCurrent_->samples;
+                a.startOfEncoderSampleIndex = base; a.endOfEncoderSampleIndex = base + 1;
+                return [cmd_ computeCommandEncoderWithDescriptor:cd];
+            }
+        }
+        return [cmd_ computeCommandEncoder];
+    }
+    std::vector<GpuPassFrame> takeGpuPassTimeline() override {
+        std::vector<GpuPassFrame> out;
+        if (@available(macOS 11.0, iOS 14.0, *)) {
+            for (size_t i = 0; i < passFrames_.size();) {
+                auto& f = passFrames_[i];
+                const auto status = f.command.status;
+                if (status != MTLCommandBufferStatusCompleted && status != MTLCommandBufferStatusError) { ++i; continue; }
+                if (passCurrent_ == &f) { ++i; continue; }   // still encoding (cannot be completed, defensive)
+                if (status == MTLCommandBufferStatusCompleted && !f.encoders.empty()) {
+                    const NSUInteger n = NSUInteger(f.encoders.size()) * 4;
+                    NSData* data = [f.samples resolveCounterRange:NSMakeRange(0, n)];
+                    MTLTimestamp cpuEnd = 0, gpuEnd = 0;
+                    [device_ sampleTimestamps:&cpuEnd gpuTimestamp:&gpuEnd];
+                    if (data && data.length >= n * sizeof(MTLCounterResultTimestamp) && gpuEnd > f.gpuStart && cpuEnd > f.cpuStart) {
+                        const auto* ts = static_cast<const MTLCounterResultTimestamp*>(data.bytes);
+                        const double nsPerTick = double(cpuEnd - f.cpuStart) / double(gpuEnd - f.gpuStart);
+                        auto ok = [](uint64_t v) { return v != 0 && v != MTLCounterErrorValue; };
+                        GpuPassFrame r; r.frame = f.frame; r.dropped = f.dropped;
+                        uint64_t first = ~0ull, last = 0;
+                        std::vector<std::pair<uint64_t, uint64_t>> spans(f.encoders.size(), {0, 0});
+                        for (size_t e = 0; e < f.encoders.size(); ++e) {
+                            const uint64_t* v = &ts[e * 4].timestamp;   // MTLCounterResultTimestamp = one uint64
+                            uint64_t s = ~0ull, t = 0;
+                            const int count = f.encoders[e].second ? 2 : 4;
+                            for (int k = 0; k < count; ++k) {
+                                const uint64_t x = v[k];
+                                if (!ok(x)) continue;
+                                const bool isStart = f.encoders[e].second ? k == 0 : (k == 0 || k == 2);
+                                if (isStart) s = std::min(s, x); else t = std::max(t, x);
+                            }
+                            if (s == ~0ull || t <= s) continue;
+                            spans[e] = {s, t};
+                            first = std::min(first, s); last = std::max(last, t);
+                        }
+                        for (size_t e = 0; e < f.encoders.size(); ++e) {
+                            if (!spans[e].second) continue;
+                            GpuPassTime p; p.label = f.encoders[e].first;
+                            p.ms = double(spans[e].second - spans[e].first) * nsPerTick / 1e6;
+                            p.startMs = double(spans[e].first - first) * nsPerTick / 1e6;
+                            if (std::isfinite(p.ms) && p.ms >= 0 && p.ms < 1000) r.passes.push_back(p);
+                        }
+                        r.encoders = uint32_t(f.encoders.size());
+                        if (last > first) r.frameMs = double(last - first) * nsPerTick / 1e6;
+                        out.push_back(std::move(r));
+                    }
+                }
+                if (passSamplePool_.size() < 8) passSamplePool_.push_back(f.samples);
+                passFrames_.erase(passFrames_.begin() + i);
+                passCurrent_ = nullptr;   // vector moved: the current frame (if any) re-resolves below
+            }
+            if (!passFrames_.empty() && passFrames_.back().command == cmd_) passCurrent_ = &passFrames_.back();
+        }
+        return out;
     }
     // Dedicated GPU-hardware timestamp scope, never whole-command-buffer
     // GPUEndTime minus GPUStartTime labeled as a viewport interval.
@@ -2837,6 +3006,7 @@ public:
             rp.depthAttachment.storeAction = MTLStoreActionStore;
             rp.depthAttachment.clearDepth = desc.clearDepth;
         }
+        attachPassTimeline(rp);
         id<MTLRenderCommandEncoder> encoder = [cmd_ renderCommandEncoderWithDescriptor:rp];
         if (!encoder) {
             error_ = "Metal: MRT render encoder creation failed";
@@ -2884,7 +3054,9 @@ public:
             rp.depthAttachment.loadAction = d.clearDepthEnabled ? MTLLoadActionClear : MTLLoadActionLoad;
             rp.depthAttachment.storeAction = MTLStoreActionStore;
             rp.depthAttachment.clearDepth = d.clearDepth;
+            attachPassTimeline(rp);
             enc_ = [cmd_ renderCommandEncoderWithDescriptor:rp];
+            labelEncoder(enc_);
             [enc_ setFrontFacingWinding:MTLWindingCounterClockwise];
             pipelineId_ = 0;
             return;
@@ -2898,7 +3070,9 @@ public:
         rp.depthAttachment.loadAction = d.clearDepthEnabled ? MTLLoadActionClear : MTLLoadActionLoad;
         rp.depthAttachment.storeAction = MTLStoreActionStore;
         rp.depthAttachment.clearDepth = d.clearDepth;
+        attachPassTimeline(rp);
         enc_ = [cmd_ renderCommandEncoderWithDescriptor:rp];
+        labelEncoder(enc_);
         [enc_ setFrontFacingWinding:MTLWindingCounterClockwise];
         firstPass_ = false;
         pipelineId_ = 0;
@@ -3622,6 +3796,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             if (resources.virtualMaterials.empty()) {
                 [pipeline->icbPbrEncoder setArgumentBuffer:resources.pbrArgs offset:0];
                 for (int slot : pbrSlots) bindPbrSlot(slot);
+                if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
                 // Atlas uses s1; page table uses read(). Never encode
                 // unused argument indices 27/29.
                 if (virtualSampling) { bindPbrSlot(13,false); bindPbrSlot(14,false); }
@@ -3652,6 +3827,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                     for (int slot : pbrSlots)
                         if (!(perCommandPbr && slot>=1 && slot<=6))
                             bindPbrSlot(slot);
+                    if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
                     if (perCommandPbr) {
                         for (int j=0;j<6;++j) {
                             const auto texture=resource.pbrTextures[size_t(j)];
@@ -3813,6 +3989,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                                          atIndex:NSUInteger(slot * 2 + 1)];
             };
             for (int slot : pbrSlots) bindPbrSlot(slot);
+            if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
             if (virtualSampling) { bindPbrSlot(13,false); bindPbrSlot(14,false); }
             if (alphaCoverage) bindPbrSlot(15);
         }

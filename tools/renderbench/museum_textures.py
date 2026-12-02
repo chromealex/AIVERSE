@@ -302,7 +302,11 @@ def roof_deck(size=2048, seed=21):
     rgb = np.stack([lin, lin * 0.985, lin * 0.96], -1)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0, 1), np.zeros_like(rough)], -1)
     mm = ROOF_TILE * 1000 / size
-    return (_save("roof_albedo.png", ms.srgb(rgb)), _save("roof_orm.png", orm), _save("roof_normal.png", _normal(height, mm)))
+    # Wet-surface mask of the engine planar mirror over the deck (owner 2026-11-30: "puddles must reflect"):
+    # red = water film, laid out over the mirror rectangle (u from +x to -x, v from -z to +z: columns flipped).
+    mask = np.clip(water + 0.35 * damp * (1 - water), 0, 1)[:, ::-1]
+    return (_save("roof_albedo.png", ms.srgb(rgb)), _save("roof_orm.png", orm), _save("roof_normal.png", _normal(height, mm)),
+            _save("roof_puddles_mask.png", np.stack([mask, mask, mask], -1)))
 
 
 # ----------------------------------------------------------------------------------- outside
@@ -324,3 +328,145 @@ def ground_tiles(size=1024):
     h = -2.5 * joint + 0.3 * g3
     pn = _save("paving_normal.png", _normal(h, 4800.0 / size))
     return grass, pave, pn
+
+
+# ----------------------------------------------------------------------------------- wood veneer
+
+VENEER_PANEL_W, VENEER_H = 0.6, 4.0          # metres: one leaf, floor to ceiling of a hall
+
+
+def _field(rng, w, h, gw, gh, sigma=1.0):
+    """Smooth random field in [-1, 1]: a gw x gh grid of random values, blurred, bicubic up to w x h."""
+    g = _blur(rng.standard_normal((gh, gw)).astype(np.float32), sigma)
+    g /= np.abs(g).max() + 1e-6
+    return _resize(g, w, h)
+
+
+def wood_veneer(name="veneer", panels=4, pw=512, h=4096, seed=31):
+    """Flat-cut teak veneer for floor-to-ceiling wall panels (owner reference 2026-11-30).
+
+    One texture holds `panels` different leaves side by side, each 0.6 m wide and 4 m tall, so a panel
+    maps its whole height without vertical repeats (~1 mm per pixel). The grain is modelled, not
+    painted: growth rings of a log cut by a plane slightly tilted to its axis give the cathedral
+    arches in the middle of the leaf and straight grain at its edges; ring spacing, the cut depth and
+    the pith line wander; latewood bands are darker and a little harder (raised after brushing);
+    vessel pores are short vertical dark streaks, denser in the earlywood; long mineral streaks and a
+    per-leaf tone shift break up the colour. Height (mm) drives the normal map; pores and the eased
+    leaf edges are rougher and occluded. Uses its own RNG so other museum textures do not change.
+    """
+    rng = np.random.default_rng(seed)
+    mx, my = VENEER_PANEL_W / pw, VENEER_H / h                     # metres per pixel
+    W = panels * pw
+    albedo = np.zeros((h, W, 3), np.float32); height = np.zeros((h, W), np.float32)
+    rough = np.zeros((h, W), np.float32); occ = np.ones((h, W), np.float32)
+    # Teak, oiled: honey earlywood, deeper brown latewood (sRGB -> linear).
+    lin = lambda c: (np.array(c, np.float32) / 255.0) ** 2.2
+    early, late, pore_c = lin((184, 124, 72)), lin((128, 76, 38)), lin((70, 40, 20))
+    ys = (np.arange(h, dtype=np.float32) * my)[:, None]
+    for k in range(panels):
+        x = (np.arange(pw, dtype=np.float32) * mx)[None, :]
+        # Pith line (where the arches point) wanders across the leaf; the cut depth grows along the
+        # leaf with a varying slope, so a new arch tip appears every 0.3-0.8 m.
+        cx = 0.3 + rng.uniform(-0.08, 0.08) + 0.06 * _field(rng, 1, h, 1, 7, 1.0)
+        depth = rng.uniform(0.07, 0.12) + np.cumsum(0.022 + 0.012 * _field(rng, 1, h, 1, 9, 1.0), 0) * my
+        warp = 0.0025 * _field(rng, pw, h, 4, 16, 1.0) + 0.0005 * _field(rng, pw, h, 40, 600, 0.8)
+        R = np.sqrt((x + warp - cx) ** 2 + depth[::-1] ** 2)                 # arch tips point up
+        # Ring coordinate with uneven spacing (8-16 mm on the face: the cut crosses rings at a shallow
+        # angle); the jitter depends on the ring radius only, so neighbouring rings stay parallel.
+        sp = 0.011
+        knots = np.cumsum(rng.uniform(0.6, 1.5, 400)); knots *= 400 / knots[-1]
+        ring = np.interp(R / sp, np.arange(400, dtype=np.float32), knots).astype(np.float32)
+        t = ring % 1.0
+        lw = _smooth(0.62, 0.9, t) * (1.0 - _smooth(0.96, 1.0, t))           # latewood band
+        year = np.floor(ring).astype(np.int64)
+        lw *= 0.6 + 0.4 * (np.sin(year * 2.399) * 0.5 + 0.5)                 # some years darker
+        # Vessel pores: sparse random dots stretched vertically, denser in the earlywood.
+        dots = (rng.random((h, pw)) < 0.012 * (1.3 - lw)).astype(np.float32)
+        pores = np.clip(_blur_aniso(dots, 0.4, 4.0) * 6.0, 0, 1) * 0.5
+        # Fibres: fine streaks along the grain, a few per millimetre, visible from ~30 cm.
+        fib = _blur_aniso(rng.standard_normal((h, pw)).astype(np.float32), 0.7, 14.0)
+        fib /= np.abs(fib).max() / 3 + 1e-6
+        fib = np.clip(fib, -1, 1)
+        # Mineral streaks and figure along the leaf; per-leaf tone shift.
+        streak = _field(rng, pw, h, 24, 10, 1.0)
+        figure = _field(rng, pw, h, 5, 30, 1.0)
+        tone = rng.uniform(0.9, 1.08)
+        c = early[None, None, :] * (1 - lw[..., None]) + late[None, None, :] * lw[..., None]
+        c = c * (tone * (1.0 + 0.14 * streak + 0.10 * figure + 0.07 * fib))[..., None]
+        c = c * (1 - 0.55 * pores[..., None]) + pore_c[None, None, :] * 0.55 * pores[..., None] * 0.6
+        # Eased leaf edges (1.5 mm chamfer) so the shadow gaps read in close-ups.
+        e = np.minimum(x, VENEER_PANEL_W - mx - x)
+        edge = 1.0 - _smooth(0.0, 0.0025, e)
+        hgt = 0.08 * lw - 0.2 * pores - 0.8 * edge + 0.02 * figure + 0.03 * fib
+        sl = slice(k * pw, (k + 1) * pw)
+        albedo[:, sl] = c * (1 - 0.25 * edge[..., None]); height[:, sl] = hgt
+        # Matte oiled finish (owner 2026-11-30: "why is the wood so glossy"): 0.62-0.9, a soft satin sheen
+        # only at grazing angles; latewood a touch smoother, open pores and eased edges duller.
+        rough[:, sl] = np.clip(0.68 - 0.04 * lw + 0.2 * pores + 0.12 * edge + 0.03 * streak, 0.62, 0.92)
+        occ[:, sl] = 1.0 - 0.18 * pores - 0.25 * edge
+    mm = 1000 * (mx + my) / 2
+    orm = np.stack([occ, rough, np.zeros_like(rough)], -1)
+    return (_save(f"{name}_albedo.png", ms.srgb(albedo)), _save(f"{name}_orm.png", orm),
+            _save(f"{name}_normal.png", _normal(height, mm)))
+
+
+def _blur_aniso(a, sx, sy):
+    """Separable Gaussian blur with different horizontal/vertical sigma (periodic)."""
+    out = a
+    for axis, s in ((1, sx), (0, sy)):
+        r = max(1, int(math.ceil(s * 3)))
+        k = np.exp(-0.5 * (np.arange(-r, r + 1) / s) ** 2); k /= k.sum()
+        acc = np.zeros_like(out, dtype=np.float32)
+        for i, w in enumerate(k):
+            acc += w * np.roll(out, i - r, axis)
+        out = acc
+    return out
+
+
+def _blur_fft(a, sx, sy):
+    """Periodic anisotropic Gaussian blur through the FFT (seamless, fast for large sigmas)."""
+    h, w = a.shape
+    fy = np.fft.fftfreq(h)[:, None]; fx = np.fft.fftfreq(w)[None, :]
+    k = np.exp(-2 * (math.pi ** 2) * ((fx * sx) ** 2 + (fy * sy) ** 2))
+    return np.real(np.fft.ifft2(np.fft.fft2(a) * k)).astype(np.float32)
+
+
+def wood_tileable(name="teak_tile", size=2048, tile_m=1.0, seed=37):
+    """Seamless quarter-sawn teak for furniture (plinths, benches, blocks): near-parallel growth rings with
+    uneven spacing and contrast, a slow periodic wander, ray flecks, pores and fibres; one tile per `tile_m`
+    metres (~0.5 mm per pixel), grain along U. Everything is periodic (integer ring count, FFT blurs), so
+    boxes of any size tile without seams or stretching (owner 2026-11-30: "wood stretched in places")."""
+    rng = np.random.default_rng(seed)
+    mm = tile_m * 1000 / size
+    lin = lambda c: (np.array(c, np.float32) / 255.0) ** 2.2
+    early, late = lin((184, 124, 72)), lin((120, 70, 35))
+    y = np.arange(size, dtype=np.float32)[:, None] / size           # across the grain (V)
+    x = np.arange(size, dtype=np.float32)[None, :] / size           # along the grain (U)
+    rings = 80                                                       # ~12 mm average on a 1 m tile
+    # Uneven spacing: a periodic warp of the across-grain coordinate (growth years of different width).
+    yw = y.copy()
+    for k in (1, 2, 3, 5, 7):
+        yw = yw + rng.uniform(0.002, 0.006) / k * np.sin(2 * math.pi * (k * y + rng.random()))
+    # Slow along-grain wander, a fraction of a ring to two rings, still periodic.
+    wander = np.zeros((size, size), np.float32)
+    for kx, ky, amp in ((1, 1, 1.6), (1, 2, 0.8), (2, 1, 0.5), (3, 2, 0.2)):
+        wander += amp * np.sin(2 * math.pi * (kx * x + ky * y + rng.random()))
+    ring = yw * rings + wander
+    t = ring % 1.0
+    year = np.floor(ring).astype(np.int64) % rings
+    strength = (0.35 + 0.65 * rng.random(rings) ** 1.5)[year]       # some years barely show, some are bold
+    lw = _smooth(0.6, 0.88, t) * (1.0 - _smooth(0.95, 1.0, t)) * strength
+    dots = (rng.random((size, size)) < 0.010 * (1.3 - lw)).astype(np.float32)
+    pores = np.clip(_blur_fft(dots, 7.0, 0.5) * 9.0, 0, 1) * 0.45      # short streaks along U
+    fib = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 30.0, 0.8)
+    fib = np.clip(fib / (np.abs(fib).max() / 3 + 1e-6), -1, 1)
+    fleck = np.clip(_blur_fft((rng.random((size, size)) < 0.0012).astype(np.float32), 5.0, 2.0) * 40, 0, 1) * 0.3
+    tone = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 220, 60); tone /= np.abs(tone).max() + 1e-6
+    band = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 600, 25); band /= np.abs(band).max() + 1e-6
+    c = early[None, None, :] * (1 - lw[..., None]) + late[None, None, :] * lw[..., None]
+    c = c * (1.0 + 0.10 * tone + 0.10 * band + 0.06 * fib + 0.12 * fleck)[..., None] * (1 - 0.5 * pores[..., None])
+    hgt = 0.08 * lw - 0.2 * pores + 0.03 * fib + 0.02 * fleck
+    rough = np.clip(0.68 - 0.04 * lw + 0.2 * pores + 0.03 * tone, 0.6, 0.9)
+    occ = 1.0 - 0.18 * pores
+    orm = np.stack([occ, rough, np.zeros_like(rough)], -1)
+    return (_save(f"{name}_albedo.png", ms.srgb(c)), _save(f"{name}_orm.png", orm), _save(f"{name}_normal.png", _normal(hgt, mm)))

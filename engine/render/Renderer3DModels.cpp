@@ -493,6 +493,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
     const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? (aoMotionDeformedRasterPass_?5:4) : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
+    if(!warmingPipelines_ && giPhase) {   // pass variants rendered once are warmed for every later model
+        warmVariants_.materialCapture |= lumaMaterialCapture_ && !lumaSurfaceCapture_;
+        warmVariants_.surfaceCapture |= lumaSurfaceCapture_;
+        warmVariants_.surfaceGBuffer |= gbufferMrt != 0;
+        warmVariants_.specularGBuffer |= gbufferMrt == 2;
+    }
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
     const uint8_t subsurface = giPhase && !materialCapture && subsurfaceShaderActive(*it.mat) ? 1 : 0;
@@ -786,7 +792,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
-        if (warmingPipelines_) e.job=dev_->createShaderAsync(sd);
+        if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
         if (!e.job && !e.shader.valid()) {
             e.failed = true;
@@ -849,7 +855,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : gbufferMrt == 3 ? "model + surface + indirect diffuse" : "model + surface G-buffer";
         }
         if(aoReplayExecuting_&&phase==1){pd.depthTest=true;pd.depthWrite=false;pd.depthEqualOnly=true;}
-        if (warmingPipelines_) {
+        if (warmingPipelines_ || asyncPipelineCompiles_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
         } else ph = dev_->createPipeline(pd);
@@ -863,8 +869,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
 }
 
 Renderer3D::PipelineWarmStatus
+Renderer3D::warmModelPipelinesChecked(const Model& model,const std::vector<Material>* materials) {
+    return warmModelPipelinesChecked(model,materials,PipelineWarmForms{});
+}
+Renderer3D::PipelineWarmStatus
 Renderer3D::warmModelPipelinesChecked(
-        const Model& model,const std::vector<Material>* materials) {
+        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms) {
     if(dev_)checkGpuDevice(*dev_);
     warmingPipelines_=true;
     // Shader/pipeline jobs or user-authored graph generation may throw;
@@ -905,6 +915,23 @@ Renderer3D::warmModelPipelinesChecked(
         }
     };
     const auto& mats = materials ? *materials : model.materials;
+    // Pass contexts (PipelineWarmVariants): the renderer's flags are set as inside that pass, restored after.
+    const bool savedMaterial=lumaMaterialCapture_,savedSurface=lumaSurfaceCapture_,savedMrt=surfaceGBufferPass_,savedSpecular=specularGBufferPass_;
+    struct Restore { Renderer3D& r; bool m,s,g,sp; ~Restore(){r.lumaMaterialCapture_=m;r.lumaSurfaceCapture_=s;r.surfaceGBufferPass_=g;r.specularGBufferPass_=sp;r.warmProbeVariant_=false;} }
+        restore{*this,savedMaterial,savedSurface,savedMrt,savedSpecular};
+    struct Context { bool material, surface, mrt, specular, probes; };
+    std::vector<Context> contexts;
+    const bool probesConfigured = reflectionProbesEnabled_ && !reflectionProbes_.empty() && matQuality_ != MaterialQuality::Low;
+    for (bool probes : {false, true}) {
+        if (probes && !probesConfigured) continue;
+        contexts.push_back({savedMaterial, savedSurface, savedMrt, savedSpecular, probes});
+        if (warmVariants_.surfaceGBuffer) contexts.push_back({false, false, true, false, probes});
+        if (warmVariants_.specularGBuffer) contexts.push_back({false, false, true, true, probes});
+    }
+    if (warmVariants_.materialCapture && forms.receiverPasses) contexts.push_back({true, false, false, false, false});
+    if (warmVariants_.surfaceCapture && forms.receiverPasses) contexts.push_back({false, true, false, false, false});
+    for (const auto& c : contexts) {
+    lumaMaterialCapture_=c.material;lumaSurfaceCapture_=c.surface;surfaceGBufferPass_=c.mrt;specularGBufferPass_=c.specular;warmProbeVariant_=c.probes;
     bool lod = false, palette = false;
     for (const auto& mesh : model.meshes) {
         lod |= !mesh.lods.empty();
@@ -914,23 +941,28 @@ Renderer3D::warmModelPipelinesChecked(
         ModelItem item{}; item.model=&model; item.mat=&material; item.tint={1,1,1,1}; item.joints=model.skins.empty()?-1:0; item.morph=-1;
         for (int skin=0; skin<(model.baked.tex.valid()?2:1); ++skin) {
             item.baked=skin!=0; if(item.baked)item.joints=-1;
-            for (int fade=0; fade<(lod?2:1); ++fade) {
+            for (int fade=0; fade<(lod&&forms.fades?2:1); ++fade) {
                 item.lodThreshold=fade?.5f:1.0f;
                 for (bool instanced : {false,true}) for(int phase : {0,1}) {
+                    if(instanced && !forms.instanced) continue;
                     item.paletteMaterials=nullptr; item.tint.w=1;
                     warm(item,phase,instanced);
                     // Fading passengers/roofs changes blend state, but should not compile during movement.
                     if(phase==1){
-                        item.tint.w=.5f;warm(item,phase,instanced);
-                        item.flags=kDrawFadeDepth;warm(item,phase,instanced);
-                        item.tint.w=1;item.flags=0;
-                        warm(item,3,instanced);warm(item,4,instanced);
+                        if(forms.fades){
+                            item.tint.w=.5f;warm(item,phase,instanced);
+                            item.flags=kDrawFadeDepth;warm(item,phase,instanced);
+                            item.tint.w=1;item.flags=0;
+                        }
+                        if(forms.outline)warm(item,3,instanced);
+                        warm(item,4,instanced);
                     }
                     if(phase==1 && palette){item.paletteMaterials=&mats;warm(item,phase,instanced);}
                 }
             }
         }
     }
+    }   // contexts
     return warmingFailed_ ? PipelineWarmStatus::Failed :
            warmingPending_ ? PipelineWarmStatus::Pending :
                              PipelineWarmStatus::Ready;
@@ -1257,6 +1289,11 @@ bool Renderer3D::applyWindRig(const ModelDraw& d) {
     return true;
 }
 
+bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const {
+    return modelBoxVisible(lightViewProj_ * world, mn, mx) ||
+           (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
+}
+
 void Renderer3D::drawModel(const ModelDraw& d) {
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
@@ -1375,7 +1412,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     const float3 margin{offset,offset,offset};
     const bool inView = customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(viewProj_,cache->min,cache->max):modelBoxVisible(viewProj_ * d.world, c - e - margin, c + e + margin));
     const bool inShadow = quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
-                          (customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(lightViewProj_,cache->min,cache->max):modelBoxVisible(lightViewProj_ * d.world, c - e - margin, c + e + margin)));
+                          (customVertexStream || unboundedDisplacement || (cache?sunCasterVisible(mat4::identity(),cache->min,cache->max):sunCasterVisible(d.world, c - e - margin, c + e + margin)));
     if (!inView && !inShadow) {
         // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
         if (!probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
@@ -1465,7 +1502,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                     if (modelCullingEnabled_) {
                         st.inView = inView && modelBoxVisible(viewProj_ * xf,
                                                               mesh.boundsMin, mesh.boundsMax);
-                        st.inShadow = inShadow && modelBoxVisible(lightViewProj_ * xf,
+                        st.inShadow = inShadow && sunCasterVisible(xf,
                                                                    mesh.boundsMin, mesh.boundsMax);
                     }
                     ModelLodBlend lod{node.mesh};
@@ -1622,7 +1659,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         bool nodeView = inView, nodeShadow = inShadow;
         if (rigid && modelCullingEnabled_) {
             nodeView = inView && modelBoxVisible(viewProj_ * nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
-            nodeShadow = inShadow && modelBoxVisible(lightViewProj_ * nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
+            nodeShadow = inShadow && sunCasterVisible(nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
             if (!nodeView && !nodeShadow) ++modelStats_.culledNodes; // retained for later mirror/spot frusta
         }
         int meshIndex = node.mesh; size_t level = 0;
@@ -3625,9 +3662,33 @@ void Renderer3D::renderModels(int phase) {
         const ModelItem& it = modelItems_[i];
         const bool blended = alphaBlended(it.mat->alpha) || it.tint.w < 0.99f || transparentItem(it.flags);
         bool visible = it.inView, shadow = it.inShadow;
-        if (auxiliaryModelPass_ && it.rigid && modelCullingEnabled_) {
+        // The far sun cascade widens submit-time caster culling: each sun pass re-culls to its own map.
+        if ((auxiliaryModelPass_ || (phase == 0 && farRenderThisFrame_)) && it.rigid && modelCullingEnabled_) {
             visible = modelBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
             shadow = it.castShadow && modelBoxVisible(lightViewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
+        }
+        // Receiver passes (Luma material / surface): models outside the producer's bounded light
+        // volume can receive no light from it; the kernel finds no receiver there and writes none.
+        if (visible && phase == 1 && !receiverBoxes_.empty() && (lumaMaterialCapture_ || lumaSurfaceCapture_)) {
+            const float3 c = (it.prim->boundsMin + it.prim->boundsMax) * 0.5f;
+            const float3 e = (it.prim->boundsMax - it.prim->boundsMin) * 0.5f;
+            const float* m = it.world.m;
+            const float3 wc = it.world.transformPoint(c);
+            const float3 we{std::fabs(m[0]) * e.x + std::fabs(m[4]) * e.y + std::fabs(m[8]) * e.z,
+                            std::fabs(m[1]) * e.x + std::fabs(m[5]) * e.y + std::fabs(m[9]) * e.z,
+                            std::fabs(m[2]) * e.x + std::fabs(m[6]) * e.y + std::fabs(m[10]) * e.z};
+            const float margin = it.rigid ? 0.0f : 1.0f;   // skinned: bind-pose bounds, keep a metre
+            bool inside = false;
+            for (const auto& [mn, mx] : receiverBoxes_)
+                if (!(wc.x + we.x + margin < mn.x || wc.x - we.x - margin > mx.x ||
+                      wc.y + we.y + margin < mn.y || wc.y - we.y - margin > mx.y ||
+                      wc.z + we.z + margin < mn.z || wc.z - we.z - margin > mx.z)) { inside = true; break; }
+            if (!inside) visible = false;
+        }
+        if (shadow && farShadowPass_) {   // far cascade: casters under ~3 far texels add cost, not shadow
+            const float3 e = it.prim->boundsMax - it.prim->boundsMin;
+            const float scale = length(float3{it.world.m[0], it.world.m[1], it.world.m[2]});
+            if (length(e) * scale < farShadowTexelWorld_ * 3.0f) shadow = false;
         }
         bool take = phase == 0 ? shadow : phase == 3 ? visible && it.outline.w > 0 : phase == 4 ? visible && transparentItem(it.flags) :
                     visible && (phase == 2) == blended;

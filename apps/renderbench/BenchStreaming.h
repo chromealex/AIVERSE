@@ -113,6 +113,8 @@ struct BenchStreaming {
     uint64_t uploadBudgetBytes = uint64_t(8) << 20;     // sliced texture bytes per frame
     double ownerBudgetMs = 2.0;                         // owner streaming work after which no new step starts this frame
     FrameStalls* stalls = nullptr;                      // host profiler (FrameStalls.h), optional
+    // CPU hook on the prepare worker, after a streamed model is read and before its upload is prepared.
+    std::shared_ptr<std::function<void(render::Model&)>> beforeUpload = std::make_shared<std::function<void(render::Model&)>>();
     uint64_t warmFallbacks = 0, slicedFrames = 0, releaseHoldsGpu = 0;
     uint64_t residentBytes = 0, peakBytes = 0, freedBytes = 0, eagerBytes = 0, fallbackIdleWaits = 0;
     double maxPublishMs = 0, maxOwnerStepMs = 0;
@@ -300,13 +302,14 @@ struct BenchStreaming {
         if(const char* refresh = std::getenv("AIVERSE_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
            !geometryJson["strata"].getStr("cooked").empty())
             cookWrite = (std::filesystem::path(root) / geometryJson["strata"].getStr("cooked")).string();
-        hooks.prepare = [table, r = root, cookWrite](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+        hooks.prepare = [table, r = root, cookWrite, before = beforeUpload](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
             const auto t0 = Clock::now();
             const auto it = table->find(key);
             if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
             auto out = std::make_shared<Prepared>();
             if(!it->second.geometry) {
                 out->model = render::loadModel(it->second.path, reader(r, it->second.textureRoot));
+                if(out->model && before && *before) (*before)(*out->model);   // e.g. streamed VT base colours -> small fallbacks
                 render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
             } else
                 {
@@ -674,6 +677,39 @@ struct BenchStreaming {
             rep.peakBytes = std::max(rep.peakBytes, bytes);
         }
     }
+    // Every published model is uploaded and warmed (geometry scenes have no owner-thread slices).
+    bool uploadsDone() const {
+        for(const auto& [key, item] : content)
+            if(!item.geometry && item.model && item.stage != Content::Stage::Complete && item.stage != Content::Stage::None) return false;
+        return true;
+    }
+    // settle() one frame at a time (a loading screen keeps presenting between the calls): decisions, publishes
+    // and sliced uploads for at most about `budgetMs` of owner time. True once everything wanted at `eye` is
+    // resident; then the first settle() of the walk returns at once. A single publish is not split (a large
+    // STRATA scene publishes in one call).
+    bool settleStep(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double budgetMs = 12) {
+        if(!enabled) return true;
+        device = &d; renderer = &r;
+        lastEye = eye; velocity = {0, 0, 0};
+        if(stalls) stalls->startupFrame = true;
+        const auto t0 = Clock::now();
+        step(eye, 1);
+        while(!uploadsDone() && std::chrono::duration<double, std::milli>(Clock::now() - t0).count() < budgetMs &&
+              pump(budgetMs, uploadBudgetBytes) > 0) {}
+        return cells.settled(backend) && backend.status().preparing == 0 && backend.status().prepared == 0 && uploadsDone();
+    }
+    // Share of the wanted cells that are resident (published; their models may still upload / warm).
+    float residentShare() const {
+        size_t wanted = 0, resident = 0;
+        for(const auto& c : cells.cells()) if(c.wanted) { ++wanted; resident += c.state == scene::StreamingCellState::Resident ? 1 : 0; }
+        return wanted ? float(resident) / float(wanted) : 1.0f;
+    }
+    // Share of the cells wanted at the observer that are complete (loading screen progress).
+    float settledShare() const {
+        size_t wanted = 0, complete = 0;
+        for(const auto& c : cells.cells()) if(c.wanted) { ++wanted; complete += cellComplete(c) ? 1 : 0; }
+        return wanted ? float(complete) / float(wanted) : 1.0f;
+    }
     // Block until everything wanted at `eye` is resident (stills, the walk spawn): no pop-in on frame 0.
     // The timeout covers a STRATA source rebuilt on the worker (cook missing or stale: minutes).
     void settle(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double timeoutSeconds = 1800) {
@@ -683,11 +719,6 @@ struct BenchStreaming {
         const auto t0 = Clock::now();
         double nextNote = 10;
         if(stalls) stalls->startupFrame = true;
-        auto uploadsDone = [&] {
-            for(const auto& [key, item] : content)
-                if(!item.geometry && item.model && item.stage != Content::Stage::Complete && item.stage != Content::Stage::None) return false;
-            return true;
-        };
         do {
             step(eye, 64);
             while(!uploadsDone() && pump(1e9, uint64_t(1) << 40) > 0) {}

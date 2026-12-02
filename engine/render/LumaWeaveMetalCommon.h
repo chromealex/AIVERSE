@@ -60,4 +60,37 @@
     "    // Minimal reproducible shader RNG, not bit-identical to CPU SplitMix64.\n" \
     "    seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;\n" \
     "    return seed;\n" \
+    "}\n" \
+    "// Shadow-ray target on an area source: a uniform point along a tube, plus a point in the sphere of its\n" \
+    "// source radius, fresh each frame. Still one ray per light, so area lights cast one continuous soft\n" \
+    "// penumbra (resolved by the temporal pass) instead of hard copies from their centre or nearest point.\n" \
+    "static float3 lumaShadowTarget(LumaLight l,float3 receiver,thread uint& rng) {\n" \
+    "    float3 c=lumaLightPoint(l,receiver);\n" \
+    "    if(l.identity.z==3u) {\n" \
+    "        const float t=float(nextRandom(rng))*(2.0f/4294967296.0f)-1.0f;\n" \
+    "        c=l.positionRadius.xyz+l.directionCone.xyz*(t*l.directionCone.w);\n" \
+    "    }\n" \
+    "    const float sr=lumaSourceRadius(l);\n" \
+    "    if(sr>0.0f) {\n" \
+    "        const float z=float(nextRandom(rng))*(2.0f/4294967296.0f)-1.0f;\n" \
+    "        const float a=float(nextRandom(rng))*(6.283185307f/4294967296.0f);\n" \
+    "        const float r=sqrt(max(0.0f,1.0f-z*z))*sr;\n" \
+    "        c+=float3(r*cos(a),z*sr,r*sin(a));\n" \
+    "    }\n" \
+    "    return c;\n" \
+    "}\n" \
+    "// Same target from three given uniforms (stratified sampling, e.g. the R2 sequence below).\n" \
+    "static float3 lumaShadowTargetU(LumaLight l,float3 receiver,float3 u) {\n" \
+    "    float3 c=lumaLightPoint(l,receiver);\n" \
+    "    if(l.identity.z==3u)c=l.positionRadius.xyz+l.directionCone.xyz*((u.x*2.0f-1.0f)*l.directionCone.w);\n" \
+    "    const float sr=lumaSourceRadius(l);\n" \
+    "    if(sr>0.0f) {\n" \
+    "        const float z=u.y*2.0f-1.0f,a=u.z*6.283185307f,r=sqrt(max(0.0f,1.0f-z*z))*sr;\n" \
+    "        c+=float3(r*cos(a),z*sr,r*sin(a));\n" \
+    "    }\n" \
+    "    return c;\n" \
+    "}\n" \
+    "// R2 low-discrepancy points (Roberts): consecutive indices fill the unit cube evenly.\n" \
+    "static float3 lumaR2(uint n) {\n" \
+    "    return fract(float3(.5f)+float3(.8191725134f,.6710436067f,.5497004779f)*float(n));\n" \
     "}\n"

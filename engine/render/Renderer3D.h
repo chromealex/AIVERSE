@@ -7,6 +7,7 @@
 #pragma once
 #include "Geometry.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <array>
 #include <array>
@@ -187,6 +188,17 @@ public:
     // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
     // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
     virtual bool temporalColorResolve() const { return false; }
+    // Optional sky for an auxiliary view (planar mirrors outdoors): composite the post chain's own sky
+    // (PRISMA physical sky: atmosphere, clouds, sun) over `sceneColor` where `sceneDepth` is empty, into
+    // `target` (same size; scratchDepth = a depth target of that size). `view` describes that view.
+    virtual bool drawSkyInto(gfx::Device& dev, const PostFrame& view, gfx::TextureHandle sceneColor,
+                             gfx::TextureHandle sceneDepth, gfx::TextureHandle target, gfx::TextureHandle scratchDepth) {
+        (void)dev; (void)view; (void)sceneColor; (void)sceneDepth; (void)target; (void)scratchDepth; return false;
+    }
+    // World boxes outside which no receiver can get light from this producer (a bounded light grid, the
+    // rooms it is declared for): the renderer draws only models overlapping one of them into the receiver
+    // passes. Empty = no bound. Box = {min, max}.
+    virtual void receiverBounds(std::vector<std::pair<float3, float3>>& boxes) const { boxes.clear(); }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -621,6 +633,23 @@ public:
         return quality_!=ShadowQuality::High ||
                (shadowMap_.valid() && shadowSize_==size);
     }
+    // Far sun shadow cascade: a second orthographic depth map of radius farRadius (metres) centred
+    // ahead of the eye. Model and lit-mesh shaders read it where the main map does not reach, so
+    // forests, buildings and slopes keep cast shadows out to farRadius. 0 = off (default). Needs
+    // kSunFarShadowSlot + 1 fragment texture slots (Metal, Vulkan); elsewhere it stays off.
+    // Returns false when the device cannot hold it or the depth target could not be created.
+    bool setSunShadowCascade(float farRadius, int size = 4096);
+    float sunShadowCascadeRadius() const { return farShadowRadius_; }
+    // True between beginScene and the end of the frame when the far map is fitted this frame.
+    bool sunShadowCascadeActive() const { return farShadowActive_; }
+    const mat4& farLightViewProj() const { return farLightViewProj_; }
+    int farShadowMapSize() const { return farShadowSize_; }
+    // Re-render the far map every N frames (1 = every frame). Between renders the shaders keep
+    // reading the last map with the matrix it was drawn with; a sun direction change re-renders
+    // at once. Far casters move little on screen, so 2..4 hides most of the pass cost.
+    void setSunShadowCascadeRefresh(int frames) { farRefreshFrames_ = std::clamp(frames, 1, 16); }
+    int sunShadowCascadeRefresh() const { return farRefreshFrames_; }
+    static constexpr int kSunFarShadowSlot = 24;
     ShadowQuality shadowQuality() const { return quality_; }
     // Mobile GPUs: Medium / High filter the sun shadow with a fixed 8 / 12-tap disk instead of the
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
@@ -762,12 +791,38 @@ public:
     // Strict authoring preflight distinguishes an asynchronous GPU compiler
     // still working from a rejected shader/pipeline. A rejected appearance
     // must retain its last-good Model/Material/AnimationGraph publication.
+    // Which draw forms of the model to compile (defaults: every form the renderer can draw it in). A host
+    // that draws a model one way only (a skinned character: not instanced, never LOD-faded or outlined, not
+    // in the LumaWeave receiver passes) cuts its variant count (and first-launch compile time) several-fold.
+    struct PipelineWarmForms {
+        bool instanced = true, fades = true, outline = true, receiverPasses = true;
+    };
     PipelineWarmStatus warmModelPipelinesChecked(
         const Model& model,const std::vector<Material>* materials=nullptr);
+    PipelineWarmStatus warmModelPipelinesChecked(
+        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms);
+    // Pass variants warmModelPipelinesChecked compiles besides the current state: a model shader is a
+    // different program inside the LumaWeave material / surface receiver passes, the surface G-buffer MRT
+    // pass (with or without the specular targets) and with reflection probes bound. Without them those
+    // programs compiled synchronously at first use (seconds of a frame, museum 2026-11-30). Variants seen
+    // in a rendered frame are added automatically; reflectionProbes follows setReflectionProbes. A host
+    // that knows its passes up front (loading screen) sets them before warming.
+    struct PipelineWarmVariants {
+        bool materialCapture = false, surfaceCapture = false, surfaceGBuffer = false, specularGBuffer = false;
+        bool operator==(const PipelineWarmVariants&) const = default;
+    };
+    void setPipelineWarmVariants(const PipelineWarmVariants& v) { warmVariants_ = v; }
+    const PipelineWarmVariants& pipelineWarmVariants() const { return warmVariants_; }
     // Poll only jobs already staged by a previous candidate. This lets
     // editor hot-reload hold the last-good appearance without reimporting
     // scratch Models/textures every time a GPU compiler is still Pending.
     bool hasPendingModelPipelineJobs() const noexcept;
+    // Interactive hosts (walk mode, games): a model shader/pipeline first needed while rendering is compiled
+    // asynchronously like the warm-up does and its draws are skipped until it is ready, instead of blocking
+    // the frame on a source compile (seconds per variant on a cold Metal cache). Off by default: offline
+    // captures and benchmarks keep complete frames.
+    void setAsyncPipelineCompiles(bool on) noexcept { asyncPipelineCompiles_ = on; }
+    bool asyncPipelineCompiles() const noexcept { return asyncPipelineCompiles_; }
     bool pollPendingModelPipelineJobs();
     struct GpuWarmStats {
         size_t shaderJobs=0,pipelineJobs=0,colorVariants=0;
@@ -1043,6 +1098,18 @@ public:
     // With a post hook: ends the scene pass, runs the effects into screenPass (left open). No-op otherwise.
     // Call after everything that belongs to the 3D scene (particles), before UI.
     void resolvePrisma(); // canonical image processing resolve; leaves UI pass open
+    // Frame sections (render .. resolvePrisma): the GPU pass label (Device::setGpuPassLabel) and the CPU
+    // time of each section. A frame whose render + resolve CPU time exceeds AIVERSE_RENDER_SLOW_MS (default
+    // 100) prints its section breakdown to stderr ("[render] slow frame ..."); last frame: renderSections().
+    struct RenderSection { const char* name = ""; double ms = 0; };
+    const std::vector<RenderSection>& renderSections() const { return renderSections_; }
+    void section(const char* name);
+private:
+    void closeSections();
+    std::vector<RenderSection> renderSections_;
+    const char* sectionName_ = nullptr;
+    std::chrono::steady_clock::time_point sectionStart_{};
+public:
     // One-shot consumer of real main depth, after its writer ends, only on
     // the offscreen post-process path. Callback must finish any compute pass.
     using SceneDepthConsumer=std::function<void(gfx::Device&,gfx::TextureHandle,const mat4&,float3)>;
@@ -2068,8 +2135,12 @@ private:
     bool probeCaptureKeeps(float3 lo, float3 hi) const;
     // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
     int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
-    bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
+    bool reflectionProbesBound() const { return (reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0) || warmProbeVariant_; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
+    void computeFarShadowMatrix(const Camera3D& cam);
+    void renderFarSunShadow();
+    // Sun caster culling: the main map or, when active, the far cascade sees the box.
+    bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
     bool initTrace();
@@ -2106,6 +2177,15 @@ private:
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
     float shadowExtent_ = 50.0f;       // world size covered by the shadow map
+    gfx::TextureHandle farShadowMap_;   // far sun cascade (setSunShadowCascade), slot kSunFarShadowSlot
+    int farShadowSize_ = 0;
+    float farShadowRadius_ = 0.0f, farShadowTexelWorld_ = 1.0f, farShadowDepthRange_ = 1.0f;
+    bool farShadowActive_ = false, farRenderThisFrame_ = false, farSampleValid_ = false;
+    int farRefreshFrames_ = 1, farFramesSince_ = 0;
+    mat4 farLightViewProj_;   // fitted this frame (caster culling, the next far render)
+    mat4 farSampleViewProj_;  // the matrix the far map was last rendered with (what the shaders read)
+    float farSampleTexel_ = 1.0f, farSampleDepthRange_ = 1.0f;
+    float3 farSampleSunDir_{};
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;
@@ -2118,6 +2198,9 @@ private:
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
+    std::vector<std::pair<float3,float3>> receiverBoxes_;   // PostProcess::receiverBounds this frame
+    PipelineWarmVariants warmVariants_{};
+    bool warmProbeVariant_=false;                  // warm-up only: model programs as if probes were bound
     // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.
     bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
@@ -2229,7 +2312,9 @@ private:
     // planar mirrors
     std::vector<PlanarMirror> planarMirrors_;
     PlanarMirrorStats mirrorStats_;
-    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{};
+    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{}, mirrorSky_{}, mirrorSkyDepth_{};   // sky: post chain sky over the reflection
+    bool mirrorSkyDrawn_ = false;
+    int mirrorSkyW_ = 0, mirrorSkyH_ = 0;
     int mirrorW_ = 0, mirrorH_ = 0;
     bool mirrorLinear_ = false, mirrorReady_ = false, planarMirrorPass_ = false, mirrorInitTried_ = false;
     gfx::ShaderHandle mirrorShader_{};
@@ -2346,6 +2431,7 @@ private:
     bool gpuAuthoredDrawEnabled_ = true;
     bool modelCullingEnabled_ = true, modelInstancingEnabled_ = true;
     bool auxiliaryModelPass_ = false;
+    bool farShadowPass_ = false;   // renderFarSunShadow: skip casters smaller than a few far texels
     bool profiling_=false,modelLodEnabled_=true;
     uint64_t lodDebugTarget_ = 0;
     bool modelLodReportEnabled_ = false;
@@ -2692,7 +2778,7 @@ private:
         }
     };
     struct ShaderEntry { gfx::ShaderHandle shader; bool failed = false; gfx::Device::ShaderJob job; };
-    bool warmingPipelines_ = false, warmingPending_ = false;
+    bool warmingPipelines_ = false, warmingPending_ = false, asyncPipelineCompiles_ = false;
     bool warmingFailed_ = false;
     std::vector<std::pair<ModelShaderKey, gfx::Device::PipelineJob>> pendingModelPipes_;
     // Backend colour-target warmup may be asynchronous even when it returns

@@ -71,8 +71,12 @@ inline const char* kAo = R"(
     // distance: coplanar neighbours then read as open, not as banded acne on
     // grazing floors.
     P += N * (viewDist * 0.01 + p0.x * 0.02);
-    float noise = pxHash(floor(s / p2.xy) + vec2(px.w * 7.0, px.w * 3.0));
-    float noise2 = pxHash(floor(s / p2.xy) * 1.7 + vec2(19.0, 47.0));
+    // Interleaved gradient noise of the AO texel, the same every frame: the apply pass's 4x4 filter
+    // averages its period exactly, so nothing crawls or flickers (a per-frame hash left TAA-clamped
+    // shimmer on large flat surfaces, owner 2026-12-01: the roof).
+    vec2 aoTexel = floor(s / (p2.xy * 2.0));
+    float noise = fract(52.9829189 * fract(dot(aoTexel, vec2(0.06711056, 0.00583715))));
+    float noise2 = fract(52.9829189 * fract(dot(aoTexel + vec2(5.0, 3.0), vec2(0.00583715, 0.06711056))));
     float occlusion = 0.0, samples = 0.0;
     float r2 = p0.x * p0.x;
     for (int i = 0; i < 8; i++) {
@@ -117,12 +121,13 @@ inline const char* kAoApply = R"(
     if (d >= 0.99999) RETURN(color);
     float z = pxLinearDepth(d, p0.z, p0.w, p1.x);
     float sum = 0.0, weight = 0.0;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            vec2 q = s + vec2(float(x), float(y)) * p0.xy;
+    // 4x4 AO texels (the noise period), depth-weighted.
+    for (int y = -2; y <= 1; y++) {
+        for (int x = -2; x <= 1; x++) {
+            vec2 q = s + (vec2(float(x), float(y)) + 0.5) * p0.xy;
             float a = TEX1(TUV(q)).r;
             float zq = pxLinearDepth(TEX2(TUV(q)).r, p0.z, p0.w, p1.x);
-            float w = exp(-abs(zq - z) / max(z * 0.03, 0.001)) * (x == 0 && y == 0 ? 2.0 : 1.0);
+            float w = exp(-abs(zq - z) / max(z * 0.03, 0.001));
             sum += a * w;
             weight += w;
         }

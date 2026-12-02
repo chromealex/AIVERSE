@@ -1,6 +1,9 @@
 #include "engine/splash/SplashBoot.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <stdexcept>
 
 namespace aiverse::splash {
@@ -14,7 +17,10 @@ void Boot::init(gfx::Device& dev, const Json& splash, Mode mode, SplashScreen::R
     if (!error_.empty()) std::fprintf(stderr, "%s\n", error_.c_str());
     off_ = choice.off;
     if (mode_ == Mode::Off || off_) {
-        for (step_ = 0; step_ < hooks_.steps; ++step_) if (hooks_.step) hooks_.step(dev, step_);
+        for (step_ = 0; step_ < hooks_.steps; ++step_) {
+            if (hooks_.stepUntil) { while (!hooks_.stepUntil(dev, step_)) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            else if (hooks_.step) hooks_.step(dev, step_);
+        }
         if (hooks_.afterLoad) hooks_.afterLoad();
         phase_ = Phase::Done;
         return;
@@ -29,6 +35,7 @@ float Boot::progress() const {
         const float w = hooks_.weight ? hooks_.weight(i) : 1.0f;
         total += w;
         if (i < step_) done += w;
+        else if (i == step_ && hooks_.stepProgress) done += w * std::clamp(hooks_.stepProgress(i), 0.0f, 1.0f);
     }
     float p = total > 0 ? done / total : 1.0f;
     if (hooks_.moreProgress) p = p * 0.5f + hooks_.moreProgress() * 0.5f;
@@ -48,6 +55,7 @@ void Boot::finish(gfx::Device& dev, double dt) {
     fade_ = 1;
     if (hooks_.frame) hooks_.frame(dev, dt);
     screen_.draw(dev, fade_, false, hooks_.pixelScale ? hooks_.pixelScale() : 1.0f);
+    if (hooks_.overlayFades && hooks_.overlay) hooks_.overlay(dev, dt, screen_.shownProgress(), step_);
 }
 
 void Boot::frame(gfx::Device& dev, double dt) {
@@ -60,14 +68,19 @@ void Boot::frame(gfx::Device& dev, double dt) {
         screen_.update(dt, false);
         if (fade_ <= 0) { phase_ = Phase::Done; screen_.shutdown(); return; }
         screen_.draw(dev, fade_, false, px);
+        if (hooks_.overlayFades && hooks_.overlay) hooks_.overlay(dev, dt, screen_.shownProgress(), step_);
         return;
     }
     // Loading: the first frame only shows the screen; then one load step per frame.
     const bool stepsDone = step_ >= hooks_.steps;
     const bool done = stepsDone && !(hooks_.moreLoading && hooks_.moreLoading());
     screen_.update(dt, !done);
-    if (step_ >= 0 && !stepsDone && hooks_.step) hooks_.step(dev, step_);
-    if (!stepsDone) ++step_;
+    bool stepFinished = true;
+    if (step_ >= 0 && !stepsDone) {
+        if (hooks_.stepUntil) stepFinished = hooks_.stepUntil(dev, step_);
+        else if (hooks_.step) hooks_.step(dev, step_);
+    }
+    if (!stepsDone && stepFinished) ++step_;
     screen_.setProgress(progress());
     const bool leave = mode_ == Mode::LoadingOnly ? done && screen_.imagesLoaded() : screen_.readyToLeave(done);
     if (leave) { finish(dev, dt); return; }

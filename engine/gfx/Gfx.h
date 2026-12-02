@@ -1031,6 +1031,10 @@ public:
                                             : PipelineColorWarmStatus::Pending;
     }
     virtual void destroyPipeline(PipelineHandle h) = 0;
+    // Interactive hosts: a backend colour-target variant first needed by setPipeline is prepared asynchronously
+    // (warmPipelineColorStatus) and that draw is skipped until it is ready, instead of a synchronous compile in
+    // the frame. Default off (complete offline frames). Backends without variants ignore it.
+    virtual void setAsyncPipelineVariants(bool) {}
     // CPU time the device thread spent creating shader programs and pipeline (render-pass /
     // colour-format) variants, cumulative since device creation. Hosts diff it per frame to
     // attribute hitches (a variant built at its first draw). Backends that do not measure
@@ -1101,6 +1105,18 @@ public:
         (void)phase; (void)start; return false;
     }
     virtual std::vector<ModelGpuCounter> takeModelGpuCounters() { return {}; }
+    // Diagnostic, opt-in GPU pass timeline: every render / compute encoder of a frame is timed with
+    // hardware stage-boundary timestamps (Metal) and attributed to the label that was current when the
+    // encoder began. setGpuPassLabel takes a string with static storage (a literal); it is a pointer
+    // store and costs nothing while the timeline is off. Encoders overlap on the GPU, so the sum of
+    // pass times can exceed frameMs (first encoder start .. last encoder end). Results arrive a few
+    // frames late, only after the command buffer completed; never a CPU stall. Unsupported: false/empty.
+    struct GpuPassTime { const char* label = ""; double ms = 0, startMs = 0; };
+    struct GpuPassFrame { uint64_t frame = 0; double frameMs = 0; uint32_t encoders = 0, dropped = 0;
+                          std::vector<GpuPassTime> passes; };
+    virtual bool enableGpuPassTimeline(bool enabled) { (void)enabled; return false; }
+    virtual void setGpuPassLabel(const char* label) { (void)label; }
+    virtual std::vector<GpuPassFrame> takeGpuPassTimeline() { return {}; }
     // Optional compute. Buffer slots 0..7/9; uniform bytes at slot 8 (<=4 KB).
     // Storage buffers persist across frames; updateBuffer uploads in queue order.
     // Commands are between beginFrame/endFrame and outside render passes.

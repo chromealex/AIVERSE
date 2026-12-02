@@ -156,8 +156,8 @@ void unitShaderContract() {
     AIVERSE_TEST_CHECK(reflection_probe::kUniformVec4 == 25);
     // Both model sources use the probes only under the define, GLSL and MSL alike.
     const std::string fs = shaders::kModelFS, msl = shaders::kModelMSL;
-    AIVERSE_TEST_CHECK(fs.find("reflectionProbeSpecular(v_wpos, R, rough, probeTotal)") != std::string::npos);
-    AIVERSE_TEST_CHECK(msl.find("reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal)") != std::string::npos);
+    AIVERSE_TEST_CHECK(fs.find("reflectionProbeSpecular(v_wpos, R, envRough, probeTotal)") != std::string::npos);
+    AIVERSE_TEST_CHECK(msl.find("reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, envRough, probeTotal)") != std::string::npos);
     AIVERSE_TEST_CHECK(msl.find("reflectionProbeAtlas [[texture(REFLECTION_PROBE_SLOT)]]") != std::string::npos);
     AIVERSE_TEST_CHECK(reflection_probe::glslAtlasDeclaration(14) == "uniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n");
 }

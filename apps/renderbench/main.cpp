@@ -1,9 +1,20 @@
 #include "Bench.h"
+#include "BenchSplash.h"
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 int aiverseMain(int argc,char** argv) {
     try {
         aiverse::bench::Bench bench(aiverse::bench::Options::parse(argc,argv));
         bench.ownsFrame=false; // platform::run wraps the callback in beginFrame/endFrame
+#if defined(__APPLE__)
+        {   // packaged Metal libraries / pipeline archive of the scene (museum_metal.py): read before any shader
+            const auto lib=std::filesystem::path(bench.content.contentRoot)/"engine"/"metal";
+            std::error_code ec;
+            if(std::filesystem::is_directory(lib,ec))setenv("AIVERSE_METAL_LIBRARIES",lib.string().c_str(),0);
+        }
+
+#endif
         aiverse::gfx::Device* device=nullptr;
         aiverse::platform::AppConfig c;c.title=bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
         // --gfx gl|vulkan picks the RHI backend (AIVERSE_GFX wins, GraphicsSettings.h). Windows starts on Vulkan
@@ -14,6 +25,7 @@ int aiverseMain(int argc,char** argv) {
         if(c.graphics.empty())c.graphics="vulkan";
 #endif
         aiverse::platform::AppCallbacks cb;
+        aiverse::bench::BenchSplash splash;   // --walk: engine loading screen while the scene loads (BenchSplash.h)
         cb.init=[&](aiverse::gfx::Device& d){device=&d;
             const auto b=d.info().backend;
             std::fprintf(stderr,"[renderbench] graphics backend: %s\n",d.info().name.c_str());
@@ -22,10 +34,17 @@ int aiverseMain(int argc,char** argv) {
 #else
             (void)b;
 #endif
-            bench.init(d);};
-        cb.frame=[&](aiverse::gfx::Device& d,double){bench.draw(d);if(bench.done)aiverse::platform::requestQuit();};
-        cb.event=[&](const aiverse::platform::Event& e){bench.walkEvent(e);bench.streaming.event(e);};
-        cb.shutdown=[&]{bench.shutdown(*device);};
+            splash.init(d,bench);};   // without the screen: bench.init(d) here, as before
+        cb.frame=[&](aiverse::gfx::Device& d,double dt){
+            if(splash.active)splash.frame(d,bench,dt);else bench.draw(d);
+            if(bench.done)aiverse::platform::requestQuit();};
+        cb.event=[&](const aiverse::platform::Event& e){
+            if(splash.active&&splash.boot.loading()){   // loading: only the window close / Esc reach the demo
+                if(e.type==aiverse::platform::EventType::KeyDown&&e.key==aiverse::platform::Key::Escape)aiverse::platform::requestQuit();
+                return;
+            }
+            bench.walkEvent(e);bench.streaming.event(e);};
+        cb.shutdown=[&]{if(splash.active)splash.boot.shutdown();bench.shutdown(*device);};
         aiverse::platform::run(c,cb);return bench.failed?1:0;
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

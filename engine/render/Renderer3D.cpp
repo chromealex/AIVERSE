@@ -29,6 +29,7 @@ struct FrameUniforms {
     float invViewProj[16];
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
     float trace0[4], trace1[4], trace2[4], trace3[4];   // Shaders.h: traced terrain shadows + SSR
+    float sunFarViewProj[16], sunFar[4];   // Shaders.h: far sun cascade (setSunShadowCascade)
     // Read only by model shaders built with AIVERSE_REFLECTION_PROBES (ReflectionProbeShaders.h).
     float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };
@@ -319,6 +320,8 @@ void Renderer3D::shutdown() {
     shutdownReflectionProbes();
     retireRenderTargets(shadowMap_);
     shadowMap_={};
+    retireRenderTargets(farShadowMap_);
+    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farRenderThisFrame_=farSampleValid_=false;
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
@@ -653,6 +656,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     computeShadowMatrix(shadowCamera, aspect);
+    computeFarShadowMatrix(shadowCamera);
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
     // A probe bake this frame needs the models around the probes, not only those the camera sees.
@@ -729,6 +733,112 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
     mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
                             -maxZ - 40.0f, -minZ + 10.0f, dev_->info().clipDepthZeroToOne);
     lightViewProj_ = proj * view;
+}
+
+bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
+    if (!std::isfinite(farRadius) || farRadius <= 0.0f) {
+        farShadowRadius_ = 0.0f; farShadowActive_ = farRenderThisFrame_ = farSampleValid_ = false;
+        return true;
+    }
+    if (!dev_ || dev_->maxFragmentTextureSlots() <= kSunFarShadowSlot) return false;
+    size = std::clamp(size, 512, 8192);
+    if (!farShadowMap_.valid() || farShadowSize_ != size) {
+        gfx::TextureDesc td;
+        td.width = td.height = size;
+        td.format = gfx::PixelFormat::Depth;
+        td.renderTarget = true;
+        td.compare = false;
+        td.filter = gfx::Filter::Nearest;
+        td.label = "sun shadow far cascade";
+        auto replacement = dev_->createTexture(td);
+        if (!replacement.valid()) return false;
+        retireRenderTargets(farShadowMap_);
+        farShadowMap_ = replacement;
+        farShadowSize_ = size;
+        farSampleValid_ = false;
+    }
+    if (std::min(farRadius, 20000.0f) != farShadowRadius_) farSampleValid_ = false;
+    farShadowRadius_ = std::min(farRadius, 20000.0f);
+    return true;
+}
+
+// The far cascade covers a square of 2 * radius around a point half a radius ahead of the eye
+// (flattened view direction), so the map spends its texels where the camera looks.
+void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
+    farShadowActive_ = farRenderThisFrame_ = false;
+    if (farShadowRadius_ <= 0.0f || !farShadowMap_.valid() || farShadowSize_ <= 0 || !dev_ ||
+        quality_ == ShadowQuality::Off || cam.ortho) return;   // independent of setShadowBounds (the near map)
+    const float R = farShadowRadius_;
+    const float3 eye = cam.eye();
+    float3 fwd = cam.target - eye;
+    fwd.y = 0.0f;
+    const float fl = length(fwd);
+    fwd = fl > 1e-4f ? fwd * (1.0f / fl) : float3{0, 0, 1};
+    const float3 center = eye + fwd * (R * 0.5f);
+    const float halfH = std::max(R * 0.35f, 150.0f);
+    const float3 L = normalize(lighting.sunDir);
+    const float3 up = std::fabs(L.y) > 0.99f ? float3{0, 0, 1} : float3{0, 1, 0};
+    const mat4 view = mat4::lookAt(center + L * 60.0f, center, up);
+    float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+    for (int i = 0; i < 8; ++i) {
+        const float3 c = center + float3{(i & 1) ? R : -R, (i & 2) ? halfH : -halfH, (i & 4) ? R : -R};
+        const float3 p = view.transformPoint(c);
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
+    }
+    const float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    const float texel = size / float(farShadowSize_);
+    const float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
+    const float zn = -maxZ - 600.0f, zf = -minZ + 10.0f;   // casters up to 600 m towards the sun
+    const mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
+                                  zn, zf, dev_->info().clipDepthZeroToOne);
+    farLightViewProj_ = proj * view;
+    farShadowTexelWorld_ = texel;
+    farShadowDepthRange_ = std::max(zf - zn, 1.0f);
+    farShadowActive_ = true;
+    farRenderThisFrame_ = !farSampleValid_ || dot(L, farSampleSunDir_) < 0.99999f ||
+                          ++farFramesSince_ >= farRefreshFrames_;
+}
+
+void Renderer3D::renderFarSunShadow() {
+    if (!farShadowActive_ || !farRenderThisFrame_ || !farShadowMap_.valid() || quality_ == ShadowQuality::Off) return;
+    const mat4 savedLVP = lightViewProj_;
+    const bool savedAux = auxiliaryModelPass_;
+    lightViewProj_ = farLightViewProj_;
+    geometryShadowSize_ = farShadowSize_;
+    farShadowPass_ = true;
+    gfx::PassDesc sp;
+    sp.depthTarget = farShadowMap_;
+    sp.clearColorEnabled = false;
+    sp.clearDepthEnabled = true;
+    dev_->beginPass(sp);
+    dev_->setViewport({0, 0, farShadowSize_, farShadowSize_});
+    dev_->setPipeline(shadowPipe_);
+    uploadFrameUniforms(true);
+    for (auto& it : items_) {
+        if (it.flags & (kDrawNoCastShadow | kDrawUnlit) || it.color.w < 0.99f) continue;
+        DrawUniforms u{};
+        std::memcpy(u.model, it.model.m, sizeof u.model);
+        dev_->setUniforms(0, &u, sizeof u);
+        dev_->setVertexBuffer(it.mesh->vb);
+        dev_->setIndexBuffer(it.mesh->ib);
+        dev_->drawIndexed(it.mesh->indexCount);
+        ++drawCalls_;
+    }
+    auxiliaryModelPass_ = true;   // per-item re-cull against the far frustum, no Strata sun packets
+    renderModels(0);
+    auxiliaryModelPass_ = savedAux;
+    dev_->endPass();
+    farShadowPass_ = false;
+    lightViewProj_ = savedLVP;
+    geometryShadowSize_ = shadowSize_;
+    farSampleViewProj_ = farLightViewProj_;
+    farSampleTexel_ = farShadowTexelWorld_;
+    farSampleDepthRange_ = farShadowDepthRange_;
+    farSampleSunDir_ = normalize(lighting.sunDir);
+    farSampleValid_ = true;
+    farFramesSince_ = 0;
 }
 
 void Renderer3D::drawMeshSnapshot(const Mesh& mesh,const mat4& model,float4 color,
@@ -899,12 +1009,26 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
     if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
+    {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)
+        std::memcpy(f.sunFarViewProj, farSampleViewProj_.m, sizeof f.sunFarViewProj);
+        const bool far = farShadowActive_ && farSampleValid_ && !forShadow && !probeBakePass_ &&
+                         quality_ != ShadowQuality::Off && f.quality[1] > 0.0f;
+        const float texel = farSampleTexel_, extent = texel * float(std::max(farShadowSize_, 1));
+        f.sunFar[0] = far ? 1.0f : 0.0f;
+        f.sunFar[1] = 1.5f * texel / farSampleDepthRange_;
+        f.sunFar[2] = std::clamp(lighting.shadowSoftness, texel * 1.5f, texel * 3.0f) / std::max(extent, 1.0f);
+        f.sunFar[3] = texel * 1.5f;
+    }
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
 }
 
 void Renderer3D::bindShadowMap(int slot) {
+    // Far cascade slot: always bound on devices that have it (the near map stands in while the
+    // cascade is off; the shaders read it only when U1.sunFar.x is set).
+    if (shadowMap_.valid() && dev_->maxFragmentTextureSlots() > kSunFarShadowSlot)
+        dev_->setTexture(kSunFarShadowSlot, farShadowMap_.valid() ? farShadowMap_ : shadowMap_);
     if (!hwShadowCompare_ || !shadowMap_.valid()) { dev_->setTexture(slot, shadowMap_); return; }
     if (!shadowCompareSampler_.valid()) {
         gfx::SamplerDesc sd;
@@ -2232,9 +2356,11 @@ void Renderer3D::resolvePrisma() {
             static_cast<uint32_t>(motionReactiveDraws_.size());
         motionReactiveDraws_.clear();
         displayDraws_.clear();
+        closeSections();
         return;
     }
     PostProcess* post = post_;
+    section("post.motion");
     auto displayDraws=std::move(displayDraws_);displayDraws_.clear();
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
@@ -2252,7 +2378,9 @@ void Renderer3D::resolvePrisma() {
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    section("post");
     post->resolve(*dev_, postOut_, f);
+    section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
     if(postOut_.colorTarget.valid() && dev_->textureInfo(postOut_.colorTarget,outputInfo)) {
@@ -2264,6 +2392,7 @@ void Renderer3D::resolvePrisma() {
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     hdrFrame_ = false;
+    closeSections();
 }
 
 float3 Renderer3D::lodDebugColor(float level) { return lodDebugPaletteColor(level); }
@@ -2283,12 +2412,31 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
+void Renderer3D::section(const char* name) {
+    const auto now = std::chrono::steady_clock::now();
+    if (sectionName_) renderSections_.push_back({sectionName_, std::chrono::duration<double, std::milli>(now - sectionStart_).count()});
+    sectionName_ = name; sectionStart_ = now;
+    if (dev_) dev_->setGpuPassLabel(name);
+}
+void Renderer3D::closeSections() {
+    section(nullptr);
+    if (dev_) dev_->setGpuPassLabel("frame");
+    double total = 0; for (const auto& s : renderSections_) total += s.ms;
+    static const double slow = [] { const char* e = std::getenv("AIVERSE_RENDER_SLOW_MS"); const double v = e ? std::atof(e) : 100.0; return v > 0 ? v : 100.0; }();
+    if (total < slow) return;
+    std::string line;
+    char buf[96];
+    for (const auto& s : renderSections_) if (s.ms >= 1.0) { std::snprintf(buf, sizeof buf, "%s%s %.1f", line.empty() ? "" : " | ", s.name, s.ms); line += buf; }
+    std::fprintf(stderr, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
+}
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     automaticAoCaptureAllowed_=false;
+    renderSections_.clear(); sectionName_ = nullptr;
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
+    section("scene.prepare");
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
     // Metal guarantees command order between compute and render encoders.
@@ -2299,8 +2447,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     prepareOcclusion();
     // Reflection probes: capture pending ones (own sun shadow per probe, so before the main one),
     // then choose the probes the model shaders see this frame.
+    section("probes.bake");
     bakeReflectionProbes(post);
     updateActiveReflectionProbes();
+    section("rt.prepare");
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
     if(post&&post->active())post->prepareOpaqueAoGeometry(*this);
@@ -2312,6 +2462,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
     // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
+    section("shadow.sun");
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
         sp.depthTarget = shadowMap_;
@@ -2335,9 +2486,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         for (auto& fn : customShadow_) fn(*dev_);
         dev_->endPass();
     }
+    section("shadow.sunFar");
+    renderFarSunShadow();
 
+    section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
+    section("lights.map");
     lights.renderMap();
+    section("vt.feedback");
 
 
     // Virtual-texture feedback must run between render passes: the main
@@ -2387,7 +2543,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
         refreshRayTracedReflectionLights(post_);
     lights.setLinearScene(hdrFrame_);
+    section("reflection.water");
     renderReflection();
+    section("reflection.mirror");
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
@@ -2397,7 +2555,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // processors can request it. The normal rendering path and all existing
     // PBR shaders are unchanged when the hook is absent. The second material
     // target owns its OWN depth (the main scene depth has not been drawn yet).
+    receiverBoxes_.clear();
+    if(post_ && hdrFrame_)post_->receiverBounds(receiverBoxes_);
     if(post_ && hdrFrame_ && post_->wantsMaterialReceiverPass()) {
+        section("luma.materialReceiver");
         auto receiver=post_->materialReceiverPass(sw,sh);
         if(receiver.colorTarget.valid() && receiver.depthTarget.valid()) {
             dev_->beginPass(receiver);
@@ -2415,6 +2576,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // PBR material computations are identical to the primary material pass.
     // It is never requested by existing PostProcess implementations.
     if(post_ && hdrFrame_ && post_->wantsSurfaceReceiverPass()) {
+        section("luma.surfaceReceiver");
         auto surface=post_->surfaceReceiverPass(sw,sh);
         if(surface.colorTarget.valid() && surface.depthTarget.valid()) {
             dev_->beginPass(surface);
@@ -2428,6 +2590,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
+    receiverBoxes_.clear();
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
     auxiliaryModelPass_=savedAuxiliary; profiling_=savedProfiling; drawCallDebug_=savedDrawDebug;
@@ -2440,6 +2603,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
         if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
     }
+    section("main.opaque");
     if(capture)capture=beginSceneCapture(sw,sh);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
@@ -2509,9 +2673,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // main target): the G-buffer belongs to the second, final pass - the one PRISMA reads. Written into the
     // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
+    section("main.gbufferModels");
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
     const uint32_t opaqueEnd=profile_.triangles[1];
+    section("main.afterModels");
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
@@ -2519,6 +2685,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
     if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
     if (capture) {
+        section("main.captureReplay");
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);

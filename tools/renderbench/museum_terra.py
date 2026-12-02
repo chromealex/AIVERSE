@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Put the TerraWeave export (scene/terra: the atrium tree and grass) into the museum's scene.json and set the
-walk-mode references (time-of-day presets, walk-bar font).
+walk-mode references (time-of-day presets, walk-bar font) and copies the engine logo of the loading screen
+(engine/assets/branding/splash_*.png -> <scene>/engine/branding: a packaged demo has no build tree to read it from).
 
     museum_terra.py <scene-folder> <source-root> [--time-of-day PATH] [--font PATH]
 
@@ -11,8 +12,10 @@ Without --time-of-day the scene keeps an existing walk.timeOfDay or refers to ..
 absolute. Largest oak-like broadleaf as the tree; all grass patches at their catalog offsets.
 """
 import argparse
+import glob
 import json
 import os
+import shutil
 
 
 def main():
@@ -69,6 +72,16 @@ def main():
     font = args.font or os.path.join(args.source, "engine", "assets", "fonts", "ui.ttf")   # Latin + Cyrillic
     if args.font or os.path.exists(font):
         walk["font"] = font
+    # renderbench --walk loading screen (apps/renderbench/BenchSplash.h): the engine screen's "engine/branding/*"
+    # images resolve under the scene folder when the binary runs away from its build tree.
+    logos = sorted(glob.glob(os.path.join(args.source, "engine", "assets", "branding", "splash_*.png")))
+    if logos:
+        dest = os.path.join(scene, "engine", "branding")
+        os.makedirs(dest, exist_ok=True)
+        for logo in logos:
+            shutil.copy2(logo, os.path.join(dest, os.path.basename(logo)))
+    else:
+        print("museum: no engine/assets/branding/splash_*.png in the source: the loading screen shows no logo")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
 

@@ -4,6 +4,8 @@
 // closed roof (museum dark room, triangular bright bands on the walls). Checks that both twins bound the
 // gradient and that the model fragment shader still compiles as GL 3.3, GLSL ES 3.00 and 4.50 with it.
 // The MSL twin needs the Metal compiler (Mac); here it is checked only for the same bound.
+// Far sun cascade (Renderer3D::setSunShadowCascade): the model and lit-mesh fragments of both twins read
+// texture 24 through shadowCascadeAt, and the model FS still compiles with the Vulkan define that enables it.
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
 #include "engine/gfx/ColorSpace.h"
@@ -39,6 +41,20 @@ int main() {
                  aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 300, EEsProfile) && ok;
     ok = compile("model FS GLSL 450", "#version 450\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
                  450, ECoreProfile) && ok;
+    ok = compile("model FS GLSL 450 Vulkan (far cascade)", "#version 450\n#define AIVERSE_VULKAN 1\n" +
+                 aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 450, ECoreProfile) && ok;
+    auto has = [&](const char* label, const std::string& src, const char* what) {
+        const bool found = src.find(what) != std::string::npos;
+        std::printf("%s: %s\n", label, found ? "OK" : "FAILED");
+        ok = found && ok;
+    };
+    has("GLSL model uses the far cascade", kModelFS, "shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w)");
+    has("MSL model uses the far cascade", kModelMSL, "shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24)");
+    has("MSL model binds texture 24", kModelMSL, "depth2d<float> tex24 [[texture(24)]]");
+    has("MSL ICB model encodes texture 24", kModelMSL, "depth2d<float> tex24 [[id(48)]]");
+    has("GLSL lit uses the far cascade", kLitFS, "shadowCascadeAt(v_wpos, n, 0.0)");
+    has("MSL lit binds texture 24", kLitMSL, "depth2d<float> tex24 [[texture(24)]]");
+    has("GLSL far cascade is Vulkan-only", AIVERSE_GLSL_SHADOW, "#ifdef AIVERSE_VULKAN\nuniform highp sampler2D tex24;");
     glslang::FinalizeProcess();
     return ok ? 0 : 1;
 }

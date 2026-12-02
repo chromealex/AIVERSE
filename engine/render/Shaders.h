@@ -20,17 +20,18 @@ namespace aiverse::render::shaders {
 //                   vec4 trace1(x height min, y height range (<= 0: terrain shadows off), z march distance, w penumbra tan)
 //                   vec4 trace2(xyz camera forward, w screen-space reflections on (scene colour + depth bound))
 //                   vec4 trace3(x SSR distance, y thickness (world), z steps, w ray bias)
+//                   mat4 sunFarViewProj; vec4 sunFar(x far cascade on, y depth bias, z filter radius uv, w normal offset): Renderer3D::setSunShadowCascade
 #define AIVERSE_GLSL_FRAME \
     "layout(std140) uniform U1 { mat4 u_viewProj; mat4 u_lightViewProj; mat4 u_invViewProj; vec4 u_sunDir; vec4 u_sunColor;\n" \
     "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
-    "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; };\n"
+    "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; };\n"
 #define AIVERSE_GLSL_BLOCKS \
     "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_waterRipples[16]; vec4 u_waterWakeShapes[16]; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" AIVERSE_GLSL_FRAME
 
 #define AIVERSE_MSL_FRAME \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
     "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
-    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; };\n"
+    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; };\n"
 #define AIVERSE_MSL_BLOCKS \
     "struct U0 { float4x4 model; float4 color; float4 params; float4 waterRipples[16]; float4 waterWakeShapes[16]; float4 waterWind; float4 waterHydraulics; float4 waterRapidColor; float4 waterFlowRect; };\n" AIVERSE_MSL_FRAME
 
@@ -434,7 +435,9 @@ namespace aiverse::render::shaders {
     "    vec2(-0.29853255, 0.78175370), vec2(-0.31085520, -0.78546678), vec2(0.76719649, 0.37279801), vec2(-0.82576636, 0.24579628),\n" \
     "    vec2(0.44750035, -0.74678107), vec2(0.17638381, 0.86228870), vec2(-0.72078458, -0.52266675), vec2(0.89551311, -0.10274371),\n" \
     "    vec2(-0.59891828, 0.68988219), vec2(-0.02475624, -0.92716389), vec2(0.65623978, 0.67904063), vec2(-0.96645424, -0.05887443));\n" \
-    "float shadowAtSurface(vec3 wpos, vec3 n, float diffusion) {\n" \
+    "// nearCoord: xy near-map uv, z 1 when the receiver is outside the near map (the far cascade takes over)\n" \
+    "float shadowAtSurfaceNear(vec3 wpos, vec3 n, float diffusion, out vec3 nearCoord) {\n" \
+    "    nearCoord = vec3(0.5, 0.5, 0.0);\n" \
     "    if (u_quality.y < 0.5) return 1.0;\n" \
     "    vec3 L = normalize(u_sunDir.xyz);\n" \
     "    float k = 1.0 - clamp(dot(n, L), 0.0, 1.0);          // grazing surfaces need the most offset\n" \
@@ -450,6 +453,7 @@ namespace aiverse::render::shaders {
     "    if (u_shadow.x > 0.5) uv.y = 1.0 - uv.y;\n" \
     "    float d = p.z * u_shadow.y + u_shadow.z;\n" \
     "    bool outside = uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0;\n" \
+    "    nearCoord = vec3(uv, outside ? 1.0 : 0.0);\n" \
     "    // single tap (weak mobile GPUs): uniform branches before the derivatives, no receiver-plane gradient\n" \
     "    if (u_quality.x < 0.9) return outside ? 1.0 : step(d, sunDepth(uv));\n" \
     "    if (u_quality.x < 2.0) return outside ? 1.0 : sunCompare(uv, d);\n" \
@@ -528,7 +532,47 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return s / float(n_);\n" \
     "}\n" \
-    "float shadowAt(vec3 wpos, vec3 n) { return shadowAtSurface(wpos, n, 0.0); }\n"
+    "float shadowAtSurface(vec3 wpos, vec3 n, float diffusion) { vec3 c; return shadowAtSurfaceNear(wpos, n, diffusion, c); }\n" \
+    "float shadowAt(vec3 wpos, vec3 n) { return shadowAtSurface(wpos, n, 0.0); }\n" \
+    "// Far sun cascade (Renderer3D::setSunShadowCascade, slot 24; Vulkan GLSL and MSL only).\n" \
+    "#ifdef AIVERSE_VULKAN\n" \
+    "uniform highp sampler2D tex24;\n" \
+    "float sunFarDepth(vec2 uv) {\n" \
+    "    ivec2 size = textureSize(tex24, 0);\n" \
+    "    return texelFetch(tex24, clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1), 0).r;\n" \
+    "}\n" \
+    "float sunFarCompare(vec2 uv, float d) {\n" \
+    "    vec2 size = vec2(textureSize(tex24, 0));\n" \
+    "    vec2 p = uv * size - 0.5, f = fract(p), base = (floor(p) + 0.5) / size, t = 1.0 / size;\n" \
+    "    return mix(mix(step(d, sunFarDepth(base)), step(d, sunFarDepth(base + vec2(t.x, 0.0))), f.x),\n" \
+    "               mix(step(d, sunFarDepth(base + vec2(0.0, t.y))), step(d, sunFarDepth(base + t)), f.x), f.y);\n" \
+    "}\n" \
+    "float sunFarShadow(vec3 wpos, vec3 n) {\n" \
+    "    if (u_sunFar.x < 0.5) return 1.0;\n" \
+    "    float k = 1.0 - clamp(dot(n, normalize(u_sunDir.xyz)), 0.0, 1.0);\n" \
+    "    vec4 lp = u_sunFarViewProj * vec4(wpos + n * u_sunFar.w * (0.35 + k), 1.0);\n" \
+    "    vec3 p = lp.xyz / lp.w;\n" \
+    "    vec2 uv = p.xy * 0.5 + 0.5;\n" \
+    "    if (u_shadow.x > 0.5) uv.y = 1.0 - uv.y;\n" \
+    "    float d = p.z * u_shadow.y + u_shadow.z - u_sunFar.y;\n" \
+    "    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0) return 1.0;\n" \
+    "    float s = 0.0;\n" \
+    "    for (int i = 0; i < 8; ++i) s += sunFarCompare(uv + kDisk[i] * u_sunFar.z, d);\n" \
+    "    float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;\n" \
+    "    return mix(s * 0.125, 1.0, smoothstep(0.85, 1.0, edge));\n" \
+    "}\n" \
+    "#else\n" \
+    "float sunFarShadow(vec3 wpos, vec3 n) { return 1.0; }\n" \
+    "#endif\n" \
+    "// Near map, then the far cascade outside it; the last 10% of the near map blends into the far one.\n" \
+    "float shadowCascadeAt(vec3 wpos, vec3 n, float diffusion) {\n" \
+    "    vec3 c;\n" \
+    "    float s = shadowAtSurfaceNear(wpos, n, diffusion, c);\n" \
+    "    if (u_sunFar.x < 0.5) return s;\n" \
+    "    if (c.z > 0.5) return sunFarShadow(wpos, n);\n" \
+    "    float w = smoothstep(0.9, 1.0, max(abs(c.x - 0.5), abs(c.y - 0.5)) * 2.0);\n" \
+    "    return w > 0.0 ? mix(s, sunFarShadow(wpos, n), w) : s;\n" \
+    "}\n"
 
 #define AIVERSE_MSL_SHADOW \
     AIVERSE_MSL_SUN_FILTER \
@@ -574,7 +618,8 @@ namespace aiverse::render::shaders {
     "    float2(-0.29853255, 0.78175370), float2(-0.31085520, -0.78546678), float2(0.76719649, 0.37279801), float2(-0.82576636, 0.24579628),\n" \
     "    float2(0.44750035, -0.74678107), float2(0.17638381, 0.86228870), float2(-0.72078458, -0.52266675), float2(0.89551311, -0.10274371),\n" \
     "    float2(-0.59891828, 0.68988219), float2(-0.02475624, -0.92716389), float2(0.65623978, 0.67904063), float2(-0.96645424, -0.05887443)};\n" \
-    "static float shadowAtSurface(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion) {\n" \
+    "static float shadowAtSurfaceNear(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, thread float3& nearCoord) {\n" \
+    "    nearCoord = float3(0.5, 0.5, 0.0);\n" \
     "    if (f.quality.y < 0.5) return 1.0;\n" \
     "    float3 L = normalize(f.sunDir.xyz);\n" \
     "    float k = 1.0 - clamp(dot(n, L), 0.0, 1.0);\n" \
@@ -599,7 +644,8 @@ namespace aiverse::render::shaders {
     "        float slope = length(gradient);\n" \
     "        if (slope > slopeLimit) gradient *= slopeLimit / slope;\n" \
     "    }\n" \
-    "    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0) return 1.0;\n" \
+    "    nearCoord = float3(uv, (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0) ? 1.0 : 0.0);\n" \
+    "    if (nearCoord.z > 0.5) return 1.0;\n" \
     "    float r = f.quality.z;\n" \
     "    if (f.quality.x < 0.9) return step(d, sunDepth(sm, uv));\n" \
     "    if (f.quality.x < 2.0) return sunCompare(sm, uv, d);\n" \
@@ -657,7 +703,34 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return s / float(cnt);\n" \
     "}\n" \
-    "float shadowAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss) { return shadowAtSurface(f, wpos, n, fragCoord, sm, ss, 0.0); }\n"
+    "static float shadowAtSurface(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion) {\n" \
+    "    float3 c; return shadowAtSurfaceNear(f, wpos, n, fragCoord, sm, ss, diffusion, c);\n" \
+    "}\n" \
+    "float shadowAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss) { return shadowAtSurface(f, wpos, n, fragCoord, sm, ss, 0.0); }\n" \
+    "// Far sun cascade (Renderer3D::setSunShadowCascade, texture 24): 8 bilinear compare taps, no derivatives.\n" \
+    "static float sunFarShadow(constant U1& f, float3 wpos, float3 n, depth2d<float> fm) {\n" \
+    "    if (f.sunFar.x < 0.5) return 1.0;\n" \
+    "    constexpr sampler cs(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);\n" \
+    "    float k = 1.0 - clamp(dot(n, normalize(f.sunDir.xyz)), 0.0, 1.0);\n" \
+    "    float4 lp = f.sunFarViewProj * float4(wpos + n * f.sunFar.w * (0.35 + k), 1.0);\n" \
+    "    float3 p = lp.xyz / lp.w;\n" \
+    "    float2 uv = p.xy * 0.5 + 0.5;\n" \
+    "    if (f.shadow.x > 0.5) uv.y = 1.0 - uv.y;\n" \
+    "    float d = p.z * f.shadow.y + f.shadow.z - f.sunFar.y;\n" \
+    "    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0) return 1.0;\n" \
+    "    float s = 0.0;\n" \
+    "    for (int i = 0; i < 8; ++i) s += fm.sample_compare(cs, uv + kDisk[i] * f.sunFar.z, d, level(0));\n" \
+    "    float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;\n" \
+    "    return mix(s * 0.125, 1.0, smoothstep(0.85, 1.0, edge));\n" \
+    "}\n" \
+    "static float shadowCascadeAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, depth2d<float> fm) {\n" \
+    "    float3 c;\n" \
+    "    float s = shadowAtSurfaceNear(f, wpos, n, fragCoord, sm, ss, diffusion, c);\n" \
+    "    if (f.sunFar.x < 0.5) return s;\n" \
+    "    if (c.z > 0.5) return sunFarShadow(f, wpos, n, fm);\n" \
+    "    float w = smoothstep(0.9, 1.0, max(abs(c.x - 0.5), abs(c.y - 0.5)) * 2.0);\n" \
+    "    return w > 0.0 ? mix(s, sunFarShadow(f, wpos, n, fm), w) : s;\n" \
+    "}\n"
 
 inline const char* kLitVS =
     AIVERSE_GLSL_BLOCKS
@@ -687,7 +760,7 @@ in vec4 v_col;
 out vec4 o_color;
 uniform sampler2D tex6;
 
-float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowAt(v_wpos, n), terrainShadow(v_wpos)); }
+float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt(v_wpos, n, 0.0), terrainShadow(v_wpos)); }
 
 )"
     AIVERSE_GLSL_NEREID_WAVES
@@ -1007,8 +1080,8 @@ vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]], constant 
     return o;
 }
 static float shadowFactor(constant U0& u, constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss,
-                          texture2d<float> hf, sampler hs) {
-    return u.params.z < 0.5 ? 1.0 : min(shadowAt(f, wpos, n, fragCoord, sm, ss), terrainShadow(f, hf, hs, wpos));
+                          texture2d<float> hf, sampler hs, depth2d<float> fm) {
+    return u.params.z < 0.5 ? 1.0 : min(shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm), terrainShadow(f, hf, hs, wpos));
 }
 )"
     AIVERSE_MSL_NEREID_WAVES
@@ -1032,7 +1105,8 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         texture2d<float> tex3 [[texture(3)]], sampler s3 [[sampler(3)]],
                         texture2d<float> tex4 [[texture(4)]], sampler s4 [[sampler(4)]],
                         depth2d<float> tex5 [[texture(5)]], sampler s5 [[sampler(5)]],
-                        texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]]) {
+                        texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]],
+                        depth2d<float> tex24 [[texture(24)]]) {
     if (u.params.x > 9.5) {
         int mode = int(u.params.x - 10.0 + .5);
         if (mode == 2) return float4(normalize(in.nrm) * .5 + .5, 1.0);
@@ -1153,7 +1227,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     float3 L = normalize(f.sunDir.xyz);
     float3 V = normalize(f.camPos.xyz - in.wpos);
     float ndl = max(dot(n, L), 0.0);
-    float sh = ndl > 0.0 ? shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3) : 1.0;
+    float sh = ndl > 0.0 ? shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3, tex24) : 1.0;
     sh *= cloudShade(l, in.wpos);
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float ambientVisibility;float3 local=dynamicLightAmbient(l,tex1,s1,in.wpos,n,V,u.params.y,ambientVisibility);

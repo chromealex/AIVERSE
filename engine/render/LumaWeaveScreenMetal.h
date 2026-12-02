@@ -9,6 +9,7 @@
 // to that SAME command buffer. Outside this case use confirmedOutput().
 // Mutations/resizing/destruction are refused while a batch is in flight.
 #pragma once
+#include <cstdlib>
 #include "LumaWeaveGpuPacket.h"
 #include "LumaWeaveFullscreenMetalShader.h"
 #include "LumaWeavePbrMetalShader.h"
@@ -59,6 +60,8 @@ public:
         float4 resolution{};                // low W/H, scene W/H
         LumaGpuGridUniforms grid{};
         std::array<uint32_t,4> control{};    // nodes, seed, low W, reserved
+        mat4 prevVP{};                      // Exact half-res shadows: previous ratio pass view
+        float4 prevEye{};                   // its eye, w = history valid
     };
     struct DenoiseParams {
         ScreenParams current{};
@@ -66,8 +69,8 @@ public:
         float4 history{};                   // enabled, blend, normal dot, depth diff
         float4 spatial{};                   // depth diff, RGB clamp, camera cut, spare
     };
-    static_assert(sizeof(ScreenParams)==176);
-    static_assert(sizeof(DenoiseParams)==272);
+    static_assert(sizeof(ScreenParams)==256);
+    static_assert(sizeof(DenoiseParams)==352);
 
     struct SurfaceInputs {
         gfx::TextureHandle material{};      // RGB baseColor, A metallic
@@ -116,7 +119,11 @@ public:
                 luma_vk::kDenoisePbr,"LumaWeave GGX surface-normal temporal resolve"});
             if(!pbrDenoise.valid()){dev.destroyCompute(pbr);pbr={};}
         }
-        dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;direct_=direct;denoise_=denoise;
+        dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;
+        // Metal: one queue, tracked resources, command buffers retain what they bind. GPU work therefore
+        // runs in submission order and a later frame's dispatch may read the slot an earlier, still
+        // running dispatch writes: the CPU need not wait for it (AIVERSE_LUMA_QUEUE_ORDERED=0: the old wait).
+        {const char* q=std::getenv("AIVERSE_LUMA_QUEUE_ORDERED");queueOrdered_=backend==gfx::Backend::Metal&&!(q&&*q=='0');}direct_=direct;denoise_=denoise;
         pbr_=pbr;pbrDenoise_=pbrDenoise;settings_=settings;
         const uint32_t marker=kMarker;
         marker_=allocate(sizeof marker,&marker);
@@ -143,7 +150,7 @@ public:
         if(dev_) {
             for(auto b:{marker_,lightBuffer_,clusterBuffer_,indexBuffer_,triangleBuffer_,nodeBuffer_})
                 if(b.valid())dev_->destroyBuffer(b);
-            for(auto t:{raw_,filtered_[0],filtered_[1],normalDepth_[0],normalDepth_[1]})
+            for(auto t:{raw_,filtered_[0],filtered_[1],normalDepth_[0],normalDepth_[1],ratio_[0],ratio_[1]})
                 if(t.valid())dev_->destroyTexture(t);
             if(direct_.valid())dev_->destroyCompute(direct_);
             if(denoise_.valid())dev_->destroyCompute(denoise_);
@@ -153,7 +160,7 @@ public:
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
-        raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
+        raw_={};ratio_[0]=ratio_[1]={};ratioHistory_=false;for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
         sourcesReady_=geometryReady_=historyValid_=false;
         confirmedShaded_=pendingShaded_=false;
@@ -186,12 +193,28 @@ public:
 
     bool ready() const{return dev_ && direct_.valid() && denoise_.valid();}
     bool pbrAvailable() const{return ready() && pbr_.valid() && pbrDenoise_.valid();}
+    // Exact estimator shadow rays at 1 (every pixel, default) or 2 (one pixel per 2x2 block, rotating
+    // with the frame seed). At 2 every light is still shaded per pixel; only the visibility of the
+    // shadow-casting lights is shared, as a luminance-weighted ratio filtered by eye-distance agreement,
+    // and pixels with no agreeing neighbour trace their own rays. About a quarter of the shadow rays.
+    // Metal: the material (GGX) receiver path; Vulkan: both paths.
+    void setExactShadowDownsample(uint32_t factor){exactShadowDownsample_=factor>=2u?2u:1u;}
+    uint32_t exactShadowDownsample() const{return exactShadowDownsample_;}
     bool confirmedShaded() const{return historyValid_ && confirmedShaded_;}
     bool busy() const{return bool(pending_);}
     uint64_t sourceRevision() const{return sourceRevision_;}
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     size_t sourceCount() const{return sourcePacket_.lights.size();}
+    // The bounded cluster grid encloses every source's reach: nothing outside it is lit.
+    bool gridBounds(float3& mn,float3& mx) const {
+        const auto& g=sourcePacket_.uniforms;
+        if(!sourcesReady_ || g.cellSize.w<.5f || !g.dims[0] || !g.dims[1] || !g.dims[2])return false;
+        mn={g.origin.x,g.origin.y,g.origin.z};
+        mx={g.origin.x+g.cellSize.x*float(g.dims[0]),g.origin.y+g.cellSize.y*float(g.dims[1]),
+            g.origin.z+g.cellSize.z*float(g.dims[2])};
+        return true;
+    }
     // Most candidates / shadow casters one receiver can evaluate: the worst
     // cluster when the grid is bounded (encloses every source), else all.
     size_t worstCandidates() const{return worstCandidates_;}
@@ -293,7 +316,7 @@ public:
         if(width_==w&&height_==h&&raw_.valid())return true;
         const size_t previousCount=size_t(raw_.valid())+
             size_t(filtered_[0].valid())+size_t(filtered_[1].valid())+
-            size_t(normalDepth_[0].valid())+size_t(normalDepth_[1].valid());
+            size_t(normalDepth_[0].valid())+size_t(normalDepth_[1].valid())+size_t(ratio_[0].valid())+size_t(ratio_[1].valid());
         // If the old RHI has no GPU fence, fail closed at the bounded
         // quarantine limit rather than destroying images still sampled by
         // a prior HDR composite or growing VRAM without limit.
@@ -312,8 +335,21 @@ public:
                 return false;
             }
         }
+        gfx::TextureDesc rd=d;
+        rd.width=int((w+1u)/2u);rd.height=int((h+1u)/2u);rd.data=nullptr;
+        rd.label="LumaWeave Exact half-resolution shadow ratio";
+        const auto ratio=dev_->createTexture(rd),ratioOld=dev_->createTexture(rd);
+        if(!ratio.valid() || !ratioOld.valid()) {
+            for(auto h:created)if(h.valid())dev_->destroyTexture(h);
+            if(ratio.valid())dev_->destroyTexture(ratio);
+            if(ratioOld.valid())dev_->destroyTexture(ratioOld);
+            return false;
+        }
         const uint64_t fence=lumaWeaveSubmittedFence(*dev_);
         retiredTextures_.retire(raw_,fence);
+        retiredTextures_.retire(ratio_[0],fence);
+        retiredTextures_.retire(ratio_[1],fence);
+        ratio_[0]=ratio;ratio_[1]=ratioOld;ratioIndex_=0;ratioHistory_=false;
         for(auto& t:filtered_)retiredTextures_.retire(t,fence);
         for(auto& t:normalDepth_)retiredTextures_.retire(t,fence);
         raw_=created[0];
@@ -363,40 +399,69 @@ public:
         // A diffuse history is not compatible with a newly material-reflected
         // GGX output, nor vice versa. Never reproject across mode switches.
         if(historyValid_ && confirmedShaded_!=shaded)historyValid_=false;
-        if(!dev_->beginCompute(shaded?pbr_:direct_))return result;
-        bool directEncoded=false;
-        dev_->setComputeUniforms(&p,sizeof(p));
-        if(vulkan_) {
-            // Storage image 0; sampled 0.. = bindings 4..; buffers 0..3 = 12..15.
-            dev_->setComputeBuffer(0,lightBuffer_);
-            dev_->setComputeBuffer(1,clusterBuffer_);
-            dev_->setComputeBuffer(2,triangleBuffer_);
-            dev_->setComputeBuffer(3,nodeBuffer_);
-            dev_->setComputeTexture(0,sceneDepth);
-            if(shaded) {
-                dev_->setComputeTexture(1,surface.material);
-                dev_->setComputeTexture(2,surface.normalRoughness);
-                dev_->setComputeTexture(3,surface.depth);
+        // limits.y is free in the screen kernels: the Exact shadow mode (0 per pixel, 1 ratio pass, 2 split).
+        const bool splitShadows=exact && exactShadowDownsample_==2u && nodeCount_>0u &&
+                                worstShadowCasters_>0u && ratio_[0].valid() && ratio_[1].valid() && (shaded || vulkan_);
+        p.grid.limits[1]=splitShadows?2u:0u;
+        auto encodeDirect=[&](const ScreenParams& params,gfx::TextureHandle out,gfx::TextureHandle ratioIn,
+                              uint32_t count)->bool {
+            if(!dev_->beginCompute(shaded?pbr_:direct_))return false;
+            bool encoded=false;
+            dev_->setComputeUniforms(&params,sizeof(params));
+            if(vulkan_) {
+                // Storage image 0; sampled 0.. = bindings 4..; buffers 0..3 = 12..15.
+                dev_->setComputeBuffer(0,lightBuffer_);
+                dev_->setComputeBuffer(1,clusterBuffer_);
+                dev_->setComputeBuffer(2,triangleBuffer_);
+                dev_->setComputeBuffer(3,nodeBuffer_);
+                dev_->setComputeTexture(0,sceneDepth);
+                if(shaded) {
+                    dev_->setComputeTexture(1,surface.material);
+                    dev_->setComputeTexture(2,surface.normalRoughness);
+                    dev_->setComputeTexture(3,surface.depth);
+                }
+                dev_->setComputeTexture(4,ratioIn);
+                encoded=dev_->bindComputeStorageTexture(0,out) && dev_->dispatchChecked(count);
+            } else {
+                dev_->setComputeBuffer(0,lightBuffer_);
+                dev_->setComputeBuffer(1,clusterBuffer_);
+                dev_->setComputeBuffer(2,indexBuffer_);
+                dev_->setComputeBuffer(3,triangleBuffer_);
+                dev_->setComputeBuffer(4,nodeBuffer_);
+                dev_->setComputeTexture(0,out);
+                dev_->setComputeTexture(1,sceneDepth);
+                if(shaded) {
+                    dev_->setComputeTexture(2,surface.material);
+                    dev_->setComputeTexture(3,surface.normalRoughness);
+                    dev_->setComputeTexture(4,surface.depth);
+                    dev_->setComputeTexture(5,ratioIn);
+                }
+                dev_->dispatch(count);
+                encoded=dev_->computeDispatchSucceeded();
             }
-            directEncoded=dev_->bindComputeStorageTexture(0,raw_) &&
-                          dev_->dispatchChecked(uint32_t(pixels));
-        } else {
-            dev_->setComputeBuffer(0,lightBuffer_);
-            dev_->setComputeBuffer(1,clusterBuffer_);
-            dev_->setComputeBuffer(2,indexBuffer_);
-            dev_->setComputeBuffer(3,triangleBuffer_);
-            dev_->setComputeBuffer(4,nodeBuffer_);
-            dev_->setComputeTexture(0,raw_);
-            dev_->setComputeTexture(1,sceneDepth);
-            if(shaded) {
-                dev_->setComputeTexture(2,surface.material);
-                dev_->setComputeTexture(3,surface.normalRoughness);
-                dev_->setComputeTexture(4,surface.depth);
-            }
-            dev_->dispatch(uint32_t(pixels));
-            directEncoded=dev_->computeDispatchSucceeded();
-        }
-        dev_->endCompute();
+            dev_->endCompute();
+            return encoded;
+        };
+        bool directEncoded=true;
+        uint32_t ratioRead=ratioIndex_;
+        if(splitShadows) {
+            // Visibility of one pixel per 2x2 block, blended with the previous ratio pass reprojected
+            // (ping-pong; the previous one is bound where the full pass later reads the new one).
+            ScreenParams half=p;
+            const uint32_t hw=(width_+1u)/2u,hh=(height_+1u)/2u;
+            const uint32_t next=1u-ratioIndex_;
+            const bool history=ratioHistory_ && length(eye-ratioEye_)<=settings_.cameraCutMetres;
+            half.grid.limits[1]=1u;
+            half.grid.limits[2]=hw*hh;
+            half.control[2]=hw;
+            half.prevVP=ratioVP_;
+            half.prevEye={ratioEye_.x,ratioEye_.y,ratioEye_.z,history?1.f:0.f};
+            directEncoded=encodeDirect(half,ratio_[next],ratio_[ratioIndex_],hw*hh);
+            if(directEncoded) {
+                ratioIndex_=ratioRead=next;ratioHistory_=true;ratioVP_=currentVP;ratioEye_=eye;
+            } else ratioHistory_=false;
+        } else ratioHistory_=false;
+        directEncoded=directEncoded && encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
 
         if(!directEncoded) { queueFence(currentVP,eye,confirmedIndex_,false);return result; }
         DenoiseParams denoise;
@@ -501,7 +566,12 @@ public:
 
     Completion poll() {
         Completion result;
-        if(pending_ && pendingFence_ && dev_->gpuCompletedFence()>=pendingFence_) {
+        // Queue-ordered backend (Metal): a submitted dispatch is complete for every LATER GPU command (same
+        // queue, hazard tracked), so it becomes the confirmed history now instead of when the CPU sees its
+        // fence. Without this the host waited for the GPU every frame with moving lights (CPU/GPU serialized).
+        // Only after its own frame was submitted (pendingFence_ < next fence), never within that frame.
+        const bool queueDone=queueOrdered_ && pending_ && pendingFence_ && dev_->gpuSubmissionFence()>pendingFence_;
+        if(pending_ && pendingFence_ && (queueDone || dev_->gpuCompletedFence()>=pendingFence_)) {
             pending_->success.store(dev_->gpuHealthy(),std::memory_order_release);
             pending_->ready.store(true,std::memory_order_release);
         }
@@ -583,9 +653,14 @@ private:
     }
 
     gfx::Device* dev_=nullptr;
-    bool vulkan_=false;
+    bool vulkan_=false,queueOrdered_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
+    gfx::TextureHandle ratio_[2]{};       // half-resolution Exact shadow visibility, ping-pong (setExactShadowDownsample)
+    uint32_t ratioIndex_=0;               // the latest ratio pass output
+    bool ratioHistory_=false;
+    mat4 ratioVP_{};float3 ratioEye_{};
+    uint32_t exactShadowDownsample_=1;
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
                       indexBuffer_{},triangleBuffer_{},nodeBuffer_{};
     LumaGpuInputPacket sourcePacket_;

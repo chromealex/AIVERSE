@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "id": "renderbench-loading-screen",
+  "owner": "splash",
+  "changed_paths": [
+    ".github/workflows/museum-windows.yml",
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchSplash.h",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/SceneAssets.h",
+    "apps/renderbench/VividHumans.h",
+    "apps/renderbench/main.cpp",
+    "demos/museum/README.md",
+    "docs/agent-handoffs/renderbench-loading-screen-initial.md",
+    "docs/evidence/renderbench-loading-screen/00001_000115ms_load_s0_p000.png",
+    "docs/evidence/renderbench-loading-screen/00311_003561ms_load_s2_p039.png",
+    "docs/evidence/renderbench-loading-screen/01112_016130ms_load_s7_p088.png",
+    "docs/evidence/renderbench-loading-screen/03143_060558ms_fade_s8_p100.png",
+    "docs/evidence/renderbench-loading-screen/03153_061390ms_walk_s8_p100.png",
+    "docs/handoffs/museum-splash-2026-11-30.md",
+    "engine/splash/SplashBoot.cpp",
+    "engine/splash/SplashBoot.h",
+    "tests/splash/boot_steps.cpp",
+    "tools/metal/precompile.py",
+    "tools/renderbench/museum_terra.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1 code at museum/splash; Mac build/run queued (splash-1), not yet verified.",
+      "evidence": [
+        "docs/handoffs/museum-splash-2026-11-30.md"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -8,6 +8,7 @@
 // GPU-free math lives here (unit-tested); the passes are in Renderer3DMirror.cpp.
 #pragma once
 #include "Math3D.h"
+#include "../gfx/Gfx.h"
 #include "../data/Json.h"
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,13 @@ struct PlanarMirror {
     float maxDistance = 0;         // > 0: skipped when the camera is further from the rectangle
     float minScreenFraction = 0.002f; // skipped when it covers less of the screen
     bool enabled = true;
+    // Optional wet-surface mask (puddles on a roof, a wet street): only where the mask is set does the
+    // rectangle reflect, with water Fresnel (2 % straight down, total at grazing) times the tint. The mask
+    // spans the rectangle: u along right = cross(up, normal) from the -right edge, v along up from the -up
+    // edge; red channel = coverage. "mask" is a content path the host loads into maskTexture (the renderer
+    // reads no files); without a valid maskTexture the mirror stays a full mirror.
+    std::string mask;
+    gfx::TextureHandle maskTexture;
 };
 
 struct PlanarMirrorStats {
@@ -173,7 +181,7 @@ inline std::vector<PlanarMirror> parse(const Json& j) {
         const Json& o = j[i];
         if (!o.isObject()) throw std::runtime_error("planarMirrors[" + std::to_string(i) + "]: expected an object");
         static const char* known[] = {"id", "center", "normal", "up", "size", "tint", "resolutionScale",
-                                      "maxDistance", "minScreenFraction", "enabled"};
+                                      "maxDistance", "minScreenFraction", "enabled", "mask"};
         for (const auto& [k, v] : o.members())
             if (std::none_of(std::begin(known), std::end(known), [&](const char* n) { return k == n; }))
                 throw std::runtime_error("planarMirrors: unknown key '" + k + "'");
@@ -197,6 +205,7 @@ inline std::vector<PlanarMirror> parse(const Json& j) {
         m.maxDistance = number(o, "maxDistance", 0, 0, 1e5f);
         m.minScreenFraction = number(o, "minScreenFraction", m.minScreenFraction, 0, 1);
         m.enabled = o.getBool("enabled", true);
+        m.mask = o.getStr("mask", "");
         out.push_back(m);
     }
     return out;

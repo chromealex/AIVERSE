@@ -11,6 +11,8 @@
     "    uint4 dims;                 // nx,ny,nz,count\n" \
     "    uint4 limits;               // lightCount,csr refs,receiverCount,sampleCount\n" \
     "    uint4 control;              // BVH nodes, temporal seed, output width, reserved\n" \
+    "    float4x4 prevVP;            // Exact half-res shadows: the view of the previous ratio pass\n" \
+    "    float4 prevEye;             // its eye; w = 1 when its ratio is history for this one\n" \
     "};\n" \
     "constexpr sampler lumaDepthSampler(coord::normalized,filter::nearest,\n" \
     "                                    address::clamp_to_edge);\n" \
@@ -37,4 +39,30 @@
     "    n*=rsqrt(length2);\n" \
     "    if(dot(n,p.eye.xyz-origin)<0.0f)n=-n;\n" \
     "    return n;\n" \
+    "}\n" \
+    "// Exact estimator, half-resolution shadows (limits.y; LumaWeaveScreenMetal::setExactShadowDownsample):\n" \
+    "// 1 = one representative pixel per 2x2 block (rotating with the frame seed) writes the luminance-weighted\n" \
+    "// visibility of its shadow-casting lights (x, -1 = none) and its eye distance (y); 2 = the full-resolution\n" \
+    "// pass shades every light and scales the shadow casters by that ratio, filtered by distance agreement;\n" \
+    "// where no neighbour agrees (edges, thin geometry) it traces its own rays as before.\n" \
+    "static uint2 lumaShadowOffset(constant LumaScreenParams& p) {\n" \
+    "    return uint2(p.control.y&1u,(p.control.y>>1)&1u);\n" \
+    "}\n" \
+    "static float lumaShadowRatio(texture2d<float> ratio,uint2 pixel,float dist,constant LumaScreenParams& p) {\n" \
+    "    const int2 size=int2(ratio.get_width(),ratio.get_height());\n" \
+    "    const float2 h=(float2(pixel)-float2(lumaShadowOffset(p)))*.5f;\n" \
+    "    const int2 b=int2(floor(h));\n" \
+    "    const float2 f=h-float2(b);\n" \
+    "    const float tolerance=.02f*dist+.02f;\n" \
+    "    float sum=0.0f,weight=0.0f;\n" \
+    "    // 4x4 half-resolution taps under a tent of radius 1.5 (3 full pixels): the jittered area-light\n" \
+    "    // rays of neighbouring blocks average out instead of printing 2x2 grain.\n" \
+    "    for(int k=0;k<16;++k) {\n" \
+    "        const int2 o=int2(k&3,k>>2)-int2(1);\n" \
+    "        const float4 s=ratio.read(uint2(clamp(b+o,int2(0),size-int2(1))));\n" \
+    "        const float2 t=max(float2(0.0f),1.5f-abs(float2(o)-f));\n" \
+    "        const float w=t.x*t.y+.001f;\n" \
+    "        if(s.x>=0.0f && abs(s.y-dist)<tolerance){sum+=s.x*w;weight+=w;}\n" \
+    "    }\n" \
+    "    return weight>.05f?sum/weight:-1.0f;\n" \
     "}\n"

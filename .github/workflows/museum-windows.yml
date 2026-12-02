@@ -162,6 +162,9 @@ jobs:
             --out dist/AIVERSE-Museum-win64 --commit $("${{ github.sha }}".Substring(0, 9)) @dlls
           Get-ChildItem dist/AIVERSE-Museum-win64 | Format-Table Name, Length
           Get-ChildItem dist/AIVERSE-Museum-win64/scene/strata/cooked | Format-Table Name, Length
+          # walk loading screen (apps/renderbench/BenchSplash.h): the engine logo travels with the scene
+          Get-ChildItem dist/AIVERSE-Museum-win64/scene/engine/branding | Format-Table Name, Length
+          if (-not (Test-Path dist/AIVERSE-Museum-win64/scene/engine/branding/splash_diamond.png)) { throw 'loading screen logo missing from the package' }
       - name: Smoke check (no GPU here; option parsing and scene load errors only)
         shell: pwsh
         run: |

@@ -23,6 +23,12 @@
 
 namespace aiverse::bench {
 
+// Process start (dynamic initialisation of the program, before main): startup timings are relative to it.
+inline const std::chrono::steady_clock::time_point kProcessStart = std::chrono::steady_clock::now();
+inline double secondsSinceProcessStart() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - kProcessStart).count();
+}
+
 struct FrameStalls {
     using Clock = std::chrono::steady_clock;
     struct Item { std::string name; double ms = 0; std::string note; };
@@ -42,11 +48,19 @@ struct FrameStalls {
     std::map<std::string, Totals> totals;
     std::vector<std::pair<double, Json>> worst;   // (ms, record), kept sorted, maxStallRecords
     std::vector<float> intervals;                 // every non-startup interval (percentiles)
+    // AIVERSE_FRAME_TRACE=<file>: one JSON line per frame (interval, body, scopes, the host's context such as
+    // the camera pose, the device frame serial) for offline analysis; GPU pass lines are added by the host.
+    FILE* trace = nullptr;
+    std::string context;                          // JSON object text set by the host for the frame being drawn
+    uint64_t serial = 0;                          // device frame serial of the frame being drawn
+    ~FrameStalls() { if(trace) std::fclose(trace); }
+    void traceLine(const std::string& line) { if(trace) { std::fputs(line.c_str(), trace); std::fputc('\n', trace); } }
 
     void configure(bool walk) {
         const char* env = std::getenv("AIVERSE_FRAME_STALLS");
         enabled = walk || (env && *env == '1');
         if(env && *env == '0') enabled = false;
+        if(const char* path = std::getenv("AIVERSE_FRAME_TRACE"); enabled && path && *path && !trace) trace = std::fopen(path, "w");
         if(const char* t = std::getenv("AIVERSE_STALL_MS")) { const double v = std::atof(t); if(v > 1) thresholdMs = v; }
     }
     // Named owner-thread work of this frame. Several adds of one name are summed in the breakdown.
@@ -69,7 +83,7 @@ struct FrameStalls {
         if(!enabled) return;
         const auto now = Clock::now();
         if(drawStart != Clock::time_point{}) finish(now);
-        items.clear(); notes.clear(); startupFrame = false;
+        items.clear(); notes.clear(); startupFrame = false; context.clear(); serial = 0;
         drawStart = now; drawEnd = {};
     }
     void endDraw() { if(enabled) drawEnd = Clock::now(); }
@@ -101,6 +115,22 @@ struct FrameStalls {
             if(m.name.find('/') == std::string::npos) attributed += m.ms;
         }
         if(!startupFrame) maxOwnerStreamMs = std::max(maxOwnerStreamMs, stream);
+        if(trace) {
+            std::string line;
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "{\"f\":%llu,\"serial\":%llu,\"t\":%.3f,\"ms\":%.3f,\"body\":%.3f,\"startup\":%s",
+                          (unsigned long long)frames, (unsigned long long)serial, std::chrono::duration<double>(drawStart - origin).count(),
+                          interval, body, startupFrame ? "true" : "false");
+            line = buf;
+            if(!context.empty()) line += ",\"ctx\":" + context;
+            line += ",\"s\":{";
+            for(size_t i = 0; i < merged.size(); ++i) {
+                std::snprintf(buf, sizeof buf, "%s\"%s\":%.3f", i ? "," : "", merged[i].name.c_str(), merged[i].ms);
+                line += buf;
+            }
+            line += "}}";
+            traceLine(line);
+        }
         if(interval <= thresholdMs) return;
         if(startupFrame) ++startupStalls; else ++stallFrames;
         for(const auto& m : merged) ++totals[m.name].stallFrames;

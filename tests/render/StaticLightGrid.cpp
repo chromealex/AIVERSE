@@ -5,6 +5,7 @@
 #include "engine/render/LightGridCache.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <cassert>
+#include <cmath>
 #include <iostream>
 using namespace aiverse::render;
 int main(){
@@ -78,6 +79,16 @@ int main(){
             ++seen;
         }
         assert(seen==2);
+        // Area source radius rides in the fraction of meta.x (LightShaders.h gridVisibility PCSS); resolution intact.
+        two[1].sourceRadius=.25f;StaticLightGrid area;area.build(two,2,&mixed);bool found=false;
+        for(int cell=0;cell<int(area.size.x*area.size.y*area.size.z)&&!found;++cell)if(area.texels[size_t(cell)].y==2)for(int i=0;i<2;++i){
+            const auto& energy=area.texels[size_t(int(area.texels[size_t(cell)].x)+2*i+1)];const auto& meta=area.texels[size_t(int(energy.w))];
+            const bool second=area.texels[size_t(int(area.texels[size_t(cell)].x)+2*i)].x==.5f;
+            assert(int(meta.x)==(second?32:16));
+            assert(std::abs((meta.x-std::floor(meta.x))-(second?.25f:0.f))<1e-4f);
+            found=true;
+        }
+        assert(found);
     }
     maps[0].distances.pop_back();rejected=false;try{g.build(one,2,&maps);}catch(const std::runtime_error&){rejected=true;}assert(rejected);
     StaticShadowGeometry room;

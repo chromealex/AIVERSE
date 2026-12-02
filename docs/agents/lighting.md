@@ -227,3 +227,14 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   model SSR already traced (`PostFrame::forwardModelReflections`).
 - **Partial dark adaptation**: PRISMA `autoExposure.darkAdaptation` / `darkEV`; museum recipe 0.6 / +3 EV
   (lit halls meter at about +3.6 EV on Metal). Handoff: `docs/handoffs/museum-shine-2026-11-30.md`.
+
+## Soft baked point shadows, per-room Luma blocks (2026-11-30, branch museum/hall3-shadows)
+
+- **Area source PCSS for baked cube shadows**: `PointLight::sourceRadius` (renderbench `pointLights[].sourceRadius`,
+  0..0.99 m) is packed into the fraction of the baked shadow meta x (`StaticLightGrid.h`, resolution stays the
+  integer part). `gridVisibility`'s smooth path (`taps >= 6`, GLSL + MSL twins in `LightShaders.h`) searches 4x4
+  blocker depths and widens its 6x6 B-spline PCF stride to sourceRadius * (receiver - blocker) / blocker (1..4
+  texels). 0 keeps the previous filter exactly. Test: `tests/render/StaticLightGrid.cpp` (packing).
+- **Several Luma rooms**: `LumaHost` reads `luma.region` as a box or an array of boxes; renderbench reads
+  `movingLights` as a block or an array of blocks (own namespace / region / switch / cell each). Museum hall 3
+  uses it for its ceiling LED lines (shadowed static pulse groups). Handoff: `docs/handoffs/museum-hall3-shadows-2026-11-30.md`.

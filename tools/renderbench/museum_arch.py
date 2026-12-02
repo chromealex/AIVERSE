@@ -707,11 +707,13 @@ def landscape(radius=360.0, seed=3):
         w = sum(amp * math.sin(k * a + ph) for ph, k, amp in waves) / 3.0
         flat = _flat_mask(r * math.cos(a), r * math.sin(a))      # level ground under the light corridor
         return GROUND_Y + flat * (t * (22 + 14 * w) + t2 * 0.6 * math.sin(r * 0.05 + a * 3))
+    landscape.hill = hill          # the same ground for hosts that continue it (museum_showcase: terra near ground)
     plaza, meadow = Tris(), Tris()
     P0 = 30.0
     flat_sector(plaza, R_W, P0, 0.0, TAU, GROUND_Y, uv=lambda p: planar_uv(p, 4.8))
     rings = [P0, 38, 48, 60, 75, 95, 120, 150, 185, 225, 270, 315, radius]
     n_ang = 96
+    landscape.rings, landscape.n_ang = rings, n_ang
     col = lambda r: [0.42 + 0.1 * min(r / radius, 1), 0.5, 0.33 + 0.15 * min(r / radius, 1), 1.0]
     for i in range(len(rings) - 1):
         ra, rb = rings[i], rings[i + 1]

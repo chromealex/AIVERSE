@@ -14,10 +14,13 @@ namespace aiverse::render {
 //   compose   "exclusive" (default: Luma owns every point light) |
 //             "staticGrid": the LightSystem's baked static grid keeps the
 //             scene lights; Luma shades ONLY the dynamic sources on top
-//   region    {"min":[x,y,z],"max":[x,y,z]}: optional shadow-geometry region;
-//             only triangles overlapping it cast Luma shadows (8192 cap)
+//   region    {"min":[x,y,z],"max":[x,y,z]} or an array of such boxes (one per lit room): optional
+//             shadow-geometry region; only triangles overlapping one of them cast Luma shadows (8192 cap),
+//             and only models overlapping one of them receive Luma light (no light leaks past them)
 //   cellSize  cluster cell (metres, default 1); the grid is fitted to the
 //             sources every publication and encloses all of them
+//   exactShadowResolution  "full" (default) | "half": Exact tier shadow rays per pixel or per 2x2
+//             block (depth-guided visibility ratio, own rays where no neighbour agrees; ~1/4 the rays)
 struct LumaHost {
     std::unique_ptr<render::LumaWeavePostProcess> pipeline;
     hybrid::HybridHost mobileHybrid;
@@ -36,8 +39,10 @@ struct LumaHost {
     std::string fallback,softwareAoSetupError;
     uint64_t composedFrames=0,geometryRevision=1;
     bool composeWithStaticGrid=false,hasRegion=false;
-    render::float3 regionMin{},regionMax{};
+    struct Box { render::float3 min{},max{}; };
+    std::vector<Box> regions;
     float cellSize=1.0f;
+    uint32_t exactShadowDownsample=1;   // config exactShadowResolution: full | half
     render::LumaClusterBuildStats clusterStats{};
     static bool parseVec(const Json& j,render::float3& out) {
         if(!j.isArray()||j.size()!=3)return false;
@@ -48,7 +53,9 @@ struct LumaHost {
         if(!hasRegion)return true;
         const auto lo=render::float3{std::min({t.a.x,t.b.x,t.c.x}),std::min({t.a.y,t.b.y,t.c.y}),std::min({t.a.z,t.b.z,t.c.z})};
         const auto hi=render::float3{std::max({t.a.x,t.b.x,t.c.x}),std::max({t.a.y,t.b.y,t.c.y}),std::max({t.a.z,t.b.z,t.c.z})};
-        return lo.x<=regionMax.x&&hi.x>=regionMin.x&&lo.y<=regionMax.y&&hi.y>=regionMin.y&&lo.z<=regionMax.z&&hi.z>=regionMin.z;
+        for(const auto& r:regions)
+            if(lo.x<=r.max.x&&hi.x>=r.min.x&&lo.y<=r.max.y&&hi.y>=r.min.y&&lo.z<=r.max.z&&hi.z>=r.min.z)return true;
+        return false;
     }
     void rebuildClusters() {
         clusterStats=clusters.rebuild(sources,render::lumaFitClusterConfig(sources,cellSize));
@@ -68,10 +75,20 @@ struct LumaHost {
         const auto compose=settings.getStr("compose","exclusive");
         if(compose!="exclusive"&&compose!="staticGrid")throw std::runtime_error("luma compose must be exclusive or staticGrid");
         composeWithStaticGrid=compose=="staticGrid";
-        hasRegion=settings.has("region");
-        if(hasRegion&&(!parseVec(settings["region"]["min"],regionMin)||!parseVec(settings["region"]["max"],regionMax)||
-                       regionMin.x>regionMax.x||regionMin.y>regionMax.y||regionMin.z>regionMax.z))
-            throw std::runtime_error("luma region needs min/max xyz with min <= max");
+        hasRegion=settings.has("region");regions.clear();
+        if(hasRegion) {
+            auto box=[&](const Json& j){
+                Box b;
+                if(!parseVec(j["min"],b.min)||!parseVec(j["max"],b.max)||b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z)
+                    throw std::runtime_error("luma region needs min/max xyz with min <= max");
+                regions.push_back(b);};
+            if(settings["region"].isArray()){for(const auto& j:settings["region"].items())box(j);}
+            else box(settings["region"]);
+            if(regions.empty())throw std::runtime_error("luma region array is empty");
+        }
+        const auto shadowRes=settings.getStr("exactShadowResolution","full");
+        if(shadowRes!="full"&&shadowRes!="half")throw std::runtime_error("luma exactShadowResolution must be full or half");
+        exactShadowDownsample=shadowRes=="half"?2u:1u;
         cellSize=float(settings["cellSize"].toDouble(1.0));
         if(!std::isfinite(cellSize)||cellSize<.25f||cellSize>64)throw std::runtime_error("luma cellSize must be 0.25..64 m");
         // staticGrid: the grid owns the scene's point lights; Luma only the dynamic ones.
@@ -112,8 +129,13 @@ struct LumaHost {
         geometry=GiGpuBvh::build(builder.publish());
         pipeline=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
         if(!pipeline->initialize(d))throw std::runtime_error("Luma initialization failed: "+d.lastError());
-        pipeline->setEnabled(true);pipeline->setQuality(quality);
+        pipeline->setEnabled(true);pipeline->setQuality(quality);pipeline->setExactShadowDownsample(exactShadowDownsample);
         pipeline->setStaticGridComposition(composeWithStaticGrid);enabled=true;
+        {   // the declared rooms bound the receivers too (shadow casters stop at them)
+            std::vector<std::pair<render::float3,render::float3>> boxes;
+            for(const auto& r:regions)boxes.push_back({r.min,r.max});
+            pipeline->setReceiverRegions(std::move(boxes));
+        }
     }
     void replaceGeometry(gfx::Device& d,const render::GiChunkedGeometrySnapshot& next,uint64_t revision) {
         if(!enabled || revision<=geometryRevision)return;
@@ -309,9 +331,15 @@ struct LumaHost {
         mobileDdgi=std::move(host);return true;
     }
     hybrid::DdgiHost* ddgiHost(){return mobileDdgi.get();}
+    // Interactive hosts (pipelines compiled asynchronously on first use): a frame whose Luma receiver pipeline is
+    // still compiling is drawn without Luma and counted, instead of ending the program.
+    bool tolerateMissedCompose=false;size_t missedComposeFrames=0;
     void presented() {
         if(!enabled)return;
-        if(!pipeline->stats().composited)throw std::runtime_error("Luma did not compose the requested view");
+        if(!pipeline->stats().composited){
+            if(!tolerateMissedCompose)throw std::runtime_error("Luma did not compose the requested view");
+            ++missedComposeFrames;return;
+        }
         ++composedFrames;
     }
     bool shutdown(gfx::Device& d) {

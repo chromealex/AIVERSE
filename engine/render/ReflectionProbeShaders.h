@@ -21,7 +21,7 @@ namespace aiverse::render::reflection_probe {
     "#if defined(AIVERSE_REFLECTION_PROBES)\n" \
     "layout(std140) uniform U1 { mat4 u_viewProj; mat4 u_lightViewProj; mat4 u_invViewProj; vec4 u_sunDir; vec4 u_sunColor;\n" \
     "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
-    "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; vec4 u_reflectionProbe[25]; };\n" \
+    "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; vec4 u_reflectionProbe[25]; };\n" \
     "#else\n" \
     AIVERSE_GLSL_FRAME \
     "#endif\n"
@@ -29,7 +29,7 @@ namespace aiverse::render::reflection_probe {
     "#if defined(AIVERSE_REFLECTION_PROBES)\n" \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
     "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
-    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4 reflectionProbe[25]; };\n" \
+    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; float4 reflectionProbe[25]; };\n" \
     "#else\n" \
     AIVERSE_MSL_FRAME \
     "#endif\n"
