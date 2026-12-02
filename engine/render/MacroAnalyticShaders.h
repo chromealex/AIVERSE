@@ -233,6 +233,9 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     vec2 shift=floor(start.xy);
     origin+=ivec2(shift);start.xy-=shift;
     vec2 travel=light.xy*limit;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    float inverseTravel=1.0/max(dot(travel,travel),1e-20);
+#endif
     float radius=keys.w==10u?1.0:0.5;
     ivec2 lo=ivec2(floor(min(start.xy,start.xy+travel)-radius));
     ivec2 hi=ivec2(floor(max(start.xy,start.xy+travel)+radius));
@@ -263,6 +266,11 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        vec2 lightCentre=vec2(float(x),float(y))+jitter-start.xy;
+        vec2 lightSeparation=lightCentre-travel*clamp(dot(lightCentre,travel)*inverseTravel,0.0,1.0);
+        if(dot(lightSeparation,lightSeparation)>ru*ru*1.00001)continue;
+#endif
         float z=0.0,h=grain.w/grain.x*grainFade*heightScale*hScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0){
@@ -295,7 +303,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength,highp sampler2D supportTex,vec2 normalOptions
 #if defined(AIVERSE_MACRO_COMPOSITE)
-    ,highp sampler2D heightTex,MacroRayHit substrate
+    ,highp sampler2D heightTex,MacroRayHit substrate,float heightRange
 #endif
     ) {
     keys.w&=255u; // local geometry grainLayout, not the full material word
@@ -381,7 +389,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     if(baseH<=1e-6)return result;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
-    reachable=min(total,substrateEnvelope+baseH);
+    reachable=min(total,substrateEnvelope*(heightRange<0.0?-1.0-heightRange:1.0)+baseH);
 #endif
     if(swept){
         float limit=min(maxRay,reachable/dir.z);
@@ -393,6 +401,10 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         ivec2 span=hi-lo+ivec2(1);
         if(span.x*span.y>64)return result;
     }
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    vec2 projectedRay=dir.xy*min(maxRay,reachable/dir.z);
+    float inverseLength=1.0/max(dot(projectedRay,projectedRay),1e-20);
+#endif
     vec3 bestN=vec3(0.0,0.0,1.0);
     ivec2 bestCell=ivec2(0);
     vec2 bestLocal=vec2(0.0);
@@ -422,6 +434,12 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         vec2 centre=vec2(float(x),float(y))+jitter-frac;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        // Reject disks outside the swept segment before reading their height.
+        vec2 nearest=projectedRay*clamp(dot(centre,projectedRay)*inverseLength,0.0,1.0);
+        vec2 separation=centre-nearest;
+        if(dot(separation,separation)>ru*ru*1.00001)continue;
+#endif
         float z=0.0,h=grain.w/grain.x*grainFade*heightScale*hScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0){
@@ -775,7 +793,10 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float2 shift=floor(start.xy);
     origin+=int2(shift);start.xy-=shift;
     float2 travel=light.xy*limit;
-    float radius=keys.w==10u?1.0:0.5;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    float inverseTravel=1.0f/max(dot(travel,travel),1e-20f);
+#endif
+    float radius=keys.w==10u?1.0f:0.5f;
     int2 lo=int2(floor(min(start.xy,start.xy+travel)-radius));
     int2 hi=int2(floor(max(start.xy,start.xy+travel)+radius));
     int2 span=hi-lo+int2(1);
@@ -805,6 +826,11 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        float2 lightCentre=float2(float(x),float(y))+jitter-start.xy;
+        float2 lightSeparation=lightCentre-travel*clamp(dot(lightCentre,travel)*inverseTravel,0.0f,1.0f);
+        if(dot(lightSeparation,lightSeparation)>ru*ru*1.00001f)continue;
+#endif
         float z=0.0f,h=grain.w/grain.x*grainFade*heightScale*hScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0f){
@@ -837,7 +863,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
     float4 shape,float4 view,float3 sunDirection,float shadowStrength,texture2d<float> supportTex,sampler supportSampler,float2 normalOptions
 #if defined(AIVERSE_MACRO_COMPOSITE)
-    ,texture2d<float> heightTex,MacroRayHit substrate
+    ,texture2d<float> heightTex,MacroRayHit substrate,float heightRange
 #endif
     ) {
     keys.w&=255u; // local geometry layout, not the full material word
@@ -923,7 +949,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     if(baseH<=1e-6f)return result;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
-    reachable=min(total,substrateEnvelope+baseH);
+    reachable=min(total,substrateEnvelope*(heightRange<0.0?-1.0-heightRange:1.0)+baseH);
 #endif
     if(swept){
         float limit=min(maxRay,reachable/dir.z);
@@ -935,6 +961,10 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         int2 span=hi-lo+int2(1);
         if(span.x*span.y>64)return result;
     }
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    float2 projectedRay=dir.xy*min(maxRay,reachable/dir.z);
+    float inverseLength=1.0f/max(dot(projectedRay,projectedRay),1e-20f);
+#endif
     float3 bestN=float3(0.0f,0.0f,1.0f);
     int2 bestCell=int2(0);
     float2 bestLocal=float2(0.0f);
@@ -964,6 +994,12 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float2 centre=float2(float(x),float(y))+jitter-frac;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        // Reject disks outside the swept segment before reading their height.
+        float2 nearest=projectedRay*clamp(dot(centre,projectedRay)*inverseLength,0.0f,1.0f);
+        float2 separation=centre-nearest;
+        if(dot(separation,separation)>ru*ru*1.00001f)continue;
+#endif
         float z=0.0f,h=grain.w/grain.x*grainFade*heightScale*hScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0f){

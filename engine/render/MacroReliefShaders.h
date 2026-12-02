@@ -135,7 +135,8 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     vec2 x0=(fract(uv)*texels-0.5)*sub;
     pitchInv*=sub;
     vec2 delta=pitchInv*dir.xy;
-    float limit=min(bound*fade/dir.z,maxRay);
+    float heightFraction=relief.y<0.0?-1.0-relief.y:1.0;
+    float limit=min(bound*heightFraction*fade/dir.z,maxRay);
     if(!(limit>0.0))return result;
     ivec2 cell=ivec2(floor(x0));
     if(delta.x<0.0&&x0.x==float(cell.x))cell.x-=1;
@@ -323,7 +324,8 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     float2 x0=(fract(uv)*texels-0.5f)*sub;
     pitchInv*=sub;
     float2 delta=pitchInv*dir.xy;
-    float limit=min(bound*fade/dir.z,maxRay);
+    float heightFraction=relief.y<0.0?-1.0-relief.y:1.0;
+    float limit=min(bound*heightFraction*fade/dir.z,maxRay);
     if(!(limit>0.0f))return result;
     int2 cell=int2(floor(x0));
     if(delta.x<0.0f&&x0.x==float(cell.x))cell.x-=1;

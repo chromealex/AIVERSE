@@ -3276,6 +3276,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 (macroApplied==4?
                  macro::packCompositeReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams):
                  macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams));
+            if(macroDepthReady&&it.mat->macro.heightTex>=0){
+                const auto* image=resolveMaterialImageIndex(*it.model,it.mat->macro.heightTex);
+                if(image&&image->rayAlphaTexture==macroHeightTexture&&image->rayAlphaCoverage){
+                    const float maxHeight=std::clamp(image->rayAlphaCoverage->baseRedMax*(2.f/255.f)-1.f+1e-6f,0.f,1.f);
+                    // Negative encodes a known fraction; zero keeps the full unknown range.
+                    if(macroApplied==4)macroDepthParams.pigment[3]=-1.f-maxHeight;
+                    else if(macroDepthParams.grain[1]==0.f)macroDepthParams.grain[1]=-1.f-maxHeight;
+                }
+            }
         }else{
             macroDepthReady=macro::packAnalyticGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams);
         }

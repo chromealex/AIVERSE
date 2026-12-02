@@ -2785,7 +2785,7 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
                                  const std::filesystem::path& folder,float cameraDistance,bool metricFixture){
     Camera cam=cameraAt(0,0,.002f);
     cam.ortho=false;cam.distance=cameraDistance;cam.fovY=.72f;cam.zNear=.00025f;cam.zFar=.02f;
-    const auto sample=[&](const char* name,int tier,bool denseOblique=false){
+    const auto sample=[&](const char* name,int tier,bool denseOblique=false,bool fullBound=false){
         std::vector<std::string> warnings;
         auto model=loadModel((folder/(std::string(name)+".gltf")).string(),[](const std::string& path,std::string& bytes){
             std::ifstream f(path,std::ios::binary);if(!f)return false;
@@ -2800,7 +2800,11 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
         }
         require(m.macro.heightTex>=0&&m.macroDerivedHeightTex<0&&uploadModel(dev,*model)&&
                 macro::residentHeightReliefTexture(dev,*model,m).valid(),"using resident authored R8 height");
-        const auto label=std::string(name)+"-m"+std::to_string(tier)+(denseOblique?"-swept":"");
+        if(fullBound){
+            const auto height=macro::residentHeightReliefTexture(dev,*model,m);
+            for(auto& image:model->images)if(image.tex==height)image.invalidateRayAlphaCoverage();
+        }
+        const auto label=std::string(name)+"-m"+std::to_string(tier)+(denseOblique?"-swept":"")+(fullBound?"-full-bound":"");
         const auto result=captureView(dev,renderer,prisma,*model,nullptr,cam,256,256,704,false,0,label.c_str(),folder,true);
         require(result.detailDraws[tier]>0,"requested native height/composite shader executed");
         require(dev.waitForResourceIdle(),"finished explicit substrate readback");
@@ -2852,6 +2856,16 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
         cam.yaw=.9272952f;cam.fovY=.30f;
         const auto base=sample("substrate-flat",2,true);
         const auto grains=sample("substrate-flat",3,true);
+        const auto full=sample("substrate-flat",3,true,true);
+        size_t equalOwners=0,closeDepth=0;
+        for(size_t p=0;p<base.pixels();++p){
+            const bool grain=grains.depthAt(p)<base.depthAt(p)-1e-6f;
+            equalOwners+=grain==(full.depthAt(p)<base.depthAt(p)-1e-6f);
+            closeDepth+=std::abs(grains.depthAt(p)-full.depthAt(p))<2e-6f;
+        }
+        std::printf("[macro-substrate] certified/full equivalent owners %zu depth %zu/%zu\n",
+                    equalOwners,closeDepth,base.pixels());
+        require(equalOwners==base.pixels()&&closeDepth==base.pixels(),"bounded search retains full-bound owners and D32");
         size_t raised=0;
         for(size_t p=0;p<base.pixels();++p)
             raised+=grains.depthAt(p)<base.depthAt(p)-1e-6f;

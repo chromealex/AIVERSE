@@ -134,7 +134,7 @@ inline bool injectParticleMix(std::string& vs,std::string& fs,std::string& msl,
                     (reuse?"MacroRayHit":"ParticleOwnerRayHit")+" ownerHit="+function+"("+pos+",normalize("+norm+"),ownerUv,MIX_DX("+pos+"),MIX_DY("+pos+"),ownerDu,ownerDv,"+
                     (isMetal?"f.camPos.xyz,frontFacing,in.pos.z,f.viewProj,":"u_camPos.xyz,gl_FrontFacing,gl_FragCoord.z,u_viewProj,")+
                     args+"metric,"+args+"keys,"+args+"grain,"+args+"shape,"+args+"view,"+
-                    (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0,"+(isMetal?"particleNormal,particleSampler,owner.rotation.zw":"tex7,pm_rotation.zw")+(ownerMode==4?(isMetal?",particleHeight":",tex15"):"")+");\n"+
+                    (isMetal?"f.sunDir.xyz":"u_sunDir.xyz")+",0.0,"+(isMetal?"particleNormal,particleSampler,owner.rotation.zw":"tex7,pm_rotation.zw")+(ownerMode==4?","+args+"pigment.w"+(isMetal?",particleHeight":",tex15"):"")+");\n"+
                     "ownerGrain=ownerHit.grainHit; ownerCell=ownerHit.grainCell;}\n";
                 pitch=args+"grain.x";metric=args+"metric.xy";hit="ownerGrain?ownerAnchor:0.0,ownerCell";
             }
