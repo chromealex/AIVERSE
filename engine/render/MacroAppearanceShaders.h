@@ -2,6 +2,7 @@
 // Material detail on already rasterized LOD/STRATA surfaces. No extra mesh
 // or point cloud; this first fused appearance path does not displace depth.
 #include "MacroAppearanceShared.h"
+#include "MacroSedimentReliefShaders.h"
 #include <string>
 #include <string_view>
 
@@ -547,6 +548,12 @@ inline bool injectAppearanceShaders(std::string& fs,std::string& msl) {
            "    vec3 direct = sun * ndl * sh;\n    if(thin==0.0&&m_uv1.z<=0.0&&macroOptics.z>0.0)direct*=macroOpticsDiffuse(macroOptics,ndl,ndv);")||
        !replaceAppearanceAnchor(m,"    float3 direct = sun * ndl * sh;",
            "    float3 direct = sun * ndl * sh;\n    if(thin==0.0f&&m.uv1.z<=0.0f&&macroOptics.z>0.0f)direct*=macroOpticsDiffuse(macroOptics,ndl,ndv);"))return false;
+    if(!replaceAppearanceAnchor(g,"void main() {",sedimentReliefSource(false)+"\nvoid main() {")||
+       !replaceAppearanceAnchor(m,"fragment float4 fs_main(",sedimentReliefSource(true)+"\nfragment float4 fs_main(")||
+       !replaceAppearanceAnchor(g,"    vec2 macroFacet=macroMicrofacetField(",
+           "    n=macroSedimentNormal(n,macroCoatingUv,macroFacetUvDx,macroFacetUvDy,macroFacetPosDx,macroFacetPosDy,macro_metric,macro_detail,macro_keys);\n    vec2 macroFacet=macroMicrofacetField(")||
+       !replaceAppearanceAnchor(m,"    float2 macroFacet=macroMicrofacetField(",
+           "    n=macroSedimentNormal(n,macroCoatingUv,macroFacetUvDx,macroFacetUvDy,macroFacetPosDx,macroFacetPosDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys);\n    float2 macroFacet=macroMicrofacetField("))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 
