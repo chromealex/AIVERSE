@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "museum-ios-quality": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-ios-quality"}, "api_paths": []},
     "museum-walk-controls": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-walk-controls"}, "api_paths": []},
     "renderbench-terra-landscape": {"requires": [], "roadmap": {"system": "terraweave", "id": "renderbench-terra-landscape"}, "api_paths": []},
     "renderbench-loading-screen": {"requires": [], "roadmap": {"system": "build", "id": "renderbench-loading-screen"}, "api_paths": ["engine/splash/SplashBoot.h"]},

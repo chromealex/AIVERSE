@@ -2969,7 +2969,8 @@
     {
       "id": "inputflow",
       "roadmap": [
-        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой и графикой музея на iPhone", "titleEn": "Museum walk interactions and iPhone graphics settings"}
+        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions"},
+        {"id": "museum-ios-quality", "status": "in-progress", "title": "Музей на iPhone: качество и время суток", "titleEn": "Museum graphics and time-of-day controls on iPhone"}
       ],
       "name": "InputFlow",
       "nameEn": "InputFlow",
