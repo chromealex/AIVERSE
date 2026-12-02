@@ -220,7 +220,9 @@ inline const char* body=R"(
     vec3 origin=nh.xyz/nh.w,endpoint=fh.xyz/fh.w;
     vec3 direction=normalize(endpoint-origin);
     float reach=skyPixel?50000.0:length(endpoint-origin)*world.x;
-    vec3 o=origin*world.x-vec3(0,world.y,0);
+    // Keep both ends camera-relative through the subtraction. Only volume
+    // and shadow sampling require an absolute world-space position.
+    vec3 o=(origin+vec3(celX.w,celY.w,celZ.w))*world.x-vec3(0,world.y,0);
     vec3 sd=sun.xyz;
     vec2 interval=skyLayer(o,direction,layer,reach);
     bool crossesCloud=interval.y>interval.x&&layer.w>0.0;

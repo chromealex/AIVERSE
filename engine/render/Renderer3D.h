@@ -184,6 +184,9 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    macro::TemporalReceiverFrame macroReceivers{};
                    // Lens-only hint from the actual main-view detail counters.
                    macro::MacroFocusFrame macroFocus{};
+                   // Project camera-relative positions without first multiplying by the world translation.
+                   mat4 relativeViewProj{};
+                   bool hasRelativeViewProj=false;
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:

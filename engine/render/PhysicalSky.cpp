@@ -80,7 +80,8 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     // After a temporal resolve that already removed the projection jitter from the scene colour, rays
     // use the unjittered projection (stable horizon) and read the still-jittered depth at the matching
     // offset (PostFrame::resolvedJitter). Clip x/y gained jitter * w: subtract it again.
-    mat4 viewProj=f.viewProj;
+    mat4 viewProj=f.hasRelativeViewProj?f.relativeViewProj:f.viewProj;
+    const auto cameraOrigin=f.hasRelativeViewProj?f.cameraPos:float3{};
     const float2 jitter=std::isfinite(f.resolvedJitter.x)&&std::isfinite(f.resolvedJitter.y)?f.resolvedJitter:float2{0,0};
     for(int i=0;i<4;++i){viewProj.at(0,i)-=jitter.x*viewProj.at(3,i);viewProj.at(1,i)-=jitter.y*viewProj.at(3,i);}
     Uniforms u{viewProj.inverse(),f.lightViewProj,
@@ -97,8 +98,8 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     const auto sky=evaluatePhysicalSkyCelestial(s,sun);
     // Wrapped presentation clock for twinkling: float precision stays bounded in long sessions.
     const float clock=float(std::fmod(std::isfinite(seconds)?std::max(seconds,0.0):0.0,3600.0));
-    u.celX={sky.axisX.x,sky.axisX.y,sky.axisX.z,0};u.celY={sky.axisY.x,sky.axisY.y,sky.axisY.z,0};
-    u.celZ={sky.pole.x,sky.pole.y,sky.pole.z,0};
+    u.celX={sky.axisX.x,sky.axisX.y,sky.axisX.z,cameraOrigin.x};u.celY={sky.axisY.x,sky.axisY.y,sky.axisY.z,cameraOrigin.y};
+    u.celZ={sky.pole.x,sky.pole.y,sky.pole.z,cameraOrigin.z};
     u.moon={sky.moonDir.x,sky.moonDir.y,sky.moonDir.z,sky.moonRadius};
     // Night weight: 0 under a bright sun above the horizon, 1 at night. A dimmed sun that stays up
     // (hosts that reuse it as moonlight at night) also counts as night.
