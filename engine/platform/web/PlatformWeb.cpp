@@ -120,13 +120,24 @@ EM_JS(void, aiverse_web_fullscreen, (int on, const char* orientation), {
 });
 
 // userDataDir() on IndexedDB: load, then start the game; flush periodically and on page hide.
+// One flush at a time: a request during a flush runs once it ends, so the last writes are still saved
+// and Emscripten does not warn about overlapping syncfs calls when frames are slow.
 EM_JS(void, aiverse_web_storage_init, (const char* path), {
     var dir = UTF8ToString(path);
     try { FS.mkdir(dir); } catch (e) {}
     try { FS.mount(IDBFS, {}, dir); } catch (e) { console.warn('IDBFS unavailable, saves are per-session: ' + e); }
     FS.syncfs(true, function (err) {
         if (err) console.warn('loading saved data failed: ' + err);
-        Module.aiverseSync = function () { FS.syncfs(false, function (e) { if (e) console.warn('saving data failed: ' + e); }); };
+        var syncing = false, again = false;
+        Module.aiverseSync = function () {
+            if (syncing) { again = true; return; }
+            syncing = true;
+            FS.syncfs(false, function (e) {
+                syncing = false;
+                if (e) console.warn('saving data failed: ' + e);
+                if (again) { again = false; Module.aiverseSync(); }
+            });
+        };
         setInterval(Module.aiverseSync, 5000);
         document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.aiverseSync(); });
         window.addEventListener('pagehide', Module.aiverseSync);
