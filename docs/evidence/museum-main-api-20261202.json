@@ -1,0 +1,13 @@
+{
+  "sha": "3a566aca0f1cee3ef49d3351f3b04158abf0e67a",
+  "argv": [
+    "bash",
+    "-ec",
+    "b=\"$1\"; ctest --test-dir \"$b/all-tests\" -R \"^(rt_scene_contract|lighting_lumaweave_exact|lighting_model_vt_shader_injection|virtual_texture|splash_boot_steps|terraweave_forest_scene|reflection_probes_unit)\" --no-tests=error --output-on-failure; ctest --test-dir \"$b\" -R \"^studio_(metal|render)_lighting$\" --no-tests=error --output-on-failure; \"$b/aiverse_museum_range_content_test\" \"$PWD/demos/museum\"; AIVERSE_MUSEUM_RANGE_ASSETS=\"$PWD/demos/museum/scene/weapons\" \"$b/all-tests/aiverse_museum_range_assets\"; python3 tests/editor/scene_entity_mcp.py --binary \"$b/all-tests/aiversemcp\" --output \"$b/current-mcp-fixtures\"",
+    "verify",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-final-integration"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-main-api-20261202.log.txt",
+  "sha256": "19bc8acee8ae047e3a61ab34430aec0015e0b952c35767edcd3184ab83d91b31"
+}
