@@ -71,6 +71,10 @@ def assets(scene):
     require({x["type"] for x in auto["postfx"]["effects"]} ==
             {"ambientOcclusion","autoExposure","temporalResolve","bloom","colorGrade","smaa"},
             "complete requested post chain")
+    for recipe in (auto, off):
+        temporal = next(effect for effect in recipe["postfx"]["effects"] if effect["type"] == "temporalResolve")
+        require(temporal["jitterPixels"] == 0 and temporal["historyWeight"] > 0 and temporal["renderScale"] == 1,
+                "sand review requires fixed native sample centres and temporal history")
     leaves = [x for x in g["materials"] if "aiverseSubsurface" in x.get("extras", {})]
     require(len(leaves)==3 and all(x["extras"]["aiverseSubsurface"]["mode"]=="thin"
             and x["extras"]["aiverseSubsurface"]["thicknessTexture"]["index"]<len(g["textures"])

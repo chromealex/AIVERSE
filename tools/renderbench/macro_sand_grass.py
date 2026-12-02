@@ -517,7 +517,8 @@ def build(out):
                                power=1.2, bias=.05, maxPixels=16),
                           dict(type="autoExposure", keyValue=.18, minEV=-2., maxEV=2.,
                                centerWeight=.75, centerRadius=.4, highlightRejection=.55),
-                          dict(type="temporalResolve", historyWeight=.55, jitterPixels=.25,
+                          # Keep the native sample centre fixed on subpixel grains and microshadows.
+                          dict(type="temporalResolve", historyWeight=.55, jitterPixels=0.,
                                historyConfidence=.85, renderScale=1., reconstructionSharpness=.12),
                           dict(type="bloom", threshold=2.5, knee=.45, intensity=.16, radius=.45),
                           dict(type="colorGrade", contrast=1.02, saturation=.91, temperature=0.),

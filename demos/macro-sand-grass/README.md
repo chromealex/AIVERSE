@@ -127,7 +127,8 @@ Its thickness texture controls the existing thickness path; it does not
 make the thin diffuse fraction vary spatially by itself.
 
 PRISMA HDR, AO, auto exposure, temporal resolve, restrained bloom,
-color grading and SMAA; full native resolution. No DOF or motion blur
+color grading and SMAA run at full native resolution. Temporal history uses fixed
+sample centres so the grain facets and their microshadows stay still when the camera rests. No DOF or motion blur
 in the microscopic review, to avoid hiding detail. No competing legacy
 sunShafts/volumetric screen lighting. No direct LUMA MRT, SSR, RT
 reflections, or reflection probes in this recipe.
