@@ -3,6 +3,11 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "apps/renderbench/MacroReviewHud.h",
+    "engine/render/MacroFrustumEstimate.h",
+    "tests/render/macro_frustum_estimate.cpp",
+    "docs/evidence/macro-sand-grass-20261202/sand-distance.json",
+    "docs/evidence/macro-sand-grass-20261202/sand-distance.webp",
     "docs/handoffs/pr276-sand-distance-20261202.md",
     "engine/render/Shaders.h",
     "demos/macro-sand-grass/run.command",
