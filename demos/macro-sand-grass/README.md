@@ -15,6 +15,19 @@ The capped WindRig uses at most 42,001 per-blade nodes. The separate
 hero leaf supports repeatable millimetre-scale review. Distant landscape
 has a lower grass density and is finite, not an infinite world.
 
+## Browser material microscope
+
+[Open the material microscope](https://chromealex.github.io/AIVERSE/demos/macro-materials/).
+The WebGL 2 view draws the engine's procedural sand, snowflake and porous stone
+presets. The width control spans 2 to 40 mm. Toggle analytic relief or turn the
+light to compare the same patch. The outdoor walk below runs on the native host.
+
+Build the browser sample with the Emscripten SDK active:
+
+```sh
+sh demos/macro-sand-grass/web/build.sh /Volumes/KINGSTON/AIVERSE-builds/pr276-site/web-demos/macro-materials
+```
+
 ## Run on macOS (Metal)
 
 From the repository root:

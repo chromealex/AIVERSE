@@ -3639,7 +3639,8 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-02",
           "id": "macro-material-microscope",
           "title": "Веб-микроскоп материалов MACRO",
           "titleEn": "MACRO material microscope",
