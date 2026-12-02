@@ -61,9 +61,18 @@ or projection is reported instead of guessing. The demo uses a static sand chart
     bash demos/macro-sand-grass/run.command tour
     bash demos/macro-sand-grass/run.command stills
     bash demos/macro-sand-grass/run.command shadows
+    bash demos/macro-sand-grass/run.command backlight
+    bash demos/macro-sand-grass/run.command transmission
+
+`backlight` opens preset 8 under the hero blade. Look at the leaf beside the
+solar disc to see the green transmitted light and its darker midrib. Home
+resets the current viewpoint. Page Down from this preset returns to the trail.
+`transmission` renders matched fixed-exposure Metal captures with the three
+grass thin-sheet materials enabled and disabled. It checks the shaded leaf
+and the physical solar disc against the shadow light's projected direction.
 
 assets generates/validates the glTF, textures and wind rig. tour plays an
-animated camera track. stills renders seven matched Auto/Off pairs at
+animated camera track. stills renders eight matched Auto/Off pairs at
 1920x1080 with frozen sky/wind time, checks actual native sky, GI, PRISMA,
 and sand/leaf/wind MACRO-family tiers, and exports PNGs. shadows renders
 four matched fixed-exposure native captures: near and mid-range grass-shadow

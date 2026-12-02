@@ -358,10 +358,12 @@ def build(out):
         # ORM's neutral occlusion is implicit; reserve tex4 for leaf thickness.
         leaf.pop("occlusionTexture", None)
         leaf["extras"]["aiverseSubsurface"] = dict(
-            preset="grass", mode="thin", thinTransmission=.42,
+            preset="grass", mode="thin", thinTransmission=.50,
+            strength=.12, wrap=.22, backlight=.50, color=[.56,.84,.30],
+            mfp=[.00012,.00028,.00010],
             transmissionTint=[1., 1., .76], thickness=.00016,
             thicknessChannel="r", thicknessTexture=tex(grass["thickness"]),
-            anisotropy=.25, ior=1.33, ambientTransmission=True)
+            anisotropy=.28, ior=1.33, ambientTransmission=True)
 
 
     # Trail has a 17 cm tinted feather on either side. The two meadow
@@ -466,12 +468,24 @@ def build(out):
         nodes.append(dict(name=name, mesh=len(meshes)-1))
         triangles += len(i)//3
     (out/"scene.bin").write_bytes(blob)
-    dump(out/"scene.gltf", dict(asset=dict(version="2.0", generator="AIVERSE MACRO sand/grass"),
+    gltf = dict(asset=dict(version="2.0", generator="AIVERSE MACRO sand/grass"),
          scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes,
          materials=materials, images=[dict(uri=u) for u in images], textures=textures,
          samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)],
-         buffers=[dict(uri="scene.bin", byteLength=len(blob))], bufferViews=views, accessors=accessors))
-    dump(out/"scene.gltf.batching.json", dict(autoLod=False, mergeRigid=False, geometryPool="dedicated"))
+         buffers=[dict(uri="scene.bin", byteLength=len(blob))], bufferViews=views, accessors=accessors)
+    dump(out/"scene.gltf", gltf)
+    # Share all buffers, textures, material slots and scene nodes in the control.
+    no_sss = []
+    for material in materials:
+        if "aiverseSubsurface" in material.get("extras",{}):
+            extras = dict(material["extras"])
+            del extras["aiverseSubsurface"]
+            material = dict(material,extras=extras)
+        no_sss.append(material)
+    dump(out/"scene-no-sss.gltf",dict(gltf,materials=no_sss))
+    batching = dict(autoLod=False, mergeRigid=False, geometryPool="dedicated")
+    for model in ("scene.gltf","scene-no-sss.gltf"):
+        dump(out/(model+".batching.json"),batching)
     assert len(rig_nodes)==count and count<=65534
     dump(out/"wind-rig.json", dict(version=1,nodes=rig_nodes))
 
@@ -480,6 +494,12 @@ def build(out):
         assert np.linalg.norm(eye-target) >= .0015
         return dict(name=name, eye=eye.tolist(), target=target.tolist(), fovYDegrees=fov)
 
+    sun_direction=[.64,.72,.24]
+    to_sun=unit(np.asarray(sun_direction))
+    side=unit(np.cross(to_sun,[0.,1.,0.]))
+    # Leave an opening beside the blade for the solar disc in the clouded sky.
+    backlit=cam("08_backlit_blade_and_sun",target-.032*to_sun+.0036*side,target+.0012*side,36)
+    backlit["near"]=.0002
     cameras = [
         cam("01_path", (centre(1.68)+.34,.32,1.68), (centre(-4.)-.60,.22,-4.), 52),
         cam("02_grass_edge", (edge(.10,1)-.19,.085,.32), (edge(.10,1),.026,.10), 48),
@@ -488,12 +508,13 @@ def build(out):
         cam("05_sand_2mm", (.00, .002, .1007), (.00, 0., .10), 38),
         cam("06_grass_blade", target+normal*.026+np.array([0, .008, .005]), target),
         cam("07_grass_4mm", target+normal*.004+np.array([0, 0, .0008]), target, 37),
+        backlit,
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
-                  sunDirection=[.64,.72,.24], sunColor=[1.,.98,.96], sunIntensity=1.65,
+                  sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,
                   skyColor=[.44,.52,.65], groundColor=[.12,.13,.105], clearColor=[.32,.48,.68],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
                   look=dict(shadowMapSize=8192,shadowSoftness=.004,screenBounce=False),
@@ -504,11 +525,11 @@ def build(out):
                   dynamicGI=dict(backend="cpu", origin=[-1.5,-.15,-2.5],
                       dimensions=[6,3,10], spacing=.5, samples=16, distance=3.0,
                       cpuBudgetMs=4., cascades=1, scroll=False,
-                      sunDirection=[.64,.72,.24], sunColor=[1.,.98,.96],
+                      sunDirection=sun_direction, sunColor=[1.,.98,.96],
                       sunIntensity=1.65, skyColor=[.44,.52,.65], skyIntensity=.30),
                   postfx=dict(hdr="on", physicalSky=dict(
                       enabled=True, clouds=True, godRays=True, metersPerUnit=1,
-                      rayleigh=1.18, mie=.34, sunRadiance=18., cloudBase=1300.,
+                      rayleigh=1.18, mie=.22, sunRadiance=12., cloudBase=1300.,
                       cloudThickness=950., cloudScale=1800., coverage=.30,
                       extinction=.0025, anisotropy=.65, windX=5., windZ=1.5,
                       haze=.0000035, rayDistance=8000.),
@@ -525,6 +546,10 @@ def build(out):
                           dict(type="smaa",threshold=.14)]))
     # Close presets have an independent clipping plane for grains/leaf cells.
     for i in (3,4,6): cameras[i]["near"]=.000045
+    exposure_control=dict(recipe,cameras=[backlit],postfx=dict(
+        hdr="on",physicalSky=recipe["postfx"]["physicalSky"],effects=[]))
+    dump(out/"scene-backlight-on.json",exposure_control)
+    dump(out/"scene-backlight-off.json",dict(exposure_control,model="scene-no-sss.gltf"))
     dump(out/"scene.json", recipe)
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Aim a separate shadow diagnostic at the actual projected hero-leaf

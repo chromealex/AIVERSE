@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 MODE="${1:-review}"
-case "$MODE" in assets|review|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tour|stills|shadows|all]"; exit 2;; esac
+case "$MODE" in assets|review|backlight|transmission|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|backlight|transmission|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
   if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
@@ -43,7 +43,7 @@ export AIVERSE_PRISMA_UPSCALE=0 AIVERSE_PRISMA_ADAPTIVE=0
 # Mixed-scene metadata replay remains independently gated; thin sheets use the canonical fallback.
 export AIVERSE_MACRO_TEMPORAL_RECEIVERS=0 AIVERSE_MACRO_LOCAL_TILES=0
 if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
-  for ((i=0;i<7;i++)); do
+  for ((i=0;i<8;i++)); do
     for m in auto off; do
       recipe="$SCENE/scene.json"
       [ "$m" = auto ] || recipe="$SCENE/scene-off.json"
@@ -70,6 +70,19 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
     done
   done
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --shadow-captures "$SHADOW_CAP"
+fi
+if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
+  SSS_CAP="$OUT/transmission-captures"
+  mkdir -p "$SSS_CAP"
+  for side in on off; do
+    AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
+      --scene "$SCENE/scene-backlight-$side.json" --profile hdr --camera 0 \
+      --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/$side.json" --capture "$SSS_CAP/$side.ppm"
+  done
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"
+fi
+if [ "$MODE" = backlight ]; then
+  "$BIN" --scene "$SCENE/scene.json" --profile hdr --macro-review --camera 7 --warmup 60 --samples 30 --output "$OUT/backlight.json"
 fi
 if [ "$MODE" = tour ]; then
   "$BIN" --scene "$SCENE/scene.json" --profile hdr --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$OUT/tour.json"
