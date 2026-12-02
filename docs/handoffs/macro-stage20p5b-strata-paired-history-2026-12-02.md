@@ -69,3 +69,21 @@ Merge commit `b1d26cb2baea447109758104f4672c6ebf66e448` incorporates main `5d424
 Tested commit `c8338e2c78d83ccb689143595b7f30ed3fb60fcd`. The two missing fixture declarations now come directly from MacroProjectedDetail.h and MacroSurfaceRayTriangleLargeBudget.h. The production shader preflight matched an existing ssrTrace call by substring. It now searches for its own generated function definition. The existing macro_material assertion reproduced the failure on the merged tree and passed after the change.
 
 Release, Unix Makefiles, AIVERSE_MACRO_GPU_TESTS=ON. CTest macro_material, macro_scene, strata_portable and strata_index_residency all passed. Both macro_renderer_materials_metal and macro_renderer_materials_pooled_metal built, linked and ran on Apple M3 Ultra hardware. Both stopped at the perspective point-history case on the assertion requiring more than 32 full graph hits. Earlier native history reported 1579 full hits and 1342 blended pixels. The wide orthographic case had 1584 full hits, zero eligible and zero blended. The later stable cluster fixture was never reached. Vulkan and merged-tree quick gate not run. Next step: inspect perspective native owner/route/D32 captures in pointCase before any STRATA acceptance or budget extension.
+
+### Perspective surface-ray interval verification
+
+Commit `30e9fe73d` corrects the morphology enclosure in
+`engine/render/MacroSurfaceRayProgram.h` and `MacroSurfaceRayGpu.h`.
+The squared unit grain cap is Lipschitz, including supported min/max combinations.
+Away from zero its midpoint value supplies a tighter proven range. At zero the
+original square-root enclosure still applies. The CPU test in
+`tests/render/macro_material.cpp` checks the enclosure over periodic boundaries
+and two fade levels for each morphology.
+
+The original 96x96 perspective camera produced 9,215 indeterminate rays and one
+near contact on Apple M3 Ultra, with no full hits. The same perspective camera
+now produces full hits on both native frames, reaching a separate native
+point-history depth check. At pixel 3692 the selected prior/current owners,
+graph hits and physical point check agreed, but expected prior depth differed
+by three float ULPs. Next step is clip-space reprojection and unchanged native
+D32/provenance checks. STRATA cluster accumulation remains unverified here.
