@@ -1,0 +1,55 @@
+{
+  "tested": "74278f038c05db4ed4d5a3ea7930caa9a654c484",
+  "baseline": "d7ff4fa3560360e72c9dc37d21a7897934430ba7",
+  "backend": "Metal",
+  "extent": [
+    1920,
+    1080
+  ],
+  "roi": [
+    4,
+    498,
+    240,
+    1064
+  ],
+  "captures": {
+    "before": {
+      "completed": true,
+      "error": "",
+      "sha256Ppm": "e38b8a3f25e4f23729da4ae6a7efd704e41ffece5257af2ebc77bb8f6c1d1683",
+      "frames": 30,
+      "wholeFrameMedianGpuMs": 98.055
+    },
+    "fixed": {
+      "completed": true,
+      "error": "",
+      "sha256Ppm": "4c43e1f8d55d9c0943db4f9030c974107eea2d6d3107f2b28f629d4d052cfe9f",
+      "frames": 30,
+      "wholeFrameMedianGpuMs": 102.178
+    },
+    "fixedNoSubsurface": {
+      "completed": true,
+      "error": "",
+      "sha256Ppm": "d649c33a236fa2594dc5c40b0b1915399df57bdead9e080cb12ddcb980ecabd1",
+      "frames": 30,
+      "wholeFrameMedianGpuMs": 99.251
+    },
+    "unshadowed": {
+      "completed": true,
+      "error": "",
+      "sha256Ppm": "6d95b1787bede1e0fbe508b1634888f567a643a50e5c48318bdadcc639d41aab",
+      "frames": 30,
+      "wholeFrameMedianGpuMs": 99.975
+    }
+  },
+  "edgeJump99": {
+    "before": 38,
+    "after": 18
+  },
+  "leafCoreDarkening90": {
+    "before": 96,
+    "after": 96
+  },
+  "backlightGain": 104.2,
+  "solarDiscContrast": 27.6
+}
