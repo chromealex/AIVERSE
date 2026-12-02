@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "site-roadmap-layout-fix",
+  "owner": "build",
+  "changed_paths": [
+    "docs/features/site-roadmap-layout-fix.json",
+    "docs/agent-handoffs/site-roadmap-layout-20261202.md",
+    "site/style.css",
+    "tools/site/render.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Fix the homepage roadmap label collision and dense station sizing.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Retain the shared renderer and stylesheet; preserve milestone data and detailed roadmap links.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Static website layout has no engine API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Reuse the existing aiverse-site-publish and aiverse-devlog workflows.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public site, not Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No saved data changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Static CSS layout change with no engine hot path.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Browser acceptance at desktop, tablet and mobile widths across locales remains required.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_applicable",
+      "note": "No new dependencies.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No engine runtime changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Layout-only defect; no gameplay example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Run site check/build and visual overlap regression checks on the committed tree.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Record exact implementation SHA, verification and limits after implementation.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_applicable",
+      "note": "No change to the engine or developer-facing documentation.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Integrator must merge and publish from clean origin/main.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-devlog",
+      "aiverse-site-publish"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
