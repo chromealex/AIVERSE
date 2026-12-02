@@ -276,7 +276,7 @@ def ground(a,b,z0,z1,fractions,kind):
     return mesh
 
 
-def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
+def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12, node=None, flutter=1.):
     """Developable tapered LOD0 leaf: transverse metres and exact segment arc.
     The central ridge is normalHeight relief, not a second base-mesh slope.
     WindRig uses vertex COLOR_0 as a packed node ID and flutter weight.
@@ -285,9 +285,10 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
     direction = unit(np.array([direction[0], 0., direction[1]]))
     side = np.array([-direction[2], 0., direction[0]])
     root = np.asarray(root)
-    node = len(rig_nodes)
     tip = root + direction*lean + np.array([0.,height,0.])
-    rig_nodes.append(dict(pivot=root.tolist(), tip=tip.tolist()))
+    if node is None:
+        node=len(rig_nodes)
+        rig_nodes.append(dict(pivot=root.tolist(), tip=tip.tolist()))
     previous = root
     arc = 0.
     hero = None
@@ -305,7 +306,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
             p = center + side*(k*half)
             mesh.vertex(p, normal, (.5+k*half/LEAF_TILE[0], arc/LEAF_TILE[1]))
             # First-party WindRig encoding; base root has no flutter.
-            mesh.colors.append(((node&255)/255., (node>>8)/255., .06*t*t, t))
+            mesh.colors.append(((node&255)/255., (node>>8)/255., flutter*.06*t*t, t))
             if j == round(.6*steps) and k == 0:
                 hero = (p, normal)
     for j in range(steps):
@@ -389,6 +390,7 @@ def build(out):
     # Blades form variable-density small tufts, with the path-side ones leaning
     # inward. Each root stays on soil; the leaf, not the root, crosses the seam.
     groups = {}
+    far_groups = {}
     rig_nodes = []
     hero_x = edge(.10,1)+.010
     hero_root = np.array([hero_x,landscape_height(hero_x,.10)-ROOT_DEPTH,.10])
@@ -432,7 +434,15 @@ def build(out):
                     mat=int(rng.integers(len(gm)))
                     key=(sign,int(math.floor(bz*4)),mat)
                     mesh=groups.setdefault(key,Mesh())
-                    blade(mesh,(bx,landscape_height(bx,bz)-ROOT_DEPTH,bz),direction,h,lean,width,rig_nodes,steps=steps)
+                    root=(bx,landscape_height(bx,bz)-ROOT_DEPTH,bz)
+                    node=len(rig_nodes)
+                    blade(mesh,root,direction,h,lean,width,rig_nodes,steps=steps)
+                    # Integrate subpixel blades into wider silhouettes of similar total area.
+                    # Share the exact selected blade's root and wind phase at both distances.
+                    if node%3==0:
+                        far=far_groups.setdefault(key,Mesh())
+                        blade(far,root,direction,h,lean,2.7*width,rig_nodes,
+                              steps=3,node=node,flutter=.25)
                     count+=1
                     core_blades+=int(steps==8)
                     tipz=bz+direction[1]*lean
@@ -444,8 +454,12 @@ def build(out):
     objects.append(("Hero_Overhanging_Leaf", hero_mesh, gm[1]))
     count += 1
     overhang += 1
+    far_by_name={}
     for key, mesh in sorted(groups.items()):
-        objects.append(("Grass_%s_%02d_%d"%("L" if key[0]<0 else "R", key[1], key[2]), mesh, gm[key[2]]))
+        name="Grass_%s_%02d_%d"%("L" if key[0]<0 else "R",key[1],key[2])
+        objects.append((name,mesh,gm[key[2]]))
+        if key in far_groups:
+            far_by_name[name]=far_groups[key]
     assert core_blades>18000 and count<=42001 and overhang>500 and target[0]<edge(target[2],1)
 
     blob = bytearray()
@@ -461,8 +475,7 @@ def build(out):
         accessors.append(a)
         return len(accessors)-1
 
-    triangles = 0
-    for name, mesh, mat in objects:
+    def add_mesh(name,mesh,mat):
         p, n, uv, i = mesh.arrays()
         attrs = dict(POSITION=push(p, "VEC3", 5126, 34962, True),
                      NORMAL=push(n, "VEC3", 5126, 34962),
@@ -472,8 +485,16 @@ def build(out):
             attrs["COLOR_0"]=push(np.asarray(mesh.colors,dtype="<f4"),"VEC4",5126,34962)
         meshes.append(dict(name=name, primitives=[dict(attributes=attrs,
                           indices=push(i, "SCALAR", 5125, 34963), material=mat)]))
-        nodes.append(dict(name=name, mesh=len(meshes)-1))
-        triangles += len(i)//3
+        return len(meshes)-1
+
+    triangles = 0
+    for name,mesh,mat in objects:
+        index=add_mesh(name,mesh,mat)
+        nodes.append(dict(name=name,mesh=index))
+        triangles+=len(mesh.i)//3
+        if name in far_by_name:
+            coarse=add_mesh(name+"_LOD1",far_by_name[name],mat)
+            meshes[index]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=210)])
     (out/"scene.bin").write_bytes(blob)
     gltf = dict(asset=dict(version="2.0", generator="AIVERSE MACRO sand/grass"),
          scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes,
@@ -524,7 +545,7 @@ def build(out):
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=sun_direction, sunColor=[1.,.98,.96], sunIntensity=1.65,
                   skyColor=[.44,.52,.65], groundColor=[.12,.13,.105], clearColor=[.32,.48,.68],
-                  materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
+                  materialQuality="high", modelOptimization=dict(lod=True, instancing=False),
                   look=dict(shadowMapSize=8192,shadowSoftness=.004,screenBounce=False),
                   modelWindRig=dict(rigFile="wind-rig.json",
                       materials=[materials[i]["name"] for i in gm], windX=1.6,windZ=.6,
@@ -551,7 +572,7 @@ def build(out):
                                historyConfidence=.85, renderScale=1., reconstructionSharpness=.12),
                           dict(type="bloom", threshold=2.5, knee=.45, intensity=.16, radius=.45),
                           dict(type="colorGrade", contrast=1.02, saturation=.91, temperature=0.),
-                          dict(type="smaa",threshold=.14)]))
+                          dict(type="smaa",threshold=.06)]))
     # Close presets have an independent clipping plane for grains/leaf cells.
     for i in (3,4,6): cameras[i]["near"]=.000045
     exposure_control=dict(recipe,cameras=[backlit],width=1920,height=1080,postfx=dict(

@@ -118,6 +118,26 @@ def assets(scene):
     checked = 0
     terrain_checked=0
     wind_names=set(auto["modelWindRig"]["materials"])
+    require(auto["modelOptimization"]["lod"] and off["modelOptimization"]["lod"],
+            "camera selection must use authored grass LODs")
+    def wind_ids(primitive):
+        packed=np.rint(array(primitive["attributes"]["COLOR_0"])[:,:2]*255).astype(np.int32)
+        return np.unique(packed[:,0]+256*packed[:,1])
+    drawn={node["mesh"] for node in g["nodes"] if "mesh" in node}
+    lod_count=0
+    for base in drawn:
+        mesh=g["meshes"][base]
+        levels=mesh.get("extras",{}).get("aiverseLods",[])
+        for level in levels:
+            require(mesh["name"].startswith("Grass_") and level["mesh"] not in drawn and
+                    0<level["maxPixels"]<=256,"grass LOD must replace its parent only at distance")
+            source=mesh["primitives"][0]
+            coarse=g["meshes"][level["mesh"]]["primitives"][0]
+            require(source["material"]==coarse["material"] and
+                    len(array(coarse["indices"]))<len(array(source["indices"])),"far grass material and triangle budget")
+            require(np.isin(wind_ids(coarse),wind_ids(source)).all(),"far blade must retain a base wind node")
+            lod_count+=1
+    require(lod_count>0,"authored skyline grass LOD coverage")
     for mesh in g["meshes"]:
         for primitive in mesh["primitives"]:
             at = primitive["attributes"]

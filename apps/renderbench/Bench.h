@@ -98,7 +98,8 @@ struct Options {
             if(o.walk||!o.tourPath.empty()||!o.captureSequence.empty()||!o.capture.empty()||!o.videoDir.empty())
                 throw std::runtime_error("--macro-review cannot be combined with walk, tour or capture");
             if(o.camera<0)o.camera=0;
-            o.previewSeconds=3600;o.motionSpeed=0;
+            if(o.previewSeconds==0)o.previewSeconds=3600;
+            o.motionSpeed=0;
         }
         if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
             if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
@@ -1324,6 +1325,11 @@ struct Bench {
                 r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
                 r.set("windRigEnabled",Json::fromBool(renderer.sceneWind().enabled()&&modelWindRig.enabled));
                 r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
+                r.set("macroFocusEncoded",Json::fromBool(post.stats().macroFocusEncoded));
+                r.set("macroFocusMeterEncoded",Json::fromBool(post.stats().macroFocusMeterEncoded));
+                r.set("macroFocusTier",Json::number(int64_t(post.stats().macroFocusTier)));
+                r.set("macroFocusReferenceRadiusPixels",Json::number(post.stats().macroFocusReferenceRadiusPixels,6));
+                r.set("macroFocusReferenceDistanceMetres",Json::number(post.stats().macroFocusReferenceDistanceMetres,8));
                 r.set("macroModelError",Json::string(renderer.modelError()));
             }
             const auto& stats=renderer.modelStats();
