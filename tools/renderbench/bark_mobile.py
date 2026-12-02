@@ -122,9 +122,13 @@ def cook(source, folder, branch, worker, height):
     texture = len(doc["textures"])
     doc["textures"].append(dict(source=len(doc["images"])))
     doc["images"].append(dict(uri=height.name))
+    normal_index = len(doc["textures"])
+    doc["textures"].append(dict(source=len(doc["images"])))
+    doc["images"].append(dict(uri="mobile-bark-normal.png"))
+    doc["materials"][0]["normalTexture"] = dict(index=normal_index)
     profile = dict(version=1, mode="granular", maxDetail=3, tileMetres=list(BARK_TILE),
                    maxDisplacementMetres=.000004, heightTexture=dict(index=texture),
-                   density=.55, grain=dict(seed=17829, cellMetres=.0002, minDiameter=.00006, maxDiameter=.00015, maxHeight=.000004),
+                   density=.55, grain=dict(seed=17829, cellMetres=.00012, minDiameter=.000035, maxDiameter=.00008, maxHeight=.000004),
                    appearance=dict(strength=.04, firstScaleMetres=.0012, minScaleMetres=.00015))
     doc["materials"][0]["extras"] = dict(aiverseMacro=profile)
     baseline = copy.deepcopy(asset.doc)
@@ -171,11 +175,18 @@ def main():
     branch = Branch(np.asarray(Image.open(args.height).convert("L"))/255)
     for path in [args.height, *args.specimens.glob("*.png")]:
         shutil.copy(path, folder / path.name)
+    # The granular material path accepts matched height/normal images up to 512.
+    # Retain high-resolution displacement in the source geometry.
+    mobile_height = folder/"mobile-bark-height.png"
+    Image.open(args.height).convert("L").resize((512,512), Image.Resampling.BOX).save(mobile_height)
+    normal = Image.open(folder/"terra_apple_bark_normal.png").convert("RGB")
+    averaged = np.asarray(normal.resize((512,512), Image.Resampling.BOX))/127.5 - 1
+    Image.fromarray(np.uint8(np.rint((unit(averaged)+1)*127.5))).save(folder/"mobile-bark-normal.png")
     for name in ("moss", "vine"):
         source = args.specimens / (name+".gltf")
         shutil.copy(source, folder / source.name)
         shutil.copy(source.with_suffix(".bin"), folder / (name+".bin"))
-        cook(source, folder, branch, args.worker, args.height)
+        cook(source, folder, branch, args.worker, mobile_height)
     route = []
     vine_offset = np.array([.09, .025, -.08])
     for name, station, distance in (("overview", .5, .82), ("moss", .51, .049),
