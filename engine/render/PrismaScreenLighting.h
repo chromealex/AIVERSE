@@ -57,6 +57,9 @@ public:
     macro::ScreenTileHistory* macroTileHistory() override {
         return post_?post_->macroTileHistory():nullptr;
     }
+    macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t w,uint32_t h,bool adaptive) override{
+        return post_?post_->macroSurfaceRayBudgetLimits(sites,w,h,adaptive):macro::fixedSurfaceRayLimits(sites);
+    }
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override {
         return post_ && post_->screenReflectionRay(maxDistance, thickness, steps);
     }
@@ -71,6 +74,11 @@ public:
         const bool changed=post_&&post_->acceptStaticSurfaceHistory({},complete&&keys.empty());
         if(changed||!complete||!keys.empty())reset();
         return changed;
+    }
+    bool acceptsMacroSurfaceRayTemporal() const override {
+        // Forward the canonical history veto only. This wrapper does not
+        // claim ownership of the optional model receiver replay targets.
+        return post_&&!legacyTemporal_&&post_->acceptsMacroSurfaceRayTemporal();
     }
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
