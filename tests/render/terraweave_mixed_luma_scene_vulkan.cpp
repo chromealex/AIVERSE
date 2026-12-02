@@ -6,6 +6,8 @@
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/TerrainControlMacroAssetPublication.h"
+#include "engine/render/TerrainControlRasterPackage.h"
+#include "engine/render/TerrainControlRasterGraph.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #if !defined(AIVERSE_TERRAIN_TEST_METAL)
@@ -74,17 +76,11 @@ Camera cameraFor(unsigned index){
     Camera c;c.target={8,0,8};c.distance=18;c.pitch=.8f;
     c.yaw=index%2?.4f:0.f;c.zNear=.1f;c.zFar=100.f;return c;
 }
-gfx::TextureHandle materialArray(gfx::Device& dev,gfx::PixelFormat format,
-                                 const void* pixel,int bytes){
-    gfx::TextureDesc d{};d.width=d.height=2;d.dimension=gfx::TextureDimension::Texture2DArray;
-    d.arrayLayers=1;d.mipLevels=2;d.repeat=true;d.format=format;
-    const auto h=dev.createTexture(d);CHECK(h.valid());
-    std::vector<uint8_t> level(size_t(bytes)*4u);
-    for(size_t i=0;i<4;++i)std::memcpy(level.data()+i*size_t(bytes),pixel,size_t(bytes));
-    gfx::TextureUploadDesc u{};u.width=u.height=2;u.rowPitchBytes=2*bytes;u.slicePitchBytes=4*bytes;u.data=level.data();
-    CHECK(dev.updateTextureRegion(h,u));
-    u.mipLevel=1;u.width=u.height=1;u.rowPitchBytes=u.slicePitchBytes=bytes;u.data=pixel;
-    CHECK(dev.updateTextureRegion(h,u));return h;
+std::string terrainRasterTga(uint8_t side,std::array<uint8_t,4> rgba){
+    std::string bytes(18,'\0');bytes[2]=2;bytes[12]=bytes[14]=char(side);
+    bytes[16]=32;bytes[17]=40;
+    for(int i=0;i<side*side;++i)for(auto channel:{2,1,0,3})bytes.push_back(char(rgba[channel]));
+    return bytes;
 }
 void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
     CHECK(dev.waitForResourceIdle());
@@ -175,16 +171,9 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     terrain::TerrainMaterialPalette palette;
     palette[0]=terrain::TerrainMaterialSlot{"probe-material",100};
     TerrainControlMap control(100,palette,terrain::packTerrainControl({0,0,0,0,3,true}));
-    auto assets=std::make_shared<TerrainControlPbrAssets>();
-    assets->textureMode=TerrainControlTextureMode::Direct;assets->repeatSamplingCertified=true;
-    assets->macroHeightBlendLinearCertified=true;
+    TerrainControlRasterPackage package,graphPackage;
     auto reliefPool=std::make_shared<TerrainMacroReliefPool>(2);
     TerrainMacroAssetLease terrainMacroAssets;
-    assets->retain=std::make_shared<int>(1);
-    assets->markUsed=[&](gfx::Device& d,uint64_t f){return &d==&dev&&f&&f==d.gpuSubmissionFence();};
-    assets->resolved={{"probe-material",{0,0,0}}};
-    const std::array<uint8_t,4> albedo{160,150,130,255},normal{128,128,255,200};
-    const uint8_t height=128;
 
     dev.beginFrame(kWidth,kHeight);
     CHECK(terrain.publishVisible(dev,spatial,residents,2,ids)==2);
@@ -244,29 +233,47 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
         [](int64_t,int64_t){return int32_t(0);})==1);
     CHECK(!grass.setLumaCasterGeometryRetention(false));
     CHECK(clip->initialize(dev,gfx::PixelFormat::RGBA16F));
-    assets->arrays.baseAo=materialArray(dev,gfx::PixelFormat::RGBA8,albedo.data(),4);
-    assets->arrays.normalRoughness=materialArray(dev,gfx::PixelFormat::RGBA8,normal.data(),4);
-    assets->arrays.height=materialArray(dev,gfx::PixelFormat::R8,&height,1);
-    // Exact imported composite source, using the same actual uploaded
-    // normal/height arrays. The native checked host must consume this
-    // generation rather than fabricate an ALR3 chart from a palette ID.
-    TerrainMacroImportSource imported;
-    imported.materialPublication=assets;imported.material=assets->resolved[0];imported.domainKey=7;
+    TerrainRasterLayerFiles imported;
+    imported.materialAsset="probe-material";imported.domainKey=7;
     imported.profile.mode=macro::MaterialMode::Granular;imported.profile.maxDisplacementMetres=.05f;
-    imported.profile.appearance.strength=.6f;
-    imported.profile.appearance.firstScaleMetres=1.f;
-    imported.profile.appearance.maxOctaves=4;
-    imported.profile.appearance.pattern=macro::AppearancePattern::SedimentLight;
+    imported.profile.appearance.strength=.6f;imported.profile.appearance.firstScaleMetres=1.f;
+    imported.profile.appearance.maxOctaves=4;imported.profile.appearance.pattern=macro::AppearancePattern::SedimentLight;
     imported.profile.grain={71,.1f,.08f,.08f,.04f,1.f};
-    imported.normalWidth=imported.normalHeight=2;imported.normalSourceCertified=true;
-    std::vector<uint8_t> normalBytes;
-    for(size_t i=0;i<4;++i)normalBytes.insert(normalBytes.end(),normal.begin(),normal.end());
-    imported.normalRgba=std::make_shared<const std::vector<uint8_t>>(std::move(normalBytes));
-    imported.heightSourceCertified=true;
-    imported.heightMips={{2,2,std::make_shared<const std::vector<uint8_t>>(4,height)},
-                         {1,1,std::make_shared<const std::vector<uint8_t>>(1,height)}};
-    const auto importPlan=buildTerrainMacroImport(assets,palette,
-        std::span<const TerrainMacroImportSource>(&imported,1),-987654321,678123456,256,true,true);
+    imported.mipFiles={{{"base.tga","normal.tga","height.tga"}},{{"base-1.tga","normal-1.tga","height-1.tga"}}};
+    std::map<std::string,std::string> packageData;
+    for(size_t m=0;m<2;++m){
+        const uint8_t side=uint8_t(2u>>m);
+        packageData[imported.mipFiles[m][0]]=terrainRasterTga(side,{160,150,130,255});
+        packageData[imported.mipFiles[m][1]]=terrainRasterTga(side,{128,128,255,200});
+        packageData[imported.mipFiles[m][2]]=terrainRasterTga(side,{128,5,11,255});
+    }
+    const auto reader=[&](const std::string& path,std::string& bytes){
+        const auto it=packageData.find(path);if(it==packageData.end())return false;
+        bytes=it->second;return true;
+    };
+    auto broken=imported;broken.mipFiles.back()[2]="absent.tga";
+    CHECK(!package.load(dev,reader,std::span(&broken,1))&&!package.material());
+    CHECK(package.load(dev,reader,std::span(&imported,1),false));
+    {
+        const auto graph=texture_graph::compile(Json::parse(R"({"version":1,"size":8,
+            "nodes":[{"id":"h","op":"gradient","inputs":[],"properties":{"axis":"x"}}],"outputs":{"height":"h"}})"));
+        auto baked=bakeTerrainControlGraphHeight(graph);
+        CHECK(baked.size()==4&&baked[0].red->front()!=baked[0].red->back());
+        auto reduced=imported;reduced.bakedHeight.assign(baked.end()-2,baked.end());
+        for(auto& paths:reduced.mipFiles)paths[2].clear();
+        CHECK(graphPackage.load(dev,reader,std::span(&reduced,1),false));
+        CHECK(graphPackage.sources()[0].heightMips[0].red==reduced.bakedHeight[0].red);
+    }
+    const auto& assets=package.material();
+    CHECK(package.sources()[0].heightMips.back().red->front()==128);
+    {
+        const auto verified=package.streamedHeight(4,1);
+        std::vector<uint8_t> good(4*4*4,128);
+        CHECK(verified&&verified->accepts({0,0,0,0},good));
+        good[0]=0;CHECK(!verified->accepts({0,0,0,0},good));
+    }
+    auto importPlan=buildTerrainMacroImport(assets,palette,package.sources(),-987654321,678123456,256,true,true);
+    CHECK(!package.shutdown(dev)); // published source still retained by the CPU plan
     CHECK(importPlan&&importPlan->upload&&importPlan->rayBlend);
     terrainMacroAssets=publishTerrainMacroAssets(dev,importPlan,reliefPool,true);
     CHECK(terrainMacroAssets&&terrainMacroAssets->status==TerrainMacroAssetStatus::Ready&&
@@ -639,7 +646,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     CHECK(post.drainRetiredAfterGpuIdle()&&post.shutdown());
     CHECK(clip->shutdown(dev,true)&&atlas->shutdown(dev,true)&&phase->shutdown(dev,true));
     terrainMacroAssets.reset();CHECK(reliefPool->shutdown(dev,true));
-    for(auto h:{assets->arrays.baseAo,assets->arrays.normalRoughness,assets->arrays.height})dev.destroyTexture(h);
+    importPlan.reset();CHECK(package.shutdown(dev,true)&&graphPackage.shutdown(dev,true));
     geometry.detachRenderer(renderer);geometry.shutdown(dev);
     CHECK(buildingOwner->shutdown());deviceLifetime.retire();
     terrain.shutdown(dev,spatial);worldScene.shutdown(dev);

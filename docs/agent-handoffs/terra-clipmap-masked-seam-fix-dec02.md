@@ -1,0 +1,3 @@
+# CPU seam rebase parity
+
+`dc3c7b548` materializes the same IEEE binary32 origin used in U0 before subtracting each vertex height. The retained exact assertion now sees -0x1p-2 and two triangles. All four C++20 standalone tests passed on native macOS arm64 with Apple Clang and optimization enabled. The repository catalog validated 310 skills and the clipmap manifest passed structural validation. [Pinned evidence](../evidence/terrain-clipmap-headless-final-dec02.json). The native Mesa Vulkan receiver and Arbor step also passed on [805c2efde](https://github.com/chromealex/AIVERSE/actions/runs/46949852098/job/143707761144); this predates the seam fix.
