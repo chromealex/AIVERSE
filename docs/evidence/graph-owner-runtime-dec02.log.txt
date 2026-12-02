@@ -1,0 +1,122 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+    Start 569: texture_graph_metal_gpu
+1/2 Test #569: texture_graph_metal_gpu ..........   Passed   11.09 sec
+    Start 570: texture_graph_metal_offscreen
+2/2 Test #570: texture_graph_metal_offscreen ....   Passed    4.66 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+EDITOR           =   4.66 sec*proc (1 test)
+GPU              =  15.75 sec*proc (2 tests)
+Metal            =  15.75 sec*proc (2 tests)
+TEXTURE_GRAPH    =  15.75 sec*proc (2 tests)
+
+Total Test time (real) =  16.96 sec
+TAP version 13
+# Subtest: graph policy allows animation loops but rejects dataflow cycles
+ok 1 - graph policy allows animation loops but rejects dataflow cycles
+  ---
+  duration_ms: 4.641958
+  type: 'test'
+  ...
+# Subtest: topology detects dangling ports and multiple single-port links
+ok 2 - topology detects dangling ports and multiple single-port links
+  ---
+  duration_ms: 0.158542
+  type: 'test'
+  ...
+# Subtest: typed compatibility is policy-owned
+ok 3 - typed compatibility is policy-owned
+  ---
+  duration_ms: 0.586791
+  type: 'test'
+  ...
+# Subtest: registry rejects duplicate domains and history clears redo on edit
+ok 4 - registry rejects duplicate domains and history clears redo on edit
+  ---
+  duration_ms: 3.090583
+  type: 'test'
+  ...
+# Subtest: selection rectangle and modifiers are deterministic
+ok 5 - selection rectangle and modifiers are deterministic
+  ---
+  duration_ms: 0.383958
+  type: 'test'
+  ...
+# Subtest: group movement clamps without distorting relative spacing
+ok 6 - group movement clamps without distorting relative spacing
+  ---
+  duration_ms: 0.33875
+  type: 'test'
+  ...
+# Subtest: multiple named output ports have distinct anchors and follow preview positions
+ok 7 - multiple named output ports have distinct anchors and follow preview positions
+  ---
+  duration_ms: 1.456416
+  type: 'test'
+  ...
+# Subtest: texture DAG layout orders dependencies and has bounded nonoverlapping positions
+ok 8 - texture DAG layout orders dependencies and has bounded nonoverlapping positions
+  ---
+  duration_ms: 6.475334
+  type: 'test'
+  ...
+# Subtest: texture duplicate preserves source connections but never rebinds outputs
+ok 9 - texture duplicate preserves source connections but never rebinds outputs
+  ---
+  duration_ms: 1.632417
+  type: 'test'
+  ...
+# Subtest: texture preview key ignores coordinates but includes parameters and output
+ok 10 - texture preview key ignores coordinates but includes parameters and output
+  ---
+  duration_ms: 0.431
+  type: 'test'
+  ...
+# Subtest: thumbnail geometry reserves an extra 72 pixels without moving ports
+ok 11 - thumbnail geometry reserves an extra 72 pixels without moving ports
+  ---
+  duration_ms: 0.156041
+  type: 'test'
+  ...
+# Subtest: saved texture graphs instantiate independent IDs and parameter bindings
+ok 12 - saved texture graphs instantiate independent IDs and parameter bindings
+  ---
+  duration_ms: 0.470292
+  type: 'test'
+  ...
+# Subtest: saved texture graph insertion rejects dangling references and exceeded budgets atomically
+ok 13 - saved texture graph insertion rejects dangling references and exceeded budgets atomically
+  ---
+  duration_ms: 0.279792
+  type: 'test'
+  ...
+# Subtest: selected texture nodes form a typed reusable function with local parameters
+ok 14 - selected texture nodes form a typed reusable function with local parameters
+  ---
+  duration_ms: 0.561708
+  type: 'test'
+  ...
+# Subtest: function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+ok 15 - function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+  ---
+  duration_ms: 2.098167
+  type: 'test'
+  ...
+# Subtest: standalone function assets link pinned snapshots and refresh compatible revisions
+ok 16 - standalone function assets link pinned snapshots and refresh compatible revisions
+  ---
+  duration_ms: 2.9765
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2768.599666

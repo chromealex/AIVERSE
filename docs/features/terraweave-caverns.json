@@ -222,7 +222,10 @@
     "tests/terraweave_caverns_test.cpp",
     "tests/terraweave_caverns_volume_collision_nav_test.cpp",
     "tools/caverns-stage33-verify.sh",
-    "tools/caverns-stage59-mac.sh"
+    "tools/caverns-stage59-mac.sh",
+    "tests/render/FlatCaveLumaFixture.h",
+    "docs/evidence/graph-owner-runtime-dec02.json",
+    "docs/evidence/macro-graph-linux-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -334,10 +337,12 @@
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.",
+      "status": "pass",
+      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.\n2026-12-02 acceptance: The declared graph-framework prerequisite passed its actual native Metal normal/offscreen pair and graph topology tests, Linux Vulkan graph execution, guarded native Studio save and authoring. Conditional terrain and cave inputs are verified separately in the planet and flat-surface fixtures.",
       "evidence": [
-        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
+        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
+        "docs/evidence/graph-owner-runtime-dec02.json",
+        "docs/evidence/macro-graph-linux-dec02.json"
       ]
     },
     "headless": {
