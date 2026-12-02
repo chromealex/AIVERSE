@@ -69,7 +69,9 @@ inline uint8_t projectedDetailMask(const MaterialProfile& p,double pixelsPerMetr
     const auto visible=[&](double metres,double pixels){return unknown||metres*pixelsPerMetre>pixels;};
     uint8_t mask=0;
     // Coating mean appearance must persist when its patches become unresolved.
-    if(coatingEnabled(p)||(appearanceEnabled(p)&&visible(p.appearance.firstScaleMetres,2.)))mask|=screenDetailColour;
+    const bool sediment=p.appearance.pattern==AppearancePattern::SedimentLight||p.appearance.pattern==AppearancePattern::SedimentDark;
+    const bool tileVisible=sediment&&visible(std::max(p.tileMetresU,p.tileMetresV),1.);
+    if(coatingEnabled(p)||(appearanceEnabled(p)&&(visible(p.appearance.firstScaleMetres,2.)||tileVisible)))mask|=screenDetailColour;
     if(heightReliefProfileEnabled(p)&&(heightWidth<2||heightHeight<2||
        visible(std::min(double(p.tileMetresU)/heightWidth,double(p.tileMetresV)/heightHeight),1.)))
         mask|=screenDetailHeight;

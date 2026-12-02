@@ -1406,6 +1406,7 @@
         "Масштабировать эффекты под GPU — от слабых телефонов до Apple Silicon."
       ],
       "roadmap": [
+        {"status":"in-progress","title":"Устранить метрический повтор карт гравия","titleEn":"Remove the tile-period response of sediment PBR maps"},
         {
           "status": "done",
           "date": "2026-11-18",
