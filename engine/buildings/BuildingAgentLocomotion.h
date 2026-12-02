@@ -3,7 +3,7 @@
 // wishes are consumed by its normal locomotion/physics systems. Stairs
 // and threshold movement must use the host's real swept character motor.
 #include "engine/buildings/BuildingAgentNavigation.h"
-#include <aiverselib/mechanics/EcsLocomotionSystems.h>
+#include <engine/mechanics/EcsLocomotionSystems.h>
 namespace aiverse::building {
 inline BuildingAgentMotor buildingAgentLocomotionMotor(
     std::function<BuildingAgentMoveResult(Simulation&,Entity,Vec3,BuildingAgentMoveKind)> physicalStep){

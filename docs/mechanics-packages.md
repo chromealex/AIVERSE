@@ -1692,7 +1692,7 @@ Limits: Dense grid (up to 4M cells); no hierarchical or streamed volumes yet.
 
 ### Destructible structures (structure-destruction 0.1.0, F3)
 
-`libraries/include/aiverselib/mechanics/StructureDestruction.h`, target `AIVERSE::lib_structure_destruction`, skill `skills/gameplay/aiverse-structure-destruction/SKILL.md`.
+`engine/mechanics/StructureDestruction.h`, target `AIVERSE::lib_structure_destruction`, skill `skills/gameplay/aiverse-structure-destruction/SKILL.md`.
 
 Destructible structures of box pieces: area damage, fracture into fragments, support graph collapse, authoritative debris and dirty regions for collision/navmesh/visibility.
 
@@ -1749,7 +1749,7 @@ Limits: No quest UI widgets yet; journal text is content.
 
 ### Wounds and diseases (wounds-disease 0.1.0, S1)
 
-`libraries/include/aiverselib/mechanics/WoundsDisease.h`, target `AIVERSE::lib_wounds_disease`, skill `skills/gameplay/aiverse-wounds-disease/SKILL.md`.
+`engine/mechanics/WoundsDisease.h`, target `AIVERSE::lib_wounds_disease`, skill `skills/gameplay/aiverse-wounds-disease/SKILL.md`.
 
 Wounds by type and body part with bleeding, pain, healing, infection and treatments; diseases with incubation, symptoms, contagion, cures and immunity.
 
@@ -1803,7 +1803,7 @@ Limits: Pressure is a relaxed approximation, not a hydraulic solver; no gas mixi
 
 ### Railways and block signals (railways 0.1.0, C2)
 
-`libraries/include/aiverselib/mechanics/Railways.h`, target `AIVERSE::lib_railways`, skill `skills/gameplay/aiverse-railways/SKILL.md`.
+`engine/mechanics/Railways.h`, target `AIVERSE::lib_railways`, skill `skills/gameplay/aiverse-railways/SKILL.md`.
 
 Trains on a track graph with block signalling, acceleration and braking, looping routes and station stops with dwell times.
 

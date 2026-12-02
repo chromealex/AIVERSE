@@ -1,0 +1,12 @@
+{
+  "sha": "d18fc459b2c9dc7145ed9156d5a3d1279e365005",
+  "argv": [
+    "/usr/local/bin/python3.12",
+    "tests/simulation_budget_mcp_test.py",
+    "/Volumes/KINGSTON/AIVERSE-builds/dec02-pr-integration/all-tests/aiversemcp",
+    "/private/tmp/aiverse-dec02-arm-check"
+  ],
+  "exit_code": 1,
+  "log": "docs/evidence/dec02-ci-mcp-recheck.log.txt",
+  "sha256": "f7e887a57a5b8a82a5a139e5b7463fcae188335d05ab6fd24304dd60f8f02b3a"
+}

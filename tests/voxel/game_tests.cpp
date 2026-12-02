@@ -3,7 +3,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/voxel/VoxelSession.h"
 #include "engine/voxel/Project.h"
-#include <aiverselib/systems/voxellight/VoxelLight.h>
+#include <engine/systems/voxellight/VoxelLight.h>
 #include <fstream>
 #include <iostream>
 #include <iterator>

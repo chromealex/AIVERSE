@@ -2,7 +2,7 @@
 // Soil/dissolved addresses encode canonical Surface cells, not planar
 // metres. One opted-in NEREID sea per planetary body; no water solver.
 #pragma once
-#include "EvolvePlanetDeadwood.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
 #include "engine/world/TerraWeaveForestNutrientCycle.h"
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
 

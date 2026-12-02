@@ -12,7 +12,7 @@
 //   The default hash is FNV-1a (fine against curious clients under an authoritative server); pass a cryptographic hash
 //   when players must not trust the server either.
 // Integer ids, ascending order; record kinds 222 (SecretState) and 223 (CommitRound).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 enum class Visibility:uint8_t {Owner,Everyone,Nobody,Seats};
 struct SecretZone {int64_t id=0,owner=0;Visibility visibility=Visibility::Owner;std::vector<int32_t> seats;bool ordered=true;};   // seats: for Visibility::Seats

@@ -147,7 +147,7 @@
         "libraries/include/aiverselib/mechanics/Breakables.h",
         "engine/physis/PhysisFractureOutbox.h",
         "engine/physis/PhysisFractureDelivery.h",
-        "libraries/include/aiverselib/mechanics/StructureDestruction.h"
+        "engine/mechanics/StructureDestruction.h"
       ]
     },
     {
@@ -332,7 +332,7 @@
       "gameReady": "Есть температура тела, одежда, укрытие, влажность и голод (Survival.h), раны с кровотечением, болью, заживлением, инфекцией и лечением, болезни с инкубацией, заразностью, лечением и иммунитетом (wounds-disease). Осталось: потеря функций конечностей, агрегирование дальних процессов, медицинский UI.",
       "code": [
         "libraries/include/aiverselib/mechanics/Survival.h",
-        "libraries/include/aiverselib/mechanics/WoundsDisease.h"
+        "engine/mechanics/WoundsDisease.h"
       ]
     },
     {
@@ -416,7 +416,7 @@
       "gameReady": "Есть процедурные здания с этажами, лестницами, дверями и окнами (BuildingGen.h), 3D-пещеры и руды в воксельном генераторе (VoxelGen.h), копаемые подземелья с комнатами (engine/game/Dungeon.cpp). Осталось: интерьеры сложнее коробок, островные маршруты, ограничения связности прямо в генераторах.",
       "code": [
         "engine/systems/BuildingGen.h",
-        "libraries/include/aiverselib/systems/voxelgen/VoxelGen.h",
+        "engine/systems/voxelgen/VoxelGen.h",
         "engine/game/Dungeon.cpp"
       ]
     },
@@ -467,7 +467,7 @@
       "code": [
         "libraries/include/aiverselib/mechanics/ColonyPower.h",
         "libraries/include/aiverselib/mechanics/UtilityNetworks.h",
-        "libraries/include/aiverselib/mechanics/Railways.h"
+        "engine/mechanics/Railways.h"
       ]
     },
     {

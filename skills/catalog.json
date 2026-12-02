@@ -2475,7 +2475,7 @@
       ],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/mechanics/EcsLocomotionSystems.h",
+      "source": "engine/mechanics/EcsLocomotionSystems.h",
       "keywords": [],
       "contentPackages": []
     },
@@ -2852,7 +2852,7 @@
         "aiverse-world-processes"
       ],
       "backendDependencies": [],
-      "source": "libraries/include/aiverselib/world/FractureEcs.h",
+      "source": "engine/world/FractureEcs.h",
       "keywords": [
         "fracture",
         "structural",
@@ -4002,7 +4002,7 @@
         "aiverse-world-processes"
       ],
       "backendDependencies": [],
-      "source": "libraries/include/aiverselib/world/MorphEcs.h",
+      "source": "engine/world/MorphEcs.h",
       "keywords": [
         "morph",
         "deform",
@@ -5424,7 +5424,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/mechanics/Railways.h",
+      "source": "engine/mechanics/Railways.h",
       "keywords": [
         "railway",
         "railways",
@@ -5629,7 +5629,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/Reservations.h",
+      "source": "engine/systems/Reservations.h",
       "keywords": [],
       "contentPackages": []
     },
@@ -6388,7 +6388,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/mechanics/Senses.h",
+      "source": "engine/mechanics/Senses.h",
       "keywords": [
         "stealth",
         "sight",
@@ -6529,7 +6529,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/mechanics/StructureDestruction.h",
+      "source": "engine/mechanics/StructureDestruction.h",
       "keywords": [
         "destruction",
         "destructible",
@@ -7522,7 +7522,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/voxelgen/VoxelGen.h",
+      "source": "engine/systems/voxelgen/VoxelGen.h",
       "keywords": [
         "voxel",
         "worldgen",
@@ -7560,7 +7560,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/voxellight/VoxelLight.h",
+      "source": "engine/systems/voxellight/VoxelLight.h",
       "keywords": [
         "voxel",
         "light",
@@ -7591,7 +7591,7 @@
       ],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/voxelmesh/VoxelMesh.h",
+      "source": "engine/systems/voxelmesh/VoxelMesh.h",
       "keywords": [
         "voxel",
         "mesh",
@@ -7625,7 +7625,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/bots/voxelnav/VoxelNav.h",
+      "source": "engine/bots/voxelnav/VoxelNav.h",
       "keywords": [
         "voxel",
         "mob",
@@ -7655,7 +7655,7 @@
       ],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/net/voxel/VoxelReplication.h",
+      "source": "engine/net/voxel/VoxelReplication.h",
       "keywords": [
         "voxel",
         "network",
@@ -7690,7 +7690,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/voxelticks/VoxelTicks.h",
+      "source": "engine/systems/voxelticks/VoxelTicks.h",
       "keywords": [
         "voxel",
         "fluid",
@@ -7724,7 +7724,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/systems/voxel/VoxelWorld.h",
+      "source": "engine/systems/voxel/VoxelWorld.h",
       "keywords": [
         "voxel",
         "voxels",
@@ -7997,7 +7997,7 @@
       "target": null,
       "dependencies": [],
       "backendDependencies": [],
-      "source": "libraries/include/aiverselib/world/WorldProcesses.h",
+      "source": "engine/world/WorldProcesses.h",
       "keywords": [
         "world",
         "processes",
@@ -8031,7 +8031,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/mechanics/WoundsDisease.h",
+      "source": "engine/mechanics/WoundsDisease.h",
       "keywords": [
         "wounds",
         "injury",
@@ -8070,7 +8070,7 @@
       ],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/strategy/ZoneGraph.h",
+      "source": "engine/strategy/ZoneGraph.h",
       "keywords": [],
       "contentPackages": []
     },

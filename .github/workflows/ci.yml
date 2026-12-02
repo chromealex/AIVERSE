@@ -55,7 +55,14 @@ jobs:
       - name: Build
         run: cmake --build build/linux-release
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
-        run: xvfb-run -a ctest --test-dir build/linux-release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
+        shell: bash
+        run: |
+          # Hosted arm64 lavapipe crashes in ray-query dispatch on Mesa 25.2 and 26.0 (#262).
+          # Exercise the Vulkan fallback there. The x64 jobs run the full ray-query tests.
+          if [[ "${{ matrix.arch }}" == "arm64" ]]; then
+            export AIVERSE_VK_RAYTRACING=0
+          fi
+          xvfb-run -a ctest --test-dir build/linux-release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
       - name: Third-party notices
         run: python3 tests/notices/notices_test.py
       - name: Bot matches

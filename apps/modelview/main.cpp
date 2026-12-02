@@ -1347,7 +1347,7 @@ struct Viewer {
                 else if (e.key == Key::G) showGround = !showGround;
                 else if (e.key == Key::R) resetWalkToFront();
                 else if (e.key == Key::I) resetWalkInside();
-                else if (e.key == Key::Space && !walkMode) for (auto& in : inst) { if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); }
+                else if (e.key == Key::Space && !walkMode) for (auto& in : inst) { if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); } }
                 else if (e.key == Key::Q && !walkMode) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
                 else if (e.key == Key::M) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
                 else if (e.key == Key::V) variant = variant + 1 >= 4 ? -1 : variant + 1;
@@ -1355,7 +1355,7 @@ struct Viewer {
                 else if (e.key == Key::T) {
                     static const float3 teams[] = {{0.85f, 0.05f, 0.04f}, {0.04f, 0.2f, 0.9f}, {0.06f, 0.64f, 0.09f}, {0.94f, 0.64f, 0.02f}};
                     teamIdx = (teamIdx + 1) % 4; team = teams[teamIdx];
-                } } // braces keep the existing else-if binding to the Space loop's inner if (-Wdangling-else)
+                }
             }
         }
     }

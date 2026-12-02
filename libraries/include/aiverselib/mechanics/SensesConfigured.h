@@ -2,7 +2,7 @@
 #include "engine/mechanics/Namespace.h"
 // Adapters from the generated `senses` settings section (integer ticks, milli-units, milli-turns) to SensesConfig.
 #include "engine/gameplay/Configuration.h"
-#include "Senses.h"
+#include "engine/mechanics/Senses.h"
 #include <string>
 #include <vector>
 namespace aiverse::lib::mechanics {

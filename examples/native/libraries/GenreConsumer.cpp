@@ -10,7 +10,7 @@
 #include <aiverselib/mechanics/MatchObjectivesData.h>
 #include <aiverselib/mechanics/SensesConfigured.h>
 #include <aiverselib/mechanics/SensesData.h>
-#include <aiverselib/mechanics/SensesPersistence.h>
+#include <engine/mechanics/SensesPersistence.h>
 #include <aiverselib/mechanics/NarrativeConfigured.h>
 #include <aiverselib/mechanics/NarrativeSceneData.h>
 #include <aiverselib/mechanics/NarrativeScenePersistence.h>

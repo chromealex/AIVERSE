@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "id": "modelview-key-routing",
+  "owner": "render",
+  "changed_paths": [
+    "apps/modelview/main.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Integrated and reviewed the source change from PR #281 at f2a00c184.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "This tool or desktop shell change does not add a simulation or rendering API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This tool or desktop shell change does not add a simulation or rendering API.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "The author built modelview under GCC with warnings as errors. Interactive key presses were not verified in that run.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
+      "evidence": [
+        "docs/evidence/dec02-main-delivery-mac.json",
+        "docs/agent-handoffs/dec02-integrated-mac.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The delivery record describes the corrected behavior and its platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/modelview-key-routing-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/dec02-main-delivery-mac.json"
+  ]
+}

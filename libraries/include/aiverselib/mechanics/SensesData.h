@@ -4,7 +4,7 @@
 //   "scaleMilli":200,"trespassScaleMilli":1000}],"hidingSpots":[{"id":5,"position":[0,0,4000],"capacity":1}]}.
 // Positions are milli-metres; lists are positive IDs (sorted on load, duplicates rejected). Errors are
 // JsonError("senses.<path>: ...").
-#include "Senses.h"
+#include "engine/mechanics/Senses.h"
 #include "engine/data/Json.h"
 #include <charconv>
 #include <initializer_list>

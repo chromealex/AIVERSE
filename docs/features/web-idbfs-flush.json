@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "web-idbfs-flush",
+  "owner": "build",
+  "changed_paths": [
+    "apps/client/ClientFx.cpp",
+    "engine/platform/web/PlatformWeb.cpp",
+    "engine/render/Renderer3D.cpp",
+    "platform/web/smoke.mjs"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Integrated and reviewed the source change from PR #286 at 1a40cac60.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The existing platform storage calls route through the serialized JS callback.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Chrome restored the last write after a reload; three overlapping requests produced two serialized IDBFS flushes.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "A callback simulation with overlapping timer, hide and pagehide events observed at most one concurrent sync and one trailing request.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "The author verified the Web smoke in Chromium on SwiftShader with 2639 distinct sampled colours. A local Node VM check on macOS exercised the actual EM_JS body with deferred FS callbacks: timer, visibility and pagehide coalesced, the trailing flush ran after an error and a later request completed. Browser persistence across a page reload remains unverified.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
+      "evidence": [
+        "docs/evidence/dec02-main-delivery-mac.json",
+        "docs/agent-handoffs/dec02-integrated-mac.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The delivery record describes the corrected behavior and its platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/web-idbfs-flush-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/dec02-main-delivery-mac.json"
+  ]
+}

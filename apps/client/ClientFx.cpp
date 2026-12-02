@@ -110,7 +110,7 @@ void ClientFx::configureEntityEffects(const Json& rulesJson, const Json& map) {
         gpuPlayback_->route(id,route);
     };
     entities_.configure(std::move(table),std::move(backend));
-    std::fprintf(stderr,"[spectrafx-entities] %zu selector rules\n",entities_.table().size());
+    std::printf("[spectrafx-entities] %zu selector rules\n",entities_.table().size());
 }
 
 int ClientFx::entityRule(uint64_t key, const std::vector<std::string>& selectors) {

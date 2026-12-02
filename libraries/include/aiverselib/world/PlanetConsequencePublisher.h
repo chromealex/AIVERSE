@@ -1,7 +1,7 @@
 // Native projection of the optional durable consequence owner. Uses
 // existing Box3D and PHYSIS force bridge. One selected body per host.
 #pragma once
-#include "aiverselib/world/PlanetConsequenceOwner.h"
+#include "engine/world/PlanetConsequenceOwner.h"
 #include "engine/physics/PhysisBox3D.h"
 namespace aiverse::lib::worldprocess {
 class PlanetConsequencePublisher {

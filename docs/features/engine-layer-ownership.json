@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "id": "engine-layer-ownership",
+  "owner": "architecture",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/studio-native/StudioPlanetCircuitSnapshot.h",
+    "apps/studio-native/StudioPlanetEchoSnapshot.h",
+    "apps/studio-native/StudioPlanetForestSnapshot.h",
+    "apps/studio-native/StudioPlanetFractureSnapshot.h",
+    "apps/studio-native/StudioPlanetMorphSnapshot.h",
+    "apps/studio-native/StudioPlanetSocietySnapshot.h",
+    "docs/agents/feature-policy.json",
+    "docs/agents/graph-inventory.json",
+    "docs/capability-status.json",
+    "docs/ecs-all-features-migration-plan.md",
+    "docs/ecs-feature-migration-plan.md",
+    "docs/editor-unification-handoff.md",
+    "docs/mechanics-packages.md",
+    "docs/voxel.md",
+    "engine/bots/voxelnav/VoxelNav.h",
+    "engine/buildings/BuildingAgentLocomotion.h",
+    "engine/buildings/BuildingDestructionAdapter.h",
+    "engine/buildings/BuildingFurnitureEcs.h",
+    "engine/buildings/BuildingTransportZoneGraphAdapters.h",
+    "engine/game/CampaignFight.h",
+    "engine/mechanics/EcsLocomotionSystems.h",
+    "engine/mechanics/PolicyCommon.h",
+    "engine/mechanics/Railways.h",
+    "engine/mechanics/Senses.h",
+    "engine/mechanics/SensesPersistence.h",
+    "engine/mechanics/StructureDestruction.h",
+    "engine/mechanics/WoundsDisease.h",
+    "engine/net/voxel/VoxelReplication.h",
+    "engine/strategy/ZoneGraph.h",
+    "engine/systems/Reservations.h",
+    "engine/systems/voxel/VoxelCodec.h",
+    "engine/systems/voxel/VoxelData.h",
+    "engine/systems/voxel/VoxelPersistence.h",
+    "engine/systems/voxel/VoxelQuery.h",
+    "engine/systems/voxel/VoxelTypes.h",
+    "engine/systems/voxel/VoxelWorld.h",
+    "engine/systems/voxelgen/VoxelGen.h",
+    "engine/systems/voxelgen/VoxelGenData.h",
+    "engine/systems/voxellight/VoxelLight.h",
+    "engine/systems/voxelmesh/VoxelMesh.h",
+    "engine/systems/voxelticks/VoxelTicks.h",
+    "engine/systems/voxelticks/VoxelTicksData.h",
+    "engine/systems/voxelticks/VoxelTicksPersistence.h",
+    "engine/view/game/GamePlanetFlora.cpp",
+    "engine/voxel/VoxelGame.cpp",
+    "engine/voxel/VoxelGame.h",
+    "engine/voxel/VoxelSession.cpp",
+    "engine/voxel/VoxelSession.h",
+    "engine/voxel/view/VoxelView.h",
+    "engine/world/EvolvePlanetDeadwood.h",
+    "engine/world/EvolvePlanetRootSupport.h",
+    "engine/world/FractureEcs.h",
+    "engine/world/MorphEcs.h",
+    "engine/world/MorphGravityBinding.h",
+    "engine/world/MorphPhysisGravity.h",
+    "engine/world/PlanetConsequenceOwner.h",
+    "engine/world/PlanetFractureDelivery.h",
+    "engine/world/PlanetPhysicalDelivery.h",
+    "engine/world/WorldProcessSurfaceFrame.h",
+    "engine/world/WorldProcesses.h",
+    "examples/native/libraries/GenreConsumer.cpp",
+    "examples/world/world_processes_native/MorphBox3DContactBridge.h",
+    "examples/world/world_processes_native/PlanetDebrisPublisher.h",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/bots/NavLinks.h",
+    "libraries/include/aiverselib/bots/SensesPerception.h",
+    "libraries/include/aiverselib/bots/VolumeNav.h",
+    "libraries/include/aiverselib/bots/voxelnav/VoxelNav.h",
+    "libraries/include/aiverselib/mechanics/CityPolicy.h",
+    "libraries/include/aiverselib/mechanics/ColonistRelations.h",
+    "libraries/include/aiverselib/mechanics/ColonyTypes.h",
+    "libraries/include/aiverselib/mechanics/Diplomacy.h",
+    "libraries/include/aiverselib/mechanics/EcologyAnimals.h",
+    "libraries/include/aiverselib/mechanics/EcsLocomotionSystems.h",
+    "libraries/include/aiverselib/mechanics/HerdsTaming.h",
+    "libraries/include/aiverselib/mechanics/HeroMatch.h",
+    "libraries/include/aiverselib/mechanics/ItemAffixes.h",
+    "libraries/include/aiverselib/mechanics/PolicyCommon.h",
+    "libraries/include/aiverselib/mechanics/PortalsRewind.h",
+    "libraries/include/aiverselib/mechanics/QuestJournal.h",
+    "libraries/include/aiverselib/mechanics/Railways.h",
+    "libraries/include/aiverselib/mechanics/SecretState.h",
+    "libraries/include/aiverselib/mechanics/Senses.h",
+    "libraries/include/aiverselib/mechanics/SensesConfigured.h",
+    "libraries/include/aiverselib/mechanics/SensesData.h",
+    "libraries/include/aiverselib/mechanics/SensesPersistence.h",
+    "libraries/include/aiverselib/mechanics/StructureDestruction.h",
+    "libraries/include/aiverselib/mechanics/TacticsLevels.h",
+    "libraries/include/aiverselib/mechanics/TransitSchedules.h",
+    "libraries/include/aiverselib/mechanics/UtilityNetworks.h",
+    "libraries/include/aiverselib/mechanics/Watercraft.h",
+    "libraries/include/aiverselib/mechanics/WoundsDisease.h",
+    "libraries/include/aiverselib/net/voxel/VoxelReplication.h",
+    "libraries/include/aiverselib/strategy/Persistence.h",
+    "libraries/include/aiverselib/strategy/ZoneGraph.h",
+    "libraries/include/aiverselib/systems/Persistence.h",
+    "libraries/include/aiverselib/systems/Reservations.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelCodec.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelData.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelPersistence.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelQuery.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelTypes.h",
+    "libraries/include/aiverselib/systems/voxel/VoxelWorld.h",
+    "libraries/include/aiverselib/systems/voxelgen/VoxelGen.h",
+    "libraries/include/aiverselib/systems/voxelgen/VoxelGenData.h",
+    "libraries/include/aiverselib/systems/voxellight/VoxelLight.h",
+    "libraries/include/aiverselib/systems/voxelmesh/VoxelMesh.h",
+    "libraries/include/aiverselib/systems/voxelticks/VoxelTicks.h",
+    "libraries/include/aiverselib/systems/voxelticks/VoxelTicksData.h",
+    "libraries/include/aiverselib/systems/voxelticks/VoxelTicksPersistence.h",
+    "libraries/include/aiverselib/world/AetherEcs.h",
+    "libraries/include/aiverselib/world/AetherPhysisStratification.h",
+    "libraries/include/aiverselib/world/CircuitEcs.h",
+    "libraries/include/aiverselib/world/CircuitSurfaceWiring.h",
+    "libraries/include/aiverselib/world/CrowdEcs.h",
+    "libraries/include/aiverselib/world/CrowdSurfaceSlots.h",
+    "libraries/include/aiverselib/world/EchoEcs.h",
+    "libraries/include/aiverselib/world/EvolveEcs.h",
+    "libraries/include/aiverselib/world/EvolvePlanetDeadwood.h",
+    "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
+    "libraries/include/aiverselib/world/EvolvePlanetForestRetirement.h",
+    "libraries/include/aiverselib/world/EvolvePlanetNaturalFalls.h",
+    "libraries/include/aiverselib/world/EvolvePlanetNutrients.h",
+    "libraries/include/aiverselib/world/EvolvePlanetRootSupport.h",
+    "libraries/include/aiverselib/world/EvolveSurfaceRegions.h",
+    "libraries/include/aiverselib/world/FractureEcs.h",
+    "libraries/include/aiverselib/world/FracturePhysisBridge.h",
+    "libraries/include/aiverselib/world/FracturePlanetFoundation.h",
+    "libraries/include/aiverselib/world/GranularEcs.h",
+    "libraries/include/aiverselib/world/GranularGameCorePlanetSoil.h",
+    "libraries/include/aiverselib/world/ImprintEcs.h",
+    "libraries/include/aiverselib/world/ImprintSurfaceTrails.h",
+    "libraries/include/aiverselib/world/MorphEcs.h",
+    "libraries/include/aiverselib/world/MorphGravityBinding.h",
+    "libraries/include/aiverselib/world/MorphPhysisGravity.h",
+    "libraries/include/aiverselib/world/MorphPlanetModelFrame.h",
+    "libraries/include/aiverselib/world/NereidPlanetBankErosion.h",
+    "libraries/include/aiverselib/world/PlanetConsequenceOwner.h",
+    "libraries/include/aiverselib/world/PlanetConsequencePublisher.h",
+    "libraries/include/aiverselib/world/PlanetFractureDelivery.h",
+    "libraries/include/aiverselib/world/PlanetPhysicalDelivery.h",
+    "libraries/include/aiverselib/world/PlanetSourceIdentity.h",
+    "libraries/include/aiverselib/world/SocietyEcs.h",
+    "libraries/include/aiverselib/world/SurfaceGravitySupport.h",
+    "libraries/include/aiverselib/world/WorldProcessGravity.h",
+    "libraries/include/aiverselib/world/WorldProcessSurfaceFrame.h",
+    "libraries/include/aiverselib/world/WorldProcesses.h",
+    "libraries/include/aiverselib/world/WorldProcessesAuthoring.h",
+    "libraries/include/aiverselib/world/WorldProcessesExtendedAuthoring.h",
+    "libraries/include/aiverselib/world/WorldProcessesInspector.h",
+    "libraries/include/aiverselib/world/WorldProcessesNativeModule.h",
+    "libraries/include/aiverselib/world/WorldProcessesSuite.h",
+    "skills/ai/aiverse-voxel-nav/SKILL.md",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
+    "skills/gameplay/aiverse-railways/SKILL.md",
+    "skills/gameplay/aiverse-reservations/SKILL.md",
+    "skills/gameplay/aiverse-stealth-senses/SKILL.md",
+    "skills/gameplay/aiverse-structure-destruction/SKILL.md",
+    "skills/gameplay/aiverse-wounds-disease/SKILL.md",
+    "skills/gameplay/aiverse-zone-graph/SKILL.md",
+    "skills/network/aiverse-voxel-replication/SKILL.md",
+    "skills/visuals/aiverse-voxel-mesh/SKILL.md",
+    "skills/world/aiverse-building-style/SKILL.md",
+    "skills/world/aiverse-fracture/SKILL.md",
+    "skills/world/aiverse-morph/SKILL.md",
+    "skills/world/aiverse-voxel-gen/SKILL.md",
+    "skills/world/aiverse-voxel-light/SKILL.md",
+    "skills/world/aiverse-voxel-ticks/SKILL.md",
+    "skills/world/aiverse-voxel-world/SKILL.md",
+    "skills/world/aiverse-world-processes/SKILL.md",
+    "tests/ecs_cross_genre_locomotion_test.cpp",
+    "tests/ecs_fracture_structure_test.cpp",
+    "tests/libraries/genre_tests.cpp",
+    "tests/libraries/policy_mechanics_batch2.inc",
+    "tests/libraries/policy_mechanics_tests.cpp",
+    "tests/libraries/systems_tests.cpp",
+    "tests/libraries/voxel_tests.cpp",
+    "tests/libraries/world_processes_test.cpp",
+    "tests/planet_forest_visual_test.cpp",
+    "tests/voxel/game_tests.cpp",
+    "tests/world_processes_gamecore_native_test.cpp",
+    "tools/libraries/catalog.py",
+    "tools/libraries/voxel_main.cpp",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "All 35 headers reside in the engine layer. Consumers include the relocated paths.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The source and CMake layer checker reports zero violations with an empty allowlist.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "35 of 35 relocated headers compiled as independent C++20 translation units with -Werror, without libraries/include.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The generated skill catalog and strict skill audit resolve the relocated headers.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no mcp interface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no studio interface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no inspector interface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no persistence interface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no graphs interface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The relocation changes include paths only; all 35 header bodies retain their runtime logic. The migration adds no frame operations, allocations or GPU work.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Apple Clang compiled all moved headers; the Linux x64 layer check passed in CI.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The game view target no longer adds the public library include directory.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no headless interface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no examples interface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
+      "evidence": [
+        "docs/evidence/dec02-main-delivery-mac.json",
+        "docs/agent-handoffs/dec02-integrated-mac.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff identifies the implementation commit, verified catalogs and open validation.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The architecture handoff identifies the public path migration and its scope.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no publishing interface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-world-processes",
+      "aiverse-fracture",
+      "aiverse-morph",
+      "aiverse-voxel-world"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/dec02-main-delivery-mac.json"
+  ]
+}

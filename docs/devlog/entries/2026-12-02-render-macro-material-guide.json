@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-02-render-macro-material-guide",
+  "date": "2026-12-02",
+  "system": "render",
+  "title": "Из чего состоит MACRO-материал и как выбрать разрешение карт",
+  "titleEn": "What goes into a MACRO material and how to size its maps",
+  "summary": "Какие карты нужны песку, коре и чешуе шишки? Разбираем четыре режима MACRO и считаем, сколько текселей приходится на одну бороздку в еловой чешуе.",
+  "summaryEn": "Which maps do sand, bark and cone scales need? Explore the four MACRO modes and work out how many texels describe a groove on a spruce cone scale.",
+  "body": [
+    "Основа материала — цвет или albedo, шероховатость и металличность. В glTF блок material.extras.aiverseMacro версии 1 добавляет к основе физические размеры и способ построения микрорельефа. Один материал работает на общем плане и при приближении.",
+    "off. Работает базовый материал. Дополнительные карты для MACRO не нужны.",
+    "normal. Достаточно карты нормалей в касательном пространстве. При подготовке движок восстанавливает периодическую карту высот из наклонов поверхности. Режим подходит, когда известен рисунок бороздок, но отдельной карты высот нет.",
+    "normalHeight. Нужны normal и линейная height-карта одинакового размера, с общей UV-развёрткой и повтором. Красный канал R задаёт смещение в метрах по формуле (2R − 1) × maxDisplacementMetres. Значение 0,5 соответствует исходной поверхности.",
+    "granular. Карта нормалей описывает подложку. Поверх неё движок размещает процедурные частицы. Можно задать высоту подложки отдельной картой. Для самих песчинок отдельная текстура не требуется.",
+    "Физический масштаб задают три параметра. tileMetres — ширина и высота одного повтора в метрах по U и V. maxDisplacementMetres ограничивает отклонение от основы. maxDetail от 1 до 3 задаёт верхний уровень детализации. Доступный уровень для конкретного кадра зависит от размера детали на экране и бюджета рендера.",
+    "В блоке grain параметр seed фиксирует расположение частиц, layoutVersion выбирает схему распределения, density задаёт заполнение от 0 до 1. cellMetres определяет шаг ячеек. minDiameter, maxDiameter и maxHeight задают размеры частиц в метрах, minAspect управляет пропорциями, microShadowStrength — силой микротеней.",
+    "Блок appearance меняет рисунок и оттенок на нескольких физических масштабах, а также шероховатость и анизотропию. coating задаёт поверхностный слой, например пыль или влагу. В normalHeight блок fineRelief позволяет добавить мелкий рельеф с управлением амплитудой и разбиением по U и V. Оптический блок transmission доступен для normal с maxDetail = 1 и задаёт толщину, поглощение и показатель преломления.",
+    "Разрешение выбирают по размеру детали. В текущей реализации для восстановления высоты на CPU рабочая карта имеет от 2 до 512 текселей по каждой оси. Для более крупного исходника нужен подходящий mip-уровень или заранее подготовленная высота. Для явной height-карты normalHeight на GPU диапазон составляет 2–2048 по каждой оси, у подложки granular предел — 512. Эти ограничения относятся к рельефу и не задают размер albedo.",
+    "На еловой шишке край чешуи задаёт геометрия. Для её поверхности процедурно запекаются три карты 1024 × 1024 — цвет, normal и height. Повтор занимает 16 × 16 мм, шероховатость равна 0,84, металличность — 0. Предел смещения у ели ±0,063 мм, у сосны ±0,11 мм. При таком повторе тексель покрывает 15,6 мкм, и на бороздку шириной 0,1 мм приходится около 6 текселей. Если тот же файл растянуть на 25 см, один тексель займёт 0,244 мм и бороздка потеряется."
+  ],
+  "bodyEn": [
+    "The base material supplies colour or albedo, roughness and metallic response. In glTF, version 1 of material.extras.aiverseMacro adds physical dimensions and a method for building relief. The same material serves both wide shots and close-ups.",
+    "off. Only the base material is active. No additional MACRO maps are required.",
+    "normal. Supply a tangent-space normal map. During preparation, the engine reconstructs a repeating height field from its slopes. This works when the grooves are described by normals alone.",
+    "normalHeight. Supply a normal map and a linear height map with matching dimensions, UVs and repeat. The red channel R encodes displacement in metres as (2R − 1) × maxDisplacementMetres. A value of 0.5 lies on the original surface.",
+    "granular. The normal map describes the substrate. The engine places procedural particles on top. An explicit substrate height map is optional. The grains themselves require no texture.",
+    "Three settings govern scale and detail. tileMetres gives the width and height of a repeat in metres along U and V. maxDisplacementMetres bounds the offset from the base. maxDetail, from 1 to 3, caps detail. The active tier depends on projected size and the rendering budget.",
+    "Within grain, seed makes placement repeatable, layoutVersion selects a distribution and density controls coverage from 0 to 1. cellMetres sets cell spacing. minDiameter, maxDiameter and maxHeight specify particle dimensions in metres. minAspect controls proportions and microShadowStrength controls microshadow intensity.",
+    "appearance varies pattern and tint across physical scales, along with roughness and anisotropy. coating adds surface treatments such as dust or wetness. In normalHeight, fineRelief adds small-scale relief with adjustable amplitude and subdivisions along U and V. The transmission block is available for normal at maxDetail = 1 and controls thickness, absorption and refractive index.",
+    "Choose resolution from the smallest feature you want to resolve. CPU height reconstruction currently takes a working tile of 2–512 texels per axis. Larger sources need a suitable mip level or height prepared offline. Explicit GPU height in normalHeight supports 2–2048 texels per axis. The granular substrate tops out at 512. Albedo has a separate resolution budget.",
+    "On the spruce cone, geometry defines the scale edge. Three procedural 1024 × 1024 maps supply pigment, normals and height over a 16 × 16 mm repeat. Roughness is 0.84 and metallic is 0. Displacement is bounded at ±0.063 mm for spruce and ±0.11 mm for pine. One texel spans 15.6 µm, so a 0.1 mm groove gets about six texels. Stretch the same image over 25 cm and each texel spans 0.244 mm, too wide to resolve the groove."
+  ],
+  "status": "experimental",
+  "verified": "Параметры сверены с импортёром и генератором материалов шишек. Кадр снят в нативном демо на Mac с Metal.",
+  "verifiedEn": "Settings were checked against the importer and the cone material generator. The image was captured in the native Metal demo on Mac.",
+  "limits": "Описана реализация ветки MACRO. Диапазоны разрешений приведены для конкретных способов построения рельефа.",
+  "limitsEn": "This describes the MACRO development branch. Resolution limits apply to the individual relief paths.",
+  "branch": "integration/pr276-macro-grass-20261202",
+  "commit": "9eca77116",
+  "author": "AIVERSE",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
+      "caption": "Чешуя еловой шишки в поле шириной 4 мм. Карта высот задаёт продольные гребни.",
+      "captionEn": "A spruce cone scale in a 4 mm field of view. The height map defines the longitudinal ridges."
+    }
+  ],
+  "links": [
+    {
+      "title": "Генератор материала шишки · Cone material generator",
+      "href": "https://github.com/chromealex/AIVERSE/blob/9eca77116a306fad1e0fc2ea9223a1d1bbf55bab/tools/renderbench/terra_cone_material.py"
+    }
+  ]
+}

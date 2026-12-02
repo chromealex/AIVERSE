@@ -1,7 +1,7 @@
 // CPU snapshot regression: no graphics device or simulation mutation.
 #include "engine/view/game/GamePlanetFlora.h"
-#include "aiverselib/world/PlanetConsequenceOwner.h"
-#include "aiverselib/world/EvolvePlanetDeadwood.h"
+#include "engine/world/PlanetConsequenceOwner.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>

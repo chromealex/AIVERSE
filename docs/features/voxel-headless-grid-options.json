@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "id": "voxel-headless-grid-options",
+  "owner": "build",
+  "changed_paths": [
+    "apps/headless/main.cpp",
+    "engine/voxel/CMakeLists.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Integrated and reviewed the source change from PR #282 at e68d7b636.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The command dispatch reads the existing GameCore::systems accessor.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The new guards run outside the per-tick simulation loop and return before unsupported grid traversal.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "The author ran voxel_bot_match, voxel_bot_match_dump and voxel_bench_refused on Linux x64; all three passed. Voxel sandbox remains in the cross-platform checksum workload, including matches reaching the time limit. Crash fixes under the covered paths require a manifest and handoff.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "voxel_bot_match, voxel_bot_match_dump and voxel_bench_refused passed on Mac.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
+      "evidence": [
+        "docs/evidence/dec02-main-delivery-mac.json",
+        "docs/agent-handoffs/dec02-integrated-mac.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The delivery record describes the corrected behavior and its platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/voxel-headless-grid-options-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/dec02-main-delivery-mac.json"
+  ]
+}

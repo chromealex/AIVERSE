@@ -11,7 +11,7 @@
 // - Aircraft step: lift and drag from angle of attack with a stall curve, control surfaces (elevator, aileron,
 //   rudder), thrust, gravity; integrates pitch, roll, yaw and velocity. Arcade aircraft stay in vehicle-controllers.
 // Fixed math, fixed dt; record kinds 220 (BoatState) and 221 (AircraftState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 struct HullBlock {int64_t id=0;Vec3 position{};Fixed mass=100_fx,volume=Fixed::fromRatio(1,4);};   // volume in m^3 of displacement
 struct Hull {Fixed mass{};Vec3 centerOfMass{};Fixed inertia{};std::vector<Vec3> points;std::vector<Fixed> pointVolume;};

@@ -3,7 +3,7 @@
 // EVOLVE stores an independent long-term progression state on selected regions.
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "WorldProcesses.h"
+#include "engine/world/WorldProcesses.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>

@@ -1,12 +1,12 @@
 // Coordinate adapter for the existing TerraWeave forest lifecycle.
 // Only rooted, explicitly mapped trees/shrubs; no cosmetic grass ECS.
 #pragma once
-#include "EvolvePlanetRootSupport.h"
+#include "engine/world/EvolvePlanetRootSupport.h"
 #include "EvolvePlanetRootClimate.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
 #include "engine/world/TerraWeaveForestDeadwood.h"
-#include "EvolvePlanetDeadwood.h"
+#include "engine/world/EvolvePlanetDeadwood.h"
 #include <map>
 #include <set>
 namespace aiverse::evolve {

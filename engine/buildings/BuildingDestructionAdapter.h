@@ -6,7 +6,7 @@
 #include "engine/systems/BuildingStructureGraph.h"
 #include "engine/core/Archive.h"
 #include "engine/core/Hash.h"
-#include <aiverselib/mechanics/StructureDestruction.h>
+#include <engine/mechanics/StructureDestruction.h>
 #include <optional>
 #include <set>
 #include <span>

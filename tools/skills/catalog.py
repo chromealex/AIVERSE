@@ -372,23 +372,23 @@ def generate():
     # Gameplay recipes have runtime=none: do NOT invent a CMake library per
     # skill or pull Box3D/PHYSIS/TerraWeave into unrelated games.
     world_process_skills=[
-        ('aiverse-world-processes','Route ten genre-neutral ECS world mechanics to existing owners','WorldProcesses.h',[]),
-        ('aiverse-echo','ECHO hearing zones, portals and gameplay acoustic perception','EchoEcs.h',['aiverse-world-processes']),
-        ('aiverse-fracture','FRACTURE support bonds, collapse events and PHYSIS bridge','FractureEcs.h',['aiverse-world-processes']),
-        ('aiverse-aether','AETHER gas diffusion, smoke, ventilation and PHYSIS fire coupling','AetherEcs.h',['aiverse-world-processes']),
-        ('aiverse-morph','MORPH deformable nodes, springs and Box3D/Renderer3D adapters','MorphEcs.h',['aiverse-world-processes']),
-        ('aiverse-crowd','CROWD slot assignment, local avoidance and native NavMesh routes','CrowdEcs.h',['aiverse-world-processes']),
-        ('aiverse-imprint','IMPRINT persistent trails, scent and movement-driven trace cells','ImprintEcs.h',['aiverse-world-processes']),
-        ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','CircuitEcs.h',['aiverse-world-processes']),
-        ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','GranularEcs.h',['aiverse-world-processes']),
-        ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','EvolveEcs.h',['aiverse-world-processes']),
-        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','SocietyEcs.h',['aiverse-world-processes']),
+        ('aiverse-world-processes','Route ten genre-neutral ECS world mechanics to existing owners','engine/world/WorldProcesses.h',[]),
+        ('aiverse-echo','ECHO hearing zones, portals and gameplay acoustic perception','libraries/include/aiverselib/world/EchoEcs.h',['aiverse-world-processes']),
+        ('aiverse-fracture','FRACTURE support bonds, collapse events and PHYSIS bridge','engine/world/FractureEcs.h',['aiverse-world-processes']),
+        ('aiverse-aether','AETHER gas diffusion, smoke, ventilation and PHYSIS fire coupling','libraries/include/aiverselib/world/AetherEcs.h',['aiverse-world-processes']),
+        ('aiverse-morph','MORPH deformable nodes, springs and Box3D/Renderer3D adapters','engine/world/MorphEcs.h',['aiverse-world-processes']),
+        ('aiverse-crowd','CROWD slot assignment, local avoidance and native NavMesh routes','libraries/include/aiverselib/world/CrowdEcs.h',['aiverse-world-processes']),
+        ('aiverse-imprint','IMPRINT persistent trails, scent and movement-driven trace cells','libraries/include/aiverselib/world/ImprintEcs.h',['aiverse-world-processes']),
+        ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','libraries/include/aiverselib/world/CircuitEcs.h',['aiverse-world-processes']),
+        ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','libraries/include/aiverselib/world/GranularEcs.h',['aiverse-world-processes']),
+        ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','libraries/include/aiverselib/world/EvolveEcs.h',['aiverse-world-processes']),
+        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
     ]
     for name,summary,source,deps in world_process_skills:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='gameplay',
             summary=summary,side='tools',runtime='none',target=None,
             dependencies=deps,backendDependencies=[],
-            source='libraries/include/aiverselib/world/'+source))
+            source=source))
     for name,summary,source in WORKFLOWS:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='workflow',summary=summary,
             side='tools',runtime='none',target=None,dependencies=[],backendDependencies=[],source=source))

@@ -10,7 +10,7 @@
 // - Factions and elections: approval per faction from their policy preferences, taxes and service levels; an election
 //   every N days returns the winner by weighted approval; policies (edicts) toggle effects and upkeep.
 // Integer math (money in cents, rates in milli), ascending ids; record kind 214 (CityState).
-#include "PolicyCommon.h"
+#include "engine/mechanics/PolicyCommon.h"
 namespace aiverse::lib::mechanics {
 enum class ZoneType:uint8_t {None,Residential,Commercial,Industrial,Office};
 inline constexpr int kZoneTypes=5,kIncomeClasses=3;

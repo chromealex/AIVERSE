@@ -2,7 +2,7 @@
 // GameCore Surface remain the owners. No parallel terrain or movement store.
 #pragma once
 #include "ImprintTrails.h"
-#include "WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/game/Components.h"
 #include <map>

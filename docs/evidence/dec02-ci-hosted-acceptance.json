@@ -1,0 +1,11 @@
+{
+  "sha": "6a4b13807c6c9883088626d0686240a6aff12949",
+  "argv": [
+    "bash",
+    "-ec",
+    "python3 tests/meta/local_match.py && gh run view 46941562902 --exit-status && gh api repos/chromealex/AIVERSE/actions/jobs/143668243383 --jq .conclusion | grep -x success && gh api repos/chromealex/AIVERSE/actions/jobs/143651841349 --jq .conclusion | grep -x success"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/dec02-ci-hosted-acceptance.log.txt",
+  "sha256": "c53765ba69a594b33868b10b9a8bb30f4eb93eda63d84809dbe01890b4713626"
+}

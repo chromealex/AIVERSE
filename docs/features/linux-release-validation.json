@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "linux-release-validation",
+  "owner": "build",
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    "CMakeLists.txt",
+    "tools/release/test_release.py",
+    "tests/libraries/CMakeLists.txt",
+    "examples/native/strategy/SessionProbe.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process. The standalone CTest consumer links its snapshot-delta target directly. The native session example uses the actor rule block expected by the authority server.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fixture follows the external package catalog selected at configure time.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no native_api feature.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no skill feature.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no mcp feature.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no studio feature.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no inspector feature.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no persistence feature.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no graphs feature.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no performance feature.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "The packaging path was exercised end to end with the native Mac binary. Linux ARM ray-query acceptance is pending.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The package test uses its installed template catalog. The arm64 diagnostic uses GDB only after the selected CTest case fails.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The packaged MCP server initialized and answered requests without an editor.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no examples feature.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Maintainer-approved aggregate acceptance across Mac attempts, local match tests, and hosted Linux runs. Both Mac exceptions are documented.",
+      "evidence": [
+        "docs/evidence/dec02-ci-hosted-acceptance.json",
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff distinguishes local packaging coverage from Linux Vulkan driver acceptance.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The test docstring documents the external template argument and resource lookup.",
+      "evidence": [
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "This change validates the existing tools-only package and adds CI diagnostics. It introduces no publishing feature.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/dec02-ci-hosted-acceptance.json"
+  ]
+}

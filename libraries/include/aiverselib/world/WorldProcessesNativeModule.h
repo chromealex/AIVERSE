@@ -7,7 +7,7 @@
 #include "CrowdGameCoreSurface.h"
 #include "EvolveSurfaceRegions.h"
 #include "GranularSurfaceField.h"
-#include "MorphPhysisGravity.h"
+#include "engine/world/MorphPhysisGravity.h"
 #include "AetherPhysisStratification.h"
 #include "WorldProcessesPlanetBankPipeline.h"
 #include "WorldProcessesPlanetForestPipeline.h"

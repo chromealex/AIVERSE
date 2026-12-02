@@ -1,11 +1,11 @@
 // Later batches of policy_mechanics_tests.cpp (included after CHECK/roundtrip).
 #include <aiverselib/mechanics/ItemAffixes.h>
 #include <aiverselib/mechanics/QuestJournal.h>
-#include <aiverselib/mechanics/WoundsDisease.h>
+#include <engine/mechanics/WoundsDisease.h>
 #include <aiverselib/mechanics/HerdsTaming.h>
 #include <aiverselib/mechanics/ColonistRelations.h>
 #include <aiverselib/mechanics/UtilityNetworks.h>
-#include <aiverselib/mechanics/Railways.h>
+#include <engine/mechanics/Railways.h>
 #include "policy_mechanics_batch3.inc"
 
 inline void affixes(){

@@ -876,7 +876,7 @@ void matchObjectives(const std::string& root){objectives::zones();objectives::pa
 // ---- Stealth and senses (stealth-senses package).
 #include <aiverselib/mechanics/SensesConfigured.h>
 #include <aiverselib/mechanics/SensesData.h>
-#include <aiverselib/mechanics/SensesPersistence.h>
+#include <engine/mechanics/SensesPersistence.h>
 // Brace initializers contain commas, so the checks forward variadic arguments.
 #define SCHECK(...) CHECK((__VA_ARGS__))
 namespace senses {

@@ -1,7 +1,7 @@
 // ECHO live observations only. Never rerun propagation or infer a physical sound path.
 #pragma once
 #include "aiverselib/world/EchoEcs.h"
-#include "aiverselib/world/WorldProcessSurfaceFrame.h"
+#include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
 #include <algorithm>

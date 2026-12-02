@@ -2,8 +2,8 @@
 // No engine/physics dependency from libraries/. Box3D remains the sole
 // rigid-body/contact solver; MORPH only owns quantized deformable offsets.
 #pragma once
-#include "aiverselib/world/MorphEcs.h"
-#include "aiverselib/world/MorphPhysisGravity.h"
+#include "engine/world/MorphEcs.h"
+#include "engine/world/MorphPhysisGravity.h"
 #include "engine/physics/PhysisBox3D.h"
 #include "engine/physics/Scene.h"
 #include <algorithm>

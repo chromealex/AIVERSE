@@ -2535,7 +2535,13 @@ void Renderer3D::closeSections() {
     std::string line;
     char buf[96];
     for (const auto& s : renderSections_) if (s.ms >= 1.0) { std::snprintf(buf, sizeof buf, "%s%s %.1f", line.empty() ? "" : " | ", s.name, s.ms); line += buf; }
-    std::fprintf(stderr, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
+#ifdef __EMSCRIPTEN__
+    // Emscripten maps stderr to console.error. Frame timings are profiler output.
+    std::FILE* timingStream = stdout;
+#else
+    std::FILE* timingStream = stderr;
+#endif
+    std::fprintf(timingStream, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
 }
 bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     if(!it.waterFlow.validForReplay())return false;

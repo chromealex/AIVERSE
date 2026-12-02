@@ -10,7 +10,7 @@ Quantized deformable nodes, springs and physics impacts presented through the ex
 Typical requests: soft-body deformation, springs, model bending, contact-driven shape changes. Use this skill only for this mechanic; for multi-system orchestration see `skills/world/aiverse-world-processes/SKILL.md`.
 
 ## Canonical code and API
-- **Gameplay headers:** `libraries/include/aiverselib/world/MorphEcs.h`.
+- **Gameplay headers:** `engine/world/MorphEcs.h`.
 - **Authoritative ECS:** `morph::Node, Spring, Force, Impact`.
 - **Lifecycle:** `aiverse::morph::install(sim)`; per-tick behavior: `morph::advance(world,tick)`. Install once in the authoritative `Simulation::setup` phase, before the persistence registry seals; don't install the same system twice via suite and direct calls.
 - **CMake target:** no dedicated `AIVERSE::lib_*` target for this skill. This is an opt-in existing-native-module gameplay recipe (`runtime: none` in `skills/catalog.json`). The actual project links its established `AIVERSE::libraries` and any optional host owners (Box3D, Renderer3D, PHYSIS, TerraWeave) only when needed.
@@ -19,7 +19,7 @@ Typical requests: soft-body deformation, springs, model bending, contact-driven 
 
 ## Minimal C++20 usage pattern
 ```cpp
-#include "aiverselib/world/MorphEcs.h"
+#include "engine/world/MorphEcs.h"
 aiverse::morph::install(sim);
 // Nodes/Springs/Forces belong to World. At the fixed ECS barrier:
 // morph::enqueueImpact(world,node,scheduledTick,impulseX,impulseY,impulseZ);

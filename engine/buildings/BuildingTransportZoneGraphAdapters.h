@@ -5,8 +5,8 @@
 #include "engine/buildings/BuildingGraphChanges.h"
 #include "engine/game/MapGrid.h"
 #include "engine/data/Json.h"
-#include <aiverselib/strategy/ZoneGraph.h>
-#include <aiverselib/mechanics/Railways.h>
+#include <engine/strategy/ZoneGraph.h>
+#include <engine/mechanics/Railways.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

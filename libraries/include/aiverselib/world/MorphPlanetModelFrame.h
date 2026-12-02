@@ -1,7 +1,7 @@
 // Strict native model-frame binding for planetary MORPH. No render or
 // physics dependency; reuse the existing persistent GravityBinding units.
 #pragma once
-#include "MorphPhysisGravity.h"
+#include "engine/world/MorphPhysisGravity.h"
 #include <string_view>
 
 namespace aiverse::morph {

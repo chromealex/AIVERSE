@@ -1,0 +1,20 @@
+Local match issuance: identity, rotation, capacity, expiry, revocation, private export OK
+
+✓ codex/dec02-session-verification CI · 46941562902
+Triggered via workflow_dispatch about 1 hour ago
+
+JOBS
+✓ Genre libraries, native exports and local sessions in 54m49s (ID 143677229943)
+
+ANNOTATIONS
+! Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+Genre libraries, native exports and local sessions: .github#2
+
+
+ARTIFACTS
+local-meta-acceptance
+
+For more information about the job, try: gh run view --job=143677229943
+View this run on GitHub: https://github.com/chromealex/AIVERSE/actions/runs/46941562902
+success
+success
