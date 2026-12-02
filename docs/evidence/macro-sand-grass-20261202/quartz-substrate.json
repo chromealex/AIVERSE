@@ -1,0 +1,223 @@
+{
+  "authoring": "ebb0972b22a0c2f9324aeb1667e88b3189a55ce1",
+  "nearField": "82f4431f6c8fb7703da4d84a0c47ba41dabfcadb",
+  "physical": {
+    "tileMetres": [
+      0.03125,
+      0.03125
+    ],
+    "measuredHeightRangeMicrometres": [
+      -18.117647,
+      28.0
+    ],
+    "macroGrainHeightMicrometres": 220,
+    "maximumCombinedDisplacementMicrometres": 420,
+    "mapHashes": {
+      "height": "6d66f890a7d937ef954bae80e22b5ce96737fdfcc66ac085cb592c9b712a1a59",
+      "normal": "9c23c7c7b1f3dcfe6adad5e2714d636429213e347fa2197234ecab54d2e372eb",
+      "albedo": "d16279d8b362a56282fe7246b56ca70e307982f386bf35f6010563319cd19589",
+      "orm": "9466560e785e554ca7db09126ed74d17bf5915db83c28ea5d92b6cda5d02416c"
+    }
+  },
+  "device": "Metal, Apple M3 Ultra, 1920x1080",
+  "pairedCaptureSettings": {
+    "freezeTime": 0,
+    "profile": "hdr",
+    "warmup": 50,
+    "samples": 30,
+    "centreRoi": [
+      720,
+      380,
+      1240,
+      790
+    ]
+  },
+  "captures": {
+    "quartz2": {
+      "camera": {
+        "name": "quartz2",
+        "eye": [
+          0,
+          0.002,
+          0.1007
+        ],
+        "target": [
+          0,
+          0,
+          0.1
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.36667448405253283,
+        "meanAbsRgb": 2.711984052532833
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          -0.5233818011257035,
+          -0.6155816135084428,
+          -0.7325093808630394
+        ],
+        "edgeStrengthRatio": 1.0052452896176105,
+        "darkContourCoverage": [
+          0.21247185741088181,
+          0.21043621013133207
+        ]
+      }
+    },
+    "quartz8": {
+      "camera": {
+        "name": "quartz8",
+        "eye": [
+          0,
+          0.008,
+          0.103
+        ],
+        "target": [
+          0,
+          0,
+          0.1
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.3977204502814259,
+        "meanAbsRgb": 4.724618511569731
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          0.3767448405253283,
+          0.2567917448405253,
+          0.0726313320825516
+        ],
+        "edgeStrengthRatio": 0.9951353002517459,
+        "darkContourCoverage": [
+          0.1728986866791745,
+          0.1703048780487805
+        ]
+      }
+    },
+    "grazing": {
+      "camera": {
+        "name": "grazing",
+        "eye": [
+          0.04,
+          0.0012,
+          0.103
+        ],
+        "target": [
+          0,
+          0,
+          0.045
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.0,
+        "meanAbsRgb": 0.0
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          0.016862101313320825,
+          0.08421669793621013,
+          0.15366791744840524
+        ],
+        "edgeStrengthRatio": 0.957063680358253,
+        "darkContourCoverage": [
+          0.29892589118198876,
+          0.30073170731707316
+        ]
+      }
+    }
+  },
+  "performance": {
+    "method": "same terrain, only quartz profile/height toggled, ABBA, 50 warmup + 60 sampled frames, median and p95 in milliseconds",
+    "initial2x2": {
+      "legacy-flat": [
+        [
+          7.47,
+          8.12
+        ],
+        [
+          7.42,
+          8.188
+        ]
+      ],
+      "sediment-flat": [
+        [
+          18.068,
+          20.454
+        ],
+        [
+          18.062,
+          20.644
+        ]
+      ],
+      "legacy-height": [
+        [
+          24.306,
+          27.299
+        ],
+        [
+          23.667,
+          27.052
+        ]
+      ],
+      "sediment-height": [
+        [
+          28.878,
+          32.062
+        ],
+        [
+          28.512,
+          32.784
+        ]
+      ]
+    },
+    "filtered2x2": {
+      "legacy-flat": [
+        [
+          7.123,
+          7.749
+        ],
+        [
+          7.725,
+          8.526
+        ]
+      ],
+      "sediment-flat": [
+        [
+          5.788,
+          6.397
+        ],
+        [
+          6.038,
+          6.695
+        ]
+      ],
+      "legacy-height": [
+        [
+          22.941,
+          26.204
+        ],
+        [
+          23.429,
+          26.486
+        ]
+      ],
+      "sediment-height": [
+        [
+          20.141,
+          22.467
+        ],
+        [
+          19.84,
+          21.599
+        ]
+      ]
+    }
+  }
+}
