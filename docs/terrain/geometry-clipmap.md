@@ -2158,6 +2158,8 @@ The direct near masked terrain can explicitly request displaced receivers. Both 
 
 ## Stage 6c7k12i2 — checked ModelDraw displaced receivers
 
+Camera-local appearance stage: carry the signed global pigment lattice cell and fractional phase independently from local geometry. Preserve authored directional and sediment bases and the existing procedural pigment function.
+
 Native pixel acceptance in progress: read scene D32, independent material and surface D32, linear albedo/metallic and signed normal/roughness on the actual mixed-host frame.
 
 Stage 6c7k12i2: explicit retained rigid ModelDraw MACRO2/standalone/composite MACRO3 displaced receivers, exact selected direct ModelItems and same camera/U6/geometry/material proof across colour/albedo/normal, shared roughness AA, checked group failure gate; native pixel parity and production activation pending.
