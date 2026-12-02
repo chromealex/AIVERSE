@@ -1159,7 +1159,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         secondDraw.world=mat4::translate({.04f,0,0});
         const std::array<ModelDraw,1> extras{{secondDraw}};
         auto multiCamera=perspectiveCam;multiCamera.target.x=.02f;
-        auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/512.f;multiMoved.target.z+=.0000002f;
+        // Move enough to change quantized half-float history on both CPU architectures.
+        auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/32.f;multiMoved.target.z+=.0000002f;
         constexpr uint64_t multiView=749,multiCold=750;
         const auto multi=[&](uint64_t id,const char* label,const Camera& cam){
             return captureView(dev,renderer,prisma,*model,nullptr,cam,96,96,id,false,0,label,folder,false,false,
