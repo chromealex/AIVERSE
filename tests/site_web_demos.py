@@ -1,5 +1,7 @@
 """Verify first deployment and reuse of published binary and mixed-newline assets."""
 import hashlib
+import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/site'))
 from web_demos import copy_web_demos, unversioned_index, versioned_index
+from render import Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
 
 
 class WebDemoPublication(unittest.TestCase):
@@ -56,6 +59,38 @@ class WebDemoPublication(unittest.TestCase):
         self.assertIn('Module.setStatus("Error: "+(m||', text)
         self.assertEqual(versioned_index(page, files), versioned_index(page, files))
         self.assertEqual(unversioned_index(versioned_index(page, files)), page)
+
+
+class RoadmapSummary(unittest.TestCase):
+    def test_all_locales_keep_every_station_and_independent_captions(self):
+        root = Path(__file__).resolve().parents[1]
+        registry = json.loads((root / 'docs/devlog/systems.json').read_text(encoding='utf-8'))
+        systems = [s for s in registry['systems'] if s.get('flagship') and s.get('roadmap')]
+        self.assertTrue(systems)
+        for lang in SITE_LANGS:
+            with self.subTest(lang=lang):
+                strings = json.loads((root / 'site/i18n' / (lang + '.json')).read_text(encoding='utf-8'))
+                ctx = Ctx(lang, strings, SITE_LANGS)
+                result = roadmap_lines(systems, ctx)
+                rows = re.findall(r'<a class="ln" .*?</a>', result, re.S)
+                self.assertEqual(len(rows), len(systems))
+                for system, row in zip(systems, rows):
+                    items = sorted_roadmap(system['roadmap'])
+                    self.assertIn(f'href="roadmap.html#{esc(system["id"])}"', row)
+                    self.assertIn(f'--intervals:{max(len(items) - 1, 1)}', row)
+                    self.assertEqual(row.count('class="ln-st ln-'), len(items))
+                    self.assertEqual(row.count('class="ln-st ln-done"'), sum(it['status'] == 'done' for it in items))
+                    self.assertNotIn('class="ln-l"', row)
+                    self.assertNotIn('ln-now-m', row)
+                    self.assertIn('class="ln-labels"', row)
+                    # No summary label is a child of a station.
+                    self.assertNotRegex(row, r'class="ln-st [^"]+"[^>]*><i></i><span')
+                    for item in items:
+                        self.assertIn(f'title="{esc(ctx.loc(item, "title"))}"', row)
+                    current = next((it for it in items if it['status'] != 'done'), None)
+                    if current:
+                        self.assertIn('class="ln-caption ln-caption-current"', row)
+                        self.assertIn(esc(ctx.loc(current, 'title')), row)
 
 
 if __name__ == '__main__':
