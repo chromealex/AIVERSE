@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioMacroMaterialPatch.h"
+#include "engine/render/MacroAppearanceShared.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 
@@ -51,7 +52,7 @@ int main(){
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(hex,profile,&error)&&profile.grain.layoutVersion==8);
     const auto flake=edit(hex,R"({"grain.layoutVersion":9})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(flake,profile,&error)&&profile.grain.layoutVersion==9);
-    rejects(flake,R"({"grain.layoutVersion":10})");
+    rejects(flake,R"({"grain.layoutVersion":11})");
     rejects(flake,R"({"grain.minAspect":0.8})");
     rejects(pore,R"({"grain.maxDiameter":0.001})");
     rejects(fibre,R"({"appearance.pattern":"unknown"})");
