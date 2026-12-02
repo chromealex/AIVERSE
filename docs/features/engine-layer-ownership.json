@@ -197,14 +197,18 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All 35 headers reside in the engine layer. Consumers include the relocated paths.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The source and CMake layer checker reports zero violations with an empty allowlist.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -212,33 +216,35 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The generated skill catalog and strict skill audit resolve the relocated headers.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no mcp interface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no studio interface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no inspector interface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no persistence interface.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no graphs interface.",
       "evidence": []
     },
     "performance": {
@@ -252,18 +258,20 @@
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The game view target no longer adds the public library include directory.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no headless interface.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no examples interface.",
       "evidence": []
     },
     "tests": {
@@ -272,23 +280,32 @@
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The handoff identifies the implementation commit, verified catalogs and open validation.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The architecture handoff identifies the public path migration and its scope.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Header relocation preserves the existing runtime behavior and data formats. This migration adds no publishing interface.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-world-processes",
+      "aiverse-fracture",
+      "aiverse-morph",
+      "aiverse-voxel-world"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
