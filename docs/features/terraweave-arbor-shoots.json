@@ -128,10 +128,14 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Seed-cone gallery checked with desktop Metal and 16 views covering four species at 960×540 on physical iPhone 15 Pro. Other backend coverage belongs to the release matrix.",
+      "status": "pass",
+      "note": "The deterministic Arbor CPU suite executed on native macOS arm64, macOS x86_64 via Rosetta, Ubuntu x64 GCC (Actions 46938357172), Windows x64 MSVC Release (Actions 46943029789, 0.28 s), Android ARM64 on AOSP API 30, and pthread WebAssembly in desktop Chrome and Node. Visual evidence covers desktop Metal and 16 views on physical iPhone 15 Pro at 960×540. GPU rendering on Windows, Linux, Android and Web is outside these Arbor CPU runs.",
       "evidence": [
         "tests/terraweave_arbor_test.cpp",
+        "docs/evidence/terra-arbor-platform-dec02.json",
+        "docs/agent-handoffs/terra-clipmap-camera-local-pigment-dec02.md",
+        "docs/evidence/terra-caverns-arbor-windows-dec02.xml",
+        "docs/evidence/terra-seed-cones/platform/measurements.json",
         "docs/evidence/terra-seed-cones/platform/mac.jpg",
         "docs/evidence/terra-seed-cones/platform/iphone.jpg"
       ]
@@ -196,6 +200,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terra-cone-reference-native.json"
+    "docs/evidence/terra-cone-reference-native.json",
+    "docs/evidence/terra-arbor-platform-dec02.json"
   ]
 }
