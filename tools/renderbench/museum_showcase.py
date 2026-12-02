@@ -725,30 +725,30 @@ def build(with_strata=True):
 
     # --- halls: shells (door reveals come from museum_arch.portal), lamps, signs, content ---
     signs_text = {
-        "materials": ("Зал 1 · Материалы PBR", ["glTF metal/roughness, карты нормалей и ORM.",
-                      "Хром, золото, медь, лак, керамика, орех, сталь.", "Отражения моделей и SSR на полированном бетоне."], (230, 180, 90)),
-        "light": ("Зал 2 · Прямой свет Luma", ["GPU-освещение: до 4096 источников, GGX.", "Трассированные тени от каждой лампы:",
-                  "цветные тени смешиваются на стене и полу."], (120, 160, 255)),
-        "gi": ("Зал 3 · Динамический GI", ["LUMA: один отскок рассеянного света.", "Красная и зелёная стены окрашивают",
-               "белые блоки — классический Cornell box."], (220, 70, 60)),
-        "glass": ("Зал 4 · Стекло и отражения", ["Прозрачные материалы, френель,", "зеркала и экранные отражения (SSR).",
-                  "Цветное стекло на зеркальном полу."], (90, 200, 210)),
-        "strata": ("Зал 5 · STRATA и LOD", ["Виртуальная геометрия: скульптуры", "по 0,3–0,6 млн треугольников; галерея",
-                   "LOD — объекты на расстоянии от 2 до 35 м."], (180, 120, 255)),
-        "anim": ("Зал 6 · Анимация и стрельбище", ["Анимированные персонажи,", "огневой рубеж и тир на 30 м",
-                 "с боковыми стенами и пулеуловителем."], (240, 140, 60)),
-        "atrium": ("Атриум", ["Солнце через окулюс: объёмный свет.", "Дерево Arbor и трава TerraWeave.",
-                   "Пандус ведёт к пяти залам и террасе."], (120, 200, 120)),
-        "corridor": ("Коридор света · Luma", ["1000 движущихся цветных источников света:", "LumaWeave на GPU, точный расчёт каждого",
-                     "источника без шума; тени от 16 ламп по центру."], (255, 120, 40)),
-        "darkroom": ("Тёмная комната", ["Адаптация глаза (автоэкспозиция):", "зайдите — через пару секунд",
-                     "глаза привыкнут и проявятся детали; на выходе свет ослепит."], (150, 150, 170)),
-        "roofexit": ("Выход на крышу", ["Лестница ведёт на кровлю над атриумом.", "Физическое небо, облака, солнце",
-                     "и окрестности до горизонта."], (120, 190, 240)),
-        "sky": ("Крыша · Небо", ["Физическое небо и облака PRISMA.", "Окулюс внизу: свет в атриум.",
-                "Вокруг — плато и холмы до горизонта."], (120, 190, 240)),
-        "welcome": ("Музей AIVERSE", ["Клик — захват мыши, WASD — идти,", "Shift — бег, Space — прыжок,",
-                    "F — полёт (E/Q вверх/вниз), Esc — выход."], (240, 240, 240)),
+        "materials": ("Hall 1 · PBR Materials", ["glTF metallic-roughness, normal and ORM maps.",
+                      "Chrome, gold, copper, lacquer, ceramic, walnut and steel.", "Polished concrete reflects the exhibits using SSR."], (230, 180, 90)),
+        "light": ("Hall 2 · Luma Lighting", ["Up to 4,096 GPU lights with GGX shading.", "Each lamp casts a traced shadow.",
+                  "Their coloured shadows overlap on the walls and floor."], (120, 160, 255)),
+        "gi": ("Hall 3 · Dynamic GI", ["LUMA simulates one bounce of diffuse light.", "Light from the red and green walls tints",
+               "the white blocks in this Cornell box."], (220, 70, 60)),
+        "glass": ("Hall 4 · Glass and Mirrors", ["Transparent materials and Fresnel reflections.", "Mirrors and screen-space reflections (SSR).",
+                  "Tinted glass stands on a mirrored floor."], (90, 200, 210)),
+        "strata": ("Hall 5 · STRATA and LOD", ["Each virtual sculpture has 0.3–0.6 million triangles.", "In the gallery behind them, compare levels of detail",
+                   "at distances from 2 to 35 metres."], (180, 120, 255)),
+        "anim": ("Hall 6 · Animation and Range", ["See animated characters and their walking cycles.", "Beyond the firing line is a 30-metre range",
+                 "with side walls and a backstop."], (240, 140, 60)),
+        "atrium": ("Atrium", ["Sunbeams enter through the oculus.", "An Arbor oak grows among TerraWeave grasses.",
+                   "Follow the ramp to the halls and terrace."], (120, 200, 120)),
+        "corridor": ("Luma Light Corridor", ["1,000 moving coloured lights, evaluated on the GPU.", "LumaWeave computes each light without sampling noise.",
+                     "The 16 central lamps cast shadows."], (255, 120, 40)),
+        "darkroom": ("Dark Room", ["Step inside and give your eyes a few seconds to adjust.", "As exposure changes, dim details emerge.",
+                     "The atrium will look bright when you step back out."], (150, 150, 170)),
+        "roofexit": ("Roof Access", ["Take the stairs to the roof above the atrium.", "See the physical sky, clouds and sun,",
+                     "with hills stretching to the horizon."], (120, 190, 240)),
+        "sky": ("Rooftop Sky", ["PRISMA renders the sky and clouds.", "Look through the oculus into the atrium below.",
+                "The plateau and hills stretch to the horizon."], (120, 190, 240)),
+        "welcome": ("AIVERSE Museum", ["Click to capture the mouse. Use WASD to walk.", "Hold Shift to run. Press Space to jump.",
+                    "F to fly, E/Q to rise or descend, Esc to release."], (240, 240, 240)),
     }
 
     def sign(name, pos, facing_deg, scene=arch):
@@ -1297,7 +1297,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                             "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
                             "ambientStart": 30},
         # Far sun cascade re-rendered every 4th frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
-        "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096, "sunShadowCascade": 1000, "sunShadowCascadeRefresh": 4},
+        "look": {"shadowSoftness": 0.09, "shadowMapSize": 4096, "sunShadowCascade": 1000, "sunShadowCascadeRefresh": 4},
         "postfx": {
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
@@ -1341,7 +1341,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             ]
         },
         "materialQuality": "high",
-        "walk": {"start": [0.0, 0.05, 7.2], "yawDegrees": 180, "eyeHeight": 1.65, "walkSpeed": 3.2, "runSpeed": 6.5,
+        "walk": {"streamDuringStartup": True, "start": [0.0, 0.05, 7.2], "yawDegrees": 180, "eyeHeight": 1.65, "walkSpeed": 3.2, "runSpeed": 6.5,
                  # AIVERSE_WALK_AUTOPILOT=1 (run.command walktest): around the sign and the planter, up the ramp into hall 2.
                  "autopilot": {"waypoints": autopilot_route()},
                  # Light switches at every room entrance (interaction implemented by walk mode):

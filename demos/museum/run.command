@@ -1,16 +1,16 @@
 #!/bin/bash
 # AIVERSE museum: build renderbench (+ walking) and the TerraWeave exporter on KINGSTON, export the
 # atrium tree and grass, render every camera with Metal, then open the museum to walk around.
-#   ./run.command          build if needed, stills, then walk
+#   ./run.command          build if needed, then walk
 #   ./run.command walk     only walk        ./run.command stills   only stills
 #   ./run.command tour     camera tour      ./run.command video   tour rendered to an mp4
-#   ./run.command prepare  light cache + Metal shaders of the scene (done automatically before a walk)
+#   ./run.command prepare  light cache + Metal shaders of the scene (optional offline preparation)
 #        (a .mode file next to this script overrides the default)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 SCENE="$HERE/scene"
-MODE="${1:-all}"
+MODE="${1:-walk}"
 [ $# -eq 0 ] && [ -f "$HERE/.mode" ] && MODE="$(cat "$HERE/.mode")"
 
 K=""
@@ -164,7 +164,7 @@ PY
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
 # A cook pass is an ordinary run with AIVERSE_STRATA_COOK_REFRESH=1 (run_cam): it writes the cook of
 # every source it had to build straight into scene/strata/cooked (atomic per file, no rename step).
-if [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
+if [ "$MODE" != walk ] && [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
   echo "--- STRATA: cooking the cluster hierarchy (only missing or stale sources; a few minutes)"
   if [ -d "$SCENE/strata/cooked.tmp" ]; then   # an interrupted cook of the old two-step flow
     mkdir -p "$SCENE/strata/cooked"; mv "$SCENE/strata/cooked.tmp"/strata-*.stratack "$SCENE/strata/cooked/" 2>/dev/null; rmdir "$SCENE/strata/cooked.tmp" 2>/dev/null
@@ -244,7 +244,7 @@ fi
 # Prepare once per build / scene (museum_prepare.py): ONE loading pass that exits after the loading screen and
 # leaves the light cache, the Metal pipeline archive and the compiled Metal libraries in the scene, so the walk
 # (and a package made from this scene) starts warm. Again only when the binary or scene.json is newer.
-if [ "$MODE" = all ] || [ "$MODE" = walk ] || [ "$MODE" = prepare ]; then
+if [ "$MODE" = all ] || [ "$MODE" = prepare ]; then
   PKEY="$SCENE/.cache/prepare.key"   # scene.json content + binary: museum_terra.py rewrites scene.json every run
   KEY="$(cat "$SCENE/scene.json" "$BIN" | shasum -a 256 | cut -c1-64)"
   if [ "$MODE" = prepare ] || [ "$(cat "$PKEY" 2>/dev/null)" != "$KEY" ]; then
@@ -256,6 +256,7 @@ fi
 if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
   echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
   run_live --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
-  echo "exit $? walk"; strata_line "$CAP/walk.json"
+  result=$?; [ "$result" -eq 0 ] || exit "$result"
+  echo "exit $result walk"; strata_line "$CAP/walk.json"
 fi
 echo "=== finished $(date)"

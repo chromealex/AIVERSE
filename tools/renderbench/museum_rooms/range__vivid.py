@@ -32,7 +32,7 @@ WALK_CENTRE, WALK_AXES = (6.6, 2.7), (3.5, 1.95)
 
 # Four distinct humans: age (wrinkles, grey hair), skin tone (melanin), eye and hair colour.
 PORTRAITS = [
-    ("lena", "Лена, 27", "светлая кожа · голубые глаза · рыжие волосы",
+    ("lena", "Lena, 27", "Fair skin · blue eyes · red hair",
      {"preset": "neutral", "set": {"seed": 1101, "skin.melanin": 0.16, "skin.melaninColor": [0.62, 0.42, 0.33],
                                    "skin.hemoglobin": 0.55, "skin.wrinkleStrength": 0.05, "skin.oiliness": 0.22,
                                    "eyes.irisColor": [0.22, 0.42, 0.62], "eyes.pupil": 0.32,
@@ -40,21 +40,21 @@ PORTRAITS = [
                                    "groom.curl": 0.25, "groom.density": 0.8,
                                    "anatomy.jawWidth": 0.9, "anatomy.cheekFullness": 0.55, "anatomy.lipFullness": 0.62,
                                    "anatomy.eyeScale": 1.05}}),
-    ("kwame", "Кваме, 34", "тёмная кожа · карие глаза · короткие кудри",
+    ("kwame", "Kwame, 34", "Dark skin · brown eyes · short curls",
      {"preset": "warm", "set": {"seed": 2203, "skin.melanin": 0.86, "skin.melaninColor": [0.30, 0.17, 0.10],
                                 "skin.hemoglobin": 0.35, "skin.oiliness": 0.32, "skin.roughness": 0.38,
                                 "eyes.irisColor": [0.16, 0.08, 0.04], "groom.color": [0.03, 0.025, 0.02],
                                 "groom.melanin": 0.95, "groom.lengthMeters": 0.05, "groom.curl": 0.95,
                                 "groom.density": 0.9, "anatomy.jawWidth": 1.12, "anatomy.noseWidth": 0.72,
                                 "anatomy.lipFullness": 0.75, "anatomy.headWidth": 1.04}}),
-    ("mei", "Мэй, 45", "смуглая кожа · тёмно-карие глаза · длинные чёрные",
+    ("mei", "Mei, 45", "Tan skin · dark brown eyes · long black hair",
      {"preset": "cool", "set": {"seed": 3307, "skin.melanin": 0.45, "skin.melaninColor": [0.55, 0.38, 0.24],
                                 "skin.hemoglobin": 0.4, "skin.wrinkleStrength": 0.35,
                                 "eyes.irisColor": [0.10, 0.06, 0.035], "eyes.irisRadius": 0.58,
                                 "groom.color": [0.02, 0.018, 0.02], "groom.melanin": 0.98, "groom.lengthMeters": 0.5,
                                 "groom.curl": 0.02, "groom.density": 0.85, "anatomy.eyeSpacing": 0.42,
                                 "anatomy.noseLength": 0.38, "anatomy.cheekFullness": 0.6}}),
-    ("ivan", "Иван, 71", "морщины · серо-зелёные глаза · седые волосы",
+    ("ivan", "Ivan, 71", "Wrinkles · grey-green eyes · grey hair",
      {"preset": "neutral", "set": {"seed": 4409, "skin.melanin": 0.28, "skin.melaninColor": [0.58, 0.4, 0.3],
                                    "skin.hemoglobin": 0.5, "skin.wrinkleStrength": 0.95, "skin.roughness": 0.55,
                                    "skin.poreScale": 0.8, "eyes.irisColor": [0.30, 0.38, 0.30],
@@ -74,11 +74,11 @@ WALKERS = [
      {"top": [0.55, 0.12, 0.08], "bottom": [0.04, 0.04, 0.05], "shoes": [0.05, 0.05, 0.05]}, 0.5),
 ]
 
-SIGN = ("VIVID · цифровые люди",
-        ["Кожа: подповерхностное рассеяние, меланин и гемоглобин.",
-         "Глаза: склера, радужка и роговица; взгляд и моргание.",
-         "Волосы: карточки причёски; 52 мимических канала ARKit.",
-         "Справа: походка MotionWeave, IK стоп, смешивание клипов."],
+SIGN = ("VIVID · Digital Humans",
+        ["Skin uses subsurface scattering, melanin and haemoglobin.",
+         "Eyes have sclera, iris and cornea, with gaze and blinking.",
+         "Hair cards and 52 ARKit facial animation channels.",
+         "At right, MotionWeave blends walk clips with foot IK."],
         (230, 170, 120))
 
 
@@ -213,7 +213,7 @@ def build(hall, ctx):
             fu, fv = u + 0.47 * math.sin(math.radians(face)), v + 0.47 * math.cos(math.radians(face))
             name = pkg["name"].capitalize()
             _panel(ctx, f"vivid_{pkg['name']}", f"{name} · MetaHuman",
-                   ["Кожа, глаза, волосы: материалы VIVID", "51 ARKit-канал: моргание, взгляд, мимика",
+                   ["VIVID skin, eyes and hair materials", "51 ARKit channels for blinking, gaze and expressions",
                     "MetaHuman © Epic Games, Inc."],
                    (230, 170, 120), 0.40, 0.225, fu, 0.55, fv, face)
             stand = [round(x, 4) for x in ctx.local(u, PEDESTAL_H, v)]
@@ -239,11 +239,11 @@ def build(hall, ctx):
               "hall 6 walkers use the MotionWeave generated walk", file=sys.stderr)
     if clips:
         # The walkers move with real motion capture (credit required by the CMU database terms).
-        sign_lines[-1] = "Справа: походка — захват движения, ретаргет MotionWeave."
-        sign_lines.append("Походка: данные mocap.cs.cmu.edu (CMU, NSF EIA-0196217)")
+        sign_lines[-1] = "At right, MotionWeave retargets captured walks."
+        sign_lines.append("Walk data from mocap.cs.cmu.edu (CMU, NSF EIA-0196217)")
     if packages:
         # Credit for the MetaHuman characters (Epic Games MetaHuman licence) on the hall's main sign.
-        sign_lines.append("Персонажи MetaHuman © Epic Games, Inc.")
+        sign_lines.append("MetaHuman characters © Epic Games, Inc.")
     _panel(ctx, "vivid", SIGN[0], sign_lines, SIGN[2], 2.4, 1.35, cu, 2.78, -half + 0.05, 0.0)
 
     # No new point lights (the museum is at the 32-light grid maximum). The hall's own front-left light

@@ -347,11 +347,6 @@ def add_sign(ctx, name, png, u, y, v, extra_yaw, w, h):
 
 # ----------------------------------------------------------------------------------- hall content
 
-def ru(x):
-    """Russian decimal comma: 27.8 -> 27,8."""
-    return f"{x:g}".replace(".", ",")
-
-
 def plan_distances(depth):
     """Requested distances from the observation line, clipped to the hall (the last row moves to
     the back of the hall when 35 m does not fit)."""
@@ -388,7 +383,7 @@ def build(hall, ctx):
                                 "distance": dist, "position": pos, "yawDegrees": yaw, "persistentId": pid})
         # Distance plate at the left wall, facing the observation line.
         png = tex / f"lod_dist_{row}.png"
-        sign_png(png, f"{ru(dist)} м", [], (240, 200, 60), size=(600, 300))
+        sign_png(png, f"{dist:g} m", [], (240, 200, 60), size=(600, 300))
         add_sign(ctx, f"dist{row}", f"textures/{png.name}", u, 1.25, -half + 0.35, -90.0, 0.6, 0.3)
         ctx.add(f"RowLine_{row}", ctx.box(0.03, 0.006, 2 * half - 0.4), {"name": "LodRowLine", "color": (0.3, 0.3, 0.3),
                 "metal": 0.0, "rough": 0.8, "emissive": [0.6, 0.6, 0.65], "strength": 1.5}, u - 0.75, 0.003, 0.0, 0.0,
@@ -401,16 +396,16 @@ def build(hall, ctx):
     ctx.add("ObservationLine", ctx.box(0.06, 0.006, 2 * half - 0.4), {"name": "LodObservationLine", "color": (0.4, 0.3, 0.05),
             "metal": 0.0, "rough": 0.8, "emissive": [1.0, 0.75, 0.15], "strength": 3.0}, OBSERVATION_U, 0.003, 0.0, 0.0,
             collide=False, emissive=True)
-    sign_png(tex / "sign_lod_gallery.png", "Галерея LOD и автоLOD",
-             ["Одинаковые модели в " + ", ".join(ru(d) for d in distances[:-1]) + f" и {ru(distances[-1])} м от жёлтой линии.",
-              "АвтоLOD: цепочки meshoptimizer, плавный dither-переход.",
-              "STRATA: кластеры по размеру на экране, без скачков.",
-              "Крайняя левая статуя — без LOD, для сравнения.",
-              "Клавиша L — раскраска по уровню LOD."], (120, 220, 140))
+    sign_png(tex / "sign_lod_gallery.png", "LOD and AutoLOD Gallery",
+             ["Identical models stand " + ", ".join(f"{d:g}" for d in distances[:-1]) + f" and {distances[-1]:g} m from the yellow line.",
+              "AutoLOD blends meshoptimizer levels with dithering.",
+              "STRATA selects clusters by their size on screen.",
+              "The far-left statue keeps full detail for comparison.",
+              "Press L to colour the models by level of detail."], (120, 220, 140))
     add_sign(ctx, "lod_gallery", "textures/sign_lod_gallery.png", OBSERVATION_U - 0.4, 1.75, -half + 0.06, 0.0, 2.4, 1.35)
-    sign_png(tex / "sign_lod_legend.png", "L — уровни LOD",
-             ["LOD0 — полная детализация", "LOD1 — около 50 % треугольников", "LOD2 — около 25 %",
-              "LOD3 — около 12 %", "LOD4+ / STRATA: самые грубые кластеры", "Серый — у модели нет LOD"],
+    sign_png(tex / "sign_lod_legend.png", "L · Levels of Detail",
+             ["LOD0 · Full detail", "LOD1 · About 50% of the triangles", "LOD2 · About 25%",
+              "LOD3 · About 12%", "LOD4+ / STRATA · Coarsest clusters", "Grey · No LOD"],
              (240, 200, 60), swatches=LOD_COLORS)
     add_sign(ctx, "lod_legend", "textures/sign_lod_legend.png", OBSERVATION_U - 0.4, 1.75, half - 0.06, 180.0, 2.4, 1.35)
     # One light for the far half (the scene budget allows one more; the front is lit by the hall lights).

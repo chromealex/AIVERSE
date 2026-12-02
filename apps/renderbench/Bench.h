@@ -422,6 +422,7 @@ struct Bench {
         std::future<StaticLightGrid> gridJob;
     };
     std::unique_ptr<InitState> initState;
+    bool streamDuringStartup=false;
     bool splashWarmUp=false;   // the warm-up step runs (the loading screen hides it); off: frame 0 settles as before
     int interactiveDraws=0,exitAfterLoadFrames=0;
     double firstInteractiveSeconds=-1;   // process start .. first walking frame drawn (startup metric)
@@ -842,6 +843,7 @@ struct Bench {
             walk.initialize(config["walk"],collision,cameras.front().fovY);
             walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
             walkEye=walk.flyEye;
+            streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("AIVERSE_METAL_SOURCE_CAPTURE");
             report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
 #ifdef AIVERSE_BENCH_RANGE
             range.initialize(d,config,content.contentRoot);
@@ -1060,6 +1062,13 @@ struct Bench {
     bool warmUp(gfx::Device& d) {
         auto& st=*initState;
         if(!splashWarmUp)return true;
+        if(st.warmPhase==0 && streamDuringStartup) {
+            // The walk collision mesh and base scene are ready. Advance nearby exhibits on the
+            // normal streaming path while drawing the spawn view under the loading screen.
+            st.warmPhase=3;
+            st.warmStart=Clock::now();
+            st.warmStats=d.pipelineBuildStats();
+        }
         if(st.warmPhase==0) {
             bool settled;{auto scope=stalls.scope("init.settle");settled=streaming.settleStep(d,renderer,walkEye);}
             if(!settled){countShaderJobs(st);return false;}   // resident halls warm their pipelines: counted like the shaders below
@@ -1387,7 +1396,7 @@ struct Bench {
             if(terra.enabled){auto scope=stalls.scope("terra.update");
                 terra.update(d,streamEye);}   // async: Horizon bakes and forest chunks publish over frames (uploads need frame boundaries)
 #endif   // visible pages from last feedback -> disk -> atlas
-            if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
+            if(frame==0&&view<int(cameras.size())&&!streamDuringStartup)streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
                 const auto* c=streaming.cells.find(vivid.cell);

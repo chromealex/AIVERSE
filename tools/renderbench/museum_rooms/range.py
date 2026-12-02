@@ -159,9 +159,9 @@ def build(hall, ctx):
     for k, (v, lv, du) in enumerate(mats):
         ctx.add(f"WeaponMat{k}", ctx.box(du, 0.006, lv), {"name": "RangeMatRubber", "color": (0.03, 0.03, 0.032), "rough": 0.85},
                 cu, top + 0.003, v, 0, collide=False)
-    uri = sign_png(ctx, "range_keys", "Огневой рубеж",
-                   ["E — взять / положить оружие", "ЛКМ — выстрел · R — перезарядка",
-                    "Стрелять можно только у рубежа"], (230, 120, 60), size=(1200, 520), small=52, footer=False)
+    uri = sign_png(ctx, "range_keys", "Firing Line",
+                   ["E to pick up or return the pistol", "Left click to fire · R to reload",
+                    "Stay at the firing line to shoot"], (230, 120, 60), size=(1200, 520), small=52, footer=False)
     plaque = ctx.Tris()
     pw, ph, py = 1.0, 0.43, counter_h - 0.3
     # Facing -u (towards the shooter, who looks along +u: his right is +v).
@@ -173,10 +173,10 @@ def build(hall, ctx):
             emissive=True)
 
     # Scoreboard over the lane, facing the shooters: labels baked, digits drawn live (7 segments).
-    rows = [("ОЧКИ", "score"), ("ПОПАДАНИЯ", "hits"), ("ВЫСТРЕЛЫ", "shots"), ("ПАТРОНЫ", "ammo")]
+    rows = [("SCORE", "score"), ("HITS", "hits"), ("SHOTS", "shots"), ("AMMO", "ammo")]
     W, H = 1400, 700
     img = Image.new("RGB", (W, H), (10, 11, 13)); d = ImageDraw.Draw(img)
-    d.text((60, 40), "Стрельбище · 20 / 28 / 36 м", font=font(64, True), fill=(240, 240, 236))
+    d.text((60, 40), "Shooting Range · 20 / 28 / 36 m", font=font(64, True), fill=(240, 240, 236))
     for k, (label, _) in enumerate(rows):
         d.text((60, 175 + k * 125), label, font=font(58), fill=(190, 196, 204))
     img.save(ctx.textures / "sign_range_score.png", optimize=True)
@@ -203,9 +203,9 @@ def build(hall, ctx):
             lines += [f"«{wpn['title']}»", f"    {wpn['author']}"]
         else:
             lines.append(f"«{wpn['title']}» — {wpn['author']}")
-    lines += ["Лицензия CC BY 4.0, модели с sketchfab.com.", "Мишени реагируют на место попадания:",
-              "верх — падает, край — вращается, низ — качается."]
-    uri = sign_png(ctx, "range_credits", "Зал 6 · Стрельбище", lines, (230, 120, 60), size=(1800, 900), small=40)
+    lines += ["Models from Sketchfab, licensed under CC BY 4.0.", "The plates move differently depending on where they are hit.",
+              "Top: falls · edge: spins · bottom: swings."]
+    uri = sign_png(ctx, "range_credits", "Hall 6 · Shooting Range", lines, (230, 120, 60), size=(1800, 900), small=40)
     panel(ctx, "range_credits", uri, (10.2, 1.8, 5.95), -1, 2.6, 1.3, along="u")
 
     # Weapon placement on the counter (S coordinates of the mat centres, on the mat top).

@@ -36,8 +36,8 @@ geometry (degenerate and coplanar overlapping surfaces, walk steps/headroom, ocu
 
 Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON build with
 `-DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON`, builds `aiverse_renderbench` and
-`aiverse_terraweave_vegetation`, exports the tree and grass, cooks the STRATA hierarchy once
-(several minutes; later loads take under a second), renders the stills and opens the museum.
+`aiverse_terraweave_vegetation`, exports the tree and grass, opens the museum and streams the STRATA hierarchy as you approach it. Use `stills` for screenshots or
+`prepare` to warm the caches before a presentation.
 
 Loading: the window opens on the engine loading screen from its first frame — the AIVERSE logo on a
 dark background, the title, the stage of the real loading work (scene, exhibits, shadows, lighting,
