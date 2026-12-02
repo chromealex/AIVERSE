@@ -3,6 +3,9 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "tools/renderbench/terra_tree_materials.py",
+    "tests/vegetation/terra_tree_materials_test.py",
+    "docs/handoffs/pr276-arbor-materials.md",
     "docs/evidence/macro-sand-grass-20261202/close-particle-shoulder-performance.json",
     "docs/evidence/macro-sand-grass-20261202/close-particle-shoulder.webp",
     "docs/handoffs/pr276-close-seam-performance.md",
