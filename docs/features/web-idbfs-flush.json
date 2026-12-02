@@ -5,6 +5,7 @@
   "changed_paths": [
     "apps/client/ClientFx.cpp",
     "engine/platform/web/PlatformWeb.cpp",
+    "engine/render/Renderer3D.cpp",
     "platform/web/smoke.mjs"
   ],
   "traits": {
