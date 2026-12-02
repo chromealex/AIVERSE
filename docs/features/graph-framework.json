@@ -266,7 +266,12 @@
     "docs/agent-handoffs/feature-gate-stage83-material-quarantine-restore-2026-11-24.md",
     "docs/features/graph-framework.json",
     "apps/studio-web/src/graphs/GraphDiagnostics.tsx",
-    "docs/agent-handoffs/pr183-publication-integration-2026-11-25.md"
+    "docs/agent-handoffs/pr183-publication-integration-2026-11-25.md",
+    ".github/workflows/ci.yml",
+    "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
+    "docs/evidence/macro-graph-topology-scale-dec02.json",
+    "docs/evidence/macro-native-material-authoring.json",
+    "docs/agent-handoffs/macro-studio-metal-publication-20261202.md"
   ],
   "traits": {
     "editable": true,
@@ -276,9 +281,13 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Building owner and Stage 53-54 guarded graph writes plus planetary inspection are present in the integration staging tree. Building and Caverns owners are reconciled. A native Shader Graph panel save rejected the unchanged material_tint original after WebView converted its decimal numbers. Carry native originals through Studio and retest guarded edits.",
-      "evidence": []
+      "status": "pass",
+      "note": "Building owner and Stage 53-54 guarded graph writes plus planetary inspection are present in the integration staging tree. Building and Caverns owners are reconciled. A native Shader Graph panel save rejected the unchanged material_tint original after WebView converted its decimal numbers. Carry native originals through Studio and retest guarded edits.\n2026-12-02 integration: The native guarded Shader Graph save carries the exact original serialization through WKWebView. The StudioSession guard/round-trip and native MCP graph authoring/bake/readback pass, along with 114 graph UI cases.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/macro-native-material-authoring.json",
+        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md"
+      ]
     },
     "architecture": {
       "status": "pass",
@@ -359,9 +368,11 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation or actual verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pending implementation or actual verification.\n2026-12-02 integration: Sixty actual topology validations per size, including cycle detection at 128/1024/4096 nodes, measured p95 0.57/2.38/23.71 ms on this host. The report records observed JS heap deltas separately from latency.",
+      "evidence": [
+        "docs/evidence/macro-graph-topology-scale-dec02.json"
+      ]
     },
     "platforms": {
       "status": "not_run",

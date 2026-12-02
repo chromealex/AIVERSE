@@ -55,7 +55,8 @@
     "demos/material-effects/fx/unweighted.json",
     "demos/material-effects/fx/linear.json",
     "demos/material-effects/fx/display.json",
-    "skills/visuals/aiverse-spectrafx/SKILL.md"
+    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -84,12 +85,13 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve.",
+      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve.\n2026-12-02 integration: Renderer3D keeps the legacy additive draw contract. The native additive Metal frame covered SpectraFX billboard blending.",
       "evidence": [
         "engine/fx/FxEffect.h",
         "engine/fx/ParticleSystem.h",
         "tests/render/additive_blend_frame.cpp",
-        "docs/evidence/issues-additive-metal-20261127/result.json"
+        "docs/evidence/issues-additive-metal-20261127/result.json",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

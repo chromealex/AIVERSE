@@ -73,7 +73,8 @@
     "tools/renderbench/rt_debug_identify.py",
     "tools/renderbench/rt_reflection_energy.py",
     "tools/renderbench/rt_reflections.command",
-    "tools/renderbench/rt_reflections_scene.py"
+    "tools/renderbench/rt_reflections_scene.py",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": false,
@@ -100,11 +101,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.",
+      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.\n2026-12-02 integration: Reflection probe capture and the ray tracing scene contract passed. Existing reflection signatures and default material paths remain available.",
       "evidence": [
         "engine/render/RtReflections.h",
         "engine/render/Renderer3D.h",
-        "engine/gfx/Gfx.h"
+        "engine/gfx/Gfx.h",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {
