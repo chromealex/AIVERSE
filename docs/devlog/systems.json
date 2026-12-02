@@ -1476,6 +1476,12 @@
           "date": "2026-11-30",
           "title": "Ночное небо: звёзды, Млечный Путь и луна с фазами",
           "titleEn": "Night sky: stars, Milky Way and a phased moon"
+        },
+        {
+          "status": "in-progress",
+          "target": null,
+          "title": "Сократить время GPU на облачные тени в объёмных солнечных лучах",
+          "titleEn": "Reduce GPU time for cloud shadows in atmospheric shafts"
         }
       ],
       "taglineEn": "Post-processing and atmosphere",

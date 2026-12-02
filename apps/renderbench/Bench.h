@@ -57,6 +57,7 @@ struct Options {
     int warmup=90, samples=240, camera=-1;
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
+    bool benchmarkTour=false; // sample the complete route at fixed positions without per-frame readback
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
@@ -76,7 +77,7 @@ struct Options {
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
+            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -91,6 +92,8 @@ struct Options {
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
+        if(o.benchmarkTour&&(o.tourPath.empty()||!o.videoDir.empty()||o.previewSeconds>0))
+            throw std::runtime_error("--benchmark-tour requires --tour without --video or --preview-seconds");
         if(!o.tourPath.empty())o.camera=0;
         if(!o.videoDir.empty()&&(o.tourPath.empty()||o.walk))throw std::runtime_error("--video needs --tour (and no --walk)");
         if(!std::isfinite(o.videoFps)||o.videoFps<1||o.videoFps>240)throw std::runtime_error("--video-fps must be 1..240");
@@ -1064,7 +1067,9 @@ struct Bench {
         // Match the native three-frame timing queue. Explicit Luma/animated GI
         // synchronization is accounted separately from ordinary submission.
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
-        const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
+        const double fixedTourTime=options.benchmarkTour?double(options.previewSeconds)*
+            std::clamp(double(frame-options.warmup)/std::max(1,options.samples-1),0.,1.):0.;
+        const bool measuring=(options.previewSeconds<=0||options.benchmarkTour)&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
         const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
@@ -1096,6 +1101,7 @@ struct Bench {
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
+                    options.benchmarkTour?float(fixedTourTime+options.tourStart):
                     !options.videoDir.empty()?float(std::max(0,frame-options.warmup)/double(options.videoFps)+options.tourStart):
                     options.previewSeconds>0?(previewStart==Clock::time_point{}?float(options.tourStart):float(ms(previewStart,Clock::now())/1000.0+options.tourStart)):
                     float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
@@ -1121,7 +1127,7 @@ struct Bench {
         }
         if(frame==0&&view<int(cameras.size())){screen.reset();macroShadowAnchored=false;if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
-        const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
+        const double previewTime=options.benchmarkTour?fixedTourTime:!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
@@ -1365,12 +1371,18 @@ struct Bench {
                 r.set("nereidWaterResident",Json::number(int64_t(ws.resident)));
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
             }
+            if(options.benchmarkTour){
+                Json eye=Json::array();
+                const auto position=camera.eye();
+                for(float value:{position.x,position.y,position.z})eye.push(Json::number(value,8));
+                r.set("tourEye",eye);r.set("tourSeconds",Json::number(previewTime+options.tourStart,6));
+            }
             if(timed)tags.emplace(thisTag,rows.size());
             rows.push(std::move(r));
         }
         if(view<int(cameras.size())) {
             if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
-            if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
+            if(options.previewSeconds>0&&!options.benchmarkTour ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
         else if((tags.empty()&&(options.capture.empty()||captured))||++drain>120) {
             if(!tags.empty()||(!options.capture.empty()&&!captured))fail("GPU/capture completion timeout");else done=true;

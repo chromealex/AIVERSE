@@ -203,6 +203,11 @@ vec3 skyNight(vec3 d,float altitude,vec3 atmo,vec4 air,vec3 sun,vec3 sunLight,ve
 }
 )";
 inline const char* body=R"(
+    if(shaftGrid.w<0.0){
+        vec2 xz=shaftGrid.xy+(s-.5)*shaftGrid.z;
+        float tr=skyCloudSun(vec3(xz.x,layer.x,xz.y),sun.xyz,layer,vec4(0,0,weather.zw),budget.z);
+        RETURN(vec4(tr,tr,tr,1.0));
+    }
     // world.zw: UV offset of the scene depth when an earlier temporal resolve already unjittered the colour.
     vec2 uv=UV(s);vec4 center=COLOR(uv);float z=DEPTH(UV(s+world.zw));
     vec4 nh=invVP*vec4(s*2.0-1.0,1.0-px.w,1.0);
@@ -233,9 +238,9 @@ inline const char* body=R"(
             RETURN(vec4(surface*exp(-tau),center.a));
         }
     }
-    vec3 solar=sunColor.rgb*skySunTransmission(max(o.y,layer.x),sd,air);
+    vec3 solar=o.y<=layer.x?layerSolar:sunColor.rgb*skySunTransmission(o.y,sd,air);
     float sampleOffset=.2+.6*skyHash(vec3(floor(s/px.xy),0));
-    vec3 lunar=skyLunar(moon,moonLight,air,max(o.y,layer.x));
+    vec3 lunar=o.y<=layer.x?layerLunar:skyLunar(moon,moonLight,air,o.y);
     vec3 background=center.rgb;
     if(skyPixel){
         vec4 nh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,1.0-px.w,1.0);
@@ -253,12 +258,25 @@ inline const char* body=R"(
         float phase=skyPhase(dot(direction,sd),.65);
         for(int i=0;i<32;++i){if(float(i)>=budget.w)break;
             vec3 p=o+direction*((float(i)+.5)*ds);
-            float visibility=skyCloudSun(p,sd,layer,weather,budget.z);
+            float visibility=1.0;
             if(options.z>0.5){
                 vec3 wp=(p+vec3(0,world.y,0))/world.x;
                 vec4 lp=lightVP*vec4(wp,1);vec3 q=lp.xyz/lp.w;
                 vec2 suv=UV(q.xy*.5+.5);float sz=q.z/px.w+(px.w-1.0)/px.w;
                 if(min(suv.x,suv.y)>0.0&&max(suv.x,suv.y)<1.0&&sz>0.0&&sz<1.0)visibility*=SHADOW(suv,sz);
+            }
+            if(visibility>0.0){
+                bool sampled=false;
+                if(shaftGrid.w>0.0&&p.y<=layer.x&&layer.x+layer.y-p.y<50000.0*sd.y){
+                    vec2 entry=p.xz+sd.xz*((layer.x-p.y)/sd.y)+weather.xy;
+                    vec2 coord=.5+(entry-shaftGrid.xy)/shaftGrid.z;
+                    // Inside these centres the bilinear footprint is complete.
+                    const float edge=0.5/512.0;
+                    if(min(coord.x,coord.y)>=edge&&max(coord.x,coord.y)<=1.0-edge){
+                        visibility*=SHAFT_LIGHT(UV(coord));sampled=true;
+                    }
+                }
+                if(!sampled)visibility*=skyCloudSun(p,sd,layer,weather,budget.z);
             }
             float cloudTr=exp(-skyDensity(p,layer,weather)*weather.z*ds);
             rayCloudTransmit*=sqrt(cloudTr);
@@ -269,7 +287,7 @@ inline const char* body=R"(
         }
     }
     vec3 cloud=vec3(0);float transmit=1.0;
-    vec3 cloudAmbient=skyAtmosphere(vec3(0,layer.x,0),vec3(0,1,0),sd,air,budget.x)*sunColor.rgb*.65
+    vec3 cloudAmbient=ambientSky
         +night2.x*night2.w*vec3(.0012,.0018,.003)+lunar*vec3(.012,.016,.024);
     float moonPhaseCloud=.85*skyPhase(dot(direction,moon.xyz),sun.w)+.15*skyPhase(dot(direction,moon.xyz),-.2);
     bool moonClouds=dot(lunar,lunar)>1e-8&&moon.y>0.0;
