@@ -2,7 +2,7 @@
   "width": 1280,
   "height": 720,
   "fps": 24,
-  "frames": 2136,
+  "frames": 2270,
   "shots": [
     {
       "clip": "first/0.mp4",
@@ -10,78 +10,78 @@
       "frames": 120
     },
     {
-      "clip": "specimen-cut/leaf.mp4",
+      "clip": "atrium-in-place/leaf/leaf.mp4",
       "startFrame": 120,
-      "frames": 240
+      "frames": 288
     },
     {
-      "clip": "specimen-cut/grass.mp4",
-      "startFrame": 360,
-      "frames": 192
+      "clip": "atrium-in-place/grass/grass.mp4",
+      "startFrame": 408,
+      "frames": 242
     },
     {
-      "clip": "specimen-cut/soil.mp4",
-      "startFrame": 552,
-      "frames": 120
+      "clip": "atrium-in-place/soil/soil.mp4",
+      "startFrame": 650,
+      "frames": 156
     },
     {
       "clip": "rooms-final/0.mp4",
-      "startFrame": 672,
+      "startFrame": 806,
       "frames": 120
     },
     {
       "clip": "rooms-final/1.mp4",
-      "startFrame": 792,
+      "startFrame": 926,
       "frames": 144
     },
     {
       "clip": "rooms-final/2.mp4",
-      "startFrame": 936,
+      "startFrame": 1070,
       "frames": 120
     },
     {
       "clip": "rooms-final/3.mp4",
-      "startFrame": 1056,
+      "startFrame": 1190,
       "frames": 120
     },
     {
       "clip": "rooms-final/4.mp4",
-      "startFrame": 1176,
+      "startFrame": 1310,
       "frames": 120
     },
     {
       "clip": "rooms-final/5.mp4",
-      "startFrame": 1296,
+      "startFrame": 1430,
       "frames": 120
     },
     {
       "clip": "rooms-final/6.mp4",
-      "startFrame": 1416,
+      "startFrame": 1550,
       "frames": 120
     },
     {
       "clip": "rooms-final/7.mp4",
-      "startFrame": 1536,
+      "startFrame": 1670,
       "frames": 96
     },
     {
       "clip": "rooms-final/8.mp4",
-      "startFrame": 1632,
+      "startFrame": 1766,
       "frames": 96
     },
     {
       "clip": "rooms-final/9.mp4",
-      "startFrame": 1728,
+      "startFrame": 1862,
       "frames": 144
     },
     {
       "clip": "specimen-cut/weapons.mp4",
-      "startFrame": 1872,
+      "startFrame": 2006,
       "frames": 168
     },
     {
       "clip": "rooms-final/10.mp4",
-      "startFrame": 2040,
+      "startFrame": 2174,
       "frames": 96
     }
   ]

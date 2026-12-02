@@ -156,6 +156,7 @@ struct Bench {
     // Luma sources, published every frame from the frame clock (see draw()). An object or an array of
     // blocks (each with its own namespace, region, switch and streaming cell: one per room).
     std::vector<LumaLightChoreography> movingLights;
+    bool forwardMovingPointLights=false;
     size_t movingLightCount() const {size_t n=0;for(const auto& m:movingLights)n+=m.count();return n;}
     static constexpr uint32_t kVividStudioNamespace=0x56495644;   // 'VIVD': Luma keys (namespace << 32) | human * 4 + light
 #ifdef AIVERSE_BENCH_VIVID
@@ -942,6 +943,9 @@ struct Bench {
         // dynamic GI / Luma trace it, so build it here (the bake job builds it otherwise).
         if(!initState->collectShadows&&(config.has("dynamicGI")||config.has("luma")))additions.shadowGeometry.build();
         if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
+        forwardMovingPointLights=config.getBool("forwardMovingPointLights",false);
+        if(forwardMovingPointLights && (config.has("luma") || config.getBool("staticPointLightGrid",false)))
+            throw std::runtime_error("forwardMovingPointLights requires the forward lighting path");
         movingLights.clear();
         if(config["movingLights"].isArray()){
             std::set<uint32_t> spaces;
@@ -957,7 +961,7 @@ struct Bench {
             for(const auto& m:movingLights)if(m.count()&&m.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
         }
 #endif
-        // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
+        // Forward point lights are opt-in. The noLuma diagnostic keeps the default glow-only fallback.
         if(config.has("luma")) {
             // compose "staticGrid": the baked grid keeps the scene lights, Luma
             // shades only its dynamic sources (disjoint sets, see LumaHost.h).
@@ -1171,7 +1175,7 @@ struct Bench {
             report.set("reflectionProbes",Json::number(int64_t(renderer.reflectionProbes().size())));
         }
         configureRayTracing(d);
-        renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
+        renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!forwardMovingPointLights&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
         // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
         // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
         Json view=config;
@@ -1418,7 +1422,7 @@ struct Bench {
 #endif
     }
     void publishMovingLights(gfx::Device& d,const Camera& camera,float seconds) {
-        if(!movingLightTotal())return;   // Luma fallback (GL): glows only, no light
+        if(!movingLightTotal())return;
         movingFrame.clear();movingHalos.clear();
         publishVividStudioLights(camera);
         for(const auto& ml:movingLights){
@@ -1444,6 +1448,17 @@ struct Bench {
         if(level>0)ml.evaluate(seconds,level,movingFrame,&movingHalos);
         }
         for(const auto& h:movingHalos)renderer.lights.addHalo(h.position,h.size,h.color,h.alpha);
+        if(forwardMovingPointLights) {
+            for(const auto& source:movingFrame) {
+                if(source.castsShadows || (source.kind!=LumaLightKind::Point && source.kind!=LumaLightKind::Sphere))
+                    throw std::runtime_error("forwardMovingPointLights supports unshadowed point and sphere sources");
+                PointLight lamp;
+                lamp.pos=source.position;lamp.radius=source.radius;lamp.sourceRadius=source.sourceRadius;
+                lamp.color=source.color;lamp.intensity=source.intensity;
+                renderer.lights.add(lamp);
+            }
+            movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
+        }
         if(!luma.enabled)return;
         movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
         luma.setDynamicLights(std::move(movingFrame));movingFrame={};

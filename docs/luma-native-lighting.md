@@ -135,6 +135,12 @@ Moving lights: `engine/render/LumaLightChoreography.h` (recipe `"movingLights"`)
 travelling pulses, every light a pure function of time (fixed 1/fps steps in `--video`), keys
 `(namespace << 32) | index`. `LightSystem::addHalo` draws their glow sprites without adding light.
 
+For close-up captures with thin materials, Renderbench accepts
+`"forwardMovingPointLights": true` alongside `movingLights`. Use unshadowed
+point or spherical sources, omit the `luma` block and disable the static
+point-light grid. The ordinary forward material pass then evaluates the
+moving light against the surface normal and the subsurface thickness map.
+
 For a fixed linear fixture, set the group type to `tube` and give its two world-space endpoints
 in `from` and `to`. Each segment contributes one Luma tube. Its `radius` sets the reach from
 the axis and `sourceRadius` describes its luminous surface. Join short segments along a curve.
