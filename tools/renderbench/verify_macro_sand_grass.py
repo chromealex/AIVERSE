@@ -187,6 +187,11 @@ def check_tree(scene, model, recipe, manifest, array):
             # Every cross-section is sewn to both adjacent rows, with
             # opposite edge winding. Only the twig attachment is open.
             normals=array(attrs["NORMAL"])
+            tangents=array(attrs["TANGENT"])
+            require(np.allclose(np.linalg.norm(tangents[:,:3],axis=1),1.,atol=.001) and
+                    np.max(np.abs(np.sum(tangents[:,:3]*normals,axis=1)))<.001 and
+                    set(np.unique(tangents[:,3]))=={-1.,1.},
+                    "leaf tangent basis or underside handedness "+kind)
             tri=pos[verts].astype(float)
             face=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
             area=np.linalg.norm(face,axis=1)

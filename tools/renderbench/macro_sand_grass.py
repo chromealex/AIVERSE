@@ -526,7 +526,7 @@ def build(out, tree_species="apple", season="summer"):
             far_mesh=far_by_name[name]
             coarse=add_mesh(name+"_LOD1",far_mesh.arrays(),mat,far_mesh.colors)
             meshes[index]["extras"]=dict(aiverseLods=[dict(mesh=coarse,maxPixels=210)])
-    from terra_apple_geometry import load_terra_tree
+    from terra_apple_geometry import chart_tangents, load_terra_tree
     from terra_tree_materials import build_terra_sprig_material, build_terra_tree_materials
     botanical = load_terra_tree(tree_species, detail="hero")
     kinds = ("bark", "leaf", "leafLight", "leafMature")
@@ -573,6 +573,9 @@ def build(out, tree_species="apple", season="summer"):
         indices = np.asarray(part["indices"], dtype="<u4").reshape(-1)
         name = "Terra_"+tree_species.title()+"_"+kind
         mesh = add_mesh(name, (positions,normals,uv,indices), len(materials))
+        if kind.startswith("leaf"):
+            attrs=meshes[mesh]["primitives"][0]["attributes"]
+            attrs["TANGENT"]=push(chart_tangents(part),"VEC4",5126,34962)
         materials.append(mat)
         nodes.append(dict(name=name, mesh=mesh))
         tree_vertices.append(positions)

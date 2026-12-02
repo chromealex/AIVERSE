@@ -27,6 +27,31 @@ def group(p, n, uv, indices):
                 uv=np.asarray(uv, dtype="<f4"), indices=np.asarray(indices, dtype="<u4").reshape(-1, 3))
 
 
+def chart_tangents(part):
+    faces=part["indices"]
+    p=part["position"][faces].astype(float)
+    uv=part["uv"][faces].astype(float)
+    dp=p[:,1:]-p[:,:1]
+    duv=uv[:,1:]-uv[:,:1]
+    det=duv[:,0,0]*duv[:,1,1]-duv[:,1,0]*duv[:,0,1]
+    orient=np.sign(det)[:,None]
+    along=unit((dp[:,0]*duv[:,1,1,None]-dp[:,1]*duv[:,0,1,None])*orient)
+    up=unit((dp[:,1]*duv[:,0,0,None]-dp[:,0]*duv[:,1,0,None])*orient)
+    n=unit(part["normal"].astype(float))
+    tangent=np.zeros_like(n,dtype=float); bitangent=np.zeros_like(tangent)
+    for k in range(3):
+        a=unit(p[:,(k+1)%3]-p[:,k]);b=unit(p[:,(k+2)%3]-p[:,k])
+        angle=np.arccos(np.clip(np.sum(a*b,axis=1),-1.,1.))[:,None]
+        np.add.at(tangent,faces[:,k],angle*along)
+        np.add.at(bitangent,faces[:,k],angle*up)
+    tangent-=n*np.sum(n*tangent,axis=1)[:,None]
+    singular=np.linalg.norm(tangent,axis=1)<1.e-6
+    tangent[singular]=np.cross(np.eye(3)[np.argmin(abs(n[singular]),axis=1)],n[singular])
+    tangent=unit(tangent)
+    parity=np.where(np.sum(np.cross(n,tangent)*bitangent,axis=1)<0.,-1.,1.)
+    return np.column_stack((tangent,parity)).astype("<f4")
+
+
 def settle_root_flare(p, n, root):
     """Tuck the tips of the juvenile apple's basal buttresses into the soil."""
     trunk = p[root]
@@ -164,10 +189,14 @@ class Geometry:
         # blade. There is no transverse face, duplicated sleeve or internal cap.
         stem=-petiole/length
         levels=np.r_[stem,stem*.27,0.,.023,.053,.095,
-                     np.linspace(.15,.92,36 if species in ("maple","oak") else 12),.965,.985]
-        angles=np.array([1.,2.4,4.,5.6,7.,9.,10.4,12.,13.6,15.])*np.pi/8.
-        u,v=-np.cos(angles)/np.cos(np.pi/8.),np.sin(angles)
-        u[np.abs(u)<1e-10]=0.;v[np.abs(v)<1e-10]=0.
+                     np.linspace(.15,.92,44 if species in ("maple","oak","birch","willow") else 16),.965,.985]
+        # Pair a thin, rounded margin with interior samples on both faces.
+        # The blade's lighting stays independent of the side wall normal.
+        angles=np.deg2rad([8,22,42,66,90,114,138,158,172,
+                            188,202,222,246,270,294,318,338,352])
+        u,v=-np.cos(angles)/np.cos(angles[0]),np.sin(angles)
+        needle=species in ("fir","spruce","pine","larch")
+        from terra_tree_materials import leaf_edge_station
         grid=np.empty((len(levels),len(u),3))
         uv=np.empty((len(levels),len(u),2))
         for j,t in enumerate(levels):
@@ -179,21 +208,35 @@ class Geometry:
             span=stemWidth*(1.-morph(t/.17))+flare*width*envelope(species,blade)
             thin=morph((t+.018)/.23)
             halfDepth=size*((1.-thin)*.00046+thin*(.000065+.00012*(1.-blade)))
-            notch=np.zeros_like(u)
-            if np.sin(phase*3.1)>.38:
-                where=.26+.45*(.5+.5*np.sin(phase*2.7))
-                notch=(u*np.cos(phase)>0)*.145*np.exp(-((t-where)/.037)**2)
-            serration=(.027 if j%2 else 0.)*morph((t-.05)/.12)
-            x=span*u*(1.-(notch+serration)*abs(u)**3)
+            if needle:
+                halfDepth=(1.-thin)*stemWidth+thin*span*{"fir":.12,"spruce":.74,"pine":.47,"larch":.20}[species]
+            x=span*u
             bow=size*.0018*np.sin(np.pi*blade)*(1.-u*u)*thin
             twist=size*x/width*(.006*blade*np.sin(phase+blade)+.003*np.sin(2*np.pi*blade+phase))*thin
             edge=size*.0012*u*u*np.sin(blade*np.pi)*np.sin(12*blade+phase)*thin
             grid[j]=centre(t)+x[:,None]*side+(v*halfDepth+(bow+edge)*(1.-morph((blade-.94)/.045))+twist)[:,None]*normal
+            station=leaf_edge_station(species,blade)
+            shift=(station-blade)*length*abs(u)**1.4*(.16 if species=="maple" else .62)
+            if species=="maple":
+                # Rays from the midrib fan into each lobe, including the
+                # basal lobes that point back towards the petiole.
+                mid=np.interp(blade,[0,.15,.32,.49,.68,.77,.86,.93,1],
+                                     [0,.064,.11,.15,.21,.33,.51,.73,1])
+                shift=.40*length*((mid-blade)+(station-mid)*abs(u))*morph((blade-.04)/.21)
+            if species=="fir":
+                # A shallow emarginate tip: the two rounded shoulders extend
+                # beyond the central apex of the same continuous shell.
+                shift-=length*.014*morph((blade-.88)/.10)*(1.-morph(abs(x)/(width*.20)))
+            grid[j]+=shift[:,None]*forward
+            if species=="birch":
+                vein=blade-.20*abs(u)
+                pleat=width*.0045*np.sin(vein*13*np.pi)*np.sin(np.pi*blade)*abs(u)*thin
+                grid[j]+=pleat[:,None]*normal
             uv[j,:,0]=.5+x/width
             uv[j,:,1]=collar_v+(1.-collar_v)*t if t>=0 else collar_v*(1.-t/stem)
         # Opposite sides use the same material-space cell diagonal. This
         # keeps folded thin sheets nested even where a quad is nonplanar.
-        apex=centre(1.)
+        apex=centre(1.)-forward*(length*.014 if species=="fir" else 0.)
         flat=grid.reshape(-1,3)
         tip=len(flat)
         points=np.vstack((flat,apex))
@@ -206,17 +249,7 @@ class Geometry:
         last=np.arange(tip-cols,tip)
         faces=np.vstack((lo.reshape(-1,3),hi.reshape(-1,3),
                          np.stack((last,np.roll(last,-1),np.full(cols,tip)),axis=-1)))
-        # Beyond the collar the blade is a shallow sheet. Keep both surfaces
-        # and their narrow rim, while dropping intermediate round-stem samples.
-        remap=np.arange(len(points))
-        distal=np.flatnonzero(levels>=.12)[:,None]*cols
-        remap[distal+[1,3,6,8]] = distal+[0,4,5,9]
-        faces=remap[faces]
-        faces=faces[(faces[:,0]!=faces[:,1])&(faces[:,1]!=faces[:,2])&(faces[:,2]!=faces[:,0])]
-        keep,compact=np.unique(faces,return_inverse=True)
-        faces=compact.reshape(-1,3)
-        points=points[keep]
-        chart=np.vstack((uv.reshape(-1,2),[.5,1.]))[keep]
+        chart=np.vstack((uv.reshape(-1,2),[.5,1.]))
         tri=points[faces]
         faceNormal=unit(np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]))
         normals=np.zeros_like(points)
@@ -229,6 +262,7 @@ class Geometry:
         # very different face areas. Keep the shared shading normal in
         # every incident face's outward hemisphere.
         normals=unit(normals)
+        normals[-1]=forward if species=="fir" else unit(apex-grid[-1].mean(0))
         for _ in range(96):
             agreement=np.sum(normals[faces]*faceNormal[:,None],axis=2)
             correction=np.maximum(.012-agreement,0.)
@@ -236,7 +270,6 @@ class Geometry:
             for c in range(3):
                 np.add.at(normals,faces[:,c],correction[:,c,None]*faceNormal)
             normals=unit(normals)
-        normals[-1]=unit(apex-centre(levels[-1]))
         self.i.extend(faces+len(self.p))
         self.p.extend(points);self.n.extend(unit(normals))
         self.uv.extend(chart)
@@ -302,6 +335,9 @@ def compact_blades(part, rows, species, profile, envelope, dense):
         across=np.array([-1.,1.,1.,-1.]);above=np.array([1.,1.,-1.,-1.])
     centre=rows["base"].astype(float)[:,None]+(distance+petiole)[:,:,None]*axis[:,None]
     p=centre[:,:,None]+(span[:,:,None]*across)[:,:,:,None]*side[:,None,None]+(thick[:,:,None]*above)[:,:,:,None]*normal[:,None,None]
+    from terra_tree_materials import leaf_edge_station
+    shift=leaf_edge_station(species,np.maximum(0.,phases))-np.maximum(0.,phases)
+    p+=length[:,None,:,None]*(.16 if species=="maple" else .62)*shift[None,:,None,None]*(abs(across)**1.4)[None,None,:,None]*axis[:,None,None]
     apex=rows["base"]+(length+petiole)*axis
     points=np.concatenate((p.reshape(len(rows),-1,3),apex[:,None]),axis=1)
     top=points.shape[1]-1
@@ -381,7 +417,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
         proximity=np.minimum(np.linalg.norm(centres-centres[hero],axis=1),
                              np.linalg.norm(centres-centres[lit],axis=1))
         compact_faces=20 if dense else (36 if species in ("oak","maple") else 28)
-        fine_faces=565 if species in ("oak","maple") else 277
+        fine_faces=1854 if species in ("oak","maple","birch","willow") else 846
         room=TREE_TRIANGLE_LIMIT-len(bark["indices"])-len(rows)*compact_faces
         extras=max(0,room//(fine_faces-compact_faces)-int(fine.sum())-3)
         nearby=np.flatnonzero((~fine)&(proximity<max(.12,2.7*profile.length)))
