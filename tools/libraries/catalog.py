@@ -50,6 +50,8 @@ def main():
         if not file.endswith('.h'):continue
         for inc in re.findall(r'^#include "([^"]+)"', (ROOT/file).read_text(), re.M):
             resolved=(ROOT/file).parent/inc
+            if not resolved.is_file() and inc.startswith("engine/"):
+                resolved = ROOT / inc
             if not resolved.is_file():continue
             relative=resolved.resolve().relative_to(ROOT.resolve()).as_posix()
             if relative not in files:files.add(relative);pending.append(relative)

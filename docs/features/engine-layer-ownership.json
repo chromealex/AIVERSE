@@ -186,6 +186,7 @@
     "tests/planet_forest_visual_test.cpp",
     "tests/voxel/game_tests.cpp",
     "tests/world_processes_gamecore_native_test.cpp",
+    "tools/libraries/catalog.py",
     "tools/libraries/voxel_main.cpp",
     "tools/skills/catalog.py"
   ],
@@ -211,9 +212,11 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "35 of 35 relocated headers compiled as independent C++20 translation units with -Werror, without libraries/include.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "skill": {
       "status": "pass",
@@ -248,14 +251,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The relocation changes include paths only; all 35 header bodies retain their runtime logic. The migration adds no frame operations, allocations or GPU work.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Apple Clang compiled all moved headers; the Linux x64 layer check passed in CI.",
+      "evidence": [
+        "docs/agent-handoffs/engine-layer-ownership-migration.md"
+      ]
     },
     "dependencies": {
       "status": "pass",

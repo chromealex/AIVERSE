@@ -7,3 +7,5 @@ Local verification on macOS ran python3 tools/layers/check_layers.py (zero edges
 The maintainer approved include-migration and consumer validation for the one include changed in WorldProcessesNativeModule.h. Its existing full feature manifest retains its outstanding GPU and multi-plant measurements. The policy checker will still flag that legacy manifest when comparing this branch to main.
 
 GitHub CI on b78125f4b passed the layer job. Its public-header consumer identified an undeclared fxNormalize in SurfaceGravitySupport.h. Commit edc92bd05 includes the fixed math declaration directly. The CrowdGameCoreSurface.h standalone translation unit then compiled with Apple Clang and warnings as errors.
+
+Apple Clang accepted 35/35 independent header translation units with C++20, -Wall -Wextra -Werror -pedantic, the repository root and Box3D includes. Seven macOS CTests passed: inspector, authoring, map hydration, linked world processes, cross-genre locomotion, policy mechanics and voxel library. The voxel-world package pin and verify commands also passed in a fresh project; its lock includes engine/systems/voxel/VoxelTypes.h through the new root-relative path.
