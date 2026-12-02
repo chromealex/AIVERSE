@@ -32,7 +32,7 @@ inline ArborShootVector arborShootPoint(const ArborShoot& shoot,float station) {
 }
 
 namespace arbor_detail {
-enum class ShootHabit { Alternate, Opposite, Spur, TerminalFlush, PairedSpur, Pendulous, RadialNeedle, FlatNeedle, Fascicle, Tuft };
+enum class ShootHabit { Alternate, Opposite, Spur, TerminalFlush, PairedSpur, Pendulous, RadialNeedle, FlatNeedle, Fascicle, Tuft, LongLarch };
 struct ShootForm { ShootHabit habit; float bladeCm,widthCm,petioleCm,woodCm; };
 // Relative growth habits and nominal blade dimensions correspond to the same
 // ten TreePresets used by the vegetation package and the native forest.
@@ -52,6 +52,7 @@ inline ShootForm shootForm(const TreePreset& preset) {
 inline float shootUnit(uint64_t seed,uint32_t channel) {
     return float(detail::mix64(seed+uint64_t(channel)*0x9e3779b97f4a7c15ULL)>>40)*(1.f/16777216.f);
 }
+inline float shootDot(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V3 shootRadial(V3 tangent,float azimuth) {
     V3 side=normalize(cross(tangent,std::abs(tangent.y)<.9f?V3{0,1,0}:V3{1,0,0}));
     return side*std::cos(azimuth)+cross(tangent,side)*std::sin(azimuth);
@@ -63,7 +64,7 @@ inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const Shoo
     const bool paired=form.habit==H::Opposite||form.habit==H::Fascicle;
     const bool tip=form.habit==H::Tuft||form.habit==H::Spur||form.habit==H::PairedSpur;
     const bool needles=form.widthCm<.5f;
-    const int nodes=form.habit==H::PairedSpur?2:tip?(form.habit==H::Tuft?14:5)+int(shootUnit(seed,1)*3):
+    const int nodes=form.habit==H::PairedSpur?2:form.habit==H::Tuft?30+int(shootUnit(seed,1)*10.999f):tip?5+int(shootUnit(seed,1)*3):
         form.habit==H::RadialNeedle?17+int(shootUnit(seed,1)*6):needles?9+int(shootUnit(seed,1)*5):3+int(shootUnit(seed,1)*3);
     const float phase=6.2831853f*shootUnit(seed,2);
     for(int node=0;node<nodes;++node) {
@@ -80,7 +81,7 @@ inline void attachShootLeaves(ArborShootLayout& layout,uint32_t index,const Shoo
             const V3 radial=shootRadial(tangent,azimuth);
             // The pine fascicle bends towards the terminal bud; the soft
             // needles of a larch rosette spread upwards from a short shoot.
-            const float advance=form.habit==H::Fascicle?1.45f:needles?.65f:.28f;
+            const float advance=form.habit==H::LongLarch?1.6f:form.habit==H::Fascicle?1.45f:needles?.65f:.28f;
             const float lift=form.habit==H::Tuft?.55f:form.habit==H::Pendulous?-.67f:.12f;
             V3 direction=normalize(radial+tangent*advance+V3{0,lift,0});
             const V3 side=normalize(cross(direction,tangent));
@@ -132,13 +133,18 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
         const float radius=std::clamp(std::max(form.woodCm*.025f,length*.009f),.09f,.82f);
         layout.shoots.push_back({seed,cluster.parentBranch,-1,t,0.f,anchor,middle,end,radius,radius*.42f});
         ++occupied[owner];
-        const int children=2+int(shootUnit(seed,6)*2);
+        const bool opposite=form.habit==ShootHabit::Opposite;
+        const int children=opposite?(shootUnit(seed,6)<.20f?4:2):2+int(shootUnit(seed,6)*2);
         for(int child=0;child<children;++child) {
             const uint64_t id=detail::mix64(seed^uint64_t(child+1)*0x94d049bb133111ebULL);
-            const float station=.48f+.46f*(child+.35f*shootUnit(id,1))/(children-1+.35f);
+            const float station=opposite?.51f+.38f*(child/2):.48f+.46f*(child+.35f*shootUnit(id,1))/(children-1+.35f);
             const auto base=arborShootPoint(layout.shoots[axis],station);
             const auto stem=normalize(station<.5f?middle-anchor:end-middle);
-            const auto outward=shootRadial(stem,phase+2.39996323f*child);
+            // Opposite buds share a node and succeeding pairs turn by a
+            // quarter-turn in the axis frame, including on a curved leader.
+            const auto plane=shootRadial(direction,phase+1.57079633f*(child/2));
+            const auto across=normalize(plane-stem*shootDot(plane,stem));
+            const auto outward=opposite?across*(child%2?-1.f:1.f):shootRadial(stem,phase+2.39996323f*child);
             const auto heading=normalize(stem*.52f+outward+V3{0,form.habit==ShootHabit::Pendulous?-.7f:.19f,0});
             // Apple carries both short spur rosettes and long extension shoots;
             // birch alternates paired short-shoot leaves with single long-shoot leaves.
@@ -146,6 +152,14 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
             if((form.habit==ShootHabit::Spur||form.habit==ShootHabit::PairedSpur)&&shootUnit(id,7)<.31f){
                 lateralForm.habit=ShootHabit::Alternate;
                 lateralForm.woodCm*=form.habit==ShootHabit::Spur?3.f:1.55f;
+            }
+            if(form.habit==ShootHabit::Tuft){
+                // Long extensions bear solitary needles at separated stations.
+                // Short brachyblasts carry one compact whorl of 30–40 leaves.
+                if(child==0){
+                    lateralForm.habit=ShootHabit::LongLarch;
+                    lateralForm.woodCm*=3.4f;
+                }else lateralForm.woodCm*=.42f;
             }
             const float growth=std::max(lateralForm.woodCm*(.72f+.55f*shootUnit(id,2)),broad?envelope*.34f:0.f);
             const auto mid=base+heading*(growth*.48f);
@@ -157,12 +171,12 @@ inline ArborShootLayout buildArborShootLayout(const TreeSkeleton& livingTree,con
             // Slender fruiting / extension wood occupies alternating sides
             // of a broadleaf lateral. A small isolated bud has no satellites.
             if(broad&&envelope>1.3f*form.woodCm){
-                const int satellites=form.habit==ShootHabit::Opposite?1:2;
+                const int satellites=opposite?(shootUnit(id,17)<.50f?2:0):2;
                 for(int k=0;k<satellites;++k){
                     const uint64_t bud=detail::mix64(id^uint64_t(k+1)*0xd6e8feb86659fd93ULL);
-                    const float u=.34f+.40f*k+.12f*shootUnit(bud,1);
+                    const float u=opposite?.57f:.34f+.40f*k+.12f*shootUnit(bud,1);
                     const auto root=arborShootPoint(layout.shoots[lateral],u);
-                    const auto out=shootRadial(heading,phase+2.39996323f*(k+child));
+                    const auto out=opposite?shootRadial(heading,phase+1.57079633f*(child/2+1))*(k?-1.f:1.f):shootRadial(heading,phase+2.39996323f*(k+child));
                     const auto ray=normalize(heading*.48f+out+V3{0,form.habit==ShootHabit::Pendulous?-.6f:.15f,0});
                     const float extent=lateralForm.woodCm*(.67f+.48f*shootUnit(bud,2));
                     const auto elbow=root+ray*(extent*.52f);

@@ -174,7 +174,7 @@ static void testAttachedBotanicalShoots(){
             assert(std::abs(leaf.direction.x*leaf.side.x+leaf.direction.y*leaf.side.y+leaf.direction.z*leaf.side.z)<1e-5f);
             assert(leaf.lengthCm>leaf.widthCm*.8f && leaf.petioleCm>0);
             distalLeaves+=leaf.station>=.75f;
-            if(preset.name=="larch")assert(leaf.station>=.75f);
+
             if((preset.name=="maple"||preset.name=="pine")&&i%2){
                 const auto& left=layout.leaves[i-1];
                 assert(left.station==leaf.station && left.shootIndex==leaf.shootIndex);
@@ -182,6 +182,50 @@ static void testAttachedBotanicalShoots(){
                 assert(preset.name=="maple"?spread>1.5f:spread<.6f);
             }
             if(preset.name=="willow")assert(leaf.lengthCm>leaf.widthCm*4);
+        }
+        if(preset.name=="larch"){
+            std::vector<std::vector<float>> stations(layout.shoots.size());
+            for(const auto& leaf:layout.leaves)stations[leaf.shootIndex].push_back(leaf.station);
+            unsigned tufts=0,extensions=0;
+            for(size_t i=0;i<stations.size();++i){
+                const auto& group=stations[i];
+                if(group.empty())continue;
+                assert(std::adjacent_find(group.begin(),group.end())==group.end());
+                const auto& shoot=layout.shoots[i];
+                const float length=distance(shoot.baseCm,shoot.midCm)+distance(shoot.midCm,shoot.tipCm);
+                if(group.front()>.75f){
+                    assert(group.size()>=30 && group.size()<=40 && length<1.5f);
+                    ++tufts;
+                }else{
+                    assert(group.size()>=9 && group.size()<=13 && group.front()<.3f && group.back()>.8f && length>5.f);
+                    ++extensions;
+                }
+            }
+            assert(tufts>0 && extensions>0);
+        }
+        if(preset.name=="maple"){
+            std::vector<std::vector<const ArborShoot*>> children(layout.shoots.size());
+            for(const auto& s:layout.shoots)if(s.parentShoot>=0)children[s.parentShoot].push_back(&s);
+            unsigned crossed=0;
+            for(size_t i=0;i<children.size();++i){
+                const auto& buds=children[i];
+                assert(buds.size()%2==0);
+                V3 previous{};
+                for(size_t k=0;k<buds.size();k+=2){
+                    const auto& a=*buds[k];const auto& b=*buds[k+1];
+                    assert(a.parentStation==b.parentStation && distance(a.baseCm,b.baseCm)==0);
+                    const auto& stem=layout.shoots[i];
+                    const V3 axis=normalize(a.parentStation<.5f?stem.midCm-stem.baseCm:stem.tipCm-stem.midCm);
+                    const auto radial=[&](const ArborShoot& s){
+                        const auto d=s.midCm-s.baseCm;return normalize(d-axis*shootDot(d,axis));
+                    };
+                    const auto side=radial(a);
+                    assert(shootDot(side,radial(b))<-.75f);
+                    if(k){assert(std::abs(shootDot(previous,side))<.55f);++crossed;}
+                    previous=side;
+                }
+            }
+            assert(crossed>0);
         }
         if(preset.name=="apple")assert(distalLeaves>layout.leaves.size()/2 && distalLeaves<layout.leaves.size());
         if(preset.profile.shape!=CrownShape::Conifer){
