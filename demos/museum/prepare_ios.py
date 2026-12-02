@@ -27,7 +27,7 @@ def prepare(source, destination):
     for effect in scene.get("postfx", {}).get("effects", []):
         if effect["type"] == "screenSpaceReflections":
             effect.update(minQuality="high", surfaceGBuffer=0, steps=min(16, effect.get("steps", 64)))
-        elif effect["type"] == "bloom":
+        elif effect["type"] in ("bloom", "ambientOcclusion", "smaa"):
             effect["minQuality"] = "high"
         elif effect["type"] == "autoExposure":
             effect["meterInterval"] = 8
