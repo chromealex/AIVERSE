@@ -24,6 +24,7 @@
 #include "engine/world/TerraWeaveWindUploadPolicy.h"
 #include "engine/world/TerraWeaveWindShadowCachePolicy.h"
 #include "engine/world/TerraWeaveHorizonPresentationQuality.h"
+#include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 
 namespace aiverse::render { class LumaMixedCasterRoster; }
@@ -42,6 +43,7 @@ class WorldScene {
 public:
     WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures = {});
     ~WorldScene();
+    const std::optional<GeometryClipmapManifest>& geometryClipmapManifest() const { return clipmapManifest_; }
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
     // Owner-thread proof for the complete finite authored world, not a
@@ -339,6 +341,7 @@ private:
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;
+    std::optional<GeometryClipmapManifest> clipmapManifest_;
     bool terraForestReady_=false;
     std::vector<terraweave::RectCm> vegetationClearings_;
     std::vector<terraweave::RectCm> previousVegetationClearings_;
