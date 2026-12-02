@@ -12,6 +12,7 @@ const server = http.createServer((req,res)=>{
   if(path==='/demo-player.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(player);return;}
   if(path==='/style.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);return;}
   if(path.startsWith('/demos/')){
+    if(req.method==='HEAD'){res.writeHead(200,{'Content-Type':'text/html'});res.end();return;}
     visits[path]=(visits[path]||0)+1;
     const fail=path.includes('persistent')||(path.includes('recover')&&visits[path]===1);
     res.writeHead(200,{'Content-Type':'text/html'});
@@ -40,10 +41,10 @@ const root='http://127.0.0.1:'+server.address().port;
 const browser=await (engine==='webkit'?webkit:chromium).launch(engine==='webkit'?{headless:false}:{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 try {
   const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:2});
-  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>console.log('browser:',m.type(),m.text()));
   await page.goto(root);
   await page.locator('#open').click();
-  await page.waitForSelector('iframe.demo-frame-reduced',{timeout:15000});
+  await page.waitForSelector('iframe.demo-frame-reduced',{timeout:15000}).catch(async e=>{console.log('startup diagnostic',visits,await page.frames()[1]?.evaluate(()=>({status:document.querySelector('#status')?.textContent,ctx:!!window.Module?.ctx})),errors);throw e;});
   await page.frameLocator('iframe').locator('#status').filter({hasText:'ready'}).waitFor({timeout:15000});
   assert.equal(visits['/demos/recover/'],2);
   assert.deepEqual(await page.evaluate(()=>window.releases),['/demos/recover/']);
