@@ -30,10 +30,12 @@ struct MacroFocusSettings {
     // dz/dy of the focal plane in camera space. Zero preserves frontoparallel focus.
     float focalPlaneSlope=0.f;
     float fadeEndHalfHeightMetres=0.f; // zero keeps the authored range unrestricted
+    bool gradualFarDefocus=false; // approach the aperture limit over a metric depth interval
 };
 inline MacroFocusSettings automaticMacroFocusSettings() noexcept {
     MacroFocusSettings s;
     s.focalPlaneSlope=-.65f;
+    s.gradualFarDefocus=true;
     s.sharpRangeFraction=.14f;
     s.fadeEndHalfHeightMetres=.18f;
     s.minSharpRangeMetres=.00025f;
@@ -302,10 +304,12 @@ inline float macroFocusProtectionDistance(MacroFocusTemporalSample s) noexcept {
 }
 // Scalar CPU oracle for the shader's smooth far-only defocus.
 // Every depth on or in front of the sharp interval remains unchanged.
-inline float macroFarDefocus(float distance,float focusDistance,float sharpRange) noexcept {
+inline float macroFarDefocus(float distance,float focusDistance,float sharpRange,
+        float gradualRange=0.f) noexcept {
     if(!std::isfinite(distance)||!std::isfinite(focusDistance)||
        !std::isfinite(sharpRange)||sharpRange<=0.f)return 0.f;
-    const float t=std::clamp((distance-focusDistance)/sharpRange-.5f,0.f,1.f);
+    const float gap=std::max(0.f,distance-focusDistance-.5f*sharpRange);
+    const float t=gradualRange>0.f?gap/(gap+gradualRange):std::clamp(gap/sharpRange,0.f,1.f);
     return t*t*(3.f-2.f*t);
 }
 } // namespace aiverse::render::macro

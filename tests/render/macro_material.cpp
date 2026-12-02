@@ -61,7 +61,18 @@ static std::unique_ptr<Model> importMaterial(const std::string& material,std::ve
 
 static void testMacroFocus(){
     const auto defaults=automaticMacroFocusSettings();
-    assert(defaults.enabled&&defaults.focalPlaneSlope<0.f);
+    assert(defaults.enabled&&defaults.focalPlaneSlope<0.f&&defaults.gradualFarDefocus);
+    assert(!MacroFocusSettings{}.gradualFarDefocus);
+    // Focal distance 50 mm, a protected 2 mm on the far side of the slab.
+    assert(macroFarDefocus(.051f,.05f,.004f,.05f)==0.f);
+    float previousCoc=0.f;
+    for(int mm=3;mm<=150;++mm){
+        const float coc=macroFarDefocus(.05f+.001f*float(mm),.05f,.004f,.05f);
+        assert(coc>previousCoc&&coc-previousCoc<.025f);
+        previousCoc=coc;
+    }
+    assert(std::abs(macroFarDefocus(.102f,.05f,.004f,.05f)-.5f)<.0001f);
+    assert(macroFarDefocus(10.f,.05f,.004f,.05f)>.99f);
     MacroFocusFrame defaultFrame{3,.012f,2.f,false,true};
     const auto closeDefault=planMacroFocus(defaultFrame,defaults,.0001f,65.f);
     assert(closeDefault.valid&&closeDefault.referenceRadiusPixels>1.f);

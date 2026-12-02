@@ -3630,7 +3630,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
                 put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
                 put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
-                put(u.plane,focusSettings.focalPlaneSlope,focusSettings.fadeEndHalfHeightMetres,0,0);
+                put(u.plane,focusSettings.focalPlaneSlope,focusSettings.fadeEndHalfHeightMetres,focusSettings.gradualFarDefocus?1.f:0.f,0);
                 put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,bokeh.compactSmallRadius?1.f:0.f);
                 // Temporal resolves colour onto the unjittered grid, but
                 // original D32 remains in current native sample positions.

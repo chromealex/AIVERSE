@@ -1823,7 +1823,7 @@ Stage 19B8b7: one shared native/ordinary batch screen mask and analytical eligib
 
 ### Stage 19B8b8 — MACRO Focus (far defocus)
 
-Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. The default follows submitted MACRO detail and centre D32. At close range the focal plane tilts about the camera horizontal axis. Full-frame overview remains sharp once the vertical half extent at focus reaches 18 cm. Set `AIVERSE_PRISMA_MACRO_FOCUS=0` to disable the default, or supply explicit per-view settings. Authored DoF and tilt-shift retain priority.
+Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. The default follows submitted MACRO detail and centre D32. At close range the focal plane tilts about the camera horizontal axis. Outside the protected focal interval, the automatic circle of confusion grows gradually with metric separation and approaches its aperture limit in the far background. Full-frame overview remains sharp once the vertical half extent at focus reaches 18 cm. Set `AIVERSE_PRISMA_MACRO_FOCUS=0` to disable the default, or supply explicit per-view settings. Authored DoF and tilt-shift retain priority.
 
 ```cpp
 // Per LENS/PRISMA view; global opt-in is not required for this override.
