@@ -113,8 +113,8 @@ def check_tree(scene, model, recipe, manifest, array):
             "tree must be excluded from free-flight ground collision")
     review = read(scene/"scene-tree-review.json")
     poses = review["cameras"]
-    require(len(poses)==3 and review==dict(recipe,cameras=poses) and
-            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf"],
+    require(len(poses)==4 and review==dict(recipe,cameras=poses) and
+            [pose["name"] for pose in poses]==["01_terra_apple","02_apple_bark","03_apple_leaf","04_apple_leaf_on_branch"],
             "tree review must share the ordinary trail scene and lighting")
     nodes = {node["name"]:node for node in model["nodes"]}
     visible = set(model["scenes"][model["scene"]]["nodes"])

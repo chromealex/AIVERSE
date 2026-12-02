@@ -664,9 +664,9 @@ def build(out):
     crown = (lower + upper) * .5
     height = upper[1] - lower[1]
     tree_views = [cam("01_terra_apple", crown + height*np.array([-.65,.04,1.35]), crown, 46)]
-    for kind in ("bark","leaf"):
+    for kind, label in (("bark","02_apple_bark"), ("leaf","03_apple_leaf"), ("petiole","04_apple_leaf_on_branch")):
         pose = apple["cameras"][kind]
-        view = cam("02_apple_bark" if kind=="bark" else "03_apple_leaf",
+        view = cam(label,
                    tree_origin + pose["eye"], tree_origin + pose["target"],
                    pose.get("fovYDegrees",38))
         view["near"] = pose.get("near", .00005)
