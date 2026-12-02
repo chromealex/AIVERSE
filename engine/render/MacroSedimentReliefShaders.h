@@ -42,12 +42,25 @@ SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool da
     if(ratio>=0.075)return SR2(0.0);
     SR2 lattice=chart/scale;
     if(max(abs(lattice.x),abs(lattice.y))>=1048576.0)return SR2(0.0);
+    // A slowly varying material-space shear breaks up rows of patches;
+    // its exact Jacobian also transforms their lighting gradients.
+    SR2 broad=lattice*0.68;
+    SRI broadCell=SRI(floor(broad));
+    SR2 t=broad-floor(broad),blend=t*t*(3.0-2.0*t);
+    uint corner=uint(broadCell.x)*0x9e3779b9u+uint(broadCell.y)*0x85ebca6bu;
+    float a=float(macroMix32(seed^corner)>>16u)/65535.0;
+    float b=float(macroMix32(seed^(corner+0x9e3779b9u))>>16u)/65535.0;
+    float c=float(macroMix32(seed^(corner+0x85ebca6bu))>>16u)/65535.0;
+    float d=float(macroMix32(seed^(corner+0x9e3779b9u+0x85ebca6bu))>>16u)/65535.0;
+    SR2 drift=SR2(0.94,-0.83);
+    lattice+=drift*mix(mix(a,b,blend.x),mix(c,d,blend.x),blend.y);
+    SR2 shear=0.68*6.0*t*(1.0-t)*SR2(mix(b-a,d-c,blend.y),mix(c-a,d-b,blend.x));
     SRI cell=SRI(floor(lattice));
     uint hash=macroMix32(seed^(uint(cell.x)*0x9e3779b9u)^(uint(cell.y)*0x85ebca6bu));
     SR4 r=SR4(float(hash&255u),float((hash>>8u)&255u),
               float((hash>>16u)&255u),float(hash>>24u))/255.0;
     SR2 offset=lattice-floor(lattice)-0.5-(r.xy-0.5)*0.065;
-    SR2 axis=normalize(SR2(1.0,(r.z-0.5)*1.2));
+    SR2 axis=normalize(SR2(0.83,(r.z-0.5)*2.1+0.28));
     SR2 across=SR2(-axis.y,axis.x);
     float u=dot(offset,axis),v=dot(offset,across);
     float rx=mix(0.38,0.46,r.y), ry=mix(0.27,0.39,r.w);
@@ -62,9 +75,10 @@ SR2 macroSedimentBedform(SR2 chart,float scale,float footprint,uint seed,bool da
     float derivative=quadrature+0.44*(quadrature*quadrature-wave*wave);
     SR2 envelopeGradient=-2.0*(u*axis/(rx*rx)+v*across/(ry*ry));
     SR2 phaseGradient=waveNumber*((2.0*u*bend+v*(r.w-0.5))*axis+(1.0+u*(r.w-0.5))*across);
-    float amplitude=mix(0.007,0.018,r.w)*(dark?0.33:1.0);
-    return amplitude*(1.0-smoothstep(0.018,0.075,ratio))*mask*
-           (2.0*height*envelopeGradient+mask*derivative*phaseGradient);
+    float amplitude=mix(0.018,0.054,r.w)*(dark?0.19:1.0);
+    SR2 gradient=2.0*height*envelopeGradient+mask*derivative*phaseGradient;
+    gradient+=dot(gradient,drift)*shear;
+    return amplitude*(1.0-smoothstep(0.018,0.075,ratio))*mask*gradient;
 }
 SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
                         SR4 metric,SR4 detail,SRU keys){
