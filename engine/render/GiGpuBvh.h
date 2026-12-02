@@ -107,10 +107,11 @@ public:
                     const float inv=1.f/det;
                     const float3 s=origin-a;
                     const float u=dot(s,p)*inv;
-                    if(u<0 || u>1) continue;
+                    constexpr float edgeEpsilon=5e-7f; // Roundoff at a shared triangle edge.
+                    if(u < -edgeEpsilon || u > 1.f+edgeEpsilon) continue;
                     const float3 q=cross(s,e1);
                     const float v=dot(dir,q)*inv;
-                    if(v<0 || u+v>1) continue;
+                    if(v < -edgeEpsilon || u+v > 1.f+edgeEpsilon) continue;
                     const float hit=dot(e2,q)*inv;
                     if(hit>.001f && hit<out.distance) {
                         out.distance=hit;

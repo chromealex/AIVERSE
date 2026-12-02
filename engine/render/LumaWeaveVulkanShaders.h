@@ -170,10 +170,10 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount) {
                 float inv=1.0/det;
                 vec3 s=origin-t.a.xyz;
                 float u=dot(s,crossD)*inv;
-                if(u<0.0||u>1.0)continue;
+                const float edgeEpsilon=5e-7; if(u < -edgeEpsilon || u > 1.0+edgeEpsilon)continue;
                 vec3 q=cross(s,e1);
                 float v=dot(direction,q)*inv;
-                if(v<0.0||u+v>1.0)continue;
+                if(v < -edgeEpsilon || u+v > 1.0+edgeEpsilon)continue;
                 float hit=dot(e2,q)*inv;
                 if(hit>0.001 && hit<best)best=hit;
             }

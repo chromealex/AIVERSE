@@ -712,6 +712,18 @@ def build(with_strata=True):
         for j, (y0, y1) in enumerate(A.drum_led_spans(a)):
             detail.add(f"DrumLed{k}_{j}", box(0.04, y1 - y0, 0.02), M(detail, "led"),
                        [(R_OUT - 0.012) * math.cos(a), (y0 + y1) / 2, (R_OUT - 0.012) * math.sin(a)], -math.degrees(a) - 90)
+            # The emissive strip is visible directly. These short-range Luma sources wash
+            # the concrete and ramp; keep their extent clear of the decks at both ends.
+            x, z = (R_OUT - 0.18) * math.cos(a), (R_OUT - 0.18) * math.sin(a)
+            reach = 1.4
+            region = {"min": [x - reach, y0 - reach, z - reach],
+                      "max": [x + reach, y1 + reach, z + reach]}
+            HALL_LUMA_BLOCKS.append({"namespace": 100 + 10 * k + j, "region": region,
+                "groups": [{"type": "pulse", "from": [x, y0 + 0.12, z], "to": [x, y1 - 0.12, z],
+                            "count": max(2, math.ceil((y1 - y0) / 0.38)), "floor": 1.0,
+                            "waveSpeed": 0.0, "radius": reach, "intensity": 0.65,
+                            "sourceRadius": 0.15, "shadows": True, "colors": [[1.0, 0.96, 0.90]]}]})
+            HALL_LUMA_REGIONS.append(region)
     # Benches around the planter.
     benches = []
     for k in range(4):

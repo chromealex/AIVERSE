@@ -33,6 +33,7 @@
 #include "engine/data/Json.h"
 #include "engine/render/Renderer3D.h"
 #include <chrono>
+#include <numbers>
 #include <cmath>
 #include <thread>
 #include <cstdio>
@@ -245,7 +246,7 @@ private:
         double ownedRadiusM() const { return rings > 1 ? double(rings - 1) * stepM : 0.0; }
         bool inside(int64_t x, int64_t z) const { return rings > 1 && std::hypot(double(x), double(z)) * 0.01 <= ownedRadiusM(); }
         float polar(double r, double a) const {     // bilinear in (ring, angle), angle wraps
-            const double fr = std::clamp(r / stepM, 0.0, double(rings - 1)), fa = a / (2 * M_PI) * angles;
+            const double fr = std::clamp(r / stepM, 0.0, double(rings - 1)), fa = a / (2 * std::numbers::pi) * angles;
             const int r0 = std::min(int(fr), rings - 2); const double tr = fr - r0;
             const int a0 = int(std::floor(fa)); const double ta = fa - a0;
             auto at = [&](int ri, int ai) { ai %= angles; if(ai < 0) ai += angles; return double(h[size_t(ri) * size_t(angles) + size_t(ai)]); };
@@ -254,7 +255,7 @@ private:
         }
         int32_t heightCm(int64_t x, int64_t z) const {
             const double xm = double(x) * 0.01, zm = double(z) * 0.01, r = std::hypot(xm, zm);
-            double a = std::atan2(zm, xm); if(a < 0) a += 2 * M_PI;
+            double a = std::atan2(zm, xm); if(a < 0) a += 2 * std::numbers::pi;
             const double far = double(terraweave::alpineHeightCm(terrain, peaks, x, z)) * 0.01;
             if(rings < 2) return int32_t(std::llround(far * 100.0));
             const double own = ownedRadiusM();

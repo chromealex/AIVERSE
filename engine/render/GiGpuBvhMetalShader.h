@@ -56,10 +56,10 @@
     "                float inv=1.0f/det;\n" \
     "                float3 s=origin-t.a.xyz;\n" \
     "                float u=dot(s,crossD)*inv;\n" \
-    "                if(u<0.0f||u>1.0f)continue;\n" \
+    "                const float edgeEpsilon=5e-7f; if(u < -edgeEpsilon || u > 1.0f+edgeEpsilon)continue;\n" \
     "                float3 q=cross(s,e1);\n" \
     "                float v=dot(direction,q)*inv;\n" \
-    "                if(v<0.0f||u+v>1.0f)continue;\n" \
+    "                if(v < -edgeEpsilon || u+v > 1.0f+edgeEpsilon)continue;\n" \
     "                float d=dot(e2,q)*inv;\n" \
     "                if(d>0.001f && d<hit.distance) {\n" \
     "                    hit.distance=d;\n" \
