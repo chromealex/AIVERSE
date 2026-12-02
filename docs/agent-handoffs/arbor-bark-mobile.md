@@ -1,3 +1,5 @@
 # iPhone bark specimen delivery
 
 Base a48157fdc. Use authored local mesh chains, shared Renderer3D distance selection, independent shadow LOD and MACRO material tiers. Compare original and optimized scene on the same camera track with several specimens. Physical iPhone 15 Pro paired. Measurements pending.
+
+Implementation stage b69321fa1c53b65e3793efc2cd9e04c69251a2cb. Renderer3DModels.cpp applies a shared rigid LOD0 triangle allowance, a section bounds distance band, native dither transitions and independent shadow cuts. The specimen cook and iOS host live under tools/renderbench. The early density-thinning variant measured 8.77/12.44 ms GPU median/P95 on a physical iPhone 15 Pro over 120 flight samples, but visibly lost moss coverage in both paired cameras. Superseded that variant with closed shoot axes and reduced folded blades at all original insertions. Final acceptance must use a fresh matched pair, captures and a passing verifier on the landed combination. The early timings do not certify the revised implementation.
