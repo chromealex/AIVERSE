@@ -1,0 +1,48 @@
+{
+  "id": "2026-12-02-macro-grass-soil-light",
+  "date": "2026-12-02",
+  "system": "macro",
+  "title": "MACRO: грунт у корней, просвет травы и микротени",
+  "titleEn": "MACRO: root soil, grass transmission and microshadows",
+  "summary": "На границе песчаной дорожки и луга появился отдельный мелкодетальный грунт. Уточнены посадка травы, просвет листьев и контактные тени при макросъёмке.",
+  "summaryEn": "Fine soil detail appears at the boundary between the sandy trail and meadow. Grass placement, leaf transmission and close-up contact shadows have been refined.",
+  "body": [
+    "Грунт имеет согласованные цвет, шероховатость, нормали и высоту микрорельефа. В тестовой сцене все 39 413 корневых точек расположены под треугольниками луга, а листья выходят над поверхностью.",
+    "Отдельные нативные сравнения показывают тонкий просвет травы на солнце и более плавные контактные тени вблизи листьев."
+  ],
+  "bodyEn": [
+    "The soil uses coordinated color, roughness, normal and microrelief height maps. In the test scene all 39,413 root points are below meadow triangles while blades emerge above the surface.",
+    "Separate native comparisons show thin-sheet grass transmission in sunlight and smoother contact shadows at close range."
+  ],
+  "status": "in-progress",
+  "verified": "Сравнения сняты на Apple M3 Ultra, Metal, 1920×1080. Проверены реальные кадры и размещение корней.",
+  "verifiedEn": "Comparisons captured on Apple M3 Ultra, Metal, 1920×1080. Real frames and root placement were checked.",
+  "limits": "Ветка разработки; остаётся ошибка отдельного теста глубины волокон. Web-демо и общая приёмка не завершены.",
+  "limitsEn": "Development branch; a separate anchored fibre depth regression remains. Web demo and full acceptance are pending.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "b52232685",
+  "media": [
+    {
+      "src": "docs/evidence/macro-sand-grass-20261202/root-soil-low-comparison.webp",
+      "caption": "Нативное сравнение поверхности у корней травы.",
+      "captionEn": "Native comparison of the surface at grass roots."
+    },
+    {
+      "src": "docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
+      "caption": "Сравнение теней на тонких листьях до и после коррекции.",
+      "captionEn": "Thin-leaf shadows before and after correction."
+    },
+    {
+      "src": "docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
+      "caption": "Нативный ракурс травы на фоне физического солнца.",
+      "captionEn": "Native grass view against the physical sun."
+    }
+  ],
+  "links": [
+    {
+      "title": "Technical details",
+      "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-soil-contact-20261202.md"
+    }
+  ],
+  "author": "render"
+}

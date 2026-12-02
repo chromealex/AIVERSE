@@ -1,0 +1,38 @@
+{
+  "id": "2026-12-02-render-macro-sky-performance",
+  "date": "2026-12-02",
+  "system": "render",
+  "title": "Световые лучи: ускорение объёмного света в сцене MACRO",
+  "titleEn": "Light shafts: faster volumetric lighting in the MACRO scene",
+  "summary": "Объёмные солнечные лучи используют повторно рассчитанное пропускание света под облаками, сокращая стоимость общего плана без изменения основной геометрии облаков.",
+  "summaryEn": "Volumetric sunlight reuses computed transmission beneath clouds, reducing wide-view cost without changing the primary cloud geometry.",
+  "body": [
+    "На одной и той же траектории камеры время GPU p95 снизилось с 48,32 до 32,96 мс в двух повторных сериях сравнения. Это измерение всего кадра, а не гарантированная частота кадров.",
+    "Нативный сравнительный кадр травы совпал побайтно, а отклонения на других контрольных ракурсах были малы."
+  ],
+  "bodyEn": [
+    "On the same camera route, whole-frame GPU p95 fell from 48.32 to 32.96 ms across two repeated comparison series. This is a whole-frame measurement, not a guaranteed frame rate.",
+    "The native grass comparison matched byte-for-byte; other control views showed small differences."
+  ],
+  "status": "in-progress",
+  "verified": "Apple M3 Ultra, Metal, HDR 1920×1080, 450 измерений на вариант.",
+  "verifiedEn": "Apple M3 Ultra, Metal, HDR 1920×1080, 450 measurements per variant.",
+  "limits": "Ветка разработки; Vulkan, мобильные устройства, ночные сцены и общая приёмка ещё не проверены.",
+  "limitsEn": "Development branch; Vulkan, mobile, night scenes and full acceptance remain unverified.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "4b758f293e6b8da8d687a44095a14e38090e1dbe",
+  "media": [
+    {
+      "src": "docs/evidence/macro-sand-grass-20261202/shaft-performance.webp",
+      "caption": "Парные нативные контрольные кадры для проверки оптимизации света.",
+      "captionEn": "Paired native control frames for the lighting optimization."
+    }
+  ],
+  "links": [
+    {
+      "title": "Technical details",
+      "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-shaft-profiling-20261202.md"
+    }
+  ],
+  "author": "render"
+}

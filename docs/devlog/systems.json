@@ -1786,6 +1786,94 @@
       "release": "3.0.0"
     },
     {
+      "id": "macro",
+      "name": "MACRO",
+      "nameEn": "MACRO",
+      "flagship": true,
+      "where": "branch",
+      "started": "2026-11-30",
+      "color": "#9B7950",
+      "tagline": "Виртуальная микрогеометрия поверхностей",
+      "taglineEn": "Virtual surface microgeometry",
+      "essence": "Микрорельеф материалов формируется процедурно при приближении камеры: отдельные зёрна песка, детали грунта и тонких поверхностей получают геометрическое представление там, где их можно различить. Система находится в разработке.",
+      "essenceEn": "Material microrelief is generated procedurally as the camera approaches: individual sand grains, soil details and thin-surface features receive geometric representation where they can be resolved. The system is in development.",
+      "coverBrief": "Крупный план песчаной дорожки и травы с видимыми отдельными зёрнами.",
+      "coverBriefEn": "A close view of a sandy trail and grass with individually resolved grains.",
+      "article": "https://github.com/chromealex/AIVERSE/blob/316f252cf9322bca48d82c6ba9ed270b111b71e5/docs/agent-handoffs/macro-microgeometry-initial.md",
+      "includes": [
+        {
+          "name": "Адаптивная детализация",
+          "nameEn": "Adaptive detail",
+          "text": "Экранный масштаб управляет переходом между базовой поверхностью и микрогеометрией.",
+          "textEn": "Screen scale controls the transition from the base surface to microgeometry."
+        },
+        {
+          "name": "Процедурные зёрна",
+          "nameEn": "Procedural grains",
+          "text": "Детерминированная привязка образцов к поверхности и материалу вместо отдельного меша для каждого зерна.",
+          "textEn": "Deterministic samples anchored to the surface and material instead of a separate mesh per grain."
+        },
+        {
+          "name": "Свет и контакт",
+          "nameEn": "Lighting and contact",
+          "text": "Проверяются микротени, просвет тонких листьев, стыки грунта и корней.",
+          "textEn": "Microshadows, thin-leaf transmission and root/soil contacts are being evaluated."
+        },
+        {
+          "name": "Планетарный снег",
+          "nameEn": "Planetary snow",
+          "text": "Разрабатывается интеграция снежного покрова, оптических свойств и GI.",
+          "textEn": "Snow cover, optical properties and GI integration are under development."
+        }
+      ],
+      "enables": [
+        "Приближать камеру к материалу вплоть до миллиметровых ракурсов в демонстрационной сцене.",
+        "Сохранять базовую геометрию вдали и показывать различимые зёрна вблизи."
+      ],
+      "enablesEn": [
+        "Approach materials down to millimetre-scale views in the demonstration scene.",
+        "Retain base geometry at a distance and resolve grains close up."
+      ],
+      "roadmap": [
+        {
+          "id": "macro-grain-lod",
+          "status": "in-progress",
+          "title": "Песок: адаптивная детализация и стабильность зёрен",
+          "titleEn": "Sand: adaptive detail and grain stability",
+          "text": "Нативная сцена Metal проверяет переход между базовым материалом и MACRO 3 на семи расстояниях; интеграция в main ещё не завершена.",
+          "textEn": "A native Metal scene exercises the base-to-MACRO 3 transition at seven distances; main integration is pending.",
+          "target": null
+        },
+        {
+          "id": "macro-soil-grass",
+          "status": "in-progress",
+          "title": "Грунт, трава и контактные тени",
+          "titleEn": "Soil, grass and contact shadows",
+          "text": "Проверены близкие ракурсы, посадка корней, микрорельеф грунта и просвет травы. Общая приёмка продолжается.",
+          "textEn": "Close views, root placement, soil microrelief and grass transmission have been exercised; full acceptance continues.",
+          "target": null
+        },
+        {
+          "id": "macro-snow",
+          "status": "in-progress",
+          "title": "Планетарный снежный покров и GI",
+          "titleEn": "Planetary snow cover and GI",
+          "text": "Разрабатывается оптическое представление снега и согласование с GI; проверка полного нативного прохода ещё впереди.",
+          "textEn": "Snow optical representation and GI synchronization are being developed; full native rendering validation is pending.",
+          "target": null
+        },
+        {
+          "id": "macro-final",
+          "status": "planned",
+          "title": "Приёмка рендера, Studio и Web",
+          "titleEn": "Renderer, Studio and Web acceptance",
+          "text": "Проверка оставшихся GPU-сценариев и интеграция после завершения разработок.",
+          "textEn": "Validate remaining GPU cases and integrate after development.",
+          "target": null
+        }
+      ]
+    },
+    {
       "id": "navigation",
       "name": "Навигация и толпы",
       "nameEn": "Navigation and crowds",
@@ -3761,6 +3849,15 @@
           "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
           "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
           "date": "2026-11-29"
+        },
+        {
+          "id": "macro-microgeometry",
+          "status": "in-progress",
+          "title": "MACRO: виртуальная микрогеометрия материалов",
+          "titleEn": "MACRO: virtual material microgeometry",
+          "text": "Подробный план и результаты демонстрационной сцены — на странице MACRO. В разработке, не выпущено.",
+          "textEn": "See the MACRO page for the detailed plan and demonstration results. In development, not released.",
+          "target": null
         }
       ]
     },

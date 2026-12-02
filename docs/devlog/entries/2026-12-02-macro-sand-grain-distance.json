@@ -1,0 +1,38 @@
+{
+  "id": "2026-12-02-macro-sand-grain-distance",
+  "date": "2026-12-02",
+  "system": "macro",
+  "title": "MACRO: песок от общего плана до отдельных зёрен",
+  "titleEn": "MACRO: sand from wide views to individual grains",
+  "summary": "Песчаная дорожка использует микрогеометрию вблизи и возвращается к базовому материалу на расстоянии. Ветер в траве не заставляет песок оставаться в максимальной детализации.",
+  "summaryEn": "The sandy trail uses microgeometry up close and returns to the base material at a distance. Animated grass no longer forces the sand to stay at maximum detail.",
+  "body": [
+    "В одной сцене с живой травой проверена смена детализации песка при изменении расстояния до камеры. Отдельные зёрна остаются видимыми вблизи, а на общих планах поверхность представлена базовым материалом.",
+    "В нативной серии камер MACRO 3 использовался на расстояниях от 8 мм до 1,5 м, а на 4, 10 и 25 м — базовый материал. На расстоянии 8 мм кадр до и после исправления совпал."
+  ],
+  "bodyEn": [
+    "The same animated grass scene exercises changing sand detail with camera distance. Individual grains stay resolved close up, while the base material represents the distant surface.",
+    "In the native camera series, MACRO 3 was used at 8 mm through 1.5 m; at 4, 10 and 25 m the base material was selected. At 8 mm the before and after frames matched."
+  ],
+  "status": "in-progress",
+  "verified": "Проверено в нативном рендере Metal на Apple M3 Ultra, 1920×1080, семь ракурсов с ветром.",
+  "verifiedEn": "Verified in native Metal on Apple M3 Ultra at 1920×1080, seven camera poses with wind.",
+  "limits": "Ветка разработки; общая GPU-приёмка и браузерный запуск не завершены.",
+  "limitsEn": "Development branch; full GPU acceptance and browser execution are pending.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "31f16b95c29fa02a5d606250b6092e9f020e192c",
+  "media": [
+    {
+      "src": "docs/evidence/macro-sand-grass-20261202/sand-distance.webp",
+      "caption": "Серия нативных ракурсов песчаной дорожки.",
+      "captionEn": "Native camera series of the sandy trail."
+    }
+  ],
+  "links": [
+    {
+      "title": "Technical details",
+      "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-sand-distance-20261202.md"
+    }
+  ],
+  "author": "render"
+}
