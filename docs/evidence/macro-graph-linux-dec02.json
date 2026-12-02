@@ -1,0 +1,29 @@
+{
+  "head_sha": "f443c0b7cae22226039dcfe3b0d324447558afdf",
+  "name": "Linux x64 gcc",
+  "run_id": 46943608847,
+  "steps": [
+    {
+      "completed_at": "2026-12-02T19:03:45Z",
+      "conclusion": "success",
+      "name": "Native graph and subsurface materials on Mesa",
+      "number": 6,
+      "started_at": "2026-12-02T18:47:37Z",
+      "status": "completed"
+    }
+  ],
+  "url": "https://github.com/chromealex/AIVERSE/actions/runs/46943608847/job/143685183993",
+  "commands": [
+    "aiverse_texture_graph_vulkan_gpu_test",
+    "aiverse_texture_graph_vulkan_gpu_test --offscreen",
+    "aiverse_subsurface_tests \"$GITHUB_WORKSPACE\"",
+    "aiverse_subsurface_frame gles3",
+    "aiverse_subsurface_frame vulkan"
+  ],
+  "environment": {
+    "os": "Ubuntu 24.04 x64",
+    "compiler": "GCC",
+    "vulkan": "Mesa software device",
+    "gles": "EGL surfaceless / LIBGL_ALWAYS_SOFTWARE=1"
+  }
+}
