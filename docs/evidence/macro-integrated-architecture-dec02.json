@@ -1,0 +1,43 @@
+{
+  "command": [
+    "python3.11",
+    "tools/layers/check_layers.py"
+  ],
+  "prior_main": "1e4b839bd",
+  "feature": "6ca1c0860",
+  "old_baseline_matches_feature": true,
+  "previous_findings": [
+    "NEW layer violation: engine/buildings/BuildingAgentLocomotion.h -> libraries/include/aiverselib/mechanics/EcsLocomotionSystems.h",
+    "NEW layer violation: engine/buildings/BuildingDestructionAdapter.h -> libraries/include/aiverselib/mechanics/StructureDestruction.h",
+    "NEW layer violation: engine/buildings/BuildingFurnitureEcs.h -> libraries/include/aiverselib/systems/Reservations.h",
+    "NEW layer violation: engine/buildings/BuildingTransportZoneGraphAdapters.h -> libraries/include/aiverselib/mechanics/Railways.h",
+    "NEW layer violation: engine/buildings/BuildingTransportZoneGraphAdapters.h -> libraries/include/aiverselib/strategy/ZoneGraph.h",
+    "NEW layer violation: engine/game/CampaignFight.h -> libraries/include/aiverselib/mechanics/SensesPersistence.h",
+    "NEW layer violation: engine/game/CampaignFight.h -> libraries/include/aiverselib/mechanics/WoundsDisease.h",
+    "NEW layer violation: engine/view/game/GamePlanetFlora.cpp -> libraries/include/aiverselib/world/EvolvePlanetDeadwood.h",
+    "NEW layer violation: engine/view/game/GamePlanetFlora.cpp -> libraries/include/aiverselib/world/PlanetConsequenceOwner.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxel/VoxelData.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxel/VoxelPersistence.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxelgen/VoxelGenData.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxellight/VoxelLight.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxelticks/VoxelTicksData.h",
+    "NEW layer violation: engine/voxel/VoxelGame.cpp -> libraries/include/aiverselib/systems/voxelticks/VoxelTicksPersistence.h",
+    "NEW layer violation: engine/voxel/VoxelGame.h -> libraries/include/aiverselib/bots/voxelnav/VoxelNav.h",
+    "NEW layer violation: engine/voxel/VoxelGame.h -> libraries/include/aiverselib/systems/voxel/VoxelQuery.h",
+    "NEW layer violation: engine/voxel/VoxelGame.h -> libraries/include/aiverselib/systems/voxelgen/VoxelGen.h",
+    "NEW layer violation: engine/voxel/VoxelGame.h -> libraries/include/aiverselib/systems/voxelticks/VoxelTicks.h",
+    "NEW layer violation: engine/voxel/VoxelSession.cpp -> libraries/include/aiverselib/systems/voxellight/VoxelLight.h",
+    "NEW layer violation: engine/voxel/VoxelSession.h -> libraries/include/aiverselib/net/voxel/VoxelReplication.h",
+    "NEW layer violation: engine/voxel/view/VoxelView.h -> libraries/include/aiverselib/systems/voxelmesh/VoxelMesh.h",
+    "layer edges by debt id: {'new': 22}",
+    "ENGINE TARGET DEPENDS ON LIBRARIES: CMakeLists.txt: aiverse_game_view includes libraries/include",
+    "Engine targets never link library packages (docs/architecture-layers.md): move the code into engine/."
+  ],
+  "updated_main": "08fd1d745",
+  "merged_test_revision": "8f61bf0c8",
+  "merged_findings": [
+    "layer edges by debt id: {}",
+    "layers: OK"
+  ],
+  "macro_registry_prerequisites": []
+}

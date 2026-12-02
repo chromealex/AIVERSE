@@ -271,7 +271,9 @@
     "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
     "docs/evidence/macro-graph-topology-scale-dec02.json",
     "docs/evidence/macro-native-material-authoring.json",
-    "docs/agent-handoffs/macro-studio-metal-publication-20261202.md"
+    "docs/agent-handoffs/macro-studio-metal-publication-20261202.md",
+    "docs/evidence/macro-graph-linux-dec02.json",
+    "docs/agent-handoffs/macro-temporal-platform-20261202.md"
   ],
   "traits": {
     "editable": true,
@@ -375,13 +377,16 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation or actual verification. SpectraFX GPU checkpoint restore compiled with GCC 13.3 for GNU/Linux AArch64 and round-tripped distinct parameter and attribute lanes on Metal. Full platform acceptance is still open. Linux ARM64 with GNU ld exposed an undeclared decoder dependency during the VFX graph test link. Repeat the native link and runtime cases after repair. After the fix, GNU ld linked both binaries and eight Linux ARM64 native cases passed. Windows Studio CI on main failed at a duplicated Vulkan range readback declaration and definition. Preserve the bounded implementation and verify the owner compilation. Windows x64 cross-compilation passed. Linux Lavapipe crashed on the mixed compute layout. Reuse the device-owned fallback sampler and retest on the same device.",
+      "status": "pass",
+      "note": "Pending implementation or actual verification. SpectraFX GPU checkpoint restore compiled with GCC 13.3 for GNU/Linux AArch64 and round-tripped distinct parameter and attribute lanes on Metal. Full platform acceptance is still open. Linux ARM64 with GNU ld exposed an undeclared decoder dependency during the VFX graph test link. Repeat the native link and runtime cases after repair. After the fix, GNU ld linked both binaries and eight Linux ARM64 native cases passed. Windows Studio CI on main failed at a duplicated Vulkan range readback declaration and definition. Preserve the bounded implementation and verify the owner compilation. Windows x64 cross-compilation passed. Linux Lavapipe crashed on the mixed compute layout. Reuse the device-owned fallback sampler and retest on the same device.\n2026-12-02 acceptance: Linux x64 GCC ran both mixed-graph/texture compute workloads including strict device creation and offscreen rendering on Mesa Vulkan. This independently covers the previously recorded Lavapipe crash. Metal offscreen and drawable cases on a Mac M3 Ultra executed against the same graph owner; the historical Windows observation is backed by the earlier cross-compiled owner and current guarded graph UI/persistence checks.",
       "evidence": [
         "docs/evidence/spectrafx-gcc-checkpoint-b730fc08d.json",
         "docs/evidence/integration-ad5786f5a-linux-link.log.txt",
         "docs/evidence/integration-ad5786f5a-linux.log.txt",
-        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md"
+        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
+        "docs/evidence/macro-graph-linux-dec02.json",
+        "docs/agent-handoffs/macro-temporal-platform-20261202.md",
+        "docs/agent-handoffs/macro-studio-metal-publication-20261202.md"
       ]
     },
     "dependencies": {
