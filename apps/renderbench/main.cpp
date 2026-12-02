@@ -67,7 +67,7 @@ int aiverseMain(int argc,char** argv) {
 #endif
             splash.init(d,bench);};   // without the screen: bench.init(d) here, as before
         using Clock = std::chrono::steady_clock;
-        Clock::time_point previous{};
+        static Clock::time_point previous{};
         cb.frame=[&](aiverse::gfx::Device& d,double dt){
 #ifdef AIVERSE_MUSEUM_IOS
             static unsigned memoryFrames=0;

@@ -14,19 +14,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from macro_vegetation_profiles import (SAND_TILE, SOIL_RELIEF, SOIL_CELL, LEAF_TILE, LEAF_RELIEF,
+                                     grass_profile as grass_material_profile, soil_profile as soil_material_profile)
+
 SEED = 20261201
 # A binary scale gives the interpolated XZ positions and UVs identical
 # float32 rounding on the flat trail, even at submicrometre pixel footprints.
-SAND_TILE = (1./32., 1./32.)
 ROOT_DEPTH = .0008
-SOIL_RELIEF = .00055
-SOIL_CELL = .000054
 SAND_CELL = .00016
 SAND_DIAMETER = (.00024, .00032)
 SAND_GRAIN_HEIGHT = .00022
-LEAF_TILE = (.007, .016)
 SAND_RELIEF = .00042
-LEAF_RELIEF = .000040
 SIZE = 512
 # The 4 m macro inspection area lies in a longer gently curving trail.
 # Coarser geometry away from the inspection area keeps the world bounded.
@@ -360,28 +358,13 @@ def build(out, tree_species="apple", season="summer"):
                                         minScaleMetres=.0000005,maxOctaves=19,persistence=.72,
                                         grainTint=.84,grainMix=.93,roughnessVariation=.18))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
-    soil_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
-                        maxDisplacementMetres=SOIL_RELIEF, maxDetail=3, density=.82,
-                        heightTexture=tex(soil_maps["height"]),
-                        grain=dict(seed=3191629,cellMetres=SOIL_CELL,minDiameter=.000005,
-                                   maxDiameter=.000051,maxHeight=.000011,minAspect=.39,
-                                   layoutVersion=3,microShadowStrength=.48),
-                        appearance=dict(pattern="sedimentDark",strength=.68,chroma=.10,firstScaleMetres=.115,
-                                        minScaleMetres=.0000005,maxOctaves=19,persistence=.74,
-                                        grainTint=.12,grainMix=.35,roughnessVariation=.15))
+    soil_profile = soil_material_profile(tex(soil_maps["height"]))
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps, soil_profile)
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
                       cellMetres=.00020,seed=315876)
     materials[mixed]["extras"]["aiverseMacroParticleMix"]=particle_mix
-    leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
-                        maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
-                        heightTexture=tex(grass["height"]),
-                        grain=dict(seed=812921),
-                        fineRelief=dict(subdivisionsU=4,subdivisionsV=2,
-                                        amplitudeMetres=.000005,twoSided=True),
-                        appearance=dict(strength=.42,chroma=.09,firstScaleMetres=.00012,
-                                        minScaleMetres=.0000005,persistence=.82))
+    leaf_profile = grass_material_profile(tex(grass["height"]))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
           for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.,.91,.67)))]
     for mi in gm:

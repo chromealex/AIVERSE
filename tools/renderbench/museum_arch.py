@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 import material_showcase as ms
+from macro_vegetation_profiles import SAND_TILE
 
 TAU = 2 * math.pi
 
@@ -362,7 +363,7 @@ def planter():
     flat_sector(stone, 4.3, 4.6, 0.0, TAU, 0.42)
     for b0, b1 in zip(ANGLES, ANGLES[1:] + [TAU]):         # soil disc: fan from the centre
         a, b = polar(4.3, b0, 0.3), polar(4.3, b1, 0.3)
-        soil.tri([0, 0.3, 0], a, b, [0, 1, 0], ((0, 0), planar_uv(a, 2), planar_uv(b, 2)))
+        soil.tri([0, 0.3, 0], a, b, [0, 1, 0], ((0, 0), planar_uv(a, SAND_TILE[0]), planar_uv(b, SAND_TILE[0])))
     return stone, soil
 
 

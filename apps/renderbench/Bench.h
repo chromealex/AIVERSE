@@ -379,7 +379,11 @@ struct Bench {
     void initWalkBar(gfx::Device& d) {
         auto& quality=walkBar.group("quality","Graphics");
         constexpr const char* labels[]={"Low","Medium","High"};
+        #ifdef __EMSCRIPTEN__
+        requestedGraphicsTier=0;
+#else
         requestedGraphicsTier=platform::isTouchDevice()?0:options.profile=="low"?0:2;
+#endif
 #ifdef AIVERSE_MUSEUM_IOS
         int saved=-1;
         if(std::ifstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")>>saved && saved>=0 && saved<=2)
@@ -1353,7 +1357,9 @@ struct Bench {
         // Dynamic GI converges here too: until its first convergence draw() presents nothing (the window would
         // show a frozen, half-faded loading screen for seconds after the fade, look-1 2026-11-30).
         const bool giReady=!dynamicGi.enabled||dynamicGi.converged;
-        if((st.warmFrames>=12&&st.quietFrames>=8&&giReady)||ms(st.warmStart,Clock::now())>30000) {
+        // The spawn can be presented while distant hall variants continue compiling.
+        const bool spawnReady=streamDuringStartup&&renderer.drawCalls()>0&&(!luma.enabled||luma.composedFrames>=2);
+        if((st.warmFrames>=12&&giReady&&(st.quietFrames>=8||spawnReady))||ms(st.warmStart,Clock::now())>30000) {
             std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
             // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did

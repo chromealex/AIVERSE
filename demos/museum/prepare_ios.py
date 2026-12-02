@@ -6,14 +6,15 @@ import sys
 from pathlib import Path
 
 
-def prepare(source, destination):
+def prepare(source, destination, *, keep_imported_humans=False):
     scene = json.loads((source / "scene.json").read_text())
     for cell in scene.get("streaming", {}).get("cells", []):
         cell["prefetchDistance"] = min(2, cell.get("prefetchDistance", 2))
         cell["unloadDistance"] = min(8, cell.get("unloadDistance", 8))
     if "vivid" in scene:
         vivid = scene["vivid"]
-        vivid["humans"] = [h.get("fallback", h) if h.get("kind") == "imported" else h for h in vivid["humans"]]
+        if not keep_imported_humans:
+            vivid["humans"] = [h.get("fallback", h) if h.get("kind") == "imported" else h for h in vivid["humans"]]
         vivid["groomQuality"] = "low"
     # Keep the original probe coverage at lower sampling density. The baked grid still lights the rooms.
     if "dynamicGI" in scene:

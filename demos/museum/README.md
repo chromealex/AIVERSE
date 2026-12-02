@@ -221,3 +221,18 @@ xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
 Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier. Tap Morning, Day, Evening or Night on the second row to change the sunlight and sky during the walk.
 
 The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one quarter of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. High also enables bloom. The daytime sun reaches the atrium tree through the roof opening. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.
+
+### Museum surface detail
+
+The scene preparation step binds native MACRO to the oak bark, the grass blades,
+the planter soil, and the outdoor meadow. The renderer selects detail by
+projected size. Oak foliage keeps its cutout and thin-transmission material.
+Grass and soil use the canonical maps from the MACRO sand/grass scene.
+The oak relief pair is derived from the oak height scan in vegetation-pbr 1.0.0.
+The walk's tree life stages continue to use the imported oak materials.
+
+For a browser build, stage the complete portable scene with
+`python3 demos/museum/prepare_web.py <scene> <output>`, then configure
+the Emscripten renderbench with physics and that output as AIVERSE_CONTENT_DIR.
+Serve the player with Cross-Origin-Opener-Policy set to same-origin and
+Cross-Origin-Embedder-Policy set to require-corp for the worker threads.

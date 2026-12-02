@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "id": "museum-macro",
+  "owner": "render",
+  "changed_paths": [
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/main.cpp",
+    "demos/museum/README.md",
+    "demos/museum/macro/grass_height.png",
+    "demos/museum/macro/grass_normal.png",
+    "demos/museum/macro/oak_height.png",
+    "demos/museum/macro/oak_normal.png",
+    "demos/museum/macro/soil_height.png",
+    "demos/museum/macro/soil_normal.png",
+    "demos/museum/prepare_ios.py",
+    "demos/museum/prepare_web.py",
+    "tools/renderbench/macro_sand_grass.py",
+    "tools/renderbench/macro_vegetation_profiles.py",
+    "tools/renderbench/museum_arch.py",
+    "tools/renderbench/museum_macro.py",
+    "tools/renderbench/museum_terra.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Same TerraWeave instances, ordinary glTF materials and distance-dependent MACRO renderer.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Native import and automatic draw tier exercised on three museum surfaces.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Validated packaged glTF material counts and texture references.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Actual mesh and material data from the packaged museum.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Repeated binding is byte-identical. Metal rendered all three authored surface classes and recorded draw tiers.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/museum-macro-metal.json"
+  ]
+}
