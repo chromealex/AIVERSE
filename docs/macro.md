@@ -2125,7 +2125,7 @@ Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples
 
 ## Authoring a transition between two materials
 
-Place `aiverseMacroParticleMix` in the primary glTF material's `extras`, alongside its existing `aiverseMacro` profile. The `material` index refers to a distinct secondary entry in the same asset's `materials` array. Use two opaque PBR materials with valid MACRO profiles and an unmixed secondary material. Use the same `TEXCOORD_0` chart and phase at a shared boundary so a particle remains attached to the surface during camera motion.
+Place `aiverseMacroParticleMix` in the primary glTF material's `extras`, alongside its existing `aiverseMacro` profile. The `material` index refers to a distinct secondary entry in the same asset's `materials` array. Use two opaque PBR materials and an unmixed secondary material. Either material can carry its own MACRO profile. A primary material with a MACRO profile uses its metric UV repeat. For an ordinary primary material, one UV unit represents one metre. Use the same `TEXCOORD_0` chart and phase at a shared boundary so a particle remains attached to the surface during camera motion.
 
 ```json
 {
