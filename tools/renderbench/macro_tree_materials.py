@@ -179,7 +179,8 @@ def build_tree_materials(out, tex, *, vegetation_root=None):
         return tex("textures/" + path.name)
 
     def pbr(name, albedo, orm, normal, leaf=False):
-        result = dict(name=name, doubleSided=leaf, alphaMode="OPAQUE",
+        # Each apple leaf has outward-facing top and underside geometry.
+        result = dict(name=name, doubleSided=False, alphaMode="OPAQUE",
                       pbrMetallicRoughness=dict(baseColorTexture=albedo,
                           metallicRoughnessTexture=orm, metallicFactor=0, roughnessFactor=1),
                       normalTexture=dict(normal, scale=1), extras={})
