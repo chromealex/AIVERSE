@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from bark_plates import apply_plates, bake_plates
 from bark_specimens import BARK_TILE, Branch, camera, unit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
@@ -160,6 +161,7 @@ def cook(source, folder, branch, worker, height):
             doc["meshes"].append(dict(primitives=[mid_bark, *medium[section_index]]))
             levels.append(dict(mesh=len(doc["meshes"]), maxPixels=340))
             doc["meshes"].append(dict(primitives=[bark, *sparse[section_index]]))
+    apply_plates(doc)
     compact_mobile(doc, mobile)
     write_json(mobile, doc)
     write_json(Path(str(mobile)+".batching.json"), dict(autoLod=False, mergeRigid=False, independentShadowLod=True))
@@ -182,6 +184,7 @@ def main():
     normal = Image.open(folder/"terra_apple_bark_normal.png").convert("RGB")
     averaged = np.asarray(normal.resize((512,512), Image.Resampling.BOX))/127.5 - 1
     Image.fromarray(np.uint8(np.rint((unit(averaged)+1)*127.5))).save(folder/"mobile-bark-normal.png")
+    bake_plates(folder)
     for name in ("moss", "vine"):
         source = args.specimens / (name+".gltf")
         shutil.copy(source, folder / source.name)

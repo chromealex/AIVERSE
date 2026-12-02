@@ -48,3 +48,6 @@ python3 tools/renderbench/measure_bark_mobile.py "$B/bark-mobile-scene" "$B/bark
 For iOS, configure tools/renderbench/ios for CMAKE_SYSTEM_NAME=iOS, arm64, iphoneos, deployment target 17.0, Release. Build AiverseDeviceBench, sign with a development profile covering the phone and install it. Copy the three scene recipes, route, referenced glTF assets, batching sidecars, textures and binary buffers to Documents/bark in the app container. The host writes reports and direct drawable captures to Documents. The local raw PPMs are preserved in the two measurement directories above. The evidence check verifies full triangle winding and every LOD0 vertex attribute after repartition, monotonic authored chains, measured geometry reductions in both passes, tier admission, budget denials, round-trip stability and valid GPU timestamps.
 
 The integration branch has the paired device checks. Main still requires its merged-tree Mac quick gate and the publishing evidence in the feature manifest.
+
+## Five-millimetre bark review
+Compare the production tip pose and timed two-specimen route with a hero bark plate material on Mac Metal.

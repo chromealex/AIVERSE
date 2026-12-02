@@ -1,5 +1,6 @@
 #include "Bench.h"
 #include <cstdio>
+#include <chrono>
 int aiverseMain(int argc,char** argv) {
     try {
         aiverse::bench::Bench bench(aiverse::bench::Options::parse(argc,argv));
@@ -23,7 +24,21 @@ int aiverseMain(int argc,char** argv) {
             (void)b;
 #endif
             bench.init(d);};
-        cb.frame=[&](aiverse::gfx::Device& d,double){bench.draw(d);if(bench.done)aiverse::platform::requestQuit();};
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point previous{};
+        cb.frame=[&](aiverse::gfx::Device& d,double){
+            const auto start = Clock::now();
+            const auto count = bench.rows.size();
+            bench.draw(d);
+            if (bench.rows.size() > count) {
+                if (previous != Clock::time_point{}) {
+                    const double ms = std::chrono::duration<double,std::milli>(start-previous).count();
+                    bench.rows.at(count).set("submissionIntervalMs", aiverse::Json::number(ms));
+                }
+                previous = start;
+            }
+            if(bench.done)aiverse::platform::requestQuit();
+        };
         cb.event=[&](const aiverse::platform::Event& e){bench.walkEvent(e);bench.streaming.event(e);};
         cb.shutdown=[&]{bench.shutdown(*device);};
         aiverse::platform::run(c,cb);return bench.failed?1:0;

@@ -48,7 +48,10 @@
     "tools/renderbench/ios/CMakeLists.txt",
     "tools/renderbench/ios/main.mm",
     "tools/renderbench/measure_bark_mobile.py",
-    "tools/renderbench/verify_bark_mobile.py"
+    "tools/renderbench/verify_bark_mobile.py",
+    "apps/renderbench/main.cpp",
+    "tools/renderbench/bark_plates.py",
+    "tools/renderbench/measure_bark_plates.py"
   ],
   "traits": {
     "editable": false,
