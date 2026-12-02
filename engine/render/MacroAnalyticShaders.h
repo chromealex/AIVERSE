@@ -48,9 +48,10 @@ float macroBoundedHeightFade(float footprintFade,vec3 dir,float bound,vec2 pitch
     }
     return fade*scale;
 }
-float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,uint grainLayout){
+float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,uint grainLayout,bool authoredSubstrate){
     float pixels=2.0*minorRadius/max(footprint,1e-8);
     if(grainLayout==10u)return smoothstep(0.45,3.0,pixels)*smoothstep(0.015,0.12,viewCosine);
+    if(authoredSubstrate&&grainLayout==2u)return smoothstep(0.45,3.0,pixels)*smoothstep(0.2,0.28,viewCosine);
     return smoothstep(2.0,8.0,pixels)*macroViewAngleFade(viewCosine);
 }
 float macroDenseHeightScale(uint grainLayout,vec3 dir,float heightCells,float substrateCells){
@@ -232,7 +233,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6||rv<=1e-6)continue;
         float visibleRadius=rv*(keys.w==7u?0.275:keys.w==9u?0.075:1.0);
-        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w);
+        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float z=0.0,h=grain.w/grain.x*grainFade*heightScale*hScale;
@@ -317,7 +318,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625);
     fp=max(fp,1e-8);
     float transverse=grain.z*((keys.w==5u||keys.w==6u)?min(0.25,2.0*shape.x):keys.w==7u?0.275:keys.w==9u?0.075:1.0);
-    float fade=macroGrainVisibility(0.5*transverse/grain.x,fp,dir.z,keys.w);
+    float fade=macroGrainVisibility(0.5*transverse/grain.x,fp,dir.z,keys.w,shape.w<0.0);
     float baseH=grain.w/grain.x*fade;
     if(baseH<=1e-6)return result;
     vec2 floored=floor(lattice),frac=lattice-floored;
@@ -386,7 +387,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6||rv<=1e-6)continue;
         float visibleRadius=rv*(keys.w==7u?0.275:keys.w==9u?0.075:1.0);
-        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w);
+        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         vec2 centre=vec2(float(x),float(y))+jitter-frac;
@@ -550,9 +551,10 @@ float macroBoundedHeightFade(float footprintFade,float3 dir,float bound,float2 p
     }
     return fade*scale;
 }
-float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,uint layout){
+float macroGrainVisibility(float minorRadius,float footprint,float viewCosine,uint layout,bool authoredSubstrate){
     float pixels=2.0f*minorRadius/max(footprint,1e-8f);
     if(layout==10u)return smoothstep(0.45f,3.0f,pixels)*smoothstep(0.015f,0.12f,viewCosine);
+    if(authoredSubstrate&&layout==2u)return smoothstep(0.45f,3.0f,pixels)*smoothstep(0.2f,0.28f,viewCosine);
     return smoothstep(2.0f,8.0f,pixels)*macroViewAngleFade(viewCosine);
 }
 float macroDenseHeightScale(uint layout,float3 dir,float heightCells,float substrateCells){
@@ -734,7 +736,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float visibleRadius=rv*(keys.w==7u?0.275f:keys.w==9u?0.075f:1.0f);
-        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w);
+        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float z=0.0f,h=grain.w/grain.x*grainFade*heightScale*hScale;
@@ -819,7 +821,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625f);
     fp=max(fp,1e-8f);
     float transverse=grain.z*((keys.w==5u||keys.w==6u)?min(0.25f,2.0f*shape.x):keys.w==7u?0.275f:keys.w==9u?0.075f:1.0f);
-    float fade=macroGrainVisibility(0.5f*transverse/grain.x,fp,dir.z,keys.w);
+    float fade=macroGrainVisibility(0.5f*transverse/grain.x,fp,dir.z,keys.w,shape.w<0.0);
     float baseH=grain.w/grain.x*fade;
     if(baseH<=1e-6f)return result;
     float2 floored=floor(lattice),frac=lattice-floored;
@@ -888,7 +890,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float visibleRadius=rv*(keys.w==7u?0.275f:keys.w==9u?0.075f:1.0f);
-        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w);
+        float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float2 centre=float2(float(x),float(y))+jitter-frac;

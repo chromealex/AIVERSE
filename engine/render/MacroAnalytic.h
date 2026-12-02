@@ -152,9 +152,12 @@ inline float analyticSmooth(float a,float b,float v) {
 // largest possible grain. The latter remains a conservative admission bound.
 inline float grainViewCutoff(uint8_t layout) noexcept {return layout==10?.015f:.2f;}
 inline float analyticGrainVisibility(float minorRadius,float footprintCells,float viewCosine,
-        uint8_t layout=1) noexcept {
+        uint8_t layout=1,bool authoredSubstrate=false) noexcept {
     const float pixels=2.f*minorRadius/std::max(footprintCells,1e-8f);
     if(layout==10)return analyticSmooth(.45f,3.f,pixels)*analyticSmooth(.015f,.12f,viewCosine);
+    // Footprint already includes foreshortening. Preserve resolved rounded
+    // inclusions on a continuous authored bed up to its positive-ray cutoff.
+    if(authoredSubstrate&&layout==2)return analyticSmooth(.45f,3.f,pixels)*analyticSmooth(.2f,.28f,viewCosine);
     return analyticSmooth(2.f,8.f,pixels)*reliefViewAngleFade(viewCosine);
 }
 // A finite positive ray through the overlapping bed must fit the whole
@@ -326,7 +329,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         complete=false;return {};
     }
     const float total=p.maxDisplacementMetres/cell;
-    const float fade=analyticGrainVisibility(.5f*grainMaximumTransverseMetres(p.grain)/cell,fp,s.toward.z,layout);
+    const float fade=analyticGrainVisibility(.5f*grainMaximumTransverseMetres(p.grain)/cell,fp,s.toward.z,layout,composite&&p.heightTex>=0);
     const float baseH0=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     const float hScale=denseGrainHeightScale(layout,s.toward,baseH0,composite?total*substrateFade:0.f);
     const float baseH=baseH0*hScale;
@@ -361,7 +364,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const float radius=geometry.radius,rv=geometry.minorRadius;
         if(radius<=1e-6f||rv<=1e-6f)continue;
         const float visibleRadius=grainVisibilityRadius(p.grain.layoutVersion,rv);
-        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z,layout);
+        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z,layout,composite&&p.heightTex>=0);
         if(grainFade<=0.f)continue;
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;

@@ -85,7 +85,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
     const auto layout=p.grain.layoutVersion;
     const float total=p.maxDisplacementMetres/cell;
-    const float fade=analyticGrainVisibility(.5f*grainMaximumTransverseMetres(p.grain)/cell,fp,s.toward.z,layout);
+    const float fade=analyticGrainVisibility(.5f*grainMaximumTransverseMetres(p.grain)/cell,fp,s.toward.z,layout,composite&&p.heightTex>=0);
     const float baseH0=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     const float hScale=denseGrainHeightScale(layout,s.toward,baseH0,composite?total*substrateFade:0.f);
     const float baseH=baseH0*hScale;
@@ -122,7 +122,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const float ru=geometry.radius,rv=geometry.minorRadius;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         const float visibleRadius=grainVisibilityRadius(p.grain.layoutVersion,rv);
-        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z,layout);
+        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z,layout,composite&&p.heightTex>=0);
         if(grainFade<=0.f)continue;
         float z=0.f;
         if(composite&&substrateFade>0.f&&
