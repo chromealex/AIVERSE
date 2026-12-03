@@ -9,6 +9,9 @@
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/graphs/Inspector.css",
+    "apps/studio-web/src/graphs/Inspector.tsx",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
     "apps/studio-web/src/panels/TimeSeriesView.tsx",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.css",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
@@ -17,22 +20,35 @@
     "apps/studio-web/src/ui/ClinicalWorkspace.css",
     "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
     "apps/studio-web/tests/clinicalWorkspace.ts",
+    "apps/studio-web/tests/medicalFieldSpacing.ts",
     "docs/agent-handoffs/clinical-workspace.md",
     "docs/agent-handoffs/time-series-initial.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json",
     "docs/devlog/entries/2026-12-03-physics-time-series.json",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
     "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
     "docs/devlog/media/2026-12-03-physics-time-series/series.png",
     "docs/devlog/systems.json",
+    "docs/evidence/clinical-host.txt",
+    "docs/evidence/clinical-workspace-mac.json",
+    "docs/evidence/clinical-workspace-mac.log.txt",
     "docs/evidence/time-series-mac.json",
     "docs/evidence/time-series-mac.log.txt",
     "docs/evidence/time-series-stage-zero-serial.json",
     "docs/evidence/time-series-stage-zero-serial.log.txt",
     "docs/evidence/time-series-wkwebview.txt",
+    "docs/features/annotate.json",
+    "docs/features/measure.json",
+    "docs/features/section.json",
     "docs/features/time-series.json",
+    "docs/features/xray.json",
     "docs/handoff/studio-html5/clinical-workspace.md",
     "docs/handoff/studio-html5/time-series.md",
     "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-windows.md",
     "docs/time-series.md",
     "engine/core/TimeSeries.h",
     "skills/core/aiverse-math/SKILL.md",
@@ -93,15 +109,19 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Clinical Workspace styling and layout verification pending.",
+      "status": "pass",
+      "note": "Clinical Workspace scoped to the SDK view. Chrome at seven dock widths and native macOS WKWebView passed layout, collapse and state checks. Minimum field gap 8 px.",
       "evidence": [
         "apps/studio-web/src/panels/TimeSeriesView.tsx",
         "apps/studio-native/StudioTools.h",
         "apps/studio-native/tests/StudioSessionTests.cpp",
         "docs/devlog/media/2026-12-03-physics-time-series/series.png",
         "docs/evidence/inspector-mac.log.txt",
-        "docs/evidence/time-series-wkwebview.txt"
+        "docs/evidence/time-series-wkwebview.txt",
+        "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+        "apps/studio-web/tests/clinicalWorkspace.ts",
+        "docs/evidence/clinical-host.txt",
+        "docs/handoff/studio-html5/clinical-workspace.md"
       ]
     },
     "inspector": {
@@ -174,7 +194,8 @@
       "evidence": [
         "tests/time_series_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
-        "docs/evidence/clinical-workspace-docs.log.txt"
+        "docs/evidence/clinical-workspace-docs.log.txt",
+        "docs/evidence/clinical-workspace-mac.log.txt"
       ]
     },
     "handoff": {
@@ -199,7 +220,8 @@
       "evidence": [
         "docs/devlog/media/2026-12-03-physics-time-series/series.png",
         "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
-        "docs/devlog/entries/2026-12-03-physics-time-series.json"
+        "docs/devlog/entries/2026-12-03-physics-time-series.json",
+        "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json"
       ]
     }
   },
@@ -218,6 +240,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/clinical-workspace-docs.json"
+    "docs/evidence/clinical-workspace-mac.json"
   ]
 }

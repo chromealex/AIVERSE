@@ -130,7 +130,8 @@
       "evidence": [
         "tests/physical_units_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
-        "docs/evidence/clinical-workspace-docs.log.txt"
+        "docs/evidence/clinical-workspace-docs.log.txt",
+        "docs/evidence/clinical-workspace-mac.log.txt"
       ]
     },
     "handoff": {
@@ -164,6 +165,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/clinical-workspace-docs.json"
+    "docs/evidence/clinical-workspace-mac.json"
   ]
 }

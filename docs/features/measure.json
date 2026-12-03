@@ -30,20 +30,28 @@
     "docs/agents/contracts/studio-contract.md",
     "docs/agents/feature-policy.json",
     "docs/design/medical-clinical-workspace.png",
+    "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json",
     "docs/devlog/entries/2026-12-03-physics-inspector.json",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-spacing.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
     "docs/devlog/systems.json",
+    "docs/evidence/clinical-host.txt",
     "docs/evidence/clinical-workspace-docs.json",
     "docs/evidence/clinical-workspace-docs.log.txt",
+    "docs/evidence/clinical-workspace-mac.json",
+    "docs/evidence/clinical-workspace-mac.log.txt",
     "docs/evidence/inspector-mac.json",
     "docs/evidence/inspector-mac.log.txt",
     "docs/evidence/inspector-wkwebview.txt",
     "docs/features/annotate.json",
     "docs/features/measure.json",
     "docs/features/section.json",
+    "docs/features/time-series.json",
     "docs/features/xray.json",
     "docs/handoff/studio-html5/clinical-workspace.md",
     "docs/handoff/studio-html5/model-inspector.md",
@@ -111,13 +119,17 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Clinical Workspace styling and layout verification pending.",
+      "status": "pass",
+      "note": "Clinical Workspace scoped to the SDK view. Chrome at seven dock widths and native macOS WKWebView passed layout, collapse and state checks. Minimum field gap 8 px.",
       "evidence": [
         "apps/studio-web/src/graphs/Inspector.tsx",
         "apps/studio-native/StudioTools.h",
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/inspector-wkwebview.txt"
+        "docs/evidence/inspector-wkwebview.txt",
+        "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+        "apps/studio-web/tests/clinicalWorkspace.ts",
+        "docs/evidence/clinical-host.txt",
+        "docs/handoff/studio-html5/clinical-workspace.md"
       ]
     },
     "inspector": {
@@ -195,7 +207,8 @@
         "tests/modeling/inspector_mcp.py",
         "apps/studio-web/tests/modelInspectorGPU.ts",
         "docs/evidence/inspector-mac.log.txt",
-        "docs/evidence/clinical-workspace-docs.log.txt"
+        "docs/evidence/clinical-workspace-docs.log.txt",
+        "docs/evidence/clinical-workspace-mac.log.txt"
       ]
     },
     "handoff": {
@@ -221,7 +234,8 @@
       "evidence": [
         "docs/devlog/entries/2026-12-03-physics-inspector.json",
         "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
-        "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png"
+        "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
+        "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json"
       ]
     }
   },
@@ -242,6 +256,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/clinical-workspace-docs.json"
+    "docs/evidence/clinical-workspace-mac.json"
   ]
 }
