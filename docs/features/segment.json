@@ -3,8 +3,11 @@
   "id": "segment",
   "owner": "physics",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/MedicalViewerOps.cpp",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
+    "tests/modeling/volume_segmentation.cpp",
+    "tools/modeling/Segmentation.cpp",
     "tools/modeling/Segmentation.h"
   ],
   "traits": {
@@ -16,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Add physical mask editing, review, surface extraction and NIfTI export. Shared UI and MCP pending.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +89,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Native fixture registered. NOT RUN until stage 3.6.",
       "evidence": []
     },
     "handoff": {
