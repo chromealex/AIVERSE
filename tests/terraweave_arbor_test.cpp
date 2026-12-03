@@ -1,3 +1,6 @@
+#include "engine/world/TerraWeaveArborShoots.h"
+#include "engine/world/TerraWeaveArborCones.h"
+#include <set>
 #include "engine/world/TerraWeaveArborMesh.h"
 #include "engine/world/TerraWeaveBranchLod.h"
 #include "engine/world/TerraWeaveTreePresets.h"
@@ -135,7 +138,152 @@ void testInvalidProfiles() {
     assert(threw);
 }
 }
+static void testAttachedBotanicalShoots(){
+    using namespace arbor_detail;
+    const auto distance=[](V3 a,V3 b){const auto d=a-b;return std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);};
+    for(const auto& preset:botanicalTreePresets()){
+        const auto tree=generateTree(preset.profile,2718,TreeLOD::High);
+        auto settings=botanicalArborMeshSettings(preset);
+        const auto layout=buildArborShootLayout(tree,preset,settings);
+        const auto repeat=buildArborShootLayout(tree,preset,settings);
+        const auto alternate=buildArborShootLayout(generateTree(preset.profile,77,TreeLOD::High),preset,settings);
+        const auto curves=branchCurves(tree,settings);
+        assert(!layout.shoots.empty()&&!layout.leaves.empty());
+        assert(layout.shoots.size()==repeat.shoots.size()&&layout.leaves.size()==repeat.leaves.size());
+        assert(layout.shoots.front().id!=alternate.shoots.front().id);
+        std::set<uint64_t> ids;
+        for(size_t i=0;i<layout.shoots.size();++i){
+            const auto& s=layout.shoots[i];
+            assert(ids.insert(s.id).second && s.ownerBranch>=0 && size_t(s.ownerBranch)<curves.size());
+            assert(s.id==repeat.shoots[i].id&&distance(s.midCm,repeat.shoots[i].midCm)==0);
+            assert(s.tipRadiusCm>0 && s.tipRadiusCm<s.baseRadiusCm);
+            assert(distance(s.baseCm,s.midCm)>.1f && distance(s.midCm,s.tipCm)>.1f);
+            if(s.parentShoot<0)assert(distance(s.baseCm,curveSample(curves[s.ownerBranch],s.branchT))==0);
+            else{
+                assert(size_t(s.parentShoot)<i);
+                assert(distance(s.baseCm,arborShootPoint(layout.shoots[s.parentShoot],s.parentStation))==0);
+            }
+        }
+        const auto cones=buildArborSeedCones(layout,preset);
+        PlantEnvironment seedling;seedling.ageTicks=1;seedling.matureTicks=100;
+        assert(buildArborSeedCones(layout,preset,seedling).empty());
+        const auto repeatedCones=buildArborSeedCones(repeat,preset);
+        const bool fertile=preset.name=="fir"||preset.name=="pine"||preset.name=="larch"||preset.name=="spruce";
+        assert(cones.empty()!=fertile && cones.size()<=24 && cones.size()==repeatedCones.size());
+        for(size_t j=0;j<cones.size();++j){
+            const auto& c=cones[j];
+            assert(c.id==repeatedCones[j].id&&c.ownerShoot<layout.shoots.size());
+            assert(distance(c.rootCm,arborShootPoint(layout.shoots[c.ownerShoot],c.station))==0);
+            assert(std::abs(distance(c.axis,{})-1)<1e-5f && c.radiusCm>.8f && c.radiusCm<2.6f);
+            assert(c.lengthCm>=2.5f && c.lengthCm<=15.f && c.scaleCount>=25);
+            assert((preset.name=="fir"||preset.name=="larch")?c.axis.y>.9f:c.axis.y<-.65f);
+            if(preset.name=="larch")assert(c.scaleCount<=35 && c.lengthCm<=4.5f);
+        }
+        size_t distalLeaves=0;
+        for(size_t i=0;i<layout.leaves.size();++i){
+            const auto& leaf=layout.leaves[i];
+            assert(ids.insert(leaf.id).second && leaf.id==repeat.leaves[i].id);
+            assert(distance(leaf.direction,repeat.leaves[i].direction)==0);
+            const auto& stem=layout.shoots[leaf.shootIndex];
+            assert(stem.parentShoot>=0 && distance(leaf.baseCm,arborShootPoint(stem,leaf.station))==0);
+            assert(std::abs(distance(leaf.direction,{})-1)<1e-5f&&std::abs(distance(leaf.side,{})-1)<1e-5f);
+            assert(std::abs(leaf.direction.x*leaf.side.x+leaf.direction.y*leaf.side.y+leaf.direction.z*leaf.side.z)<1e-5f);
+            assert(leaf.lengthCm>leaf.widthCm*.8f && leaf.petioleCm>0);
+            distalLeaves+=leaf.station>=.75f;
+
+            if((preset.name=="maple"||preset.name=="pine")&&i%2){
+                const auto& left=layout.leaves[i-1];
+                assert(left.station==leaf.station && left.shootIndex==leaf.shootIndex);
+                const float spread=distance(left.direction,leaf.direction);
+                assert(preset.name=="maple"?spread>1.5f:spread<.6f);
+            }
+            if(preset.name=="willow")assert(leaf.lengthCm>leaf.widthCm*4);
+        }
+        if(preset.name=="spruce"||preset.name=="pine"||preset.name=="fir"){
+            const auto sprigs=buildArborConiferSprigs(layout,preset);
+            const auto again=buildArborConiferSprigs(repeat,preset);
+            assert(sprigs.size()==again.size()&&sprigs.size()>100);
+            std::set<unsigned> sources,parents;
+            size_t downward=0;
+            for(size_t j=0;j<sprigs.size();++j){
+                const auto& q=sprigs[j];
+                assert(q.parentShoot<layout.shoots.size() && q.sourceShoot<layout.shoots.size());
+                assert(q.station>=0 && q.station<=1 && q.sourceShoot==again[j].sourceShoot);
+                assert(distance(q.rootCm,arborShootPoint(layout.shoots[q.parentShoot],q.station))==0);
+                assert(distance(q.heading,again[j].heading)==0 && distance(q.rootCm,again[j].rootCm)==0);
+                assert(std::abs(shootDot(q.heading,q.side))<1.e-5f && std::abs(shootDot(q.side,q.side)-1.f)<1.e-5f);
+                sources.insert(q.sourceShoot);parents.insert(q.parentShoot);downward+=q.heading.y<0;
+            }
+            assert(sources.size()==3 && parents.size()>20);
+            if(preset.name=="spruce")assert(downward>sprigs.size()/2);
+        }
+        if(preset.name=="larch"){
+            std::vector<std::vector<float>> stations(layout.shoots.size());
+            for(const auto& leaf:layout.leaves)stations[leaf.shootIndex].push_back(leaf.station);
+            unsigned tufts=0,extensions=0;
+            for(size_t i=0;i<stations.size();++i){
+                const auto& group=stations[i];
+                if(group.empty())continue;
+                assert(std::adjacent_find(group.begin(),group.end())==group.end());
+                const auto& shoot=layout.shoots[i];
+                const float length=distance(shoot.baseCm,shoot.midCm)+distance(shoot.midCm,shoot.tipCm);
+                if(group.front()>.75f){
+                    assert(group.size()>=30 && group.size()<=40 && length<1.5f);
+                    ++tufts;
+                }else{
+                    assert(group.size()>=9 && group.size()<=13 && group.front()<.3f && group.back()>.8f && length>5.f);
+                    ++extensions;
+                }
+            }
+            assert(tufts>0 && extensions>0);
+        }
+        if(preset.name=="maple"){
+            std::vector<std::vector<const ArborShoot*>> children(layout.shoots.size());
+            for(const auto& s:layout.shoots)if(s.parentShoot>=0)children[s.parentShoot].push_back(&s);
+            unsigned crossed=0;
+            for(size_t i=0;i<children.size();++i){
+                const auto& buds=children[i];
+                assert(buds.size()%2==0);
+                V3 previous{};
+                for(size_t k=0;k<buds.size();k+=2){
+                    const auto& a=*buds[k];const auto& b=*buds[k+1];
+                    assert(a.parentStation==b.parentStation && distance(a.baseCm,b.baseCm)==0);
+                    const auto& stem=layout.shoots[i];
+                    const V3 axis=normalize(a.parentStation<.5f?stem.midCm-stem.baseCm:stem.tipCm-stem.midCm);
+                    const auto radial=[&](const ArborShoot& s){
+                        const auto d=s.midCm-s.baseCm;return normalize(d-axis*shootDot(d,axis));
+                    };
+                    const auto side=radial(a);
+                    assert(shootDot(side,radial(b))<-.75f);
+                    if(k){assert(std::abs(shootDot(previous,side))<.55f);++crossed;}
+                    previous=side;
+                }
+            }
+            assert(crossed>0);
+        }
+        if(preset.name=="apple")assert(distalLeaves>layout.leaves.size()/2 && distalLeaves<layout.leaves.size());
+        if(preset.profile.shape!=CrownShape::Conifer){
+            auto buds=tree;
+            for(auto& cluster:buds.leaves)cluster.radiusCm=1;
+            const auto compact=buildArborShootLayout(buds,preset,settings);
+            assert(layout.leaves.size()>compact.leaves.size());
+            assert(layout.shoots.size()>compact.shoots.size());
+            // The same attached first leaf retains its metric size when
+            // the foliage envelope grows additional woody supports.
+            assert(layout.leaves.front().id==compact.leaves.front().id);
+            assert(layout.leaves.front().lengthCm==compact.leaves.front().lengthCm);
+        }
+        const auto sparse=buildArborShootLayout(tree,preset,settings,1);
+        for(const auto& s:sparse.shoots)assert(ids.count(s.id));
+        settings.leafCoveragePermille=0;
+        const auto bare=buildArborShootLayout(tree,preset,settings);
+        assert(bare.leaves.empty()&&bare.shoots.size()==layout.shoots.size());
+        assert(buildArborShootLayout(tree,preset,settings,0).shoots.empty());
+    }
+}
+
 int main() {
+    testAttachedBotanicalShoots();
     {
         // A child starts halfway along a sagging parent. Check real ring
         // centroids and leaf stems, not just the mathematical curve helper.
@@ -267,6 +415,13 @@ int main() {
         PlantEnvironment young=mature;young.ageTicks=10;
         assert(treeProfileAtAge(preset,young).maxHeightCm<treeProfileAtAge(preset,mature).maxHeightCm);
         CanopyPhenology winter;winter.broadleafCoverPermille=0;
+        const auto autumn=seasonalCanopy(preset,CanopySeason::Autumn);
+        const auto spring=seasonalCanopy(preset,CanopySeason::Spring);
+        const auto cold=seasonalCanopy(preset,CanopySeason::Winter);
+        assert(seasonalCanopy(preset,CanopySeason::Summer)==CanopyPhenology{});
+        assert(spring!=autumn && autumn.tintRPermille>autumn.tintGPermille);
+        assert(treeCanopyAtAge(preset,mature,cold)==(treeIsEvergreen(preset.profile)?1000u:0u));
+        if(preset.name=="larch") assert(autumn.tintRPermille>1500 && treeCanopyAtAge(preset,mature,cold)==0);
         assert(treeCanopyAtAge(preset,mature,winter)==(treeIsEvergreen(preset.profile)?1000u:0u));
         ArborMeshSettings mesh;mesh.doubleSidedLeaves=false;
         mesh.naturalBroadleaf=preset.profile.shape!=CrownShape::Conifer;

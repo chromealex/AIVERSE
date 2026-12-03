@@ -1,0 +1,701 @@
+{
+  "protocol": "M3 Ultra Metal 1920x1080 --profile full. Day frozen at 15s, yaw 0.0004, 12 warmup and 30 measured frames per pose, --capture-each. Updated oak with moss, descent lighting and shared shadow radius 0.65 m without subject lock. Whole GPU command buffer timing, not live FPS. One run each.",
+  "variants": {
+    "old": "Previous Balanced, 193/65 ground, full blades",
+    "two": "Performance with maxDetail 2 grass",
+    "plain": "Like two but remove fineRelief",
+    "one": "Previous Performance",
+    "balanced": "Updated default walk",
+    "fast": "Updated Performance"
+  },
+  "runs": {
+    "old": {
+      "uniqueGrassBufferBytes": 1009242432,
+      "loadAndUploadMs": 13661.938,
+      "cameras": {
+        "atrium": {
+          "gpuMs": [
+            53.017,
+            66.121
+          ],
+          "cpuEncodeMs": [
+            1.697,
+            2.119
+          ],
+          "cameraModelTriangles": [
+            13950827.0,
+            13952507.0
+          ],
+          "sunShadowModelTriangles": [
+            17280562.0,
+            17280562.0
+          ]
+        },
+        "grass": {
+          "gpuMs": [
+            30.112,
+            38.29
+          ],
+          "cpuEncodeMs": [
+            1.415,
+            1.62
+          ],
+          "cameraModelTriangles": [
+            11346607.0,
+            11346607.0
+          ],
+          "sunShadowModelTriangles": [
+            20475622.0,
+            20475622.0
+          ]
+        },
+        "blade": {
+          "gpuMs": [
+            236.606,
+            312.084
+          ],
+          "cpuEncodeMs": [
+            1.607,
+            2.808
+          ],
+          "cameraModelTriangles": [
+            12045951.0,
+            12045951.0
+          ],
+          "sunShadowModelTriangles": [
+            22160708.0,
+            22160708.0
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            157.912,
+            177.677
+          ],
+          "cpuEncodeMs": [
+            1.507,
+            2.818
+          ],
+          "cameraModelTriangles": [
+            9195737.0,
+            9195737.0
+          ],
+          "sunShadowModelTriangles": [
+            22194200.0,
+            22194200.0
+          ]
+        },
+        "root": {
+          "gpuMs": [
+            52.727,
+            60.844
+          ],
+          "cpuEncodeMs": [
+            1.47,
+            2.537
+          ],
+          "cameraModelTriangles": [
+            3156629.0,
+            3156629.0
+          ],
+          "sunShadowModelTriangles": [
+            22554596.0,
+            22554596.0
+          ]
+        },
+        "soil": {
+          "gpuMs": [
+            33.312,
+            40.066
+          ],
+          "cpuEncodeMs": [
+            1.428,
+            2.047
+          ],
+          "cameraModelTriangles": [
+            3519933.0,
+            3519933.0
+          ],
+          "sunShadowModelTriangles": [
+            22390808.0,
+            22390808.0
+          ]
+        },
+        "turf": {
+          "gpuMs": [
+            109.397,
+            124.955
+          ],
+          "cpuEncodeMs": [
+            1.465,
+            2.165
+          ],
+          "cameraModelTriangles": [
+            7360425.0,
+            7360425.0
+          ],
+          "sunShadowModelTriangles": [
+            28004106.0,
+            28004106.0
+          ]
+        },
+        "group": {
+          "gpuMs": [
+            66.577,
+            80.612
+          ],
+          "cpuEncodeMs": [
+            1.461,
+            1.882
+          ],
+          "cameraModelTriangles": [
+            7366765.0,
+            7366765.0
+          ],
+          "sunShadowModelTriangles": [
+            28005366.0,
+            28005366.0
+          ]
+        }
+      }
+    },
+    "two": {
+      "uniqueGrassBufferBytes": 1009242432,
+      "loadAndUploadMs": 13571.831,
+      "cameras": {
+        "blade": {
+          "gpuMs": [
+            254.259,
+            277.872
+          ],
+          "cpuEncodeMs": [
+            1.196,
+            1.696
+          ],
+          "cameraModelTriangles": [
+            2868339.0,
+            2868489.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9555031.7
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            158.373,
+            229.667
+          ],
+          "cpuEncodeMs": [
+            1.065,
+            1.503
+          ],
+          "cameraModelTriangles": [
+            2838129.0,
+            2838129.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9564038.0
+          ]
+        }
+      }
+    },
+    "plain": {
+      "uniqueGrassBufferBytes": 1009242432,
+      "loadAndUploadMs": 13278.104,
+      "cameras": {
+        "blade": {
+          "gpuMs": [
+            249.065,
+            281.982
+          ],
+          "cpuEncodeMs": [
+            1.21,
+            1.601
+          ],
+          "cameraModelTriangles": [
+            2868339.0,
+            2868489.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9555031.7
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            165.56,
+            181.435
+          ],
+          "cpuEncodeMs": [
+            1.301,
+            2.535
+          ],
+          "cameraModelTriangles": [
+            2838129.0,
+            2838129.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9564038.0
+          ]
+        }
+      }
+    },
+    "one": {
+      "uniqueGrassBufferBytes": 1009242432,
+      "loadAndUploadMs": 13516.39,
+      "cameras": {
+        "atrium": {
+          "gpuMs": [
+            34.792,
+            44.803
+          ],
+          "cpuEncodeMs": [
+            1.515,
+            1.764
+          ],
+          "cameraModelTriangles": [
+            1854813.0,
+            2357565.0
+          ],
+          "sunShadowModelTriangles": [
+            848579.0,
+            3824322.0
+          ]
+        },
+        "grass": {
+          "gpuMs": [
+            13.13,
+            15.425
+          ],
+          "cpuEncodeMs": [
+            1.065,
+            1.392
+          ],
+          "cameraModelTriangles": [
+            442169.0,
+            442319.0
+          ],
+          "sunShadowModelTriangles": [
+            1746343.0,
+            4890158.0
+          ]
+        },
+        "blade": {
+          "gpuMs": [
+            29.195,
+            37.298
+          ],
+          "cpuEncodeMs": [
+            1.231,
+            1.983
+          ],
+          "cameraModelTriangles": [
+            2868339.0,
+            2868489.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9526206.0
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            39.76,
+            45.086
+          ],
+          "cpuEncodeMs": [
+            1.074,
+            2.021
+          ],
+          "cameraModelTriangles": [
+            2838129.0,
+            2838129.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9564038.0
+          ]
+        },
+        "root": {
+          "gpuMs": [
+            52.118,
+            63.184
+          ],
+          "cpuEncodeMs": [
+            1.09,
+            2.192
+          ],
+          "cameraModelTriangles": [
+            3156629.0,
+            3156629.0
+          ],
+          "sunShadowModelTriangles": [
+            3243835.0,
+            9813050.0
+          ]
+        },
+        "soil": {
+          "gpuMs": [
+            29.726,
+            39.684
+          ],
+          "cpuEncodeMs": [
+            1.071,
+            2.202
+          ],
+          "cameraModelTriangles": [
+            3025531.0,
+            3025531.0
+          ],
+          "sunShadowModelTriangles": [
+            3112763.0,
+            9712486.0
+          ]
+        },
+        "turf": {
+          "gpuMs": [
+            9.068,
+            11.218
+          ],
+          "cpuEncodeMs": [
+            1.094,
+            2.207
+          ],
+          "cameraModelTriangles": [
+            2816209.0,
+            2816209.0
+          ],
+          "sunShadowModelTriangles": [
+            3055403.0,
+            10894134.0
+          ]
+        },
+        "group": {
+          "gpuMs": [
+            13.418,
+            16.847
+          ],
+          "cpuEncodeMs": [
+            1.145,
+            2.233
+          ],
+          "cameraModelTriangles": [
+            2817025.0,
+            2817825.0
+          ],
+          "sunShadowModelTriangles": [
+            3056663.0,
+            10895158.0
+          ]
+        }
+      }
+    },
+    "balanced": {
+      "uniqueGrassBufferBytes": 531090816,
+      "loadAndUploadMs": 11448.667,
+      "cameras": {
+        "atrium": {
+          "gpuMs": [
+            32.247,
+            44.819
+          ],
+          "cpuEncodeMs": [
+            1.711,
+            1.877
+          ],
+          "cameraModelTriangles": [
+            2357565.0,
+            2359245.0
+          ],
+          "sunShadowModelTriangles": [
+            3824322.0,
+            3824322.0
+          ]
+        },
+        "grass": {
+          "gpuMs": [
+            12.503,
+            16.047
+          ],
+          "cpuEncodeMs": [
+            1.395,
+            1.493
+          ],
+          "cameraModelTriangles": [
+            442319.0,
+            442319.0
+          ],
+          "sunShadowModelTriangles": [
+            4890158.0,
+            4890158.0
+          ]
+        },
+        "blade": {
+          "gpuMs": [
+            27.146,
+            36.4
+          ],
+          "cpuEncodeMs": [
+            1.51,
+            1.845
+          ],
+          "cameraModelTriangles": [
+            2868489.0,
+            2868489.0
+          ],
+          "sunShadowModelTriangles": [
+            9526206.0,
+            9526206.0
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            37.71,
+            46.721
+          ],
+          "cpuEncodeMs": [
+            1.424,
+            1.894
+          ],
+          "cameraModelTriangles": [
+            2838129.0,
+            2838129.0
+          ],
+          "sunShadowModelTriangles": [
+            9564038.0,
+            9564038.0
+          ]
+        },
+        "root": {
+          "gpuMs": [
+            53.713,
+            61.314
+          ],
+          "cpuEncodeMs": [
+            1.402,
+            1.505
+          ],
+          "cameraModelTriangles": [
+            3156629.0,
+            3156629.0
+          ],
+          "sunShadowModelTriangles": [
+            9813050.0,
+            9813050.0
+          ]
+        },
+        "soil": {
+          "gpuMs": [
+            32.683,
+            41.058
+          ],
+          "cpuEncodeMs": [
+            1.41,
+            1.476
+          ],
+          "cameraModelTriangles": [
+            3025531.0,
+            3025531.0
+          ],
+          "sunShadowModelTriangles": [
+            9712486.0,
+            9712486.0
+          ]
+        },
+        "turf": {
+          "gpuMs": [
+            9.524,
+            12.787
+          ],
+          "cpuEncodeMs": [
+            1.424,
+            2.013
+          ],
+          "cameraModelTriangles": [
+            2816209.0,
+            2816209.0
+          ],
+          "sunShadowModelTriangles": [
+            10894134.0,
+            10894134.0
+          ]
+        },
+        "group": {
+          "gpuMs": [
+            13.029,
+            16.422
+          ],
+          "cpuEncodeMs": [
+            1.425,
+            1.546
+          ],
+          "cameraModelTriangles": [
+            2817825.0,
+            2817825.0
+          ],
+          "sunShadowModelTriangles": [
+            10895158.0,
+            10895158.0
+          ]
+        }
+      }
+    },
+    "fast": {
+      "uniqueGrassBufferBytes": 531090816,
+      "loadAndUploadMs": 11570.567,
+      "cameras": {
+        "atrium": {
+          "gpuMs": [
+            35.182,
+            44.632
+          ],
+          "cpuEncodeMs": [
+            1.592,
+            1.937
+          ],
+          "cameraModelTriangles": [
+            1854813.0,
+            2357565.0
+          ],
+          "sunShadowModelTriangles": [
+            848579.0,
+            3824322.0
+          ]
+        },
+        "grass": {
+          "gpuMs": [
+            12.974,
+            17.532
+          ],
+          "cpuEncodeMs": [
+            1.253,
+            1.867
+          ],
+          "cameraModelTriangles": [
+            442169.0,
+            442319.0
+          ],
+          "sunShadowModelTriangles": [
+            1746343.0,
+            4890158.0
+          ]
+        },
+        "blade": {
+          "gpuMs": [
+            27.75,
+            34.9
+          ],
+          "cpuEncodeMs": [
+            1.286,
+            2.901
+          ],
+          "cameraModelTriangles": [
+            2868339.0,
+            2868489.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9526206.0
+          ]
+        },
+        "descent": {
+          "gpuMs": [
+            36.038,
+            47.397
+          ],
+          "cpuEncodeMs": [
+            1.096,
+            2.811
+          ],
+          "cameraModelTriangles": [
+            2838129.0,
+            2838129.0
+          ],
+          "sunShadowModelTriangles": [
+            2916155.0,
+            9564038.0
+          ]
+        },
+        "root": {
+          "gpuMs": [
+            49.023,
+            60.156
+          ],
+          "cpuEncodeMs": [
+            1.095,
+            2.931
+          ],
+          "cameraModelTriangles": [
+            3156629.0,
+            3156629.0
+          ],
+          "sunShadowModelTriangles": [
+            3243835.0,
+            9813050.0
+          ]
+        },
+        "soil": {
+          "gpuMs": [
+            31.151,
+            48.784
+          ],
+          "cpuEncodeMs": [
+            1.04,
+            1.436
+          ],
+          "cameraModelTriangles": [
+            3025531.0,
+            3025531.0
+          ],
+          "sunShadowModelTriangles": [
+            3112763.0,
+            9712486.0
+          ]
+        },
+        "turf": {
+          "gpuMs": [
+            9.015,
+            12.094
+          ],
+          "cpuEncodeMs": [
+            1.088,
+            1.513
+          ],
+          "cameraModelTriangles": [
+            2816209.0,
+            2816209.0
+          ],
+          "sunShadowModelTriangles": [
+            3055403.0,
+            10894134.0
+          ]
+        },
+        "group": {
+          "gpuMs": [
+            13.397,
+            17.389
+          ],
+          "cpuEncodeMs": [
+            1.088,
+            1.476
+          ],
+          "cameraModelTriangles": [
+            2817025.0,
+            2817825.0
+          ],
+          "sunShadowModelTriangles": [
+            3056663.0,
+            10895158.0
+          ]
+        }
+      }
+    }
+  },
+  "stats": [
+    "median",
+    "p95"
+  ]
+}

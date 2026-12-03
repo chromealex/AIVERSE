@@ -1,0 +1,41 @@
+{
+  "samples": [
+    [
+      "cold",
+      174
+    ],
+    [
+      "repeat",
+      30
+    ]
+  ],
+  "metrics": [
+    [
+      "initial",
+      "Observer (0, 0) m · 4 rings · 6,400 triangles · spacing 0.25–2 m"
+    ],
+    [
+      "moved",
+      "Observer (9.5, -6.25) m · 4 rings · 6,400 triangles · spacing 0.25–2 m"
+    ],
+    [
+      "two",
+      "Observer (9.5, -6.25) m · 2 rings · 3,456 triangles · spacing 0.25–0.5 m"
+    ],
+    [
+      "shaded",
+      "Observer (9.5, -6.25) m · 2 rings · 3,456 triangles · spacing 0.25–0.5 m"
+    ],
+    [
+      "returned",
+      "Observer (0, 0) m · 4 rings · 6,400 triangles · spacing 0.25–2 m"
+    ]
+  ],
+  "errors": [],
+  "changedPixelsOverTwoCodes": {
+    "initial_moved": 105496,
+    "moved_two": 134550,
+    "two_shaded": 7149,
+    "initial_returned": 0
+  }
+}

@@ -21,6 +21,9 @@ inline std::string literal(float v){
     std::ostringstream s;s.imbue(std::locale::classic());
     s<<std::scientific<<std::setprecision(std::numeric_limits<float>::max_digits10)<<v<<"f";return s.str();
 }
+inline std::string metricHeightByte(const std::string& value){
+    return "(floor(clamp("+value+",0.0f,1.0f)*255.0f+0.5f)/255.0f)";
+}
 inline std::string pointwiseCommon(){
     std::string msl=R"MSL(
 uint hash3(int x,int y,uint seed){uint h=uint(x)*374761393u+uint(y)*668265263u+seed*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
@@ -41,6 +44,7 @@ float cells(float2 uv,int p,uint seed){
  float2 d=point-xy;best=min(best,dot(d,d));}return clamp(sqrt(best),0.0f,1.0f);
 }
 )MSL";
+    msl+=macroMorphShader;
     msl+=patternShader;
     msl+=custom_compute::shaderHelpers;
     return msl;
@@ -112,7 +116,16 @@ inline std::string pointwiseExpression(const Node& node,int n,Port var,std::stri
             const auto random=std::to_string(seed(q["seed"]))+"u";
             if(id=="voronoi")expr="float3(cells(uv,"+period+","+random+"))";
             else expr="float3(fractal(uv,"+period+","+std::to_string(id=="fbm"?integer(q["octaves"],4,1,6):1)+","+random+"))";
-        }else if(id=="pattern"||id=="patternMask"){
+        }else if(macroMorphId(id)>=0){
+            const auto s=macroMorphSpec(id,q);
+            expr="float3(mgMorph(uv,"+std::to_string(s.kind)+","+std::to_string(s.periodU)+","+std::to_string(s.periodV)+","+
+                literal(s.width)+","+literal(s.jitter)+","+literal(s.density)+","+std::to_string(s.seed)+"u,"+
+                (s.alongU?"true":"false")+","+std::to_string(n)+"))";
+        }else if(id=="macroHeight"){
+            const auto h=macroHeightSpec(q);
+            expr="float3(0.5f+0.5f*"+a()+"*"+literal(h.amplitude/h.bound)+")";
+        }else if(id=="macroLayer")expr="float3("+a()+"+"+b()+"-0.5f)";
+        else if(id=="pattern"||id=="patternMask"){
             const auto names=texturePatterns();const auto name=q.getStr("pattern");const auto it=std::find(names.begin(),names.end(),name);
             if(it==names.end())throw std::invalid_argument("unknown GPU pattern");
             const auto palette=texturePatternColors(name);
@@ -150,8 +163,16 @@ inline Source compile(const Program& p,size_t target,int n,bool floatHeight=fals
     msl+="return v"+std::to_string(valueTarget)+";}\n";
     std::string body="const uint n="+std::to_string(n)+"u; if(tid>=n*n)return; uint x=tid%n,y=tid/n; float2 uv=(float2(x,y)+0.5f)/float(n);\n";
     if(normal){
-        const auto strength=literal(scalar(p.nodes[target].parameters["strength"],2,0,16));
-        body+="float k="+strength+"*float(n)/256.0f;\n"
+        const auto& q=p.nodes[target].parameters;
+        const auto strength=literal(scalar(q["strength"],2,0,16));
+        const auto metric=metricNormalSpec(q);
+        if(metric.physical){
+            const auto factors=macroNormalFactors(metric,1.f,n);
+            body+="float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
+              "float dx=("+metricHeightByte("evaluatePoint((float2((x+1u)%n,y)+0.5f)/float(n)).x")+"-"+metricHeightByte("evaluatePoint((float2((x+n-1u)%n,y)+0.5f)/float(n)).x")+")*kx;\n"
+              "float dy=("+metricHeightByte("evaluatePoint((float2(x,(y+1u)%n)+0.5f)/float(n)).x")+"-"+metricHeightByte("evaluatePoint((float2(x,(y+n-1u)%n)+0.5f)/float(n)).x")+")*ky;\n"
+              "float len=sqrt(dx*dx+dy*dy+1.0f);float3 result=float3(0.5f-0.5f*dx/len,0.5f-0.5f*dy/len,0.5f+0.5f/len);\n";
+        }else body+="float k="+strength+"*float(n)/256.0f;\n"
               "float dx=(evaluatePoint((float2((x+1u)%n,y)+0.5f)/float(n)).x-evaluatePoint((float2((x+n-1u)%n,y)+0.5f)/float(n)).x)*k;\n"
               "float dy=(evaluatePoint((float2(x,(y+1u)%n)+0.5f)/float(n)).x-evaluatePoint((float2(x,(y+n-1u)%n)+0.5f)/float(n)).x)*k;\n"
               "float len=sqrt(dx*dx+dy*dy+1.0f);float3 result=float3(0.5f-0.5f*dx/len,0.5f+0.5f*dy/len,0.5f+0.5f/len);\n";
@@ -195,8 +216,16 @@ inline PassPlan plan(const Program& p,size_t target,int n,bool shareScalar=false
     }
     auto first=compile(p,p.nodes[target].inputs[0],n,true);
     if(first.msl.empty())return {std::move(first),{},false,0};
-    const auto strength=literal(scalar(p.nodes[target].parameters["strength"],2,0,16));
-    std::string body="const uint n="+std::to_string(n)+"u;if(tid>=n*n)return;uint x=tid%n,y=tid/n;float k="+strength+"*float(n)/256.0f;\n"
+    const auto& q=p.nodes[target].parameters;
+    const auto strength=literal(scalar(q["strength"],2,0,16));
+    const auto metric=metricNormalSpec(q);
+    const auto factors=macroNormalFactors(metric,1.f,n);
+    std::string body="const uint n="+std::to_string(n)+"u;if(tid>=n*n)return;uint x=tid%n,y=tid/n;";
+    if(metric.physical)body+="float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
+        "float dx=("+metricHeightByte("height[y*n+(x+1u)%n]")+"-"+metricHeightByte("height[y*n+(x+n-1u)%n]")+")*kx;\n"
+        "float dy=-("+metricHeightByte("height[((y+1u)%n)*n+x]")+"-"+metricHeightByte("height[((y+n-1u)%n)*n+x]")+")*ky;\n"
+        "float len=sqrt(dx*dx+dy*dy+1.0f);";
+    else body+="float k="+strength+"*float(n)/256.0f;\n"
         "float dx=(height[y*n+(x+1u)%n]-height[y*n+(x+n-1u)%n])*k;\n"
         "float dy=(height[((y+1u)%n)*n+x]-height[((y+n-1u)%n)*n+x])*k;\n"
         "float len=sqrt(dx*dx+dy*dy+1.0f);";
@@ -315,7 +344,14 @@ inline Source compileMaterializedNode(const Program& p,size_t target,int n){
         }
     }else if(normal){
         const auto strength=literal(scalar(node.parameters["strength"],2,0,16));
-        body="uint x=tid%n,y=tid/n;float k="+strength+"*float(n)/256.0f;\n"
+        const auto metric=metricNormalSpec(node.parameters);
+        const auto factors=macroNormalFactors(metric,1.f,n);
+        if(metric.physical)body="uint x=tid%n,y=tid/n;float kx="+literal(factors[0])+",ky="+literal(factors[1])+";\n"
+            "float dx=("+metricHeightByte("input0[y*n+(x+1u)%n]")+"-"+metricHeightByte("input0[y*n+(x+n-1u)%n]")+")*kx;\n"
+            "float dy=("+metricHeightByte("input0[((y+1u)%n)*n+x]")+"-"+metricHeightByte("input0[((y+n-1u)%n)*n+x]")+")*ky;\n"
+            "float len=sqrt(dx*dx+dy*dy+1.0f);\n"
+            "float3 value=clamp(float3(0.5f-0.5f*dx/len,0.5f-0.5f*dy/len,0.5f+0.5f/len),0.0f,1.0f);\n";
+        else body="uint x=tid%n,y=tid/n;float k="+strength+"*float(n)/256.0f;\n"
             "float dx=(input0[y*n+(x+1u)%n]-input0[y*n+(x+n-1u)%n])*k;\n"
             "float dy=(input0[((y+1u)%n)*n+x]-input0[((y+n-1u)%n)*n+x])*k;\n"
             "float len=sqrt(dx*dx+dy*dy+1.0f);\n"
@@ -345,6 +381,7 @@ inline Source compileMaterializedNode(const Program& p,size_t target,int n){
 inline bool fusionPointwise(const Node& node){
     if(readsCustomResources(node)||node.info->output==Kind::Radiance||(std::string_view(node.info->id)=="hdrToneMap"||std::string_view(node.info->id)=="hdrAlpha"))return false;
     const std::string_view id=node.info->id;
+    if(macroMorphId(id)>=0||id=="macroHeight"||id=="macroLayer")return true;
     for(std::string_view op:{"formula","customScalar","customColor","constant","color","gradient","noise","fbm","voronoi","pattern","patternMask",
         "add","subtract","multiply","min","max","invert","threshold","remap","blend","blendColor","colorize","metallicRoughness"})
         if(id==op)return true;

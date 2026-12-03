@@ -1,0 +1,2 @@
+PASS layouts=512 traversalQueries=32768 expandedPoints=528384 prunedNodes=3920618
+PASS cases=262144 exact owner and physical-range policy

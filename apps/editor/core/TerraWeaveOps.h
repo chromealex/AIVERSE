@@ -6,6 +6,7 @@
 #include "apps/editor/core/Workspace.h"
 #include "apps/editor/core/TerraWeaveEarthworksOps.h"
 #include "apps/editor/core/TerraWeaveSparseOps.h"
+#include "apps/editor/core/TerraWeaveClipmapOps.h"
 #include "apps/editor/core/TerraWeaveCavernsOps.h"
 #include <algorithm>
 #include <cstdint>
@@ -152,6 +153,7 @@ inline Json preview(const terraweave::TerrainSettings& t,
 inline void registerTerraWeaveOps(Workspace& ws) {
     registerTerraWeaveEarthworksOps(ws);
     registerTerraWeaveSparseOps(ws);
+    registerTerraWeaveClipmapOps(ws);
     registerTerraWeaveCavernsOps(ws);
     const char* schema = R"({
       "properties": {

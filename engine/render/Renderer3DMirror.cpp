@@ -4,7 +4,7 @@
 // meshes and models and the light glows into a reduced-resolution target in the scene's colour
 // space; drawPlanarMirrorSurface() then lays it over the mirror rectangle in the main pass.
 // Generic for any orientation (walls, ceilings, floors); water keeps its own path
-// (Renderer3DReflect.cpp). Custom renderers (terrain, sprites) and effects are not mirrored.
+// (Renderer3DReflect.cpp). Only explicitly registered checked custom opaque mirror sources are mirrored.
 #include "Renderer3D.h"
 #include "PlanarMirrorShaders.h"
 #include <chrono>
@@ -151,6 +151,16 @@ void Renderer3D::renderPlanarMirrors() {
         const int y1 = std::min(h, int(std::ceil((1.f - bestPrint.y0) * 0.5f * float(h))) + 2);
         if (x1 > x0 && y1 > y0) dev_->setScissor({x0, y0, x1 - x0, y1 - y0});
     }
+    bool customComplete=true;
+    const auto mirrorFormat=hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
+    for(auto& fn:customPlanarMirror_){
+        ++customAuxiliaryStats_.mirrorAttempted;
+        if(!fn(*dev_,mirrorFormat)||!dev_->gpuHealthy()){
+            ++customAuxiliaryStats_.mirrorFailed;customComplete=false;
+        }
+    }
+    // Custom draws precede regular opaque items. Restore the original
+    // pipeline/frame bindings before ordinary mirror drawing.
     dev_->setPipeline(litPipe_);
     uploadFrameUniforms(false);
     bindShadowMap(0);
@@ -222,6 +232,7 @@ void Renderer3D::renderPlanarMirrors() {
     }
 
     viewProj_ = savedVP; invViewProj_ = savedInv; camPos_ = savedCam; ssrThisFrame_ = savedSsr;
+    if(!customComplete)return; // do not publish an incomplete mirror image
     mirrorReady_ = true;
     mirrorStats_.active = best;
     mirrorStats_.width = w; mirrorStats_.height = h;

@@ -1,0 +1,393 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+    Start 365: macro_renderer_materials_metal
+1/4 Test #365: macro_renderer_materials_metal ..........***Timeout 240.89 sec
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+CTEST_FULL_OUTPUT
+[macro-materials] device: Metal Apple M3 Ultra
+[macro-materials] surface_ray_base view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_baked view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_direct view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth surface graph direct depth nearer=1575/9216
+[macro-materials] surface_ray_local view=720 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph local changed=528 outsidePreserved=8192
+[macro-materials] surface_ray_budget_fallback view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph footprint transition matched native endpoints
+[macro-materials] surface_ray_temporal_seed view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_pan view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_cold view=727 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_receiver_budget view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_baked_transition view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_baked_repeat view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_mixed_seed view=726 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_mixed_pan view=726 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_seed view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_warm view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_cold view=735 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_independent view=736 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_integer_pan view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_subpixel view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_reseed view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_cut view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS direct graph native history fullHits=1579 stored=1579 blended=1342
+[macro-materials] surface_ray_history_motion_seed view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_warm view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_cold view=738 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_subpixel view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS direct graph translated history blended=1385
+[macro-materials] surface_ray_history_point_wide_ortho_seed view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho_warm view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho_cold view=740 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho fullHits=1584 eligible=0 blended=0 changedDepth=0
+[macro-materials] surface_ray_history_point_perspective_seed view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_perspective_warm view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_perspective_cold view=740 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS planar graph reintersection reference attempted=128 matched=78
+[macro-materials] surface_ray_history_point_perspective fullHits=1079 eligible=76 blended=74 changedDepth=74
+[macro-materials] surface_ray_paired_seed view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_warm view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_cold view=744 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_cut view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_seed view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_0 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_1 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_2 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_3 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_cold view=748 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_4 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_cut view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_reset view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS adaptive planar graph history expandedBlended=19 (synthetic scoped pressure)
+[macro-materials] surface_ray_multi_pair_seed view=749 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_multi_pair_warm view=749 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_multi_pair_cold view=750 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS dual planar graph history sites=1844 blended=10,20
+[macro-materials] surface_ray_folded_seed view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_moved view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_paired view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_cold view=752 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_cut view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production triangle graph history sites=1844 blended=1,10
+[macro-materials] surface_ray_grid_seed view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_small_only view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_warm view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_cold view=754 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_cut view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production large triangle graph history faces=16 touched=3 sites=1024 blended=5 competitorLimit=294912
+[macro-materials] surface_ray_virtual_seed view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_small_only view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_warm view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_cold view=756 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_reuse view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_cut view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production virtual triangle graph history faces=128 touched=4 sites=1024 blended=8 competitorLimit=294912
+[macro-materials] PASS folded triangle graph reference attempted=128 matched=3,38
+[macro-materials] PASS production planar graph history sites=1844 blended=13
+[macro-materials] PASS bounded graph point history blended=74
+[macro-materials] surface_ray_jitter_seed view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_disabled_seed view=742 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_warm view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_cold view=742 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_cut view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_seed view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_disabled_seed view=746 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_warm view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_cold view=746 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_disabled view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_reenabled view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_cut view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production planar graph jitter history sites=1844 blended=6 stored=1099 prior=1067
+[macro-materials] PASS native graph jitter history stored=1099 prior=1067 blended=42
+[macro-materials] surface_ray_strata_paired_seed view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_refined view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_cold view=758 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_other_instance view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_disabled view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS STRATA stable cluster paired history sites=1844 blended=3
+[macro-materials] PASS current-only direct graph temporal receivers and transition veto
+[macro-materials] PASS exact STRATA selected cluster provenance and residency epoch
+[macro-materials] surface_ray_strata_parent view=721 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_leaves view=721 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_leaves_local view=721 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=6 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph portable leaf replay changed=528 outsidePreserved=8192
+[macro-materials] PASS direct surface graph portable STRATA frontier
+[macro-materials] PASS direct surface graph HDR/D32 nearer=1575 replayBinds=2
+[macro-materials] surface_ray_batch_direct view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_baked view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced_local view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=6 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] surface_ray_batch_replay_budget view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_adaptive_cold view=732 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_mixed view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_budget view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS homogeneous surface graph instancing and batch fallback
+[macro-materials] default_lens_disabled view=9002 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] default_lens_automatic view=9001 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS automatic MACRO focus and explicit per-view off
+[macro-materials] tier0_base view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] tier1_colour view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microstructure_fibres_u view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microstructure_fibres_v view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microstructure_brushed_u view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microstructure_fibres_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS directional material microstructure U V brushed and native depth parity
+[macro-materials] microfacet_iso view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_brushed_u view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_brushed_v view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_roughness_only view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_brushed_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_no_sun_u view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_no_sun_v view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_ice view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_dielectric_high_ior view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_coupled view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_ice_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_no_sun view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_coupled_no_sun view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_metal_a view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_metal_b view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_background view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_index_matched view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_beer_lambert view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_flat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_refracted view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_refracted_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_unsupported_double_sided view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] slab_ordinary_fallback view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback
+[macro-materials] coating_base view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_wet view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_dust view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_snow view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_rust view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_snow_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_thin view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_zero view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_unresolved_manual view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_unresolved_auto view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] tier2_derived_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] tier2_derived_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] depth Macro2 derived vs Macro1 nearer=9216/9216
+[macro-materials] PASS Macro2 derived local changed=900 outsidePreserved=8192
+[macro-materials] thin_base view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] thin_relief view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth thin-sheet height vs base nearer=9216/9216
+[macro-materials] PASS native thin sheet plus analytical height
+[macro-materials] dense_close_0_off view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] dense_close_0 view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth dense_close_0 nearer=9161/9216
+[macro-materials] dense_close_1_off view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] dense_close_1 view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth dense_close_1 nearer=9195/9216
+[macro-materials] dense_close_2_off view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] dense_close_2 view=81 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth dense_close_2 nearer=4389/9216
+[macro-materials] tier3_composite_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] tier3_composite_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] depth Macro3 composite vs Macro2 nearer=243/9216
+[macro-materials] PASS Macro3 composite local changed=899 outsidePreserved=8192
+[macro-materials] microfacet_composite_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microfacet_composite_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS microfacet composite local changed=898 outsidePreserved=8192
+[macro-materials] microoptics_composite_reference view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_composite_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] microoptics_composite_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS dielectric composite local changed=899 outsidePreserved=8192
+[macro-materials] coating_composite_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] coating_composite_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS coating composite local changed=844 outsidePreserved=8192
+[macro-materials] tier1_return view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] tier3_return view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] no_chart_reference view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] stale_chart_fallback view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] resized_native view=23 extent=97x95 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] resized_local view=23 extent=97x95 demand=12 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS odd resize local changed=898 outsidePreserved=8191
+[macro-materials] recreated_view view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier0 view=37 extent=8x8 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier0_explicit view=37 extent=8x8 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS automatic tier 0 native extent=8
+[macro-materials] auto_tier1 view=37 extent=16x16 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier1_explicit view=37 extent=16x16 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS automatic tier 1 native extent=16
+[macro-materials] auto_tier2 view=37 extent=48x48 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier2_explicit view=37 extent=48x48 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier2_local view=37 extent=48x48 demand=4 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS automatic tier local changed=682 outsidePreserved=1280
+[macro-materials] PASS automatic tier 2 native extent=48
+[macro-materials] auto_tier3 view=37 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier3_explicit view=37 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_tier3_local view=37 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS automatic tier local changed=895 outsidePreserved=8192
+[macro-materials] PASS automatic tier 3 native extent=96
+[macro-materials] auto_retreat view=37 extent=16x16 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] auto_authored_cap view=37 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_00_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_00_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_01_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_01_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_02_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_02_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_03_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_03_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_04_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_04_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_05_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_05_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_06_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_06_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_07_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_07_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_08_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_08_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_09_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_09_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_10_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_10_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_11_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_11_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_12_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_12_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_13_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_13_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_14_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_14_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_15_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_15_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_16_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_16_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_17_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_17_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_18_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_18_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_19_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_19_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_20_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_20_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_21_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_21_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_22_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_22_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_23_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_23_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_24_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_24_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_25_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_25_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_26_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_26_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_27_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_27_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_28_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_28_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_29_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_29_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_30_full view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_30_auto view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_30_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_29_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_28_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_27_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_26_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_25_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_24_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_23_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_22_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_21_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_20_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_19_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_18_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_17_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_16_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_15_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_14_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_13_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_12_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_11_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_10_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_09_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_08_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_07_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_06_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_05_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_04_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_03_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_02_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_01_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom_00_retreat view=71 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] zoom sweep poses=31 tiers=2,9,7,13 transitions=3 hdrMax=0 depthUlps=0 displayMax=34
+[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat
+[macro-materials] layout2_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout2_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout2 local changed=900 outsidePreserved=8192
+[macro-materials] layout2_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout1_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout2_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout2_standalone_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout2 standalone local changed=550 outsidePreserved=8192
+[macro-materials] layout3_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout3_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout3 local changed=900 outsidePreserved=8192
+[macro-materials] layout3_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout3_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout3_standalone_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout3 standalone local changed=549 outsidePreserved=8192
+[macro-materials] layout4_native view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout4_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout4 local changed=900 outsidePreserved=8192
+[macro-materials] layout4_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout4_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] layout4_standalone_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS layout4 standalone local changed=534 outsidePreserved=8192
+[macro-materials] fibre_base view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] fibre_u_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] fibre_v_standalone view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth fibre U nearer=971/9216
+[macro-materials] depth fibre V nearer=962/9216
+[macro-materials] fibre_u_repeat view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] fibre_u_standalone_local view=17 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=16384 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS fibre standalone local changed=77 outsidePreserved=8192
+[macro-materials] fibre_substrate view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] fibre_u_anchored view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] fibre_v_anchored view=17 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth anchored fibre U nearer=765/9216
+
+    Start 368: macro_renderer_materials_pooled_metal
+2/4 Test #368: macro_renderer_materials_pooled_metal ...   Passed  209.25 sec
+    Start 569: texture_graph_metal_gpu
+3/4 Test #569: texture_graph_metal_gpu .................   Passed   12.86 sec
+    Start 570: texture_graph_metal_offscreen
+4/4 Test #570: texture_graph_metal_offscreen ...........   Passed    5.32 sec
+
+75% tests passed, 1 tests failed out of 4
+
+Label Time Summary:
+EDITOR           =   5.32 sec*proc (1 test)
+GPU              = 468.32 sec*proc (4 tests)
+MACRO            = 450.14 sec*proc (2 tests)
+Metal            = 468.32 sec*proc (4 tests)
+Renderer3D       = 450.14 sec*proc (2 tests)
+STRATA           = 450.14 sec*proc (2 tests)
+TEXTURE_GRAPH    =  18.18 sec*proc (2 tests)
+
+Total Test time (real) = 468.61 sec
+
+The following tests FAILED:
+	365 - macro_renderer_materials_metal (Timeout)
+Errors while running CTest

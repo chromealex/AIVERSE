@@ -1,0 +1,19 @@
+{
+  "times": [
+    [
+      "cold",
+      230
+    ],
+    [
+      "repeat",
+      43
+    ]
+  ],
+  "errors": [],
+  "pixelsChangedOverTwoCodesPercent": {
+    "height-off": 83.277,
+    "normal-off": 81.678,
+    "cross-light": 85.128,
+    "grazing": 94.455
+  }
+}

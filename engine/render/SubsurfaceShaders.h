@@ -188,6 +188,7 @@ inline const char* kGlslThinNew = R"(    float thin = (m_uv1.y > 0.5 && m_uv1.y 
 
 inline const char* kGlslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
 inline const char* kGlslDirectNew = R"(    vec3 sss_through = aiverseSssThrough(sss, L, V, ndv);
+    if (m_sss4.y > 0.5 && m_sss2.w == 0.0) sss_through *= exp(-m_sss2.rgb * clamp(sss_thickness, 0.0, 1.0));
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
 )";
 
@@ -384,6 +385,7 @@ inline const char* kMslThinNew = R"(    float thin = (m.uv1.y > 0.5 && m.uv1.y <
 
 inline const char* kMslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
 inline const char* kMslDirectNew = R"(    float3 sss_through = aiverseSssThrough(sss, L, V, ndv);
+    if (m.sss4.y > 0.5 && m.sss2.w == 0.0f) sss_through *= exp(-m.sss2.rgb * clamp(sss_thickness, 0.0f, 1.0f));
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
 )";
 

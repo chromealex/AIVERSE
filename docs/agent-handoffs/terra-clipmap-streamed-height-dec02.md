@@ -1,0 +1,5 @@
+# Verified streamed terrain height
+
+Source `c720d5b85` tests physical page publication against the original retained direct upload. The page validator rejects a differing interior or periodic gutter before GPU residency. The shader resolves the two trilinear endpoints independently, taking an exact resident mip or the same direct mip. Existing assets without this publication preserve direct height during analytical relief.
+
+On M3 Ultra, 64 repeat and boundary samples at fractional LOD were captured at five successive residency states. Exact fine/coarse sample counts were 0/0, 0/32, 0/32 after corruption, 8/32, and 32/32. Maximum normalized height difference from the direct sampler was 0.000153184 in every state. The geometry clipmap contract, native receiver depth/material readbacks and 32 GLSL plus 32 Metal shader permutations passed. [Recorded run](../evidence/terrain-clipmap-streamed-height-dec02.json). The same native executable was scheduled on [Linux Vulkan](https://github.com/chromealex/AIVERSE/actions/runs/46946102319). Authored host activation and actual decoded material asset publication follow separately.

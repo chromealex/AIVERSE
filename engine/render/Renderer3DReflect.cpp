@@ -121,7 +121,17 @@ void Renderer3D::renderSpotShadow() {
         ++drawCalls_;
     }
     auxiliaryModelPass_ = true; renderModels(0); auxiliaryModelPass_ = false;
+    bool complete=true;
+    for(auto& fn:customSpotShadow_){
+        ++customAuxiliaryStats_.spotAttempted;
+        if(!fn(*dev_)||!dev_->gpuHealthy()){
+            ++customAuxiliaryStats_.spotFailed;complete=false;
+        }
+    }
     dev_->endPass();
+    // Never let the light map sample an incomplete spot shadow. Keep
+    // the selected light as an ordinary unshadowed light for this frame.
+    if(!complete)lights.invalidateSpotShadowForFrame();
     lightViewProj_ = savedLVP;
     geometryShadowSize_=shadowSize_;
 }

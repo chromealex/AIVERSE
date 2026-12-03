@@ -1,0 +1,190 @@
+-- The C compiler identification is AppleClang 17.0.0.17000604
+-- The CXX compiler identification is AppleClang 17.0.0.17000604
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test AIVERSE_LD_NO_DUP_WARN
+-- Performing Test AIVERSE_LD_NO_DUP_WARN - Success
+-- AIVERSE platform: macos
+-- The OBJCXX compiler identification is AppleClang 17.0.0.17000604
+-- Detecting OBJCXX compiler ABI info
+-- Detecting OBJCXX compiler ABI info - done
+-- Check for working OBJCXX compiler: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/c++ - skipped
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- The OBJC compiler identification is AppleClang 17.0.0.17000604
+-- Detecting OBJC compiler ABI info
+-- Detecting OBJC compiler ABI info - done
+-- Check for working OBJC compiler: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/cc - skipped
+-- Configuring done (85.8s)
+-- Generating done (8.8s)
+-- Build files have been written to: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+[  0%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/Macro.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/MacroAppearance.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/MacroScreen.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/MacroSurface.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/MacroVirtualPoints.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_macro.dir/engine/render/MacroNormal.cpp.o
+[100%] Linking CXX static library libaiverse_macro.a
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_tests.dir/tests/render/macro.cpp.o
+[100%] Linking CXX executable aiverse_macro_tests
+[100%] Built target aiverse_macro_tests
+[  0%] Building C object CMakeFiles/aiverse_ufbx.dir/third_party/ufbx/ufbx.c.o
+[  0%] Building CXX object CMakeFiles/aiverse_meshoptimizer_lod.dir/third_party/meshoptimizer/src/simplifier.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_meshoptimizer_lod.dir/third_party/meshoptimizer/src/indexgenerator.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/core/FixedMath.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/core/Fixed.cpp.o
+[  0%] Building CXX object CMakeFiles/aiverse_meshoptimizer_lod.dir/third_party/meshoptimizer/src/allocator.cpp.o
+[  0%] Building C object CMakeFiles/aiverse_zstd.dir/third_party/zstd/zstd.c.o
+[ 25%] Built target aiverse_macro
+[ 25%] Building CXX object CMakeFiles/aiverse_meshoptimizer_lod.dir/third_party/meshoptimizer/src/vcacheoptimizer.cpp.o
+[ 25%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/data/Json.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/data/JsonCompose.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/sim/Simulation.cpp.o
+[ 50%] Linking CXX static library libaiverse_meshoptimizer_lod.a
+[ 50%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/sim/Replay.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/sim/ProjectileData.cpp.o
+[ 50%] Built target aiverse_meshoptimizer_lod
+[ 50%] Building CXX object CMakeFiles/aiverse_engine.dir/engine/physis/PhysisAutoInstall.cpp.o
+[ 50%] Linking C static library libaiverse_zstd.a
+[ 50%] Linking C static library libaiverse_ufbx.a
+[ 50%] Built target aiverse_ufbx
+[ 50%] Built target aiverse_zstd
+[ 50%] Linking CXX static library libaiverse_engine.a
+[ 50%] Built target aiverse_engine
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/Geometry.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/Animation.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/GlobalGeometryPool.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/GeometrySceneData.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelMerge.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/MeshBuilder.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelGltf.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/Model.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/TextureCodec.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ImageDds.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/TextureGen.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ImageBlp.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelVox.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelObj.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelBsp.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/Model3ds.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelPly.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelDae.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelMdx.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelMdl.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/Model3do.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelW3d.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/LightmapUv.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/bake/LightmapData.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelFbx.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/SurfaceLocomotion.cpp.o
+[ 75%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/FullBodyIK.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AnimationGraph.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AnimationRig.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AnimationContacts.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AnimationMotion.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/ModelClips.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AutoLodRuntime.cpp.o
+[100%] Building CXX object CMakeFiles/aiverse_models.dir/engine/render/AnimationController.cpp.o
+[100%] Linking CXX static library libaiverse_models.a
+[100%] Built target aiverse_models
+[100%] Building CXX object CMakeFiles/aiverse_macro_analytic_tests.dir/tests/render/macro_analytic.cpp.o
+[100%] Linking CXX executable aiverse_macro_analytic_tests
+[100%] Built target aiverse_macro_analytic_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_appearance_tests.dir/tests/render/macro_appearance.cpp.o
+[100%] Linking CXX executable aiverse_macro_appearance_tests
+[100%] Built target aiverse_macro_appearance_tests
+[ 25%] Built target aiverse_macro
+[ 25%] Built target aiverse_ufbx
+[ 25%] Built target aiverse_meshoptimizer_lod
+[ 25%] Built target aiverse_zstd
+[ 50%] Built target aiverse_engine
+[100%] Built target aiverse_models
+[100%] Building CXX object CMakeFiles/aiverse_macro_material_tests.dir/tests/render/macro_material.cpp.o
+[100%] Linking CXX executable aiverse_macro_material_tests
+[100%] Built target aiverse_macro_material_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_review_ground_tests.dir/tests/render/macro_review_ground.cpp.o
+[100%] Linking CXX executable aiverse_macro_review_ground_tests
+[100%] Built target aiverse_macro_review_ground_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_frustum_estimate_tests.dir/tests/render/macro_frustum_estimate.cpp.o
+/Volumes/KINGSTON/aiverse-worktrees/macro-publication-evidence/tests/render/macro_frustum_estimate.cpp:11:41: warning: missing field 'mixedSitesPerChartM2' initializer [-Wmissing-field-initializers]
+   11 |     return {{a,b,c},area,39062500.,false};
+      |                                         ^
+1 warning generated.
+[100%] Linking CXX executable aiverse_macro_frustum_estimate_tests
+[100%] Built target aiverse_macro_frustum_estimate_tests
+[ 50%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_scene_tests.dir/tests/render/macro_scene.cpp.o
+[100%] Linking CXX executable aiverse_macro_scene_tests
+[100%] Built target aiverse_macro_scene_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_virtual_points_tests.dir/tests/render/macro_virtual_points.cpp.o
+[100%] Linking CXX executable aiverse_macro_virtual_points_tests
+[100%] Built target aiverse_macro_virtual_points_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_screen_tests.dir/tests/render/macro_screen.cpp.o
+[100%] Linking CXX executable aiverse_macro_screen_tests
+[100%] Built target aiverse_macro_screen_tests
+[ 25%] Built target aiverse_macro
+[ 25%] Built target aiverse_meshoptimizer_lod
+[ 50%] Built target aiverse_engine
+[ 50%] Built target aiverse_zstd
+[ 50%] Built target aiverse_ufbx
+[100%] Built target aiverse_models
+[100%] Building CXX object CMakeFiles/aiverse_macro_appearance_shaders_tests.dir/tests/render/macro_appearance_shaders.cpp.o
+[100%] Linking CXX executable aiverse_macro_appearance_shaders_tests
+[100%] Built target aiverse_macro_appearance_shaders_tests
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_macro_gpu.dir/engine/render/MacroGpuScreen.cpp.o
+[100%] Linking CXX static library libaiverse_macro_gpu.a
+[100%] Built target aiverse_macro_gpu
+[100%] Building CXX object CMakeFiles/aiverse_macro_gpu_screen_tests.dir/tests/render/macro_gpu_screen.cpp.o
+[100%] Linking CXX executable aiverse_macro_gpu_screen_tests
+[100%] Built target aiverse_macro_gpu_screen_tests
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+      Start 27: macro_reference
+ 1/11 Test #27: macro_reference ..................   Passed    0.48 sec
+      Start 28: macro_material
+ 2/11 Test #28: macro_material ...................   Passed    1.72 sec
+      Start 29: macro_review_ground
+ 3/11 Test #29: macro_review_ground ..............   Passed    0.57 sec
+      Start 30: macro_frustum_estimate
+ 4/11 Test #30: macro_frustum_estimate ...........   Passed    0.35 sec
+      Start 31: macro_scene
+ 5/11 Test #31: macro_scene ......................   Passed    0.48 sec
+      Start 32: macro_virtual_points
+ 6/11 Test #32: macro_virtual_points .............   Passed    0.46 sec
+      Start 33: macro_screen
+ 7/11 Test #33: macro_screen .....................   Passed    0.51 sec
+      Start 34: macro_appearance
+ 8/11 Test #34: macro_appearance .................   Passed    0.41 sec
+      Start 35: macro_appearance_shaders
+ 9/11 Test #35: macro_appearance_shaders .........   Passed    1.10 sec
+      Start 36: macro_analytic
+10/11 Test #36: macro_analytic ...................   Passed    5.17 sec
+      Start 37: macro_gpu_screen
+11/11 Test #37: macro_gpu_screen .................   Passed    1.82 sec
+
+100% tests passed, 0 tests failed out of 11
+
+Label Time Summary:
+CPU           =  12.51 sec*proc (10 tests)
+MACRO         =  12.51 sec*proc (10 tests)
+RHI           =   1.82 sec*proc (1 test)
+Renderer3D    =  12.51 sec*proc (10 tests)
+SHADERS       =   6.26 sec*proc (2 tests)
+
+Total Test time (real) =  18.53 sec

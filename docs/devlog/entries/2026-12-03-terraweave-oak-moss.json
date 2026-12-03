@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-03-terraweave-oak-moss",
+  "date": "2026-12-03",
+  "system": "terraweave",
+  "title": "Три формы мха на дубе в атриуме",
+  "titleEn": "Three forms of moss on the atrium oak",
+  "summary": "У основания дуба зеленеют углубления коры. Чуть выше можно разглядеть оливковую подушку, цепочку низких островков и яркую молодую дернину.",
+  "summaryEn": "Green streaks follow the furrows at the foot of the oak. Higher up, a cushion, creeping islands and fresh turf grow on the trunk.",
+  "body": [
+    "При приближении становятся видны изогнутые кончики побегов. На среднем расстоянии силуэт каждого кончика сохраняет один треугольник. Издалека остаётся только объёмная основа."
+  ],
+  "bodyEn": [
+    "The curved tips resolve up close. At middle distance a single triangle retains each tip. Farther out, only the raised mat remains."
+  ],
+  "status": "in-progress",
+  "verified": "Кадры сняты в музее на Mac с Metal. Для крупных планов настроены экспозиция и глубина резкости.",
+  "verifiedEn": "Captured in the museum on Mac with Metal. Exposure and focus were set for the close views.",
+  "limits": "Объёмный мох показан на взрослом дубе. Проверка в браузере и на Windows ещё впереди.",
+  "limitsEn": "The raised moss is present on the mature oak. Browser and Windows checks are pending.",
+  "branch": "codex/museum-desktop-web",
+  "commit": null,
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
+      "caption": "Изогнутые оливковые кончики над тёмной подушкой",
+      "captionEn": "Curved olive tips above a dark cushion"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
+      "caption": "Стелющиеся островки в углублении коры",
+      "captionEn": "Creeping islands along a bark groove"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
+      "caption": "Молодая дернина со светлыми верхушками",
+      "captionEn": "Young turf with sunlit tips"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
+      "caption": "Все три формы на одной стороне ствола",
+      "captionEn": "All three forms on the same side of the oak"
+    }
+  ],
+  "links": [],
+  "author": "TerraWeave"
+}

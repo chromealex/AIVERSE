@@ -11,16 +11,20 @@ using namespace aiverse::gfx;
 struct DeviceProbe final:Device {
     DeviceInfo deviceInfo;std::string error="injected failure",vs,fs,msl;
     float weatherX=0,weatherZ=0;
+    mat4 skyInverse;float3 skyOrigin;
     int draws=0,shaders=0,destroyed=0;bool fail=false,open=false;
     TextureHandle attachment,depthAttachment;
+    bool targets=false,failTextures=false;
+    uint32_t textures=0,released=0;
+    bool supportsRenderTargetPasses()const override{return targets;}
     const DeviceInfo& info()const override{return deviceInfo;}
     const std::string& lastError()const override{return error;}
     BufferHandle createBuffer(const BufferDesc&)override{return {1};}
     void updateBuffer(BufferHandle,const void*,size_t,size_t)override{}
     void destroyBuffer(BufferHandle)override{}
-    TextureHandle createTexture(const TextureDesc&)override{return {1};}
+    TextureHandle createTexture(const TextureDesc& t)override{CHECK(t.width>0&&t.height>0&&t.renderTarget);return failTextures?TextureHandle{}:TextureHandle{10+(++textures)};}
     void updateTexture(TextureHandle,int,int,int,int,const void*,int)override{}
-    void destroyTexture(TextureHandle)override{}
+    void destroyTexture(TextureHandle)override{++released;}
     ShaderHandle createShader(const ShaderDesc& s)override{++shaders;vs=s.glslVertex;fs=s.glslFragment;msl=s.msl;return fail?ShaderHandle{}:ShaderHandle{1};}
     void destroyShader(ShaderHandle)override{++destroyed;}
     PipelineHandle createPipeline(const PipelineDesc& p)override{CHECK(p.colorFormat==PixelFormat::RGBA16F);CHECK(!p.depthWrite);return {1};}
@@ -35,7 +39,14 @@ struct DeviceProbe final:Device {
     void setVertexBuffer(BufferHandle,size_t)override{}
     void setIndexBuffer(BufferHandle,size_t)override{}
     void setTexture(int,TextureHandle t)override{CHECK(t.valid()&&t!=attachment&&t!=depthAttachment);}
-    void setUniforms(int,const void* ptr,size_t bytes)override{CHECK(bytes==384);const auto* f=static_cast<const float*>(ptr);for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));weatherX=f[56];weatherZ=f[57];}
+    void setUniforms(int,const void* ptr,size_t bytes)override{
+        CHECK(bytes==400);
+        const auto* f=static_cast<const float*>(ptr);
+        for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));
+        weatherX=f[56];weatherZ=f[57];
+        std::copy_n(f,16,skyInverse.m);
+        skyOrigin={f[71],f[75],f[79]};
+    }
     void draw(uint32_t count,uint32_t)override{CHECK(count==3&&open);++draws;}
     void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
 };
@@ -95,6 +106,17 @@ int main(int argc,char** argv){
     s.enabled=true;CHECK(render({3}));CHECK(device.draws==1&&!device.open);
     CHECK(render({3}));CHECK(device.shaders==1); // pipeline reuse
     if(argc==2){const std::string base=argv[1];std::ofstream(base+".vert")<<"#version 330 core\n"<<device.vs;std::ofstream(base+".frag")<<"#version 330 core\n"<<device.fs;std::ofstream(base+".metal")<<device.msl;}
+    // A micron-scale projection keeps exactly the same ray grid as the camera moves.
+    // Cloud and shadow sampling retain the true world-space origin.
+    frame.relativeViewProj=mat4::perspective(.74f,16.f/9.f,.000045f,65.f,true);
+    frame.hasRelativeViewProj=true;
+    CHECK(render({3}));const auto centered=device.skyInverse;
+    frame.cameraPos={2.7f,3.8f,-7.42f};
+    frame.viewProj=frame.relativeViewProj*mat4::translate(frame.cameraPos*-1.f);
+    CHECK(render({3}));
+    CHECK(std::equal(centered.m,centered.m+16,device.skyInverse.m));
+    CHECK(length(device.skyOrigin-frame.cameraPos)==0.f);
+    frame.hasRelativeViewProj=false;
     const float2 displacement{12,-8};
     CHECK(sky.draw(device,frame,s,3,999,{1},{2},{3},{4},{1},&displacement));
     CHECK(device.weatherX==-12&&device.weatherZ==8); // positive world advection
@@ -103,5 +125,43 @@ int main(int argc,char** argv){
     device.fail=true;CHECK(!render({3}));CHECK(!sky.lastError().empty());
     const int attempts=device.shaders;CHECK(!render({3}));CHECK(device.shaders==attempts);
     sky.shutdown(device);device.fail=false;CHECK(render({3}));sky.shutdown(device);
+    // A translated eye and clock stay on the same world grid. Changed sun, weather
+    // profile or a camera outside its retained centre refreshes the lighting once.
+    DeviceProbe field;field.targets=true;
+    PhysicalSky shafts;auto skySettings=PhysicalSkySettings{};skySettings.enabled=true;
+    PostFrame full;full.width=1920;full.height=1080;
+    auto visit=[&](double time){CHECK(shafts.draw(field,full,skySettings,3,time,{1},{2},{3},{4},{1}));};
+    visit(0);CHECK(field.draws==2&&field.textures==2);
+    full.cameraPos.x+=1;visit(1);CHECK(field.draws==3);
+    skySettings.coverage=.8f;visit(1);CHECK(field.draws==5);
+    full.lighting.sunDir={.1f,1.f,.35f};visit(1);CHECK(field.draws==7);
+    full.cameraPos.x+=100000;visit(1);CHECK(field.draws==9);
+    full.cameraPos.y=skySettings.cloudBase+10;visit(1);CHECK(field.draws==10);
+    shafts.shutdown(field);CHECK(field.released==2);
+    full.cameraPos.y=0;field.failTextures=true;
+    visit(1);CHECK(field.draws==11);
+    visit(2);CHECK(field.draws==12);
+    shafts.shutdown(field);
+    DeviceProbe clouds;clouds.targets=true;
+    PhysicalSky angular;PhysicalSkySettings deck;deck.enabled=true;deck.godRays=false;
+    PostFrame up;up.width=1921;up.height=1081;
+    up.viewProj.at(3,1)=1;
+    auto frameVisit=[&](){CHECK(angular.draw(clouds,up,deck,3,0,{1},{2},{3},{4},{1}));};
+    frameVisit();CHECK(clouds.draws==2&&clouds.textures==2);
+    frameVisit();CHECK(clouds.draws==4&&clouds.textures==2);
+    up.width=1600;frameVisit();CHECK(clouds.draws==6&&clouds.released==2);
+    up.viewProj.at(3,1)=-1;frameVisit();CHECK(clouds.draws==7);
+    up.viewProj.at(3,1)=1;up.cameraPos.y=deck.cloudBase;frameVisit();CHECK(clouds.draws==8);
+    up.cameraPos.y=0;deck.clouds=false;frameVisit();CHECK(clouds.draws==9);
+    angular.shutdown(clouds);CHECK(clouds.released==4);
+    clouds.failTextures=true;deck.clouds=true;frameVisit();CHECK(clouds.draws==10);
+    angular.shutdown(clouds);
+    DeviceProbe moonDeck;moonDeck.targets=true;PhysicalSky moonField;
+    up.width=960;up.height=640;up.lighting.sunDir={.15f,-.45f,-1};
+    deck.moonPhase=.5f;deck.moon=true;
+    CHECK(moonField.draw(moonDeck,up,deck,3,0,{1},{2},{3},{4},{1}) && moonDeck.draws==2);
+    deck.moon=false;
+    CHECK(moonField.draw(moonDeck,up,deck,3,0,{1},{2},{3},{4},{1}) && moonDeck.draws==3);
+    moonField.shutdown(moonDeck);CHECK(moonDeck.released==2);
     std::puts("Physical sky configuration, quality, GPU lifetime and failure checks passed");
 }

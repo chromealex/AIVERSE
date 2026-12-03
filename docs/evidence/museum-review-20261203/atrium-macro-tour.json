@@ -1,0 +1,740 @@
+{
+  "scene": "museum.gltf",
+  "tree": "terra/tree-4.gltf",
+  "planterRadiusMetres": 4.3,
+  "takes": {
+    "leaf": {
+      "nativeDevice": "Metal Apple M3 Ultra",
+      "sceneTriangles": 215657,
+      "framesCapturedIncludingLead": 318,
+      "cameraTour": {
+        "minDistanceMetres": 0.001,
+        "shots": [
+          {
+            "duration": 1.25,
+            "from": {
+              "eye": [
+                5.27,
+                3.76,
+                0.8199999999999998
+              ],
+              "target": [
+                2.78,
+                4.3,
+                2.1799999999999997
+              ],
+              "fovYDegrees": 57
+            },
+            "to": {
+              "eye": [
+                5.27,
+                3.76,
+                0.8199999999999998
+              ],
+              "target": [
+                2.78,
+                4.3,
+                2.1799999999999997
+              ],
+              "fovYDegrees": 57
+            }
+          },
+          {
+            "duration": 2.6,
+            "from": {
+              "eye": [
+                5.27,
+                3.76,
+                0.8199999999999998
+              ],
+              "target": [
+                2.78,
+                4.3,
+                2.1799999999999997
+              ],
+              "fovYDegrees": 57
+            },
+            "to": {
+              "eye": [
+                2.994372652100777,
+                4.047375758836246,
+                2.048503703461526
+              ],
+              "target": [
+                3.1921903714035595,
+                4.074005067203928,
+                2.3718595907833815
+              ],
+              "fovYDegrees": 45
+            }
+          },
+          {
+            "duration": 2.4,
+            "from": {
+              "eye": [
+                2.994372652100777,
+                4.047375758836246,
+                2.048503703461526
+              ],
+              "target": [
+                3.1921903714035595,
+                4.074005067203928,
+                2.3718595907833815
+              ],
+              "fovYDegrees": 45
+            },
+            "to": {
+              "eye": [
+                3.118269013137783,
+                4.064054115129689,
+                2.2510266013104774
+              ],
+              "target": [
+                3.1921903714035595,
+                4.074005067203928,
+                2.3718595907833815
+              ],
+              "fovYDegrees": 43
+            }
+          },
+          {
+            "duration": 7.0,
+            "from": {
+              "eye": [
+                3.118269013137783,
+                4.064054115129689,
+                2.2510266013104774
+              ],
+              "target": [
+                3.1921903714035595,
+                4.074005067203928,
+                2.3718595907833815
+              ],
+              "fovYDegrees": 43
+            },
+            "to": {
+              "eye": [
+                3.126422652551999,
+                4.06671323006051,
+                2.2516953853470874
+              ],
+              "target": [
+                3.1937763070282874,
+                4.074664704145187,
+                2.37083504830015
+              ],
+              "fovYDegrees": 43
+            }
+          }
+        ]
+      },
+      "models": [
+        {
+          "path": "atrium-film-specimens/twig.gltf",
+          "translation": [
+            2.472366,
+            4.429551,
+            1.421254
+          ],
+          "scale": 1,
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/oak-leaf-turned.gltf",
+          "translation": [
+            2.7451765694698658,
+            4.3322373364654165,
+            1.763717128597141
+          ],
+          "scale": 0.75,
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/oak-leaf-turned.gltf",
+          "translation": [
+            2.8507812548896383,
+            4.279022759815264,
+            1.9357264990301206
+          ],
+          "scale": 0.88,
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/oak-leaf-turned.gltf",
+          "translation": [
+            2.961171825822459,
+            4.223659923576164,
+            2.1088655173903166
+          ],
+          "scale": 0.76,
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/oak-leaf-turned.gltf",
+          "translation": [
+            3.042036494348425,
+            4.182438065282194,
+            2.216599089791258
+          ],
+          "scale": 0.65,
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/oak-leaf-turned.gltf",
+          "translation": [
+            3.1912407121423514,
+            4.0768293867244445,
+            2.372207967782666
+          ],
+          "scale": 1.1,
+          "bake": false
+        }
+      ],
+      "sunIntensity": 1.45,
+      "additionalLights": [
+        {
+          "position": [
+            3.0568414055648137,
+            4.127785014110251,
+            2.1506160889315855
+          ],
+          "color": [
+            0.9,
+            0.95,
+            1.0
+          ],
+          "intensity": 0.23,
+          "radius": 0.82,
+          "sourceRadius": 0.009
+        }
+      ],
+      "movingLamp": {
+        "namespace": 778899,
+        "region": {
+          "min": [
+            2.1921903714035595,
+            3.0740050672039283,
+            1.3718595907833815
+          ],
+          "max": [
+            4.1921903714035595,
+            5.074005067203928,
+            3.3718595907833815
+          ]
+        },
+        "groups": [
+          {
+            "type": "lane",
+            "count": 1,
+            "from": [
+              3.5716329460438434,
+              4.075476686876879,
+              2.164287514419794
+            ],
+            "to": [
+              3.0529884784218084,
+              4.075476686876879,
+              2.481575894612098
+            ],
+            "speed": 0.04537313432835822,
+            "fade": 0.005,
+            "radius": 0.09,
+            "sourceRadius": 0.004,
+            "intensity": 3.1,
+            "colors": [
+              [
+                1,
+                0.87,
+                0.64
+              ]
+            ],
+            "halo": 0.004
+          }
+        ]
+      },
+      "movingLightFramesActive": 1026,
+      "sourcePlacement": "on the outer oak branch"
+    },
+    "grass": {
+      "nativeDevice": "Metal Apple M3 Ultra",
+      "sceneTriangles": 201783,
+      "framesCapturedIncludingLead": 273,
+      "cameraTour": {
+        "minDistanceMetres": 0.001,
+        "shots": [
+          {
+            "duration": 1.25,
+            "from": {
+              "eye": [
+                4.69928086284961,
+                0.9200479424766927,
+                2.1290411504661475
+              ],
+              "target": [
+                3.8,
+                0.73,
+                0.93
+              ],
+              "fovYDegrees": 62
+            },
+            "to": {
+              "eye": [
+                4.69928086284961,
+                0.9200479424766927,
+                2.1290411504661475
+              ],
+              "target": [
+                3.8,
+                0.73,
+                0.93
+              ],
+              "fovYDegrees": 62
+            }
+          },
+          {
+            "duration": 2.3,
+            "from": {
+              "eye": [
+                4.69928086284961,
+                0.9200479424766927,
+                2.1290411504661475
+              ],
+              "target": [
+                3.8,
+                0.73,
+                0.93
+              ],
+              "fovYDegrees": 62
+            },
+            "to": {
+              "eye": [
+                3.9893908708304258,
+                0.5230110991419037,
+                1.3075146390045134
+              ],
+              "target": [
+                3.719606611975543,
+                0.5159967163988959,
+                0.9478022938646692
+              ],
+              "fovYDegrees": 48
+            }
+          },
+          {
+            "duration": 1.8,
+            "from": {
+              "eye": [
+                3.9893908708304258,
+                0.5230110991419037,
+                1.3075146390045134
+              ],
+              "target": [
+                3.719606611975543,
+                0.5159967163988959,
+                0.9478022938646692
+              ],
+              "fovYDegrees": 48
+            },
+            "to": {
+              "eye": [
+                3.8059375748091053,
+                0.5102413188766584,
+                1.0629102443094194
+              ],
+              "target": [
+                3.719606611975543,
+                0.5159967163988959,
+                0.9478022938646692
+              ],
+              "fovYDegrees": 42
+            }
+          },
+          {
+            "duration": 6.0,
+            "from": {
+              "eye": [
+                3.8059375748091053,
+                0.5102413188766584,
+                1.0629102443094194
+              ],
+              "target": [
+                3.719606611975543,
+                0.5159967163988959,
+                0.9478022938646692
+              ],
+              "fovYDegrees": 42
+            },
+            "to": {
+              "eye": [
+                3.80293997193294,
+                0.5134411590684027,
+                1.0589134404745322
+              ],
+              "target": [
+                3.719606611975543,
+                0.5159967163988959,
+                0.9478022938646692
+              ],
+              "fovYDegrees": 42
+            }
+          }
+        ]
+      },
+      "models": [
+        {
+          "path": "atrium-film-specimens/meadow-blade-turned.gltf",
+          "translation": [
+            3.8,
+            0.3,
+            0.93
+          ],
+          "scale": 3.55,
+          "bake": false
+        }
+      ],
+      "sunIntensity": 1.45,
+      "additionalLights": [
+        {
+          "position": [
+            3.875481961536142,
+            0.5776050264281892,
+            1.1556360932788015
+          ],
+          "color": [
+            0.9,
+            0.95,
+            1.0
+          ],
+          "intensity": 0.23,
+          "radius": 0.82,
+          "sourceRadius": 0.009
+        }
+      ],
+      "movingLamp": {
+        "namespace": 778899,
+        "region": {
+          "min": [
+            2.719606611975543,
+            -0.4840032836011041,
+            -0.05219770613533081
+          ],
+          "max": [
+            4.719606611975543,
+            1.5159967163988959,
+            1.9478022938646693
+          ]
+        },
+        "groups": [
+          {
+            "type": "lane",
+            "count": 1,
+            "from": [
+              3.4724142827718136,
+              0.5166362050124779,
+              1.1132125215930304
+            ],
+            "to": [
+              3.8068142827718137,
+              0.5166362050124779,
+              0.8624125215930303
+            ],
+            "speed": 0.03634782608695653,
+            "fade": 0.005,
+            "radius": 0.065,
+            "sourceRadius": 0.004,
+            "intensity": 3.1,
+            "colors": [
+              [
+                1,
+                0.87,
+                0.64
+              ]
+            ],
+            "halo": 0.004
+          }
+        ]
+      },
+      "movingLightFramesActive": 1022,
+      "sourcePlacement": "rooted in the atrium planter"
+    },
+    "soil": {
+      "nativeDevice": "Metal Apple M3 Ultra",
+      "sceneTriangles": 662463,
+      "framesCapturedIncludingLead": 186,
+      "cameraTour": {
+        "minDistanceMetres": 0.001,
+        "shots": [
+          {
+            "duration": 1.25,
+            "from": {
+              "eye": [
+                5.16,
+                1.45,
+                2.15
+              ],
+              "target": [
+                2.96,
+                0.63,
+                1.08
+              ],
+              "fovYDegrees": 65
+            },
+            "to": {
+              "eye": [
+                5.16,
+                1.45,
+                2.15
+              ],
+              "target": [
+                2.96,
+                0.63,
+                1.08
+              ],
+              "fovYDegrees": 65
+            }
+          },
+          {
+            "duration": 2,
+            "from": {
+              "eye": [
+                5.16,
+                1.45,
+                2.15
+              ],
+              "target": [
+                2.96,
+                0.63,
+                1.08
+              ],
+              "fovYDegrees": 65
+            },
+            "to": {
+              "eye": [
+                3.84,
+                0.55,
+                1.5
+              ],
+              "target": [
+                3.56,
+                0.3,
+                1.33
+              ],
+              "fovYDegrees": 50
+            }
+          },
+          {
+            "duration": 2,
+            "from": {
+              "eye": [
+                3.84,
+                0.55,
+                1.5
+              ],
+              "target": [
+                3.56,
+                0.3,
+                1.33
+              ],
+              "fovYDegrees": 50
+            },
+            "to": {
+              "eye": [
+                3.599,
+                0.344,
+                1.353
+              ],
+              "target": [
+                3.56,
+                0.3,
+                1.33
+              ],
+              "fovYDegrees": 44
+            }
+          },
+          {
+            "duration": 2.5,
+            "from": {
+              "eye": [
+                3.599,
+                0.344,
+                1.353
+              ],
+              "target": [
+                3.56,
+                0.3,
+                1.33
+              ],
+              "fovYDegrees": 44
+            },
+            "to": {
+              "eye": [
+                3.593,
+                0.34299999999999997,
+                1.357
+              ],
+              "target": [
+                3.556,
+                0.3,
+                1.332
+              ],
+              "fovYDegrees": 44
+            }
+          }
+        ]
+      },
+      "models": [
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.488,
+            0.30005,
+            1.258
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.488,
+            0.30005,
+            1.33
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.488,
+            0.30005,
+            1.4020000000000001
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.56,
+            0.30005,
+            1.258
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.56,
+            0.30005,
+            1.33
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.56,
+            0.30005,
+            1.4020000000000001
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.632,
+            0.30005,
+            1.258
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.632,
+            0.30005,
+            1.33
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        },
+        {
+          "path": "atrium-film-specimens/soil-relief.gltf",
+          "translation": [
+            3.632,
+            0.30005,
+            1.4020000000000001
+          ],
+          "scale": [
+            1,
+            0.34,
+            1
+          ],
+          "bake": false
+        }
+      ],
+      "sunIntensity": 1.45,
+      "additionalLights": [
+        {
+          "position": [
+            3.47,
+            0.34199999999999997,
+            1.4060000000000001
+          ],
+          "color": [
+            1,
+            0.9,
+            0.77
+          ],
+          "intensity": 0.52,
+          "radius": 0.43,
+          "sourceRadius": 0.004
+        }
+      ],
+      "tiltShift": {
+        "type": "tiltShift",
+        "focus": 0.52,
+        "width": 0.34,
+        "falloff": 0.3,
+        "blur": 0.54
+      }
+    }
+  }
+}

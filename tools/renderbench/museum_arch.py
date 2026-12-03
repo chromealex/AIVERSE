@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 import material_showcase as ms
+from macro_vegetation_profiles import SAND_TILE
 
 TAU = 2 * math.pi
 
@@ -230,24 +231,36 @@ def flat_sector(mesh, r0, r1, a0, a1, y, up=True, uv=planar_uv):
             mesh.quad(*q, n, [uv(p) for p in q])
 
 
+def _wall_v(y):
+    # The roof deck and its parapet each end on a horizontal panel joint.
+    if y >= ROOF_TOP:
+        return -0.5 * (y - ROOF_TOP) / (PARAPET - ROOF_TOP)
+    return (ROOF_TOP - y) / BLOCK_V
+
+
 def cyl_face(mesh, r, a0, a1, y0, y1, inward=True):
     """Vertical cylinder piece with smooth radial normals and block-panel uvs."""
     if y1 - y0 < 1e-6:
         return
     s = -1 if inward else 1
+    # Keep one continuous panel grid through the individual drum wedges.
+    repeats = round(TAU * r / (BLOCK_U / 2)) / 2
     ps = phis(a0, a1)
+    heights = [y0, ROOF_TOP, y1] if y0 < ROOF_TOP < y1 else [y0, y1]
     for b0, b1 in zip(ps, ps[1:]):
-        q = (polar(r, b0, y0), polar(r, b1, y0), polar(r, b1, y1), polar(r, b0, y1))
-        u0, u1 = b0 * r / BLOCK_U, b1 * r / BLOCK_U
-        mesh.quad(*q, [radial(b0, s), radial(b1, s), radial(b1, s), radial(b0, s)],
-                  ((u0, -y0 / BLOCK_V), (u1, -y0 / BLOCK_V), (u1, -y1 / BLOCK_V), (u0, -y1 / BLOCK_V)))
+        u0, u1 = b0 * repeats / TAU, b1 * repeats / TAU
+        for low, high in zip(heights, heights[1:]):
+            q = (polar(r, b0, low), polar(r, b1, low), polar(r, b1, high), polar(r, b0, high))
+            mesh.quad(*q, [radial(b0, s), radial(b1, s), radial(b1, s), radial(b0, s)],
+                      ((u0, _wall_v(low)), (u1, _wall_v(low)), (u1, _wall_v(high)), (u0, _wall_v(high))))
 
 
 def radial_face(mesh, a, r0, r1, y0, y1, facing):
-    """Vertical face along a radial line at angle a; facing = +1 (towards +phi) or -1."""
+    """Vertical end face of the roof opening, with whole panels across its width."""
     t = [-math.sin(a) * facing, 0.0, math.cos(a) * facing]
+    u1 = max(1, round((r1 - r0) / (BLOCK_U / 2))) / 2
     q = (polar(r0, a, y0), polar(r1, a, y0), polar(r1, a, y1), polar(r0, a, y1))
-    mesh.quad(*q, t, ((r0 / BLOCK_U, -y0 / BLOCK_V), (r1 / BLOCK_U, -y0 / BLOCK_V), (r1 / BLOCK_U, -y1 / BLOCK_V), (r0 / BLOCK_U, -y1 / BLOCK_V)))
+    mesh.quad(*q, t, ((0, _wall_v(y0)), (u1, _wall_v(y0)), (u1, _wall_v(y1)), (0, _wall_v(y1))))
 
 
 def box(sx, sy, sz, uv=0.5):
@@ -263,6 +276,22 @@ def box(sx, sy, sz, uv=0.5):
         w = [abs(q[1][k] - q[0][k]) for k in range(3)]; h = [abs(q[3][k] - q[0][k]) for k in range(3)]
         m.quad(*q, n, ((0, 0), (max(w) * uv * 2, 0), (max(w) * uv * 2, max(h) * uv * 2), (0, max(h) * uv * 2)))
     return m
+
+
+def sign_frame(width, height, border, depth, along_v=False):
+    """Four solid rails, with no depth-writing face underneath the lettering."""
+    result = Tris()
+    for sign in (-1, 1):
+        for x, y, w, h in ((sign*(width+border)/2, 0, border, height),
+                           (0, sign*(height+border)/2, width+2*border, border)):
+            rail = box(depth, h, w) if along_v else box(w, h, depth)
+            offset = [0, y, x] if along_v else [x, y, 0]
+            start = len(result.p)
+            result.p.extend((np.asarray(rail.p) + offset).tolist())
+            result.n.extend(rail.n)
+            result.uv.extend(rail.uv)
+            result.i.extend(start+i for i in rail.i)
+    return result
 
 
 def local_quad(mesh, theta, pts, n_local, uv=None, tile=None):
@@ -362,7 +391,7 @@ def planter():
     flat_sector(stone, 4.3, 4.6, 0.0, TAU, 0.42)
     for b0, b1 in zip(ANGLES, ANGLES[1:] + [TAU]):         # soil disc: fan from the centre
         a, b = polar(4.3, b0, 0.3), polar(4.3, b1, 0.3)
-        soil.tri([0, 0.3, 0], a, b, [0, 1, 0], ((0, 0), planar_uv(a, 2), planar_uv(b, 2)))
+        soil.tri([0, 0.3, 0], a, b, [0, 1, 0], ((0, 0), planar_uv(a, SAND_TILE[0]), planar_uv(b, SAND_TILE[0])))
     return stone, soil
 
 
@@ -424,15 +453,18 @@ def ramp():
     _sweep(glass, [(R_IN + 0.05, "top", 1.0), (R_IN + 0.05, "top", 0.14)], base, ps, closed=False, uv_scale=(1, 1))
     _sweep(glass, [(R_IN + 0.07, "top", 0.14), (R_IN + 0.07, "top", 1.0)], base, ps, closed=False, uv_scale=(1, 1))
     _sweep(led, [(R_IN + 0.115, "top", 0.975), (R_IN + 0.115, "top", 0.998)], base, ps, closed=False, uv_scale=(1, 1))
-    # End caps: rail and kerb at the roof edge (stair top).
-    a = RAMP_END
-    cap = [polar(r, a, base[b](a) + dy) for r, b, dy, *_ in rp]
-    t = [-math.sin(a), 0, math.cos(a)]
-    for k in range(1, len(cap) - 1):
-        rail.tri(cap[0], cap[k], cap[k + 1], t)
-    kc = [polar(r, a, base[b](a) + dy) for r, b, dy in prof]
-    for k in range(1, len(kc) - 1):
-        kerb.tri(kc[0], kc[k], kc[k + 1], t)
+    # Both ends are visible from the atrium and roof. The lower end faces
+    # against the sweep tangent, while the roof end faces along it.
+    for a, sign in ((RAMP_START, -1), (RAMP_END, 1)):
+        normal = [sign * -math.sin(a), 0, sign * math.cos(a)]
+        for mesh, profile in ((rail, rp), (kerb, prof)):
+            cap = [polar(r, a, base[b](a) + dy) for r, b, dy, *_ in profile]
+            for k in range(1, len(cap) - 1):
+                mesh.tri(cap[0], cap[k], cap[k + 1], normal)
+        glass.quad(polar(R_IN + 0.05, a, top_line(a) + 0.14),
+                   polar(R_IN + 0.07, a, top_line(a) + 0.14),
+                   polar(R_IN + 0.07, a, top_line(a) + 1.0),
+                   polar(R_IN + 0.05, a, top_line(a) + 1.0), normal)
     return dict(deck=deck, under=under, kerb=kerb, rail=rail, glass=glass, led=led, stair=stair)
 
 
@@ -695,18 +727,16 @@ def dark_room():
 # ----------------------------------------------------------------------------------- outside
 
 def landscape(radius=360.0, seed=3):
-    """Plaza (paving, flat) around the museum and meadow hills out to the horizon ring. The far
-    ring rises 20-45 m so the horizon is land, not void (walk zFar is 400 m). Vertex colours tint
-    the meadow (greener near, hazier far). Returns (plaza, meadow)."""
+    """Level plaza and coastal meadow descending to the submerged TerraWeave seam."""
     rng = np.random.default_rng(seed)
     waves = [(rng.uniform(0, TAU), rng.integers(2, 9), rng.uniform(0.3, 1.0)) for _ in range(6)]
     def hill(r, a):
-        t = min(max((r - 70) / 200, 0), 1)
-        t = t * t * (3 - 2 * t)
         t2 = min(max((r - 35) / 40, 0), 1)
         w = sum(amp * math.sin(k * a + ph) for ph, k, amp in waves) / 3.0
         flat = _flat_mask(r * math.cos(a), r * math.sin(a))      # level ground under the light corridor
-        return GROUND_Y + flat * (t * (22 + 14 * w) + t2 * 0.6 * math.sin(r * 0.05 + a * 3))
+        shore = min(max((r - 88 - 17 * w) / 100, 0), 1)
+        drop = 27 * shore * shore * (3 - 2 * shore)
+        return GROUND_Y + flat * (t2 * 0.6 * math.sin(r * 0.05 + a * 3) - drop)
     landscape.hill = hill          # the same ground for hosts that continue it (museum_showcase: terra near ground)
     plaza, meadow = Tris(), Tris()
     P0 = 30.0

@@ -18,7 +18,8 @@
     "engine/render/TerraWeaveImpostorAtlas.h",
     "tests/terraweave_metal_forest.mm",
     "tests/terraweave_model_test.cpp",
-    "tests/terraweave_palm_comparison.inc"
+    "tests/terraweave_palm_comparison.inc",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": false,
@@ -43,9 +44,10 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Adapter selects contour mode during prototype creation.",
+      "note": "Adapter selects contour mode during prototype creation.\n2026-12-02 integration: Arbor caster geometry is opt-in through the existing atlas, and the host defaults retain the prior submission path. static_impostor_lod and terraweave_forest_scene passed.",
       "evidence": [
-        "engine/render/TerraWeaveForestAdapter.h"
+        "engine/render/TerraWeaveForestAdapter.h",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

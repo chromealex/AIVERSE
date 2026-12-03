@@ -567,15 +567,13 @@ TERRAIN_PBR = ("grass_basecolor_repeat.png", "forest_floor_basecolor_repeat.png"
 
 
 def terra_ground_material():
-    """Textured ground (engine package terrain-pbr, AIVERSE-PACKAGES, MIT): AIVERSE_MUSEUM_TERRAIN_PBR = folder with
-    its textures; they are copied to scene/terra-pbr and the graph terra-ground-graph.json is written. Without the
-    package the tiles keep their weight colours (a plain ramp) - the scene still runs."""
-    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
-    if not src or not all(os.path.exists(os.path.join(src, f)) for f in TERRAIN_PBR):
-        print("museum: no terrain-pbr textures (AIVERSE_MUSEUM_TERRAIN_PBR unset or incomplete): untextured mountains")
-        return None
+    """Decode terrain layer weights with the optional PBR pack or the built-in landscape palette."""
     import shutil
     import terra_ground_graph
+    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
+    if not src or not all(os.path.isfile(os.path.join(src, f)) for f in TERRAIN_PBR):
+        terra_ground_graph.write(OUT / "terra-ground-graph.json")
+        return {"graph": "terra-ground-graph.json"}
     dst = OUT / "terra-pbr"
     dst.mkdir(parents=True, exist_ok=True)
     for f in TERRAIN_PBR:
@@ -585,59 +583,66 @@ def terra_ground_material():
     return {"graph": "terra-ground-graph.json"}
 
 
+SEA_LEVEL = -3.5
+
+
+OCEAN_FAR = 24000
+
+
+def ocean_floor():
+    # The physical sky replaces pixels without opaque depth. Continue the
+    # submerged terrain under the ocean beyond the last detailed island tile.
+    floor = A.Tris()
+    r, y = OCEAN_FAR * 1.1, -44.0
+    floor.quad((-r, y, -r), (-r, y, r), (r, y, r), (r, y, -r), (0, 1, 0))
+    return floor
+
+
+def ocean_recipe():
+    return {"surfaces": [{
+        "id": 1, "kind": "ocean", "shape": "infinite", "surfaceY": SEA_LEVEL, "bottomY": -200,
+        "oceanLod": "rings", "oceanPatchRadius": OCEAN_FAR, "oceanInnerCell": 4, "oceanInnerCells": 16,
+        "lod": "medium", "rippleTileGrid": 4,
+        "style": {"deepColor": [0.025, 0.24, 0.34], "absorption": 0.065, "depthTint": 0.85, "opacity": 0.98}
+    }]}
+
+
 def terra_recipe():
-    """Scene "terra" (apps/renderbench/BenchTerra.h, engine TerraWeave forest + Horizon): individual Arbor trees
-    around the observer, Horizon HLOD canopy and far terrain to ~6 km, and a ring of alpine massifs 1.3-5.5 km
-    out beyond the museum meadow (owner 2026-11-30: detailed mountains with forest to the horizon)."""
-    rng = np.random.default_rng(1130)
+    """Staggered rock formations with open sea between them, all on one submerged terrain."""
     peaks = []
-    # Coherent ranges, not scattered cones (owner 2026-11-30: "the mountains are crooked"): three chains of
-    # overlapping massifs along arcs, spaced ~0.65 radius so their crests merge into continuous ridgelines, no
-    # shear, heights rising smoothly towards each chain's middle (engine limits: radius <= 1 km, height <= 1 km).
-    for (a0, a1, d, n, h0, h1, rad) in ((-0.35, 1.25, 1700, 9, 380, 760, 900), (1.9, 3.5, 2300, 9, 520, 940, 1000),
-                                        (3.9, 5.6, 3100, 10, 600, 990, 1000)):
-        for k in range(n):
-            t = k / (n - 1)
-            a = a0 + (a1 - a0) * t
-            dd = d + rng.uniform(-150, 150)
-            hh = h0 + (h1 - h0) * math.sin(math.pi * t) + rng.uniform(-40, 40)
-            peaks.append({"xCm": int(math.cos(a) * dd * 100), "zCm": int(math.sin(a) * dd * 100),
-                          "radiusXcm": int(rad * rng.uniform(0.85, 1.0) * 100), "radiusZcm": int(rad * rng.uniform(0.85, 1.0) * 100),
-                          "heightCm": int(min(hh, 990) * 100), "shearPermille": 0,
-                          "morphology": "ridged_massif" if k % 2 else "cragged_massif"})
-    # Mixed broadleaf forest with pines (owner 2026-11-30: "the forest is ugly" - spruce cones dominated).
+    for x, z, rx, rz, height in (
+        (-340, -740, 225, 160, 175), (-220, -770, 145, 118, 108), (360, -1020, 265, 175, 230),
+        (530, -960, 180, 120, 135), (495, -230, 95, 82, 78), (820, 285, 188, 250, 215),
+        (870, 445, 155, 185, 128), (250, 860, 200, 150, 135), (-475, 675, 230, 165, 170),
+        (-580, 615, 155, 120, 90), (-990, -125, 190, 280, 255), (-945, 50, 145, 170, 120)
+    ):
+        peaks.append({"xCm": x * 100, "zCm": z * 100, "radiusXcm": rx * 100, "radiusZcm": rz * 100,
+                      "heightCm": height * 100, "shearPermille": 0,
+                      "morphology": "cragged_massif" if height > 130 else "ridged_massif"})
     species = [{"id": 1, "preset": "oak", "weight": 3}, {"id": 2, "preset": "birch", "weight": 3},
                {"id": 3, "preset": "maple", "weight": 2}, {"id": 4, "preset": "pine", "weight": 2},
-               {"id": 5, "preset": "spruce", "weight": 1}]
+               {"id": 5, "preset": "fir", "weight": 1}]
     for sp in species:
         sp["biomeMask"] = 0b0111110          # every land biome but Alpine: bare rock and snow above the tree line
         sp["maxSlopePermille"] = 700
     return {
         "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
-        "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
-        "peaks": peaks, "blendM": 700,
+        "terrain": {"seed": 31, "baseHeightCm": -2700, "reliefCm": 850, "basePeriodCm": 17000, "octaves": 5},
+        "peaks": peaks, "blendM": 75,
         # Inside the drum (atrium, ramp, halls' doors) the landscape is never visible: not submitted at all
         # (terra-9: +40 M triangles and ~2x GPU in indoor views). Closed halls come from interiorVolumes.
         "hiddenInside": [{"center": [0.0, 0.0], "radius": round(A.R_W, 3), "y": [-2.0, round(A.ROOF_TOP - 0.4, 3)]}],
-        "horizonCanopy": False,      # flat canopy cards read as dark blotches on the slopes (terra-7/8)
-        # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
-        "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
-        **({"material": terra_ground_material()} if os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR") else {}),
+        "terrainTiles": {"cellM": 224, "resolution": 65, "extentM": 1344},
+        "material": terra_ground_material(),
+        "treeLineMinCm": int((SEA_LEVEL + 1.5) * 100),
+        "canopyShadow": {"heightM": 0, "radiusM": 132},
         "terraweaveForest": {
-            "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
-            # A real forest up to the museum (owner 2026-11-30: "the forest is only somewhere in the background"):
-            # dense stand, 128 m chunks streamed 4 rings out (~580 m), full detail to 120 m.
-            "spacingCm": 480, "densityPermille": 900, "chunkSizeCm": 12800, "radiusChunks": 4, "maxResidentChunks": 96,
-            # Full-detail trees to 120 m (fewer trees, all of them real), impostors only at the far edge.
-            "highRangeCm": 8000, "mediumRangeCm": 20000, "lowRangeCm": 38000, "cullRangeCm": 56000,
-            "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
-            # The museum, its plaza and the dark-room / light-corridor wings stay clear.
-            # Only the museum, its plaza, halls and wings stay clear; the forest starts right behind them.
+            "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": int(SEA_LEVEL * 100),
+            "spacingCm": 780, "densityPermille": 560, "chunkSizeCm": 6400, "radiusChunks": 2, "maxResidentChunks": 32,
+            "highRangeCm": 3000, "mediumRangeCm": 14200, "lowRangeCm": 15000, "cullRangeCm": 16000,
+            "farDensityPermille": 650, "impostorBlendWidthCm": 800, "treeGeometry": "merged",
             "exclusions": [[-6400, -6400, 6400, 6400], [2100, -700, 7300, 700]],   # + the light corridor wing
             "botanicalTextures": "terra/textures", "species": species},
-        "terraweaveHorizon": {
-            "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
-            "closeForestEndCm": 56000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
     }
 
 
@@ -669,7 +674,7 @@ def build(with_strata=True):
             "scuff": lambda: s.mat("WearScuff", (1, 1, 1), 0, 0.7, albedo=scuff, blend=True),
             "walkway": lambda: s.mat("WearWalkway", (1, 1, 1), 0, 0.7, albedo=walkway, blend=True),
             "frame": lambda: s.mat("DoorFrame", (0.11, 0.105, 0.1), 0.6, 0.38),
-            "meadow": lambda: s.mat("Meadow", (0.42, 0.5, 0.3), 0, 0.95, albedo=grass_tex),
+            "meadow": lambda: s.mat("Meadow", (0.25, 0.37, 0.17), 0, 0.95, albedo=grass_tex),
             "roof": lambda: s.mat("RoofConcrete", (1, 1, 1), 0, 1, albedo=roof_tex[0], ormt=roof_tex[1], normal=roof_tex[2], nscale=1.0),
             "paving": lambda: s.mat("Paving", (1, 1, 1), 0, 0.8, albedo=paving, normal=paving_n, nscale=0.7),
             "switch": lambda: s.mat("SwitchPlate", (0.86, 0.85, 0.82), 0, 0.35),
@@ -719,18 +724,14 @@ def build(with_strata=True):
     arch.add("AtriumFloor", A.atrium_floor(), M(arch, "floor"))
     arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
-    # Roof puddles reflect exactly (engine planar mirror, masked to the water film of roof_deck): sky colour,
-    # parapets, the drum rim, the forest and the ranges, with water Fresnel.
-    mirrors.append({"id": "roof-puddles", "center": [0.0, round(A.ROOF_TOP, 4), 0.0], "normal": [0, 1, 0], "up": [0, 0, 1],
-                    "size": [mt.ROOF_TILE, mt.ROOF_TILE], "tint": [0.95, 0.97, 1.0], "resolutionScale": 0.5,
-                    "maxDistance": 40, "mask": roof_tex[3]})
-    arch.add("RoofUnderside", slab, shell_m("blocks"))
+    # The wet deck uses the material roughness, screen-space reflections and the rooftop probe.
+    arch.add("RoofUnderside", slab, shell_m("white"))
     arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
     r = A.ramp()
     arch.add("RampDeck", r["deck"], M(arch, "floor"))
     arch.add("RoofStair", r["stair"], M(arch, "floor"))
-    arch.add("RampUnder", r["under"], M(arch, "blocks"))
+    arch.add("RampUnder", r["under"], M(arch, "white"))
     arch.add("RampKerb", r["kerb"], M(arch, "blocks"))
     arch.add("RampRail", r["rail"], M(arch, "steel"))
     detail.add("RampGlass", r["glass"], M(detail, "railglass"))
@@ -812,10 +813,10 @@ def build(with_strata=True):
                      "The 16 central lamps cast shadows."], (255, 120, 40)),
         "darkroom": ("Dark Room", ["Step inside and give your eyes a few seconds to adjust.", "As exposure changes, dim details emerge.",
                      "The atrium will look bright when you step back out."], (150, 150, 170)),
-        "roofexit": ("Roof Access", ["Take the stairs to the roof above the atrium.", "See the physical sky, clouds and sun,",
-                     "with hills stretching to the horizon."], (120, 190, 240)),
+        "roofexit": ("Roof Access", ["Take the stairs to the roof above the atrium.", "Look past the coastal trees to see",
+                     "rocky islands rising from the ocean."], (120, 190, 240)),
         "sky": ("Rooftop Sky", ["PRISMA renders the sky and clouds.", "Look through the oculus into the atrium below.",
-                "The plateau and hills stretch to the horizon."], (120, 190, 240)),
+                "NEREID renders the ocean around the islands."], (120, 190, 240)),
         "welcome": ("AIVERSE Museum", ["Click to capture the mouse. Use WASD to walk.", "Hold Shift to run. Press Space to jump.",
                     "F to fly, E/Q to rise or descend, Esc to release."], (240, 240, 240)),
     }
@@ -829,7 +830,7 @@ def build(with_strata=True):
         w, h = 2.4, 1.35
         panel.quad([-w / 2, -h / 2, 0], [w / 2, -h / 2, 0], [w / 2, h / 2, 0], [-w / 2, h / 2, 0], [0, 0, 1],
                    ((0, 1), (1, 1), (1, 0), (0, 0)))
-        frame = box(w + 0.12, h + 0.12, 0.05)
+        frame = A.sign_frame(w, h, .06, .05)
         scene.add(f"Sign_{name}", panel, mi, pos, facing_deg)
         back = [pos[0] - 0.03 * math.sin(math.radians(facing_deg)), pos[1], pos[2] - 0.03 * math.cos(math.radians(facing_deg))]
         scene.add(f"SignFrame_{name}", frame, M(scene, "dark"), back, facing_deg)
@@ -882,7 +883,7 @@ def build(with_strata=True):
         arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
         # Owner 2026-11-30: no mirror floors (hall 4 too: its wall mirror and glass carry the reflections).
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "white" if name == "gi" else "floor"))
-        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
+        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white"))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
         sign(name, [(R_OUT - 0.08) * math.cos(a), fy + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -962,15 +963,8 @@ def build(with_strata=True):
             # along the room, so it no longer reads as one central hotspot.
             lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=8.0,
                                shadowResolution=208, sourceRadius=0.35))
-            # speed-5 (Metal walk): the Luma Exact estimator traces one shadow ray per shadowed source per
-            # pixel, and this hall's 28 sources cost ~70 ms a frame when it fills the view. 7 sources a line at
-            # twice the intensity and twice the source radius (half the new spacing) give the same light and
-            # the same jittered soft penumbra with half the rays.
-            # Reach 6.5 m (was 8, intensity x1.25 for the floor): at 8 m they reached hall 5's plinths a floor
-            # below, where rays leaking past the slab printed noise (owner 2026-12-01).
-            # The two ceiling LED lines as Luma line lights: (was 14) shadowed sources each. Source radius 0.36 (half
-            # their spacing): Luma jitters each shadow ray over the source sphere per frame, so the 14 sources
-            # merge into one soft penumbra instead of 14 stacked hard copies (owner 2026-11-30: "square steps").
+            # Keep each shadow sample below the ceiling. The LED centres are 6 cm
+            # below the slab: a larger source samples through it into the STRATA hall.
             u_a, u_b = ROOM_U0 + 0.9, A.HALL_U1 - 0.9
             box_pts = [W(u, y, v) for u in (ROOM_U0 - 0.3, A.HALL_U1 + 0.3) for y in (-0.3, ROOM_H + 0.3) for v in (-ROOM_V - 0.3, ROOM_V + 0.3)]
             region = {"min": [round(min(p[k] for p in box_pts), 3) for k in range(3)],
@@ -978,7 +972,7 @@ def build(with_strata=True):
             HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
                 "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
                             "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 7, "floor": 1.0,
-                            "waveSpeed": 0.0, "radius": 6.5, "intensity": 2.25, "sourceRadius": 0.72,
+                            "waveSpeed": 0.0, "radius": 6.5, "intensity": 2.25, "sourceRadius": 0.045,
                             "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
             HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
@@ -1017,7 +1011,7 @@ def build(with_strata=True):
     rw, rfl, rce, rfit = A.range_hall(th6, fy6)
     arch.add("Hall_anim_Walls", rw, shell_m("blocksStuds"))
     arch.add("Hall_anim_Floor", rfl, M(arch, "floor"))
-    arch.add("Hall_anim_Ceiling", rce, shell_m("blocks"))
+    arch.add("Hall_anim_Ceiling", rce, shell_m("white"))
     arch.add("Hall_anim_RangeFittings", rfit, M(arch, "blocksDark"))
     a = th6 + (DOOR_W / 2 + 1.7) / R_OUT
     sign("anim", [(R_OUT - 0.08) * math.cos(a), A.deck_height(a) + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -1074,7 +1068,7 @@ def build(with_strata=True):
     dw, dfl, dce, dshell = A.dark_room()
     arch.add("DarkRoom_Walls", dw, shell_m("blocksDark"))
     arch.add("DarkRoom_Floor", dfl, M(arch, "floor"))
-    arch.add("DarkRoom_Ceiling", dce, shell_m("blocksDark"))
+    arch.add("DarkRoom_Ceiling", dce, shell_m("dark"))
     arch.add("DarkRoom_Shell", dshell, shell_m("blocksDark"))
     D = lambda u, y, v: to_world(u, y, v, th)
     yawd = -math.degrees(th)
@@ -1101,7 +1095,7 @@ def build(with_strata=True):
     cw, cfl, cce, crev, csill, cshell = A.corridor()
     arch.add("Corridor_Walls", cw, shell_m("blocksDark"))
     arch.add("Corridor_Floor", cfl, M(arch, "floor"))
-    arch.add("Corridor_Ceiling", cce, shell_m("blocks"))
+    arch.add("Corridor_Ceiling", cce, shell_m("white"))
     arch.add("Corridor_Reveal", crev, M(arch, "frame"))
     arch.add("Corridor_Threshold", csill, M(arch, "stone"))
     arch.add("Corridor_Shell", cshell, M(arch, "blocksDark"))
@@ -1206,11 +1200,12 @@ def build(with_strata=True):
             if e.get("model") == "detail.gltf" and e.get("node") in moved:
                 e["model"] = moved[e["node"]]
     tris_detail = detail.write(OUT / "detail.gltf")
-    # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
+    # Surroundings: paved plaza and meadow down to the water (draw-only, not collision).
     land = Scene()
     plaza, meadow = A.landscape()
     land.add("Plaza", plaza, M(land, "paving"))
     land.add("Meadow", meadow, M(land, "meadow"))
+    land.add("OceanFloor", ocean_floor(), land.mat("Seabed", (.01, .09, .12), 0, 1))
     land.write(OUT / "landscape.gltf")
     write_terra_near_ground(OUT / "terra-near.bin")
 
@@ -1261,8 +1256,17 @@ def ground_snapshot():
         for pz in range(3):
             x0, z0 = origin + 25 + px * 283, origin + 25 + pz * 283
             patches.append({"minX": x0, "minZ": z0, "maxX": x0 + 283, "maxZ": z0 + 283, "blades": 8192})
+    # Keep the native thinning and width compensation at both distant LODs.
+    # Narrow flowering stems disappear before their heads at gallery distances.
+    meadow = {"preset": "meadow", "species": [
+        {"preset": "broadBlade", "weightPermille": 620, "halfWidthMm": 15, "basalLeaves": 1},
+        {"preset": "meadowFine", "weightPermille": 300, "halfWidthMm": 9, "basalLeaves": 1},
+        {"preset": "sedge", "weightPermille": 80, "halfWidthMm": 12, "basalLeaves": 1},
+    ]}
+    from museum_meadow import field_patches
+    patches.extend(field_patches())
     return {"originXcm": origin, "originZcm": origin, "stepCm": step, "columns": cols, "rows": cols,
-            "heightCm": heights, "coverPermille": cover, "patches": patches, "meadow": "lushMeadow"}
+            "heightCm": heights, "coverPermille": cover, "patches": patches, "meadow": meadow}
 
 
 def autopilot_route():
@@ -1316,19 +1320,17 @@ def reflection_probes(halls):
 
 
 def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=(), mirrors=()):
-    # ~49 degrees (was ~79): a near-overhead sun lit the forest and the ranges flat (owner 2026-11-30: "the forest
-    # looks like a picture with no volume or shadows"); crowns, slopes and the oculus beam now model.
-    sun = [0.55, 0.75, 0.37]
+    # At noon the beam through the 4.2 m oculus reaches the tree 15 m below.
+    # Morning and evening presets cast longer shadows across the exterior.
+    sun = [0.16, 1.0, 0.1]
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
-        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 9000,     # far: the Horizon mountains (terra) reach ~6 km
+        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": OCEAN_FAR,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
         "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
-        # Aerial perspective (exp(-d * density)): ~10 % at 400 m, ~45 % at 2.5 km, ~75 % at 6 km: the
-        # mountain ranges layer into the haze instead of vanishing behind a 400 m wall of fog.
-        "fogDensity": 0.00024, "fogColor": [0.74, 0.8, 0.88],
+        "fogDensity": 0.00020, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
@@ -1339,6 +1341,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # Streamed virtual texture (engine ModelVirtualTextureStreaming): the 2048x4096 teak leaves stream as 128 px
         # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
         "terra": terra_recipe(),
+        "nereidWater": ocean_recipe(),
+        # Above the highest portal, the enclosed halls no longer light the stair.
+        "enclosedLightCells": {"ceiling": max(A.HALL_FLOORS) + A.DOOR_H, "fade": 0.6},
         "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
                             # 136 = 128 px interior + 2 x 4 gutter: the 2048 x 4096 leaves are exactly 16 x 32 pages (an
                             # interior that does not divide the image left a padded last column: streaked bars).
@@ -1357,25 +1362,26 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # noise. Luma's screen-space light buffer is capped at 32-64 k pixels (1/8 of 1080p).
         "staticPointLightGrid": True, "staticPointShadows": True, "pointShadowResolution": 128,
         "staticLightCellSize": 1.5,
-        "dynamicGI": {"backend": "cpu", "origin": [-22, 0.5, -22], "dimensions": [19, 7, 19], "spacing": 2.5,
+        # The top probe centres stay below the slab, while the GI volume covers its underside.
+        "dynamicGI": {"backend": "cpu", "origin": [-22, -2.3, -22], "dimensions": [19, 7, 19], "spacing": 2.5,
                       "samples": 32, "distance": 24, "cascades": 1, "scroll": False, "cpuBudgetMs": 6,
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
         "volumetricLight": {"enabled": True, "density": 0.05, "anisotropy": 0.65, "maxDistance": 45, "steps": 28,
-                            # ambientStart 30: the sky-lit haze is aerial perspective over the landscape; inside a
+                            # ambientStart 85: the sky-lit haze is aerial perspective over the landscape; inside a
                             # room (all under 30 m deep from the eye) it was a grey veil that eye adaptation lifted
                             # (the dark room looked foggy, not dark).
-                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
-                            "ambientStart": 30},
-        # Far sun cascade re-rendered every 4th frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
-        "look": {"shadowSoftness": 0.09, "shadowMapSize": 4096, "sunShadowCascade": 1000, "sunShadowCascadeRefresh": 4},
+                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.00012,
+                            "ambientStart": 85,
+                            "altitudeFade": {"start": A.ROOF_TOP - 1.8, "end": A.ROOF_TOP + 1.1, "scale": 0.024}},
+        # Far sun cascade re-rendered every other frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
+        "look": {"waterReflections": False, "shadowSoftness": 0.09, "shadowMapSize": 4096, "sunShadowCascade": 420, "sunShadowCascadeRefresh": 2},
         "postfx": {
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
             "effects": [
-                # Contact occlusion where objects meet the floor and walls (owner, hall 3: the sphere floated): stronger
-                # than the 1.0 default, same radius.
-                {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.6, "power": 1.5},
+                # Keep contact darkening close to the plinths and avoid grazing-angle self-occlusion.
+                {"type": "ambientOcclusion", "radius": 0.42, "intensity": 1.0, "power": 1.1, "bias": 0.075},
                 # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
@@ -1570,6 +1576,10 @@ def add_streaming(r, with_strata):
                                  "releaseBehind": False},
                       "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3,
                       "releaseDelaySeconds": 6, "models": [model_id]})
+        # Materials is entered both from the atrium and through the back corridor.
+        # Box distance can prefetch its lamps and exhibits from either entrance.
+        if name == "materials":
+            cells[-1].pop("portal")
     if with_strata:
         th, fy = HALLS[4][1], HALLS[4][2]
         cell = next((c for c in cells if c["id"] == "hall-strata"), None)
@@ -1603,7 +1613,7 @@ TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-
               "Hall6-VIVID-Closeup", "Hall6-VIVID-Walkers", "Corridor-Lights", "RoofStair", "Terrace", "Roof"]
 
 
-def tour(cameras, dolly=1.4, seconds=5.0):
+def tour(cameras, dolly=1.4, seconds=10.0):
     """Promo tour: a slow dolly-in inside each room and a hard cut between rooms, so the camera never flies
     through a wall (shots are independent; renderbench resets temporal history on every shot change)."""
     by_name = {x["name"]: x for x in cameras}
@@ -1622,8 +1632,8 @@ def tour(cameras, dolly=1.4, seconds=5.0):
         step = min(dolly, 0.3 * length)
         end = [e + v / length * step for e, v in zip(eye, d)]
         pose = lambda p: {"eye": [round(v, 4) for v in p], "target": target, "fovYDegrees": c["fovYDegrees"]}
-        shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (2.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
-    return {"shots": shots}
+        shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (4.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
+    return {"continuousMotion": True, "shots": shots}
 
 
 if __name__ == "__main__":

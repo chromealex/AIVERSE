@@ -127,7 +127,7 @@ def panel(ctx, name, uri, center, normal_v_sign, width, height, along="u", stren
            "albedo": uri, "emissive": [1, 1, 1], "strength": strength, "emissive_tex": uri}
     ctx.add(f"Sign_{name}", m, mat, 0, 0, 0, 0, collide=False, emissive=True)
     # Dark frame just behind the panel.
-    fr = ctx.box(0.05, height + 0.1, width + 0.1) if along == "v" else ctx.box(width + 0.1, height + 0.1, 0.05)
+    fr = ctx.arch.sign_frame(width, height, .05, .05, along_v=along == "v")
     off = (-0.03 * normal_v_sign, 0) if along == "v" else (0, -0.03 * normal_v_sign)
     ctx.add(f"SignFrame_{name}", fr, "dark", u + off[0], y, v + off[1], 0, collide=False)
 

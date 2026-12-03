@@ -1,0 +1,4 @@
+GeometryClipmap topology and multi-camera plans PASS
+GeometryClipmap height cache and RHI descriptor PASS
+GeometryClipmap coverage routing PASS
+GeometryClipmap masked FAIL: seam uses actual split vertex and replaces lattice

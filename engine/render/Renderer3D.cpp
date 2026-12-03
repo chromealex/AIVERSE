@@ -1,8 +1,11 @@
+#include <utility>
+#include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
+#include "MacroTileMeshShaders.h"
 #include "SelectionOutlineShaders.h"
 #include "Renderer3DMotionShaders.h"
 #include "Renderer3DReactiveShaders.h"
@@ -230,6 +233,7 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 }
 
 void Renderer3D::shutdown() {
+    macroInspectedTiers_.clear();macroInspectedModel_=nullptr;
     if (!dev_) return;
     checkGpuDevice(*dev_);
     releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
@@ -239,6 +243,9 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(!macroTileScratch_.shutdown(*dev_))
+        throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
+    macroReplayViewScheduler_.clear();
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
@@ -310,8 +317,16 @@ void Renderer3D::shutdown() {
     if (objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(objectMotionReactiveBakedShader_);
     objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
+    // Release per-view custom leases after the confirmed idle barrier.
+    // Leave unrelated model submission teardown to its existing owner.
+    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
+    macroOpaqueTilePass_={};
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
@@ -346,6 +361,9 @@ void Renderer3D::shutdown() {
     if (sceneSelectionEdgeShader_.valid())
         dev_->destroyShader(sceneSelectionEdgeShader_);
     sceneSelectionEdgeShader_={};
+    for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
+    for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
+    macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
     for (auto p : {litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
     for (auto s : {litShader_, shadowShader_, colorShader_})
@@ -466,6 +484,9 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -627,6 +648,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     camFwd_ = normalize(cam.target - camPos_);
     cam_ = cam;
     ssrThisFrame_ = false;
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -636,6 +658,25 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
+    macroTileDemandCollector_.clear(); // never carry another view's demands
+    const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
+    macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
+    const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
+    setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
+    const char* adaptiveRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE");
+    setMacroSurfaceRayAdaptive(adaptiveRay&&std::strcmp(adaptiveRay,"1")==0);
+    const char* temporalRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL");
+    setMacroSurfaceRayTemporal(temporalRay&&std::strcmp(temporalRay,"1")==0);
+    const char* historyRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_HISTORY");
+    setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
+    macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -645,6 +686,10 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     modelSubmitted_.clear();
     modelSubmissionTruncated_=false;
     modelSubmissionMainEncoded_=false;
+    // Explicit diagnostic/native-size opt-in for existing hosts. No local
+    // scene composition is enabled; never change resolution or depth here.
+    if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
+        beginMacroTileDemandCollection();
     lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
     modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
@@ -683,9 +728,23 @@ void Renderer3D::discardSceneSubmission() noexcept {
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
+    std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
+    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
+    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -725,13 +784,13 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
         minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
     }
     // texel snapping keeps shadow edges stable while the camera pans
-    float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    float size = std::max(maxX - minX, maxY - minY) + shadowLateralPadding_;
     float texel = size / float(std::max(shadowSize_, 16));
     shadowTexelWorld_ = texel;
     shadowExtent_ = size;
     float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
     mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
-                            -maxZ - 40.0f, -minZ + 10.0f, dev_->info().clipDepthZeroToOne);
+                            -maxZ - shadowNearPadding_, -minZ + shadowFarPadding_, dev_->info().clipDepthZeroToOne);
     lightViewProj_ = proj * view;
 }
 
@@ -948,7 +1007,7 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
-void Renderer3D::uploadFrameUniforms(bool forShadow) {
+void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     FrameUniforms f{};
     std::memcpy(f.viewProj, viewProj_.m, sizeof f.viewProj);
     std::memcpy(f.lightViewProj, lightViewProj_.m, sizeof f.lightViewProj);
@@ -992,9 +1051,9 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
         float radiusWorld = std::max(lighting.shadowSoftness, shadowTexelWorld_ * 1.5f);
         // Low (4 fixed taps): a wide radius would show 4 offset copies, keep it around two texels
         if (quality_ == ShadowQuality::Low) radiusWorld = std::min(radiusWorld, shadowTexelWorld_ * 2.0f);
-        f.quality[2] = radiusWorld / std::max(shadowExtent_, 1.0f);
+        f.quality[2] = radiusWorld / std::max(shadowExtent_, .01f);
         // Keep receiver displacement tied to resolution, not penumbra width: thin folds must not detach.
-        f.quality[3] = shadowTexelWorld_ * 1.5f;
+        f.quality[3] = shadowTexelWorld_ * shadowNormalBiasTexels_;
     }
     // Fractional tap count encodes temporal PCSS sampling without changing U1 layout.
     // This flag is active only for the HDR ScreenLighting TAA path; static PCF stays stable elsewhere.
@@ -1022,6 +1081,22 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
+    if(snapshot) {
+        static_assert(sizeof f<=4096);
+        std::memcpy(snapshot->bytes.data(),&f,sizeof f);
+        snapshot->size=sizeof f;snapshot->fence=dev_->gpuSubmissionFence();
+        snapshot->shadow=shadowMap_;snapshot->hardwareCompare=hwShadowCompare_;
+    }
+}
+
+bool Renderer3D::rebindCustomSunFrame(const CustomSunFrame& snapshot) {
+    if(!dev_||!macroTileActiveViewEpoch_||!snapshot.fence||
+       snapshot.fence!=dev_->gpuSubmissionFence()||snapshot.size!=sizeof(FrameUniforms)||
+       snapshot.shadow!=shadowMap_||snapshot.hardwareCompare!=hwShadowCompare_||
+       !dev_->gpuHealthy())return false;
+    dev_->setUniforms(1,snapshot.bytes.data(),snapshot.size);
+    bindShadowMap(0);
+    return dev_->gpuHealthy();
 }
 
 void Renderer3D::bindShadowMap(int slot) {
@@ -1132,6 +1207,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(sceneSelectionTriangle_);
     addBuffer(blitVB_);
     addBuffer(indirectCommands_);
+    macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
+                                [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
     // Add each mutually exclusive owner exactly once. These owners allocate
     // RHI handles directly; they never include external Model/Material
@@ -2093,7 +2170,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         using BatchKey = std::tuple<const Model*, uint32_t, uint32_t>;
         std::map<BatchKey, std::vector<const ModelItem*>> batches;
         for (const auto& it : modelItems_) {
-            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask) continue;
+            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask ||
+                it.macroTemporalDepthEncoded) continue;
             batches[{it.model,it.firstIndex,it.indexCount}].push_back(&it);
         }
         struct BatchU {
@@ -2161,7 +2239,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             };
             dev_->setPipeline(objectMotionMaskedPipeline_);
             for (const auto& it : modelItems_) {
-                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask)
+                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask ||
+                    it.macroTemporalDepthEncoded)
                     continue;
                 const Key key{it.motionPersistentId,it.motionNodeIndex};
                 const auto previous = history.previous.find(key);
@@ -2357,6 +2436,8 @@ void Renderer3D::resolvePrisma() {
         motionReactiveDraws_.clear();
         displayDraws_.clear();
         closeSections();
+        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
@@ -2369,6 +2450,15 @@ void Renderer3D::resolvePrisma() {
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
     resolvedDepthSource_={};
+    // The actual main callbacks have encoded by now. Always report an
+    // empty set as well, so switching back to fallback invalidates history.
+    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
+        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
+        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
@@ -2377,9 +2467,27 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
+    auto skyView=cam_.view();
+    for(int row=0;row<3;++row)skyView.at(row,3)=0.f;
+    f.relativeViewProj=cam_.proj(f.height>0?float(f.width)/float(f.height):1.f,
+                                dev_->info().clipDepthZeroToOne)*skyView;
+    f.hasRelativeViewProj=true;
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    f.macroTemporal=macroTemporalStamp_;
+    f.macroRigidMotion=macroRigidMotion_;
+    f.macroReceivers=macroReceiverFrame_;
+    // Use the actually submitted logical tier, not authored cap or a
+    // requested quality. This does not claim per-pixel GPU visibility.
+    uint8_t focusTier=0;
+    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
+        const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
+        const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
+        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+    }
     section("post");
     post->resolve(*dev_, postOut_, f);
+    macroReceiverFrame_={};macroReceiverSources_.clear();
     section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -2435,11 +2543,220 @@ void Renderer3D::closeSections() {
 #endif
     std::fprintf(timingStream, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
 }
+bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
+    if(!it.waterFlow.validForReplay())return false;
+    DrawUniforms u{};
+    std::memcpy(u.model, it.model.m, sizeof u.model);
+    u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
+    // Shader -1: reflective NEREID water. -2: NEREID water at a
+    // different elevation than the single planar reflection texture.
+    // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
+    const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
+    const bool otherPlane=markedWater && reflectionPlaneValid_ &&
+        !sameWaterReflectionPlane(
+            it.model.transformPoint((it.mesh->boundsMin+
+                                     it.mesh->boundsMax)*0.5f).y,
+            reflectionPlaneY_);
+    u.params[0] = markedWater ?
+                  ((it.flags & kDrawNereidCascade) ? -3.f :
+                   (otherPlane ? -2.f : -1.f)) :
+                  ((it.flags & kDrawUnlit) ? 1.f : 0.f);
+    u.params[1] = it.specular;
+    u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
+    u.params[3] = it.emissive;
+    std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
+    std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
+    std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
+    std::memcpy(u.waterHydraulics,&it.waterHydraulics,
+                sizeof u.waterHydraulics);
+    std::memcpy(u.waterRapidColor,&it.waterRapidColor,
+                sizeof u.waterRapidColor);
+    const bool localFlow=it.waterFlow.available();
+    if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
+    dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
+    if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
+        u.params[0] = 10.0f + float(studioDebugMode_);
+    if (drawCallDebug_) {
+        const float4 c = drawCallDebugColor(++debugMainDrawId_);
+        u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
+        u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
+    }
+    dev_->setUniforms(0, &u, sizeof u);
+    return true;
+}
+
+bool Renderer3D::canBindMacroTileMesh(const macro::SelectedOpaqueCommand& cmd)const {
+    if(cmd.kind!=macro::SelectedOpaqueKind::Mesh||!macro::validSelectedOpaqueCommand(cmd)||
+       cmd.sourceSlot>=items_.size()||cmd.macroMode||cmd.instancePalette||
+       cmd.pipeline!=litPipe_||cmd.cpu.instanceCount!=1||cmd.cpu.firstInstance||cmd.cpu.baseVertex)return false;
+    const auto& it=items_[cmd.sourceSlot];
+    return it.mesh&&it.color.w>=.99f&&!(it.flags&kDrawWaterSurface)&&
+        !it.waterFlow.available()&&it.waterFlow.validForReplay()&&
+        cmd.vertex==it.mesh->vb&&cmd.index==it.mesh->ib&&
+        cmd.cpu.firstIndex==it.waterFirstIndex&&
+        cmd.cpu.indexCount==(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
+}
+
+bool Renderer3D::initMacroTileMeshPipelines(){
+    if(macroTileMeshAttempted_)
+        return std::all_of(macroTileMeshPipes_.begin(),macroTileMeshPipes_.end(),[](auto p){return p.valid();});
+    macroTileMeshAttempted_=true;
+    for(unsigned i=0;i<3;++i){
+        const auto pass=static_cast<macro::TileModelPass>(i+1);
+        std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
+        if(!macro::injectTileMeshShaders(vs,fs,msl,pass))return false;
+        gfx::ShaderDesc sd;
+        sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+        sd.uniformSlots=8;sd.textureSlots=7;sd.linearTarget=true;sd.label="MACRO tile lit mesh";
+        const auto shader=dev_->createShader(sd);
+        if(!shader.valid())return false;
+        macroTileMeshShaders_[i]=shader;
+        gfx::PipelineDesc pd;
+        pd.shader=shader;pd.attrs[0]={0,gfx::VertexFormat::Float3,0};
+        pd.attrs[1]={1,gfx::VertexFormat::Float3,12};
+        pd.attrs[2]={2,gfx::VertexFormat::UByte4N,24};pd.attrCount=3;
+        pd.stride=sizeof(MeshVertex);pd.indexType=gfx::IndexType::UInt32;
+        pd.colorFormat=gfx::PixelFormat::RGBA32F;
+        pd.colorAttachmentCount=i==0?1:2;pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
+        pd.label="MACRO tile lit mesh";
+        const auto pipe=dev_->createPipeline(pd);
+        if(!pipe.valid())return false;
+        macroTileMeshPipes_[i]=pipe;
+    }
+    return true;
+}
+
+bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
+                                  const macro::SelectedOpaqueCommand& cmd){
+    if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
+       ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
+       ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
+       !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
+       drawCallDebug_||studioDebugMode_!=0||!canBindMacroTileMesh(cmd))return false;
+    const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
+    const unsigned i=native?0u:ctx.phase==macro::TileReplayPhase::Base?1u:
+        ctx.phase==macro::TileReplayPhase::Candidate?2u:3u;
+    if(i>=3||(ctx.key.samplesPerAxis!=2&&ctx.key.samplesPerAxis!=4))return false;
+    const uint32_t rate=native?1u:ctx.key.samplesPerAxis;
+    macro::ScreenGrid grid;macro::ScreenTile tile;macro::ScreenTileRasterView raster;
+    if(!macro::makeTileScreenGrid(ctx.key.viewportWidth,ctx.key.viewportHeight,rate,clipDepthZeroToOne(),grid)||
+       !macro::makeScreenTile(grid.width,grid.height,ctx.key.tileId,rate,tile)||
+       !macro::makeScreenTileRasterView(grid,tile,raster)||
+       ctx.raster.tile.id!=tile.id||ctx.raster.tile.samplesPerAxis!=rate||
+       ctx.raster.tile.x!=tile.x||ctx.raster.tile.y!=tile.y||
+       ctx.raster.rasterWidth!=raster.rasterWidth||ctx.raster.rasterHeight!=raster.rasterHeight||
+       !macroTileMeshPipes_[i].valid()||!dev_->setPipelineChecked(macroTileMeshPipes_[i]))return false;
+    macro::TileModelUniforms u;
+    u.crop[0]=raster.scaleBias.x;u.crop[1]=raster.scaleBias.y;
+    u.crop[2]=raster.scaleBias.z;u.crop[3]=raster.scaleBias.w;
+    u.screen[0]=float(tile.x);
+    u.screen[1]=float(dev_->info().backend==gfx::Backend::Metal?tile.y:grid.height-tile.y-tile.height);
+    u.screen[2]=1.f/float(rate);
+    u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
+    dev_->setUniforms(7,&u,sizeof u);
+    const auto seed=ssrFrameSeed_;
+    uploadFrameUniforms(false);ssrFrameSeed_=seed;
+    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+    const bool ok=bindMeshDrawState(items_[cmd.sourceSlot]);
+    currentPipe_={};lastItem_=nullptr;
+    return ok&&dev_->gpuHealthy();
+}
+
+bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||checkedModelMacroPlan_.valid()||
+       !maxJobs||maxJobs>macro::maxTileScratchSlots||
+       !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
+       !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
+        runMacroLocalTiles(ctx);
+    },macro::ScreenTileOrder::CentreFirst,gfx::PixelFormat::RGBA32F);
+    return macroLocalTilesRequested_;
+}
+
+void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
+    macroLocalTileStats_.planned=uint32_t(ctx.plan.tiles.size());
+    macroLocalTileStats_.retainedTiles=ctx.plan.retainedTiles;
+    macroLocalTileStats_.deferredPromotions=ctx.plan.deferredPromotions;
+    uint64_t drawCost=0;
+    if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+       !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
+       !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+                    [this](const auto& c){
+                        if(c.kind==macro::SelectedOpaqueKind::CustomOpaque)return canBindMacroTileCustom(c);
+                        return c.kind==macro::SelectedOpaqueKind::Mesh?
+                            canBindMacroTileMesh(c):canBindMacroTileModel(c);
+                    })){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    if(std::any_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+          [](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh;})&&
+       !initMacroTileMeshPipelines()){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    // Each graph-pinned inventory member consumes its own ray work in
+    // native-centre and candidate. GPU sources contribute their certified
+    // aggregate/fixed index bound, never guessed geometry. The base phase
+    // is ordinary. Compute once, before allocating scratch for any tile.
+    uint64_t graphIndices=0;uint32_t graphMembers=0;
+    for(const auto& command:ctx.selectedCommands)if(command.surfaceRay){
+        const uint32_t count=command.surfaceRayIndexBound?command.surfaceRayIndexBound:command.cpu.indexCount;
+        if(!count||count%3u||graphIndices>UINT64_MAX-count||graphMembers==UINT32_MAX){
+            macroLocalTileStats_.unsupportedScene=true;return;
+        }
+        graphIndices+=count;++graphMembers;
+    }
+    uint64_t sites=0,nativePixels=0;
+    for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
+    macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
+    macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
+    macro::SelectedOpaqueReplayBudget draws{macro::maxSelectedOpaqueReplayDraws,true};
+    bool scratchInitialized=false;
+    for(const auto& tile:ctx.plan.tiles){
+        if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
+        if(!macroSurfaceRayBudget_.admitReplay(tile.pixelCount(),tile.sampleCount(),graphIndices,graphMembers)){
+            ++macroLocalTileStats_.surfaceRayBudgetSkipped;continue;
+        }
+        if(!scratchInitialized){
+            if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
+                macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned-macroLocalTileStats_.surfaceRayBudgetSkipped;
+                return;
+            }
+            scratchInitialized=true;
+        }
+        macro::ScreenGrid grid;
+        if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
+                                     ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
+        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile,&macroLocalTileStats_.scratch);
+        if(!scratch){++macroLocalTileStats_.scratchUnavailable;continue;}
+        const macro::TileCaptureKey key{ctx.fence,ctx.viewEpoch,grid.width,grid.height,tile.id,tile.samplesPerAxis};
+        const bool ok=macro::replaySelectedMacroTile(*dev_,macroTileScratch_.evaluator(),grid,tile,key,
+            ctx.sceneColor,ctx.sceneDepth,*scratch,ctx.sceneClear,raster,compute,draws,ctx.selectedCommands,
+            [this](gfx::Device&,const macro::TileReplayContext& pass,const macro::SelectedOpaqueCommand& command){
+                return command.kind==macro::SelectedOpaqueKind::Mesh?
+                    bindMacroTileMesh(pass,command):bindMacroTileModel(pass,command);
+            },macro::defaultTileFeatherPixels);
+        if(!ok){++macroLocalTileStats_.failed;break;}
+        ++macroLocalTileStats_.encoded;
+        macroLocalTileStats_.encodedSamples+=tile.sampleCount();
+        macroLocalTileStats_.encodedPixels+=tile.pixelCount();
+        if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
+    }
+    macroLocalTileStats_.drawAttempts=macro::maxSelectedOpaqueReplayDraws-draws.remainingDraws;
+}
+
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
+    // Explicit experiment only; the default rendering route is unchanged.
+    if(!checkedModelMacroPlan_.valid()&&!macroOpaqueTilePass_&&post&&post->active())
+        if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
+            enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
@@ -2541,15 +2858,18 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     postOut_ = screenPass;
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
+    if(post_)post_->requestMacroTileComposition(bool(macroOpaqueTilePass_)&&!drawCallDebug_&&studioDebugMode_==0);
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
+    macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
         refreshRayTracedReflectionLights(post_);
     lights.setLinearScene(hdrFrame_);
     section("reflection.water");
+    lights.refreshRasterSurfaceMapIfNeeded();
     renderReflection();
     section("reflection.mirror");
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
@@ -2575,7 +2895,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customMaterialReceiver_)fn(*dev_);
             lumaMaterialCapture_=false;
             dev_->endPass();
-            post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
         }
     }
     // Optional second receiver: physical world normal and roughness. Source
@@ -2593,7 +2913,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customSurfaceReceiver_)fn(*dev_);
             lumaSurfaceCapture_=false;
             dev_->endPass();
-            post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
     receiverBoxes_.clear();
@@ -2603,6 +2923,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // NEREID refraction/contact foam needs opaque colour/depth at every
     // shadow tier. Trace quality controls ray marching, not water optics.
     bool capture = modelReflections() && hdrFrame_ && traceActive();
+    // Borrow the existing opaque snapshot only when it represents this
+    // main HDR view. No new texture owner, no feedback from the main target.
+    // Forward SSR/mirrors/RT and local tile replacement can change that
+    // snapshot's meaning, so the first slab route explicitly excludes them.
+    const bool slabDemand=hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !capture&&!rtReflectionsFrame_&&planarMirrors_.empty()&&!macroOpaqueTilePass_&&
+        !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
+    capture|=slabDemand;
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
@@ -2610,58 +2940,88 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
     }
     section("main.opaque");
+    // Record only the actual main opaque encoder, not preparation or
+    // auxiliary cameras. Opaque extension draws need their own exact replay
+    // contract; until then an incomplete source inventory cannot composite.
+    const bool tileInventory=macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget;
+    // First bounded moving-depth route: the whole depth attachment is
+    // freshly cleared and can only be owned by one stable rigid node.
+    // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
+    const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
+        !gpuModelCommandsReady_&&
+        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        !modelItems_.empty()&&modelItems_.size()<=macro::maxRigidTemporalMembers&&
+        std::all_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& item){
+            const auto& first=modelItems_.front();
+            return first.motionPersistentId!=0&&first.motionNodeIndex>=0&&
+                item.motionPersistentId==first.motionPersistentId&&
+                item.motionNodeIndex==first.motionNodeIndex&&item.model==first.model&&
+                item.inView&&item.rigid&&!item.gpuIndexed.valid()&&
+                item.model&&!item.model->hasPortableImageAlias()&&item.outline.w==0.f&&
+                item.mat&&item.mat->alpha==AlphaMode::Opaque&&!item.mat->transparent&&
+                item.tint.w>=.99f&&!(item.flags&kDrawTransparent)&&
+                macro::sameTemporalTransform(item.world,first.world)&&
+                macro::rigidTemporalTransform(item.world);
+        });
+    const bool receiverInventory=macroTemporalTracking_&&post_->wantsMacroReceiverReplay()&&
+        !macroOpaqueTilePass_&&!capture&&!drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        macro::temporalReceiverBudget(sw,sh,modelItems_.size());
+    if(tileInventory||rigidInventory||receiverInventory){
+        macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:
+            std::max(macro::maxRigidTemporalMembers,macro::maxTemporalReceiverSources));
+        for(const auto& item:customOpaque_)if(!item.selected||!item.bind) {
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
+        }
+    }
     if(capture)capture=beginSceneCapture(sw,sh);
+    if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
-    for (auto& fn : customOpaque_) fn(*dev_);
+    for(uint32_t source=0;source<customOpaque_.size();++source) {
+        auto& item=customOpaque_[source];
+        if(!item.selected){if(item.ordinary)item.ordinary(*dev_);continue;}
+        CustomOpaqueRecord record;
+        if(macroSelectedCommands_.active()) {
+            record=[this,source](macro::SelectedOpaqueCommand c){
+                c.kind=macro::SelectedOpaqueKind::CustomOpaque;
+                c.sourceSlot=source;c.owner=macro::selectedCustomOpaqueOwner(source);
+                return macroSelectedCommands_.append(c);
+            };
+        }
+        // A failed selected draw invalidates only the optional replay;
+        // it must not be interpreted as a complete opaque inventory.
+        if(!item.selected(*dev_,record)||!dev_->gpuHealthy())
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
+    }
     dev_->setPipeline(litPipe_);
     uploadFrameUniforms(false);
     bindShadowMap(0);
     lights.bind(2, 1, 2);
     bindTraceTextures();
     auto drawItem = [&](const DrawItem& it) {
-        if(!it.waterFlow.validForReplay())return;
-        DrawUniforms u{};
-        std::memcpy(u.model, it.model.m, sizeof u.model);
-        u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
-        // Shader -1: reflective NEREID water. -2: NEREID water at a
-        // different elevation than the single planar reflection texture.
-        // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
-        const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
-        const bool otherPlane=markedWater && reflectionPlaneValid_ &&
-            !sameWaterReflectionPlane(
-                it.model.transformPoint((it.mesh->boundsMin+
-                                         it.mesh->boundsMax)*0.5f).y,
-                reflectionPlaneY_);
-        u.params[0] = markedWater ?
-                      ((it.flags & kDrawNereidCascade) ? -3.f :
-                       (otherPlane ? -2.f : -1.f)) :
-                      ((it.flags & kDrawUnlit) ? 1.f : 0.f);
-        u.params[1] = it.specular;
-        u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
-        u.params[3] = it.emissive;
-        std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
-        std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
-        std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
-        std::memcpy(u.waterHydraulics,&it.waterHydraulics,
-                    sizeof u.waterHydraulics);
-        std::memcpy(u.waterRapidColor,&it.waterRapidColor,
-                    sizeof u.waterRapidColor);
-        const bool localFlow=it.waterFlow.available();
-        if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
-        dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
-        if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
-            u.params[0] = 10.0f + float(studioDebugMode_);
-        if (drawCallDebug_) {
-            const float4 c = drawCallDebugColor(++debugMainDrawId_);
-            u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
-            u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
-        }
-        dev_->setUniforms(0, &u, sizeof u);
+        if(!bindMeshDrawState(it))return;
         dev_->setVertexBuffer(it.mesh->vb);
         dev_->setIndexBuffer(it.mesh->ib);
         const uint32_t drawCount=it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount;
         dev_->drawIndexed(drawCount,it.waterFirstIndex);
+        if(macroSelectedCommands_.active()&&it.color.w>=.99f){
+            macro::SelectedOpaqueCommand cmd;
+            cmd.kind=macro::SelectedOpaqueKind::Mesh;
+            cmd.sourceSlot=uint32_t(&it-items_.data());
+            cmd.owner=macro::selectedOpaqueOwner(true,cmd.sourceSlot);
+            cmd.pipeline=litPipe_;cmd.vertex=it.mesh->vb;cmd.index=it.mesh->ib;
+            cmd.cpu={drawCount,1,it.waterFirstIndex,0,0};
+            macroSelectedCommands_.append(cmd);
+        }
         ++drawCalls_;
         // drawItem is only used by the current camera's colour pass.
         profile_.cameraMeshTriangles += uint64_t(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount) / 3;
@@ -2681,7 +3041,55 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     section("main.gbufferModels");
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
+    // First temporal graph route: canonical post owner, CPU-selected
+    // rigid graphs only. Native MRT has no direct graph receipt yet;
+    // preserve the ordinary colour draw and use exact metadata replay.
+    const bool graphTemporalView=macroTemporalTracking_&&macroSurfaceRayEnabled_&&macroSurfaceRayTemporal_&&
+        post_->acceptsMacroSurfaceRayTemporal()&&!post_->temporalShadowResolve()&&
+        !gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& it){
+            return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&!it.gpuIndexed.valid()&&
+                (!it.model->hasPortableImageAlias()||(receiverInventory&&macroPortableReceiverCandidate(it)));
+        });
+    const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
+       !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
+        macroReceiverMrtPass_=&mainPass;
+    // First direct graph route: ordinary single-sample HDR colour/depth.
+    // The opt-in canonical temporal route is current-only on graph
+    // pixels. Other temporal, capture and G-buffer paths stay baked.
+    macroSurfaceRayMainPass_=false;
+    if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&(!macroTemporalTracking_||graphTemporalView)&&
+       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!sceneSelectionOutline_&&
+       !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)){
+        gfx::TextureInfo c{},d{};
+        macroSurfaceRayMainPass_=dev_->textureInfo(mainPass.colorTarget,c)&&dev_->textureInfo(mainPass.depthTarget,d)&&
+            c.width==sw&&c.height==sh&&d.width==sw&&d.height==sh&&
+            c.format==gfx::PixelFormat::RGBA16F&&d.format==gfx::PixelFormat::Depth;
+        // The native pipeline uses sampleCount=1. Where the RHI exposes
+        // resource metadata, reject a multisampled target up front as well.
+        if(macroSurfaceRayMainPass_){
+            for(const auto& r:dev_->textureResources())
+                if((r.handle==mainPass.colorTarget||r.handle==mainPass.depthTarget)&&r.sampleCount!=1)
+                    macroSurfaceRayMainPass_=false;
+        }
+        macroSurfaceRayWidth_=uint32_t(sw);macroSurfaceRayHeight_=uint32_t(sh);
+    }
+    // Independent ray governor: consume the existing completed view
+    // query before the first graph bind, whether or not tiles were enabled.
+    // Disabled/incompatible views retire their CPU policy state. Never
+    // reset an in-progress budget or borrow another view's timing.
+    const uint64_t rayCeiling=macroSurfaceRayMainPass_?macroSurfaceRayBudget_.stats.limits.requestedSites:0;
+    const auto rayLimits=post_?post_->macroSurfaceRayBudgetLimits(rayCeiling,
+        macroSurfaceRayWidth_,macroSurfaceRayHeight_,macroSurfaceRayMainPass_&&macroSurfaceRayAdaptive_):
+        macro::fixedSurfaceRayLimits(rayCeiling);
+    macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
     renderModels(1);
+    macroSurfaceRayMainPass_=false;
+    macroReceiverMrtPass_=nullptr;
     const uint32_t opaqueEnd=profile_.triangles[1];
     section("main.afterModels");
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
@@ -2689,10 +3097,25 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
     profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
-    if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    if (!sceneSelectionOutline_) {
+        if(macroSelectedCommands_.active()&&std::any_of(modelItems_.begin(),modelItems_.end(),
+                [](const ModelItem& item){return item.inView&&item.outline.w>0.f;}))
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Outline);
+        renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    }
     if (capture) {
         section("main.captureReplay");
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
+        macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
+            sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
+        // endSceneCapture opens a new encoder. Restore camera and lighting
+        // for the transparent draws that follow the fullscreen copy.
+        if (!forwardSsrShade) {
+            const auto nextSeed=ssrFrameSeed_;
+            ssrFrameSeed_=nextSeed-1;
+            uploadFrameUniforms(false);
+            ssrFrameSeed_=nextSeed;
+        }
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
@@ -2702,7 +3125,138 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
         }
     }
+    if(macroSelectedCommands_.active()&&mirrorReady_&&mirrorStats_.active>=0&&
+       size_t(mirrorStats_.active)<planarMirrors_.size()&&mirrorPipe_.valid())
+        macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
+    const bool macroCommandsComplete=macroSelectedCommands_.seal();
+    if(rigidInventory&&macroCommandsComplete&&!macroPortableReplaySeen_&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
+       macroTemporalStamp_.count==modelItems_.size()&&
+       macroTemporalStamp_.depthMembers==modelItems_.size()&&
+       macroSelectedCommands_.commands().size()==modelItems_.size()){
+        std::array<bool,macro::maxRigidTemporalMembers> seen{};
+        bool exact=true;
+        for(const auto& cmd:macroSelectedCommands_.commands()){
+            if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+               cmd.gpuSelected()||cmd.instancePalette||cmd.macroMode<2||
+               cmd.sourceSlot>=modelItems_.size()||seen[cmd.sourceSlot]||
+               !modelItems_[cmd.sourceSlot].macroTemporalDepthEncoded){
+                exact=false;break;
+            }
+            seen[cmd.sourceSlot]=true;
+        }
+        if(exact){
+            macro::RigidTemporalFrame proof{macroTemporalIdentityStamp_,modelItems_.front().world,true};
+            if(macro::validRigidTemporalFrame(proof))macroRigidMotion_=proof;
+        }
+    }
+    // A certified exclusive rigid node already has actual-depth motion
+    // without an additional raster pass or receiver history. Keep that
+    // fast path even when the multi-source option is enabled.
+    if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
+       !macroRigidMotion_.certified&&!macroReceiverFrame_.encoded)
+        replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
+    // The local native replay has independently checked every draw. Even
+    // if it fails or is unavailable, never permit whole-view colour/motion
+    // fallback for an opted-in portable frontier (including its neighbours).
+    if(macroPortableReplaySeen_){
+        macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
+    }
+    // Close only the actual final opaque pass. Never touch a swapchain/LDR
+    // target, a shadow/SSR capture, or the whole-view SSAA path. The post
+    // owner must explicitly publish this same storage-capable scene texture.
+    auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
+    const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
+    const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
+    const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
+    const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
+    if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget){
+        macro::ScreenTilePlan plan;
+        const uint64_t fence=dev_->gpuSubmissionFence();
+        // The post owner supplies a separate history for each stable view.
+        // Begin even for a zero-capacity plan: failed/absent work must not
+        // seed the next frame. CPU serial only controls scheduling history.
+        auto* history=automaticMacro?post_->macroTileHistory():nullptr;
+        if(history)history->begin(dev_->frameSerial(),uint32_t(sw),uint32_t(sh));
+        struct FinishMacroHistory {
+            macro::ScreenTileHistory* history;
+            ~FinishMacroHistory(){if(history)history->finish();}
+        } finishMacroHistory{history};
+        uint64_t effectiveBudget=macroBudget;
+        uint32_t jobs=macroJobs;
+        if(automaticMacro){
+            const auto limits=history?history->replayGovernor().limits():macro::AdaptiveReplayLimits{};
+            macroLocalTileStats_.adaptive=limits;
+            const uint32_t stableJobs=macroTileScratch_.availableStableJobs(*dev_);
+            const uint32_t submissionJobs=macroTileScratch_.availableStableJobs(*dev_,limits.submissionJobs);
+            macroLocalTileStats_.submissionJobLimit=submissionJobs;
+            // Record an eligible demand even when the previous camera
+            // used all slots. Otherwise late views can never join rotation.
+            jobs=std::min({macroJobs,limits.viewJobs,macroTileDemandCollector_.stats().uniqueTiles});
+            if(macroBudget<4u||!fence||!dev_->gpuHealthy())jobs=0;
+            if(jobs){
+                uint64_t cost=0;
+                if(dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+                   !macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)||
+                   !std::all_of(macroSelectedCommands_.commands().begin(),macroSelectedCommands_.commands().end(),
+                       [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
+                           canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
+                    macroLocalTileStats_.unsupportedScene=true;jobs=0;
+                }else{
+                    macroLocalTileStats_.replayDrawsPerPass=cost;
+                    const uint32_t limited=macro::limitScreenTileReplayJobs(jobs,cost,macro::maxSelectedOpaqueReplayDraws);
+                    macroLocalTileStats_.drawLimitedJobs=jobs-limited;jobs=limited;
+                }
+            }
+            macroLocalTileStats_.fairness=macroReplayViewScheduler_.claim(fence,
+                history?history->replayViewIdentity():0u,jobs,stableJobs,submissionJobs);
+            jobs=macroLocalTileStats_.fairness.jobs;
+            effectiveBudget=std::min(macroBudget,uint64_t(jobs)*macro::screenTileSide*
+                macro::screenTileSide*limits.samplesPerPixel);
+            macroLocalTileStats_.adaptiveSampleBudget=effectiveBudget;
+            macroLocalTileStats_.replayJobLimit=jobs;
+        }
+        const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
+        const auto quality=automaticMacro?macro::ScreenTileQualityPolicy::CoverageFirst:
+            macro::ScreenTileQualityPolicy::QualityFirst;
+        const bool validPlan=fence&&dev_->gpuHealthy()&&planMacroTiles(effectiveBudget,jobs,plan,macroOrder,preferences,quality)&&
+            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh);
+        if(automaticMacro&&validPlan){
+            macroLocalTileStats_.uniqueDemands=plan.uniqueDemands;
+            macroLocalTileStats_.skippedTiles=plan.skippedTiles;
+            macroLocalTileStats_.downgradedTiles=plan.downgradedTiles;
+            macroLocalTileStats_.plannedSamples=plan.sampleCount;
+            for(const auto& tile:plan.tiles)macroLocalTileStats_.plannedPixels+=tile.pixelCount();
+        }
+        if(validPlan&&!plan.tiles.empty()){
+            static std::atomic<uint64_t> nextMacroViewEpoch{1};
+            const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
+            if(epoch){
+                const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
+                    viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
+                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]},history};
+                dev_->endPass();
+                {
+                    macroTileActiveViewEpoch_=epoch;
+                    struct ResetMacroEpoch {
+                        uint64_t& value;
+                        ~ResetMacroEpoch(){value=0;}
+                    } resetMacroEpoch{macroTileActiveViewEpoch_};
+                    // Local HDR replay can change the sample pattern without
+                    // a corresponding per-pixel identity/velocity attachment.
+                    if(macroTemporalTracking_)macroTemporalStamp_.uncertain=true;
+                    macroPass(*dev_,context); // producer must close its own encoders
+                }
+                currentPipe_={};lastItem_=nullptr;
+                auto resume=mainPass;
+                resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+                dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
+            }
+        }
+    }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     bool any = false;
     for (auto& it : items_) {
@@ -2712,6 +3266,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);
+    macroSlabCaptureReady_=false; // borrow ends with this main colour phase
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[2] - blendedStart);
     renderModels(4);   // transparent objects (kDrawTransparent) write their depth now: later ground layers stay under them
     lights.drawHalos(viewProj_);   // additive glows, depth-tested against the scene

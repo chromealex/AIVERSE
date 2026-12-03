@@ -2,7 +2,7 @@
 // Slot 0: GpuMorphVertex base, 1: GpuMorphDelta, 2: uint32 CSR offsets,
 // 3: GpuMorphLink, 4: float weights, 5: GpuMorphVertex output,
 // 8: GpuMorphUniforms. 64 work items per threadgroup; one writer per vertex.
-// The Vulkan shader compiler may require a separate compute integration stage.
+// Vulkan uses the same body with an explicit push-constant specialization.
 #pragma once
 namespace aiverse::vivid {
 
@@ -59,7 +59,11 @@ layout(std430,binding=2) readonly buffer VertexOffsets {uint offsets[];};
 layout(std430,binding=3) readonly buffer VertexLinks {Link links[];};
 layout(std430,binding=4) readonly buffer ShapeWeights {float weights[];};
 layout(std430,binding=5) writeonly buffer ResultVertices {Vertex resultVertices[];};
+#if defined(VIVID_VULKAN_PUSH)
+layout(push_constant,std430) uniform U {
+#else
 layout(std140,binding=8) uniform U {
+#endif
     uint vertices;
     uint targets;
     uint deltas;

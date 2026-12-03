@@ -61,6 +61,25 @@
       "roadmap": [
         {"id":"museum-tree-profiles","status":"in-progress","target":null,"title":"Крона и кора вблизи в музее","titleEn":"Museum foliage and bark up close","text":"Приближение к листьям и коре с переключением детализации по расстоянию.","textEn":"Leaves and bark gain detail as the camera moves closer."},
         {"id": "renderbench-terra-landscape", "status": "done", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum", "date": "2026-12-02"},
+        {"id": "museum-macro", "status": "in-progress", "title": "Микрорельеф растений и земли в музее и запуск WebGL на Retina", "titleEn": "Museum macro filming with warm oak plates with cross fractures and deep fissures, lobed oak leaves with separated oak blades, near-only leaf relief, textured distant foliage and stable atrium shadows, staggered grass cells and varied vascular bundles and thin sunlit margins and clustered loam crumbs and detail from reused pigment and normal maps on procedural planter grains with compact maps and 60 FPS target with PRISMA reconstruction, interactive macro budgets and compact grass descriptors, interactive museum LOD and MACRO scale, cubic sheaths with longitudinal fibre strips, matte blades, corridor shadow coverage and subject-locked blade shadows and depth-stable grass-to-ground filming and camera-local relief across the full planter, stable signs, filtered floor markings and fixed hall shadows"},
+        {"id": "museum-oak-moss", "status": "in-progress", "title": "Три формы мха на дубе в атриуме", "titleEn": "Three moss forms on the atrium oak", "text": "Оливковые подушки, стелющийся мох и молодая дернина меняют детализацию при приближении.", "textEn": "Olive cushions, creeping moss and young turf change detail as the camera approaches."},
+        {"id": "arbor-bark-specimens", "status": "in-progress", "title": "Мох и вьюн на яблоневой ветви", "titleEn": "Moss and twiner on apple bark", "text": "Нативные макрообразцы с проверкой контакта.", "textEn": "Native macro specimens with measured bark contact; local mobile LOD measured; five-millimetre bark confirmed; CPU scaling under Metal review."},
+        {
+          "id": "terraweave-arbor-shoots",
+          "status": "in-progress",
+          "title": "Древесные побеги и группы листьев по виду дерева",
+          "titleEn": "Species-specific woody shoots and leaf clusters",
+          "text": "Замеры освещения шишек на iPhone, размещение приростов и черешков, заполнение хвойных ветвей, процедурный материал чешуй и крепление видовых шишек и проверка кроны на трёх стадиях роста.",
+          "textEn": "Profile mobile cone lighting on physical iPhone. Refine cone scale margins and pigment against a dry cone reference. Place lateral growth and petioles on native limbs; compare juvenile, intermediate and mature crown architecture at one seed."
+        },
+        {
+          "id": "terraweave-geometry-clipmap",
+          "status": "in-progress",
+          "title": "GPU Geometry Clipmap для рельефа",
+          "titleEn": "GPU Geometry Clipmap for terrain",
+          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac. Настройки карты подключаются к Studio и MCP.",
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment and streamed height have passed native Metal sampling. The native terrain host applies authored topology and routing mode. Decoded material raster integration is in progress. Studio and MCP persist map settings."
+        },
         {
           "id": "terraweave-impostor-contour",
           "status": "done",
@@ -1119,6 +1138,7 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
+        {"id": "museum-vivid-shading", "status": "in-progress", "title": "Волосы и глаза персонажей в музее", "titleEn": "Museum character hair and eyes", "target": null},
         {
           "status": "done",
           "date": "2026-11-19",
@@ -1413,6 +1433,7 @@
         "Масштабировать эффекты под GPU — от слабых телефонов до Apple Silicon."
       ],
       "roadmap": [
+        {"status":"in-progress","title":"Устранить метрический повтор карт гравия","titleEn":"Remove the tile-period response of sediment PBR maps"},
         {
           "status": "done",
           "date": "2026-11-18",
@@ -1479,10 +1500,16 @@
         },
         {
           "id": "night-sky",
-          "status": "in-progress",
-          "date": "2026-11-30",
+          "status": "done",
+          "date": "2026-12-02",
           "title": "Ночное небо: звёзды, Млечный Путь и луна с фазами",
           "titleEn": "Night sky: stars, Milky Way and a phased moon"
+        },
+        {
+          "status": "in-progress",
+          "target": null,
+          "title": "Сократить время GPU на облачные тени в объёмных солнечных лучах",
+          "titleEn": "Reduce GPU time for cloud shadows in atmospheric shafts and measure upward cloud marches"
         }
       ],
       "taglineEn": "Post-processing and atmosphere",
@@ -2975,7 +3002,8 @@
     {
       "id": "inputflow",
       "roadmap": [
-        {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"}
+        {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
+        {"id": "museum-ios-quality", "status": "in-progress", "title": "Музей на iPhone: качество и время суток", "titleEn": "Museum graphics and time-of-day controls on iPhone"}
       ],
       "name": "InputFlow",
       "nameEn": "InputFlow",
@@ -3824,6 +3852,7 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
         {
           "id": "android-gpu-exit",
           "status": "in-progress",
@@ -3886,6 +3915,23 @@
         {"id": "model-virtual-texture-streaming", "status": "done", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures", "date": "2026-12-02"},
         {
           "status": "done",
+          "date": "2026-12-02",
+          "id": "macro-material-microscope",
+          "title": "Веб-микроскоп материалов MACRO",
+          "titleEn": "MACRO material microscope",
+          "text": "Интерактивное сравнение зерна и рельефа при одинаковом масштабе и освещении.",
+          "textEn": "Compare material grains and relief at a matched scale and light direction."
+        },
+        {
+          "status": "in-progress",
+          "id": "macro-microgeometry",
+          "title": "MACRO: виртуальная микрогеометрия материалов",
+          "titleEn": "MACRO: virtual material microgeometry",
+          "text": "Проверяем диагональные тени на песке и земле. Расширяем нативные ветвление и группы листьев на десять древесных пресетов TerraWeave. Генерируем форму, жилки и оптическую толщину листьев. Добавляем яблоню TerraWeave с макроматериалами коры и листьев. Проверяем посадку зёрен по картам высоты и нормалей. Проверяем мезомасштаб пигмента тропы для камер от 1,8 до 10 м. Проверяем объёмные частицы земли M3 и диагностику материалов у корней. В работе смешивание двух материалов отдельными частицами на одной поверхности. Проверяем автоматический фокус на микрогеометрии. Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C2a/b (в работе): проверка стабильности микротеней в демо песка. Запросы на тайлы реальных draw calls, локальная проекция и GPU-упаковка точных цветовых/служебных текстур в checked resolve. Реальный проход видимости и композиция остаются открытыми. Проверяем отступление уровней MACRO песка с расстоянием при активном ветре. Проверяем непрерывность зёрен песка при снижении камеры до долей миллиметра. Проверяем смешение частиц почвы и кварца внутри кромки тропы. Проверяем стык почвы, посадку корней и микрорельеф у травы. Проверяем просвет травы на фоне физического солнечного диска и контактные тени на тонких листьях при миллиметровом расстоянии до камеры. . Stage 20C (в работе): пользовательские графы микроструктуры через существующий Texture Graph, физические масштабы, шаблоны листа, травы, коры и волокон. Аналитическое исполнение графа на луче, тонкие поверхности и нативная проверка остаются открытыми. Stage 20D: аналитический скалярный подграф и ограниченный поиск пересечения луча; интеграция в основной рендерер пока не активирована. Stage 20E: привязка графа к поколениям материала, ограниченный кэш исходников и адаптер PBR; нативная активация и GPU-проверка открыты. Stage 20F: опциональный нативный PSO, точный replay и бюджет вида; GPU-проверка не выполнена. Stage 20G: граф на выбранном CPU STRATA и ограниченном Vulkan GPU-frontier; нативная проверка не выполнена. Stage 20H: общий граф для instancing, CPU MDI и Metal GPU ICB, точные receipt и бюджет батча; GPU-проверка не выполнена. Stage 20I: адаптивный бюджет по завершённым GPU-замерам вида и атомарный preflight replay; проверка не выполнена. Stage 20J: текущий кадр аналитического графа в canonical temporal, точный receiver replay и запрет старой истории; GPU-проверка не выполнена. Stage 20K: непрерывный переход baked/граф по физическому footprint и углу, общий луч и точные крайние режимы; GPU-проверка не выполнена. Stage 20L: история подтверждённых graph hit на той же сетке лучей и целочисленном ортографическом сдвиге, строгая глубина; GPU-проверка не выполнена. Stage 20M: целочисленный сдвиг rigid-объекта в локальной сетке лучей и точное совместное перемещение перспективной камеры и объекта; GPU-проверка не выполнена. Stage 20N: опциональная проверка ближайшего реального graph hit прошлого кадра по D32 и физическому расстоянию; GPU-проверка не выполнена. Stage 20N1: прямая проекция текущего graph hit в предыдущий кадр и проверка D32 выбранного текселя; GPU-проверка не выполнена. Stage 20N2: учёт потери точности обратной проекции, отказ при широком ortho depth и перспективный тест с физическим диапазоном; GPU-проверка не выполнена. Stage 20N3a: проверка фаз обоих кадров и целочисленная адресация нативной истории; GPU-проверка не выполнена. Stage 20O: аналитическое пересечение двух лучей в одном физическом чарте и проверка точки материала; интеграция истории и GPU-проверка открыты. Stage 20O1: сертификат фактически загруженного плоского чарта и повторное пересечение нативных лучей с проверкой обеих D32; рабочее накопление и GPU-проверка открыты. Stage 20O2: экспериментальное рабочее накопление PRISMA через независимые пересечения, ограниченный бюджет и строгую проверку обеих D32; GPU-проверка не выполнена. Stage 20O3: целочисленная адресация HDR и D32 истории графа, проверка маршрута и вспомогательной матрицы, нативный jitter-тест парных пересечений; GPU-проверка не выполнена. Stage 20O4: ротация разреженных пикселей и адаптивный бюджет 512–8192 по завершённым GPU-замерам камеры; GPU-проверка не выполнена. Stage 20O5: два независимых графа в одном проходе с общим бюджетом и ранжированием проекции чарта; GPU-проверка не выполнена. Stage 20P1: сертификат неплоской сетки треугольников, плавные нормали и эталонное восстановление нативных лучей; GPU-проверка не выполнена. Stage 20P2: экспериментальное накопление PRISMA на полном участке из одной/двух граней с проверкой уникальности и обеих D32; GPU-проверка не выполнена. Stage 20P3: полный участок из 3–16 граней, компактный UBO, однократное восстановление лучей и ограничение проверок граней; GPU-проверка не выполнена. Stage 20P4a: CPU BVH и формат виртуальной страницы до 128 граней. Stage 20P4b/c: ограниченный GPU-обход, кэш неизменяемых страниц и нативный тест 128 граней; GPU-проверка не выполнена. Stage 20P5a: точные сертификаты выбранных кластеров STRATA и отзыв устаревших residency-записей. Stage 20P5b: экспериментальная история стабильного CPU-кластера при изменении соседнего LOD и переносе индексов; GPU-проверка не выполнена. Stage 20N3: отдельная нативная история graph hit с jitter, точным соответствием цвета и D32 и проверкой фазы; GPU-проверка не выполнена. Проверяется сборка Metal принятия STRATA после интеграции с main.",
+          "textEn": "Verify magnified shadows across mixed granular ground. Generate apple blade geometry, branched venation and mapped optical thickness for backlighting. Add a TerraWeave apple tree with MACRO bark and foliage. Profile the near-field particle shoulder on Metal. Verify grain placement on authored height and normal maps. Verify midrange trail pigmentation on metre-scale review cameras. Checking resolved M3 soil grains and ground-material diagnostics at grass roots. In progress: stable particle-based mixing of two materials on one surface. Validate gradual metric far defocus on shallow close-up surfaces and preserve the sharp focal centre. Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): verify sand demo microshadow stability. Actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open. Checking distance-dependent sand tiers alongside wind-deformed materials. Verifying sand grain continuity at submillimetre camera heights. Checking particle-level soil/quartz mixing within the trail shoulder. Checking meadow mesh seams, root burial and close soil height detail. Verifying backlit grass against the physical solar disc and contact shadows on thin leaves at millimetre viewing distances. Extend the apple macro review to all ten TerraWeave botanical presets. Stage 20C (in progress): user-authored material microstructure through the existing Texture Graph, physical periodic chart scales, reusable leaf/grass/bark/fibre recipes and bounded native CPU/GPU texture generation. Live analytical graph intersection, thin-surface receiver parity and native acceptance remain open. Stage 20D: bounded analytic scalar closure and positive ray search; ordinary renderer attachment remains pending. Stage 20E: immutable material/chart provenance, bounded source cache, selected CPU draw candidate and standalone PBR injection; native pipeline activation and GPU acceptance pending. Stage 20F: opt-in native PSO, exact local replay and view budget; physical HDR/D32 acceptance authored, not run. Stage 20G: certified portable CPU and guarded Vulkan GPU-selected graph frontiers, physical scale admission; native acceptance not run. Stage 20H: homogeneous graph instancing/CPU MDI/Metal GPU ICB and member budgets; native acceptance authored, not run. Stage 20I: completed-view GPU pressure admission and whole-tile ray budget preflight; native acceptance not run. Stage 20J: current-only canonical graph receivers and exact replay; native validation not run. Stage 20K: continuous same-chart footprint/angle graph transition and matched native endpoints; native acceptance not run. Stage 20L: labelled graph history on certified native ray grids and integer orthographic pan; native validation not run. Stage 20M: material-local integer orthographic receiver translation and exact perspective co-translation; native validation not run. Stage 20N: opt-in bounded previous native full-hit point matching with strict D32 and metric uncertainty; native validation not run. Stage 20N1: direct native hit reprojection and previous-texel D32 oracle; native validation not run. Stage 20N2: cancellation-aware inverse projection and moving perspective/wide-ortho native fixtures; native validation not run. Stage 20N3a: complete native jitter frame admission and exact integer Y addressing; native validation not run. Stage 20O: bounded paired analytical graph roots and material-local point comparison; native validation and renderer integration pending. Stage 20O1: uploaded planar chart provenance and native-ray/depth reference consumer; production history consumption and native validation pending. Stage 20O2: opt-in production graph-specialized PRISMA paired planar history with bounded sites; native validation not run. Stage 20O3: exact integer HDR/packed depth history slots, paired route and auxiliary mapping validation, paired native-jitter fixture authored; native validation not run. Stage 20O4: opt-in rotating paired sites with a completed-view adaptive 512–8192 ceiling; native validation not run. Stage 20O5: two independent paired graph sources in one pass sharing a global site schedule, projected-chart ranking; native validation not run. Stage 20P1: bounded indexed triangle patch certificate and smooth-normal native-ray reference; native validation not run. Stage 20P2: opt-in production paired resolve for complete one/two-face patches with unique face and independent D32 checks; native validation not run. Stage 20P3: complete 3–16-face compact UBO resolve with reused raster bases and bounded competitor tests; native validation not run. Stage 20P4a: CPU BVH and GPU-ready page up to 128 faces. Stage 20P4b/c: guarded GPU traversal, immutable fenced pages and 128-face native fixture authored; native validation not run. Stage 20P5a: exact selected STRATA node certificate publication with residency epoch revocation; standalone CPU lookup PASS. Stage 20P5b: strict stable CPU cluster paired history across streaming relocation and sibling LOD changes; native validation not run. Stage 20N3: native jitter graph-hit provenance, exact HDR/D32 texel slots and prior-phase validation; native validation not run."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-reflections",
           "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
           "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
@@ -4030,18 +4076,9 @@
           "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
           "titleEn": "Universal subsurface scattering and translucency for any material",
           "target": null,
-          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
-          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
+          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов. В браузерном образце берёзового листа можно менять направление света и проверять пропускание по карте толщины.",
+          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials. The browser birch leaf sample exposes mapped transmission under a movable light.",
           "date": "2026-11-29"
-        },
-        {
-          "id": "macro-microgeometry",
-          "status": "in-progress",
-          "title": "MACRO: виртуальная микрогеометрия материалов",
-          "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Подробный план и результаты демонстрационной сцены — на странице MACRO. В разработке, не выпущено.",
-          "textEn": "See the MACRO page for the detailed plan and demonstration results. In development, not released.",
-          "target": null
         }
       ]
     },

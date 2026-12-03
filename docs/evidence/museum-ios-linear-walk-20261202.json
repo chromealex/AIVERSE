@@ -1,0 +1,15 @@
+{
+  "sha": "0cfe6f7ac2984a1199f7cdd55379a3111fe09824",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-ios/mac",
+    "-R",
+    "^walk_controls$",
+    "--no-tests=error",
+    "--output-on-failure"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-ios-linear-walk-20261202.log.txt",
+  "sha256": "b30d23485c17eed35affbfc38ed5d370d2c3ec64c1b47b190c30c49cb3a52338"
+}

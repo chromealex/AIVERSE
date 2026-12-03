@@ -336,7 +336,12 @@ struct HdrScene {
         renderer.render(pass,pipeline());
         const bool hdr=post.linearScene();
         renderer.resolvePrisma();
-        if(frame==5) {
+        // Preserve the usual five-frame capture. A fixed sky benchmark samples the
+        // last completed Metal frame after warmup and captures exactly the same view.
+        const bool timeSky=std::getenv("AIVERSE_PHYSICAL_SKY_TIMING") && std::getenv("AIVERSE_PHYSICAL_SKY_TEST");
+        if(timeSky && frame>=20 && frame<60)
+            std::printf("sky_gpu_ms %.6f\n",d.gpuFrameMs());
+        if(frame==(timeSky?59:5)) {
             std::printf("scene=%s, post passes=%d, ssr=%d, reflection=%d\n",hdr?"HDR":"LDR",post.stats().passes,renderer.ssrActive(),renderer.lights.stats().reflection);
             auto receive = [this](int cw,int ch,std::vector<uint8_t> px){
                 if(cw<=0||ch<=0||px.size()!=size_t(cw*ch*4)) { failed=true; return; }

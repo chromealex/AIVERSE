@@ -2,6 +2,8 @@
 #include "../Gfx.h"
 #include "../ColorSpace.h"
 #include "../RayTracing.h"
+#include "../GpuIcbReceiverOwners.h"
+#include "../GpuIcbMacroContract.h"
 #include "MetalShaderAssets.h"
 
 #import <Metal/Metal.h>
@@ -1815,6 +1817,7 @@ public:
             pd.supportIndirectCommandBuffers = YES;
         auto nativeColor = [&](PixelFormat format) {
             return format == PixelFormat::RGBA16F ? MTLPixelFormatRGBA16Float :
+                   format == PixelFormat::RGBA32F ? MTLPixelFormatRGBA32Float :
                    format == PixelFormat::RGBA8_sRGB ? MTLPixelFormatBGRA8Unorm_sRGB :
                    MTLPixelFormatBGRA8Unorm;
         };
@@ -1870,9 +1873,21 @@ public:
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
-        // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
-        if (pipeline.desc.colorAttachmentCount > 1 ||
+        // Only the certified native receiver permutation (no U7) may
+        // use two-colour CPU ICB. Height maps, when marked, are argument
+        // textures at ID 26; unrelated MRTs stay conventional.
+        const bool macroReceiver=src.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos&&
+            pipeline.desc.colorAttachmentCount==2&&pipeline.desc.colorFormat==PixelFormat::RGBA16F&&
+            pipeline.desc.additionalColorFormats[0]==PixelFormat::RGBA16F;
+        if ((pipeline.desc.colorAttachmentCount > 1&&!macroReceiver) ||
+            pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
             src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
+        const bool macroHeight=src.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+        if(macroHeight&&(src.find("#define DYNAMIC_GI 1")!=std::string::npos||
+            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos||
+            src.find("#define AIVERSE_MODEL_ENVIRONMENT 1")!=std::string::npos||
+            src.find("#define AIVERSE_SG_ICB_GRAPH 1")!=std::string::npos||
+            src.find("#define AIVERSE_REFLECTION_PROBES")!=std::string::npos))return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
         if (src.find("#define AIVERSE_MODEL_SSR 1") == std::string::npos ||
@@ -2291,6 +2306,7 @@ public:
         return cmd_ != nil;
     }
     void beginFrameInternal(int w,int h,bool present) {
+        captureIndirectUniforms_ = supportsMultiDrawIndirect();
         fbW_ = w; fbH_ = h;
         dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER);
         (void)transientGpuBudget();
@@ -2552,6 +2568,9 @@ public:
         bool ended = false;
     };
     std::vector<ScopedCommand> scopedCommands_;
+    // Return a counter pair to the device only after both stamps have been
+    // resolved from its completed command. Metal limits live counter buffers.
+    std::vector<id<MTLCounterSampleBuffer>> freeScopeSamples_;
     bool gpuScopeActive_ = false;
     bool timestampScopeChecked_ = false;
     id<MTLCounterSet> timestampCounterSet_ = nil;
@@ -2625,15 +2644,20 @@ public:
                 }
             }
             if (!timestampCounterSet_ || !timestampScopeMode_) return false;
-            MTLCounterSampleBufferDescriptor* desc=
-                [[MTLCounterSampleBufferDescriptor alloc] init];
-            desc.counterSet=timestampCounterSet_;
-            desc.sampleCount=2;
-            desc.storageMode=MTLStorageModeShared;
-            desc.label=@"AIVERSE scoped GPU timestamps";
-            NSError* error=nil;
-            id<MTLCounterSampleBuffer> samples=
-                [device_ newCounterSampleBufferWithDescriptor:desc error:&error];
+            id<MTLCounterSampleBuffer> samples=nil;
+            if (!freeScopeSamples_.empty()) {
+                samples=freeScopeSamples_.back();
+                freeScopeSamples_.pop_back();
+            } else {
+                MTLCounterSampleBufferDescriptor* desc=
+                    [[MTLCounterSampleBufferDescriptor alloc] init];
+                desc.counterSet=timestampCounterSet_;
+                desc.sampleCount=2;
+                desc.storageMode=MTLStorageModeShared;
+                desc.label=@"AIVERSE scoped GPU timestamps";
+                NSError* error=nil;
+                samples=[device_ newCounterSampleBufferWithDescriptor:desc error:&error];
+            }
             if (!samples) return false;
             ScopedCommand entry;
             entry.tag=tag;
@@ -2709,6 +2733,8 @@ public:
                         (unsigned long long)t.gpuStart,(unsigned long long)gpuFinal,elapsedMs);
                 }
                 result.push_back({t.tag,valid?elapsedMs:0.0,valid});
+                if (status==MTLCommandBufferStatusCompleted && t.ended)
+                    freeScopeSamples_.push_back(t.sample);
                 scopedCommands_.erase(scopedCommands_.begin()+i);
             }
         }
@@ -2903,8 +2929,10 @@ public:
                 t->dimension == TextureDimension::Texture3D)
                 return false;
             if (!wantDepth && t->fmt != PixelFormat::RGBA8 &&
-                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F)
+                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F &&
+                t->fmt != PixelFormat::RGBA32F)
                 return false;
+            if(!wantDepth&&t->fmt==PixelFormat::RGBA32F&&t->tex.sampleCount!=1)return false;
             width = std::max(1, int(t->tex.width) >> a.mipLevel);
             height = std::max(1, int(t->tex.height) >> a.mipLevel);
             return width > 0 && height > 0;
@@ -3138,6 +3166,12 @@ public:
         [enc_ setCullMode:p->desc.cull == CullMode::None ? MTLCullModeNone : p->desc.cull == CullMode::Back ? MTLCullModeBack : MTLCullModeFront];
         [enc_ setDepthBias:p->desc.depthBiasConstant slopeScale:p->desc.depthBiasSlope clamp:0.0f];
     }
+    bool setPipelineChecked(PipelineHandle h) override {
+        if(!enc_||!pipelines_.get(h.id))return false;
+        pipelineId_=0;
+        setPipeline(h);
+        return pipelineId_!=0&&gpuHealthy();
+    }
     void setVertexBuffer(BufferHandle h, size_t offset) override {
         vbId_ = h.id;
         vbOffset_ = offset;
@@ -3167,6 +3201,8 @@ public:
     struct UniformPage { id<MTLBuffer> buffer; };
     std::vector<UniformPage> uniformPages_[kFramesInFlight];
     size_t uniformPage_=0, uniformOffset_=0;
+    // Backend opt-ins and device capabilities are shared by all uploads in a frame.
+    bool captureIndirectUniforms_ = false;
     bool gpuIcbUniformBinding_ = false;
     size_t gpuIcbInstanceUploadedBytes_ = 0;
     void setGpuIcbUniformBinding(bool enabled) override { gpuIcbUniformBinding_ = enabled; }
@@ -3176,7 +3212,7 @@ public:
         // ICB commands cannot inherit setVertexBytes/setFragmentBytes when
         // inheritBuffers=NO. Capture the exact bytes to give each command a
         // stable MTLBuffer instead. This is used only in experimental ICB mode.
-        if (supportsMultiDrawIndirect() && slot >= 0 && slot < 8)
+        if (captureIndirectUniforms_ && slot >= 0 && slot < 8)
             indirectUniformSnapshots_[slot].assign(static_cast<const uint8_t*>(data),
                                                    static_cast<const uint8_t*>(data) + size);
         if(size>4096 || gpuIcbUniformBinding_) {
@@ -3213,6 +3249,21 @@ public:
         [enc_ drawIndexedPrimitives:prim() indexCount:count indexType:u32 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
                         indexBuffer:current(*ib) indexBufferOffset:ibOffset_ + size_t(firstIndex) * (u32 ? 4 : 2)
                       instanceCount:std::max<uint32_t>(instances, 1) baseVertex:baseVertex baseInstance:0];
+    }
+
+    bool drawIndexedChecked(uint32_t count,uint32_t firstIndex,int32_t baseVertex,
+                            uint32_t instances,bool /*canonical*/) override {
+        auto* p=pipelines_.get(pipelineId_);
+        auto* ib=buffers_.get(ibId_);
+        auto* vb=buffers_.get(vbId_);
+        if(!enc_||!p||!ib||!count||!instances||!gpuHealthy()||
+           (p->desc.attrCount>0&&(!vb||!current(*vb))))return false;
+        auto native=current(*ib);
+        const size_t stride=p->desc.indexType==IndexType::UInt32?4u:2u;
+        if(!native||p->desc.indexType==IndexType::None||ibOffset_>native.length||
+           (uint64_t(firstIndex)+count)*stride>native.length-ibOffset_)return false;
+        drawIndexed(count,firstIndex,baseVertex,instances);
+        return gpuHealthy();
     }
 
     bool supportsMultiDrawIndirect() const override {
@@ -3648,6 +3699,9 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                 threadsPerThreadgroup:MTLSizeMake(64,1,1)];
         resources.frame = frame_;
         resources.count = count;
+        resources.receiverOwnerMask=materials?0:
+            compactIcbReceiverOwnerMask(instanceData,instanceBytes,count);
+        resources.executedAny=false;resources.executedProtected=false;
         return uint32_t(slotIndex + 1);
     }
     void finishGpuEncodedIcbPreparation() override {
@@ -3672,6 +3726,35 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // The existing PBR ICB variant consumes these resources through a
         // fragment argument buffer at index 8 instead.
         const auto* boundShader=shaders_.get(pipeline->desc.shader.id);
+        // A fused GPU ICB shader declares its actual physical mode. It
+        // consumes the same persistent shared U6 and (for height) PBR
+        // argument texture as the ordinary MACRO material, not CPU U0/U7.
+        const std::string_view shaderSource=boundShader?std::string_view(boundShader->source):std::string_view{};
+        const bool nativeReceiver=shaderSource.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string_view::npos;
+        const uint8_t macroMode=gpuIcbMacroShaderMode(shaderSource);
+        const bool macroHeight=shaderSource.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string_view::npos;
+        const bool fused=macroMode>=1&&macroMode<=4;
+        const bool macroU6=shaderSource.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string_view::npos;
+        if(macroMode==invalidGpuIcbMacroMode||macroU6!=fused||
+           macroHeight!=gpuIcbMacroUsesHeight(macroMode)||
+           (fused&&(shaderSource.find("[[depth(any)]]")!=std::string_view::npos)!=(macroMode>=2)))
+            return reject("invalid MACRO GPU ICB shader mode");
+        if((nativeReceiver||fused)&&
+           shaderSource.find("#define GPU_INSTANCE_BUFFER 1")==std::string_view::npos)
+            return reject("MACRO ICB requires GPU instance shader");
+        if(nativeReceiver&&(pipeline->desc.colorAttachmentCount!=2||explicitPassColors_!=2||
+            pipeline->desc.colorFormat!=PixelFormat::RGBA16F||
+            pipeline->desc.additionalColorFormats[0]!=PixelFormat::RGBA16F))
+            return reject("MACRO receiver requires native two-colour MRT");
+        if(fused&&!nativeReceiver&&pipeline->desc.colorAttachmentCount!=1)
+            return reject("MACRO ICB ordinary pass must have one colour attachment");
+        if(fused&&(shaderSource.find("#define DYNAMIC_GI 1")!=std::string_view::npos||
+            shaderSource.find("#define AIVERSE_MODEL_VT 1")!=std::string_view::npos||
+            shaderSource.find("#define AIVERSE_MODEL_ENVIRONMENT 1")!=std::string_view::npos||
+            shaderSource.find("#define AIVERSE_SG_ICB_GRAPH 1")!=std::string_view::npos||
+            shaderSource.find("#define MATERIAL_PALETTE 1")!=std::string_view::npos||
+            shaderSource.find("#define AIVERSE_REFLECTION_PROBES")!=std::string_view::npos))
+            return reject("MACRO ICB shared material resources conflict");
         // Direct fragment texture bindings cannot be inherited reliably by
         // a GPU-encoded ICB. VT/R8 permutations MUST use an argument-buffer
         // variant even when the direct pipeline reports ICB support.
@@ -3685,13 +3768,31 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         auto& resources = pool[token - 1];
         if (resources.frame != frame_ || !resources.icb || resources.count == 0)
             return reject("ICB not encoded for current frame");
+        // A native transaction may clear and fall back after executing a
+        // prefix. Never rewrite a protected token's persistent U1..U7/
+        // argument buffers once referenced by a fused or native GPU pass.
+        if(resources.executedProtected||((nativeReceiver||fused)&&resources.executedAny))
+            return reject("MACRO ICB token already consumed");
+        if(nativeReceiver&&(!resources.receiverOwnerMask||!resources.virtualMaterials.empty()))
+            return reject("native receiver ICB owner snapshot missing or heterogeneous");
+        if(fused){
+            if(!resources.virtualMaterials.empty()||
+               indirectUniformSnapshots_[6].size()!=gpuIcbMacroUniformBytes(macroMode))
+                return reject("MACRO ICB shared U6 missing or heterogeneous");
+            if(macroHeight){
+                id<MTLTexture> height=icbFragmentTextures_[13];
+                if(!height||height.textureType!=MTLTextureType2D||height.sampleCount!=1||
+                   height.pixelFormat!=MTLPixelFormatRGBA8Unorm||height.width<2||height.height<2)
+                    return reject("MACRO ICB resident linear height texture missing");
+            }
+        }
         const bool perCommandPbr = !resources.virtualMaterials.empty() &&
             resources.virtualMaterials.front().hasPbr;
         const bool perCommandVt = !resources.virtualMaterials.empty() &&
             resources.virtualMaterials.front().hasVt;
         // A non-VT PBR group still needs the PBR argument-buffer shader
         // even when the direct pipeline supports ordinary ICB.
-        const bool usePbrVariant = perCommandPbr || externalMaterialTextures ||
+        const bool usePbrVariant = nativeReceiver || fused || perCommandPbr || externalMaterialTextures ||
             !pipeline->state.supportIndirectCommandBuffers;
         if (pipeline->desc.indexType != IndexType::UInt32)
             return reject("GPU ICB requires uint32 indices");
@@ -3881,8 +3982,8 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                     }
                 }
             }
-            if(pipeline->icbDynamicGi) {
-                if(!icbFragmentTextures_[13])return reject("GI ICB atlas not bound");
+            if(pipeline->icbDynamicGi||macroHeight) {
+                if(!icbFragmentTextures_[13])return reject("GI/height ICB texture not bound");
                 [pipeline->icbPbrEncoder setTexture:icbFragmentTextures_[13] atIndex:26];
                 declareIndirectRead(icbFragmentTextures_[13],MTLRenderStageFragment);
             }
@@ -3893,6 +3994,8 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         declareIndirectRead(current(*buffers_.get(vbId_)), MTLRenderStageVertex);
         [enc_ executeCommandsInBuffer:resources.icb
                             withRange:NSMakeRange(0, resources.count)];
+        resources.executedAny=true;
+        resources.executedProtected=nativeReceiver||fused;
         if (usePbrVariant)
             [enc_ setRenderPipelineState:pipeline->state];
         return true;
@@ -3940,10 +4043,13 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         const id<MTLBuffer> vertices = current(*vb);
         const bool pbr = p->icbPbrState != nil;
         const auto* sourceShader=shaders_.get(p->desc.shader.id);
+        const bool macroHeight=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+        const bool macroReceiver=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos;
         const bool externalMaterialTextures = sourceShader &&
             (sourceShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos ||
              sourceShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos);
-        if (externalMaterialTextures && !pbr) return false;
+        if ((externalMaterialTextures||macroHeight||macroReceiver) && !pbr) return false;
+        if(macroHeight&&!icbFragmentTextures_[13])return false;
         id<MTLRenderPipelineState> indirectPipeline = pbr ? p->icbPbrState : p->state;
         if (!indirectData || !indirectData.contents || !indices || !vertices || !indirectPipeline ||
             !indirectPipeline.supportIndirectCommandBuffers) return false;
@@ -3994,7 +4100,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             if (alphaCoverage) bindPbrSlot(15);
         }
 
-        if(pbr && p->icbDynamicGi) {
+        if(pbr && (p->icbDynamicGi||macroHeight)) {
             if(!icbFragmentTextures_[13])return false;
             [p->icbPbrEncoder setTexture:icbFragmentTextures_[13] atIndex:26];
             declareIndirectRead(icbFragmentTextures_[13],MTLRenderStageFragment);
@@ -4156,7 +4262,9 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                 [command setVertexBuffer:binding.buffer offset:0 atIndex:binding.index];
                 // No fragment function means no consumer of fragment uniforms.
                 // All other shaders preserve the original explicit bindings.
-                if (!skipDepthFragmentUniforms)
+                // Fragment buffer 8 is the PBR argument table, never an
+                // inherited/stale U7 snapshot (e.g. after scratch replay).
+                if (!skipDepthFragmentUniforms&&!(pbr&&binding.index==8))
                     [command setFragmentBuffer:binding.buffer offset:0 atIndex:binding.index];
             }
             [command drawIndexedPrimitives:icbPrimitive indexCount:args.indexCount
@@ -4427,6 +4535,8 @@ private:
         id<MTLBuffer> instanceBuffer = nil;
         size_t instanceValidBytes = 0;
         id<MTLBuffer> uniforms[8] = {};
+        uint32_t receiverOwnerMask=0;
+        bool executedAny=false,executedProtected=false;
         uint32_t capacity = 0, count = 0;
         uint64_t frame = 0;
     };

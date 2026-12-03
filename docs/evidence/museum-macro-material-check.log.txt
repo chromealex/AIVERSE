@@ -1,0 +1,1 @@
+idempotent; all texture references resolve {'Soil': 1, 'Meadow': 1, 'TerraWeave Bark': 1, 'TerraWeave Foliage': 1, 'TerraWeave Meadow Grass': 9}

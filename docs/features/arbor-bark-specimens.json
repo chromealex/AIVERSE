@@ -1,0 +1,266 @@
+{
+  "schema": 1,
+  "id": "arbor-bark-specimens",
+  "owner": "terraweave",
+  "changed_paths": [
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/main.cpp",
+    "demos/arbor-bark/web/.gitattributes",
+    "demos/arbor-bark/web/build.py",
+    "demos/arbor-bark/web/index.html",
+    "demos/arbor-bark/web/viewer.js",
+    "docs/agent-handoffs/arbor-bark-mobile.md",
+    "docs/agent-handoffs/arbor-bark-specimens-initial.md",
+    "docs/agent-handoffs/arbor-bark-specimens.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-02-terraweave-bark-specimens.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/arbor-bark-cpu-scale-metal.json",
+    "docs/evidence/arbor-bark-cpu-scale-metal.log.txt",
+    "docs/evidence/arbor-bark-cpu/2-camera-2.png",
+    "docs/evidence/arbor-bark-cpu/64-camera-0.png",
+    "docs/evidence/arbor-bark-cpu/64-camera-2.png",
+    "docs/evidence/arbor-bark-cpu/captures.json",
+    "docs/evidence/arbor-bark-cpu/frames.json.gz",
+    "docs/evidence/arbor-bark-cpu/multiview.log.txt",
+    "docs/evidence/arbor-bark-cpu/summary.json",
+    "docs/evidence/arbor-bark-cpu/threshold4-frames.json.gz",
+    "docs/evidence/arbor-bark-cpu/threshold4.json",
+    "docs/evidence/arbor-bark-density-metal.json",
+    "docs/evidence/arbor-bark-density-metal.log.txt",
+    "docs/evidence/arbor-bark-density/after.png",
+    "docs/evidence/arbor-bark-density/before.png",
+    "docs/evidence/arbor-bark-density/cap2.png",
+    "docs/evidence/arbor-bark-density/comparison.png",
+    "docs/evidence/arbor-bark-density/frames.json.gz",
+    "docs/evidence/arbor-bark-density/previous-focus-off.png",
+    "docs/evidence/arbor-bark-density/summary.json",
+    "docs/evidence/arbor-bark-mobile-pr276-metal.json",
+    "docs/evidence/arbor-bark-mobile-pr276-metal.log.txt",
+    "docs/evidence/arbor-bark-mobile/iphone-after-0.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-1.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-2.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-after-3.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-0.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-1.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-2.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-before-3.webp",
+    "docs/evidence/arbor-bark-mobile/iphone-comparison.jpg",
+    "docs/evidence/arbor-bark-mobile/iphone-frames.json.gz",
+    "docs/evidence/arbor-bark-mobile/metal-comparison.jpg",
+    "docs/evidence/arbor-bark-mobile/metal-frames.json.gz",
+    "docs/evidence/arbor-bark-mobile/summary.json",
+    "docs/evidence/arbor-bark-plates-integrated-metal.json",
+    "docs/evidence/arbor-bark-plates-integrated-metal.log.txt",
+    "docs/evidence/arbor-bark-plates-metal.json",
+    "docs/evidence/arbor-bark-plates-metal.log.txt",
+    "docs/evidence/arbor-bark-plates/after.png",
+    "docs/evidence/arbor-bark-plates/before.png",
+    "docs/evidence/arbor-bark-plates/cap2.png",
+    "docs/evidence/arbor-bark-plates/comparison.png",
+    "docs/evidence/arbor-bark-plates/frames.json.gz",
+    "docs/evidence/arbor-bark-plates/summary.json",
+    "docs/evidence/arbor-bark-specimens-mac.json",
+    "docs/evidence/arbor-bark-specimens-mac.log.txt",
+    "docs/evidence/arbor-bark-specimens-pr276-integration.json",
+    "docs/evidence/arbor-bark-specimens-pr276-integration.log.txt",
+    "docs/evidence/arbor-bark-specimens/browser-surface.jpg",
+    "docs/evidence/arbor-bark-specimens/browser-surface.json",
+    "docs/evidence/arbor-bark-specimens/comparison.jpg",
+    "docs/evidence/arbor-bark-specimens/integration/comparison.jpg",
+    "docs/evidence/arbor-bark-specimens/integration/measurements.json",
+    "docs/evidence/arbor-bark-specimens/integration/moss-macro.png",
+    "docs/evidence/arbor-bark-specimens/integration/moss-overview.png",
+    "docs/evidence/arbor-bark-specimens/integration/vine-macro.png",
+    "docs/evidence/arbor-bark-specimens/integration/vine-overview.png",
+    "docs/evidence/arbor-bark-specimens/measurements.json",
+    "docs/evidence/arbor-bark-specimens/moss-macro.png",
+    "docs/evidence/arbor-bark-specimens/moss-overview.png",
+    "docs/evidence/arbor-bark-specimens/vine-macro.png",
+    "docs/evidence/arbor-bark-specimens/vine-overview.png",
+    "docs/features/arbor-bark-specimens.json",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "site/manifest.json",
+    "tools/renderbench/bark_mobile.py",
+    "tools/renderbench/bark_plates.py",
+    "tools/renderbench/bark_specimens.py",
+    "tools/renderbench/ios/CMakeLists.txt",
+    "tools/renderbench/ios/main.mm",
+    "tools/renderbench/measure_bark_cpu.py",
+    "tools/renderbench/measure_bark_mobile.py",
+    "tools/renderbench/measure_bark_plates.py",
+    "tools/renderbench/verify_bark_mobile.py"
+  ],
+  "traits": {
+    "editable": false,
+    "visible": true,
+    "simulation": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Generate two deterministic specimens on the same displaced branch.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Reuse Terra Arbor geometry and botanical maps.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Renderer3D::setRigidHeroTriangleBudget limits ordinary rigid independent-shadow chains. Physical device and Mac counters exercise admission and denial.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Extends the opt-in rigid native renderer and an offline specimen recipe covered by existing MACRO, AutoLOD and Terra vegetation workflows.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Runtime render policy and a verification recipe. This stage introduces no editable ECS scene component or Studio command.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Runtime render policy for participating draws. This stage adds no author-facing editor panel.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Offline renderbench fixture using existing Arbor outputs. No separate editable runtime capability.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Matched 120-sample flight and four poses per variant on A17 Pro and M3 Ultra, plus a separate unmodified PBR control. The iPhone flight GPU P95 is 16.313 ms. Submission interval P95 is 16.920 ms.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "docs/evidence/arbor-bark-specimens/measurements.json",
+        "docs/evidence/arbor-bark-specimens/integration/measurements.json",
+        "docs/evidence/arbor-bark-mobile/summary.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Release arm64 iPhone 15 Pro Metal and Apple M3 Ultra Metal physically verified. Other backends and sustained thermal runs are unverified.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the gallery apple maps, NumPy and Pillow.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The fixture generator runs from the command line.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Two-plant route and four paired fixed camera poses using the ordinary native draw path.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Source reproduction and mobile cook repeat byte-for-byte, all LOD0 attributes and winding preserved, transition unit test passes, device and desktop frame invariants verified.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py",
+        "docs/evidence/arbor-bark-specimens-pr276-integration.json",
+        "docs/evidence/arbor-bark-mobile-pr276-metal.json",
+        "tools/renderbench/verify_bark_mobile.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Tested SHA, backend, reproducible commands, visual tradeoffs, timings and integration limits recorded.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Budget applicability, native resolution, internal resolution, geometry, controls and reproducible commands recorded.",
+      "evidence": [
+        "docs/agent-handoffs/arbor-bark-mobile.md",
+        "docs/agent-handoffs/arbor-bark-specimens.md",
+        "tools/renderbench/bark_specimens.py"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual article with native Metal specimen captures and a SHA-pinned WebGL2 bark swatch. Local Chrome checked a cold and repeat visit and individual source-map controls. Public deployment follows the main gate.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-terraweave-bark-specimens.json",
+        "docs/evidence/arbor-bark-specimens/browser-surface.json",
+        "docs/evidence/arbor-bark-specimens/browser-surface.jpg",
+        "site/manifest.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/arbor-bark-cpu-scale-metal.json"
+  ]
+}

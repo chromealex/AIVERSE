@@ -1,0 +1,16 @@
+# TerraWeave Geometry Clipmap — stage 6c7b
+
+Branch: `integration/terraweave-macro-20261130`. Parent: `98519f53c4cf1cfe3cbde7df56fcd5fe9b2063a5`. Keep isolated from main.
+
+## Implementation
+- Renderer3D adds separate checked custom spot-shadow and planar-mirror callbacks. They are opt-in, per view, reset at beginScene/discard/shutdown; no automatic replay of legacy custom draws. Spot callback uses the actual selected spot matrix inside its existing depth pass. Failed custom spot encoding invalidates the frame's shadow selection before light-map rendering, leaving the light unshadowed. Mirror callback uses the existing oblique reflected camera, target format and scissor before ordinary opaque rendering; failed encoding refuses publication of the incomplete mirror. Per-view attempted/failed counters expose diagnostic status.
+- Clipmap adds SpotShadow and MirrorColour checked raster paths using the same view lease, height atlas, displacement, regular/masked lattice and seam resources. Spot uses the existing depth-only pipeline. Mirror uses ordinary PBR and requires a stable material route and exact RGBA8/RGBA16F format match. No analytical MACRO depth, replay ledger records, extra geometry or render target owner. Native analytic depth is disabled for main draws in this auxiliary route.
+- Explicit third diagnostic scope admits spot casting and/or planar mirrors, optionally existing receivers; ambiguous scopes, actual unsupported spot/mirror requirements and incompatible post/capture requests are refused before tile suppression. Host must certify exact active PostProcess and stable scene configuration. Legacy diagnostic scopes remain opt-in, with conservative refusal when actual unrepresented requirements are detected.
+- Checked auxiliary paths are limited to Metal/Vulkan. The existing LightSystem and renderer retain all shadow/mirror resources and matrices. Masked mock fixtures cover pass-specific projection, lattice/seam ranges and refusal of checked encoding.
+
+## Limits
+Spot casting is not spot/local light *receiving* in terrain PBR. Planar mirror colour does not add water reflection, probe capture, RT geometry or motion vectors. Mirror coverage is the existing selected terrain window, not a second reflected-observer LOD plan. Native shader/pipeline compilation, repository CTest, Metal/Vulkan GPU and visual/performance acceptance not run. No production default switch. Next: motion/reprojection and actual local-light receiving, then broader capture/depth parity.
+
+## Verification and additional fixtures
+- Source-level checks actually executed on fetched repository source and final fixture edits: 16/16 structural contracts PASS (checked encoding branches, real U0 field, displaced depth, exact VT route, preflight/scope, callback registration, spot invalidation before light map, reflected camera and scissor, restore before publication, lifecycle reset, native fixture). This is text/ordering verification only; C++ build and native tests NOT RUN.
+- Corrected the mock U0 assertion to use the actual `viewProjection` field. Added full-ring displaced-atlas checks, forced-VT versus Auto mirror preflight, and native planar_mirror fixture for callback projection/format, failed publication, camera restoration and next-frame reset. These fixtures are authored, NOT RUN.

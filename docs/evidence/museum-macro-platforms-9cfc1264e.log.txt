@@ -1,0 +1,4 @@
+Museum material bindings and texture references verified: {'Soil': 1, 'Meadow': 1, 'TerraWeave Bark': 1, 'TerraWeave Foliage': 1, 'TerraWeave Meadow Grass': 9}
+oak MACRO 2 Metal Apple M3 Ultra
+grass MACRO 2 Metal Apple M3 Ultra
+soil MACRO 3 Metal Apple M3 Ultra

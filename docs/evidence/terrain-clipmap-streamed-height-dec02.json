@@ -1,0 +1,11 @@
+{
+  "sha": "c720d5b8516c238d360d78b7b11c6e4b48be052b",
+  "argv": [
+    "sh",
+    "-ec",
+    "a=/Volumes/KINGSTON/AIVERSE-builds/terra-clipmap-activation-dec02; cmake --build \"$a/build\" --target aiverse_geometry_clipmap_gpu_test aiverse_terraweave_mixed_luma_scene_metal_test --parallel 8; \"$a/build/aiverse_geometry_clipmap_gpu_test\"; \"$a/build/aiverse_terraweave_mixed_luma_scene_metal_test\" --require-device; c++ -std=c++20 -I . \"$a/shader-matrix/emit.cpp\" -o \"$a/shader-matrix/emit\"; \"$a/shader-matrix/emit\" \"$a/shader-matrix\"; python3 \"$a/shader-matrix/check.py\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terrain-clipmap-streamed-height-dec02.log.txt",
+  "sha256": "28690b37fd89048efecaf1c9c77dc94907cec013fe5f07689afaa0b99e78b72c"
+}

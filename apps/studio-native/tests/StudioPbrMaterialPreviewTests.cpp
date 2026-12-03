@@ -1,4 +1,6 @@
 #include "apps/studio-native/StudioPbrMaterialPreview.h"
+#include "apps/studio-native/StudioMacroMaterialPatch.h"
+#include "apps/studio-native/StudioMacroMaterialPreview.h"
 #include "tests/AlwaysCheck.h"
 #include <cmath>
 #include <iostream>
@@ -63,6 +65,63 @@ int main() {
         AIVERSE_TEST_CHECK(reloaded["fabric"]["sssThickness"].toDouble()==.06);
         AIVERSE_TEST_CHECK(studioPbrPreviewMaterial(reloaded["fabric"],"fabric").thinTransmission==.35f);
         AIVERSE_TEST_CHECK(studioPbrPreviewMaterial(reloaded["fabric"],"fabric").sssColor.y==.4f);
+    }
+    {
+        const auto patch=Json::parse(R"({"mode":"granular","tileMetres":"0.2,0.4","grain.seed":"18446744073709551615","grain.cellMetres":0.001,"grain.minDiameter":0.0001,"grain.maxDiameter":0.0012,"appearance.minScaleMetres":0.000000000001,"appearance.strength":0.7})");
+        unsigned loads=0;
+        const auto resolver=[&](const Json& value){
+            ++loads;
+            if(value.str()!="fixture-guid")throw std::runtime_error("invalid GUID");
+            return Json::string("content/textures/height.png");
+        };
+        auto profile=mergeStudioMacroPatch(Json{},patch,resolver);
+        AIVERSE_TEST_CHECK(!loads&&profile["grain"].getStr("seed")=="18446744073709551615");
+        AIVERSE_TEST_CHECK(profile["tileMetres"][size_t(0)].toDouble()==.2);
+        Json material=Json::object();material.set("normalMap",Json::string("content/textures/normal.png"));material.set("aiverseMacro",profile);
+        AIVERSE_TEST_CHECK(editor::checkMaterial(material).empty());
+        auto bad=[&](const char* json){
+            bool rejected=false;try{(void)mergeStudioMacroPatch(profile,Json::parse(json),resolver);}
+            catch(const std::runtime_error&){rejected=true;}return rejected;
+        };
+        AIVERSE_TEST_CHECK(bad(R"({"grain.seed":"18446744073709551616"})"));
+        AIVERSE_TEST_CHECK(bad(R"({"grain.maxDiameter":0.003})"));
+        AIVERSE_TEST_CHECK(bad(R"({"appearance.maxOctaves":2.5})"));
+        AIVERSE_TEST_CHECK(bad(R"({"tileMetres":"0,1"})"));
+        AIVERSE_TEST_CHECK(bad(R"({"version":2})"));
+        AIVERSE_TEST_CHECK(bad(R"({"mode":"normalHeight"})"));
+        AIVERSE_TEST_CHECK(bad(R"({"mode":"normalHeight","heightTexture":"../../secret.png"})"));
+        auto height=mergeStudioMacroPatch(profile,Json::parse(R"({"mode":"normalHeight","heightTexture":"fixture-guid"})"),resolver);
+        AIVERSE_TEST_CHECK(height.getStr("heightTexture")=="content/textures/height.png");
+        auto off=mergeStudioMacroPatch(height,Json::parse(R"({"mode":"off"})"),resolver);
+        AIVERSE_TEST_CHECK(off.has("heightTexture"));
+        auto normal=mergeStudioMacroPatch(off,Json::parse(R"({"mode":"normal"})"),resolver);
+        AIVERSE_TEST_CHECK(!normal.has("heightTexture")&&normal["grain"]==profile["grain"]);
+        auto raw=Json::parse(R"({"sand":{"aiverseMacro":{"version":1,"mode":"off","grain":{"seed":18446744073709551615}}}})");
+        const auto browser=studioMacroLibraryForBrowser(raw);
+        AIVERSE_TEST_CHECK(raw["sand"]["aiverseMacro"]["grain"]["seed"].isNumber());
+        AIVERSE_TEST_CHECK(browser["sand"]["aiverseMacro"]["grain"].getStr("seed")=="18446744073709551615");
+        editor::Workspace workspace;workspace.project.dir=folder.string();
+        Json library=Json::object();library.set("sand",material);
+        editor::saveMaterialLibrary(workspace,library,"MACRO fixture");
+        const auto saved=editor::loadMaterialLibrary(workspace);
+        AIVERSE_TEST_CHECK(saved["sand"]["aiverseMacro"]==profile);
+        // Actual CPU metric chart, normal bake and unchanged base geometry.
+        render::Model model;model.materials.resize(1);model.vertices.resize(4);
+        model.indices={0,1,2,0,2,3};
+        model.vertices[0].pos={-.2f,0,-.4f};model.vertices[1].pos={-.2f,0,.4f};
+        model.vertices[2].pos={.2f,0,.4f};model.vertices[3].pos={.2f,0,-.4f};
+        for(auto& v:model.vertices)v.nrm={0,1,0};
+        std::string note;
+        prepareStudioMacroPreview(model,material,[&](const std::string& path){
+            AIVERSE_TEST_CHECK(path=="content/textures/normal.png");
+            render::Image im;im.name=path;im.width=im.height=2;
+            im.rgba={128,128,255,255,128,128,255,255,128,128,255,255,128,128,255,255};
+            model.images.push_back(std::move(im));return int(model.images.size()-1);
+        },note);
+        AIVERSE_TEST_CHECK(note.empty()&&model.vertices.size()==4&&model.indices.size()==6);
+        AIVERSE_TEST_CHECK(model.materials[0].macroDerivedHeightTex==1&&model.images[1].macroNormalRelief);
+        AIVERSE_TEST_CHECK(std::abs(model.vertices[0].uv.x+1.f)<1e-6f&&std::abs(model.vertices[0].uv.y-1.f)<1e-6f);
+        AIVERSE_TEST_CHECK(std::abs(model.vertices[2].uv.x-1.f)<1e-6f&&std::abs(model.vertices[2].uv.y+1.f)<1e-6f);
     }
     std::filesystem::remove_all(folder);
     // Universal subsurface block in the preview and in the shared material checks.

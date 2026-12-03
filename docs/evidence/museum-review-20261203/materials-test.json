@@ -1,0 +1,12 @@
+{
+  "sha": "6df98d998c4b098f4df74d585b859006563318d5",
+  "argv": [
+    "node",
+    "tools/vivid-dna-import/test_bake_materials.cjs",
+    "/private/tmp/museum-material-tests",
+    "/private/tmp"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-review-20261203/materials.log.txt",
+  "sha256": "53c8191cc613fcc79f431cf5b4e6bece9310f1d79ca7a7ccef458e1cd0b5a955"
+}

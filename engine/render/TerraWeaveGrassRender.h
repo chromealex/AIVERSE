@@ -8,6 +8,7 @@
 #include "engine/render/Subsurface.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/TerraWeaveVertexWind.h"
+#include "engine/render/TerraWeaveSnowVisualPolicy.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -84,6 +86,7 @@ using GrassFireSampler=std::function<GrassFireSample(int64_t xCm,int64_t zCm)>;
 struct GrassPresentationOptions {
     GrassFireSampler fire;     // empty: unchanged legacy appearance
     bool windSway=false;       // root->tip vertex alpha weights + canopyWindGraph
+    GrassSoilHeight snowDepth; // physical overlay cm, not an edited soil height
 };
 // Burning blades glow through a second, emissive primitive. Bloom of that
 // emission belongs to PRISMA; actual flames/smoke to SpectraFX.
@@ -199,6 +202,13 @@ inline std::unique_ptr<render::Model> makeMeadowGrassPatchModel(
             burningBlade=fire>=kGrassBurningFirePermille && charred<950u;
         }
         height=std::max(height,.02f);
+        // Keep roots in original soil. Terrain occludes partially buried
+        // blades; omit only a conservatively fully buried blade/seed head.
+        if(presentation&&presentation->snowDepth){
+            const float headBound=flowering?2.f*(float(sp.headLengthMm)+
+                float(sp.headHalfWidthMm)*std::sqrt(lod))*.001f:0.f;
+            if(snowBuriesGrass(height+headBound,presentation->snowDepth(site->xCm,site->zCm),sway))continue;
+        }
         const float flex=float(sp.flexPermille)/1000.f;
         const uint32_t ash=uint32_t(26+(b>>51)%22u);
         const auto finish=[&](uint32_t base,float t)->uint32_t{
@@ -513,6 +523,8 @@ inline std::unique_ptr<render::Model> makeGrassPatchModel(
             bladeHeight*=float(1000u-charred*82u/100u)/1000.0f;
             burningBlade=fire>=kGrassBurningFirePermille && charred<950u;
         }
+        if(presentation&&presentation->snowDepth&&
+           snowBuriesGrass(bladeHeight,presentation->snowDepth(x,z),sway))continue;
         const uint32_t ash=uint32_t(26+(h>>51)%22u);
         const auto finishColor=[&](uint32_t base,float t)->uint32_t{
             uint32_t out=base|0xff000000u;
@@ -655,6 +667,13 @@ public:
         :quality_(quality) {validateGrassRenderQuality(quality_);}
     size_t residentPatches()const{return resident_.size();}
     const GrassRenderQuality& quality()const{return quality_;}
+    // Opt-in before resident publication: only actual retained geometry is
+    // eligible for the mixed CPU caster route, never regenerated blades.
+    bool setLumaCasterGeometryRetention(bool enabled)noexcept{
+        if(!resident_.empty()&&enabled!=retainLumaCasterGeometry_)return false;
+        retainLumaCasterGeometry_=enabled;return true;
+    }
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
     void setQuality(GrassRenderQuality quality) {
         validateGrassRenderQuality(quality);
         if(quality.maxBladesPerPatch!=quality_.maxBladesPerPatch ||
@@ -668,7 +687,7 @@ public:
             for(const auto& [key,entry]:resident_){
                 (void)entry;dirty_.insert(key);
             }
-        quality_=quality;
+        quality_=quality;++lumaPresentationRevision_;
     }
 
     // Optional presentation overlay (see GrassPresentationOptions). The
@@ -678,12 +697,28 @@ public:
     void setPresentation(GrassPresentationOptions options,
                          std::function<uint64_t(const RectCm&)> signature={}) {
         const bool layout=options.windSway!=presentation_.windSway ||
-                          bool(options.fire)!=bool(presentation_.fire);
+                          bool(options.fire)!=bool(presentation_.fire)||
+                          bool(options.snowDepth)!=bool(presentation_.snowDepth);
         presentation_=std::move(options);
         signature_=std::move(signature);
         if(layout)invalidateAll();
+        ++lumaPresentationRevision_;
     }
     void clearPresentation(){setPresentation({}, {});}
+    // Separate owner slot for TerraWeave's committed snow geometry.
+    // Fire/wind overlays remain intact. Dirty bounds are inclusive;
+    // nullopt requests full invalidation (activation/restore/grid change).
+    void setSnowDepth(GrassSoilHeight depth,const std::optional<std::vector<RectCm>>& dirty){
+        const bool changed=bool(depth)!=bool(snowDepth_);
+        auto next=dirty_;
+        for(const auto& [id,resident]:resident_){
+            const auto& b=resident.patch.bounds;
+            if(changed||!dirty||std::any_of(dirty->begin(),dirty->end(),[&](const RectCm& r){
+                return b.minX<=r.maxX&&b.maxX>=r.minX&&b.minZ<=r.maxZ&&b.maxZ>=r.minZ;
+            }))next.insert(id);
+        }
+        snowDepth_=std::move(depth);dirty_.swap(next);
+    }
     // Optional deferred GPU retirement (editor: Editor::retirePreviewModel).
     // Without it replaced models are released immediately, as before.
     void setModelRetirement(std::function<void(std::unique_ptr<render::Model>&)> retire){
@@ -699,6 +734,7 @@ public:
         const float lean=0.14f*std::clamp(speed/16.0f,0.0f,1.0f);
         const float k=speed>1e-4f?lean/speed:0.0f;
         wind_={x*k,z*k,finite(phaseRadians),std::clamp(finite(gust),0.0f,1.0f)};
+        ++lumaPresentationRevision_;
     }
 
     // Mark only grass whose footprint intersects disturbed ground.
@@ -748,12 +784,17 @@ public:
                old->second.signature==look)
                 continue;
             if(uploaded>=quality_.maxUploadsPerFrame)break;
-            const bool overlay=presentation_.windSway||bool(presentation_.fire);
+            auto options=presentation_;
+            if(snowDepth_)options.snowDepth=snowDepth_;
+            const bool overlay=options.windSway||bool(options.fire)||bool(options.snowDepth);
+            // Old GPU models can still be in flight when snow removes
+            // blades. Without a retirement queue require actual idle.
+            if(snowDepth_&&old!=resident_.end()&&old->second.model&&!retire_&&!device.waitForResourceIdle())break;
             auto candidate=makeGrassPatchLodModel(patch,ground,quality_,placement_,
-                                                  overlay?&presentation_:nullptr);
+                                                  overlay?&options:nullptr);
             if(candidate) {
                 render::prepareModelUpload(*candidate);
-                if(!render::uploadModel(device,*candidate) ||
+                if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry_) ||
                    !candidate->vb.valid() || !candidate->ib.valid()) {
                     render::releaseModel(device,*candidate);
                     break; // retain previously published model and retry
@@ -765,7 +806,7 @@ public:
                 old->second=std::move(next);
             } else resident_.emplace(id,std::move(next));
             dirty_.erase(id);
-            ++uploaded;
+            ++lumaPresentationRevision_;++uploaded;
         }
         bool complete=true;
         for(const auto& [id,patch]:requested) {
@@ -782,7 +823,7 @@ public:
                 if(!requested.contains(it->first)){
                     retire(device,it->second.model);
                     dirty_.erase(it->first);
-                    it=resident_.erase(it);
+                    it=resident_.erase(it);++lumaPresentationRevision_;
                 }else ++it;
             }
         return uploaded;
@@ -819,7 +860,7 @@ public:
             retire(device,entry.model);
         }
         resident_.clear();
-        dirty_.clear();
+        dirty_.clear();++lumaPresentationRevision_;
     }
 private:
     struct Resident {
@@ -828,8 +869,11 @@ private:
         uint64_t signature=0;
     };
     GrassRenderQuality quality_;
+    bool retainLumaCasterGeometry_=false;
+    uint64_t lumaPresentationRevision_=1;
     GrassPlacementFilter placement_;
     GrassPresentationOptions presentation_;
+    GrassSoilHeight snowDepth_;
     std::function<uint64_t(const RectCm&)> signature_;
     std::function<void(std::unique_ptr<render::Model>&)> retire_;
     render::float4 wind_{0,0,0,0};

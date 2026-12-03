@@ -125,6 +125,7 @@ public:
     bool updateStaticLightGrid(const StaticLightGrid& grid, const std::vector<uint32_t>& changedTexels);
     void setIndirectQuality(IndirectQuality q) { indirectQuality_=q; }
     bool setStaticRadiance(float3 points, float3 sun, float3 sky);
+    bool hasStaticLightGrid()const noexcept{return staticGrid_.valid();}
     bool staticPointLightsActive() const { return staticGrid_.valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }
     void setNightGlow(float g) { nightGlow_ = g; }   // extra emissive multiplier (0 by day)
     // Rooms that do not see the open sky (InteriorVolumes.h): the hemisphere ambient is occluded inside,
@@ -181,6 +182,15 @@ public:
     // Renderer3D::render, after the sun shadow pass: picks the spot that gets a shadow this frame
     // (High). True: the caller renders the casters into spotShadowPass() with spotShadowMatrix().
     bool prepareSpotShadow();
+    // Conservative read-only admission before the actual spot selection.
+    // False means no currently submitted candidate for this pass.
+    bool spotShadowRequested()const {
+        return quality_==LightQuality::High&&dev_&&spotShadow_.valid()&&spotShadowSize_>=64&&
+            std::any_of(lights_.begin(),lights_.end(),[](const PointLight& l){
+                return l.spot()&&l.intensity>=0.2f&&(l.rank>=0?l.rank:l.intensity)>0.f&&l.radius>0.f;
+            });
+    }
+    void invalidateSpotShadowForFrame()noexcept{shadowLight_=-1;}
     gfx::PassDesc spotShadowPass() const;
     int spotShadowSize() const { return spotShadowSize_; }
     const mat4& spotShadowMatrix() const { return spotVP_; }
@@ -193,6 +203,12 @@ public:
     // consumer outside the raster pipelines (RT reflection hits, RtReflections.h). Same values as the
     // frame's lit draws; false without a device.
     bool rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture);
+    // Borrow already rendered current-view lighting, without water or
+    // approximate reflected light-map lobes.
+    bool rasterSurfaceLightingAvailable()const noexcept{return dev_&&black_.valid();}
+    bool rasterSurfaceSnapshot(gfx::Device& d,LightUniforms& uniforms,gfx::TextureHandle& texture);
+    // Post target negotiation can change the static-grid choice.
+    void refreshRasterSurfaceMapIfNeeded();
 
     // Planar water reflection (Renderer3D::renderReflection): High tier only.
     void setLinearScene(bool on) { linearScene_ = on; }
@@ -276,6 +292,8 @@ private:
     float3 unlitTint_{1, 1, 1};
     uint32_t mapFrame_ = 0;
     bool mapReady_ = false, mapHasLights_ = false;
+    uint64_t rasterSurfaceMapFence_=0;
+    bool rasterSurfaceMapGrid_=false;
 };
 
 } // namespace aiverse::render

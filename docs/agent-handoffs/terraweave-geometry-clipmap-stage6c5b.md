@@ -1,0 +1,25 @@
+# TerraWeave Geometry Clipmap — stage 6c5b handoff
+
+Branch: `integration/terraweave-macro-20261130`. Previous handoff HEAD: `17e42453aaaa05dfb5c44887eb43a32634a3151d`.
+Implementation/test HEAD before documentation: `c430664ad32931e0dd680e7f102cb9c954dd71a6`. Work remains isolated; do not merge main before full acceptance.
+
+## Implemented
+
+- MacroBoundedReliefSearch.h supplies a reusable CPU20 bounded right-first search of certified continuous fields. MacroBoundedReliefSearchShaders.h supplies corresponding GLSL/MSL interval traversal. Complete amplitude envelope, endpoint Lipschitz exclusion, positive witness and rightmost root bracket are required. The search uses a fixed 24-entry stack and at most 128 visited intervals; exhausted, clipped, invalid or uncertified searches never publish partial hits. Negative starting values do not exclude later positive lobes. Strict monotone 18-step path remains unchanged.
+- GeometryClipmapMacroCombinedReliefShaders.h now selects the bounded nonmonotone path when the slope certificate does not establish strict monotonicity. GeometryClipmapMacroReliefShaders.h includes the shared shader helper. Existing control-cell, view/front, chart, source and detailed PBR constraints remain. Direct PBR height-contrast blend requires its existing certified normalized source; VT height-contrast continuity is not certified.
+- GeometryClipmapMacroResidualShaders.h now evaluates both certified explicit level-zero source slots with the actual rotation/scale and canonical four detile taps. Recover original UNORM8 texels in normalized units before canonical bilinear filtering. Apply the existing height contrast blend to the reconstructed normalized source, then evaluate the signed height in metres. Residual still subtracts the actual displacement plane and its gradient; no second full displacement. Both participating slots need matching strength/pin-width and independent exact-source proof. Residual nonmonotone search requires the complete envelope inside the selected triangle/control clearance.
+- TerrainControlDisplacement.h verifies encoded RG16 source error within one code of the exact source red at every texel. The existing per-edge two-code slope headroom therefore covers reconstruction. Refuse insufficiently precise amplitudes instead of claiming source equivalence.
+- MacroResidualReliefRay.h exposes shared residual field preparation and a bounded CPU reference; preserves the existing strict monotone entry point. U6 remains 4096 bytes; no new mesh, texture, binding or source ownership.
+- tests/geometry_clipmap_gpu_test.cpp extends native/mock fixtures to exercise two noncontiguous material slots, mixed/detiled displacement, exact source/refusal and root envelope contracts. Repository test source authored, not executed here.
+
+## Verification actually executed
+
+- Exact isolated C++20 headers copied from repository and checked by byte count / FNV-1a against the fetched contents: MacroCombinedReliefRay.h (3093 bytes, 4097872312), MacroBoundedReliefSearch.h (5053 bytes, 2645497134), MacroResidualReliefRay.h (2983 bytes, 377849667). Compiled with clang++ -std=c++20 -Wall -Wextra -Werror -O2.
+- 100000 seeded piecewise-linear certified fields compared to independent analytic largest-zero oracle: 88549 hits, 9208 misses, 2243 incomplete; 73085 multi-root cases and 40687 negative-start positive-lobe cases. All accepted hits enclosed the largest root, all misses excluded positive roots, incomplete preserved output; callback budget enforced. Explicit two-lobe, empty, budget exhaustion, nonfinite sample and clipped-envelope checks PASS. Bounded residual example enclosed approximately 0.00605263158 m root; clipped residual refused.
+- Exact canonical GLSL and MSL anchor adaptation checked in source simulation: 2 adapters PASS. Verified normalized filtering, single actual source-height definition, shared bounded helper insertion, residual equation, canonical tap reuse and retained VT contrast refusal. This is source-level validation, not native shader compilation.
+- Binary32 simulation of 3840 red/amplitude combinations including subnormal amplitudes: 2543 certified recovery cases reconstructed exact source red, 1297 insufficiently precise cases refused. PASS.
+- Full repository C++/CTest, native GLSL/MSL compilation, real Metal/Vulkan visual/performance acceptance and skill catalog/feature gates NOT RUN. No complete checkout or native build was available in this environment.
+
+## Remaining work
+
+Preserve the strict geometry coverage guards: combined route remains near-flat and displaced residual uses finest regular fully pinned same-word triangle, positive front and original/displaced normal constraints. Arbitrary slopes, mixed/composite grains over residual, VT height-contrast continuity, production asset importer/proof publication, tight camera-local position/depth, receiver/pass parity, real close-up scenes and hardware acceptance remain pending. A bounded incomplete result is intentional fallback, not an accepted nearest hit. General MACRO model/Studio development remains delegated. Do not merge main.

@@ -1,0 +1,44 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+Test project /Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu
+      Start  41: quake3_bsp
+ 1/13 Test  #41: quake3_bsp ...........................   Passed    0.85 sec
+      Start  43: static_impostor_lod
+ 2/13 Test  #43: static_impostor_lod ..................   Passed    0.75 sec
+      Start 134: rt_scene_contract
+ 3/13 Test #134: rt_scene_contract ....................   Passed    0.25 sec
+      Start 135: render_cpu_device
+ 4/13 Test #135: render_cpu_device ....................   Passed    0.21 sec
+      Start 136: render_cpu_textured_model
+ 5/13 Test #136: render_cpu_textured_model ............   Passed    1.22 sec
+      Start 331: reflection_probes_unit
+ 6/13 Test #331: reflection_probes_unit ...............   Passed    0.23 sec
+      Start 390: additive_blend_frame
+ 7/13 Test #390: additive_blend_frame .................   Passed    9.69 sec
+      Start 470: terraweave_forest_scene
+ 8/13 Test #470: terraweave_forest_scene ..............   Passed   11.63 sec
+      Start 487: order_upgrade_mcp
+ 9/13 Test #487: order_upgrade_mcp ....................   Passed   11.36 sec
+      Start 508: lighting_model_vt_shader_injection
+10/13 Test #508: lighting_model_vt_shader_injection ...   Passed    0.17 sec
+      Start 525: lighting_lumaweave_exact
+11/13 Test #525: lighting_lumaweave_exact .............   Passed    0.23 sec
+      Start 533: rt_deform_visibility_caster
+12/13 Test #533: rt_deform_visibility_caster ..........   Passed    0.15 sec
+      Start 535: lighting_model_geometry
+13/13 Test #535: lighting_model_geometry ..............   Passed    0.72 sec
+
+100% tests passed, 0 tests failed out of 13
+
+Label Time Summary:
+CPU           =   0.15 sec*proc (1 test)
+GPU           =   9.69 sec*proc (1 test)
+Lighting      =   1.50 sec*proc (5 tests)
+MCP           =  11.36 sec*proc (1 test)
+Material      =   9.69 sec*proc (1 test)
+Metal         =   9.69 sec*proc (1 test)
+Render        =   0.25 sec*proc (1 test)
+Renderer3D    =   0.23 sec*proc (1 test)
+RtDeform      =   0.15 sec*proc (1 test)
+SpectraFX     =   9.69 sec*proc (1 test)
+
+Total Test time (real) =  37.51 sec

@@ -159,6 +159,7 @@ public:
             bakeArborImpostorFromModel(impostor,*model,impostorSettings);
         const int bands = impostorContourBands_.value_or(impostor.trimBakedLayers ? 1 : 0);
         if (bands) trimArborImpostorCards(impostor, bands);
+        if(lumaImpostorCasters_)enableArborImpostorCasters(impostor);
         models_.emplace(profile.speciesId, std::move(model));
         billboardMaterials_.emplace(profile.speciesId, std::move(impostor.viewMaterials));
         billboards_.emplace(profile.speciesId, std::move(impostor.model));
@@ -291,15 +292,27 @@ public:
                static_cast<uint32_t>(it->second.size());
     }
 
+    // Configure before the first upload. The two switches are independent;
+    // retaining CPU geometry does not change ordinary LOD selection.
+    void configureHostRigidLod(bool retainGeometry,bool explicitTier){
+        if(uploadStarted_)throw std::logic_error("TerraWeave forest caster policy after upload");
+        retainLumaCasterGeometry_=retainGeometry;hostRigidLod_=explicitTier;
+    }
+    void configureLumaImpostorCasters(bool enabled){
+        if(uploadStarted_||!models_.empty()||(enabled&&!retainLumaCasterGeometry_))
+            throw std::logic_error("TerraWeave impostor casters require pre-prototype retained geometry");
+        lumaImpostorCasters_=enabled;
+    }
     // Prepare/upload once on the render thread. Keep the same adapter alive
     // for every scene frame and releaseModels before destroying the gfx device.
     bool uploadModels(gfx::Device& device) {
+        uploadStarted_=true;
         const auto upload = [&](auto& registry) {
             for (auto& [id, model] : registry) {
                 (void)id;
                 if (model->vb.valid() && model->ib.valid()) continue;
                 render::prepareModelUpload(*model);
-                if (!render::uploadModel(device, *model)) return false;
+                if (!render::uploadModel(device, *model,false,true,retainLumaCasterGeometry_)) return false;
             }
             return true;
         };
@@ -474,9 +487,11 @@ public:
                 // whole-tree mesh (High=Full, Medium=Reduced, Low=Minimal).
                 // The renderer's projected-size metric is too conservative
                 // for a whole 20 m tree and would keep it at Full.
-                if(batch.lod!=TreeLOD::Impostor && model->nodes.size()==1 &&
-                   !model->meshes.empty() && model->meshes[0].lods.size()==2)
+                if(batch.lod!=TreeLOD::Impostor && (hostRigidLod_ || (model->nodes.size()==1 &&
+                   !model->meshes.empty() && model->meshes[0].lods.size()==2))){
                     draw.lodLevel=batch.lod==TreeLOD::High?0:batch.lod==TreeLOD::Medium?1:2;
+                    draw.hostSelectedRigidLod=hostRigidLod_;
+                }
                 if(rigWind) {
                     // Rig materials always carry a vertex-offset graph. A zero
                     // bound means "unbounded" to Renderer3D (no culling, no
@@ -716,6 +731,8 @@ private:
     ArborTreeGeometry treeGeometry_=ArborTreeGeometry::Auto;
     TreeLodSettings treeLod_;
     bool hierarchicalWind_=false;
+    bool retainLumaCasterGeometry_=false,hostRigidLod_=false,uploadStarted_=false;
+    bool lumaImpostorCasters_=false;
     float hierarchicalWindScale_=0.035f;
     render::wind::WindMaskLibrary windMasks_;
     std::shared_ptr<render::wind::WindMaskAtlas> windAtlas_;

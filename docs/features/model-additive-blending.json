@@ -50,7 +50,8 @@
     "tests/tests.cpp",
     "tools/modeling/Export.cpp",
     "tools/modeling/SurfaceProxy.cpp",
-    "tools/studio/test_reference_pin_zoom.py"
+    "tools/studio/test_reference_pin_zoom.py",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -79,12 +80,13 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Public AlphaMode, parseMaterialBlend and materialBlendMode expose weighted/unweighted state; ModelMaterialTrack.blend shares parser. Native pixel fixture invokes actual rendering and distinguishes both arithmetic modes.",
+      "note": "Public AlphaMode, parseMaterialBlend and materialBlendMode expose weighted/unweighted state; ModelMaterialTrack.blend shares parser. Native pixel fixture invokes actual rendering and distinguishes both arithmetic modes.\n2026-12-02 integration: New optional model material MACRO metadata does not change legacy blend modes. The real Metal additive frame exercised the blend path.",
       "evidence": [
         "engine/render/MaterialBlend.h",
         "engine/fx/FxEffect.h",
         "tests/render/additive_blend_frame.cpp",
-        "docs/evidence/issues-additive-metal-20261127/result.json"
+        "docs/evidence/issues-additive-metal-20261127/result.json",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

@@ -1,0 +1,35 @@
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=11 pipelines=16 pipelineFailures=0 archive=0 strict=0
+[strata-depth] RGBA requested view=0 mode=empty frame=4 shadow=0 opaque=0
+[strata-depth] DEPTH received view=0 mode=empty callback_frame=4 samples=262144
+[strata-depth] RGBA received view=0 mode=empty callback_frame=4 bytes=1920000
+[strata-depth] RGBA requested view=0 mode=legacy frame=15 shadow=1 opaque=1
+[strata-depth] DEPTH received view=0 mode=legacy callback_frame=15 samples=262144
+[strata-depth] RGBA received view=0 mode=legacy callback_frame=15 bytes=1920000
+[strata-depth] RGBA requested view=0 mode=strata-fine frame=26 shadow=2 opaque=2
+[strata-depth] DEPTH received view=0 mode=strata-fine callback_frame=26 samples=262144
+[strata-depth] RGBA received view=0 mode=strata-fine callback_frame=26 bytes=1920000
+[strata-depth] RGBA requested view=0 mode=strata-coarse frame=37 shadow=1 opaque=1
+[strata-depth] DEPTH received view=0 mode=strata-coarse callback_frame=38 samples=262144
+[strata-depth] RGBA received view=0 mode=strata-coarse callback_frame=38 bytes=1920000
+[strata-depth] RGBA requested view=1 mode=empty frame=48 shadow=0 opaque=0
+[strata-depth] DEPTH received view=1 mode=empty callback_frame=48 samples=262144
+[strata-depth] RGBA received view=1 mode=empty callback_frame=48 bytes=1920000
+[strata-depth] RGBA requested view=1 mode=legacy frame=59 shadow=1 opaque=1
+[strata-depth] DEPTH received view=1 mode=legacy callback_frame=59 samples=262144
+[strata-depth] RGBA received view=1 mode=legacy callback_frame=59 bytes=1920000
+[strata-depth] RGBA requested view=1 mode=strata-fine frame=70 shadow=2 opaque=2
+[strata-depth] DEPTH received view=1 mode=strata-fine callback_frame=70 samples=262144
+[strata-depth] RGBA received view=1 mode=strata-fine callback_frame=70 bytes=1920000
+[strata-depth] RGBA requested view=1 mode=strata-coarse frame=81 shadow=1 opaque=1
+[strata-depth] DEPTH received view=1 mode=strata-coarse callback_frame=81 samples=262144
+[strata-depth] RGBA received view=1 mode=strata-coarse callback_frame=81 bytes=1920000
+[strata-depth] view=0 color_fine=0 color_coarse=0 depth_fine_bytes=0 depth_coarse_bytes=0
+[strata-depth] view=0 nonclear_shadow_samples=73179
+[strata-depth] view=1 color_fine=0 color_coarse=0 depth_fine_bytes=0 depth_coarse_bytes=0
+[strata-depth] view=1 nonclear_shadow_samples=34765
+[strata-depth] PASS: two independent camera views
+[strata-depth] PASS: exact main RGBA Legacy/Fine/Coarse parity in each view
+[strata-depth] PASS: exact sun-shadow Depth32Float Legacy/Fine/Coarse parity
+[strata-depth] PASS: nonconstant shadow content and exclusive model submission
+[strata-depth] status=PASSED views=2 modes=4 frames=89

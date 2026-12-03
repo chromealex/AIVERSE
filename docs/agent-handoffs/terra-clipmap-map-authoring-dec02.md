@@ -1,0 +1,5 @@
+# Terrain clipmap map authoring
+
+Native manifest `b66c0a4ea2adc0b45194285490bba15ed36208a7` uses `engine/world/TerraWeaveGeometryClipmapManifest.h` and is read during WorldScene construction. Authoring commit `7d00467d9ce23fe7a2f53c2ed1fea8cc24c71ca8` adds MCP patch/get and the Terrain inspector. The inspector exposes routing mode, quarter-grid cells, levels and base spacing. Patch validation uses the render topology validator before the map undo snapshot is created. Existing map fields survive edits, and clearing removes the authored override.
+
+Real `aiversemcp` ran the multi-process round-trip, invalid topology, undo/redo, save/reload and stale-map refusal. See `docs/evidence/terrain-clipmap-mcp-roundtrip-dec02.json`. The night sky regression also passed with the shared stdio client. Studio TypeScript and production Vite build passed, as did catalog verification and the strict skill audit. Runtime surface admission and its GPU diagnostics belong to the native host. A native Studio window capture is pending.

@@ -1,0 +1,254 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "fps": 24,
+  "grass": {
+    "tour": "grass-descent.json",
+    "inputSize": [
+      1920,
+      1080
+    ],
+    "outputSize": [
+      1280,
+      720
+    ],
+    "downsample": "area",
+    "post": [
+      {
+        "type": "autoExposure",
+        "keyValue": 0.18,
+        "minEV": -2.0,
+        "maxEV": 3.5,
+        "speedUp": 0.9,
+        "speedDown": 2.2,
+        "compensation": -0.3,
+        "centerWeight": 0.4,
+        "centerRadius": 0.45,
+        "highlightRejection": 0.3,
+        "darkAdaptation": 0.6,
+        "darkEV": 3.0,
+        "meterInterval": 2,
+        "manualExposure": true,
+        "manualEV": 1.27
+      },
+      {
+        "type": "colorGrade",
+        "contrast": 1.14,
+        "saturation": 1.02,
+        "temperature": 0.02
+      },
+      {
+        "type": "tiltShift",
+        "focus": 0.47,
+        "width": 0.37,
+        "falloff": 0.27,
+        "blur": 0.48
+      },
+      {
+        "type": "temporalResolve",
+        "historyWeight": 0.68
+      }
+    ],
+    "lamp": {
+      "type": "lane",
+      "count": 1,
+      "from": [
+        -3.418,
+        0.468,
+        0.42
+      ],
+      "to": [
+        -3.418,
+        0.355,
+        1.24
+      ],
+      "speed": 0.02015,
+      "fade": 0.005,
+      "radius": 0.073,
+      "sourceRadius": 0.0,
+      "intensity": 6.0,
+      "colors": [
+        [
+          1,
+          0.87,
+          0.64
+        ]
+      ],
+      "halo": 0.0
+    },
+    "frames": 816,
+    "countMethod": "As in grass-descent.json. Distinct ribbons tested above y=0.302 m. Horizontal centres unchanged.",
+    "ribbons": [
+      65474,
+      21762,
+      8248
+    ],
+    "triangles": [
+      367632,
+      87048,
+      24744
+    ],
+    "intersections": [
+      48431,
+      20400,
+      11539
+    ],
+    "nearWhite": {
+      "method": "Pixels with all channels >90 and range <75, rows 160..539, t=0.4s. Includes background.",
+      "v12": 9108,
+      "v13": 64
+    },
+    "temporalCheck": {
+      "method": "17\u201322 s, grayscale crop 352x216 at (16,404). Best adjacent-frame mean absolute error for 16x16 patches on a 32 px grid starting at (24,24), mean in (16,110), integer translations within +/-6 pixels. Includes real motion, lighting and geometry changes.",
+      "percentiles": [
+        50,
+        90,
+        95
+      ],
+      "v12": [
+        3.094,
+        6.721,
+        7.728
+      ],
+      "v13": [
+        2.252,
+        4.715,
+        5.551
+      ]
+    }
+  },
+  "corridor": {
+    "tour": {
+      "continuousMotion": true,
+      "minDistanceMetres": 0.001,
+      "shots": [
+        {
+          "duration": 3.0,
+          "from": {
+            "eye": [
+              11.713999999999999,
+              1.6216000000000002,
+              4.088
+            ],
+            "target": [
+              16.8542,
+              0.9064800000000001,
+              -0.5136
+            ],
+            "fovYDegrees": 50
+          },
+          "to": {
+            "eye": [
+              12.2,
+              1.6,
+              3.8
+            ],
+            "target": [
+              17.0,
+              0.9,
+              -0.6
+            ],
+            "fovYDegrees": 50
+          }
+        },
+        {
+          "name": "Hall1-Materials",
+          "from": {
+            "eye": [
+              12.2,
+              1.6,
+              3.8
+            ],
+            "target": [
+              17.0,
+              0.9,
+              -0.6
+            ],
+            "fovYDegrees": 50
+          },
+          "to": {
+            "eye": [
+              14.899999999999999,
+              1.48,
+              2.1999999999999997
+            ],
+            "target": [
+              17.81,
+              0.864,
+              -1.08
+            ],
+            "fovYDegrees": 50
+          },
+          "duration": 10
+        },
+        {
+          "duration": 3.0,
+          "from": {
+            "eye": [
+              21.669999999999998,
+              1.641,
+              0.6940000000000001
+            ],
+            "target": [
+              47.656,
+              1.4973,
+              -0.30679999999999996
+            ],
+            "fovYDegrees": 62
+          },
+          "to": {
+            "eye": [
+              23.65,
+              1.65,
+              0.55
+            ],
+            "target": [
+              48.25,
+              1.5,
+              -0.35
+            ],
+            "fovYDegrees": 62
+          }
+        },
+        {
+          "name": "Corridor-Lights",
+          "from": {
+            "eye": [
+              23.65,
+              1.65,
+              0.55
+            ],
+            "target": [
+              48.25,
+              1.5,
+              -0.35
+            ],
+            "fovYDegrees": 62
+          },
+          "to": {
+            "eye": [
+              34.65,
+              1.7,
+              -0.25
+            ],
+            "target": [
+              51.55,
+              1.515,
+              -0.59
+            ],
+            "fovYDegrees": 62
+          },
+          "duration": 12
+        }
+      ]
+    },
+    "tourStart": 13,
+    "trimFrames": 72,
+    "frames": 288,
+    "profile": "full",
+    "timeOfDay": "day",
+    "centralHaloMetres": 0.032,
+    "sources": 1000,
+    "shadowBounds": "full model",
+    "note": "Removed stale 14 m moving shadow bounds in archived film scene. Keep the walk preset. Central light halos still move."
+  }
+}

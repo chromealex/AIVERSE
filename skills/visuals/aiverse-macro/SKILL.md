@@ -1,0 +1,1523 @@
+---
+name: aiverse-macro
+description: Author and integrate MACRO virtual material microgeometry for sand, snow, soil and other granular surfaces; verify bounded deterministic render detail.
+---
+
+# MACRO
+
+## Author a physical material through MCP
+
+Start with `macro_material_templates {}`. Each entry supplies an editable
+`graph` and its native `profile`. The two `tileMetres` values describe the
+width and height of one UV repeat. `maxDisplacementMetres` is the physical
+displacement bound. Inspect those values before choosing a starter.
+
+For example, to make a material for woody scales:
+
+1. Select the entry whose name is "macro_bark". Edit its graph if the fibre size or relief
+   depth should differ. Pass the edited document to `texture_graph_validate`
+   as `graph`. To keep the source editable, save it with `texture_graph_set`
+   using a new name such as `cone_scale_source`.
+2. Call `texture_graph_bake_set` with that same graph and a fresh
+   `textureName`, for example `cone_scale_maps`. This writes the maps and
+   their manifest. Use an existing library material as the base, or create
+   one with `material_set` and the desired colour and roughness.
+3. Call `texture_graph_material_variant` with
+   `{"base":"wood","textureName":"cone_scale_maps","materialName":"cone_scale","macroSurface":true}`
+   when your base is named `wood`. Use `material_get {"name":"cone_scale"}`
+   to inspect the saved normal map, physical height map and tile dimensions.
+4. Use `model_info` to identify the target in your project. Call
+   `material_apply` with its type, node and the new material name.
+   Review the surface from a middle distance for pigment, then at millimetre
+   distance with MACRO on/off for the relief. Keep the same camera and light.
+
+The authored gallery cones use their own shared procedural pigment, normal
+and height maps. Their cut edges and overlaps remain geometry. See
+`tools/renderbench/terra_cone_material.py` and
+`docs/evidence/terra-cone-scale-macro/measurements.json` for the four-species example.
+
+Run `tools/macro/check_material_authoring.py BINARY ENGINE SHOWCASE SCRATCH`
+with Python to exercise the MCP workflow in a temporary project and verify
+the material and graph after restarting the native server.
+
+Read docs/macro.md, docs/features/macro-microgeometry.json and the latest
+docs/handoffs/macro-stage*.md. Current source includes opt-in renderer tile replay, material authoring and resident relief; full native build, GPU parity and measured performance remain pending. Do not claim rendered grains or GPU performance from virtual counts or encoded work.
+
+Use engine/render/Macro.h and the in-tree AIVERSE::macro target.
+Supply stable surface IDs, absolute lattice cell origins, immutable profiles
+and tangent frames relative to the owning render origin. Use sampleGrain
+for reference samples and planView for bounded per-pass region selection.
+Use planScene for shared per-view root/node/region/cell budgets; the host owns
+expansion and GPU budgets. Regions are disjoint and aggregate fallback
+must retain base surface coverage. MACRO never modifies ECS gameplay state.
+Use GRANULAR for authoritative loose solids and TerraWeave for canonical soil;
+consume owner revisions rather than recreating their state. Renderer3D owns
+submission and shading; reuse STRATA, RHI, material/Shader Graph and LENS.
+No genre gates. Do not assign each cosmetic grain an Entity.
+
+Canonical detail ladder, from finest to coarsest: macro3 -> macro2 -> macro1
+-> lod0 -> lod1 -> ... (or macro3 -> macro2 -> macro1 -> strata).
+macro1 is the first microgeometry level above base; macro3 is the finest.
+Use Region::detailLevel() and detailLevelName(); keep logical tier separate
+from backend representation and the existing base mesh LOD/STRATA owner.
+
+Normal-first material modes: normal (periodic least-squares height reconstruction),
+normalHeight (explicit linear height), granular (normal relief plus stable grains).
+Use Material::macro and existing normalTex/normalScale, not a separate texture owner.
+Metric repeat extents and bounded height are mandatory. prepareMaterialRelief is
+an import/bake-time reference, never a per-frame solver. See docs/macro.md.
+
+MACRO is meshless: never create a replacement Model, vertex/index mesh or
+per-grain Entity. Use buildReliefCells for analytical relief and buildGranularRegion
+for stable grain candidates. MacroVirtualPoints.h exposes grain-centred double
+precision pointShape, sampleVirtualPoint and bounded planVirtualPoints; internal
+quadtree depth is independent of macro1/2/3 and normal texture resolution.
+Keep physical detail limits, per-view budgets and base coverage fallback.
+
+MacroScreen.h adds screen-driven point sampling of the selected base LOD0/STRATA
+geometry. Use makeScreenGrid and screenLocation for a constant-size dispatch
+descriptor; default densities are 1 sample per 2x2 pixels (macro1), 1/pixel
+(macro2), and 2x2/pixel (macro3), with configurable 1x1, 2x2 or 4x4 density.
+Actual render-target resolution and a shared view sample/time budget control
+work, never the number of source triangles or normal texels. The renderer
+must supply the frontmost eligible surface, UV/tangent frame and derivatives;
+sampleProjectedTriangle is a perspective-correct CPU reference, not a second
+rasterizer. makeScreenPoint evaluates a supplied normal sample and optional
+signed height. Points are ephemeral evaluations, not grain identities.
+The virtual grain hierarchy is optional local physical refinement, not a
+fixed maximum on screen sampling. Keep the two budgets independent.
+
+MacroGpuScreen.h adds a Metal/Vulkan RHI compute evaluator for borrowed
+visible-surface batches, not a renderer visibility pass. Link AIVERSE::macro_gpu.
+Use GpuScreenEvaluator with a valid device generation lease, real frame fence,
+bounded input/output Storage buffers and a shared view budget. The renderer
+must supply sampled normal/height, UV, tangent frame and frontmost base hit.
+No full-resolution point allocation, no CPU readback for production, no
+separate Model. Zero tier preserves base coverage; encoded work is not
+proof of GPU completion or a visible draw.
+
+MacroAppearance.h provides the CPU oracle of opt-in procedural albedo detail.
+Use existing unlit linear material colour and a stable canonical metric
+chart/grain-local coordinate, never a shaded screen buffer or pixel random
+seed. AppearanceProfile supplies strength, chroma and physical octave
+scales; fade by projected footprint, preserve the base when disabled and
+use separate authored material morphology/presets for realistic detail.
+GPU/Shader Graph evaluation, residual shading and visual parity are pending.
+
+MacroAppearanceShared.h and MacroAppearanceShaders.h define a portable hash,
+48-byte U6 and optional GLSL/MSL colour injection. Renderer3D binds this only
+for admitted main opaque PBR permutations; on failure retry base. Respect
+the existing texture/normal slots, shader key, material-state identity,
+and U6 ownership. ICB/unsupported paths keep base. Float UV precision is
+bounded; use canonical local charts for deeper physical detail. No point
+visibility/depth resolve from this colour variant.
+
+MacroAnalytic.h and MacroAnalyticShaders.h implement the first bounded
+per-fragment granular hit and depth path in the existing Renderer3D PBR
+submission. Use only admitted original rigid opaque metric charts, positive
+relief, bounded 3x3 cells and the current 112-byte U6; retry colour-only then base
+if the optional pipeline is unavailable. Actual depth is written only
+inside source raster coverage. Do not equate this one-hit-per-fragment
+route with the Stage 07 tiled compute producer/resolve or claim verified
+STRATA, auxiliary-pass or supersampling parity. No replacement mesh.
+
+For grain-local appearance use evaluateGrainAppearance and the analytic
+hit's stable cell, centre-relative metric coordinates and conservative
+footprint. grainMix blends the chart field towards the grain field;
+grainTint blends the local bands towards stable grain pigment. Strength
+is still the master opt-in. The GLSL/MSL analytic path uses this field
+inside existing PBR shading. No pixel-dependent keys, no second texture
+authority, no persistent cloud. Grain-local evaluation does not fix
+precision lost in the incoming float chart. Material-specific physical
+microstructure, real multi-sample point coverage and GPU parity remain pending.
+
+MacroReliefRay.h provides intersectContinuousRelief for the existing periodic
+normal-derived or explicit NormalHeightTile. Use a canonical double UV, unit
+metric U/V/N toward-eye ray, physical footprint and bounded cell count.
+Solve the bilinear field continuously; return nearest positive intersection and
+geometric height gradient normal. Never displace the base on invalid input,
+budget exhaustion, a miss or an unsupported view; preserve source coverage.
+This is a CPU oracle, not a new renderer or a live continuous GPU height pass.
+Do not apply the original normal-map slope twice. The analytic grain shader
+uses pre-hit chart gradients widened by the actual hit footprint for PBR
+texture and procedural chart sampling; never differentiate discontinuous hit UVs
+across distinct grains. Existing U6 and texture ownership remain unchanged.
+
+For Stage 12 explicit normalHeight, MacroReliefGpu.h resolves a matching
+periodic resident linear RGBA8 height texture owned by Model (tex13 only
+if free); packHeightReliefGpu reuses 112-byte U6. MacroReliefShaders.h
+injects bounded 64-cell quadratic traversal and positive-depth output in
+the ordinary PBR shader, not a second render owner. Keep the existing
+normal map shading at hit UV without a second height slope. On missing
+resources, unsupported views or traversal budget, preserve base coverage.
+No automatic normal-derived GPU bake, granular/substrate composition,
+screen supersampling or native parity claim yet.
+
+Stage 13 normal-only: call prepareNormalReliefImage on the unpublished CPU
+Model before texture upload (glTF import does this automatically). Reuse the
+normal solver and ordinary Model image lifetime. Keep authored heightTex=-1
+and runtime macroDerivedHeightTex separate. Signed RG16 in RGBA8 is read at
+integer texels; exact zero must not create a positive hit. Respect 32 charts /
+1 Mi texels per Model and immutable normal generation provenance, including
+cache borrowers and promotion. Source/metric changes or allocation failure
+fall back to normal PBR, never render-thread bake or readback. The existing
+normal map still supplies shading once. Granular composition, live graph
+rebake, device depth parity and multisample coverage are pending.
+
+Stage 14: granular materials may prepare the same normal-derived chart
+as normal-only materials. Use intersectCompositeRelief and
+MacroCompositeShaders.h (PBR mode 4). Anchor each deterministic grain at
+the footprint-filtered substrate height; clamp its radius to the total
+signed displacement budget. Bound the swept positive ray by min(total cap,
+faded substrate bound + visible grain height), then expand the rectangle
+by the grain radius, at most 64 candidate cells. Select the
+nearest complete positive hit, never add depth. Incomplete substrate
+trace uses base; incomplete grain search uses complete substrate.
+Only grain winners apply grain-local pigment and ellipsoid normal
+rotation. Reuse tex13, the 112-byte U6 and existing Model resource owner.
+No tilted grain axes, new mesh, persistent cloud, signed recession,
+multisample visibility or real GPU parity claim.
+
+Stage 15A: use ScreenGrid's exact stride=1 sample sites and gather complete
+pixel-major 1/4/16-lane groups with screenPixelSampleId. ScreenResolveSample
+is 80 bytes: base and candidate colours/depths, owner tokens, separate site
+IDs, readiness and source eligibility. Use resolveScreenPixelAt for grid
+validation; a missing base invalidates the whole pixel. Wrong owner/site,
+ineligible or farther candidates preserve the corresponding base. Resolve
+linear colour and coverage masks; never average depth or publish mixed depth
+as a scalar attachment. GpuScreenEvaluator::initResolve/dispatchResolve share
+the existing lease and budget; host owns and retains buffers to the fence.
+No live visibility producer or render-target composite yet. Never assume a
+normal-displaced point has exact same-ray coverage.
+
+Stage 15B: optional whole-view reference path via Prisma::setMacroRasterSampling
+or AIVERSE_MACRO_SSAA=2/4. Use the existing renderSizeForOutput before beginScene
+and PRISMA scene/resolve owner. Budget max 16 Mi raster sites, 8192 per axis;
+choose 4/2/1 without partial coverage. Admit only compatible High/HDR native
+views after colour/depth/resolve preflight. Exact integer HDR box resolve
+before display composite; keep original high-resolution depth. No second
+temporal history, no new mesh. This is not the local tiled Stage 15A producer;
+native scene and STRATA parity are unverified.
+
+Stage 15C1: use MacroScreenTiles.h to schedule sparse 32x32 viewport tile
+demands; merge duplicates, prioritize deterministically, clip edges, select
+whole 4x4 or 2x2 tiles within budgets. Demand is not actual visibility.
+Use makeTileScreenGrid and screenTileSampleId for the exact rate-specific
+global site identity, never tile-local sample IDs. GpuScreenEvaluator::
+dispatchResolveTile shares the existing lease/budget and compute pipeline
+(32-byte resolve params with rowPixels/viewportHeight). Keep original
+samples and masks for depth; no full-frame point storage. Actual
+Renderer3D/STRATA visibility producer and live composition remain pending.
+
+Stage 15C2a: enable Renderer3D::beginMacroTileDemandCollection after
+beginScene (or AIVERSE_MACRO_TILE_DEMANDS=1) for native-size views. Actual
+encoded main opaque MACRO depth draws contribute conservative projected
+source bounds; indirect commands can still emit zero triangles. No
+visibility inference from bounds. MacroScreenDemand.h bounds projected
+regions, tile visits and unique demand storage, then planMacroTiles uses
+the existing scheduler. Respect truncation. makeScreenTileRasterView
+preserves the full-view camera ray and clip z/w under local raster crop;
+the eventual tile pass must replay all relevant occluders. This stage
+does not yet produce exact frontmost samples or modify scene targets.
+
+Stage 15C2b: MacroTileCapture.h defines borrowed raster tile attachments,
+scene-linear RGBA16F/32F colour and RGBA32F (depth01, owner low16,
+owner high16, state). Source state 0/1/2 = missing/known/eligible,
+candidate 0/1 = missing/known. Require exact same-ray frontmost
+producer, current fence and nonzero per-view epoch, viewport/tile/rate
+identity and orientation. Use GpuScreenEvaluator::initTileCapture,
+dispatchTileCapture and dispatchCapturedTileResolve; shared budget
+charges both dispatches. No filtering of owner metadata, no CPU
+readback, no new texture owner or mixed depth write. Actual raster
+attachment production/replay and live composition remain pending.
+
+### Stage 15C3a — conservative native HDR composition boundary
+
+`GpuScreenEvaluator::dispatchCapturedTileResolve` now carries the exact
+capture key and source buffer through to the resolve submission.
+`initTileComposition` and `dispatchTileComposition` provide an optional
+Metal/Vulkan in-place storage RGBA16F colour update. Native centre metadata
+must be the actual frontmost centre-ray RGBA32F attachment in the same
+owner namespace; both native images share a physical row orientation.
+Only complete, fully covered, single-owner pixels with an accepted MACRO
+lane and matching eligible native centre owner are stored. Missing,
+mixed-owner, edge, stale, malformed or ordinary centre-ray cases preserve
+native colour. Scene depth is read-only and no approximate depth is written.
+
+Register `Renderer3D::setMacroOpaqueTilePass(tileSampleBudget,maxJobs,fn)`
+after beginScene. The callback receives current view epoch, real submission
+fence, actual projection, scene targets and tile plan after final opaque
+draws (including mirrors), before transparency. It must close all its own
+encoders and keep resources alive through actual completion. The native
+pass resumes with colour and depth loaded. PRISMA optionally upgrades its
+existing size-owned HDR target with storage usage, preserving ordinary HDR
+on failure; the screen-lighting and LumaWeave wrappers forward the request.
+The hook is inert without registration, disabled for whole-view MACRO SSAA,
+LDR and diagnostic colour paths. Charge gather and resolve per subsite,
+composition per native pixel, all against one shared budget.
+
+This is the checked composition endpoint and scheduling boundary, not the
+actual renderer raster producer. Do not register an approximate visibility
+producer: it must replay the original selected LODs, all opaque occluders,
+native centre provenance, and same-ray base/candidate colour. Mixed-owner
+edge composition and per-sample depth, SSR/GI/temporal consistency and
+real-scene GPU acceptance remain separate gates.
+
+### Stage 15C3b — local raster replay producer
+
+Use `MacroTileReplay.h::replayMacroTile` from the optional
+Renderer3D opaque callback only with a complete original selected draw
+set. The helper opens native-centre metadata/depth at rate 1 and
+base/candidate colour+metadata/depth MRT at rate 2 or 4, closes every
+pass and calls capture -> checked resolve -> guarded colour composition.
+All scratch attachments and buffers are borrowed and distinct from
+scene colour/depth. Native metadata is local (max 32x32 RGBA32F),
+with independent explicit orientation; full-view metadata still works.
+Keep original clip z/w and apply the existing crop only after projection.
+Clear native/base as complete background, candidate as missing.
+Do not declare success when a draw subset or occluder is missing.
+Preflight exact extents, key, aliases and both budgets. Charge attempted
+raster passes/sites separately from compute. Retain even failed scratch
+work to the real GPU fence or proven ordered reuse. No CPU readback or
+point cloud in production. Actual selected-command/PBR replay integration
+and native full renderer evidence remain pending.
+
+### Stage 15C3c1 — exact selected geometry replay
+
+Use the sealed `MacroOpaqueTileContext::selectedCommands` span and
+`sceneClear` for `replaySelectedMacroTile`, not a second LOD/cull pass.
+Owner tokens are renderer source slots (distinct mesh/model ranges);
+CPU cluster splits retain one owner, instances get distinct slots.
+CPU MDI records actual packed command ranges and member ordinals.
+GPU indirect and STRATA use the original borrowed GPU command buffers.
+The replay helper binds one source instance through a compatible phase
+binder and submits actual indexed calls. Budget GPU cluster capacities,
+not guessed visible triangles; all three passes must fit. ICB is
+recorded but rejected by replay preflight. Unknown custom opaque,
+mirror, legacy outline, SSR capture, surface MRT, truncated or invalid
+inventory suppresses the renderer callback. This is intentional safe
+fallback. Do not retain source slots or GPU handles past the view.
+Production PBR/metadata binding and scratch ownership remain pending;
+a recorded command is not proof of actual visibility or GPU completion.
+
+### Stage 15C3c2 — experimental renderer-owned PBR replay
+
+Call `Renderer3D::enableMacroLocalTiles` after beginScene, or use
+`AIVERSE_MACRO_LOCAL_TILES=1` with active PRISMA and a live GPU-device
+lease. The default route is unchanged. The PBR tile permutation reserves
+U7 (Metal buffer 8) for clip crop, original physical screen coordinates,
+and exact owner low/high words. Preserve full-view projection for
+shading/analytic rays. Native centre uses the original recorded mode,
+base disables depth relief, candidate publishes a complete hit only.
+Use checked pipeline and indexed encode status; missing state rejects
+the whole scratch tile. GPU single and STRATA use original indirect
+arguments. Do not retry with a different LOD or approximate occluder.
+
+Scratch colour/metadata are homogeneous single-sample RGBA32F,
+native scene remains storage-capable RGBA16F owned by PRISMA.
+Metal/Vulkan now have explicit FP32 raster target support; Vulkan
+validates RGBA16F render+storage usage. The bounded renderer scratch
+pool uses eight slots and actual backend completion, not CPU frame
+serials. Partial failures retain allocations until their real fence.
+No CPU wait during rendering; do not reuse an in-flight slot.
+Inspect per-view encoded/failed/scratch stats and replay blockers.
+Current automatic path requires compatible rigid built-in model-only
+opaque scenes; unknown mesh/terrain/custom, ICB, palette, deformed,
+graph/VT/GI/SSR/MRT remain native fallback. Native depth equality,
+hardware image acceptance, temporal/edge behaviour and broader scene
+support are still gates; never describe source integration as proof.
+
+### Stage 15C3c3 — mixed Mesh occluders and native depth admission
+
+Ordinary opaque Mesh now uses the same native lit draw uniform packing
+via `bindMeshDrawState` and the three optional FP32 scratch permutations
+from `MacroTileMeshShaders.h`. Preserve original fixed-function depth,
+geometry, lighting and tint; crop only clip xy. Publish owner state 1
+at native/base and missing state 0 at candidate, while still writing
+candidate depth. Do not mark an ordinary Mesh as MACRO eligible. The
+automatic path admits compatible Mesh + model scenes; marked water,
+custom opaque terrain and other unsupported sources remain fail-closed.
+
+`GpuNativeTileTarget::sceneDepth` must be the actual original full-view
+depth attachment in the scene colour's physical orientation. Compare
+the replay native-centre depth with the actual depth at every
+destination pixel; maximum four adjacent float32 values, reject clear
+depth 1, nonfinite/out-of-range depth. This supplements, not replaces,
+the owner and coverage checks. Never compare only the scratch depth or
+write scene depth; no store on mismatch. The same contract applies to
+Metal, Vulkan and the CPU oracle. Coplanar ownership still requires
+exact command/coverage parity. No hardware acceptance claim yet.
+
+### Stage 15C3d — ordinary ICB sources and deterministic focus
+
+TerraWeave integration is delegated; do not modify terrain-owned
+implementation in this stage. For ordinary homogeneous Metal GPU ICB,
+`attachIcbSourceReplay` validates original near/far source commands and
+buffer extents, requires a valid original ICB token plus same-view GPU
+argument buffer and source-slot offset, and retains the actual GPU
+selection for scratch replay via drawIndexedGpuIndirect. The original
+ICB PSO/token is not rebound. Reject per-command VT/PBR, graph,
+nonordinary material or unproven commands; token alone is insufficient.
+Never reselect LOD or read back indirect geometry.
+
+The automatic local tile path selects `ScreenTileOrder::CentreFirst`:
+descending material priority, exact squared distance to viewport centre,
+then tile ID. Existing explicit callback/default planner order is
+Scanline. Deterministic order is not temporal accumulation; real
+motion/zoom, scratch throughput, and native GPU ICB image parity
+remain unverified. Keep the existing safety budgets and fallback.
+
+### Stage 15D1 — temporal scheduling and scratch pressure
+
+The automatic local renderer borrows PRISMA's per-view
+`ScreenTileHistory` (up to 16 independent views), reset on camera cut,
+profile/motion reset, view retirement, shutdown, resize, nonconsecutive
+frame or unfinished transaction. Only successfully encoded tiles
+enter the next preference set. At equal material priority retain
+recent tiles within a bounded centre-distance bias; hold a previous
+2x2 rate until two consecutive low-rate encoded frames before allowing
+4x4 promotion. Never restore missing current demands or reuse old
+colour/depth/geometry. CPU serial controls scheduling, not GPU lifetime.
+
+The eight-slot scratch pool still uses actual GPU completion. Automatic
+planning is capped at two acquisitions per renderer per submission and
+available free/completed slots, shared by its views. Explicit callbacks
+retain the original budget policy. This is a conservative coverage
+tradeoff, not full-screen throughput or a temporal image resolve.
+Inspect retainedTiles, deferredPromotions, submissionJobLimit; native
+visual motion, multi-view fairness and higher throughput remain gates.
+TerraWeave is delegated to the terrain agent.
+
+### Stage 15D2 — spatial feathering
+
+Automatic local replay uses four-pixel smoothstep feathering at every
+internal tile border; true viewport edges do not fade. Explicit replay
+defaults to radius 0, optional 1..8. Read current native HDR in a
+separate compute encoder, write a distinct local feather result, then
+run the existing owner/coverage/native-depth guarded compositor.
+Preserve raw resolve records. Zero weight and invalid colour suppress
+the store; a failed feather dispatch never authorizes HDR composition.
+Budget the extra native pixel visit and fourth compute dispatch; retain
+all three buffers through actual GPU completion. Extra pool storage is
+at most 384 KiB logical bytes. No history colour, full-screen copy or
+new geometry. All internal seams fade even between two refined tiles;
+native motion/zoom quality is still unverified.
+
+### Stage 16A — material authoring in Studio
+
+Use the existing project material library `aiverseMacro` version-1
+block, `material_set` / `material_apply`, and the Materials inspector.
+The project heightTexture is a project-relative image path; Studio
+resolves new references from existing asset GUIDs. Validate all 20 flat
+Studio fields together, including coupled metric bounds, and preserve
+uint64 seed as decimal text. Explicit off is the disabled override;
+missing block retains imported state. Resolve the nearest inherited
+block as a whole. A successful override invalidates derived height;
+do not rebake a GPU-resident normal or claim live preview acceptance.
+Normal-derived library bake, asset lifecycle, full Studio build and
+hardware checks remain pending. TerraWeave is delegated.
+
+### Stage 16B — metric Studio material preview
+
+Use the existing material inspector and explicit Apply & save. Enabled
+MACRO preview uses a canonical X/-Z metric plane, not the distorted
+sphere UVs. Bind the real authored images with the existing safe
+project asset loader; solve derived normal relief only on the
+unpublished CPU preview model before upload. Preview-only camera
+distance can reach 10 micrometres, with independent near-plane policy.
+Use a dedicated PRISMA preview owner and the existing experimental
+local tile path; do not claim native visual completion from the camera
+limit or CPU encode stats. Restore ordinary sphere preview when off.
+
+Track the nested aiverseMacro.heightTexture reference, including
+dormant off profiles, in existing dependency discovery and material
+relocation repair. Resolve new Studio bindings from asset GUIDs only.
+Preserve existing derived height only for compatible metric edits
+and retain the actual renderer provenance guard. Explicit invalid
+library profiles disable stale active MACRO.
+
+### Stage 16B2 — resident normal relief at authoring boundary
+
+Use MacroResidentNormalBake for an explicitly authored common normalMap
+and compatible normal/granular MACRO2/3 profile. Require the exact retained
+CPU generation of the original full-size periodic linear RGBA8 upload;
+never reload a filename as proof of uploaded contents. Reuse an existing
+or pending matching chart even after CPU eviction. Otherwise solve using
+the bounded normal integrator and stage exclusive RG16-in-RGBA8 through
+the existing ModelImageUploadTransaction. Keep resident plus pending
+32-image / 1 Mi-texel caps; no raw GPU readback or per-frame solve.
+The existing appearance host uses its bounded decode cache and native
+transaction. Missing provenance, incompatible or evicted source, or
+optional allocation failure leaves fallback. Later separate layer edits
+and unconnected hosts may still fall back; renderer generation checks
+remain mandatory. TerraWeave remains delegated.
+
+### Stage 17A — adaptive replay admission
+
+Automatic local tile replay uses CoverageFirst: admit complete 2x2 tiles
+before promoting to 4x4 with leftover samples, preserving material rank,
+centre retention and promotion delay. Explicit callbacks retain
+QualityFirst. Cache ranking per unique demand. Before ending the main
+opaque pass, clamp jobs by the existing fence-owned scratch capacity and
+the complete selected inventory's three-pass worst-case draw cost.
+Never omit occluders to meet the cap. Inspect replayJobLimit,
+drawLimitedJobs, replayDrawsPerPass, uniqueDemands, skippedTiles,
+downgradedTiles, plannedSamples/Pixels and encodedSamples/Pixels.
+These count admitted/encoded work, not GPU timing or proven coverage.
+Native throughput, adaptive timing and default enablement remain pending.
+
+### Stage 17B1 — GPU pressure and scratch burst
+
+Use AdaptiveReplayGovernor in the bounded existing per-view history.
+PRISMA feeds only its accepted completed scoped view query sequence
+and completed fence at read. Whole-view pressure, not MACRO-only
+timing; no nested queries, FPS or CPU timing. Four slow / 24 fast
+samples at the default 60 Hz target, six-sample cooldown, tiered one
+low-rate / one full-rate / two full-rate / three full-rate budgets.
+Ignore duplicate samples; remove burst on stale/missing data without
+promoting a reduced view. Preserve caller, draw and sample caps.
+A third job needs actual free/completed slots with two spare; the
+same eight-slot pool and fence ownership remain unchanged. No global
+fairness claim. Explicit callbacks keep the previous behavior.
+Inspect adaptive tier, timingFresh, sampleSequence, viewGpuMs,
+adaptiveSampleBudget; native timing/throughput and host coverage
+remain pending.
+
+### Stage 17B2 — multi-view admission and scratch reuse
+
+ReplayViewScheduler is renderer-owned, bounded to 32 eligible identities.
+Register requests even when scratch is exhausted. For consecutive
+submissions with multiple previous contenders, reserve one stable job
+per selected view in rotating generation-identity order. Do not steal
+late-camera reservations or claim twice; stale roster expires on gaps.
+New cameras join next submission; anonymous hosts share one identity.
+Single-view burst remains possible. Not a global GPU-time fairness claim.
+TileScratchPool retains exact texture groups and sufficiently large
+storage buffers only in actually completed slots. Prefer exact ready
+or partial shapes before eviction; keep partial failures quarantined.
+No same-fence reuse, oversized texture attachments or new resource
+owner. Inspect fairness and scratch diagnostics. Native performance
+and host timing acceptance remain pending.
+
+### Stage 18A — strict focused acceptance
+
+Run python3 tools/macro/acceptance.py from a clean checkout with mounted
+KINGSTON (default macOS build path) or provide an external build path.
+Default macOS run includes Studio and Metal; select --backend vulkan
+or cpu, --no-studio when appropriate. Each run records separate compile,
+CTest and exact JUnit evidence results. Missing, duplicate, skipped,
+failed or incomplete native cases are errors. Full HDR storage and
+all capture/resolve/composition/feather comparisons are mandatory.
+Read report.json; focused PASS is not production raster/visual,
+physical Vulkan hardware, performance or merge acceptance.
+Do not enable default local replay on this evidence alone.
+
+### Stage 18B1 — production Metal raster acceptance
+
+Use macro_renderer_metal (AIVERSE_MACRO_GPU_TESTS=ON) separately from the
+uploaded-attachment compute fixture. Real Renderer3D/PRISMA, metric
+granular PBR normal map, opaque blocker, 96x96 direct LOD0 scene, local
+2x2/4x4 centre tile, 10x closer view, deterministic repeat and blocked
+fallback. Require encoded work AND actual HDR pixel changes; preserve
+native depth, blocker and all outside pixels. Save real output PNGs.
+Known owner bytes are not VRAM or GPU timings. Native execution and
+human visual review pending; no STRATA/ICB/GI/Vulkan coverage claimed.
+
+### Stage 18B2a — multi-view and native scoped timing
+
+Use macro_renderer_multiview_metal: one real renderer, three stable
+PRISMA view IDs, 192x192, fixed render order, three matched moving
+zoom phases (off / analytic / local), 24 warmup and 60 measured frames
+each. No image readback or CPU fallback in measured submissions.
+Use tagged completed per-view GPU queries; require >=54 valid of 60
+per phase/view and actual governor consumption. Verify all requesting
+views encode work, <=2 jobs per shared submission and <=1 per view
+after roster discovery. Inspect timings, grant gaps, tiers, scratch
+reuse and known owner bytes (not VRAM). No absolute performance gate
+or native PASS claimed until the actual run.
+
+### Stage 18B2b1 — materials and portable STRATA
+
+Use macro_renderer_materials_metal with the existing portable STRATA
+target. Stage the actual uploaded normal generation through
+ModelImageUploadTransaction; verify exact derived chart reuse. Exercise
+explicit Macro1/2/3 caps with real HDR/depth, 2x2 height and 4x4 composite
+replay, stale scale fallback, tier return, odd extent and view recreation.
+Verify exact portable parent/leaf selected geometry against native source
+and actual granular local replay. Do not infer derived-relief STRATA
+support from this test: portable borrowed images still need a validated
+source-owned derived texture lifetime contract. No Vulkan indirect or
+native PASS claim before execution.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
+stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
+Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
+Mac builds. Record exact SHA, checks and limitations in a separate handoff.
+
+
+### Stage 18B2b2 — combined STRATA provenance
+
+PortableSource issues a weak source-generation/device/thread proof, never a
+texture lease. Resolve original MACRO normal/height descriptors and require an
+exact borrowed alias match before applying unchanged source admission guards.
+Source mutation/destruction/move or sidecar shutdown invalidates the proof;
+GeometryScene cached alias reuse must validate the staging generation. Run both
+macro_renderer_materials_metal (dedicated) and
+macro_renderer_materials_pooled_metal (explicit Metal CPU MDI) plus strata_portable.
+The native combined path is not a GPU PASS until both actual runs succeed.
+
+
+### Stage 18B2c — Vulkan production scene gates
+
+18B2b2 user-reported Metal 3/3 PASS, total 12.79 s, including combined
+normal-derived relief and portable exact-frontier replay in both storage modes.
+Use macro_renderer_vulkan and macro_renderer_materials_vulkan in addition to
+macro_gpu_screen_vulkan. Require real D32 depth readback and exact native/local
+HDR/depth oracles. Do not substitute colour depth, quantized D16/D24, or treat a
+software Vulkan device as physical GPU evidence. Focused runner checks complete
+scene/material markers, includes strata_portable. Vulkan compile/run pending.
+
+
+### Stage 18B3a — screen-scale tier admission
+
+Full user-reported Metal focused acceptance e5f88fa2 PASS, Studio 4/4.
+Enable AIVERSE_MACRO_AUTO_DETAIL=1 or setMacroAutoDetail(true) per view only
+for authored metric charts. Screen projection and viewport choose possible
+colour/height/grain routes under maxDetail; actual derivative fades and
+resident/native resource guards remain authoritative. Union batch masks;
+replay the recorded native mode (never reselect from local crop).
+macroDetailDraws reports encoded logical model members, not pixel coverage.
+New regression requires one unchanged profile selecting all four logical
+tiers, retreat, cap and STRATA height replay. Native execution pending.
+
+
+### Stage 18B3b — sampled zoom parity and review captures
+
+18B3a targeted Mac 3/3 PASS, evidence parser 7/7, catalog 310 validated.
+The material test now visits 31 matched fixed-viewport poses from 0.24 m to
+0.003 m orthographic half-height, including threshold brackets. Verify all
+four actual encoded tiers, matched full-profile native HDR/coverage/depth,
+and byte-identical HDR/depth on exact reverse poses. Inspect zoom-sweep
+PNG pairs and metrics.csv; display differences are diagnostic. Do not call
+sampled capture parity real-time temporal stability or visual acceptance.
+Native targeted rerun reported PASS 2/2 (14.04 s wall) in a clean worktree. The review archive was created on the host but not supplied; visual review, current-code full focused acceptance, Vulkan and merge gates remain open.
+
+
+### Stage 18B3b — supplied capture review
+
+Both 31-pose CSVs report zero HDR/depth difference; all 93 matching
+Dedicated/Pooled PNG pairs are pixel-identical. Auto/full and auto/retreat
+PNG maximum delta 1/255. Sampled synthetic fixture visual parity PASS;
+not a production material/temporal quality gate. Inspect high-resolution
+realistic material and oblique views separately. Vulkan and merge pending.
+
+
+### Stage 19A — full-HD material review
+
+Use macro_renderer_gallery_metal or macro_renderer_gallery_vulkan (or
+acceptance.py --gallery). Five deterministic procedural swatches with
+matched PBR disabled/auto pairs at four poses each, real derived texture
+ownership, 1920x1080 native captures and metrics. Separate continuous
+wood/stone from granular sand/concrete/rust. Require real supported
+relief, exact coverage, finite HDR, bounded depth and grazing fallback.
+Review image quality separately; no photorealistic or performance claim.
+New native tests not yet run.
+
+
+### Stage 19B1 — varied grain layout
+
+19A user-reported Full-HD Metal gallery PASS 1/1, parser 8/8, catalog 310.
+For granular materials use aiverseMacro.grain.layoutVersion=2 (default 1
+preserves legacy layout). Wider deterministic jitter, varied height and
+rotation in the tangent plane; bounded swept candidates, no new mesh.
+U6 keys.w is 2 only in the varied analytical path. Exact batch identity
+must include the version. Studio numeric layout field is 1/2. Test native
+repeat, STRATA parent/leaf, local replay and Full-HD layout2 comparison.
+Do not infer natural packing, photorealism or timing from test success.
+New code has not been run on native hardware.
+
+
+### Stage 19B2 — rounded facet grains
+
+Use grain.layoutVersion=3 for bounded convex clipped ellipsoids. Retain the
+same layout2 sites and axes; five half-spaces in normalized local space
+produce deterministic flat and slanted facets with rounded remaining sides.
+Clip the entire ray interval; the selected exit gradient yields its normal.
+No larger candidate radius or new ABI bytes. Preserve legacy layout1/2,
+metric guards and grazing fallback. CPU facet boundary tests, native exact
+STRATA/repeat/local oracles, and layout3.csv + 12 full-HD comparisons versus
+layout2. 19B1/19B2 build and hardware acceptance remain pending. Do not
+claim physical grain packing or micro self-shadowing.
+
+
+### Stage 19B3 — bounded micro-shadow visibility
+
+Use grain.microShadowStrength=0..1, default 0. Existing U6 pigment.z
+carries it; exact batch identity must include it. Trace from real primary
+base/substrate/grain point toward sun in the same metric chart, reusing
+canonical layout1/2/3 shapes. Exclude own grain; 3-cell range, <=32
+candidates, fully lit incomplete query fallback. Apply to direct sun
+visibility only, skip subtractive baked sun. Preserve depth and AO.
+Require CPU segment/containment/budget tests, native no-sun/depth/repeat/
+local/STRATA checks, 12 gallery comparisons against unshadowed layout3.
+Not full substrate shadows or global illumination. No hardware evidence
+for 19B1–3 yet; keep release_ready=false.
+
+### Stage 19B4 — bounded packed faceted grains
+
+Stage 19B4 adds opt-in grain.layoutVersion=4: size-biased radius sampling t*(2-t), same deterministic orientation and facet clipping, and center sampling inside the exact rotated ellipse's per-axis projected extent. For maxDiameter<=cellMetres, footprints are confined to canonical cells, with no projected overlap. One site per cell; density holes, aspect and height remain authored. CPU primary and micro-shadow rays share material grain geometry; GLSL/MSL use identical radius and packed-jitter helpers before substrate anchors. No new mesh, persistent sites, buffer bytes, extra candidates, or true global close-packing claim. Native tests and 12 Full-HD layout4 comparisons authored; source build, GPU acceptance and visual quality NOT RUN.
+
+Keep layout4 CPU/shader primary and secondary site identity, exact footprint containment, material validation, legacy defaults, native/STRATA/local evidence and gallery layout4 markers in sync. Do not equate this with a new MACRO zoom tier or globally optimal packing.
+
+### Stage 19B5 — bounded grazing-angle relief
+
+Stage 19B5 replaces the hard cos(view)>=0.6 gate with smoothstep(0.2,0.6,cos) for analytical grain layouts 1–4, continuous height, shared anchors and directional micro-shadows. Angular fade scales the height field and shading weight, not a truncated ray. Conservative L1 travel limits: 60 height texels, plus an 8-grain-cell substrate reserve in composite; grain height <=0.5 cell and angle fade keep the combined sweep inside the existing 64-candidate guard. Layout1 uses swept enumeration below cos=0.6. Preserve hard caps, base depth and source coverage, no extra buffers, no temporal or silhouette claim. Front-facing ordinary materials are unchanged where travel caps are inactive; unusually high relief can now be scaled even above cos=0.6 rather than returning an incomplete result. Five Full-HD poses per material, including active grazing yaw 1.14 and inactive horizon yaw 1.42; 25 base/auto pairs, 45 layout comparisons, 15 micro-shadow comparisons. CPU/source/evidence tests authored; compile, native GPU, catalog and visual acceptance NOT RUN.
+
+Keep CPU and both shader view fade functions, continuous substrate/anchor budget scaling, layout1 swept fallback, micro-shadow amplitude and five-pose evidence in sync. The near-horizon fallback is not the former 1.14 rad grazing pose. Do not treat authored or previous GPU tests as current hardware acceptance.
+
+### Stage 19B6 — deterministic per-grain temporal prefilter
+
+Stage 19B6: deterministic temporal-stability prefilter. Use each grain's actual minor diameter and chart footprint for its height and shading visibility; the material maximum remains only a conservative trace envelope. Smoothly attenuate grain normal and pigment by the normalized clipped upper-half ray chord near a tangent hit. Depth remains the actual admitted nearest ray hit, not a blended or invented depth. Directional micro-shadow rays use the same per-grain height and filtered chord; strongest weighted blocker wins, no additive shadow or nearest-tangent masking. CPU and MSL/GLSL parity, stable hashed identities, existing 64/32 candidate limits, no new buffer/history, no ABI or material schema change. New CPU tests and nine-pose native subpixel pan/reverse capture plus CSV; adjacent-frame HDR differences are diagnostic, not measured flicker suppression. Compile, Metal/Vulkan, catalog and visual acceptance NOT RUN.
+
+Keep per-grain height admission identical in primary and shadow rays; use the conservative global maximum only for work bounds. Preserve exact depth and canonical IDs, bounded strongest-blocker visibility and the mandatory nine-pose native return marker. Do not equate stateless prefiltering or reverse-pose equality with proven temporal anti-aliasing or a real TAA history.
+
+### Stage 19B7a — canonical temporal history admission
+
+Stage 19B7a: canonical PRISMA temporal integration for static MACRO surfaces. Track actual encoded main opaque MACRO members with a bounded order-independent CPU fingerprint of applied route, source geometry/material revisions, buffer/range identity, GPU material state and world transforms. Pass via PostFrame into the existing per-view TemporalView; reject canonical HDR history on changed membership, transform, tier, material, unknown GPU-selected frontier, deforming/overridden source or local replay. Suppress inaccurate base-plane rigid/cutout velocity overlays only for marked MACRO depth members while canonical temporal is requested, allowing the existing actual scene-depth camera reprojection instead. Existing camera cuts, depth/neighborhood/reactive confidence, history quotas and retirement remain authoritative. No extra history textures or per-grain allocations. Whole-view conservative rejection, not motion-compensated moving grain reprojection; existing FP16 history depth cannot certify microscopic receiver identity. CPU fingerprint tests and 12 native jittered temporal captures (pan, movement, material, tier, off, cut, interleaved views) with actual resolve/admission stats authored. Compile/native GPU/catalog/visual acceptance NOT RUN.
+
+Use the existing PRISMA owner; never allocate competing history. Do not equate admission with pixel-level history acceptance. Retain the conservative moving/unknown/local rejection until exact displaced previous receiver/LOD and motion evidence exist. The authored native test checks encoded resolve and CPU admission, not temporal quality.
+
+### Stage 19B7b1 — bounded rigid displaced-depth motion
+
+Stage 19B7b1 adds a bounded displaced-depth rigid motion route in canonical PRISMA. On a freshly cleared isolated scene attachment whose complete actual main-opaque command inventory consists only of one stable rigid MACRO node (up to 32 direct/canonical/CPU-MDI members), record a separate pose-free source/material/tier fingerprint and its rigid world matrix. Both prior and current proofs must match. Compose previous camera projection * previous world * inverse current world and use that same matrix for the existing actual depth-derived motion vectors and prior-depth validation. Suppress conflicting object overlays for this exclusive route and disable the jitter-only neighborhood depth rescue / previous sky acceptance during mapped motion. No new GPU texture, pass, shader ABI size or per-grain state. Moving isolated source retains history; mixed or uncertain scenes, local replay, scale/shear, material/LOD change and camera cut retain conservative rejection. CPU displaced-point transform oracle and native translated/rotated/mixed/interleaved-view admission fixtures authored; compile, GPU, catalog and visual acceptance NOT RUN.
+
+Preserve complete exclusive source ownership and exact per-view prior stamp gating. The same previous receiver projection must feed both motion and temporal expected depth. Never apply the moving-node matrix to an unproven mixed depth attachment. Do not equate encoded admission with actual GPU velocity readback or exact previous grain identity.
+
+### Stage 19B7b2a — native receiver identity producer
+
+Stage 19B7b2a: opt-in native-centre temporal receiver producer (AIVERSE_MACRO_TEMPORAL_RECEIVERS=1). Reuse sealed actual main-opaque CPU-selected commands and existing MACRO native-centre model shader with identity crop. Rigid opaque model-only scene, up to 32 sources, <=1920x1080 pixels by area and <=32 Mi raster sites (conservative member*pixel budget); reject GPU-selected, custom, translucent, unsupported or incomplete sources and duplicate identities. PRISMA size cache owns one RGBA32F current metadata target (16 bytes/pixel), reuses scratch depth; no separate history texture. Metadata is replay depth, exact low/high owner words, ordinary/analytical route state. Synchronous PostFrame borrows frame-local owner->stable entity/node/model/primitive/range key, pose-free revision and world transform, tagged with exact view/fence/frame/extent and original native depth. CPU decoder checks coverage, two ULP native depth agreement, integral owner words and route; matching previous source compares stable key/revision, not transient owner. The production temporal resolver reports encoded publication only; previous pixel identity, local history rejection and multi-object GPU motion consumer remain pending. CPU contract tests and native two-owner readback/depth oracle authored. Build, native GPU, catalog and visual acceptance NOT RUN.
+
+Require complete selected command inventory, exact borrowed native-depth/fence/view/extent, bounded source table and opt-in owner. Preserve selected replay order. Never compare raw owner tokens across frames or claim pixel-level history acceptance from the encoded publication alone. Keep source key/revision checks, native depth guard, and future per-pixel previous ownership consumer separate.
+
+### Stage 19B7b2b — receiver-aware temporal resolve
+
+Stage 19B7b2b: opt-in receiver-aware canonical HDR temporal resolve, no second colour history. One extra RGBA32F validated receiver history per admitted view (stable output grid, native D32 depth, exact previous owner words and route), written after use. CPU bounded mapping of up to 32 actual current/prior stable source keys and pose-free revisions to previous rigid receiver projections, independent of frame-local owner order. GPU reconstructs actual displaced native depth texel point, computes per-receiver velocity in the canonical resolve (not an exported motion texture), maps previous HDR taps to their prior owner words, rejects unknown/mismatched owner or route, out-of-bounds/background and prior FP32 depth mismatch. Current bilinear mixed-owner footprint rejects history; no jitter neighborhood depth rescue or cross-owner sharpening in this mode. Material/LOD revision change rejects only that source when remaining mappings valid. Same existing HDR colour ping-pong and per-view cut/resize/retirement, optional metadata stored after consumption; owner history included in memory accounting, total per-view history quota 32 B/px, <=4 live receiver histories. Native 1:1, no DoF/shutter blur/raster supersampling on this optional route, existing producer limits/flag and conservative fallback retained. CPU mapping/quota tests and native independent mixed rigid motion, actual local cold-HDR equality on edited source, view/cut/opt-out readback fixtures authored. Source build, shader compilation, GPU, catalog and visual acceptance NOT RUN.
+
+Retain current/prior frame owner table matching, exact current depth guard, stable-grid previous metadata and previous owner/depth check on each tap. Never use raw owner tokens across frames. No duplicate HDR history. Keep receiver history allocation/retirement and diagnostic memory in PRISMA; preserve conservative fallback and native 1:1 gating. No claim of exported moving-object velocity or arbitrary scene support.
+
+### Stage 19B8a — compact temporal history and adaptive replay admission
+
+Stage 19B8a: lossless compact receiver temporal history and early/adaptive replay admission. Preserve raw current native RGBA32F receiver metadata; replace only verified previous receiver history with RGBA16F storing three exact numeric integer chunks (11+11+10 bits of native D32) and 2*bounded owner+routeBit, zero invalid. No depth quantization or reliance on half NaN/subnormal payloads. Validate compact source IDs 1..32 and decode prior taps before existing owner/route/depth checks. Private metadata 8 B/px instead of 16; total camera-private history quota 24 B/px instead of 32. Existing certified exclusive rigid route bypasses full native replay even with multi-source opt-in. Before replay, reject unsupported output scale, local tile/raster SSAA, motion blur/DoF, quotas, live-view cap, preflight failure, unsupported capabilities and known adaptive memory pressure. Scoped GPU hysteresis counts only distinct fresh completed view queries: two samples >=1.25*authored target suspend extra replay, four <=0.8*target recover; no synthetic timing and no default enablement. Existing canonical fallback and fence-retirement preserved. CPU bit-roundtrip and governor tests, native actual half readback exact D32 bits, isolated bypass and quota fixtures authored; source build, shader compile, native GPU, catalog and visual acceptance NOT RUN.
+
+Keep raw current metadata separate from compact verified history. All depth chunks are exactly representable half integers, not quantized float depth. Bound owner tags and validate every previous tap after decoding. Do not equate replay admission, estimated bytes or governor state with measured GPU savings; require native half readback and completed scoped timing evidence. Do not broaden RHI typed render-target support as an implicit dependency.
+
+### Stage 19B8b1 — native receiver MRT
+
+Stage 19B8b1: experimental native receiver MRT (AIVERSE_MACRO_TEMPORAL_RECEIVERS=1 plus AIVERSE_MACRO_TEMPORAL_MRT=1). Homogeneous RGBA16F scene colour and compact current receiver metadata share the actual native depth attachment and the original sorted opaque direct geometry sequence. The fragment-only permutation leaves vertex source and PBR colour expressions unchanged, writes exact packed depth/owner at every return, retains programmable depth only for modes 2–4 and ordinary fixed-function depth for 0/1. Preflight every supported source and permutation; preserve checked source order/ranges, commit actual command provenance only after complete encoding. On partial failure clear native colour/depth and continue normal renderer then legacy replay; no partial receiver publication. PRISMA same size-cache role switches raw FP32 replay vs compact FP16 native MRT with fenced retirement; temporal store/resolve decode the current format and keep prior history interoperable. Isolated rigid fast path still bypasses both. Initial gate: complete model-only rigid opaque direct scene, authored tier caps, no instancing/MDI/GPU selection/auto detail/geometry clusters/conflicting G-buffer or custom passes. No separate geometry replay on successful native path; one extra attachment, existing receiver history store retained. At Full HD current+prior compact metadata and HDR ping-pong total 63.28 MiB (known image bytes, not total VRAM), vs 79.10 for compact-history replay. Shader source tests for modes 0–4 and native mixed motion HDR/depth/owner parity plus fallback/format transition fixtures authored. Compile, native GPU, catalog and visual acceptance NOT RUN.
+
+Do not treat the direct-only admission as arbitrary scene support. Require complete actual selected source order and checked encoding before committing metadata. On partial native failure clear the freshly owned colour/depth transaction and run the original path; no partial provenance. Keep native metadata compact, ordinary fixed depth unchanged, and the same PRISMA cache/history owner. Preserve replay fallback and per-view scoped GPU admission. Require actual GPU readback and native parity, not a claimed measured speedup.
+
+### Stage 19B8b2 — native CPU-instanced receiver MRT
+
+Stage 19B8b2: extend experimental native receiver MRT to actual CPU-instanced direct batches. Share the original sorted contiguous batch boundaries and instance limit with the ordinary renderer; certify exact geometry/ranges, rigid members and homogeneous material grouping, reject rather than regroup. The existing per-instance 144-byte U0 lod.z (unused when material palettes are excluded) transports exact compact owner IDs 1–32 through existing flat varyings; route is common per batch in U7. No new vertex outputs, mesh, texture, U0 stride, or per-instance GPU allocation. Preflight every source and native permutation, issue one checked indexed draw per original batch, publish one source/ordinal per member and actual batch/draw counters only after all batches succeed. Failure clears native colour/depth and returns to ordinary rendering/replay. MDI, GPU-selected ICB/STRATA, automatic detail, nonrigid or ambiguous geometry remain unadmitted. Source shader tests now cover 1 and 32 instances and existing GLSL/SPIR-V compile checks; native oracle authors real same-primitive/material two-instance HDR/depth and per-pixel stable owner parity against raw replay, independent motion, actual instance statistics and MDI fallback. New compile, GPU, performance and catalog results NOT RUN.
+
+### Stage 19B8b3 — native CPU MDI receiver MRT
+
+Stage 19B8b3: native receiver MRT for one deterministic homogeneous same-Model CPU MDI group (max 32 members, actual primitive-run threshold, modes 0–2). The ordinary cache-miss and native paths share the ordered CPU command packer; exact firstInstance, instanceCount, vertex/index ranges and primitive order preserved. Native uses the existing snapshot-on-update indirect buffer and real RHI multi-draw submission, not per-source draws. Native receiver route is compiled as a literal, eliminating U7 and avoiding Metal buffer 8 conflict with ICB PBR argument textures. Metal admits only marked homogeneous RGBA16F two-target receiver permutations; stale U7 snapshots no longer overwrite the PBR fragment argument table. Complete transaction publishes per-member identity, actual indirect and instance counters after success; failure clears scene colour/depth then resumes original renderer/replay. Multi-group, cross-model, adaptive/palette/VT/height, GPU-selected paths remain fallback. Authored source checks and native 16-run/32-member mixed motion HDR/depth/owner/readback parity with actual MDI counters. Pooled Metal mandatory evidence; Vulkan capability-conditioned. Build/shader compile/Metal/Vulkan/catalog NOT RUN.
+
+### Stage 19B8b4 — mixed CPU groups and height MDI
+
+Stage 19B8b4: native compact receiver MRT consumes a bounded ordered sequence of direct, CPU-instanced and same-Model CPU MDI groups. The ordinary and certified scans share exact compatibility predicates, group cap and primitive-run threshold; native preflight rejects any unsupported member/group without regrouping, and stages one immutable command list per MDI group. firstInstance is local to its original instance array; owner remains frame-local per source. Reuse snapshot-on-update indirect buffer with separate submissions, commit counters/source table only after complete encoding. Existing Metal PBR argument table now exposes resident height tex13 at ID 26 for modes 3/4, with mutually exclusive direct texture declaration, explicit fragment residency and mandatory PBR ICB pipeline. GPU-authored ICB refuses these CPU-only permutations. No extra texture/mesh, U0 stride or receiver-history change. Authored two-group 32-member height/composite case and 19-member mixed direct/instanced/composite MDI case, native HDR/D32/source/motion and actual submission-count oracles, strict capability-specific evidence. Adaptive/palette/VT/cross-model MDI, automatic detail, GPU-selected and nonrigid sources remain fallback. Build, shader compiler, Metal/Vulkan, performance and catalog NOT RUN.
+
+### Stage 19B8b5 — GPU-selected STRATA receiver MRT
+
+Stage 19B8b5: extend native receiver MRT to Vulkan GPU-selected STRATA. Share the exact ordinary pass/pose/material/source-revision packet admission, borrow the existing guarded GPU-authored indirect buffer and capacity unchanged, and bind one original source instance with frame-local owner. Do not read back, reconstruct or reselect the GPU cut; validate command extent/budget and reject ambiguous CPU grouping of a packet. Commit actual GPU submission counters/provenance only after complete transaction; no estimated triangle count. GPU frontier identity is not stable geometry: mark its source current-only even if a persistent entity ID exists; allow transient ordinary sources in the same STRATA transaction as current-only. Stable ordinary receivers still map independently, but current-only sources never map in either temporal direction; canonical fallback remains uncertain. GeometryScene retains persistentId=0 and existing selector/lifetime ownership. Authored CPU mapping regressions and Vulkan real pooled metadata/guarded compute parent-to-leaf, native HDR/D32/owner parity, cold-colour rejection, stable neighbor history, and wrong-view fallback; asynchronous cut readback diagnostic only. Metal STRATA GPU draw not supported by existing route, GPU ICB/automatic detail and adaptive/cross-model CPU selection remain fallback. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 19B8b6a — native GPU ICB base receivers
+
+Stage 19B8b6a: first native Metal GPU-authored ICB receiver integration for existing homogeneous rigid opaque base-material groups beside analytical CPU MACRO surfaces. Preserve the actual GPU-encoded token prefix/member order, followed by the same sorted CPU routes; reject any unresolved GPU single, overlapping CPU batch, heterogeneous/graph/VT/material palette/LOD group or failed ticket. Pack unique compact owner in the existing CPU-authored GPU instance snapshot lod.z (144-byte stride) only for opted-in bounded views. Validate source commands and exact owner mask, execute the original GPU ICB with its GPU_INSTANCE_BUFFER native MRT PBR pipeline, never expand into per-source CPU draws. Metal rejects CPU/height permutations and missing owner masks; consumed native tokens cannot rewrite in-flight uniforms/arguments during fallback (ordinary renderer uses its existing failure route). GPU ICB sources are current-only; stable CPU MACRO receivers retain independent history. No new persistent GPU allocations. Authored CPU owner-lane tests and a separate explicit physical Metal fixture comparing actual ICB prefix HDR/depth, unique owner readback, mixed-history rejection and opt-out; mandatory evidence parser marker. Active MACRO materials themselves are still excluded from GPU ICB; fused grain/height modes, heterogeneous/per-command ICB, GPU single route, automatic detail and cut-history certification remain future work. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 19B8b6b — fused MACRO GPU ICB
+
+Stage 19B8b6b: explicit AIVERSE_MACRO_GPU_ICB=1 enables homogeneous rigid built-in MACRO materials in the original Metal GPU-authored ICB route. Physical mode 1=colour, 2=grains, 3=height, 4=composite, retaining logical MACRO1–3. Existing GPU instance record and command token are unchanged. Shared exact material profile/normal/height/revision checks, fixed source ranges and live homogeneous resource ticket; no per-command PBR/VT, GPU LOD, automatic detail, graph or custom/deformed sources. Shader mode tag and shared U6 contract (48/112 bytes) enforce correct GPU-instance PBR argument variant. Height uses original resident linear RGBA8 chart at argument ID 26; explicit residency, no new textures. Native MRT preserves original token/member order, compact owner and actual physical mode. Source argument attachment for scratch provenance requires explicit fused certification and one fixed range; selected GPU receiver histories remain current-only. Protected consumed tokens cannot overwrite in-flight argument buffers on fallback. Real Metal fixture extended for all four modes, CPU/GPU ordinary/native HDR/D32 parity, actual token counters, owner and independent history checks, positive relief and disabled route. CPU ABI and source-provenance regressions plus strict evidence markers. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 19B8b7 — automatic native receiver detail
+
+Stage 19B8b7: one shared native/ordinary batch screen mask and analytical eligibility, original full-view resolution/metric projection, union over all actual members. Base/colour retreat retains opt-in native receiver MRT if a MACRO-capable material is present, and mode changes cannot match old receiver mappings. Fixed-range homogeneous Metal GPU ICB can select all physical modes including deliberate Base when mask=0; reject accidental base shader downgrade. CPU portable STRATA aliases use their actual selected primitive bounds and borrowed source proof, current-only history because index offsets may be reused across cuts; Vulkan GPU-selected STRATA and unknown LOD retain authored detail conservatively (no readback or CPU cut selection). Authored approach/retreat and physical ICB four-tier regressions, CPU mask/admission tests and strict evidence. Existing rigid fast path, quotas and unsupported-route fallback retained. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 19B8b8 — MACRO Focus (far defocus)
+
+Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. The default follows submitted MACRO detail and centre D32. At close range the focal plane tilts about the camera horizontal axis. Outside the protected focal interval, the automatic circle of confusion grows gradually with metric separation and approaches its aperture limit in the far background. Full-frame overview remains sharp once the vertical half extent at focus reaches 18 cm. Set `AIVERSE_PRISMA_MACRO_FOCUS=0` to disable the default, or supply explicit per-view settings. Authored DoF and tilt-shift retain priority.
+
+```cpp
+// Per LENS/PRISMA view; global opt-in is not required for this override.
+Prisma::MacroFocusSettings focus;
+focus.maxBlurPixels = 18.f;          // 0..24 native pixels
+focus.strength = 1.f;
+focus.autofocus = true;              // current centre D32, target fallback
+focus.focusDistanceMetres = 0.f;     // >0 sets fixed camera-space focus
+focus.sharpRangeFraction = .20f;
+focus.minSharpRangeMetres = .002f;
+focus.fullBlurHalfHeightMetres = .02f;
+prisma.setViewMacroFocus(viewId, focus);
+// focus.enabled=false disables that view even if the global flag is set.
+```
+
+### Stage 19B8b9 — MACRO autofocus adaptation
+
+Stage 19B8b9: per-view GPU MACRO autofocus adaptation. Optional checked 1x1 RGBA32F ping-pong stores filtered and current metric focus plus filtered tier radius cap; no runtime readback. Default responseSeconds=.15 (0 stateless, 2 max), exponential time response, 100 ms delta cap and 2 s idle reset. Current and filtered focal planes both protected; radius can ramp up but never exceed the current tier cap. Fixed focus, disabled/failed/skipped passes, explicit cuts, resize, changed depth projection and unsupported RGBA32F do not reuse old state. Fenced retirement and per-view memory accounting; no changes to canonical colour/D32 history or geometry. CPU policy and actual native 1x1 readback/transition/interleaved-view/cut/opt-out fixtures authored; strict native evidence requires actual adaptation PASS, unsupported devices retain stateless runtime fallback but cannot certify this feature. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::responseSeconds` sets the optical time constant. Set it to `0` for the original stateless autofocus. `macroFocusMeterEncoded` reports the committed 1x1 meter; `macroFocusHistoryUsed` reports encoded prior-state use, not a measured depth. `macroFocusHistoryForDiagnostics` returns a borrowed per-view handle only for an admitted frame; runtime never reads it back.
+
+### Stage 19B8b10 — MACRO autofocus spot
+
+Stage 19B8b10: foreground-biased nine-probe MACRO autofocus spot in the existing 1x1 GPU meter. Default autofocusSpotPixels=3 native pixels, integer 0..8, zero is centre-only; bounded to distinct pixels on tiny targets. Keep valid nearer centre; otherwise choose second-nearest valid D32 sample, rejecting a lone nearer off-centre hit and sky/invalid samples. If no eligible sample, use the existing camera target. Same jitter UV as native meter. At most eight extra depth fetches total per metered view per frame, no additional pass, texture, history bytes or runtime readback. Spot-spacing changes cold seed; far-only gather protects the selected current and filtered planes; when the centre is farther than a supported near edge it can intentionally blur. Stateless/unsupported meter remains centre-only. CPU spot oracle and actual near-edge versus far-centre native readback, raw HDR/D32 parity, and radius-change reset fixtures authored with strict evidence. Source anchor and manifest structure checked; native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::autofocusSpotPixels` sets native pixel spacing (0 = original centre-only meter; default 3). `PrismaStats::macroFocusSpotPixels` reports the encoded spacing, zero for disabled/stateless fallback. The effect remains optional, native-size HDR only, and independent of MACRO geometry selection.
+
+### Stage 19B8b11 — MACRO adaptive disk bokeh
+
+Stage 19B8b11: deterministic equal-area golden-angle far bokeh in existing MACRO focus gather. MacroBokehMode LegacyRings=0 (24 taps), UniformDisk=1 (24 taps), AdaptiveDisk=2 (default, 24 to 48 taps). Second rotated 24-site group ramps by smoothstep at native CoC radius 8..16 px, not a hard weight switch; disk onset blends from the sharp copy at .25..1.25 px. Clipped disk rejects outside taps and renormalizes. Snap colour sample to the actual texel before sampling jitter-adjusted D32, use actual snapped pixel distance for disk footprint reach, preserve sharp foreground, alpha and canonical HDR/D32. Legacy rings available with corrected depth alignment. No new passes, textures or history; additional per-pixel cost bounded by 24 extra depth/colour taps at large radius. CPU disk area/moment/ramp checks and native matched checker, independent repeat, isolated far highlight and sharp foreground captures authored, strict evidence updated. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+Set `Prisma::MacroFocusSettings::bokehMode` to `macro::MacroBokehMode::LegacyRings`, `UniformDisk` or `AdaptiveDisk`. `PrismaStats::macroFocusBokehMode` and `macroFocusBokehTapLimit` report the encoded policy and upper bound, not measured per-pixel work. Current depth-aware gather is a bounded artistic far-defocus approximation, not physical aperture scattering or an upscaled/transparent-depth solution.
+
+### Stage 19B8b12 — MACRO bokeh budget
+
+Stage 19B8b12: resolution/quality-aware MACRO adaptive disk budget and precomputed aperture coordinates. Automatic default: High up to FHD 48 taps max, above FHD through UHD 24, above UHD 12; Medium up to FHD 24, above FHD 12. Small radius <=3 px uses 12 even sites, odd sites fade in at 3..6 px where admitted, rotated extra group 8..16 px where admitted. MaximumQuality override preserves 24/48 sampling at any extent, Economy caps at 12; explicit LegacyRings/UniformDisk stay 24. Static 48-point equal-area table shared numerically by C++ and shader, removing disk per-tap trig and radial sqrt. Reuses existing uniform lanes, passes, textures and history. Preserves native colour/depth pairing, foreground rejection and normalized weights. Stats report encoded maximum, not observed GPU samples or time. CPU policy/geometry tests and actual native matched economy/max checker fixture authored; optional AIVERSE_MACRO_BOKEH_BUDGET_REVIEW=1 adds real FHD and 4K captures. Fixed prior fixture's invalid Capture field reference. Source structure checked; native build, shader compilation, physical GPU and catalog NOT RUN.
+
+Use `Prisma::MacroFocusSettings::bokehBudget = macro::MacroBokehBudget::Automatic` (default), `MaximumQuality` or `Economy`. Budget is deterministic from native pixel area and PRISMA quality; no timing feedback or measured speedup is claimed. Native lens radius is still in pixels, capped at 24. The 4K High upper bound drops from 48 to 24 non-centre taps, not from 48 to 24 measured milliseconds.
+
+### Stage 19B8b13 — MACRO bokeh scoped GPU governor
+
+Stage 19B8b13: opt-in MACRO lens Automatic bokeh now consumes fresh distinct scoped whole-view GPU timings through existing Prisma::acceptViewGpuTiming, with authored bokehTargetGpuMs default 16.67 (0 disables, positive clamped 4..50). Native extent/quality ceiling remains authoritative. Lower one step 48->24->12 after three consecutive samples above 115% target; raise one step after twelve below 80%, four accepted-sample cooldown after either transition. Deadband clears streaks, duplicate tokens do not advance, gaps/stale/invalid samples clear streaks and hold current cap; cold seed baselines existing sequence, no timing initially retains extent budget. Explicit maximum/economy/legacy/uniform bypass; fixed-focus and autofocus share only the CPU policy, not history. Per-view state commits only on successful gather, invalidated on skip/cut/resize/policy change, retired with view. Freshness requires nonzero completed fence at host readout within 8 completed-fence increments; not actual query submission age. No CPU timing fallback, nested queries, new shader uniforms or GPU allocations. CPU hysteresis/guard tests and actual native renderer integration with injected synthetic timing values on real fences authored. Stats distinguish extent ceiling, effective cap, fresh consumed whole-view timing and pressure limitation, not measured bokeh cost. Native build, shader compilation, physical GPU and catalog NOT RUN.
+
+`Prisma::MacroFocusSettings::bokehTargetGpuMs = 16.67f` targets total scoped view GPU work, not the lens alone; `0.f` restores extent-only Automatic. Only already completed host-fed samples participate. After a successful pass, `macroFocusBokehCeiling`, `macroFocusBokehTapLimit`, `macroFocusBokehTimingAdaptive`, `macroFocusBokehTimingUsed`, `macroFocusBokehTimingLimited` and `macroFocusBokehGpuMs` describe actual encoded policy and the newly consumed sample, if any. Changes are discrete and hysteretic, not cross-faded between quality caps. Without fresh timing an existing reduction is held until valid recovery or reset.
+
+### Stage 20A — material-specific microstructure
+
+Stage 20A: material-family authoring defaults and real directional synthetic appearance. Nine explicit v1 presets (sand, stone, wood, brushedMetal, polishedMetal, glass, concrete, fabric, rust) expand into existing MaterialProfile geometry/appearance parameters, overridden by explicit authored fields. Smooth glass/polished metal default to Off; no transmission, metallic, roughness or other PBR override. Add Isotropic/FibresU/FibresV/BrushedU/BrushedV appearance patterns, 8x or 32x along the canonical metric chart axis, conservative shortest-axis footprint fade, stable seeds and unchanged legacy isotropic field. CPU, GLSL, MSL use identical power-of-two coordinate scaling; U6 keys.y low 8 bands, next 8 pattern, existing 48/112-byte ABI, analytic layout remains keys.w. Material equality/hash include pattern; receiver/temporal signatures consume the existing material hash. glTF extras and C++ material-library validators accept preset and appearance.pattern; actual normal/height/PBR admission remains. Wood gallery uses directed colour. This is colour morphology, not explicit fibres, pores, scratches, anisotropic BRDF, woven yarn geometry or glass micro-optics; Studio editor controls and those geometry/optical routes remain pending. CPU parser/preset/packing/coordinate/filter tests and native directional A/B/repeat/D32 oracle authored. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"wood","tileMetres":[0.30,0.15],
+ "appearance":{"pattern":"fibresU","strength":0.55}}
+```
+
+| Preset | Existing geometric route | Appearance morphology |
+|---|---|---|
+| sand | Granular, packed faceted grains | Isotropic grain-local pigments |
+| stone | Normal-derived height, cap 2 | Isotropic mineral-like colour field |
+| wood | Normal-derived height, cap 2 | FibresU |
+| brushedMetal | Colour only, cap 1 | BrushedU |
+| polishedMetal / glass | Off | Existing PBR only |
+| concrete / rust | Granular | Isotropic |
+| fabric | Colour only, cap 1 | FibresV |
+
+Explicit authored mode, metric scales, grain and appearance parameters override preset defaults. `tileMetres` remains required for enabled profiles. Preset dimensions are artistic starting values, not measured physical material constants. Orientation is along the existing canonical UV axes; arbitrary direction maps, geometry-specific fibres/pores/fractures, layered wetness/coating, and transmission/microfacet refinement are future work. MACRO1/2/3 remain common logical detail tiers, not material family names. No new mesh, persistent element, texture, UBO size or rendering pass.
+
+### Stage 20B — analytical fibre segments
+
+Stage 20B: bounded analytic fibre segments in existing MACRO3 geometry. Grain layoutVersion=5 aligns the major axis with metric chart U, 6 with V. Each is a seeded tapered upper-half ellipsoid with cell-contained footprint, authored length in min/maxDiameter, transverse aspect sampled [minAspect,min(.25,2*minAspect)] with valid minimum .02.. .25; max length <= cell, existing height envelope. New layouts skip facet clipping (3/4 only). Existing ray intersection yields actual depth/normal, standalone and normal-derived substrate composite, stable IDs/pigment, short-range directional visibility from the same shapes and existing 64/32 candidate caps. Coarse admission and footprint fade use transverse width, not length. Existing U6 keys.w and 48/112-byte ABI; no new geometry buffers, texture allocations, passes or ECS state. Wood preset now expands to Granular cap 3/layout 5 with normal-derived substrate; fabric remains colour-only pending weaving. Studio explicit layout 5/6 and appearance pattern editing exposed, typed native patch validation extended. Preset expansion/selection UI still pending. Reference explicit-point sampler retains its distinct historical surfaceId/64-bit namespace, adds aligned bounded morphology (not exact native point/depth parity). Authored CPU ray/shape/filter/anchor/secondary/ABI and native standalone/anchored U/V/repeat/local/portable STRATA evidence; Studio tests authored. This is finite fibre segments, not continuous curved fibres, bundles or woven topology. Native compilation, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"wood","tileMetres":[0.30,0.15],
+ "grain":{"layoutVersion":5,"cellMetres":0.0012,"minDiameter":0.0008,
+ "maxDiameter":0.00114,"minAspect":0.1,"maxHeight":0.00009},
+ "appearance":{"pattern":"fibresU"}}
+```
+
+In layouts 5/6, diameter fields mean **long-axis length**, not fibre width. Actual transverse width is length times the sampled aspect ratio. U/V are canonical authored metric chart directions. Switch both geometry layout and appearance pattern independently as needed. Continuous normal-derived substrate is retained with a compatible resident chart; legacy layouts 1–4 retain their original meaning. Existing source coverage and positive-ray depth bound remain; no new silhouettes outside the source triangle. No authored yarn crossings, bent or multi-cell fibres, directional BRDF, or new physics.
+
+### Stage 20C — porous microstructure and snow foundations
+
+Stage 20C: analytic porous rims in existing MACRO3 positive-depth geometry. Grain layoutVersion=7 subtracts a central elliptical cylinder (normalized radius .45) from the bounded upper ellipsoid. Exact ray interval subtraction selects the nearest solid piece for the primary ray and first solid piece for secondary light rays; inward wall normals are geometric, cavity floor remains original base or compatible substrate. This is negative relief relative to the raised rim, NOT depth behind the original mesh, holes through objects, free-form crack networks or arbitrary signed depth. Own-cell microshadow exclusion remains for surface hits; cavity floor can see rim occlusion, but full self-shadowing and multi-bounce cavity optics are not certified. Shape remains cell-contained with bounded height, existing 64/32 primary/secondary candidates, rim-width footprint/admission filtering and existing 48/112-byte GPU ABI. Explicit point/surfel reference cannot model cavities and falls back to aggregate instead of emitting a false solid. Added porousStone, porousConcrete, leather and snow, packedSnow, frost, ice presets; loose snow and frost are distinct granular proxy profiles, packed snow uses normal-derived relief, smooth ice defaults Off so PBR owns optics. Snow presets do not override base colour, roughness, transmission or scattering. Hexagonal plates/columns, six-arm dendrites, snowflake instances and snow optics are next stages, not delivered here. Studio shape layout 7 exposed. CPU interval/shape/normal/filter/ABI/parser and Studio tests plus native pore floor/rim, repeat, standalone/anchored, local, STRATA and loose snow aggregate fixtures authored. Full native compilation, shader compiler, physical GPU, Studio and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"porousStone","tileMetres":[0.30,0.30]}
+```
+
+```json
+{"version":1,"preset":"snow","tileMetres":[0.12,0.12]}
+```
+
+The new presets are optional authoring defaults; all metric values are illustrative starting points. Their optics remain in the existing PBR material. Snow/frost are not a new physics system, nor a renderer for airborne particles. The future crystal morphology should use the same deterministic, metric shape contract for surface crystals and, through a shared bounded evaluation interface, independent SpectraFX snowflake particles. Keep state/accumulation, melt and transport in genre-independent world/nature/terrain systems, not in presentation MACRO. Do not equate faceted aggregate proxies with sixfold crystalline morphology. Existing modes, presets and layout 1–6 retain their meanings.
+
+### Stage 20D — crystal and snowflake microgeometry
+
+Stage 20D: analytic hexagonal crystals and sixfold branched snowflakes. Layout 8 is a hexagonal prism, layout 9 is a central hexagonal prism plus six radial stems and twelve side branches (19 convex components). Exact clipped ray intervals choose the last exit for a primary ray or first entry for a light ray. Component chord is conservative for edge filtering, not integrated union coverage. Stable seeded lengths and a seeded material-chart rotation preserve sixfold symmetry within each flake. Shapes fit the existing bounded circular cell footprint and positive height envelope. Layouts 8/9 require minAspect=1; branch-width admission and fragment filtering avoid generating unresolved flakes. Shared normalized C++ shape contract is independent of scene/particle state; GLSL/MSL implement the same shapes and existing 64/32 primary/shadow candidate caps. Broad-phase slab rejection precedes piece clipping. No new mesh, GPU buffer, texture, pass or ABI. Explicit point/surfel reference falls back to aggregate for these non-ellipsoid shapes. Frost now uses hexagonal crystals; iceCrystals and snowflakes presets added, distinct from loose/packed snow and smooth ice. PBR optical parameters are unchanged. Studio layout 8/9 validation and explicit editing exposed. Airborne snowflakes, true volumetric ice optics, snow accumulation, and physically simulated crystal growth are not implemented. Authored CPU interval, symmetry, branch-gap, orientation, shadow, anchor, ABI, preset and Studio tests plus native hex/flake depth-gap, repeat, standalone/anchored/local/STRATA fixtures; full native build, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"snowflakes","tileMetres":[0.12,0.12]}
+```
+
+```json
+{"version":1,"preset":"iceCrystals","tileMetres":[0.12,0.12]}
+```
+
+Layout 8 uses the normalized regular hexagonal footprint (apothem 0.8), thickness from the existing maxHeight. Layout 9 uses the same hexagonal family for a central hub (apothem 0.20), stems and paired branches; the two seeded length parameters are shared by all six arms, preserving symmetry rather than independently perturbing each arm. The normalized shape coordinate convention is xy within unit radius and z in [0,1]. Existing diameter/cell values describe physical size, not screen pixels. At most 19 convex pieces are clipped per admitted crystal candidate, after a common slab broad phase; existing 64/32 candidate limits are not timing guarantees. Intersections retain the source triangle coverage and ordinary PBR integration. Use `snow` for aggregate granules, `packedSnow` for compact height relief, `frost` for small hex crystals, `iceCrystals` for larger plates/columns, `snowflakes` for settled branched crystals, and `ice` for base optical material. The grain profile's minAspect must equal 1 for 8/9 so that metric sixfold symmetry is not silently distorted. Shape lengths and sizes are illustrative artistic defaults, not measured snow crystal growth laws.
+
+`MacroCrystal.h` defines a reusable normalized ray-shape contract without ECS or particle state. A future SpectraFX adapter must supply per-particle orientation, size, thickness, seed and coverage policy. The present feature does not render airborne snowflakes or provide transmission/subsurface scattering or accumulation/melt simulation.
+
+### Stage 20E — optical microfacet refinement
+
+Stage 20E: independent optical microstructure for opaque PBR MACRO materials. AppearanceProfile adds roughnessVariation and anisotropy, each 0..1 and default 0. Packed into the formerly unused high two bytes of U6 keys.y; low band/pattern bytes, tier/layout and 48/112-byte ABI unchanged. Optical-only materials can select the existing appearance route even at zero albedo strength. Coherent metric, independently salted, single-band roughness field uses the authored firstScaleMetres and pattern axis scaling; signed variation is bounded by symmetric headroom around the existing roughness in [.045,1], then the original specular anti-aliasing runs. Anisotropic GGX direct-sun lobe with bounded alpha axes and height-correlated Smith masking smoothly blended from the legacy masking as strength increases; transformed UV axis reconstructed from source position/UV derivatives and projected onto final shading normal. Brushed/Fibres V chooses V, other patterns U. Optical fields fade with the existing conservative physical footprint, retain source derivatives and widen the field footprint for analytic hits. Directional appearance is not an explicit cut scratch or normal perturbation, and does not change depth. Local-light/environment BRDFs remain isotropic; they receive the refined scalar roughness. No added specular lobe, new mesh, texture, pass or GPU buffer. Existing F0, PBR ownership and depth admission remain. Defaults set in brushedMetal, wood and fabric; smooth glass/polished metal/ice stay unchanged. Parser, native library and Studio explicit fields updated; material hash/equality include optics. CPU, source/shader, native optical-only U/V, no-sun, roughness, depth, composite and STRATA checks authored. Full engine, shader compilation, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"brushedMetal","tileMetres":[0.20,0.20],
+ "appearance":{"strength":0,"pattern":"brushedU","firstScaleMetres":0.00008,
+ "roughnessVariation":0.45,"anisotropy":0.8}}
+```
+
+The base metallic-roughness material still owns albedo, metallic, Fresnel and roughness. MACRO adds a resolved, achromatic spatial variation to that roughness; the brush pattern stretches its correlations along the material UV axis rather than along screen pixels. Both optical controls are independent of colour strength. Positive values are quantized to UNORM8; values below half a step encode zero. No optical detail is drawn when the band cannot be resolved. The direct-sun GGX distribution narrows along the pattern axis and widens across it, with bounded roughness axes. The legacy direct specular term is replaced, not added twice. The direct lobe transitions continuously from legacy masking toward correlated Smith masking; physical energy conservation for a complete anisotropic BRDF/IBL is not certified. Local lights and indirect illumination are still isotropic. The new implementation has no carved scratches, independent scratch depth, transmission, snow multiple scattering or new environment convolution. The existing rigid opaque normal-map admission and unsupported-path fallback remain authoritative.
+
+### Stage 20F — resolved dielectric micro-optics
+
+Stage 20F: resolved dielectric micro-optics on the existing opaque MACRO PBR path. AppearanceProfile adds dielectricIor (0 legacy, 1..2.5 authored) and diffuseCoupling (0..1), packed into U6 keys.z bits 8..15 and 16..23; tier remains low 8, reserved top byte stays zero, 48/112-byte ABI unchanged. IOR is quantized to 255 valid codes with 0 disabled. Micro-optics-only materials admit the existing appearance path at zero albedo/roughness/anisotropy strength. Conservative source or widened analytic-hit metric footprint fades the correction to the original PBR at unresolved scales. Dielectric F0 uses ((IOR-1)/(IOR+1))^2; exact unpolarized air-to-dielectric Fresnel corrects the existing direct-sun Schlick lobe only for the dielectric fraction. Existing ambient/local-light/SSR approximations use the adjusted scalar F0 where already supported by admission, not a new BRDF or new capture. Optional diffuse coupling multiplies existing direct diffuse by a bounded incident/exit interface transmission factor, bypassing the authored thin-sheet and legacy SSS paths. No added light or volumetric scattering, no background read or transparent refraction, no depth/normal/alpha change. Shared CPU two-medium Snell/Fresnel/TIR and Beer-Lambert reference utilities are available for a future optical transport route; they are not yet a transparent renderer. Snow, packedSnow, frost, iceCrystals and snowflakes opt into illustrative ice IOR 1.31 and bounded coupling; frostedGlass is a new explicit opaque surface proxy with IOR 1.50 and micro-roughness. Existing glass/ice/polishedMetal Off defaults preserved; transparent and incompatible SSS/graph paths remain original PBR. Native parser/Studio fields, hashing, CPU/source/native fixtures and strict evidence updated. Full engine, shader compiler, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"iceCrystals","tileMetres":[0.12,0.12],
+ "appearance":{"dielectricIor":1.31,"diffuseCoupling":0.65}}
+```
+
+`dielectricIor=0` keeps the legacy dielectric normal-incidence reflectance 0.04; a positive value in [1,2.5] is a local resolved microstructure interface, NOT an intrinsic far-LOD optical replacement. `diffuseCoupling` is a fractional attenuation of the original direct diffuse term, not diffuse transmission into the scene. The correction fades over footprint/firstScaleMetres 0.125..0.5. Fully metallic materials retain their metallic reflectance and have no diffuse term. IOR does not introduce scene-color refraction or a transparent route. The existing MACRO admission still requires a compatible normal-mapped opaque PBR material and excludes conflicting passes. Smooth ice/glass remain ordinary PBR; use `frostedGlass` only for an explicitly opaque approximation. The reference `MacroMicroOptics.h` provides two-medium interface and absorption primitives for future bounded transmission/volume integration. No physical snow BSSRDF, full energy-conservation certification, refraction through multiple surfaces, or anisotropic IBL claim is made.
+
+### Stage 20F2 — dielectric slab transmission
+
+Stage 20F2: opt-in single-layer dielectric slab transmission for ordinary alpha-blended HDR PBR models. Independent TransmissionProfile strength, IOR, metric thickness and RGB absorption coefficients; bounded parallel-interface Snell displacement, exact unpolarized Fresnel at entry and exit, first-pass Beer-Lambert transmission and existing approximate GGX/environment/local reflection. No energy added by omitted internal reflections. Reuses Renderer3D's existing opaque HDR/color-depth snapshot and depth-restoring blit; may trigger that capture/blit and its size-cache allocations when no other consumer requested them. Separate phase-2 shader key and 32-byte U6 packet; opaque MACRO1/2/3 48/112-byte ABI, depth output and GPU ICB remain unchanged. Single-sided rigid normal-mapped nonmetallic AlphaMode::Blend, with ordinary alpha as coverage and no transparent depth-after flag. Original sorted blend/depth test retained; same-pixel opaque depth and color checked against virtual exit, 32-pixel displacement clamp, one distorted and one undistorted fallback at most, legacy PBR on failure. Current-view capture readiness reset on entry and after phase 2; no attachment feedback. Excludes low quality, non-HDR, loaded main attachments, mirrors, conflicting forward SSR/RT, local MACRO tile replacement, environment/SSS/graph/VT/dynamic GI and unsupported draw routes; no automatic transparency or shadow flag mutation. clearGlassSlab and clearIceSlab presets plus typed Studio fields. Only the opaque background is refracted, not other translucent layers, and no offscreen/world ray march, caustics, spectral dispersion, true closed-mesh thickness, or volume scattering. CPU reference, parser, source shader, native HDR color-boundary/absorption/depth/repeat/fallback and Studio fixtures authored; full native build, shader compilation, physical GPU and catalog NOT RUN.
+
+Example `aiverseMacro` block for a thin glass pane (metres and inverse metres):
+
+```json
+{"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],
+ "transmission":{"strength":1,"ior":1.5,"thicknessMetres":0.008,
+ "absorptionR":12,"absorptionG":2,"absorptionB":1}}
+```
+
+Set the owning material to ordinary Alpha Blend (not additive), nonmetallic PBR, single-sided, compatible normal map, geometric alpha coverage 1 for a fully covered sheet. Do not set the separate transparent/depth-after flag. Disable ordinary opaque shadow casting if inappropriate for glass. The preset does not silently alter these PBR flags. `clearIceSlab` uses IOR 1.31 and illustrative thickness .02 m; the old `glass`, `ice` and `frostedGlass` meanings remain unchanged. Strength 0 disables the route. IOR [1,2.5], thickness [0,1] m, RGB absorption [0,10000] m^-1; enabled slabs require normal mode and maxDetail 1. The uniform packet belongs solely to phase 2, separate from the opaque material ABI. Alpha still describes coverage, not physical transmission.
+
+For incident cosine ci and transmitted cosine ct, the authored slab path is thickness/ct, the transmitted fraction is (1-F)^2 exp(-sigma*path) per channel, and the lateral offset is the refracted exit position minus the unrefracted exit position. Internal reflected bounces are omitted. Only the displaced opaque background sample is used; test its depth against the virtual exit and cap shift at 32 native pixels, then try the undistorted sample or keep ordinary PBR. At most one existing opaque snapshot and blit per view, not per sheet. The snapshot does not contain transparent layers or off-screen geometry; sorted alpha composition is not physical multi-layer refraction. This is the first live single-slab approximation, not an arbitrary solid glass or snow volume renderer. `macroSlabDraws()` reports encoded phase-2 slab draws, not successful fragment samples or measured cost.
+
+### Stage 20G — independent surface coatings
+
+Stage 20G: one independent effective opaque surface coating (wet, dust, rust, snow). CoatingProfile separates kind, nominal coverage, optical thickness in metres and patch scale in metres from substrate geometry and appearance. Existing U6 48/112-byte ABI retained: keys.z high byte kind; keys.w low byte existing analytic layout, high bytes UNORM8 coverage, square-root-coded thickness 0..0.05 m, log2-coded scale 2^-16..1 m. Local geometry/shadow kernels mask the layout byte; coating reads the original packet. Legacy disabled packet and hash retained. Stable independently salted canonical source-chart field modulates coverage; footprint/scale fade 0.125..0.5 resolves to nominal coverage instead of removing the layer. Invalid chart precision retains nominal coverage. Coating-only route remains admitted at unresolved distances. Optical weight is coverage*(1-exp(-thickness*illustrative extinction)); fixed type-specific effective linear color/roughness/metal response blends with existing material, and suppresses substrate anisotropy/IOR coupling in proportion to coverage weight. Wet darkens dielectric base and reduces roughness without changing metal fraction; dust/rust/snow blend toward nonmetallic targets. Source-chart mask stays fixed as analytic hit UV changes; no new depth, normal, alpha, mesh, GPU buffer, texture, pass or material permutation. This is a one-coating effective PBR approximation, not a physical layered BSDF, added snow geometry, snow mass/accumulation, transparent dust layer, or arbitrary stack; active slab transmission plus active coating is rejected. Existing opaque/normal-map/conflicting-pass admission still applies. CPU, parser, packing/hash, source, native coating HDR/D32/automatic mean/composite/local/STRATA, Studio and strict evidence fixtures authored. Full build, shader compilation, physical GPU and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"wood","tileMetres":[0.30,0.15],
+ "coating":{"kind":"snow","coverage":0.65,"thicknessMetres":0.005,"scaleMetres":0.01}}
+```
+
+Coating kinds: `none`, `wet`, `dust`, `rust`, `snow`. Coverage 0..1 is a nominal area weight, not measured physical area or snow mass; zero coverage/thickness or kind none disables the route. Thickness is optical hiding power only (0..0.05 m); it does not raise source depth. The mask scale is independent from appearance.firstScaleMetres and grain diameter. At coarse footprints the layer retains its nominal coverage. Extinction constants and effective linear color/roughness targets are illustrative artistic defaults, not measured material spectra. Wet remains an approximate damp surface, not a water volume or thin-film interference model. A coating cannot be combined with active slab transmission in this version. Geometry remains owned by the substrate. To render actual snow height, flakes, coating displacement or stacked material layers, a later validated geometry/optical contract and independent world-state owner are required.
+
+### Stage 20H1 — airborne analytical crystals in SpectraFX
+
+The existing SpectraFX GPU-emitter renderer now accepts `appearance.shape`: `billboard` (legacy/default), `hexCrystal` or `snowflake`. `radius` is the world-space circumscribed radius in metres; `crystalThicknessRatio` is full thickness divided by radius (0.01..1, default 0.10); `crystalNormal` is a nonzero finite world-space normal (default [0,0,1]). The same shared 1/19-piece normalized crystal clipping shader is used by surface MACRO (seeded cell variation) and SpectraFX (fixed midpoint variation). No per-particle mesh, texture, state buffer or simulation duplicate. The optional program shares the existing instanced quad and GPU/CPU-twin position texture; direct, alpha-sorted and compacted paths keep their existing index mapping. Heterogeneous shape/active crystal settings cannot share one homogeneous GPU arena. Ordinary billboard shader and 128-byte U0 are unchanged; crystal-only U0 is 208 bytes. Call `renderer.prepareAppearance(appearance)` during resource-safe admission for direct native use; existing HybridEmitter/shared-arena calls do so automatically.
+
+Each vertex projects the eight corners of the conservative oriented box and draws a clipped screen rectangle. Each resolved fragment reconstructs a ray from the current inverse VP, traces the exact normalized prism union, and outputs the nearest intersection depth against existing scene depth. No depth write (existing sorted alpha/additive presentation), no physical ice refraction/scattering, no actual particle collision shape or accumulation. Screen radius 5..24 pixels (smaller projected half-axis) smoothly blends the cheap area-weighted disc with resolved geometry; unresolved fragments skip the analytic intersection. Coarse/transition depth is approximate; the far disc's opacity weights are artistic, not exact projected area. Fixed world orientation and midpoint arm/branch lengths are identical under CPU-twin packing and GPU sort; per-particle seed/generation, spin/tumble, edge coverage AA and physical optics are future work. Eye-plane-crossing bounding boxes are conservatively rejected; extreme-coordinate and invalid/invertible-view handling are fail-closed; no performance claim. The sample `examples/spectrafx/crystals/snowflake.gpu.json` can be placed at a project's `fx/gpu/snowflake.gpu.json`. Explicit separately authored CPU-effect fallback keeps its own appearance; CPU twin uses the same crystal shader.
+
+Authored CPU/parser/source tests and a real Metal RHI image oracle (shared CPU silhouette away from edges, hex/flake difference, CPU-twin parity, scene depth crossing, coarse visibility and repeat). Full engine build, shader compilation, physical Metal/Vulkan, Studio authoring, visual and performance acceptance NOT RUN. See `docs/handoffs/macro-stage20h1-crystal-particles-2026-12-01.md`.
+
+### Stage 20H2 — stable crystal birth identity, 3D tumble and edge coverage
+
+Opt-in `appearance.crystalVariation` [0,1] and `crystalTumbleTurns` [0,8] (nominal turns per normalized lifetime, not angular velocity in seconds) seed each crystal's arm/branch lengths, initial orientation, world-space tumble axis, direction and rate from its exact 32-bit batch-local birth ID and `crystalSeed` (0..16777215). Defaults are zero variation and zero turns, seed 1. `crystalEdgeAA` (default false) enables deterministic four-ray 2x2 subpixel analytic coverage; the nearest covered sample supplies depth, not four separate hardware depth tests. At <=5 projected radius pixels, zero shape intersections are performed, with or without AA. No additional mesh, simulation shader, position-buffer ABI change or GPU readback.
+
+Only animated/varied crystal emitters allocate one nearest, linear RGBA8 identity texture: 4 bytes per padded slot, at most 256 KiB for 65,536 slots. A new accepted live-slot write advances a batch-local uint32 serial, zero reserved; wrap/reinit can reuse IDs (not an ECS handle). GPU alpha sorting and compaction resolve the same original texel address for positions and IDs. CPU twin packs the ID with its original slot's position through the same order map; checked ordered texture uploads preserve successive camera draws in the same frame. GPU publishes dirty identity only with accepted storage writes and evolution dispatch. Incomplete publication rejects animated drawing; GPU slot-write retries retain their pending ranges and index map, CPU twin rolls back candidate evolution on checked upload failure. Requires checked texture uploads and, for GPU birth writes, checked ordered storage uploads. The legacy GPU compute and ordinary billboard shaders/128-byte U0 are unchanged; crystal-only U0 is now 224 bytes and uses optional tex2. Static crystal/AA-only configurations allocate no birth texture. CPU twin additionally retains CPU-side packed identity and pre-reserved rollback arrays; GPU path retains a CPU ID array and uploads its full padded image when dirty. No measured performance budget.
+
+The updated `examples/spectrafx/crystals/snowflake.gpu.json` enables variation .9, 2.5 nominal turns per lifetime, seed 42 and four-ray AA. Authors can disable AA for dense effects. Existing GPU-emitter JSON v1 and shared-pool admission validate the new fields; typed Studio controls remain pending. Still unlit alpha/additive presentation, not physical ice scattering, rigid-body dynamics, accumulation, or exact per-sample occlusion.
+
+Verification: standalone Clang C++17 compiled the exact repository `SpectraFxCrystalIdentity.h` (blob c2baad5db021a78521861586d5ece94cd9c20ce1) with strict warnings; 1,000,000 sequential and mixed ID round trips, deterministic range/hash and wrap checks PASS. 18 source/JSON checks PASS. Authored `spectrafx_contract` and `spectrafx_metal_rhi` regressions for variation, birth recycling, sorting, same-frame CPU-twin opposite-view repacks, silhouette tumble and AA/LOD. Full engine compile, CTest, shader compilation, physical Metal/Vulkan, Studio, catalog, visual and performance acceptance NOT RUN. See `docs/handoffs/macro-stage20h2-crystal-identity-2026-12-01.md`.
+
+### Stage 20I1 — PHYSIS authoritative snow columns and terrain/MACRO adapters
+
+Native opt-in: `physis::InstallOptions::enableSnowpack=true`, with `SnowpackConfig` rates in integer mm/hour (snowfall SWE at normalized intensity 1, melt SWE per positive Celsius degree, geometrical compaction depth, mobile SWE drift), density in permille relative to water, wind thresholds in m/s. Native install binds the actual Simulation tick rate; standalone World users call `initializeSnowpack(world,config)` before the first tick and use the existing PHYSIS advance path once per committed tick. A map opts in via `physis.snowpack` with explicit `topology:"plane"`:
+
+```json
+{"topology":"plane","snowfallMmPerHour":8,"meltMmPerHourPerC":2,
+ "compactMmPerHour":1,"driftMmPerHour":15,"freshDensityPermille":120,
+ "packedDensityPermille":600,"windStartMps":5,"windFullMps":20}
+```
+
+`Surface::snowpack` remains the single authoritative SWE value. Optional `SnowpackLayer` stores physical depth, four rational sub-quantum rate carries, accepted/rejected snowfall, actual melt SWE, completed layer tick. Separate version-1 component/resource schemas are registered only when enabled; the existing Surface codec and default manifest stay unchanged. Restore validator checks configured tick rate/parameters, layer ownership, depth/mass/carry/tick consistency. The old per-material accumulation/melt rates are replaced only in the opt-in model; material freezing point, legacy wetness/ice and atmosphere remain. Local mass ledger is exact in Q47.16: after = before + accepted snowfall - melted SWE; wind redistributes that mass between equal-area cells, using the dominant local atmospheric wind component, cold/density mobility and one cardinal outgoing edge per donor. No same-tick cascading; inactive/destroyed/boundary edges closed. Deterministic row-major capacity contention; maximum 10 m SWE/cell, 262,144 cells; transient per-grid work is allocated for the serial snow pass. Compaction changes depth without adding/removing SWE. This is a bounded degree-day and density proxy, not a thermodynamic or avalanche solver. No local wind-zone/shelter gust, slope/footstep/vehicle compaction, sublimation or NEREID water-body modification; melt is tick-stamped input available to a later water-owner adapter.
+
+`physis::snowSurfaceAt` returns committed SWE, physical depth, density and current-tick melt, distinguishing stale dormant layers. `terraweave::sampleSnowTerrainSurface` composes actual owner-provided substrate height (signed cm) + depth (Fixed m); no write to soil/terrain, no replacement of authored height, no automatic mesh/collider update. `render::macro::applySnowpackCoating` copies an explicitly active authored compatible material and replaces its single optical layer with a snow coating when present; defaults full nominal coverage at 2 cm physical depth, patch scale 5 cm, optical thickness capped at 5 cm, zero snow restores immutable authored base. Does not enable Off or change active slab transmission; no physical snow depth is written into MACRO displacement. Host must explicitly consume the adapters; live terrain mesh/collider/renderer material publication and per-surface masks remain pending. The native adapter is planar-only (planet maps rejected); pure column/transfer policy is coordinate-neutral but unequal-area planet flux and seam/body-aware topology require the next integration. No render time, particle count or camera-dependent physics.
+
+Verification: exact repository Fixed.h, PhysisSnowpack.h and retained standalone oracle compiled in Linux Clang C++20 with warnings-as-errors and UBSan, both native and portable Fixed multiplication PASS. One simulated hour at 20/60 Hz identical (SWE raw 524, depth raw 4367); 160,000 random column updates per variant, exact integer mass conservation. 15 source/identity checks PASS. Authored native `physis_snowpack` fixture for ECS COW/replay, save/load validation, closed streaming, parser and read-only adapters; full engine/CMake CTest, native Mac, Studio, catalog, geometry/visual acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i1-2026-12-01.md`.
+
+### Stage 20I2 — canonical planetary snow columns
+
+Planetary hosts explicitly install `physis::installPlanetSnowpack` (`engine/world/PhysisPlanetSnowIntegration.h`) with immutable sparse `PlanetSnowSeed` coverage (body ID, face, x, y), a canonical Surface provider and a deterministic weather provider. Native scheduling uses the Simulation tick rate and completed tick. `initializePlanetSnowpack` / `advancePlanetSnowpack` are also available at serialized World barriers. No automatic map opt-in; the old planar map snowpack block continues to reject planet maps. Existing planar PHYSIS and its save schema are unchanged. `readMappedPlanetSnowWeather` can consume a committed, active PHYSIS atmosphere cell explicitly associated with the requested planet site by its host; the host supplies body-local 3D wind. No automatic XZ projection, new atmosphere solver or implicit body association.
+
+`PlanetSnowCell` owns exact integer water-equivalent volume and geometric bulk volume, in units of cm² × Q47.16 metres (one unit = 1/(10000 × 65536) m³). Area comes from two canonical CubeSphere reference-shell chord triangles, vertices quantized to mm and area rounded to cm². It is an approximate reference footprint, not exact curved or terrain-slope area; stable under terrain edits. Bounded coverage: 1..4096 sparse cells, reference radius <=1500 simulation metres, positive area <=100000000000 cm² per cell, total <=1000000000000 cm², 10 m SWE capacity. Existing local snow rate/temperature/density policies and rational carries operate on exact volumes, retaining incoming fractions smaller than one SWE depth quantum. Bulk compaction changes volume/height, not mass. Portable overflow-safe proportional transfer and exact water ledger (after = before + accepted - melted); one frozen donor budget and deterministic ordering; canonical cardinal seam neighbors and body-local tangent wind, no cross-body transfer or same-tick cascading. Missing sparse cells are closed. Bulk is normalized to authored density bounds after transport; exact mass conservation is for the quantized water volume, not bulk or analytic sphere area.
+
+Separate opt-in component/resource schemas `physis.planet_snow_cell` / `physis.planet_snowpack_state` v1 persist columns, rates, coverage and tick. Staged load validates authored keys, config, reference radius/resolution/area and bounds; scheduler rejects mismatched completed ticks. A rejected snow batch publishes no snow writes (not a rollback of unrelated earlier systems). World staging/copy, transient planning arrays and sparse lookup require performance profiling. `samplePlanetSnowpack` exposes committed rounded SWE/depth, exact water/melt volume and radial snow top at the cell centre. `terraweave::samplePlanetSnowTerrain` samples the existing canonical ground at a supplied grounded point in the same body/cell and adds snow along radial up. MACRO's existing `applySnowpackCoating` consumes the returned snow sample without becoming simulation authority. Terrain corners/colliders remain unchanged. No live geometry/collision update, seam-blended mesh, automatic Studio authoring, contact compaction or NEREID meltwater delivery yet.
+
+Verification: exact area kernel and standalone oracle Git blobs built with Linux Clang C++20, warnings-as-errors and UBSan, default and portable Fixed multiplication PASS. Each variant: 100000 full-width proportional transfer comparisons to a 128-bit reference, 160000 randomized unequal-area columns with exact water conservation, sub-quantum melt, compaction, 20/60 Hz hour parity (water=646913108, bulk=5390942567). 15 source/identity checks PASS, legacy planar core files unchanged. Native `physis_planet_snowpack` fixture authored for all six faces, reciprocal seams, unequal area, two bodies, stale/wrong-site weather rejection, no cascade, radial sampling, edited substrate, COW/replay/save/restore; full engine/CMake CTest, native topology fixture, Metal/Vulkan, Studio, catalog, geometry/visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i2-2026-12-01.md` / `docs/handoffs/macro-stage20i2-planet-snow-2026-12-01.md`.
+
+### Stage 20I3 — dynamic planar and planetary snow-top publication
+
+PHYSIS remains the only snow authority. No snowfall/rate/SWE/planet volume schema or canonical Earthworks/Surface mutation was added. `TerraWeaveSnowLattice.h` is a standalone centimetre-depth, Q16 cell-centre bilinear sampler with zero outside coverage. `freezeSnowHeightField` captures validated committed PHYSIS physical depth (not SWE or optical thickness), including dormant depth, into a compact immutable grid. `SnowTerrainBinding::reconcile` compares quantized content (not camera, wall time or tick alone); unchanged geometry skips reuploads. Changed row runs include the full interpolation halo; changed topology, restore-force or >4096 runs conservatively invalidate all resident tiles.
+
+Opt-in native host: pass a persistent `SnowTerrainBinding*` and a long-lived reader-exclusion proof to `publishNativeTerraWeaveFrame` / Auto. `TerrainMutationCoordinator::setHeightOverlay` queues only affected resident tiles after initial activation, then `composeTerrainHeightOverlay` adds offsets to the existing full-resolution substrate patch and recreates its matching visible and SpatialWorld triangle geometry, preserving soil revision. A separate monotonic surface epoch tags dirty notifications, collision and existing GI/Box3D listeners. Derived collision publication uses the existing checked SpatialWorld copy/commit path; GPU replacements require the existing real idle barrier. No readers/steps/draws during partially published batches, and downstream Box3D/GI owners must independently confirm readiness. Existing NavMesh source samples the same frozen height offset at column centres (not exact triangle contacts). Existing adaptive visual LOD is disabled while this full-height owner is active; a cut/cavern owner cannot be combined implicitly. Zero snow restores exact substrate heights, not the disabled/adaptive mode. No automatic foliage/grass/Horizon snow geometry or dynamic MACRO material publication. Native caller must explicitly install/use this path; the default driver is unchanged.
+
+Planet: `freezePlanetSnowSurface` derives a separate immutable Surface from the committed sparse PHYSIS planet columns and current substrate. Each canonical CubeSphere corner averages the incident cell depths (zero for unregistered cells); all 2/3 seam aliases get the same 1/16m radial offset. The derived mesh is geometric smoothing, not exact mass-volume reconstruction. Source Surface and its corners remain untouched; topology tables shared, identical offsets + substrate reuse geometry identity, complete melt returns the original substrate pointer. Copy bounded to 8,000,000 source corners. `GameView::bindPlanetSnowSurface` uses existing height/chunk invalidation and retains the bound snapshot through ordinary draw sync; stale substrate/failed publication quarantines drawing. Changed bodies require coarse corner terrain (no independently synthesized/authored detail or cave cuts). Collision uses the host's EXISTING body-local `PlanetTerrainCollision` publishers via `PlanetSnowTerrainPublication` with monotonic owner epoch and complete pin sets (including previously snowy bodies on melt). Exclusive readers must stay stopped until ready; per-owner publication reuses existing transactional creation, multi-body/render failures are retry/quarantine, not global rollback. GameCore movement, authoritative terrain queries and soil are unchanged; coarse LOD and vegetation are not contact-exact. No implicit weather/host setup or second overlapping physics scene.
+
+Verification: exact standalone lattice header and retained oracle compiled on Linux Clang and GCC C++20 with warnings-as-errors and UBSan. Each PASS: 400000 randomized points, 90349 changed points covered by dirty halo, negative seams, melt, extreme extents, fragmentation. Total 800000 samples. 20 source/identity checks PASS; PHYSIS and canonical Surface source files absent from diff. Native mock-RHI/SpatialWorld regression added to `terraweave_review_fixes`, corner seam/melt fixture added to `physis_planet_snowpack`, optional real Box3D raycast/retry fixture `terraweave_planet_snow_collision` authored (renderer callback is a test oracle only). Full engine build, CMake CTest, actual Mac/Metal/Vulkan/Box3D/GameView/Studio, skill catalog and live visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i3-2026-12-01.md`. Next: pressure/contact-driven compaction and footprints, live snow materials/vegetation/LOD, NEREID meltwater delivery.
+
+### Stage 20I4 — pressure contacts and sparse fine snow imprints
+
+PHYSIS still owns the water-equivalent mass; snow contact changes geometric bulk/depth only. Opt-in native host calls `installPlanarSnowContacts` or `installPlanetSnowContacts` after existing snow/climate and actual contact producers, before persistence seals; explicit standalone initialize/advance APIs are also available. One shared `SnowLoadContact` ECS input per preallocated sample entity, with canonical snow-column Entity generation, local sub-bin u/v, completed tick, actual normal load in mN, covered area in cm² and active flag. No automatic contacts from actor Transform, camera, wheel visuals or particles. The producer owns real support/contact geometry, distributes load among feet/wheels/pads and splits footprints at coarse-cell/planet chart boundaries. `locatePlanarSnowContact` and `locatePlanetSnowContact` map actual supplied positions, the planet path also requires expected stable body ID. `rasterizeSnowContactRectangle` resolves a bounded half-open Q16 local rectangle to <=256 occupied bins, quantizes covered area to cm² and preserves its integer normal load exactly via prefix differences. `publishSnowContactSamples` writes existing sample slots and disables unused ones. Repeated real contacts form tracks; no guessed path across an airborne gap. Arbitrary rotated/mesh contact rasterization and automatic physics producers are not included.
+
+`SnowContactConfig`: default 64 subdivisions per side (2..1024, sparse), yield 5 kPa, full response 120 kPa, indentation rate 150 mm/s, cap 250 mm, fillPermille 1000; native fixed tick rate bound to snow owner. These are authored response coefficients, not a measured constitutive snow model. Pressure = normalLoadMilliN * 10 / coveredAreaCm2 in Pa, scaled by fraction of bin covered. Multiple same-bin samples combine loads once per tick with capped covered area (approximate union for overlap). Sub-bin integer areas partition each parent area exactly; planet uses uniform parametric subareas of the existing approximate reference footprint. Limits: 4096 sample entities, 32768 sparse track records, 4096 touched parent columns, parent area <=1e11 cm² with >=1 cm² per bin. No dense per-cell fine allocation. The fixed-point indentation kernel retains fractional rate carries and caps bulk loss by existing packed-density floor; actual SWE/water volume is unchanged. Planet writes exact existing AreaSnowColumn.bulk only; plane writes ceil Q16 SnowpackLayer.depth and persists a bounded fractional geometric-loss remainder (not a second water ledger). Climate still operates on rounded planar depth; exact conservation is water mass, not a full physical fine-volume reconstruction. Local shape recovery uses actual accepted fresh snowfall, clamps on shrinking/fully melted snow and does not restore physical bulk. Inactive planar chunks retain their traces without new contact compaction. Stale input ignored; future/bad current samples reject the batch; stable sorted planning and staged World publication. No automatic eviction at caps.
+
+Separate opt-in schemas `physis.snow_load_contact` / `physis.snow_contact_state` v1 serialize bounded track/remainder state, configuration and tick; staged load validates owner identity, sites and area bounds. Existing PHYSIS climate/plane/planet snow schemas are unchanged when disabled. Planar immutable `SnowHeightField` now captures same-tick sparse fine residual. Global cell-centre bilinear interpolation across negative coordinates, climate and tile boundaries, approximate area-weighted mean correction (coarse depth already includes compaction) and nonnegative clamp. Fine and mean changes/removals enter existing dirty halos even when coarse centimetre samples are unchanged. Existing mesh/SpatialWorld collision publication consumes identical offset samples; actual track visibility/contact resolution depends on terrain tessellation (not automatic adaptive subdivision). Planet exact bulk compaction reaches existing coarse snow-top geometry; `samplePlanetSnowTrackRelief` exposes fine residual inside canonical cell with a zero-at-edge taper. Fine planetary mesh/collision and continuous across-face footprint reconstruction are still pending. IMPRINT gameplay traces remain a separate mechanic, no duplicate snow authority.
+
+Verification: exact standalone pressure kernel, sparse track lattice and retained oracle compiled on Linux Clang C++20 with UBSan and GCC C++20/portable Fixed multiply with UBSan, warnings-as-errors. Both PASS with identical output: 20/60 Hz indentation=9830 Q16 raw, 100000 randomized bounded bulk updates (94497 compacted), unchanged SWE, 400000 relief samples (201115 changed covered by dirty halo) per variant. 19 source/identity checks PASS; canonical snow/Surface files unchanged. Native `physis_snow_contacts` and extended `terraweave_review_fixes` fixtures authored for ECS sample/rectangle, replay/save, stale/future guard, fill/melt, same-body planet compaction and actual mock-RHI/SpatialWorld fine-only invalidation. Full engine/CMake CTest, real native contacts/Box3D, GPU, Studio, catalog, visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i4-2026-12-01.md` / `docs/handoffs/macro-stage20i4-snow-contacts-2026-12-01.md`.
+
+### Stage 20I5A — native contact loads, snow materials and grass burial
+
+Opt-in single-authority `engine/physics/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
+
+The planar native SnowTerrainBinding now enables snow optics and grass burial using the same immutable height offset. TerrainPatch retains optional centimetre depths at its existing physical vertices; classify each original triangle into six buckets (0..5 cm), emit it once into a bounded material group. Compatible active normal-mapped opaque MACRO materials use shared `applySnowDepthCoating` on a copy of the authored profile; no invented SWE or new shader. Ordinary opaque PBR can use an explicitly approximate untextured factor proxy, unsupported graph/transparent/slab/team materials remain unchanged. Dry restores the authored material, and uniform flat quads remain indexed. Native frame/auto driver accepts an optional authored material provider. Grass samples the same frozen snow offset, keeps roots at original substrate, omits conservatively fully buried blades/heads at existing LODs, preserves fire/wind and authoritative coverage, dirties only intersecting patches. Partial burial relies on terrain occlusion; no plant mortality/canopy snow or new fine tessellation. Existing PHYSIS SWE and planetary water/bulk owners unchanged.
+
+Exact standalone C++20 policies compiled and run on Linux Clang and GCC (portable Fixed on GCC), warnings-as-errors and UBSan: both PASS, identical 100000 area allocations, 1649666 bins, 91785 clipped requests, 2848500 triangle buckets per variant; load unit and burial checks. 20 source/identity checks PASS. Authored optional real `physis_snow_box3d` fixture and extended `terraweave_review_fixes` material/burial regressions; native CTest, full build, actual renderer/Box3D, Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. Fine planar tessellation, planet fine seam tracks/material rendering, sleeping/load policy and automatic native app wiring remain. See `docs/agent-handoffs/physis-snowpack-stage20i5a-2026-12-02.md` / `docs/handoffs/macro-stage20i5a-snow-native-2026-12-02.md`.
+
+### Stage 20I5B1 — physically triggered nested snow terrain
+
+Opt-in `SnowTerrainBinding(SnowRefinementConfig)` derives a complete immutable `SnowRefinementPlan` from the committed, centimetre-quantized sparse snow-track depressions and their conservative interpolation support. No camera, distance, visual LOD, or current pin set participates in the physical resolution decision. Default factor=1 retains the previous uniform geometry. Explicit factor=2..8 uses nested resolution (base-1)*factor+1 <=129, maxMarkedTiles <=4096, and a caller-reserved stable disjoint collider-ID block per tile at least 2*(fine-1)^2 and <=65534. Example: 16m tile, base 33, factor 4 -> fine 129 and reserve >=32768 IDs per tile. Reject incompatible base/factor or coverage budget overflow rather than silently choose view-dependent precision.
+
+Fine tiles whose track support touches a common edge request identical fine segments on both sides; a fine/coarse edge retains precisely the coarse vertices/segments. `visitSnowNestedTriangles` collapses unused fine boundary vertices to canonical coarse indices and omits zero-area triangles, preserving +Y winding and complete projected coverage. Compose physical heights from existing Earthworks and snow offset, emit one actual triangle list for model, SpatialWorld, existing Box3D publisher and LumaWeave GI. MACRO material buckets use the same stitched vertex indices, not a second tessellator. Existing uniform/non-snow/cave paths remain unchanged; no implicit cave composition. Coarse vs refined geometry remains an approximation of the continuous depth field. Fine geometry is whole marked tiles, not per-blade or arbitrary sub-tile tessellation; actual resolution is capped by configured base/factor and may still undersample very narrow marks. Existing NavMesh samples the continuous frozen height offset; it is not exact triangle contacts.
+
+Runtime preflights all physical pin reservations, retained leases, unused reserved ID space and old/new triangle high-water (<=4M) before publishing any tile in this call. Reservation and nested grid policy remain immutable for coordinator lifetime; host must hold reader exclusion across partial publication, allocate unique stable blocks for gameplay pins and keep original terrain owner disabled. Changes to track halo or edge mask queue affected resident replacements; no track means base resolution; restore-force rehydrates. Native frame driver uses the existing binding argument. Per-tile copy/commit and RHI idle gates remain correctness-first; no measured performance claim or automatic app enablement. No new authoritative snow mass/state.
+
+Exact standalone C++20 topology kernel and oracle compiled with Linux Clang and GCC -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all; both PASS: 736 stitched meshes, 3709504 triangles, 2000 randomized plans each, exact boundary segment multiplicity, +Y projected winding, projected area and symmetric seam flags. 17 source/identity checks PASS. Native review fixture authored for real PHYSIS pressure contacts, 3D fine/fine and fine/coarse edges, reserved range refusal, matching mesh/GI triangle counts and rollback. Full native/CTest, Box3D, Metal/Vulkan, Studio, catalog, actual visual/performance NOT RUN. Planet fine seam tracks/material rendering, tree/canopy cover, sleeping support and meltwater owner routing remain. See docs/agent-handoffs/physis-snowpack-stage20i5b1-2026-12-02.md.
+
+
+### Stage 20I5B2a — seam-continuous planetary contact relief
+Opt-in `engine/world/TerraWeavePlanetSnowTrackField.h` freezes the same-tick committed planetary snow/contact ECS into immutable sparse per-body depressions and area-weighted mean corrections in Q16 metres. `PlanetTrackChart` uses the actual `game::kSphereFaces` basis, integer half-grid nodes averaging incident physical bins (two at an edge midpoint, three at a cube vertex, four at an ordinary bin corner), and bilinear interpolation; exact shared chart coordinates match across rotated/reversed face seams. No dense fine sphere, invented diagonal through a cube corner, new persisted state, or camera/genre-dependent physics. Missing bins are zero. `PlanetSnowTrackField::snowDepth` applies a bounded residual to owner-supplied coarse depth; positive correction is limited by existing depth, so dry surfaces remain dry. Derived geometric smoothing is not exact fine-volume reconstruction. `PlanetTrackChart::plan` marks all parent cells touched by depression or mean support including face seams, returns reciprocal fine-edge masks, and rejects invalid input or more than 4096 marked cells across the entire field. Existing tapered PHYSIS query is unchanged for compatibility. Live fine mesh, collision, GI and MACRO material publication remain pending in 20I5B2b; this source does not install a runtime owner. Standalone exact C++20 kernel and test blobs: Linux Clang/GCC UBSan both PASS, each 144961 seam alias comparisons, 41760 boundary nodes, 4814 exact representable bin centres and 20 plans. Native PHYSIS contact regression and CTest target authored, full native/engine/GPU/Studio/catalog/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2a-2026-12-02.md`.
+
+
+### Stage 20I5B2b1 — shared physical planetary snow triangles and Box3D source
+Opt-in `freezePlanetSnowFineSurface(world,substrate,PlanetSnowFineConfig,previous)` captures the existing committed coarse snow and contact field at the same tick. Default physical factor 16; explicit powers of two 2..128, maximum 4096 marked cells and 4M fine triangles across bodies. No camera dependence. The shared nested chart kernel keeps the old planar ratio limit of 8. Fine vertices interpolate the actual existing coarse chord triangles with the original diagonal, apply the bounded radial contact residual and retain Q16 physical depth and cell UV; unrefined edges collapse to coarse vertices. Exact rational CubeSphere alias selection and all shared sampled boundary positions/depths checked before returning a snapshot; corners shared with unmarked cells must stay coarse. Reject inverted/degenerate geometry and out-of-range vertices. Immutable per-cell meshes are reused when identical. The existing coarse 1/16m snow corner quantization remains the baseline, so very shallow or undersampled tracks may not affect geometry; this is not exact fine mass reconstruction or a curved replacement terrain authority.
+`PlanetTerrainCollision::publish` optionally consumes the snapshot's `PlanetSnowFineMeshSet`. Replace (not overlay) existing cell triangles within the same tile owner, weld exact body-local positions, keep untouched tile handles and reject over 65536 vertices/131072 triangles per tile or float-degenerate triangles before native writes. Existing per-body transactional creation and old handle retirement preserved; no overlapping second physics scene. `PlanetSnowTerrainPublication::publish` requires explicit fine-consumer opt-in, tracks fine identity with the monotonic epoch, requires affected and previously affected body pins, and passes the same immutable snapshot to the render callback. **GameView currently rejects/quarantines fine snapshots**: actual renderer/GI/MACRO material binding must consume this geometry in 20I5B2b2 before a game enables fine publication. No claim of live rendering or complete cross-system acceptance.
+Exact standalone Linux Clang and GCC C++20 with warnings-as-errors and UBSan: both mesh oracles PASS, each 672 stitched meshes, 4146624 triangles, 3132 shared synthetic cube edge segments. Both original planar topology oracles rerun PASS after refactor, each 736 meshes, 3709504 triangles, 2000 randomized plans. Authored optional real Box3D contact-seam/raycast/rollback fixture; full native/engine/CMake, actual CubeSphere+ECS adapter, GameView, GPU, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b1-2026-12-02.md`.
+
+
+### Stage 20I5B2b2a — exact planetary snow leaf render publication
+`PlanetSnowRegionMesh.h` / `buildPlanetSnowSurfaceRegion` project the immutable fine set and existing coarse Surface into bounded chart regions (up to 16x16 cells). Fine cells replace coarse triangles, exact Q16 positions/depth are welded by chart coordinate; mismatched samples, invalid triangles and region caps (65536 vertices, 131072 triangles) reject. Complete six-face coverage is checked, including rejection of missing odd-size quadtree strips. `PlanetRenderer::bindFineSnowMesh(fine,substrate,exclusive)` stages all physical leaves of each affected body, compares actual boundary segments and depth/position across canonical CubeSphere aliases, converts the exact body-local positions to float as Box3D does, preserves the existing terrain color/splat/fog attributes, computes area-weighted normals from the actual triangles, and uploads indices without skirts or geomorph. Explicit aggregate 4096 leaves, 4M total triangles, 256 MiB candidate GPU buffers and 262144 unmatched boundary-segment cap; old+candidate fine buffers may coexist until commit. On any failure discard staged allocations, keep old leases; on success replace after exclusive resource-idle proof. No reuse across changed complete fine identity yet. Same immutable identity/substrate avoids reuploads; physical edits mark stale, shutdown/world reset retire buffers, cave selection/capture/cut and authored/synthesized detail composition refused. Affected body draw uses only its physical leaf buffers with conservative frustum bounds and no parent/far-sphere/horizon fallback, ocean projection consumes the same buffers. Ordinary bodies retain old CDLOD. `GameView::bindPlanetSnowSurface` now accepts the fine snapshot through the existing barrier, validates geometry/substrate identity, invalidates pending frame leases, and quarantines failure/stale bindings; clearing fine restores ordinary render. Host still must opt in to fine collision publication with exclusive readers. Whole-body leaf rendering is correctness-first and can be costly or refused on large/odd topologies. Existing material shading is unchanged; normals may differ between leaves, and camera/picking/vegetation queries still use coarse PlanetSurface. Actual MACRO optical shader/material buckets and LumaWeave geometry publication remain pending 20I5B2b2b. No actual native draw/visual or end-to-end physics/render proof yet.
+Exact standalone region helper/test built and run on Linux Clang and GCC C++20 with -O2 warnings-as-errors and UBSan: both PASS, each 600 mixed regions, 1692484 exact source triangle comparisons and 851642 welded vertices, coverage holes/duplicates and malformed/budget refusal. Previous nested grid and cell mesh dependency hashes matched. Authored `planet_snow_leaf_publication` recording-RHI native fixture for actual upload bytes, identity reuse, failed allocation rollback, stale geometry/idle refusal and clearing. Native fixture and full engine compile, CMake/CTest, real GameView/Box3D/Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2a-2026-12-02.md`.
+
+
+### Stage 20I5B2b2b1 — physical planetary snow GI and optical proxy
+`engine/world/PlanetSnowGiPublication.h` replaces explicit existing host-owned terrain GI chunk IDs through the existing GiGeometryScene and CPU/GPU target publication API. The host supplies complete six-face region covers, ownership/no-overlap proof, frozen body-local -> GI projection, actual linear substrate albedo per triangle, and reader/target/frame proof. Uses the identical fixed physical region triangles (fine replaces coarse), caps aggregate work (default 1M triangles, max 4M, 4096 regions), rejects malformed geometry/IDs, conflicting epoch and foreign chunk identity, and stages the existing scene before target acknowledgement. Unrelated chunks retain identities; target refusal leaves the live GI scene unchanged. Frame revision changes require explicit host reprojection of unrelated sources and full probe invalidation. Dry/current snapshots rebuild existing slots rather than restoring stale baseline. Scope is fixed for adapter lifetime; host owns initial baseline and retirement. `PlanetSnowTerrainPublication::publish` adds optional GI callback receiving the same snapshot and epoch after collision/renderer. Once opted in it cannot be omitted, including melt; readers must remain excluded until global readiness (no multi-owner rollback).
+`MacroSnowOpticalWeight.h` shares the existing bounded far-opacity approximation from MACRO coating depth. Fine planet vertices carry quantized opacity in the existing color alpha byte; existing GLSL/MSL planet shading blends a linear snow tint after authored triplanar shading, only on exact fine bodies and never on ocean/ordinary terrain. No vertex/uniform size change. GI uses the mean of the three exact alpha bytes for diffuse color with the same tint and supplied substrate albedo. Planar PBR fallback reuses the helper. This is an optical proxy, NOT real MACRO grain replay or BRDF; coarse-only planetary appearance remains legacy. Exact picking/ground queries still pending. Native host must explicitly bind GI; no automatic application wiring or live probe proof. Existing `CavePlanetGiViewFrame::capture(...).projector()` can supply the actual LENS/body transform without another projection implementation.
+Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples and all 16777216 alpha triplets, monotonicity, quantization bound, mean/permutation, invalid input and dry preservation. Exact Git blobs verified. Authored native GI scene/BVH target-refusal/rebase/melt/lease fixture, recording-RHI alpha check and optional Box3D multi-owner GI acknowledgement regression, **NOT RUN**. Full engine, native CTest, actual GI/Metal/Vulkan shaders, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2b1-2026-12-02.md`.
+
+For transitions between two authored materials, see “Authoring a transition between two materials” in docs/macro.md. Use a constant fraction for uniform deposits or an opaque mesh's vertex alpha for painted coverage. Compare pure endpoints, inspect resolved particles at an intermediate weight, and move the camera to check that the pattern stays on the surface.
+
+For granular ground seen from metre distances, select `appearance.pattern` `sedimentLight` for light mineral deposits or `sedimentDark` for darker inclusions in earth. Set `firstScaleMetres` from the measured extent of deposits and inspect the same surface at grazing and overhead angles. The existing per-grain profile controls millimetre close-ups.
+
+For granular materials, bind the tangent normal on the material and place the signed height image in `aiverseMacro.heightTexture` when available. Use a matching periodic metric chart for both. The resolved centre samples the height at the jittered grain site. The tangent normal at that same site orients the grain and its microshadow. Set the normal scale to zero for a flat-orientation control, or keep the normal and swap only the height image for a constant image to check displacement separately.
+## Stage 6b canonical MACRO integration
+
+Use integration/terraweave-macro-20261130 for joint terrain/MACRO work.
+Pinned parents: TerraWeave 3c8786c8 and MACRO bba31435; merge 126c8bdf.
+TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
+NormalHeightTile at asset time, never create a second normal solver or
+profile. Optional TerrainControlPbrAssets::macroPalette and per-view
+detail cap publish 32 canonical appearance records in U5. Use
+GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+for direct/VT/near/far/seam color; original depth/feedback unchanged.
+TerrainControlMacroSampling.h uses actual selected triangle references,
+canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
+normal relief, per-sample controls and mixed/detiled material inputs.
+This is an ephemeral CPU candidate, not native scene visibility.
+Never bypass SelectedOpaqueBlocker::CustomOpaque; actual complete
+custom terrain raster replay/point/analytic depth remains pending.
+No main merge, native tests and GPU acceptance NOT RUN.
+
+## Stage 6c1 — exact selected Clipmap occluder replay
+
+On the isolated TerraWeave+MACRO integration branch, use the canonical
+SelectedOpaqueCommands custom source kind and
+Renderer3D::drawCustomOpaqueReplayable. Register before the main draw
+with the MACRO tile hook already armed. Only actual indexed ranges are
+recorded; customOrdinal is a binding index, not an owner ID. Keep
+unknown custom sources and all other incomplete-scene blockers.
+GeometryClipmapMacroReplayCapture retains the exact view/mask/material
+lease and U0/U1/route, using the existing canonical replay helper to
+issue draws. U7 crop preserves clip Z/W and original shadow sampling
+coordinates. Native/base state 1, candidate state 0: terrain is an
+ordinary occluder, not an analytic MACRO hit. Never mark it eligible
+until a real same-ray relief candidate path is present. No separate
+mesh, point cloud, recull or automatic tile callback. Native/Metal
+acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
+
+## Stage 6c2a — terrain grain shader source contract
+
+Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
+and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+with the existing U5 fixed chart. Never bind an analytic replay mode
+unless the actual main native mode was selected. Per-fragment near
+single-slot, flat, neutral, non-detiled chart admission and categorical
+boundary/precision guards are mandatory. Candidate state 1 requires
+complete canonical grain hit; miss preserves ordinary depth. Baked relief,
+already displaced base and mixed controls need the canonical composite/
+residual path. Source-only staging: no production eligibility/demand
+change, no native/Metal acceptance. See stage 6c2a handoff.
+
+## Stage 6c2b — optional native grain route
+
+GeometryClipmapGpuRenderer::prepareMacroGrains publishes a frame-local
+immutable view/material/projection/fence U6 lease. Prewarm all four grain
+phases (main/native-centre/base/candidate) for each possible selected
+direct/VT and regular/seam route. The optional final draw argument is
+admitted only on the matching actual route with all phases ready.
+GeometryClipmapReplayDraw retains the actual main pipeline and grain flag;
+bindMacroReplay must use the exact matching lease/U0/U1 and distinct
+phase pipeline. Never upgrade an ordinary draw to analytic replay.
+Renderer3D enables native depth only inside the armed negotiated HDR
+opaque route with no known blocker or incompatible receiver/MRT/debug
+request. The capture submits broad near-control demand only after actual
+grain draws; existing shared tile budgets apply. No extra geometry or
+uploads. Grain-only charts with U5 appearance remain the initial scope;
+mixed/detiled/height substrate and displaced-base residual relief are
+pending. Host scratch ownership and real native acceptance NOT RUN.
+See the stage 6c2b handoff.
+
+## Stage 6c3a — canonical continuous terrain relief
+
+TerrainControlMacroRelief.h packs existing canonical NormalHeightTile
+charts into a bounded signed RG16-in-RGBA8 mip-0 array, preserving
+heterogeneous logical extents and zero padding. Existing material owner
+allocates/unpublished-upload/publishes macroRelief and retains/marks
+actual resource usage; no per-frame bake or second texture owner.
+The relief-capable U6 retains 32 canonical records; nonzero keys.w is
+one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
+GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+in canonical height traversal, using actual terrain phase UV/gradients.
+Single near non-detiled neutral-scale detailed charts only, rotation
+and mild metric slopes allowed; complete actual hits certify candidates.
+Main/native/candidate share the field; base keeps depth. Keep authored
+normal shading for continuous relief. Slot 14, 15 texture slots; 64
+grain/relief phase keys; exact original lease and pipeline in replay.
+U5 chart independent of albedo strength; optional uniform/array/warmup
+failure preserves ordinary or supported grain-only path. Continuous
+demand 2x2, grain-only up to 4x4, existing budgets. Mixed/detiled/scale,
+composite grains over height, displaced residual, importer and default
+scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
+
+## Stage 6c3b — certified combined relief
+
+Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+height array/phase table and terrainVirtualTap hash, quarter turns and
+smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
+retain fixed explicit gradients at the final hit. No averaging of
+separate depth hits. Asset upload publishes conservative periodic RG16
+partial derivative bounds (logical extents, wrap edges, rounded outward).
+Existing U6 relief grain.yz carries slopeUv and shape.w the certified
+normalized height extent. No new resource, geometry or draw-time upload.
+Host sets macroHeightBlendLinearCertified only for certified normalized
+R8/RGBA8 repeat linear/trilinear height sampling; actual max extent
+16384. Nonzero contrast on VT and missing active-slot relief are refused.
+Paint-only blend, detile, rotation and UV scale supported on qualified
+near charts. World-Y combined relief over selected plane: require
+normal.y>0.99, finite chart/boundary envelope and strict monotonicity
+rise > 1.1 * L * length(toward.xz). Bracket unique positive root,
+18 bisections, conservative farther endpoint. Unsupported/nonmonotone
+or incomplete rays keep ordinary depth. Single-chart exact quadratic
+solver and grain route remain. Base never traces; main/native/candidate
+share field/projection and certify only a complete actual hit. No
+normal slope duplication. Nonmonotone nearest-root search, VT continuity,
+composite grains, displaced residual, host/importer/scratch owner and
+real GPU acceptance remain pending. See stage 6c3b handoff.
+
+## Stage 6c4b — exact displaced-base residual
+
+Use certifyTerrainDisplacementResidual once per immutable displacement
+asset publication. Require same explicit NormalHeight source, dimensions,
+physical amplitude and every actual level-zero red byte matching the
+canonical signed bake; retain exact asset and relief leases. Pass proof
+to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
+The existing R32F atlas optionally retains ONE extra original finest
+height slice (plan.count), charged to the same budget/fence/slot.
+No new mesh or texture slot; ordinary displaced fallback if unavailable.
+GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+height anchor and unchanged vertex/clip position. Interpolate original
+Y and grid; subtract actual displacement D and affine gradD in the
+bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
+No second full height addition. U0 mask.w=original slice, U6 pigment.z=2,
+pigment.w=strength, shape.w=pin width. Finest regular fully pinned
+same-word cell, single explicit slot/no detile, actual UV rotation and
+scale, both normals y>0.6 and finite front/monotonicity/triangle/control
+clearance guards. Up to 18 bisections, positive complete hit only;
+negative/incomplete preserves existing depth. Exact proof and atlas
+lease in all phases, base ordinary displaced depth. CPU oracle reuses
+MacroCombinedReliefRay. Both original parents merged including MACRO
+16B2 at a09fd260. Host certificate/importer, mixed/detiled/composite
+residual, arbitrary slope/multi-root, receiver parity and real GPU QA
+pending. See stage 6c4b handoff.
+
+## Stage 6c5a — stable grain identity and local pigment
+
+Use splitTerrainMacroGrainAxis for integer-cm chart delta divided by
+the exact binary32 cell width; mathematical floor modulo 2^32 and
+local phase [0,1) in cell units. Do not reconstruct a large global
+float grain coordinate. U6 terrain-only prefix remains 3584 bytes,
+append 32 x 16-byte chart records at offset 3584 (total 4096 bytes).
+Pack actual origin for grain-only and promoted composite slots.
+Use geometryClipmapMacroDetailShaderSource as the final analytical
+terrain shader builder; lower-level builders are staging sources.
+Canonical grain body uses local lattice and unsigned origin+local
+cell for hashing, unchanged height anchor and geometry. Preserve
+actual immutable U6 in all phases and refuse collapsed local
+position offsets. Reuse macroGrainAlbedo on actual complete grain
+hits in Main/Candidate with existing chart-colour and raw PBR base
+before chart refinement. U5 owns appearance controls, U6 owns actual
+grain seed/cell/local metric/footprint. No double chart refinement
+or new pigment algorithm; general model MACRO ABI unchanged.
+Coarse U5 chart precision fade, mixed/steep composite limitations
+and camera-local raster/depth precision remain. Canonical hash
+period is 2^32 cells. Isolated split C++20 and source checks PASS;
+full native/Metal acceptance NOT RUN. See stage 6c5a handoff.
+
+## Stage 6c5b — bounded nonmonotone and exact mixed residual
+
+Retain the strict monotone path. MacroBoundedReliefSearch and its shared
+GLSL/MSL helper traverse a complete certified positive-ray envelope
+right-first, with endpoint Lipschitz exclusion, 24 pending intervals
+and 128 visits. Require a positive witness and bounded rightmost root
+envelope; clipped, invalid or incomplete results keep ordinary depth.
+A negative initial residual is not a miss for a nonmonotone field.
+
+For the displaced residual, require both participating explicit-height
+slots to certify the actual level-zero red bytes and physical amplitude.
+Reconstruct UNORM8 from normalized RG16 before periodic bilinear
+filtering; certificate requires at most one RG16 code error per texel
+so existing two-code slope headroom covers recovered edges. Reuse
+canonical four detile taps, rotation/scale and height-contrast blend.
+Subtract the actual interpolated displacement and affine gradient,
+never add full displacement again. Preserve exact original slice,
+proof/lease, finest regular pinned same-word triangle, control clearance,
+native/replay and base depth rules. No new resource or ABI.
+Direct combined height contrast retains its existing source certificate;
+VT combined height contrast, arbitrary slopes, residual composite grains,
+automatic importer/proof publication and full GPU acceptance pending.
+Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
+(88549 hit, 9208 miss, 2243 safe incomplete). Canonical source adapter
+checks and 3840 binary32 red-recovery cases PASS. Repository native
+CTest, shaders, hardware, visual/performance and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
+
+## Stage 6c6a — imported terrain MACRO asset publication
+
+Use TerrainControlMacroAssetImport.h at the asset/worker barrier:
+buildTerrainMacroImport consumes the exact immutable original PBR
+publication, terrain palette and decoded source records tied to that
+generation and its resolved layers. Preserve authored metric; require
+actual explicit height source match, canonical linear normal pixels,
+complete certified red mip chain for displacement. Canonical normal/
+height bake and padded relief budget; per-slot refusal retains other
+materials and ordinary PBR. Never infer displacement strength.
+
+At render-owner asset commit, publishTerrainMacroAssets validates
+live array dimensions/layers/mips/format and exact plan/source evidence.
+TerrainMacroReliefPool owns only optional signed relief arrays under
+the shared Device ledger; reuse exact immutable palette, evict only
+completed/unretained slots, quarantine failed partial transfers.
+Compose original asset markUsed with exact relief fence, retain original
+base/VT owners. Rebind displacement to the enriched publication and
+certify residual source once at commit. Keep asset lease; never rebake,
+upload signed array or scan proof per frame. Explicit pool shutdown
+after all view/material leases and GPU work are released.
+
+prepareGeometryClipmapImportedView consumes the asset publication and
+existing atlas/phase owners, prepares optional displacement/canonical
+geometry and reuses an exact unchanged previous view. Optional failure
+keeps ordinary geometry when healthy. drawTerraWeaveImportedClipmapDiagnostic
+delegates to the existing sparse masked ownership barrier, not default
+production activation. Actual host decoded-source loader and production
+switch, VT continuity and receiver/pass parity remain pending.
+Exact isolated C++20 pool/validator bodies with test doubles:
+46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
+contract checks PASS. Repository/native GPU and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
+
+## Stage 6c6b — stable MACRO height source with VT color/normal
+
+VT gutters alone do not certify a continuous streamed height field:
+different resident mips/parent fallback may disagree across pages.
+TerrainControlPbrAssets::macroStableDirectHeightMask is an immutable
+per-slot policy (default zero for legacy materials). Apply only with
+the actual owner's linear/repeat certificate and normalized live
+R8/RGBA8 direct array extent <=16384. Reuse shared
+terrainControlMacroBlendExtent for the existing U6 slope contract.
+Imported MACRO plans default stableHeightBlend=true, can opt out;
+choose planned relief slots independent of optional allocation success
+or view detail cap. Original asset mappings are not mutated.
+Use existing U3 height layer -1; keep color/normal VT bindings, U3
+640 bytes and U6 4096 bytes. No extra texture, resource or owner.
+Combined nonzero height contrast reads both ACTUAL direct height
+sentinels from the bound U3 (direct shader uses true); require both
+slope certificates. Naturally direct VT height also works. Retain
+same tex5 explicit gradients at the final hit. Actual virtual height
+fields remain refused for contrast rays until continuity is proven.
+Guarantee concerns residency independence at fixed UV/gradients,
+not invariant mip choice across cameras or raster sampling rates.
+Feedback session identity includes exact logical routes and stable
+mask; retire stale session before changing routes. Skip inactive
+channels in canonical 48-entry cycle without dropping active
+overlay/tap/mip selections or advancing on refused capture.
+Exact isolated C++20 routing/metadata and scheduler tests PASS:
+10000 masks, 11560000 slot pairs, 60000 identities, 46092 metadata,
+1152 schedule cases and 336 cycles. All 32 final relief source
+variants PASS. Full native/visual/performance/catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
+
+### Stage 20C — user-authored MACRO Surface Graph
+
+The existing Texture Graph typed DAG, editor, save/parameter/function/reuse, MCP catalog, validation and bake pipeline remain the only authoring owner. New bounded scalar nodes: macroGrains, macroFibres, macroCells, macroVeins, macroCracks, macroPores, macroFlakes, macroScratches. Each declares tileMetresU/V, featureMetresU/V (integral 1..256 repeats), relative width, jitter, density, uint32 seed, and chart axis u/v. Deterministic wrapped sites, at most nine candidate sites (three for directional rows), and resolution-based feature fade. These are artistic periodic morphology masks, not measured botanical models, exact cell SDFs or persistent primitives. Pores/cracks become recessed with negative amplitude. macroHeight maps a mask into signed physical metres encoded about R=.5; macroLayer adds signed layers and clamps to the shared bound. The existing normal node gains an explicit normalMetric=physical mode using tileMetresU/V and reliefBoundMetres for tangent gradients; legacy mode stays unchanged. Native CPU interpreter and existing Metal/Vulkan fused/materialized shader source paths consume the same validated definitions. All dimensions remain subject to the existing graph pixel-node limits.
+
+Eight editable starter graphs: macro_leaf, macro_grass, macro_bark, macro_wood, macro_sand, macro_stone, macro_brushed_metal, macro_fabric. Existing texture graph catalog and templates expose these without a second editor. Compose arbitrary supported graph operations and functions, customScalar or formula nodes; no arbitrary native code injection or analytic Custom SDF intersection in this stage. Native surfaceGraphMetric/Profile checks that the physical normal reads exactly the exported height node, all ancestral morphology nodes share the metric chart and all signed layer nodes share the bound; maximum 512x512. The existing texture_graph_material_variant operation now accepts macroSurface=true and binds height.png, generated normalMap and a validated normalHeight MACRO profile through the normal material_set transaction. Studio's existing baked-set variant controls expose a Create MACRO surface material action. Texture importer metadata remains the existing owner; verify linear height/normal before use. The physical normal derivative uses the same quantized linear UNORM8 red samples as the exported height, including CPU, fused, two-pass and materialized shader sources. Red UNORM8 has no exactly zero signed midpoint (R=128 decodes to bound/255); this preserves the existing authored-height encoding rather than inventing a new format. Native parity is not verified.
+
+Native glTF extras aiverseMacro.surfaceGraph can embed a valid self-contained graph instead of both authored normal/height images, with mode normalHeight and explicit matching tileMetres/maxDisplacementMetres. prepareMacroSurfaceGraph compiles and evaluates at asset preparation, retains only generated ordinary Model images and material bindings, at most 16 chart pairs/1 Mi texels per Model. No external graph image resolver or per-frame evaluation. Bad graphs, mismatched metrics, budget exhaustion or competing image bindings preserve the ordinary material. Only height and normal are consumed by this native embedded path; other graph outputs can be baked via the existing library route. Alpha Mask leaf/grass material retains existing optical/alpha/geometry owner and can use the generated normal map; analytical depth remains restricted by existing renderer admission (opaque eligible sources). This is a baked continuous relief authoring path, not arbitrary graph ray tracing, micrometre resolution beyond texture sampling, true fibre/vein solids, transparency-depth parity, or a new BRDF. The existing analytical grain/fibre route remains independent. No native build, CTest, GPU shader compilation, physical GPU, Studio typecheck/build, MCP runtime, catalog or visual acceptance executed. Authored CPU and source regressions for periodicity, distinct morphology, signed heights, metric consistency, template compilation, native Model import, and all three existing GPU source paths.
+
+Example use: load macro_leaf in Texture Graph, modify physical scales and nodes, save the graph, Bake set, then Create MACRO surface material from an existing foliage base. Existing material library stores the new material and baked texture references; subsequent user edits require a new explicit bake/variant. No automatic overwrite or mutation of the base.
+
+### Stage 20D — direct analytical Surface Graph ray program
+
+The existing Texture Graph validator/parameter/function expansion remains the authoring owner. SurfaceRayProgram::compile lowers only the reachable pure scalar height closure, with one validated physical normal output and common metric tile/bound. The admitted operations are the eight macro morphology masks, constant, signed macroHeight/macroLayer, add/subtract/multiply/min/max/invert/remap/blend. At most 24 instructions and six morphology nodes. No arbitrary shader text, texture input/readback, discontinuous threshold or user SDF callback is admitted. Unsupported graphs remain on the existing baked path. A program is independent of the graph's authored bake resolution. The common morphology kernel now takes an explicit fade; texture baking preserves the previous resolution policy, while direct evaluation uses the physical projected footprint and a UV precision floor.
+
+The CPU reference and generated MSL/GLSL functions evaluate the same scalar field continuously at any canonical chart UV. Each node also propagates a conservative local range bound: use the square-root edge modulus for ellipsoidal grains rather than an invalid global Lipschitz constant, bounded distance/row gradients for the other shapes, and clamped scalar arithmetic for composition. The ray query searches the positive displacement interval from farthest local displacement toward the source plane (nearest to the observer), with a 24-entry stack and 128 interval checks. It discards only intervals excluded by the propagated range plus numeric margin. An admitted root has a finite bracket width <= max(1e-12 m, 0.0005*authored bound); near-contact is reported separately from a bracketed root. An ambiguous interval or work/coordinate limit returns Indeterminate and no usable displacement, never a partial farther winner. Negative relief retains base coverage, rear/grazing rays retain the base. Finite-difference chart normals accompany successful contacts. This is a bounded positive height-field ray solver, not a proof of arbitrary SDF intersections, exact silhouette changes, exact floating-point interval arithmetic or micrometre world-depth precision.
+
+MacroSurfaceRayGpu.h emits graph-specific functions from validated numeric parameters/opcodes, using the existing Metal/Vulkan Texture Graph source conventions. compileSurfaceRayCompute adds a diagnostic 1..256-query compute entry, two aligned 32-byte ray/result records (two vec4/float4 each), existing two storage bindings, no height texture/mesh/new persistent GPU owner. The CPU query and GPU functions have explicit Invalid/Miss/Hit/Indeterminate/NearContact statuses. The actual shared Metal/Vulkan texture-graph RHI acceptance fixture now authors a real dispatch/readback of seven procedural queries against CPU results; no execution is claimed. CPU regressions cover vertical grain hits, signed recess, footprint fade, periodic wrapping, resolution independence, unsupported operation refusal, each morphology range envelope, all eight starter graphs and shader source/ABI guards.
+
+The new functions are NOT yet attached to ordinary Renderer3D/STRATA/MACRO replay, LumaWeave BVH, alpha-masked/transmitting receivers or Studio live ray preview. Existing baked material behavior remains the runtime fallback. Graph source-specialized shader caching, actual material/selected draw identity, depth and normal integration, and bounded per-view ray work must be implemented before activating this route. No new asset format, simulation state, persistent object, raw user code execution, or claimed arbitrary SDF support. Build, CTest, shader compilation, physical GPU, Studio and skill catalog NOT RUN.
+
+### Stage 20E — immutable surface source and standalone raster specialization
+
+Embedded MACRO surface graphs retain a runtime-only immutable SurfaceRayBinding on the existing Material when the same validated Texture Graph lowers to SurfaceRayProgram. Paired baked charts remain mandatory ordinary Model images. Supported graphs transfer decoded bytes into the existing sharedRgba generation owner before upload; unsupported graphs remain baked-only. The binding holds weak height/normal generation identities (not bytes), physical metric, chart extent, and exact specialization key. Copying a material preserves the immutable binding; replacing a chart, changing the physical profile or normal scale, explicitly assigning an imported normal, incompatible optical state, borrowed/cache/portable alias or failed native format validation refuses the analytic candidate. Alpha Mask and transmission retain baked shading. No new graph asset format or GPU ownership.
+
+SurfaceRayProgram::specializationKey encodes explicit opcodes, scalar/morphology fields and physical metric rather than hashing JSON or object padding. Equivalent closures with different bake resolutions reuse the same source; changed parameters cannot collide by hash. SurfaceRaySourceCache is a bounded owner-thread cache of generated MSL/GLSL FUNCTIONS (16 variants and 512 KiB total source+key bytes, fail closed, no implicit eviction). It is not a native pipeline cache; its owner must separately account for native phase/backend/render state and GPU fences. Renderer3D records a validated optional binding on actual selected CPU mode-3 opaque draw commands and checks retained binding identity on replay; this is candidate provenance only, not a new selected pipeline. The selected draw, geometry, baked mode, temporal receiver route and RHI ABI remain unchanged.
+
+injectSurfaceRayModelShaders authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
+
+
+### Stage 20F — renderer-owned direct Surface Graph PSO and view admission
+
+Opt-in native route: `AIVERSE_MACRO_SURFACE_RAY=1` or `Renderer3D::setMacroSurfaceRay(true, rasterSites)` after beginScene. First ordinary HDR opaque pass on Metal/Vulkan only, with exact current colour/depth extent, rigid single-instance full source CPU range and existing mode-3 admission. The original screen-selected baked/base PSO and validated chart remain available before attempting the source-specialized PSO. Physical feature/projected-scale check and fragment footprint filter limit the direct route; the direct-only mask can admit mode 3 when the procedural feature is potentially visible even if the original baked chart mask omitted it. On failure the original screen-selected mode and resources are unchanged. Checked native binding is mandatory for the single-sample PSO; reported multisampled resources are excluded. Alpha/mask/transmission, instancing/MDI, GPU-selected LOD/STRATA/ICB, alternate/coarse ranges, G-buffer/capture/temporal/Luma receiver paths retain the previous route. No new mesh, texture slot, uniform ABI, depth attachment, graph or ECS owner. This is a conservative experimental route, default off; not general MACRO3/volumetric SDF or universal receiver parity.
+
+Renderer-owned source cache uses canonical immutable entries as the additional ModelShaderKey field. Existing shader/PSO caches and fenced retirement own native handles; at most 32 graph-specific native pipeline variants (including failed variants) per program generation, existing 16/512 KiB source cap. No async warmup/automatic native compilation for incompatible permutations. On source cache, shader/pipeline creation or checked binding failure use the already valid baked route, retaining diagnostics as counters. A failed checked draw is reported and blocks composition; no guessed duplicate draw or completion claim.
+
+Before attempting a direct PSO or a direct local replay, charge viewport/raster width*height times original selected triangle count, no refund on failed attempt. 8 Mi default, 32 Mi hard cap raster sites and 64 draw attempts per view; each ray separately has the Stage 20D bounded interval work. This is a conservative accounting estimate of candidate raster sites, not a measured GPU time, GPU invocation count, MSAA support proof or a GPU timer. Native graph source draw is checked; only actual encoded direct commands carry the material binding plus exact canonical source receipt. Local native-centre/candidate replay forces that receipt, base remains ordinary. Missing/stale receipt, failed compilation/bind or insufficient replay budget aborts the scratch transaction rather than substituting baked depth for an already direct native draw. Temporal histories remain baked until matched receiver acceptance.
+
+Authored CPU budget/overflow/variant regressions and matched production Renderer3D HDR/D32 acceptance (8x8 baked chart vs direct grains, depth/colour, local receipt and budget fallback) in the shared Metal/Vulkan material fixture. Corrected Stage 20E test shader namespace. No native build, CTest, shader compiler, physical GPU, Studio or catalog run. Default-off status stays until real-device acceptance.
+
+
+### Stage 20G — graph specialization on selected STRATA frontiers
+
+The existing PortableSource image-alias lifetime proof now also certifies the immutable analytical SurfaceRayBinding. Require the exact live source/device, source revisions, VB, and matching borrowed chart descriptors, then validate the ORIGINAL normal/height image pixel generations and native formats. No arbitrary borrowed handles, guessed material ID, or new geometry. Revocation, stale source revision, chart or normal/profile edit retains the baked route. A portable CPU-selected parent/leaf/merged/compacted primitive uses its actual selected indexed range for work admission and exact selected-command replay. The full graph source identity and canonical chart remain independent of parent/leaf ordinal, camera, bake resolution or index buffer.
+
+For Vulkan GPU-selected STRATA, the existing prepareVulkanIndirectPrimitiveContract sets an optional aggregate index guard only for an authored graph source; it includes both the original fallback and all staged indices. The Vulkan culling kernel reuses the reserved 112-byte push-constant lane and counts emitted indices on the single-instance traversal; a cap violation invalidates the packet and the existing safety compute pass emits the original complete primitive, itself within the cap. No extra pass or CPU readback. The selector records a frame-local CPU receipt for exactly that successful dispatch: device, buffer, metadata, capacity, primitive, token, fallback range and base vertex. Renderer3D obtains the bound from the selector owner, not a caller-provided count or source geometry estimate. Main and tile replay revalidate the existing packet/material/pose contract and charge that aggregate bound, and publish graph source pins only on an actual encoded indirect draw. No guard/receipt, budget, or valid graph PSO means the existing baked path. No guessed indirect command reconstruction, GPU completion claim or change to GPU frontier/temporal history policy for non-graph assets. Legacy GPU-indirect, instancing/MDI, Metal ICB and alpha/temporal/Luma receiver variants remain baked.
+
+Screen admission uses the largest morphology scale plus the far positive constant baseline, rather than the smallest finite-difference step; conservative early selection precedes the shader's continuous footprint fade. Existing STRATA LOD hysteresis remains the selection owner; the same graph/UV/seed specialization is reused across parent and leaf cuts, without screen- or LOD-derived microgeometry IDs. This is not a guarantee of invisible transitions between simplified nonidentical geometric surfaces, changing budget/fallback routes, or arbitrary oblique charts. No new ECS state or material asset format.
+
+Authored CPU checks for physical-scale admission and positive baseline, native portable exact parent/leaf HDR/D32 comparison, actual selected replay, revocation, guarded Vulkan parent/leaf/indirect replay and unguarded baked parity in the existing shared native fixture. Native compilation, shader compiler, CTest, physical GPU, Studio and catalog NOT RUN. Experimental opt-in remains off by default.
+
+
+### Stage 20H — homogeneous instancing, CPU MDI and Metal GPU ICB
+
+The optional source-specialized graph PSO can now use the existing ordinary instanced model variant, CPU-packed MDI and homogeneous Metal GPU-encoded ICB PBR argument variant. Shared U6/tex13 and existing physical mode 3 remain unchanged; no new material or ICB GPU ABI. Restrict the first batch route to the same Model, exact shared PBR state, immutable resident graph pins with the same specialization key, compatible rigid full selected ranges, opaque single-sided materials and existing native main-view restrictions. The original baked grouping remains valid even when two materials have different graph bindings; such a mixed group is NOT eligible for one graph specialization. No per-command graph, arbitrary material palettes, per-command PBR/VT, GPU LOD alternatives or new visibility sorting.
+
+For CPU MDI use the actual packed or cached ordered command vector, validate contiguous firstInstance coverage and each member's exact index range, and sum indexCount * instanceCount in checked uint64 arithmetic. Conventional instancing charges all members as well. GPU ICB uses the existing homogeneous same-model fixed-range GPU command contract, actual source records and frozen leader graph binding. Charge every potentially emitted member, independent of GPU culling. View-local raster-site limits remain 8 Mi default / 32 Mi hard cap; the 64-attempt cap now also charges the member count of a shared graph batch. No GPU time measurement or claimed throughput improvement; counters distinguish instanced/MDI/ICB submissions, batch members, incompatible batches and indirect fallback.
+
+A checked bind returns a short-lived source receipt with each exact material pin. Publish only after the actual selected command submission; CPU MDI records its actual firstInstance/member ordinal, and GPU ICB must attach the certified original single GPU argument with no LOD alternative before pinning the graph. The native-centre/candidate tile replay uses the same canonical source variant for each member (base remains ordinary) and checks current group/token/argument or CPU range provenance, charging that member rather than an entire instanced draw. No GPU command readback or new geometry selection. If the optional indirect PSO is rejected before encoding, retry the same existing baked MDI/ICB once, then retain the preexisting fallback policy; no duplicate submitted commands. Failed/stale/unbounded replay prevents scratch composition. The prior default-off and temporal/alpha/Luma restrictions remain.
+
+Authored CPU checks for exact MDI coverage, all-member cost, overflow/cap rejection and valid/invalid selected receipts; matched native fixture cases for direct vs instanced/MDI/Metal GPU ICB HDR and D32, exact replay, baked-equivalent missing graph and insufficient budget. Native build, shader compilation, physical GPU, CTest, Studio and catalog NOT RUN. The existing native test fixture invokes the new cases in CPU-only/pooled and separate Metal ICB modes.
+
+
+### Stage 20I — completed-view GPU pressure and atomic graph tile admission
+
+Optional `AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE=1` or `Renderer3D::setMacroSurfaceRayAdaptive(true)` after beginScene, together with the existing graph opt-in. The ordinary fixed budget remains the default. PRISMA owns up to 16 independent CPU-only governors keyed by stable view ID, forwarded by PrismaScreenLighting. Reuses the existing host-fed completed scoped view GPU timing (sequence, read/completed fence, CPU frame freshness) and MACRO hysteresis; no CPU/FPS estimates, whole-frame substitution, blocking query or new timing owner. A new/cut/retired/changed-size/changed-cap/long-idle view baselines older timing; disabled or incompatible views release policy state. Missing/stale samples do not promote a previously reduced active view. Whole-view pressure is NOT isolated MACRO milliseconds. Medium halves the authored site/member limits, Low quarters them, Balanced/Burst never exceed the caller's cap. No timing at cold start or unsupported provider leaves the fixed cap. Renderer clamps any post-provider limit to the authored hard ceiling before the first main graph draw; all native, MDI/ICB and replay work consumes that same budget.
+
+Before local tile scratch acquisition, sum the actual graph-pinned selected members' CPU index counts or certified GPU bounds once. A tile requires both native-centre and candidate graph work: (native pixels + supersampled sites) times total triangles, and twice the member count. Base is ordinary. A pure checked preflight refuses the WHOLE tile when the remaining budget cannot fit; never begin a known-partial replay, allocate its scratch, consume its draw attempts or publish it to scheduling history. Actual attempted binds still charge independently without refund, including runtime failures. Smaller subsequent tiles can fit. Stats distinguish requested/effective cap, member cap, pressure tier/freshness/sample sequence/whole-view milliseconds and budget-skipped tiles. No new GPU storage, graph/PSO/STRATA/ICB ABI or geometry.
+
+Authored CPU oracle tests for slow/fast hysteresis, per-view independence, duplicate/stale/reset/cap/overflow and exact two-pass replay work; native fixture cases for a cold adaptive view and insufficient remaining graph tile budget preserving the original native HDR/D32 with no replay draws. Native build, shader compilation, physical GPU/CTest/Studio/catalog NOT RUN. The policy is opt-in and does not guarantee a frame-time target, measured throughput, visual continuity across budget fallback, or temporal/alpha/Luma receiver parity.
+
+
+### Stage 20J — current-only direct graph temporal integration
+
+Optional `AIVERSE_MACRO_SURFACE_RAY_TEMPORAL=1` or `Renderer3D::setMacroSurfaceRayTemporal(true)` after beginScene, together with the existing graph opt-in. The post owner must explicitly implement the canonical graph history veto (`acceptsMacroSurfaceRayTemporal`); PRISMA does, and its screen-lighting wrapper forwards the veto only when not using its legacy history. Ordinary HDR native CPU-selected rigid source draws/instancing/MDI are eligible. GPU STRATA/portable cuts/ICB, temporal + local tiles, native receiver MRT, captures and incompatible receiver paths do not acquire a graph temporal specialization. A potential supported graph temporal view uses ordinary opaque rendering rather than a native MRT that cannot certify the graph source.
+
+The actual successfully encoded graph route contributes a separate current-only member count to the canonical and rigid temporal stamps. A mode-3 baked draw is NOT a graph draw. Canonical unlabelled history and exclusive rigid reprojection are refused if either previous or current frame contains graph members, including graph-to-baked and baked-to-graph changes. This deliberately does not pretend the view-dependent ray solver, footprint filter, angle or fallback produced the same displaced material point in both frames.
+
+For bounded CPU receiver scenes, the existing native-centre metadata pass now reuses the actual selected command's exact graph source and chart provenance. Before allocating any receiver targets or beginning replay, preflight the aggregate graph index/member cost at the full native extent against the same view budget. On rejection publish no receiver metadata; keep the already rendered HDR/D32. Charge each attempted graph bind independently, without refund. The receiver source table marks actual graph members current-only (never eligible for a mapping in either direction), while a stable ordinary neighbouring receiver may still reuse its own previous colour with existing exact D32/owner validation. A graph receipt is not a new depth or motion ABI. No graph history smoothing, per-grain velocity, geometry morphing, persistent GPU frontier identity or cross-view history borrowing. Existing shader-level physical footprint filtering is unchanged; genuinely seamless transitions across simplified nonidentical meshes and budget/fallback boundaries remain to be implemented.
+
+Authored CPU checks for canonical/rigid veto, current-only per-source mapping in both directions, and one-pass receiver budget preflight; native fixtures for graph camera pan, graph/baked transition, insufficient receiver budget preserving native HDR/D32, and independent ordinary neighbour history. Native build, shader compilation, physical GPU, CTest, Studio and catalog NOT RUN. Both experimental graph and temporal options remain off by default.
+
+
+### Stage 20K — continuous same-chart baked/graph presentation transition
+
+The experimental native graph PSO now has a deterministic continuous transition based on the calibrated physical footprint and front-facing chart angle. The CPU admission still uses a conservative projected upper bound at 0.5 feature pixels; the actual shader blends at 1..3 resolved pixels of the largest contributing morphology and cosine 0.6..0.8. A positive constant far closure ignores the footprint factor, retaining its angle transition. The precision floor includes the possible ray excursion. No camera history, dither seed, geometry/texture/instance/uniform allocation, or new authored material setting.
+
+The shader injector reuses the validated height-kernel chart-frame preamble and preserves the baked implementation. At zero weight evaluate only baked height; at weight one evaluate only the graph hit or certified miss. In the overlap, blend two certified positive-ray endpoints (a miss is the original source position) in position and UV along the same original camera ray, then reproject the blended position for depth. Blend the mapped PBR normal at that UV with the analytical normal, with exact endpoint handling and a finite/degenerate normalization guard. Interpolate the per-hit gradient footprint; never rotate a mapped slope twice. Invalid, near-contact or indeterminate graph results use the ordinary baked path, and a partial transition with an incomplete baked trace does not publish an uncertain blended result. Existing ray and height traversal limits remain; the overlap may evaluate both kernels (the existing fallback already could). Source specialization ABI increments to 2; the exact same specialized source is used by direct/instanced/MDI/ICB and selected STRATA replay.
+
+This is a presentation approximation, not an exact intersection of an interpolated physical height field, not geometry geomorphing between distinct simplified STRATA meshes, and not a guarantee of invisible switching when the solver becomes uncertain, the material changes, or a hard budget/PSO/receiver admission fails. Graph temporal receivers remain current-only. Existing MACRO1 colour and baked-height filters are unchanged. No promise of a measured GPU speedup.
+
+Authored CPU checks for continuous/monotonic footprint and angle weights, exact endpoint distances, positive baseline, and shader specialization/anchor checks. Native fixture compares actual HDR/D32 at matched physical zoom poses, including the zero-weight baked endpoint inside CPU admission and outside admission, and checks original source coverage/positive depth through the overlap. Native build, shader compilation, physical GPU/CTest/Studio/catalog NOT RUN.
+
+
+### Stage 20L — labelled graph history on the same native ray grid
+
+Separate opt-in `AIVERSE_MACRO_SURFACE_RAY_HISTORY=1` or `Renderer3D::setMacroSurfaceRayHistory(true)`, together with the existing graph/temporal/receiver opt-ins. The canonical unlabelled history and generic rigid reprojection still reject graph members in both directions. The first graph-specific history route uses the bounded CPU native-centre receiver replay already implemented in Stage 20J. It pins the exact immutable SurfaceRayBinding owner (CPU-only program and weak chart generations), actual buffer/range identity, source revisions, current rigid world pose, physical ray direction/eye and projection/grid. No new texture, persistent GPU allocation or model/texture owner. PRISMA retains the existing bounded per-view receiver table and fenced history lifetime.
+
+Graph metadata tag 3 is emitted only in the opt-in full-view replay U7.w lane for a full-weight certified direct graph hit. Miss, incomplete/uncertain/baked fallback and fractional presentation blend retain route 2 and cannot use graph history. Ordinary and local tile replay metadata are unchanged. Compact D32 history keeps the existing exact numeric FP16 11+11+10 depth packing and routes 1/2; route 3 occupies the disjoint exact owner tag range 129..160. Native MRT graph history is not enabled. Current metadata must agree with actual native D32; each previous graph tap must have the same mapped owner and full-hit tag, and native D32 agreement within two ULPs. No loose depth threshold for graph hits.
+
+A graph mapping is allowed only with both history certificates, exact same immutable generation and geometry/material revisions/buffers/range, stable source key and revision, identical proper rigid pose and native dimensions, same ray direction (ortho) or eye (perspective), and unchanged depth/projection coefficients. The identical view maps to the identical texel. An orthographic pan may differ only by integer native-grid XY translation (0.0001 pixel numeric tolerance plus per-pixel D32 validation). Perspective motion, rotation, zoom, depth translation, subpixel pan, camera/object pose change, jitter in either frame, previous resampling, mixed graph/baked routes and camera cut remain current-only. The first graph row uses a negative previous low owner word and integer XY offset in the existing 80-byte mapping row; the shader selects one corresponding native texel rather than bilinear previous-ray guesses. Ordinary neighbours retain the existing receiver mapping and colour clamp. Diagnostics count admitted CPU graph rows, not GPU pixels.
+
+This is a deliberately bounded first real accumulation route, not a previous-view reintersection of arbitrary moving perspective rays or TAA jitter reconstruction. No claim that all graph pixels are stable, that receiver replay equals a direct native graph MRT tag in every driver rounding case, or that performance improves. Existing budgets and source/replay guards still apply. The experiment is OFF by default.
+
+Authored CPU checks for exact generation/pose/projection and integer pan, reject subpixel/zoom/rotation/depth/motion/generation changes, disjoint FP16 tag roundtrip, shader route and strict D32 checks. Native fixture checks actual raw and packed full-hit metadata, warm vs cold canonical HDR accumulation at unchanged native HDR/D32, independent cameras, integer pan, subpixel rejection/reseed and camera cut. Native build, shader compilation, physical GPU/CTest/Studio/catalog NOT RUN.
+
+### Stage 20M — material-local translated graph ray grids
+
+The existing opt-in Stage 20L labelled graph history now admits a rigid receiver translated by whole native orthographic pixels (including combined camera/receiver translation), with unchanged world 3x3 basis, linear view-projection coefficients, world ray direction and exact clip Z/W. Compute the previous-minus-current local clip translation in double from the separate world and view-projection coefficients; do not round a composed matrix and hide a depth change. Perspective remains current-only for independent camera/object movement; exact camera/receiver co-translation may map the identical local eye and all four unchanged local clip rows to the same pixel. No subpixel or jitter accumulation, rotation, scale, depth change, resampling, or arbitrary previous-view intersection.
+
+The immutable generation, actual vertex/index buffers, first index, exact selected index count, base vertex, source revisions, owner and full-hit route remain mandatory. The same 80-byte mapping row and compact route 3 are reused. The GPU still accepts only one corresponding previous native texel with the same labelled owner/route and D32 agreement within two ULPs. No texture, shader ABI, persistent allocation or additional ray traversal. Ordinary receiver mapping is unchanged. Double CPU arithmetic is a conservative certificate, not a guarantee of driver rounding or visual equivalence; failed comparisons stay current-only.
+
+CPU assertions cover integer receiver motion, camera compensation, exact perspective co-translation, subpixel/rotation/depth/extent/range rejection and changed eye/clip rejection. The native orthographic fixture compares warm/cold current HDR/D32, verifies the prior shifted full-hit pixel and strict depth for every changed history colour, and requires nonzero accumulated pixels; subpixel motion must reject. Native perspective co-translation is not tested yet. Full compile, native shader/GPU/CTest, Studio and skill catalog NOT RUN.
+
+### Stage 20N — bounded previous native graph-hit point history
+
+A separate experimental opt-in `AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY=1` (requires Stage 20L graph history, canonical temporal and receiver opt-ins) permits approximate near-point history for independently moving rigid cameras/objects, including subpixel motion and perspective. It is not continuous previous-view graph reintersection. Exact grid and ordinary rows keep priority. A point row occupies two adjacent slots within the existing 32 x 80-byte uniform array: negative prior high word stores the metric tolerance, the zero-owner second slot stores the inverse mapped projection. No increased UBO, texture, pass, or per-pixel ray trace. At most 16 point sources, fewer when exact/ordinary rows are present.
+
+Require the same immutable graph generation, actual selected index range, minimum graph morphology scale, stable keys/revisions, rigid poses, projection kind, depth convention and native dimensions, checked invertible projections and no jitter/resampling. Reconstruct the current actual hit, project to the previous native grid, select one nearest texel, and require previous labelled full hit and matched owner, D32 within two ULPs of projected depth, and 3D metric separation including both +/-2 ULP uncertainty intervals and a coordinate-magnitude precision reserve of no more than min(50 micrometres, minimum feature/64). The prior inverse transforms that hit into current world coordinates. No bilinear previous graph sampling. Approximate history weight capped at 0.25; exact grid unchanged. This is a conservative near-point heuristic, not exact material identity or a proven error bound for every driver/matrix rounding case. Visibility, discontinuities, poor depth precision or failed matrix checks may discard all pixels. No broad depth threshold. Jitter remains rejected.
+
+`PrismaStats::macroSurfaceRayPointHistoryMappedSources` counts CPU point candidates only, not GPU-accepted pixels. CPU assertions cover priority, saturation, perspective mapping, singular projection and metric/quantization rejection. Native small-subpixel orthographic test authors warm/cold native HDR/D32 equality and real full-hit/metric-checked accumulated colour. Arbitrary perspective acceptance, jitter, thin/masked/transmitting and LumaWeave remain open. No native compile, shader compiler, GPU, CTest, Studio or catalog run.
+
+### Stage 20N1 — native hit projection and prior-depth oracle
+
+Use the direct previous clip projection of the current native depth hit for the optional point-history lookup, not the ordinary reconstructed colour coordinate minus motion. The existing exact integer-grid and ordinary receiver routes remain unchanged. The shader independently vetoes point history under jitter. Retain the strict two-ULP projected prior D32, nearest prior native texel, full-hit/owner and physical uncertainty tests.
+
+`SurfaceRayPointCandidate` / `surfaceRayHistoryPointCandidate` provide a bounded CPU reference of native hit unprojection, previous clip projection, nearest texel selection, viewport/behind-camera/invalid-depth rejection and expected prior D32 in either clip convention. Use this in the physical fixture: for every changed accumulated pixel, inspect the predicted prior texel and its actual labelled hit/depth, not merely the same array index or current-frame D32. The small orthographic pan is 1/128 native pixel. CPU coverage uses a real perspective projection with independent camera translation and verifies that expected prior depth changes. This is still approximate near-point matching; not general perspective/jitter GPU acceptance or a true previous-ray reintersection. Compile, CTest, native shader/GPU/Studio/catalog NOT RUN.
+
+### Stage 20N2 — native point depth precision and moving perspective fixture
+
+The previous point-history coordinate-magnitude reserve could underestimate cancellation in the inverse view projection. For all six homogeneous reconstructions (the two actual native hits and both endpoints of each +/-2 ULP depth interval), accumulate absolute intermediate products per component, reserve a bounded relative error in W before division, and add an Euclidean precision margin to the metric separation. The CPU reference and shared GLSL/MSL helper use the same formula. Nonfinite, nonpositive W or inadequate precision reject point history. This is a conservative engineering reserve, not a rigorous bound on arbitrary ill-conditioned matrix inversion or driver arithmetic. Exact grid history, ordinary history, strict two-ULP projected prior D32, nearest prior texel, route and owner checks remain unchanged. No new allocation, shader ABI or ray traversal.
+
+The standard orthographic projection uses near=-200 m and far=1000 m. On a near-zero sub-millimetre chart, both D32 uncertainty and inverse-projection cancellation can exceed the physical point limit. Do not expect positive approximate accumulation from that fixture. Stage 20N2 replaces that false expectation with an explicit rejection oracle and adds a genuine perspective camera at 10 mm distance with near=4 mm, far=40 mm, same framing and independently translated eye. The native fixture checks full hits, warm/cold native HDR/D32 equality, projected prior texel and strict D32/metric agreement for every changed history pixel; the perspective case requires nonzero accumulated pixels with changed native D32. Readback orientation follows the backend render-target flip flag. The camera API and default orthographic projection are unchanged. CPU assertions cover both clip conventions, wide-range cancellation rejection and narrow perspective precision. Native acceptance remains unrun; the new assertion is not evidence that perspective accumulation already passes on Metal/Vulkan.
+
+### Stage 20N3 — native jitter graph hit provenance
+
+A separate experimental opt-in `AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY=1` requires the existing graph temporal, graph history, point history, canonical PRISMA temporal/receiver and jitter opt-ins. The rigid graph proof pins the actual raster projection and NDC jitter / 2. Require a finite nonzero phase strictly inside 0.499 native texel per axis, the canonical PRISMA-owned phase and projection, a 1:1 native/output extent, no earlier jitter removal/resampling, stable immutable generation and the existing point-mapping eligibility. Exact integer-grid rows remain unjittered. A native jitter point candidate maps only another native jitter proof with the stored prior phase; ordinary and unjittered graph routes cannot map it.
+
+Full graph hits in the dedicated native-centre replay use raw route 4 (U7.w=2), losslessly packed into the existing RGBA16F metadata tag range 193..224. On the native jitter route, the stable output slot and native raster slot share the same index, not the same physical ray. Resolve and store read the same native texel's label and D32 at its centre. Current and prior HDR use integer texel reads for route 4, not bilinear de-jittered colour mixed across graph samples. Other routes retain their existing reconstruction. The current native colour is intentionally not spatially de-jittered for those labelled graph pixels. The point route projects into the actual previous jittered projection and tests one nearest previous native texel; no second phase subtraction, same labelled owner/route, strict two-ULP projected prior D32, Stage 20N2 physical and numerical uncertainty budget, and maximum 0.25 history weight. No relaxation of tolerances and no new textures, passes, UBO size or per-pixel ray tracing. The same 32 x 80-byte array supports at most 16 point candidates after exact/ordinary priority. Camera cut, resize, missing/incompatible phase or history invalidate reuse. This is a conservative near-point heuristic; typical full-amplitude jitter or camera motion can still reject every pixel, and rejected graph pixels can shimmer. It is not complete jitter antialiasing or a true previous-ray reintersection.
+
+`PrismaStats::macroSurfaceRayJitterHistoryMappedSources` counts CPU-admitted jitter point candidates, not GPU-accepted pixels. CPU assertions cover phase identity, disabled/mixed route rejection, exact-grid veto and all compact route-4 tags. The native perspective fixture uses a deliberately tiny 1/256-pixel Halton amplitude, matched second phases across independent warm/cold views, native HDR/D32 equality, exact packed D32/route parity, actual projected prior texel and metric/depth checks for every changed accumulated pixel, nonzero blended count and camera-cut rejection. No assertion here establishes real GPU success or general perspective/jitter acceptance. Native compilation, shader compilation, CTest, Metal/Vulkan, Studio and skill catalog NOT RUN.
+
+### Stage 20N3a — complete native jitter frame admission and integer addressing
+
+The Stage 20N3 implementation is retained. The canonical PRISMA owner now requires a coherent current **and previous** graph source table, matching each retained immutable graph proof to the actual projection, phase and native dimensions. Admission is limited to the full native replay (never the ordinary compact MRT path). The shader independently requires a bounded nonzero prior phase for route 4, vetoes route 3 under jitter, and checks the stable/native pixel indices match before the native sample is selected. Integer colour reads use an integer Y-flip of the raster index, not UV division after flipping. No history tolerance relaxation, ABI growth, extra pass or allocation. The existing diagnostic continues to count mapped CPU candidates only.
+
+CPU assertions cover mismatched whole-frame proofs, mixed phases, projection/extent mismatch and sub-half-pixel index preservation. Shader-source assertions cover both phase gates and exact integer addressing. Native compile, shader compiler, CTest, GPU, Studio and catalog NOT RUN. The existing Stage 20N3 native acceptance fixture remains the GPU gate; its tiny-jitter positive assertion is not measured evidence of general jitter convergence.
+
+### Stage 20O — bounded paired analytical graph reintersection
+
+The first reintersection primitive accepts two explicit positive rays on one calibrated planar material chart, each with its own unwrapped base UV, physical footprint, maximum ray distance and normalized chart direction. Both rays independently run the existing scalar graph interval solver (at most 128 interval visits each). Only fully resolved, unfiltered graph fields are accepted: effective footprint <= minimum morphology scale, presentation weight exactly one, cosine >= 0.8. The same immutable program is used for both queries. Both results must be genuine bracketed positive hits, not near-contact, miss or indeterminate. Their root residual/interval diagnostics remain available.
+
+Compare the reconstructed chart hit positions in metres without periodic wrapping, including both root interval widths and an intermediate-coordinate rounding reserve. Require normal agreement (dot >= 0.99) and separation plus reserve <= min(50 micrometres, minFeature/64). Reject periodic aliases, clipped/invalid rays, unresolved fields and inadequate numerical precision. This is a conservative near-material-point comparison, not a proof of exact mathematical equality or previous-frame visibility.
+
+`SurfaceRayPairQuery` (64 B), `SurfaceRayPairResult` (80 B), `reintersectSurfaceRayPair` and `compileSurfaceRayPairCompute` expose a bounded CPU and generated GLSL/MSL compute adapter, at most 128 pairs per dispatch. No runtime mesh, texture, history allocation or PRISMA path added. The caller must still supply certified same-chart/primitive identity and actual previous raster ray, and validate prior native hit/depth and visibility before any history can be consumed. Stage 20N history paths remain unchanged.
+
+CPU tests and the existing physical Texture Graph Metal/Vulkan RHI fixture exercise independently directed constant-field and real procedural grain rays, periodic alias, clipped roots, invalid/filtered input and precision rejection. The GPU fixture runs the actual paired compute program and requires bracketed roots and nonzero matches. Native build, GPU dispatch, CTest, Studio and catalog NOT RUN.
+
+### Stage 20O1 — uploaded planar chart provenance and native-ray reference consumer
+
+Experimental `AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION=1` is read at the original model geometry upload and at selected receiver publication. After the actual VB/IB upload succeeds, capture a bounded model-owned immutable catalog (at most 32 charts, 256 mesh/primitive visits) of exact affine metric charts containing one triangle or two edge-sharing triangles. Retain the local basis, unwrapped UV corners, exact primitive/index range, geometry revision and uploaded buffer identity; no copy of model vertex/index arrays, GPU allocation or Model lifetime pin. Reject nonplanar, degenerate, overlapping/disjoint triangles, nonconstant normals, incompatible metric, nonidentity UV transform, deformed/skinned/morphed/portable or selected-LOD ranges that cannot be certified. Geometry revision invalidates the catalog. Only a selected opaque graph draw with matching exact upload range can attach the aliased immutable chart and program to its existing receiver proof. Turning on the flag after upload cannot fabricate a missing chart.
+
+The CPU reference consumer reconstructs each actual native pixel ray from that frame's raster projection and rigid pose (including a certified jittered projection), intersects the physical chart plane, verifies an interior 3x3 neighbourhood of one triangle, and bounds the footprint from its adjacent native sites. It rejects poor inverse-projection precision, clipped or unsupported rays. Reproject the current actual D32 hit to select the prior native texel; independently validate the previous full-hit route and owner, same immutable program/chart and stable receiver identity. Re-run both analytic interval searches, compare unwrapped metric roots with reconstruction reserves, and verify each computed root against that frame's actual D32 within two ULPs. Prior root depth is compared to actual prior native depth, not the projected depth of the current ray. This is a conservative planar reference, not a general mesh/visibility proof or exact material-point equality.
+
+The production renderer publishes provenance only. PRISMA temporal colour mapping still uses Stage 20N; the paired reference does not authorize or change a production colour blend. No production CPU readback, new GPU pass, per-pixel allocation or automatic graph reintersection in this stage. CPU synthetic assertions cover geometry validation, source/range identity, independent perspective projections, actual candidate selection and wrong owner/depth/route rejection. The existing native Metal/Vulkan material fixture enables capture at upload and tests a bounded set of real narrow-perspective current/prior hit samples, including prior fallback rejection. Native compile, CTest, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 20O2 — bounded production PRISMA paired planar reintersection
+
+Separate experimental `AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE=1` requires the Stage 20O1 chart capture flag at model upload, existing labelled graph/point history and canonical native receiver replay. It upgrades at most one already admitted graph point mapping per view to an immutable graph-specialized PRISMA fragment pipeline. Existing exact-grid, ordinary and other point rows remain unchanged. Current and prior sources must share the exact uploaded chart/program, buffer/range generations and stable receiver identity. The selected point row is checked against its actual previous projection. This is native-resolution 1:1 only; existing native jitter admission may supply route 4, while route 3 stays unjittered.
+
+The graph-specific fragment helper reconstructs both actual raster rays from the selected local projection/inverse matrices, validates an interior 3x3 neighbourhood of one triangle, checks physical footprint and precision, and runs both existing bounded analytic interval searches. It consumes only a previous native texel with the already validated mapped owner and full graph-hit route. The two independent computed roots must agree in unwrapped physical material coordinates, including reconstruction reserves and normal/interval tests. Each computed depth is checked against its OWN actual native D32 within two ULPs. Do not compare prior D32 against projected current D32 as a substitute for reintersection. History weight remains capped at 0.25. Any rejected or unscheduled pixel of the selected source remains current-only rather than falling back to approximate point matching. Other receivers retain their existing history rules.
+
+Budget: at most 2048 candidate sites per view per resolve, selected by deterministic integer raster stride; at most 524288 analytic interval visits per view in the worst case, not measured GPU time. This sparse experimental policy is not full-coverage TAA. At most four immutable graph PSOs per Prisma lifetime (failed variants also occupy slots), with a 512 KiB generated-source cap per specialization and existing GPU-idle shutdown ownership. If compilation/admission fails after selecting a paired row, disable that row instead of silently reusing approximate history. Reuse existing canonical colour/depth/packed metadata textures and pass; the specialized UBO adds 27 vec4 (432 B) within the 4096-byte budget. No additional render target, readback, mesh or history texture in production. Stats count a successfully encoded paired source and an upper bound on scheduled sites, NOT GPU-accepted pixels.
+
+CPU/source assertions cover admission, uniform order, site cap, stale/mismatched rows, disabled-row fallback and independent root-depth shader gates. Native Metal/Vulkan material fixture authors a narrow-perspective warm/cold test using the real production specialization, checks actual HDR/D32 invariance and validates every changed history pixel against the independently reconstructed current/prior native roots and integer site budget. Require nonzero changed pixels and cut rejection. Native jitter production-pair acceptance is still open; the source path reuses its existing certified grid but only the unjittered paired fixture is added here. Compile, native GPU, CTest, catalog and performance measurements NOT RUN.
+
+### Stage 20O3 — exact integer native graph history and paired jitter fixture
+
+Both labelled graph routes fetch prior canonical HDR and packed D32/owner with the same bounded integer storage index (including backend Y flip). Route 4 fetches current raw receiver metadata by its native integer slot; current depth is sampled at that texel centre using the existing nearest depth target. Ordinary history sampling is unchanged. The paired plan validates the auxiliary inverse mapping and empty auxiliary owner tag as well as the forward projection, and binds expected route and native height in previously reserved metric lanes. The specialized shader checks the route, native extent and integer index before scheduling a pair; a selected invalid or unscheduled site remains current-only. No new render target, uniform bytes, persistent allocations, or site/program cap.
+
+CPU/source checks cover both phases, wrong current/prior phase, mixed grid, stale auxiliary mapping and exact graph texture fetches. The shared native Metal/Vulkan material fixture adds independent warm/cold real Halton phase views, checks current HDR/D32 and exact route-4 slots, and requires every changed history pixel to pass the independent paired-root oracle and site cap. Positive accumulation, disabled/re-enabled proof rejection and camera cut are mandatory. Native shader compilation, CTest, GPU performance and catalog NOT RUN. The sparse single-source policy remains experimental; nonplanar charts, thin/masked/transmitting surfaces, and LumaWeave remain open.
+
+### Stage 20O4 — rotating adaptive paired planar site budget
+
+Separate opt-in `AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE=1` extends the existing experimental paired resolve without changing fixed-mode behavior. The bounded schedule uses a row-wise cyclic shear (13 pixels per row) and rotates the residue modulo the current stride after an encoded paired resolve. Each phase has an exact CPU-computable upper bound; at constant stride the disjoint phases cover the whole native extent. This is coverage over repeated resolves, not guaranteed accepted history or full-resolution TAA. Unscheduled, rejected and fallback sites remain current-only. The phase uses reserved `pairN.w`; no new UBO bytes or textures. Existing chart, owner, depth and paired-root validation remain mandatory.
+
+The camera-owned governor starts at 2048 candidates, with 512/1024/2048/4096/8192 caps. It consumes only distinct completed per-view timing samples from the existing host (nonzero fence, at most eight completed fences old). First observation/target change baselines the sequence; above 105% of the authored TemporalResolve target halves the cap; three distinct samples at or below 75% double it. Deadband clears the growth streak. Missing/stale timing revokes above-baseline capacity without increasing a previously reduced cap. Camera cut, history retirement/resize, or disabling the adaptive flag resets state. The independent receiver-replay pressure/memory veto still wins. The maximum is 8192 candidate sites, at most 2097152 paired interval visits assuming the existing 256-visit bound per pair, not measured GPU duration. One source and four PSOs remain the limits. No new GPU timing query, extra memory allocation, CPU/FPS proxy or resolve-only timing claim.
+
+New stats expose the encoded cap, stride, phase code, adaptive flag and newly consumed whole-view GPU timing. CPU tests exercise exact per-phase inventory, disjoint full-cycle coverage, ceilings, stale/duplicate timing, independent view governors and target reset. The shared Metal/Vulkan fixture injects synthetic scoped pressure at real completed fences, requires baseline/expanded/reduced encoded caps, checks every changed expanded-history pixel against the rotating schedule and both native roots, and verifies camera-cut reset. Native compilation, GPU execution, measured timing and catalog NOT RUN.
+
+### Stage 20O5 — two independent paired planar graph sources, one view budget
+
+Separate opt-in `AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI=1` selects up to two already certified point-history rows in a single native-resolution PRISMA pass. Candidates rank by the viewport-clipped projected base-chart AABB, tie-breaking by current owner. This is a ranking proxy, NOT measured visible/displaced coverage, and does not authorize history. Both graph slots consume the same fixed or rotating adaptive schedule; the shader's mutually exclusive current/prior owner branches permit at most ONE pair per scheduled native pixel. Visible materials therefore share work according to the actual labelled native pixels that pass the existing gates, not two independent caps. Occluded charts can still rank highly; no occlusion oracle, guaranteed per-material quota, or full-screen acceptance claim.
+
+The two program closures can be distinct. A dual PSO shares graph-independent morphology functions, namespaces the second graph and planar helpers, and uses an exact length-prefixed ordered key. Canonical specialization order reduces PSO churn. The existing four-entry cache (including failed variants) and total 512 KiB source cap remain shared. Dual UBO is 3632 B (432 B more than single), still under 4096 B; if the device cannot support it, select only one chart. No extra pass, texture, history object, GPU readback, or timer. When multi mode is on, excess or uncertified point rows are current-only; exact-grid and ordinary rows retain their previous rules. Failed dual specialization disables both selected point rows, never approximate fallback. Fixed/adaptive candidate caps remain 2048/8192 globally, not per graph.
+
+New CPU assertions cover rank/exclusion, shared schedules, excess-row veto, dual UBO field ordering and generated shader identifier isolation. The shared native Metal/Vulkan fixture uploads two distinct material graphs and adjacent rigid charts, requires positive accumulation for BOTH with an independently reconstructed prior/current D32 root oracle for every changed pixel, and checks their combined work against the single view cap. Native compilation, shader compilation, physical GPU, CTest, catalog, and real GPU timings NOT RUN.
+
+### Stage 20P1 — bounded indexed triangle-patch reference on nonplanar geometry
+
+Opt-in `AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY=1` together with the existing upload certificate flag captures a complete indexed primitive of up to 16 affine, physically calibrated triangles (128 faces total per model, existing 256 primitive visits). Planar certificates remain first priority. Each face retains its own original unwrapped UVs, local metric frame, vertex normals and exact index subrange. The immutable patch is aliased from the existing upload catalog only for the actual selected VB/IB, range, geometry generation and material program metric. No partial patch on overflow, degeneracy, nonorthogonal charts or unsupported deformation/UV transforms. Existing catalog invalidation handles geometry revisions.
+
+The new CPU reference reconstructs the actual mesh-space raster ray, requires a unique face at all nine native sample centres, rejects expanded edge uncertainty, overlapping/parallel competitors and cross-face reuse, and checks interpolated smooth normals against the existing native .995 normal-alignment gate. It then uses the existing bounded per-face analytical root search in both frames, independently projects each hit and checks actual native D32 within two ULPs and native raster coordinates. This is a conservative reference for piecewise-planar tessellated surfaces, not continuous curved-surface intersection, arbitrary UV stretch, skinning, or a full-mesh acceleration structure. No new GPU ABI, buffer, pass or change to production paired history. Existing point/grid history policies are unchanged; no new triangle colour reuse is authorized.
+
+CPU assertions author a folded two-face metric quad with shared smoothed normals and verify independent synthetic roots on both faces, seams, ambiguous geometry, stale patch and wrong owner/depth. Shared native Metal/Vulkan fixture uploads the folded quad, consumes actual direct graph D32/packed owner samples, and requires positive reference matches on both faces with production point/paired history disabled. Full compile, native shader/device tests, CTest, catalog and GPU timing NOT RUN. Production triangle selection/resolve and broader mesh coverage remain next.
+
+### Stage 20P2 — production paired reintersection on a complete one/two-face patch
+
+A separate experimental `AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE=1` requires existing labelled point history, native receiver replay, paired resolve and the upload-time triangle certificate. At most one complete triangle patch with one or two faces is selected, before the planar candidates. Larger captured patches (up to 16 faces in the CPU reference) are never truncated. A selected triangle patch uses its own graph PSO, exact forward and auxiliary inverse mapping rows, current/prior local raster matrices, and the original per-face affine charts and smooth normals. If no triangle is eligible, existing planar admission is used. In triangle mode any point row without a selected paired plan is current-only; ordinary and exact-grid rows retain their existing priority. Failure to compile/admit a selected specialization disables its point row. A failed native local resolve cannot fall back to whole-view macro history in triangle mode.
+
+The fragment shader reconstructs each actual ray and tests BOTH face competitors at all nine native sample centres in each frame. Ambiguity, expanded seams, grazing/parallel competitors, poor precision or smooth normal alignment below .995 reject the sample. The same unique face must own both neighbourhoods; re-run both analytic roots, propagate incidence-conditioned reserves, reject displaced UV outside that face, and check both actual D32 depths independently within the existing two-ULP gate. Existing owner, route, integer texel, site schedule and .25 history weight are reused. The two-face path performs at most 36 competitor tests and 18 additional planar-base reconstructions per scheduled site before the existing two 128-visit interval searches; not measured GPU time. No additional pass, texture, history or readback. UBO adds 13 vec4 (208 B) to the single planar variant, total 3408 B; four existing cached PSO slots and 512 KiB source cap remain shared. Fixed/adaptive site cap remains 2048/8192. Dual planar and triangle PSOs are mutually exclusive in this stage. Triangle face count stats are encoded scope, not accepted pixels.
+
+CPU/source tests author complete patch admission, stale auxiliary rejection, refusal to truncate larger patches, UBO layout and shader predicates. The existing folded native Metal/Vulkan fixture now adds a warm/cold production history comparison requiring nonzero independently validated history on BOTH faces, combined site cap, current HDR/D32 parity, and cut rejection. Full compile, native shader/device tests, CTest, catalog and GPU timing NOT RUN. This is bounded piecewise-planar rigid geometry, not arbitrary mesh or continuous curvature support; larger patches, general UV stretch, deformation, cross-face reuse and thin/masked/transmitting receivers remain open.
+
+### Stage 20P3 — complete 3..16-face GPU replay with compact active rows
+
+Additional opt-in `AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE=1` extends the existing triangle resolve to complete certified patches of 3..16 faces; the 1/2-face variant stays unchanged. All face charts and original smooth normals fit in a fixed 3856-byte UBO: 13 temporal vec4, 8 active mapping rows (40 vec4), existing 27-vec4 paired prefix, and 161 vec4 for count and sixteen complete faces. Compress the existing mapping inventory without separating a point row from its inverse or dropping ordinary/exact-grid rows. If more than eight active mapping slots are needed, disable the selected large-patch point row and retain the other mappings in the existing full receiver variant. Uncertified/excess point rows remain current-only. A device below the large UBO limit uses the existing 1/2-face admission. No GPU texture/buffer allocation, new pass or readback. A distinct large-graph PSO uses the same bounded four-entry cache and 512 KiB source cap.
+
+The large fragment predicate reconstructs each of the nine native rays once per frame, checking all competing faces with incidence-conditioned uncertainty, expanded-edge, normal and projection gates. The winning base sample is retained for footprint and graph direction, eliminating the extra nine planar-base reconstructions per frame of the two-face algorithm. This is a reduced reconstruction count, not measured speedup or a BVH. Require all nine neighbours and both frames to have the same unique face, independently trace both roots, reject displaced edge crossings, and verify both actual D32 depths. No heuristic skipping of parallel/uncertain competitors. Early veto on ambiguity or incompatible neighbours. Up to 18*faces competitor checks per site. The additional hard ceiling is 294912 competitor tests per view; clamp the fixed/adaptive candidate cap to floor(16384/faces), so a full 16-face patch has at most 1024 sites (512 when governor lowers it). Stats report an encoded conservative test upper bound, not GPU-accepted pixels or measured time.
+
+CPU/source assertions cover complete 16-face metric geometry, packing, active-row compaction and overflow, field order, shader source and cap invariants. Shared Metal/Vulkan fixture uploads a bent 4x2 grid, requires the two-face route to reject it, then verifies production large-patch history against the independent CPU native-root oracle, including nonzero blends beyond face index 1, exact native HDR/D32 and cut rejection. Full engine compile, physical GPU, native shader compiler, CTest, catalog and measured performance NOT RUN. This is a bounded affine, rigid, piecewise-planar patch, not arbitrary triangulated mesh, continuous curvature, cross-face reuse or general UV deformation support.
+
+### Stage 20P4a — complete virtual triangle certificate and GPU-ready BVH page
+
+The opt-in `AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE=1` extends the upload-time triangle catalog to 128 complete affine faces per primitive and 512 per model. The default certificate limit remains sixteen. The new CPU builder expands physical metric triangle halfplanes by 50 micrometres, maps them via the dual chart basis, outward rounds bounds, and builds deterministic median-split stackless nodes with escape indices. The infinite-line cross-product broad phase has no near-parallel division. Page ABI: nearest RGBA32F data, 64 columns, up to 28 rows (28672 bytes), two header texels, ten per original face, two per BVH node. Exact face identities, smooth normals and global incidence/metric metadata retained; malformed charts and unsupported conditioning fail packing.
+
+Standalone C++20 tests (pure CPU core) ran on Linux: 512 layouts, 32768 traversal queries against exhaustive leaf-box tests, 528384 points inside expanded triangles, PASS. Engine page packing assertions authored, not run. No production GPU page upload, new shader or history authorization in this substage; existing 16-face GPU admission remains unchanged. GPU traversal needs an explicit all-face uncertainty guard, bounded complete traversal, page lifetime/fence ownership and native root oracle before use. STRATA requires exact selected sidecar index/generation provenance, not a copied source certificate. No full engine, native Metal/Vulkan, catalog or CTest claim.
+
+### Stage 20P4b — guarded virtual-page GPU resolve
+
+Additional runtime opt-in `AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE=1` (together with virtual capture, triangle replay, triangle resolve and existing paired-history flags) enables the 3..128-face page in PRISMA. One immutable RGBA32F sampled texture, full 32-row receiver mapping, 3216-byte UBO. Eight weak-certificate page slots; reuse exact shared ownership and replace only after a completed covering fence. Memory diagnostics count known page bytes. Two extra bounded virtual PSO entries; existing four nonvirtual entries retained. No additional pass, per-frame page mutation or readback. Unsupported texture/UBO, page packing, slot, PSO or admission failure vetoes the selected point row rather than approximating it.
+
+Native traversal checks a global all-face positive incidence bound and finite conservative plane-position/edge-reserve domain before any BVH skip. The fixed 50-micrometre expanded bounds plus arithmetic slack are an engineering precision guard, not a rigorous floating-point proof. Every visited face retains the seam, normal and projection tests. At most 64 nodes and 16 candidate faces per raster ray, incomplete traversal always rejects. Same unique face at all nine rays in each frame, two independent graph roots, both actual D32 and displaced edge checks remain mandatory. At most 1024 candidate sites, 1179648 node checks and 294912 candidate-face checks in the worst case; these are encoded ceilings, not measured GPU timing. Native shaders and GPU tests NOT RUN; the existing CPU core is the only executed verification so far. STRATA exact selected-index proof bridge and unrestricted geometry remain open.
+
+### Stage 20P5a — exact STRATA cluster provenance and residency publication
+
+Opt-in `AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY=1` together with the existing upload certificate flag captures original oriented vertex triples and metric facets before the CPU mesh is released. The additional bounded source inventory supports up to 2048 complete affine faces per primitive and 4096 per model, including primitives that exceed one 128-face virtual page. It is not directly a replay patch. At PortableSource staging, match each complete candidate cluster's actual asset index triples to unique source faces (cyclic rotations allowed; reversed winding, unknown/generated triangles, degenerate and ambiguous/duplicate faces rejected). Preserve original charts/normals, label the certificate by logical cluster index range. Up to 1024 primitive/node visits, 4096 certified faces per staged source and 128 faces per selected node. No approximation by cluster bounds, counts or hashes. Optional proof failure leaves ordinary STRATA rendering unchanged.
+
+Publish only the selected unmerged, noncompacted CPU frontier after its actual GPU span is selected, using a private alias catalog with the exact source proof/revisions, VB/IB, base and selected range. At most 128 published records per alias. Streaming uses the in-memory immutable index asset; revoke all previous alias residency epochs before every update (including unchanged/failed updates), with fresh preparation required for a live certificate. Old CPU patches remain immutable but cannot authorize a stale current draw. The exact current source generation and device are rechecked on inspection. Disk-backed indices, GPU indirect cuts, merged/compacted alias cuts and arbitrary simplified triangles are intentionally not authorized. No new GPU allocations or writes; stage diagnostics report CPU certificates/faces, not actual raster coverage.
+
+This substage exposes the exact selected-node proof for the next paired-history consumer. Renderer3D/PRISMA history admission remains unchanged, including current-only portable/GPU receiver policy. GeometryScene alias reuse, stable entity identity, multi-cluster temporal scheduling and exact disk-upload evidence remain open. Standalone C++20 index lookup test PASS (6144 cases, 132096 matched faces plus explicit duplicate/overflow/degenerate checks). Full engine and native GPU, catalog and CTest NOT RUN.
+
+### Stage 20P5b — strict paired temporal history on CPU-selected STRATA clusters
+
+New runtime opt-in `AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL=1` requires the existing STRATA upload/staging flag, paired point/triangle flags, native temporal graph/history, and complete native receiver replay. It does not activate ordinary motion or persistent GPU scene caches. `ModelDraw::macroReceiverPersistentId` is a separate stable instance identity; leave ordinary persistentId/static cache off for this route. GeometryScene issues process-unique per-instance IDs and freshly prepares unmerged, noncompacted, nonpartial certified CPU aliases instead of hash-sharing old plans. This is intentionally opt-in and may cost CPU preparation/batching performance. Existing merged/compacted, disk-backed, GPU-selected and indirect STRATA paths remain outside the new history contract.
+
+PortableSource publishes exact selected resident ranges for all bounded alias records. Neighbours whose face inventory could not be certified are current-frame-only blockers, not history sources. Renderer3D revalidates the live device/source/residency epoch, actual command VB/IB/first/count/base and material binding before publishing immutable paired-only cluster proof. The logical receiver namespace is the exact shared-owned staged node patch, not alias address, draw ordinal, physical index handle or stream offset. Preserve graph generation, entity/node, original source/material revision, base vertex and count checks. Both current and previous proofs must refer to the same exact patch owner; a new cluster, stage, source generation or different instance never matches. Relocated resident index buffers may match only through this proof. No exact-grid or approximate history for this domain. PRISMA drops any provisional STRATA point row not selected by the strict triangle plan, including flag/PSO/page failure. Actual native owner, independent D32, same-face interior/edge gates, existing sparse global site cap and .25 history weight still apply. The canonical fallback stays vetoed even if native replay fails. At most one triangle source per view (existing limit), not simultaneous history for all clusters. No new GPU allocations or extra passes relative to the existing native replay and paired resolve.
+
+Executed standalone C++20 range/ownership policy test: 262144 combinations PASS, including relocated buffers, copied patches and distinct shared owners at the same raw address. Exact tested blobs checked after commit. Authored engine CPU assertions for stable logical keys, relocation, different cluster/entity and unselected-row veto. Shared Metal/Vulkan native acceptance fixture builds a real two-root/four-triangle metric asset, stages actual streaming residency, promotes two children while retaining the other root, checks old alias revocation, actual IB replacement and ordinal shift, and requires positive bounded accumulation only for the unchanged root. Every changed native pixel must pass the independent CPU paired-root oracle and native HDR/D32 parity; separate instance and runtime disable must reject history. Native fixture and full engine compile, physical GPU, CTest, catalog and real performance NOT RUN.
+
+For the verification status of the combined Surface Graph, paired triangle and STRATA stages, see [the MACRO native checks](../../../docs/macro.md#verification-on-the-graph-integration-candidate). Run both ordinary and pooled Metal fixtures after integrating the graph and terrain receivers.

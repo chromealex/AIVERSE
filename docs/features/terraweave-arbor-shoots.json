@@ -1,0 +1,219 @@
+{
+  "schema": 1,
+  "id": "terraweave-arbor-shoots",
+  "owner": "terraweave",
+  "changed_paths": [
+    "apps/renderbench/ModelWindRigHost.h",
+    "demos/arbor-shoot/web/.gitattributes",
+    "demos/arbor-shoot/web/build.py",
+    "demos/arbor-shoot/web/index.html",
+    "demos/arbor-shoot/web/viewer.js",
+    "demos/macro-sand-grass/README.md",
+    "docs/agent-handoffs/arbor-crown-architecture.md",
+    "docs/agent-handoffs/pr276-cone-platform.md",
+    "docs/agent-handoffs/terraweave-arbor-shoots.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-02-render-macro-field.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/arbor-shoot-web/browser.json",
+    "docs/evidence/arbor-shoot-web/shoot.jpg",
+    "docs/evidence/macro-sand-grass-20261202/arbor-crowns-three-ages.png",
+    "docs/evidence/terra-cone-reference-native.json",
+    "docs/evidence/terra-cone-reference-native.log.txt",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-comparison.jpg",
+    "docs/evidence/terra-seed-cones/platform/iphone-gpu-profile.json",
+    "docs/evidence/terra-seed-cones/platform/iphone-spruce.jpg",
+    "docs/evidence/terra-seed-cones/platform/iphone.jpg",
+    "docs/evidence/terra-seed-cones/platform/mac.jpg",
+    "docs/evidence/terra-seed-cones/platform/measurements.json",
+    "docs/evidence/terraweave-arbor-shoots-mac.json",
+    "docs/evidence/terraweave-arbor-shoots-mac.log.txt",
+    "docs/features/terraweave-arbor-shoots.json",
+    "docs/terrain/TERRAWEAVE.md",
+    "engine/world/TerraWeaveArbor.h",
+    "engine/world/TerraWeaveArborCones.h",
+    "engine/world/TerraWeaveArborMesh.h",
+    "engine/world/TerraWeaveArborShoots.h",
+    "engine/world/TerraWeaveTreePresets.h",
+    "site/manifest.json",
+    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "tests/extra-test-suites.txt",
+    "tests/terraweave_arbor_test.cpp",
+    "tests/terraweave_tree_lifecycle_test.cpp",
+    "tools/renderbench/assets/terra-apple-2718.bin.gz",
+    "tools/renderbench/assets/terra-birch-2718.bin.gz",
+    "tools/renderbench/assets/terra-canopy-seasons.json",
+    "tools/renderbench/assets/terra-fir-2718.bin.gz",
+    "tools/renderbench/assets/terra-fir-2718.cones.json",
+    "tools/renderbench/assets/terra-larch-2718.bin.gz",
+    "tools/renderbench/assets/terra-larch-2718.cones.json",
+    "tools/renderbench/assets/terra-maple-2718.bin.gz",
+    "tools/renderbench/assets/terra-oak-2718.bin.gz",
+    "tools/renderbench/assets/terra-pine-2718.bin.gz",
+    "tools/renderbench/assets/terra-pine-2718.cones.json",
+    "tools/renderbench/assets/terra-poplar-2718.bin.gz",
+    "tools/renderbench/assets/terra-spruce-2718.bin.gz",
+    "tools/renderbench/assets/terra-spruce-2718.cones.json",
+    "tools/renderbench/assets/terra-willow-2718.bin.gz",
+    "tools/renderbench/macro_tree_materials.py",
+    "tools/renderbench/terra_apple_export.cpp",
+    "tools/renderbench/terra_apple_geometry.py",
+    "tools/renderbench/terra_bark_material.py",
+    "tools/renderbench/terra_cone_material.py",
+    "tools/renderbench/terra_conifer_sprigs.py",
+    "tools/renderbench/terra_seed_cones.py",
+    "tools/renderbench/terra_shoot_review.py",
+    "tools/renderbench/verify_macro_sand_grass.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Woody axes, lateral growth and species-specific phyllotaxy share the Arbor attachment owner.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Cosmetic output from the existing deterministic TreeSkeleton and sampled woody curves.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h",
+        "engine/world/TerraWeaveArborMesh.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Build with a TreePreset, the living tree and the same ArborMeshSettings.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Native near-field routing for the existing vegetation skill.",
+      "evidence": [
+        "skills/world/aiverse-terra-vegetation/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Derived geometry has no independent editable or stored state; the ordinary species preset supplies authorship.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Native 1080p Metal whole-crown A/B for four conifers records the additional draw, submitted triangles and GPU/CPU p50/p95. Window pacing limits timing precision.",
+      "evidence": [
+        "docs/evidence/terra-conifer-boughs/measurements.json",
+        "docs/evidence/terra-seed-cones/measurements.json",
+        "docs/evidence/terra-seed-cones/platform/measurements.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "The deterministic Arbor CPU suite executed on native macOS arm64, macOS x86_64 via Rosetta, Ubuntu x64 GCC (Actions 46938357172), Windows x64 MSVC Release (Actions 46943029789, 0.28 s), Android ARM64 on AOSP API 30, and pthread WebAssembly in desktop Chrome and Node. Visual evidence covers desktop Metal and 16 views on physical iPhone 15 Pro at 960×540. GPU rendering on Windows, Linux, Android and Web is outside these Arbor CPU runs.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp",
+        "docs/evidence/terra-arbor-platform-dec02.json",
+        "docs/agent-handoffs/terra-clipmap-camera-local-pigment-dec02.md",
+        "docs/evidence/terra-caverns-arbor-windows-dec02.xml",
+        "docs/evidence/terra-seed-cones/platform/measurements.json",
+        "docs/evidence/terra-seed-cones/platform/mac.jpg",
+        "docs/evidence/terra-seed-cones/platform/iphone.jpg"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses Arbor TreePresets, branchCurves, stable instance seeds and the existing test target.",
+      "evidence": [
+        "engine/world/TerraWeaveArborShoots.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Existing native CPU TerraWeave test exercises ten species without a graphics backend.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Executable native examples exercise all ten presets at high detail.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Existing Mac terraweave_arbor CTest passed including ten-species ownership, repeated seed, seasonal foliage and phyllotaxy checks.",
+      "evidence": [
+        "tests/terraweave_arbor_test.cpp",
+        "docs/evidence/terraweave-arbor-shoots-mac.json",
+        "docs/evidence/terra-cone-reference-native.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage SHA, reproduction, CPU timing, routing, and integration work recorded.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-arbor-shoots.md",
+        "docs/agent-handoffs/pr276-cone-platform.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Centimetre chart, hierarchy, reference points and botanical arrangements documented. Track reference-matched cone scale margins, surface grain and native device verification.",
+      "evidence": [
+        "docs/terrain/TERRAWEAVE.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "The bilingual field article pairs native captures with a browser orbit around the same larch cone and attached shoot. The viewer uses actual exported geometry and colour textures with simple directional lighting. Cold/repeat, rotation, zoom and individual cone visibility exercised in Chrome WebGL2; live deployment follows main.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-render-macro-field.json",
+        "docs/evidence/arbor-shoot-web/browser.json",
+        "docs/evidence/arbor-shoot-web/shoot.jpg",
+        "site/manifest.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terra-vegetation"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/terra-cone-reference-native.json",
+    "docs/evidence/terra-arbor-platform-dec02.json"
+  ]
+}

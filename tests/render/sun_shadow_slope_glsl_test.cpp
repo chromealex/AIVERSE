@@ -48,8 +48,8 @@ int main() {
         std::printf("%s: %s\n", label, found ? "OK" : "FAILED");
         ok = found && ok;
     };
-    has("GLSL model uses the far cascade", kModelFS, "shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w)");
-    has("MSL model uses the far cascade", kModelMSL, "shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24)");
+    has("GLSL model uses the far cascade", kModelFS, "shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0)");
+    has("MSL model uses the far cascade", kModelMSL, "shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f)");
     has("MSL model binds texture 24", kModelMSL, "depth2d<float> tex24 [[texture(24)]]");
     has("MSL ICB model encodes texture 24", kModelMSL, "depth2d<float> tex24 [[id(48)]]");
     has("GLSL lit uses the far cascade", kLitFS, "shadowCascadeAt(v_wpos, n, 0.0)");

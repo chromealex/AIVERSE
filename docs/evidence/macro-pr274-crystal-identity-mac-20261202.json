@@ -1,0 +1,14 @@
+{
+  "sha": "cdc64817f0f8bedfec5de9173abb97a863e68860",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/pr274-crystals-20261202-make",
+    "-R",
+    "^(spectrafx_contract|spectrafx_metal_rhi|macro_analytic|macro_appearance_shaders)$",
+    "--output-on-failure"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-pr274-crystal-identity-mac-20261202.log.txt",
+  "sha256": "9de52f7be3b969069c1671ebc1286c1136a04b037a582966dfe9a46eaa7c6ab3"
+}

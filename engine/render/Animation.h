@@ -9,6 +9,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <span>
 #include <vector>
 #include "Model.h"
 
@@ -21,6 +22,16 @@ void bindPose(const Model& m, Pose& pose);
 // Blends `clip` at time `t` into `pose` with weight w (1 = replace). mask: per-node 0/1, null = all.
 void sampleClip(const AnimClip& clip, float t, Pose& pose, float w = 1, const std::vector<uint8_t>* mask = nullptr);
 void worldMatrices(const Model& m, const Pose& pose, std::vector<mat4>& world);
+// The common joint-space operation used by raster palettes and checked CPU
+// geometry consumers. Strict consumers validate the source indices first;
+// the raster compatibility wrapper retains its identity fallback.
+inline mat4 modelSkinJointMatrix(const Skin& skin,size_t joint,
+                                  std::span<const mat4> world) {
+    if(joint>=skin.joints.size()||joint>=skin.inverseBind.size())return {};
+    const int node=skin.joints[joint];
+    return (node>=0&&size_t(node)<world.size()?world[size_t(node)]:mat4{})*
+           skin.inverseBind[joint];
+}
 // Joint matrices of one primitive's palette (joint world * inverse bind).
 void paletteMatrices(const Model& m, const Skin& skin, const Primitive& prim, const std::vector<mat4>& world, std::vector<mat4>& out);
 std::vector<uint8_t> subtreeMask(const Model& m, int root);

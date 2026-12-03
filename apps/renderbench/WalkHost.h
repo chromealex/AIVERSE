@@ -24,9 +24,37 @@
 #include <string>
 #include <vector>
 
+#ifdef AIVERSE_MUSEUM_IOS
+#include "engine/view/game/TopDownControls.h"
+#endif
 namespace aiverse::bench {
 struct WalkHost {
     bool enabled=false, flying=false;
+#ifdef AIVERSE_MUSEUM_IOS
+    game::VirtualStick movementStick;
+    int64_t lookFinger=-1;
+    float lookX=0, lookY=0;
+    void touchEvent(const platform::Event& e) {
+        using platform::EventType;
+        if(e.type==EventType::FocusLost) {
+            movementStick.cancel(); lookFinger=-1;
+        } else if(e.type==EventType::TouchBegin) {
+            if(movementStick.begin(e.touchId,e.x,e.y,platform::windowWidth(),platform::windowHeight()))return;
+            if(lookFinger==-1&&e.x>=platform::windowWidth()*0.5f) {
+                lookFinger=e.touchId; lookX=e.x; lookY=e.y;
+            }
+        } else if(e.type==EventType::TouchMove) {
+            movementStick.move(e.touchId,e.x,e.y);
+            if(e.touchId==lookFinger) {
+                look.motion(e.x-lookX,e.y-lookY);
+                lookX=e.x; lookY=e.y;
+            }
+        } else if(e.type==EventType::TouchEnd||e.type==EventType::TouchCancel) {
+            movementStick.end(e.touchId);
+            if(e.touchId==lookFinger)lookFinger=-1;
+        }
+    }
+#endif
     float eyeHeight=1.65f;
     render::CameraLook look;
     render::float3 flyEye{0,1.65f,0};
@@ -122,6 +150,9 @@ struct WalkHost {
     void release(gfx::Device& d){tree.release(d);}
     void event(const platform::Event& e) {
         if(!enabled)return;
+#ifdef AIVERSE_MUSEUM_IOS
+        touchEvent(e);
+#endif
         if(tree.event(e))return;
         using platform::EventType;
         if(e.type==EventType::MouseDown&&!platform::pointerLocked()){platform::setPointerLock(true);return;}
@@ -154,6 +185,9 @@ struct WalkHost {
         using platform::Key;
         float mx=float(key(Key::D)||key(Key::Right))-float(key(Key::A)||key(Key::Left));
         float mz=float(key(Key::W)||key(Key::Up))-float(key(Key::S)||key(Key::Down));
+#ifdef AIVERSE_MUSEUM_IOS
+        if(movementStick.active()) { movementStick.value(mx,mz); mz=-mz; }
+#endif
         if(autopilot&&!flying) {
             while(waypoint<waypoints.size()&&std::hypot(waypoints[waypoint].x-state.position.x,waypoints[waypoint].z-state.position.z)<0.5f)++waypoint;
             if(waypoint!=lastWaypoint){
