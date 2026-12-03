@@ -1,4 +1,5 @@
 """Export the connected TerraWeave oak for the museum's mature canopy."""
+import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,12 +57,13 @@ def export_oak(directory):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "oak.gltf"
+    policy = directory / "oak.gltf.batching.json"
     metadata = directory / "metrics.json"
     modules = Path(__file__).parent
     sources = [Path(__file__), modules / "assets/terra-oak-2718.bin.gz",
                modules / "terra_apple_geometry.py", modules / "terra_tree_materials.py",
                modules / "terra_bark_material.py", modules / "arbor_moss.py", modules / "bark_specimens.py"]
-    if output.exists() and metadata.exists() and output.with_suffix(".bin").exists():
+    if policy.exists() and output.exists() and metadata.exists() and output.with_suffix(".bin").exists():
         if all(source.stat().st_mtime < metadata.stat().st_mtime for source in sources):
             doc = json.loads(output.read_bytes())
             cached = json.loads(metadata.read_bytes())
@@ -94,13 +96,23 @@ def export_oak(directory):
     rows = native_tree("oak")[4]
     lods = []
     for index, role in enumerate(ROLES, 1):
+        leaf = scene.materials[index]
+        leaf["doubleSided"] = True
+        leaf["extras"]["aiverseSubsurface"]["localLights"] = True
+        # Share all texture indices and transmission across the crossfade.
+        # The distant mesh never schedules analytic height or fine relief.
+        distant = copy.deepcopy(leaf)
+        distant["name"] += " textured"
+        del distant["extras"]["aiverseMacro"]
+        far_material = len(scene.materials)
+        scene.materials.append(distant)
         records = tree["geometryProof"]["leaves"][role]
         palette = rows["id"] % 100
         selected = rows[np.where(palette < 49, 1, np.where(palette < 82, 2, 3)) == index]
         assert len(records) == len(selected)
         coarse = tree[role]
         faces = coarse["indices"].reshape(len(records), -1, 3)
-        cells = np.floor(selected["base"] / 1.6).astype(int)
+        cells = np.floor(selected["base"] / .55).astype(int)
         _, groups = np.unique(cells, axis=0, return_inverse=True)
         for group_id in np.unique(groups):
             members = np.flatnonzero(groups.ravel() == group_id)
@@ -111,11 +123,9 @@ def export_oak(directory):
             mesh = SimpleNamespace(p=fine["position"], n=fine["normal"], uv=fine["uv"],
                                    i=fine["indices"].reshape(-1).tolist())
             scene.add(name, mesh, index)
-            add(name + "-far", coarse, faces[members], index)
+            add(name + "-far", coarse, faces[members], far_material)
             diameter = float(np.linalg.norm(np.ptp(mesh.p, axis=0)))
-            lods.append((base, max(48., diameter * 320.)))
-        scene.materials[index]["doubleSided"] = True
-        scene.materials[index]["extras"]["aiverseSubsurface"]["localLights"] = True
+            lods.append((base, max(48., diameter * 2800.)))
     scene.materials.append(build_terra_sprig_material(directory, scene.tex, "oak"))
     wood = next(mesh for name, mesh, *_ in scene.objects if name == "Oak wood 0")
     tint_fissures(wood, directory / "textures/terra_oak_bark_height.png")
@@ -138,5 +148,6 @@ def export_oak(directory):
                          for node in doc["nodes"] for prim in doc["meshes"][node["mesh"]]["primitives"])
     result = dict(moss=moss, lodGroups=len(lods), leaves=tree["leafCount"], shoots=tree["shootCount"],
                   triangles=near_triangles, distantTriangles=tree["triangles"] + sum(m["triangles"][-1] for m in moss.values()), cameras=tree["cameras"])
+    policy.write_text(json.dumps({"independentShadowLod": True}) + "\n")
     metadata.write_text(json.dumps(result))
     return result

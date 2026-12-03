@@ -267,7 +267,7 @@ the planter soil, and the outdoor meadow. The renderer selects detail by
 projected size. The authored oak has a curved, textured blade at each native
 petiole. All three oak blade variants share a tapering central rib, six
 pairs of curved laterals and smaller forks joining the fine vein network.
-The same pattern drives height, normal, pigment and optical thickness.
+The relief has a faint pigment tint. Optical thickness retains stronger contrast under backlighting.
 The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
@@ -305,8 +305,12 @@ sediment the close shader also samples the same pigment and slope textures at
 The detail fades as the projected footprint grows. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
 span 75–218 micrometres with at most 55 micrometres of height.
-The native oak groups leaves spatially and switches between 105 and 24 blade
-stations using the renderer’s projected-size LOD transition.
+The native oak groups leaves in 55 cm cells. The 105-station mesh fades
+to 24 stations around 40 cm from the group bounds. Projected size can select
+the cheaper mesh earlier. Distant leaves share pigment, mapped normals and
+transmission but omit MACRO. For a leaf take, run
+`python3 tools/renderbench/museum_macro.py capture.json --canopy` and use
+`capture-canopy.json` to retain full atrium shadows behind the branches.
 The mature oak maps one warped bark scan across 72 × 90 cm.
 The walk's tree life stages continue to use the imported oak materials.
 

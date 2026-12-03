@@ -185,14 +185,14 @@ def _blade(species, variant):
         if species == "oak":
             # One vascular field drives reflected pigment, surface slope
             # and absorption. The thick ribs attenuate the moving backlight.
-            tissue = .18+.57*ribs+.20*branches+.082*net+.065*patches+.026*fine
-            pigment = .93+.15*patches+.042*fine+.38*ribs+.17*branches+.060*net
+            tissue = .18+.39*ribs+.14*branches+.040*net+.065*patches+.026*fine
+            pigment = .93+.15*patches+.042*fine+.082*ribs+.032*branches+.008*net
             thickness = np.clip(.19+.98*ribs+.38*branches+.17*net+.06*patches,0.,1.)
         bound = .00024
     age = (1.,1.10,.88)[variant]
     color = np.clip(pigment[...,None]*np.asarray(p.pigment)*[1.04,age,.96],0,1)
     if species == "oak":
-        color += (ribs+.45*branches+.12*net)[...,None]*np.array([.14,.078,-.018])
+        color += (ribs+.45*branches+.12*net)[...,None]*np.array([.027,.012,-.005])
     if not p.needle:
         # Sparse marginal wear follows the veins and varies between growth stages.
         scars=np.zeros_like(v)

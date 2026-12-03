@@ -60,7 +60,7 @@ def check(out):
                         assert .035 < vascular.mean() < .22 and tissue.mean()>.35
                         assert z[part][vascular].mean()>z[part][tissue].mean()+.000030
                         red=colors[-1][part][...,0]
-                        assert red[vascular].mean()>red[tissue].mean()+.05
+                        assert .005 < red[vascular].mean()-red[tissue].mean() < .035
         assert all(np.mean(np.abs(a-b))>.003 for a,b in zip(colors,colors[1:]))
         print(species,"4 registered charts",flush=True)
 

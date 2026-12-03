@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from museum_macro import bind_scene, performance_scene, planter_descent_scene, vertex_array
+from museum_macro import canopy_scene, bind_scene, performance_scene, planter_descent_scene, vertex_array
 
 
 def verify_ribbons(doc, path, primitive):
@@ -181,6 +181,12 @@ def verify(scene, captures):
     for name in ("bark", "branch bark", "shoot bark", "leaf lamina", "leaf sunlit growth", "leaf mature"):
         expected["Terra oak " + name] = 1
     assert counts == expected, counts
+    assert recipe["modelOptimization"]["rigidHeroRadiusMetres"] == .40
+    assert json.loads((scene / "oak/oak.gltf.batching.json").read_bytes())["independentShadowLod"]
+    local = dict(recipe, macroShadowRadius=3.6, macroShadowMinRadius=3.6,
+                 macroShadowPrecision={}, macroShadowSubject=[0,1,0])
+    canopy = canopy_scene(local)
+    assert local["macroShadowRadius"] == 3.6 and not any(k.startswith("macroShadow") for k in canopy)
     oak = json.loads((scene / "oak/oak.gltf").read_bytes())
     soil = json.loads((scene / "specimens/soil-relief.gltf").read_bytes())
     profile = soil["materials"][0]["extras"]["aiverseMacro"]
@@ -354,14 +360,22 @@ def verify(scene, captures):
             assert level["mesh"] not in active and level["maxPixels"] > 0
             near = mesh["primitives"][0]
             far = model["meshes"][level["mesh"]]["primitives"][0]
-            assert near["material"] == far["material"]
+            if model is oak and mesh["name"].startswith("leaf"):
+                a,b = (oak["materials"][item["material"]] for item in (near,far))
+                assert a["extras"]["aiverseMacro"]["mode"] == "normalHeight"
+                assert "aiverseMacro" not in b["extras"]
+                assert a["pbrMetallicRoughness"] == b["pbrMetallicRoughness"]
+                assert a["normalTexture"] == b["normalTexture"]
+                assert a["extras"]["aiverseSubsurface"] == b["extras"]["aiverseSubsurface"]
+            else:
+                assert near["material"] == far["material"]
             assert model["accessors"][near["indices"]]["count"] > model["accessors"][far["indices"]]["count"]
     for mesh in oak["meshes"]:
         if mesh["name"].startswith("leaf"):
             mat = oak["materials"][mesh["primitives"][0]["material"]]
             assert mat["doubleSided"] and mat["alphaMode"] == "OPAQUE"
             assert mat["extras"]["aiverseSubsurface"]["localLights"]
-            assert mat["extras"]["aiverseMacro"]["mode"] == "normalHeight"
+            assert ("aiverseMacro" in mat["extras"]) == (not mesh["name"].endswith("-far"))
     print("Museum material bindings and texture references verified:", dict(counts))
     for name, tier in (("oak", 2), ("grass", 2), ("soil", 3)):
         report = json.loads((captures / (name + "-report.json")).read_bytes())

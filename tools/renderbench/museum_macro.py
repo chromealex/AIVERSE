@@ -500,7 +500,27 @@ def bind_model(path, assets, offset=None):
     return count
 
 
+def configure_canopy_lod(recipe):
+    # Use the renderer's distance clamp even when a group crosses the near
+    # plane and its conservative projected error becomes infinite.
+    settings = recipe.setdefault("modelOptimization", {})
+    settings.setdefault("rigidHeroTriangleBudget", 12000000)
+    settings.setdefault("rigidHeroRadiusMetres", .40)
+
+
+def canopy_scene(recipe):
+    scene = copy.deepcopy(recipe)
+    configure_canopy_lod(scene)
+    # The atrium remains visible between leaves. A tiny planter shadow
+    # volume sends the gallery wall into the distant landscape cascade.
+    for key in ("macroShadowRadius", "macroShadowMinRadius", "macroShadowPrecision", "macroShadowSubject"):
+        scene.pop(key, None)
+    return scene
+
+
 def bind_scene(scene, recipe, assets):
+    if any(m.get("path") == "oak/oak.gltf" for m in recipe["models"]):
+        configure_canopy_lod(recipe)
     primary = scene / recipe["model"]
     if primary.suffix == ".gltf" and bind_model(primary, assets):
         recipe["macroMode"] = "auto"
@@ -655,11 +675,15 @@ if __name__ == "__main__":
     parser.add_argument("scene", type=Path, help="Prepared macro capture scene JSON")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("tour", type=Path, nargs="?", help="Single descent tour JSON or its evidence record")
+    mode.add_argument("--canopy", action="store_true", help="Keep atrium shadow coverage in leaf captures")
     mode.add_argument("--performance", action="store_true", help="Prepare interactive macro quality")
     mode.add_argument("--balanced", action="store_true", help="Use interactive grass and soil with normal shadow cadence")
     args = parser.parse_args()
     source = json.loads(args.scene.read_bytes())
-    if args.performance or args.balanced:
+    if args.canopy:
+        take = canopy_scene(source)
+        suffix = "-canopy.json"
+    elif args.performance or args.balanced:
         take = performance_scene(args.scene.parent, source, balanced=args.balanced)
         suffix = "-balanced.json" if args.balanced else "-performance.json"
     else:
