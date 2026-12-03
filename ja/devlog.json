@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T18:34:48+00:00",
+ "generated": "2026-12-03T20:29:57+00:00",
  "lang": "ja",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -126,6 +126,61 @@
  ],
  "entries": [
   {
+   "id": "2026-12-03-world-lift-cabin",
+   "date": "2026-12-03",
+   "status": "done",
+   "system": "world",
+   "title": "A lift ride between floors",
+   "summary": "The demo removes the shaft walls to reveal the cabin and both sets of doors. Send the cabin to the other floor and pause the ride halfway.",
+   "body": [
+    "The first floor starts with open doors. Choose the second floor to close them before the cabin rises. The upper doors open once the cabin stops.",
+    "The deck, posts and roof form one model. A low service lift without enough clearance retains the open platform."
+   ],
+   "verified": "Checked the cabin and door positions on Metal and WebGL 2. In a native scene a passenger boarded and exited on both floors.",
+   "limits": "The demo has two floors. The cabin frame is visual. The platform, shaft and doors handle collisions.",
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/lift-cabin/"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/lift-cabin/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
+     "caption": "The cabin waits on the first floor with the lower doors open."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
+     "caption": "Both sets of doors are closed while the cabin moves."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
+     "caption": "The upper doors open on the second floor."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-world-checkpoints",
+   "date": "2026-12-03",
+   "system": "world",
+   "status": "done",
+   "commit": "4282a4f276294f7c352487025bd18c7043b982ec",
+   "media": [],
+   "links": [],
+   "title": "Revisiting an earlier world state",
+   "summary": "Restore an older checkpoint as a separate world. Inspect the objects in the copy while keeping the current version intact.",
+   "body": [
+    "Stop the server and open World Persistence in Studio. Use Backups to verify generations, select a checkpoint and choose a new world ID. Open Entities to compare objects and their regions.",
+    "To free space, set the number of older backups to keep under Retention. Studio lists the generations to remove. If the list changes, you will need to confirm it again."
+   ],
+   "verified": "In Studio on macOS, both objects kept their IDs after recovery. The current version of the original world remained available after cleanup.",
+   "limits": "Stop the server before maintenance. Recovery requires compatible project rules and the original simulation seed."
+  },
+  {
    "id": "2026-12-03-terraweave-museum-oak",
    "date": "2026-12-03",
    "system": "terraweave",
@@ -167,6 +222,44 @@
    ]
   },
   {
+   "id": "2026-12-03-render-ui-model-view",
+   "date": "2026-12-03",
+   "status": "done",
+   "system": "render",
+   "title": "An animated model in the interface",
+   "summary": "Show an item in motion in the inventory or play a separate portrait animation on a character card.",
+   "body": [
+    "Open the demo and pause the crystal. Each step advances the animation by 1/60 second. Reset returns the crystal to its initial pose.",
+    "The widget renders a model to a texture in an RmlUi panel. A portrait can use the current character pose from the scene or its own animation."
+   ],
+   "verified": "Compared the orientation of two poses on Mac and in the browser. Tested the controls in Chrome at wide and narrow viewport sizes.",
+   "limits": "The demo requires WebGL 2. Touch controls on a physical phone have not been tested.",
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/ui-model-view/"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/ui-model-view/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
+     "caption": "Animation controls in a narrow browser window."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
+     "caption": "Crystal in the game interface on Metal."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/web.png",
+     "caption": "The same model later in the animation on WebGL 2."
+    }
+   ]
+  },
+  {
    "id": "2026-12-03-lighting-directional-bake",
    "date": "2026-12-03",
    "system": "lighting",
@@ -195,6 +288,45 @@
      "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
     }
    ]
+  },
+  {
+   "id": "2026-12-03-gameplay-construction-preview",
+   "date": "2026-12-03",
+   "system": "gameplay",
+   "status": "done",
+   "commit": "d39fc52e2612e0f8339c2740674e94061415a63a",
+   "title": "Checking a building site",
+   "summary": "The preview and the build command use the same cells. Even a two-cell-wide house stays where you saw its footprint.",
+   "body": [
+    "In the demo, select the builder and choose Cottage or Workshop. The cottage covers four cells and the workshop covers six. Move from the pond to open ground and click when the highlight turns green.",
+    "The game checks the site again when construction starts. If it is already occupied, the order fails and the building will not move to a nearby spot."
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg",
+     "caption": "Green cells mark an available site to the left of the town hall in Valley on Mac."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/cold-water.jpg",
+     "caption": "Red cells show where the pond prevents construction."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/repeat-built.jpg",
+     "caption": "The builder starts a workshop on the six selected cells."
+    }
+   ],
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/construction-preview/?map=0"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/construction-preview/README.md"
+    }
+   ],
+   "verified": "Both footprint sizes, water and occupied cells were checked.",
+   "limits": "WebGL 2 is required. Both first and repeat visits worked in Chrome. Safari disabled WebGL on the Mac used for testing. Audio is off."
   },
   {
    "id": "2026-12-03-build-engine-splash",

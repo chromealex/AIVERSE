@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIVERSE, Lift</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#141210;color:#f3efe8;display:grid;place-items:center;min-height:100svh;font:16px/1.4 system-ui,sans-serif}
+main{width:min(92vw,512px);padding:24px 0}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{font:600 12px monospace;letter-spacing:.12em;color:#e9c3a4}
+h1{font-size:clamp(22px,5vw,32px);letter-spacing:-.04em;margin:12px 0 20px}
+section{width:100%;aspect-ratio:1;overflow:hidden;position:relative;border-radius:14px;background:#1c1d22}
+canvas{display:block;width:100%;height:100%}
+nav{margin:16px 0}
+button{flex:1;background:transparent;color:inherit;border:1px solid #6c6359;border-radius:30px;min-height:46px;font:600 15px system-ui;cursor:pointer}
+button:first-child,button:hover{background:#e9c3a4;color:#141210;border-color:#e9c3a4}
+button:disabled{opacity:.45;cursor:wait}
+button:focus-visible{outline:3px solid white;outline-offset:3px}
+p{color:#c6bdb3;font-size:14px;margin:0}
+</style>
+<main>
+<header><span>◆ AIVERSE</span><span id="status" role="status">Loading…</span></header>
+<h1 id="heading">Lift cabin and landing doors</h1>
+<section><canvas id="canvas" width="512" height="512" tabindex="0"></canvas></section>
+<nav><button disabled id="low">Floor 1</button><button disabled id="high">Floor 2</button><button disabled id="toggle">Pause</button></nav>
+<p id="hint">Choose a floor. The blue doors close before the cabin moves and open only after it stops.</p>
+</main>
+<script>
+const byId=id=>document.getElementById(id), canvas=byId("canvas");
+const ru=navigator.language.startsWith("ru"), t=(en,ruText)=>ru?ruText:en;
+document.documentElement.lang=ru?"ru":"en";
+byId("heading").textContent=t("Lift cabin and landing doors","Кабина и двери лифта");
+byId("hint").textContent=t(byId("hint").textContent,"Выберите этаж. Синие двери закроются перед началом движения и откроются только после остановки.");
+byId("low").textContent=t("Floor 1","Этаж 1");
+byId("high").textContent=t("Floor 2","Этаж 2");
+const statusLine=byId("status");
+statusLine.textContent=t("Loading…","Загрузка…");
+const phases=ru?["Открыто","Закрытие","В пути","Открытие","Отключён"]:["Open","Closing","Moving","Opening","Offline"];
+let last="";
+window.liftStatus=(phase,floor,paused)=>{
+  const id=phase+"-"+floor+"-"+paused;
+  if(id===last)return;
+  last=id;
+  statusLine.textContent=paused?t("Paused","Пауза"):phases[phase]+(phase===0?", "+(floor+1):"");
+  byId("low").disabled=phase!==0||floor===0;
+  byId("high").disabled=phase!==0||floor===1;
+  byId("toggle").disabled=phase===0||phase===4;
+  byId("toggle").textContent=paused?t("Resume","Далее"):t("Pause","Пауза");
+};
+byId("low").onclick=()=>Module._control(0);
+byId("high").onclick=()=>Module._control(1);
+byId("toggle").onclick=()=>Module._control(2);
+var Module={locateFile:function(p){return p+"?v=b2a499e1024b"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
+canvas.addEventListener("webglcontextlost",()=>{statusLine.textContent=t("WebGL unavailable","WebGL недоступен")});
+</script>
+<script src="index.js?v=b2a499e1024b"></script>
+</html>
