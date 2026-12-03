@@ -62,7 +62,7 @@ function LookSliders({ groups, h, live }: { groups: string[]; h: ReturnType<type
   return <div className="hc-vsliders">{fields.map(f => {
     const value = h.draft.values[f.key] ?? f.initial; const changed = Math.abs(value - f.initial) > 1e-6;
     return <div key={f.key} className={'hc-vrow' + (changed ? ' hc-vrow--changed' : '')}>
-      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
+      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.key === 'hair.diffuseDetail' ? 'Фактура прядей' : f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
         value={value} disabled={h.busy} onChange={v => { const next = { ...h.draft, values: { ...h.draft.values, [f.key]: v } }; h.edit(next); if (live) h.live(next, h.face); }}/>
       <button type="button" className="hc-reset" title="Сбросить к исходному" aria-label={'Сбросить ' + f.label} disabled={!changed || h.busy}
         onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; const next = { ...h.draft, values: v }; h.edit(next); if (live) h.live(next, h.face); }}>↺</button>

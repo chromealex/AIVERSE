@@ -2162,3 +2162,7 @@ same HumanFaceShape and appearance contracts. A root node parents the pelvis.
 One shared skin drives VividHead, VividBody, clothes and footwear. MotionWeave
 supplies the in-place preview clip. It does not change gameplay locomotion.
 The expression channels are eyeBlinkLeft/Right and mouthSmileLeft/Right.
+
+### VividActors portrait materials
+
+Use the [Creator workflow](vivid-creator.md) to apply the actor defaults to an existing look. The optional scalar `hair.diffuseDetail` in [0, 1] defaults to zero. Positive values select diffuse colour cards and scale the pigment with painted luminance. They disable root lookup from red, so root shading and ombré no longer have a spatial gradient. Packed attribute atlases take precedence. The eye UV adjustment is scoped to library heads and the Eyes material. Always evaluate identity edits on the pristine mesh.

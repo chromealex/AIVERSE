@@ -534,7 +534,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // MetaHuman attribute atlas (R = A = coverage, G = card depth, B = strand seed): no root channel;
             // the depth darkens strands deep in the card (cheap self-shadowing / occlusion).
             const bool atlas=value("hair.attributeAtlas")>.5f;
-            const auto root=atlas?c(1):g.scalarOp("red",input);
+            // Diffuse cards encode colour, not per-strand root offsets or random IDs.
+            const float detail=atlas?0.f:value("hair.diffuseDetail");
+            const auto root=atlas||detail>0?c(1):g.scalarOp("red",input);
             const auto seed=g.scalarOp(atlas?"blue":"green",input);
             const float mel=value("hair.melanin"),red=value("hair.redness");
             const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel)*(1-.55f*red),std::exp(-7.f*mel)*(1-.75f*red)});
@@ -546,6 +548,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mul(color,sub(c(1),mul(sub(c(1),root),c(value("hair.rootDarkening")))));
             const auto tips=mul(smooth(value("hair.ombreStart"),value("hair.ombreStart")+value("hair.ombreSoftness"),root),c(value("hair.ombre")));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),tips);
+            if(detail>0) {
+                // Preserve the painted variation on dark cards as well as light ones.
+                const auto lum=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
+                const auto shade=g.ternary("clampRange",add(c(.42f),mul(lum,c(5.f))),c(.42f),c(2.5f));
+                color=mul(color,mix(c(1),shade,c(detail)));
+            }
             const auto strands=g.binary("step",c(1.00001f-value("hair.highlights")),g.scalarOp("fract",mul(seed,c(7.13f))));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),mul(strands,c(value("hair.highlightStrength"))));
             if(atlas)color=mul(color,add(c(1.f-value("hair.depthShade")),mul(g.scalarOp("green",input),c(value("hair.depthShade")))));

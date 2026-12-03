@@ -38,6 +38,7 @@ inline constexpr AppearanceField appearanceFields[]={
  {"hair.redness","Hair redness",0,1,.12f},{"hair.dyeR","Dye red",0,1,1},
  {"hair.dyeG","Dye green",0,1,1},{"hair.dyeB","Dye blue",0,1,1},
  {"hair.gray","Gray strand fraction",0,1,0},{"hair.grayLightness","Gray lightness",0,1,.65f},
+ {"hair.diffuseDetail","Authored strand detail",0,1,0},
  {"hair.variation","Strand colour variation",0,1,.25f},
  {"hair.rootDarkening","Root darkening",0,1,.15f},{"hair.ombre","Ombre intensity",0,1,0},
  {"hair.ombreStart","Ombre start",0,1,.55f},{"hair.ombreSoftness","Ombre softness",.02f,.5f,.2f},

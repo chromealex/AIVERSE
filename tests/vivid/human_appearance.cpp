@@ -25,6 +25,30 @@ void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
     {
+        HumanAppearance hair;
+        hair.materials["Hair"]="hair";
+        hair.values["hair.variation"]=0;
+        hair.values["hair.rootDarkening"]=0;
+        auto bake=[](const HumanAppearance& a){
+            render::Model model;
+            model.images.resize(1);model.materials.resize(1);
+            auto& img=model.images[0];img.width=2;img.height=1;
+            img.rgba={10,10,10,255,150,150,150,255};
+            auto& m=model.materials[0];m.name="Hair";m.baseTex=0;
+            bakeHumanAppearance(model,a,16);
+            return model.images.back().rgba;
+        };
+        const auto original=bake(hair);
+        expect(original[0]==original[4],"unexpected legacy diffuse shading");
+        hair.values["hair.diffuseDetail"]=.9f;
+        const auto detailed=bake(HumanAppearance::fromJson(hair.toJson()));
+        expect(detailed[0]<detailed[4] && detailed[3]==original[3],"card colour or alpha lost");
+        hair.values["hair.attributeAtlas"]=1;
+        const auto packed=bake(hair);
+        hair.values["hair.diffuseDetail"]=0;
+        expect(packed==bake(hair),"diffuse controls changed packed atlas");
+    }
+    {
         HumanAppearance skin;
         skin.materials["Face"]="skin";
         auto pixels=[](const HumanAppearance& recipe) {

@@ -1,0 +1,51 @@
+VIVID portrait detail · 2026-12-04 · feature/medical_sdk
+Apple M3 Ultra, macOS arm64, Debug, native Studio HTML5 / WKWebView and Metal.
+Project Fixture.aiverse, unchanged VividActors archive, neutral light, real viewport thumbnails.
+Baseline from 4700ea117 with timing probe. First revised process overlapped other target builds.
+Repeat after focused targets completed. No purge of OS, driver or storage caches.
+User action to observed ready in ms. Same-selection rows can be ready already.
+The PNG column includes save, reload, camera and lighting setup and an explicit 750 ms wait.
+The baseline was affected by highly variable storage latency. Single runs are not a benchmark.
+First-load acceleration is not established. Existing geometry still shows card edges on curls.
+The material changes remove bright flecks and reduce brow gaps in the Iris capture.
+
+Baseline
+iris_full_ready_ms=3149 ActorQA_1796335834626_iris_waves_full iris_full_png_ms=4871
+iris_face_ready_ms=302 ActorQA_1796335834626_iris_waves_face iris_face_png_ms=2033
+ama_face_ready_ms=3026 ActorQA_1796335834626_ama_curls_face ama_face_png_ms=4769
+ama_face_ready_ms=1872 ActorQA_1796335834626_ama_mix_face ama_face_png_ms=4050
+luca_full_ready_ms=6647 ActorQA_1796335834626_luca_short_full luca_full_png_ms=8411
+luca_t_pose_ready_ms=14511 ActorQA_1796335834626_luca_short_t_pose luca_t_pose_png_ms=16531
+luca_walk_ready_ms=4397 ActorQA_1796335834626_luca_short_walk luca_walk_png_ms=7823
+luca_face_ready_ms=54 ActorQA_1796335834626_luca_short_face luca_face_png_ms=1844
+ren_portrait_ready_ms=32629 ActorQA_1796335834626_ren_bare_portrait ren_portrait_png_ms=34665
+luca_torso_ready_ms=2078 ActorQA_1796335834626_luca_short_torso luca_torso_png_ms=3898
+[metal-assets] libraries=0 sourceMisses=44 pipelines=50 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Revised
+iris_full_ready_ms=5266 ActorQA_1796336258366_iris_waves_full iris_full_png_ms=7937
+iris_face_ready_ms=58 ActorQA_1796336258366_iris_waves_face iris_face_png_ms=1784
+ama_face_ready_ms=1874 ActorQA_1796336258366_ama_curls_face ama_face_png_ms=3613
+ama_face_ready_ms=1324 ActorQA_1796336258366_ama_mix_face ama_face_png_ms=3068
+luca_full_ready_ms=1483 ActorQA_1796336258366_luca_short_full luca_full_png_ms=3269
+luca_t_pose_ready_ms=551 ActorQA_1796336258366_luca_short_t_pose luca_t_pose_png_ms=2326
+luca_walk_ready_ms=57 ActorQA_1796336258366_luca_short_walk luca_walk_png_ms=1843
+luca_face_ready_ms=59 ActorQA_1796336258366_luca_short_face luca_face_png_ms=1852
+ren_portrait_ready_ms=1055 ActorQA_1796336258366_ren_bare_portrait ren_portrait_png_ms=2855
+luca_torso_ready_ms=1376 ActorQA_1796336258366_luca_short_torso luca_torso_png_ms=3186
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Repeat
+iris_full_ready_ms=2660 ActorQA_1796336450872_iris_waves_full iris_full_png_ms=4371
+iris_face_ready_ms=314 ActorQA_1796336450872_iris_waves_face iris_face_png_ms=2032
+ama_face_ready_ms=1821 ActorQA_1796336450872_ama_curls_face ama_face_png_ms=3559
+ama_face_ready_ms=1542 ActorQA_1796336450872_ama_mix_face ama_face_png_ms=3288
+luca_full_ready_ms=1614 ActorQA_1796336450872_luca_short_full luca_full_png_ms=3366
+luca_t_pose_ready_ms=205 ActorQA_1796336450872_luca_short_t_pose luca_t_pose_png_ms=1970
+luca_walk_ready_ms=54 ActorQA_1796336450872_luca_short_walk luca_walk_png_ms=1886
+luca_face_ready_ms=226 ActorQA_1796336450872_luca_short_face luca_face_png_ms=2009
+ren_portrait_ready_ms=1166 ActorQA_1796336450872_ren_bare_portrait ren_portrait_png_ms=2960
+luca_torso_ready_ms=1251 ActorQA_1796336450872_luca_short_torso luca_torso_png_ms=3042
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Focused CTest vivid_human_appearance and vivid_face_shape passed. Studio probe saved and reopened 10 looks per run. Local site built in nine languages and localized catalog checks passed. No deployment.

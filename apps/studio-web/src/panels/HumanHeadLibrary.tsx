@@ -43,6 +43,15 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     hint="Распакуйте VividActors или VividHeads в папку content проекта и откройте проект заново.">
     <span className="hc-hint">Без пакета пресеты ниже меняют черты исходной модели.</span></HcCard>;
   const options = Object.entries(headFamilies[family]).map(([id, name]) => <option key={id} value={id}>{name}</option>);
+  const applyDetail = () => void h.run(async () => {
+    const look = { ...h.draft, values: { ...h.draft.values, ...recipe.look.values } };
+    const current = await invoke('studio.humanAppearanceInfo', {});
+    const result = await invoke('studio.humanAppearanceApply', {
+      guid, revision: current.preview.revision, look, face: h.face,
+    });
+    h.editPreset({ look, face: h.face });
+    h.setInfo(result); h.setStatus('Материалы портрета обновлены');
+  });
   const show = () => void h.run(async () => {
     const source = Object.keys(files).find(path => files[path] === h.guid);
     const compatible = h.face?.meshes[0] === 'VividHead' && source?.split('/')[1] === family;
@@ -77,6 +86,9 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       </StudioSelect>
       {!guid && <span className="hc-hint">В проекте отсутствует {recipe.path}</span>}
       <StudioButton variant="primary" disabled={!guid || !h.info || h.busy} onClick={show}>{actor ? 'Показать персонажа' : 'Показать голову'}</StudioButton>
+      {actor && style !== 'clay' && guid && guid === h.guid && h.face?.meshes[0] === 'VividHead' &&
+        <StudioButton disabled={h.busy || !h.info} onClick={applyDetail}
+          title="Применить настройки кожи, глаз, волос и бровей без изменения формы лица">Обновить материалы портрета</StudioButton>}
     </div>
   </HcCard>;
 }

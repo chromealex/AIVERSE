@@ -1,0 +1,51 @@
+{
+  "id": "2026-12-04-vivid-portrait-detail",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Кожа, глаза и волосы в портретах VIVID",
+  "titleEn": "Skin, eyes and hair in VIVID portraits",
+  "summary": "Сравните Ирис и Аму в одном свете до и после обновления материалов.",
+  "summaryEn": "Compare Iris and Ama under matching lighting before and after the material update.",
+  "body": [
+    "В Character Creator откройте сохранённого персонажа VividActors и нажмите «Обновить материалы портрета». Форма лица сохранится.",
+    "Настройте фактуру прядей в разделе волос. Проверьте края бровей и радужки в режиме лица."
+  ],
+  "bodyEn": [
+    "In Character Creator, open a saved VividActors character and refresh the portrait materials. This keeps the face shape.",
+    "Adjust diffuse detail in Hair. Check brow edges and irises in face view."
+  ],
+  "verified": "Снимки сделаны в Studio на Metal с нейтральным светом.",
+  "verifiedEn": "Captured in Studio on Metal under neutral light.",
+  "limits": "Геометрия причёсок осталась прежней. На крупных планах видны границы отдельных плоскостей.",
+  "limitsEn": "The same hair geometry is used. Individual hair cards remain visible in close-ups.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
+      "caption": "Ирис до обновления",
+      "captionEn": "Iris before the update"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
+      "caption": "Ирис после обновления",
+      "captionEn": "Iris after the update"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-before.png",
+      "caption": "Ама до обновления",
+      "captionEn": "Ama before the update"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-after.png",
+      "caption": "Ама после обновления",
+      "captionEn": "Ama after the update"
+    }
+  ]
+}

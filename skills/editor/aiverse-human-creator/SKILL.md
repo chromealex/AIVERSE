@@ -165,3 +165,5 @@ and values to `{"eyes.bakedIris":1,"eyes.roughness":0.2,"skin.pores":0.46,"hair.
 Verify with human_look_get. The full-body source includes skin weights, clothing
 and a paired blink and smile. In Studio select the generated walk clip in Pose
 and Light. Return to the preview pose before trying a T-pose.
+
+For VividActors with diffuse hair cards, query human_look_schema and set hair.diffuseDetail to 0.9 in the appearance values. Preserve the face, material roles and unrelated values. Leave it at zero for legacy root maps. Packed attribute atlases ignore it. In Studio, use «Обновить материалы портрета» on a matching textured actor to reset portrait parameters. Wait for preview readiness before capture and verify both irises, brows and hairline after reload.

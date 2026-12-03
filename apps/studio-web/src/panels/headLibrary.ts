@@ -25,11 +25,14 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
     if (style !== 'clay') {
       look.materials.Eyes = 'eyes';
       look.values = {
-        'skin.roughness': .52, 'skin.pores': .46, 'skin.wrinkles': .12,
+        'skin.roughness': .6, 'skin.pores': .72, 'skin.wrinkles': .18, 'skin.exposure': -.32,
+        'skin.saturation': .91, 'skin.scatter': .62, 'skin.freckles': .12, 'skin.freckleDensity': .64,
+        'brows.coverage': .82, 'brows.melanin': .52,
         'eyes.bakedIris': 1, 'eyes.roughness': .2, 'eyes.tearFilm': .72,
-        'eyes.depth': .003, 'eyes.limbus': .18,
-        'hair.variation': .42, 'hair.rootDarkening': .28, 'hair.highlights': .09,
-        'hair.shine': .23, 'hair.roughness': .48, 'hair.cutoff': .32,
+        'eyes.depth': .006, 'eyes.limbus': .52, 'eyes.leftU': .294, 'eyes.centerV': .703,
+        'eyes.irisSize': .105, 'eyes.limbusWidth': .009,
+        'hair.diffuseDetail': .9, 'hair.variation': .55, 'hair.rootDarkening': 0, 'hair.highlights': 0,
+        'hair.shine': .16, 'hair.roughness': .56, 'hair.cutoff': .42,
       };
     }
   }

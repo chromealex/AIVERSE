@@ -200,6 +200,8 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.equal(a.look.materials.Outfit,'cloth');
  assert.equal(a.look.materials.Eyes,'eyes');
  assert.equal(a.look.values['eyes.bakedIris'],1);
+ assert.equal(a.look.values['eyes.centerV'],.703);
+ assert.equal(a.look.values['hair.diffuseDetail'],.9);
  assert.equal(headRecipe('Male','ren','luca',0,'clay',true).look.materials.Skin,undefined);
  assert.equal(headRecipe('Female','iris','ama',0,'bare').look.materials.Outfit,undefined);
 });

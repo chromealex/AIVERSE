@@ -45,6 +45,20 @@ int main(){try{
   identity.identities={{"two",.75f},{"one",.25f}};
   const auto saved=vivid::HumanFaceShape::fromJson(identity.toJson());
   check(saved.identities==identity.identities,"lost identity weights");
+  {
+   auto eyes=m;
+   eyes.meshes[0].name="VividHead";
+   eyes.materials.at(0).name="Eyes";
+   for(auto& p:eyes.meshes[0].primitives)p.material=0;
+   auto selected=saved;selected.meshes={"VividHead"};
+   auto& v=eyes.vertices;
+   v[0].pos.x=-.03f;v[0].uv={.706f,.297f};
+   v[1].pos.x=-.03f;v[1].uv={.93f,.93f};
+   v[2].pos.x=.03f;v[2].uv={.294f,.703f};
+   vivid::applyHumanFaceShape(eyes,selected);
+   check(std::abs(v[0].uv.x-v[2].uv.x)<1e-5f && std::abs(v[0].uv.y-v[2].uv.y)<1e-5f &&
+         v[1].uv.x==.93f && v[1].uv.y==.93f,"paired iris or cornea UV");
+  }
   const auto before=m.vertices.front().pos;
   vivid::applyHumanFaceShape(m,saved);
   auto delta=m.vertices.front().pos-before;

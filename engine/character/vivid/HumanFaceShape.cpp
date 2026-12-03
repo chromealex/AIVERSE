@@ -154,6 +154,13 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
     require(id<vertices.size()&&!touched[id],"Invalid identity vertex range");
     touched[id]=true;
     auto& vertex=vertices[id];
+    // The library eye atlas has two diagonally opposed iris islands but one
+    // optical centre per draw. Rotate the right island onto the left one.
+    // Leave the transparent cornea patch in the top UV corner untouched.
+    if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
+       model.materials[size_t(part.material)].name=="Eyes" && vertex.pos.x<0 && vertex.uv.y<.6f){
+     vertex.uv={1.f-vertex.uv.x,1.f-vertex.uv.y};
+    }
     for(const auto& [channel,w]:channels){
      const auto* d=part.morphDeltas.data()+6*(channel*part.vertexCount+i);
      vertex.pos+=float3{d[0],d[1],d[2]}*w;

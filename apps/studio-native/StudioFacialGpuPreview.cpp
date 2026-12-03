@@ -1,6 +1,7 @@
 #include "apps/studio-native/StudioFacialGpuPreview.h"
 #include "apps/studio-native/StudioHumanCharacterBuild.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
+#include "engine/character/vivid/HumanHairFringe.h"
 #include <chrono>
 #include "apps/studio-native/StudioContentDirectory.h"
 #include <algorithm>
@@ -38,9 +39,15 @@ bool StudioFacialGpuPreview::readProjectFile(
     if(ec || len>128u*1024u*1024u)return false;
     std::ifstream input(cursor,std::ios::binary);
     if(!input)return false;
-    bytes.assign(std::istreambuf_iterator<char>(input),
-                 std::istreambuf_iterator<char>());
-    return bool(input) || input.eof();
+    // Read the known bounded size in one operation. Reject truncated or
+    // concurrently extended resources instead of publishing a partial model.
+    bytes.resize(size_t(len));
+    if(!input.read(bytes.data(),std::streamsize(len)) ||
+       input.peek()!=std::char_traits<char>::eof() || input.bad()) {
+        bytes.clear();
+        return false;
+    }
+    return true;
 }
 
 bool StudioFacialGpuPreview::clear(
@@ -239,6 +246,12 @@ bool StudioFacialGpuPreview::sync(
             ikTargets.emplace(name,render::float3{v[0],v[1],v[2]});
         // MetaHuman skeletons get presentation drivers (half/twist, jaw, eyes).
         auto nextRig=vivid::buildMetaHumanRig(*prepared.model);
+        if(binding.face() && binding.face()->isPortraitLibrary()) {
+            vivid::addHumanHairFringes(*prepared.model,[](const render::Material& m){
+                return m.alpha==render::AlphaMode::Mask &&
+                       (m.name=="Hair" || m.name=="Brows" || m.name=="Lashes");
+            });
+        }
         // Pristine CPU copy (no texture pixels) for fast in-place edits.
         std::unique_ptr<render::Model> pristine;
         {
@@ -254,6 +267,8 @@ bool StudioFacialGpuPreview::sync(
             catch(const std::exception&) {} // sculpt reports "pick a face mesh"; preview still shows
         }
         if(binding.appearance())vivid::applyHumanAppearance(*prepared.model,*binding.appearance());
+        if(binding.face() && binding.face()->isPortraitLibrary())
+            vivid::syncHumanHairFringes(prepared.model->materials);
         if(!binding.appearanceOnly() && !newSession.configure(*prepared.model,binding.document(),
                                  binding.scalars(),ikTargets,error))
             throw std::runtime_error(error);
@@ -341,6 +356,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         if(lookChanged) {
             model_->materials=pristine_->materials;
             if(appearance)vivid::applyHumanAppearance(*model_,*appearance);
+            if(shape && shape->isPortraitLibrary())vivid::syncHumanHairFringes(model_->materials);
             model_->markMaterialChanged();
             renderer.invalidateModelCachesFor(model_);
             appliedLook_=look;

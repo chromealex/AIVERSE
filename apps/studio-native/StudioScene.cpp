@@ -3975,6 +3975,17 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 }
             }
 
+            // Limit asynchronous compilation to this interactive actor pass.
+            // Jobs from a superseded appearance also need to leave the queue.
+            struct RestoreCompilation {
+                render::Renderer3D& renderer;
+                bool previous;
+                ~RestoreCompilation(){renderer.setAsyncPipelineCompiles(previous);}
+            } restore{renderer_,renderer_.asyncPipelineCompiles()};
+            if(actor){
+                renderer_.setAsyncPipelineCompiles(true);
+                renderer_.pollPendingModelPipelineJobs();
+            }
             const bool submitted=facialGpu_.submit(
                 renderer_,facialBinding,1.f/60.f,reason);
             gfx::PassDesc pass;
@@ -3985,7 +3996,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             renderer_.render(pass,&antialiasing_);
             renderer_.resolvePostFx();
             device_->endPass();
-            if(!thumbnailPath_.empty() && submitted && synced) {
+            const bool compiling=actor && renderer_.hasPendingModelPipelineJobs();
+            if(!thumbnailPath_.empty() && submitted && synced && !compiling) {
                 // Square crop of the upper middle (the head in the face
                 // camera), box-filtered down to 256 px.
                 device_->captureNextFrame([path=std::move(thumbnailPath_),crop=thumbnailCrop_](int w,int h,std::vector<uint8_t> rgba) {
@@ -4017,8 +4029,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 thumbnailPath_.clear();
             }
             device_->endFrame();
-            facialReady_=submitted && synced;
-            facialError_=!submitted?reason:loading;
+            facialReady_=submitted && synced && !compiling;
+            facialError_=!submitted?reason:compiling?"Preparing character materials":loading;
             return;
         }
         // Failed bind never displays stale model from a different GUID.
