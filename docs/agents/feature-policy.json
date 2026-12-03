@@ -1,6 +1,9 @@
 {
   "schema": 1,
   "features": {
+    "museum-macro": {"requires": ["macro-microgeometry", "terraweave-arbor-shoots", "arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-macro"}, "api_paths": []},
+    "museum-shine": {"requires": ["luma-exact-moving-lights"], "roadmap": {"system": "render", "id": "museum-shine"}, "api_paths": []},
+    "museum-vivid-shading": {"requires": ["render-subsurface"], "roadmap": {"system": "vivid", "id": "museum-vivid-shading"}, "api_paths": []},
     "museum-ios-quality": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-ios-quality"}, "api_paths": []},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},
     "web-idbfs-flush": {"requires": [], "roadmap": {"system": "build", "id": "web-idbfs-flush"}, "api_paths": []},

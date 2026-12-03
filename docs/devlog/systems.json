@@ -1133,6 +1133,7 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
+        {"id": "museum-vivid-shading", "status": "in-progress", "title": "Волосы и глаза персонажей в музее", "titleEn": "Museum character hair and eyes", "target": null},
         {
           "status": "done",
           "date": "2026-11-19",
@@ -3811,6 +3812,7 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
         {
           "id": "modelview-key-routing",
           "status": "in-progress",

@@ -74,7 +74,13 @@
     "demos/museum/macro/specimens/oak_thickness.png",
     "apps/renderbench/CameraTour.h",
     "tests/render/CameraTour.cpp",
-    "tools/renderbench/museum_showcase.py"
+    "tools/renderbench/museum_showcase.py",
+    "demos/museum/macro/specimens/meadow-blade.bin",
+    "demos/museum/macro/specimens/meadow-blade.gltf",
+    "demos/museum/macro/specimens/oak_height.png",
+    "demos/museum/macro/specimens/oak_pigment.png",
+    "demos/museum/macro/specimens/oak_veins.png",
+    "docs/agents/feature-policy.json"
   ],
   "traits": {
     "editable": false,
