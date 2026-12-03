@@ -3,6 +3,11 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "tools/macro/showcase/README.md",
+    "tools/macro/showcase/render.mm",
+    "tools/macro/showcase/sample.cpp",
+    "tools/macro/showcase/capture.py",
+    "tools/macro/showcase/sources.json",
     "docs/agent-handoffs/macro-surface-catalog.md",
     "demos/macro-sand-grass/web/.gitattributes",
     "demos/macro-sand-grass/web/build.sh",
