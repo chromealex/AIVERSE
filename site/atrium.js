@@ -1,5 +1,11 @@
 (() => {
   const scene = document.querySelector('.atrium');
+  const header = document.querySelector('.top');
+  if (header) {
+    const measure = () => scene.style.setProperty('--nav-height', header.offsetHeight + 'px');
+    measure();
+    if ('ResizeObserver' in window) new ResizeObserver(measure).observe(header);
+  }
   const video = scene.querySelector('video');
   const toggle = scene.querySelector('button');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
