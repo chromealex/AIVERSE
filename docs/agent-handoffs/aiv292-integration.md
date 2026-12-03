@@ -234,3 +234,6 @@ At 8aa633b9188525a0be8364e56fc4735734afe057, Actions run 47166304849 failed in G
 
 ### Superseded Mac run
 The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was interrupted intentionally after the Linux changes and upstream 41cf5f3b6 made that tree obsolete. docs/evidence/pr299-mac.json records the interruption. Repeat the complete gate on fbe4c81e1 sources.
+
+### Joined Mac baseline
+83649fff4548046e2f7a4a77b0e36e3f60152c85 (same source as fbe4c81e1) passed the complete Mac quick gate. 623 passed, six skipped and zero failures in 1069.56 seconds. docs/evidence/pr299-mac-final.json and its log list all six skipped cases. Next run the opt-in native MACRO tests and finish the Web recovery investigation.
