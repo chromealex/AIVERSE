@@ -1,0 +1,7 @@
+2026-12-03 · macOS arm64, M3 Ultra · AiverseStudioHTML5 debug WKWebView · isolated profile
+Updated 1.1.0 to 1.2.0 with Plugin Manager using a local release catalog. Installed production panel in native Studio test harness.
+apps/studio-web/tests/rehabLab.tsx · 2x tempo, balance, hard stop at 80 degrees, undo, insert rest, redo, annotate, export, delete, reopen and paired cursor at 4 s / 2 s.
+PASS {"workbookBytes":102255,"gap":8,"widths":[1180,300,240]}
+Chrome 1320 x 960 with native MCP and installed plugin. Captured Compare, Balance, Exercise, History. Virtual data only.
+29a231bfee12dc995d6a2119bfd03be206856a754cfe7a4008d741271d8ddf04  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/rehab-v12/MedicalSDK-macOS-arm64.zip
+At 4.00 s the normalized reference cursor reads 2.00 s and RMS 0.0 mm. Elapsed mode reads 4.00 s, angle difference 87.1 degrees and RMS 125.0 mm.

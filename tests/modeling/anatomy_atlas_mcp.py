@@ -27,6 +27,12 @@ def calls(project, cases):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp)/"fixture"
     shutil.copytree(Path(root)/"tests/checksums/games/triggerlab", project)
+    rehab, invalid_rehab = calls(project, [{"rehab": {}}, {"rehab": {"workbook": {}}}])
+    assert rehab["durationRatio"] == 2 and rehab["rmsMm"] < .01 and rehab["outcome"] == "Complete"
+    assert isinstance(invalid_rehab, str) and "workbook" in invalid_rehab
+    rehab["workbook"]["history"][1]["notes"].append({"tick": 20, "text": "Review"})
+    restored, = calls(project, [{"rehab": {"workbook": rehab["workbook"]}}])
+    assert restored["frames"] == rehab["frames"] and restored["workbook"] == rehab["workbook"]
     motion, bad = calls(project, [{"motion": {"render": False}}, {"motion": {"session": {}}}])
     assert len(motion["frames"]) == 81 and motion["streams"][1]["offsetUs"] == -25000
     assert "supportN" not in motion["frames"][54] and "supportN" in motion["frames"][59]

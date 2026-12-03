@@ -1,0 +1,41 @@
+{
+  "id": "2026-12-03-vivid-medical-rehab",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Как отличить ошибку позы от изменения темпа",
+  "titleEn": "Separating pose error from a change in tempo",
+  "summary": "В Rehab Lab можно сравнить две записи, собрать учебное упражнение и сохранить повтор с заметками.",
+  "summaryEn": "Rehab Lab compares two recordings, builds a teaching exercise and saves a replay with notes.",
+  "body": [
+    "Откройте Modeling → Graph → Rehab Lab. Один и тот же подъём руки длится четыре и восемь секунд. При выравнивании длительности точки совпадают. В режиме реального времени видна разница в темпе.",
+    "В Exercise задайте границы и цель. Повтор засчитывается при возврате в исходное положение. В History можно сохранить обе записи, параметры и заметки в одном документе."
+  ],
+  "bodyEn": [
+    "Open Modeling → Graph → Rehab Lab. The same arm movement takes four seconds and eight seconds. Matching duration aligns the landmarks. Elapsed time reveals the difference in pace.",
+    "Set limits and a target in Exercise. Each repetition ends with a return to the starting position. History exports both recordings, settings and notes in one workbook."
+  ],
+  "verified": "На виртуальной записи проверены отклонение кисти, диапазон, пропуски, остановка и повторное открытие. Снимки сделаны в Chrome с установленным пакетом и нативным MCP.",
+  "verifiedEn": "Synthetic tests cover wrist displacement, range, tracking gaps, a limit stop and reopening the workbook. Captured in Chrome with the installed package and native MCP.",
+  "limits": "Инструмент редактора требует нативного плагина Studio. Для учебного воспроизведения обезличенных записей. Оценки не предназначены для клинических решений.",
+  "limitsEn": "This editor tool requires the native Studio plugin. For educational replay of de-identified recordings. Estimates are not intended for clinical decisions.",
+  "links": [
+    {
+      "label": "Rehab Lab",
+      "href": "docs/medical-rehab.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
+      "caption": "Позиции совпадают при двукратной разнице во времени.",
+      "captionEn": "Identical poses at half speed."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-medical-rehab/exercise.png",
+      "caption": "Редактор шагов упражнения.",
+      "captionEn": "Exercise sequence editor."
+    }
+  ]
+}

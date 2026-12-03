@@ -3673,7 +3673,7 @@ if(AIVERSE_BUILD_MEDICAL_SDK AND TARGET aiverse_editor_core)
         DEPENDS "${body_assets}/BodyParts3D.bin" "${body_assets}/embed.cmake" VERBATIM)
     add_library(aiverse_medical_core STATIC "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
         tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp)
-    target_sources(aiverse_medical_core PRIVATE tools/medical-sdk/Motion.cpp tools/medical-sdk/Sensors.cpp tools/modeling/AnatomyRig.cpp tools/modeling/Vital.cpp tools/modeling/AnatomyAtlas.cpp)
+    target_sources(aiverse_medical_core PRIVATE tools/medical-sdk/Motion.cpp tools/medical-sdk/Rehab.cpp tools/medical-sdk/Sensors.cpp tools/modeling/AnatomyRig.cpp tools/modeling/Vital.cpp tools/modeling/AnatomyAtlas.cpp)
     target_link_libraries(aiverse_medical_core PRIVATE AIVERSE::vivid_human AIVERSE::MotionWeave)
     target_include_directories(aiverse_medical_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(aiverse_medical_core PUBLIC aiverse_modeling aiverse_zstd_dec)

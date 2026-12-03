@@ -1,4 +1,5 @@
 #include "tools/medical-sdk/Motion.h"
+#include "tools/medical-sdk/Rehab.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <cmath>
@@ -9,7 +10,59 @@ namespace aiverse::platform { bool readContentFile(const std::string&,std::strin
 static bool rejected(const Json& doc){
     try{analyze(doc);return false;}catch(const std::exception&){return true;}
 }
+static Json review(const Json& book){
+    auto req=Json::object();req.set("workbook",book);return rehabilitation(req);
+}
+static bool invalidBook(const Json& book){
+    try{review(book);return false;}catch(const std::exception&){return true;}
+}
+static void rehabCases(){
+    auto book=exampleRehab();
+    auto report=review(book);
+    AIVERSE_TEST_CHECK(report["durationRatio"].toDouble()==2&&report["rmsMm"].toDouble()<.01);
+    AIVERSE_TEST_CHECK(report.getStr("outcome")=="Complete"&&report["repetitions"].toDouble()==1);
+    AIVERSE_TEST_CHECK(!report["frames"][56]["deviations"].has("wrist.L"));
+    AIVERSE_TEST_CHECK(report["frames"][40]["supportN"].toDouble()>0);
+    const auto& ref=report["summaries"][0];const auto& cur=report["summaries"][1];
+    AIVERSE_TEST_CHECK(std::abs(ref["range"].toDouble()-1.52*180/3.14159265)<.1);
+    AIVERSE_TEST_CHECK(std::abs(cur["peakSpeed"].toDouble()*2-ref["peakSpeed"].toDouble())<.001);
+    AIVERSE_TEST_CHECK(cur["meanAsymmetry"].toDouble()>10&&cur["swayMm"].toDouble()>0);
+    book.set("alignment",Json::string("elapsed"));
+    auto elapsed=review(book);
+    AIVERSE_TEST_CHECK(elapsed["rmsMm"].toDouble()>10&&!elapsed["frames"][41]["reference"].has("angle"));
+    book.set("alignment",Json::string("phase"));
+    auto& session=book.member("history").at(1);
+    session.member("notes").push(Json::parse(R"({"tick":35,"text":"A note"})"));
+    auto& samples=session.member("session").member("streams").at(0).member("samples");
+    samples.at(40).at(1).member("wrist.L").at(0)=Json::number(.2);
+    auto changed=review(book);
+    AIVERSE_TEST_CHECK(changed["frames"][40]["deviations"]["wrist.L"].toDouble()>100);
+    AIVERSE_TEST_CHECK(review(Json::parse(changed["workbook"].dump(-1))).dump(-1)==changed.dump(-1));
+    auto& graph=book.member("graph");
+    graph.set("max",Json::number(80.));
+    AIVERSE_TEST_CHECK(review(book).getStr("outcome")=="Stopped at limit");
+    graph.member("nodes").at(2).set("target",Json::number(81.));
+    AIVERSE_TEST_CHECK(invalidBook(book));
+    graph.member("nodes").at(2).set("target",Json::number(72.));
+    graph.member("nodes").at(2).set("count",Json::number(2.));
+    graph.set("max",Json::number(105.));graph.set("step",Json::number(50.));
+    auto adapted=review(book);
+    AIVERSE_TEST_CHECK(adapted["frames"][80]["target"].toDouble()==105&&adapted["repetitions"].toDouble()==1);
+    samples.at(40).at(1).erase("elbow.L");
+    auto gap=review(book);
+    AIVERSE_TEST_CHECK(!gap["frames"][40].has("angle")&&!gap["frames"][41].has("speed")&&gap["repetitions"].toDouble()==0);
+    graph.member("nodes").at(2).set("count",Json::number(1.5));
+    AIVERSE_TEST_CHECK(invalidBook(book));
+    book=exampleRehab();book.member("graph").member("nodes").eraseAt(0);
+    AIVERSE_TEST_CHECK(invalidBook(book));
+    book=exampleRehab();book.member("history").at(1).member("notes").push(Json::parse(R"({"tick":81,"text":"Bad"})"));
+    AIVERSE_TEST_CHECK(invalidBook(book));
+    book=exampleRehab();book.set("current",Json::number(0.));
+    AIVERSE_TEST_CHECK(invalidBook(book));
+    std::cout<<"Rehab: speed vs pose, measurements, limits, gaps, adaptive sequence and progress replay passed\n";
+}
 int main(){
+    rehabCases();
     auto request=Json::parse(R"({"exportSeries":true,"settings":{"smoothing":1}})");
     auto result=analyze(request);
     const auto& f=result["frames"];
