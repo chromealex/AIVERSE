@@ -222,3 +222,6 @@ On 9eb3242c1dfc019f97cd320573cba6170e90e95c the fresh botanical export includes 
 
 ### Coast field regression
 5ef14deca6097224a1ae3beee21d93274da48e2d changed tools/renderbench/museum_macro.py, tools/renderbench/verify_museum_macro.py and tests/render/museum_coast.py. Python 3.10 museum_coast passed. The full private export retained its field byte for byte and verified all nine ribbons and six oak materials. The old oak camera pointed to the discarded catalog asset, so its report failed. Recapture the packaged oak and relief and repeat Mac quick.
+
+### Linux build blockers, Dec 3
+At 8aa633b9188525a0be8364e56fc4735734afe057, Actions run 47166304849 failed in GCC x64 job 144467425942 and ARM64 job 144467426034 on the optional rectangle copy in engine/render/TerrainControlFarPages.h. Clang job 144467426019 found an ambiguous Primitive in tests/render/strata_vulkan_kernel.cpp. Keep full warning flags and all tests. Verify no-change, delta and invalidation behaviour and compile the Vulkan fixture before repeating hosted builds.
