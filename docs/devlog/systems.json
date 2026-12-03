@@ -1119,6 +1119,10 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
+        {"id": "motion-compare", "status": "in-progress", "title": "Сравнение движений", "titleEn": "Motion comparison", "target": null},
+        {"id": "range-balance", "status": "in-progress", "title": "Диапазон движений и равновесие", "titleEn": "Range and balance", "target": null},
+        {"id": "adaptive-exercises", "status": "in-progress", "title": "Конструктор упражнений", "titleEn": "Adaptive exercise editor", "target": null},
+        {"id": "progress-replay", "status": "in-progress", "title": "История и синхронный повтор", "titleEn": "Progress replay", "target": null},
         {"id": "sensor", "status": "in-progress", "title": "Запись данных датчиков", "titleEn": "Sensor recording", "target": null},
         {"id": "body-tracking", "status": "done", "title": "Отслеживание суставов и калибровка", "titleEn": "Joint tracking and calibration", "date": "2026-12-03"},
         {"id": "kinetica", "status": "done", "title": "Анализ сегментов и опоры", "titleEn": "Body segments and contact analysis", "date": "2026-12-03"},

@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "range-balance",
+  "owner": "vivid",
+  "changed_paths": [
+    "tools/medical-sdk/Rehab.cpp",
+    "tools/medical-sdk/Rehab.h",
+    "apps/studio-web/src/medical-sdk/RehabLab.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verification after all four rehabilitation features are implemented.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

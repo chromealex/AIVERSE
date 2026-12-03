@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "features": {
+    "motion-compare": {"requires": ["body-mirror", "multi-sensor"], "roadmap": {"system": "vivid", "id": "motion-compare"}, "api_paths": ["tools/medical-sdk/Rehab.h"]},
+    "range-balance": {"requires": ["motion-compare", "kinetica"], "roadmap": {"system": "vivid", "id": "range-balance"}, "api_paths": ["tools/medical-sdk/Rehab.h"]},
+    "adaptive-exercises": {"requires": ["range-balance"], "roadmap": {"system": "vivid", "id": "adaptive-exercises"}, "api_paths": ["tools/medical-sdk/Rehab.h"]},
+    "progress-replay": {"requires": ["debrief", "motion-compare", "range-balance", "adaptive-exercises"], "roadmap": {"system": "vivid", "id": "progress-replay"}, "api_paths": ["tools/medical-sdk/Rehab.h"]},
     "sensor": {"requires": ["time-series", "medical-sdk-plugin"], "roadmap": {"system": "vivid", "id": "sensor"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
     "body-tracking": {"requires": ["sensor"], "roadmap": {"system": "vivid", "id": "body-tracking"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
     "kinetica": {"requires": ["body-tracking"], "roadmap": {"system": "vivid", "id": "kinetica"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
