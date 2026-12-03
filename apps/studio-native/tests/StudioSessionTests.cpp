@@ -877,6 +877,101 @@ void planetWorldProcessAuthoringWorkflow(){
     removeFixtureRoot(root);
 }
 
+void worldPersistenceWorkflow() {
+    using namespace aiverse;
+    namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/
+        ("studio-world-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto project=root/"fixture";
+    fs::create_directories(project);
+    fixtureFile(project/"game.json")<<R"({"name":"World","module":"actor","rules":"rules.json","maps":[{"name":"Map","file":"map.json"}]})";
+    fixtureFile(project/"rules.json")<<R"({"actor":{"tickRate":60,"maxPlayers":2,"mode":"deathmatch"},"regionOwnership":{}})";
+    fixtureFile(project/"map.json")<<R"({"players":[{"team":1},{"team":2}],"spawns":[[4,2,4],[8,2,4]],"colliders":[]})";
+    const auto scope=Json::parse(R"({"world":"00000000000000000000000000000001","seed":"1"})");
+    const auto fork=Json::parse(R"({"world":"00000000000000000000000000000002","seed":"1"})");
+    for(bool reopen:{false,true}){
+        studio::StudioSession session(root.string(),project.string());
+        const auto path=session.workspace().project.dir;
+        AIVERSE_TEST_CHECK(!path.empty());
+        auto dispatch=[&](const char* op,const Json& args,const char* overridePath=nullptr){
+            Json input=Json::object();
+            if(!overridePath || *overridePath)
+                input.set("expectedProject",Json::string(overridePath?std::string(overridePath):path));
+            input.set("op",Json::string(op));
+            input.set("params",args);
+            auto request=Json::parse(R"({"id":1,"method":"studio.op"})");
+            request.set("params",input);
+            return session.dispatch(request);
+        };
+        auto call=[&](const char* op,const Json& args){
+            auto reply=dispatch(op,args);
+            if(reply.has("error"))std::cerr<<op<<" "<<reply.dump(-1)<<"\n";
+            AIVERSE_TEST_CHECK(!reply.has("error"));
+            return reply["result"]["result"];
+        };
+        auto job=[&](const char* op,const Json& args){
+            Json start=Json::object();
+            start.set("operation",Json::string(op));
+            start.set("params",args);
+            auto ticket=call("world_job_start",start);
+            AIVERSE_TEST_CHECK(!ticket.getStr("id").empty());
+            for(auto opName:{"world_job_status","world_job_cancel","world_job_release"}){
+                AIVERSE_TEST_CHECK(dispatch(opName,ticket,"").has("error"));
+                AIVERSE_TEST_CHECK(dispatch(opName,ticket,"different-project").has("error"));
+            }
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(true){
+                auto state=call("world_job_status",ticket);
+                if(state.getStr("state")!="running"){
+                    if(state.getStr("state")!="succeeded")std::cerr<<state.dump(-1)<<"\n";
+                    AIVERSE_TEST_CHECK(state.getStr("state")=="succeeded");
+                    AIVERSE_TEST_CHECK(call("world_job_release",ticket).getBool("released"));
+                    return state["result"];
+                }
+                AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()<deadline);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        };
+        if(reopen){
+            AIVERSE_TEST_CHECK(call("world_save_list",Json::object())["worlds"].size()==2);
+            AIVERSE_TEST_CHECK(job("world_save_status",scope).getStr("generation")=="2");
+            AIVERSE_TEST_CHECK(job("world_save_status",fork).getInt("live")==2);
+            continue;
+        }
+        AIVERSE_TEST_CHECK(!call("world_simulation_lod_get",Json::object()).getBool("enabled"));
+        AIVERSE_TEST_CHECK(dispatch("world_simulation_lod_get",Json::object(),"previous-project").has("error"));
+        auto created=job("world_save_create",scope);
+        AIVERSE_TEST_CHECK(created.getStr("generation")=="1" && created.getInt("live")==2);
+        auto page=scope;
+        page.set("bootstrap",Json::fromBool(true));
+        page.set("expectedRevision",created["revision"]);
+        page.set("after",Json::string("0"));page.set("limit",Json::string("100"));
+        AIVERSE_TEST_CHECK(job("world_save_page",page)["records"].size()==2);
+        auto checkpoint=scope;
+        checkpoint.set("retainRevisions",Json::string("0"));
+        AIVERSE_TEST_CHECK(job("world_save_checkpoint",checkpoint).getStr("generation")=="2");
+        auto verify=scope;
+        verify.set("verify",Json::fromBool(true));
+        auto catalog=job("world_save_backups",verify);
+        AIVERSE_TEST_CHECK(catalog.getBool("complete") && catalog["backups"].size()==2);
+        for(const auto& row:catalog["backups"].items())
+            AIVERSE_TEST_CHECK(row.getStr("status")=="recoverable");
+        auto branch=scope;
+        branch.set("generation",Json::string("1"));branch.set("newWorld",fork["world"]);
+        AIVERSE_TEST_CHECK(job("world_save_fork",branch).getBool("ok"));
+        auto retention=scope;
+        retention.set("keepPrevious",Json::string("0"));retention.set("maxBytes",Json::string("0"));
+        auto plan=job("world_save_retention_preview",retention);
+        AIVERSE_TEST_CHECK(plan.getBool("valid") && plan["removeGenerations"].dump(-1)==R"(["1"])");
+        retention.set("expectedGenerations",Json::parse(R"(["999"])"));
+        AIVERSE_TEST_CHECK(!job("world_save_retention_apply",retention).getBool("ok"));
+        retention.set("expectedGenerations",plan["removeGenerations"]);
+        auto result=job("world_save_retention_apply",retention);
+        AIVERSE_TEST_CHECK(result.getBool("ok") && result["removed"].dump(-1)==R"(["1"])");
+    }
+    removeFixtureRoot(root);
+}
+
 void caveGraphCaptureWorkflow() {
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::temp_directory_path()/("studio-cave-capture-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -2833,14 +2928,22 @@ static int runStudioSessionTests() {
     authoredEntityWorkflow();
     entityWorkflow();
     regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
+    worldPersistenceWorkflow();
     caveGraphCaptureWorkflow();
     std::cout << "studio session contract PASS\n";
     return 0;
 }
 
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
-int main() {
-    try { return runStudioSessionTests(); }
+int main(int argc, char** argv) {
+    try {
+        if(argc==2 && std::string(argv[1])=="--world-persistence"){
+            worldPersistenceWorkflow();
+            std::cout << "Studio world persistence PASS\n";
+            return 0;
+        }
+        return runStudioSessionTests();
+    }
     catch (const std::exception& e) { std::fprintf(stderr, "studio_session: uncaught exception: %s\n", e.what()); }
     catch (...) { std::fprintf(stderr, "studio_session: uncaught non-standard exception\n"); }
     std::fflush(stderr);

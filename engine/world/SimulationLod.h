@@ -81,6 +81,20 @@ inline SimulationLodDecision simulationLodDecisionForDistance(const SimulationLo
     return {warm?SimulationLodTier::Warm:SimulationLodTier::Cold,period,
         tick%period==stableId%period};
 }
+// Incrementally reduce observers from existing ECS queries. No temporary
+// observer vector or second pass is needed, even for very large regions.
+class SimulationLodObservers {
+    uint64_t nearest_=std::numeric_limits<uint64_t>::max();
+public:
+    void observe(uint64_t distance) noexcept {
+        nearest_=std::min(nearest_,distance);
+    }
+    SimulationLodDecision decision(const SimulationLodConfig& config,
+        uint64_t stableId,uint32_t tick,bool critical=false)const noexcept {
+        if(nearest_==std::numeric_limits<uint64_t>::max())return {};
+        return simulationLodDecisionForDistance(config,nearest_,stableId,tick,critical);
+    }
+};
 // Use authoritative simulation observers, never render cameras or the
 // asynchronously loaded asset set. An absent observer/identity fails hot.
 // No independent clock or RNG: reconstruct exactly after save and rollback.
@@ -88,12 +102,13 @@ inline SimulationLodDecision simulationLodDecision(const SimulationLodConfig& c,
     Cell position,std::span<const Cell> observers,uint64_t stableId,uint32_t tick,
     bool critical=false)noexcept{
     if(!c.enabled||!c.valid()||critical||!stableId||observers.empty()||tick==0)return {};
-    uint64_t distance=std::numeric_limits<uint64_t>::max();
+    SimulationLodObservers nearest;
     for(auto focus:observers){
-        distance=std::min(distance,cellDistance(position,focus));
+        const auto distance=cellDistance(position,focus);
         if(distance<=c.hotCells)return {};
+        nearest.observe(distance);
     }
-    return simulationLodDecisionForDistance(c,distance,stableId,tick,critical);
+    return nearest.decision(c,stableId,tick,critical);
 }
 // Deterministic fair round-robin batch size for owners that already persist
 // their own cursor (e.g. virtual population). No global state or new identity.

@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "id": "world-authoritative-simulation-lod",
+  "owner": "World decision cadence",
+  "changed_paths": [
+    "docs/agent-handoffs/world-authoritative-simulation-lod-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/region-entity-ledger.md",
+    "engine/actor/ActorBots.cpp",
+    "engine/world/SimulationLod.h",
+    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "tests/world/actor_region_lifecycle_test.cpp",
+    "tests/world/world_persistence_mcp_test.py",
+    "docs/agent-handoffs/roadmap-world-2026-12-03.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Reduce distances as the query visits observers.",
+      "evidence": [
+        "engine/world/SimulationLod.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Keep the authoritative tick and observer data in the simulation.",
+      "evidence": [
+        "engine/actor/ActorBots.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "One incremental reduction per decision.",
+      "evidence": [
+        "engine/world/SimulationLod.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Use the documented observer lifecycle.",
+      "evidence": [
+        "skills/world/aiverse-region-lifecycle/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Validate and persist a complete policy with optimistic concurrency.",
+      "evidence": [
+        "tests/world/world_persistence_mcp_test.py"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "A real native project reads the normalized policy and rejects a previous project.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Inspect the normalized authored policy and restart warning.",
+      "evidence": [
+        "apps/studio-web/src/panels/WorldPersistencePanel.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Reopen the saved rules, compare checksums on restored ticks and replay a snapshot.",
+      "evidence": [
+        "tests/world/actor_region_lifecycle_test.cpp",
+        "tests/world/world_persistence_mcp_test.py"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph asset, node type or evaluator changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The accumulator stores only one distance and avoids per-character observer allocations.",
+      "evidence": [
+        "engine/world/SimulationLod.h",
+        "engine/actor/ActorBots.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "macOS native test coverage only for this integration. No change to platform-specific interfaces.",
+      "evidence": [
+        "tests/world/actor_region_lifecycle_test.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new package or toolchain dependencies.",
+      "evidence": [
+        "engine/world/SimulationLod.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Headless restore and snapshot replay use the same decision phase.",
+      "evidence": [
+        "tests/world/actor_region_lifecycle_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Executable fixture for equivalent restored decisions.",
+      "evidence": [
+        "tests/world/actor_region_lifecycle_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Recorded native, headless, editor and stdio checks for the implementation commit.",
+      "evidence": [
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Compatibility, commands and remaining platform checks.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-world-2026-12-03.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Updated usage and compatibility notes.",
+      "evidence": [
+        "docs/region-entity-ledger.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Backend changes reuse the existing panel with no visible changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-region-lifecycle"
+    ],
+    "mcp_tools": [
+      "world_simulation_lod_get",
+      "world_simulation_lod_validate",
+      "world_simulation_lod_set"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/w1-integrated-20261203.json"
+  ]
+}
