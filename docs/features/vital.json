@@ -110,10 +110,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
   "test_reports": []
 }

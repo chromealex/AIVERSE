@@ -1,0 +1,24 @@
+{
+  "id":"2026-12-03-vivid-anatomy-atlas",
+  "date":"2026-12-03",
+  "system":"vivid",
+  "branch":"feature/medical_sdk",
+  "status":"in-progress",
+  "title":"Анатомический атлас в Studio",
+  "titleEn":"Anatomy Atlas in Studio",
+  "summary":"В атласе можно выбрать одну из 67 структур, измерить её и проследить за движением при смене позы.",
+  "summaryEn":"Pick one of 67 structures, measure it and track its motion as the body changes pose.",
+  "body":["Откройте Anatomy Atlas в разделе Modeling → Graph. Найдите сердце и выберите «Изолировать». Поворот и срез помогают рассмотреть форму. Скрытие слоя сохраняет измерения.","На шкале VITAL перейдите к 800 мс, затем к 1500 мс. Модель моргает, меняет взгляд и делает вдох. Пройдите урок о грудной клетке и сохраните ответы вместе с документом."],
+  "bodyEn":["Open Anatomy Atlas in Modeling → Graph. Find the heart and choose Isolate. Rotate the model and adjust a section. Hiding a layer preserves its measurements.","Move the VITAL time cursor to 800 ms and then to 1500 ms to see a blink, a gaze shift and an inhale. Complete the chest lesson and save the answers with the document."],
+  "verified":"Проверены контрольные позы, воспроизведение событий и восстановление экзамена. Снимки сделаны в Chrome на Mac с нативным MCP.",
+  "verifiedEn":"Tested reference poses, event replay and exam restore. Captured in Chrome on Mac using native MCP.",
+  "limits":"Инструмент редактора требует открытого нативного проекта Studio. Вместо автономной веб-демонстрации показаны снимки панели. Учебная модель схематична. XR проверен только на синтетических данных, гарнитура недоступна.",
+  "limitsEn":"This editor tool requires an open native Studio project. Studio captures document the workflow. The teaching model is schematic. XR tests used synthetic inputs only. No headset was available.",
+  "links":[{"label":"Anatomy Atlas","href":"docs/anatomy-atlas.md"}],
+  "media":[
+    {"src":"docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png","caption":"Сердце выделено бирюзовым. Габариты показаны в миллиметрах.","captionEn":"The heart is highlighted in teal. Dimensions are in millimetres."},
+    {"src":"docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png","caption":"Контрольная поза и выражение лица на 1500 мс.","captionEn":"Reference pose and facial controls at 1500 ms."},
+    {"src":"docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png","caption":"Результат после восстановления ответов.","captionEn":"Result after reopening saved answers."},
+    {"src":"docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png","caption":"Атлас в панели шириной 300 пикселей.","captionEn":"The atlas in a 300 px dock."}
+  ]
+}

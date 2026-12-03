@@ -5,5 +5,6 @@
 .anatomy-atlas .atlas-stage small { position:absolute; top:var(--clinical-gap); left:var(--clinical-gap); pointer-events:none; }
 .anatomy-atlas .atlas-face { width:min(100%,10rem); margin:auto; }
 .anatomy-atlas label { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); }
+.anatomy-atlas .atlas-scrub { gap:var(--clinical-gap); }
 .anatomy-atlas input { margin:0; width:100%; min-width:0; }
 .anatomy-atlas .atlas-camera { display:grid; gap:var(--clinical-gap); grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); }

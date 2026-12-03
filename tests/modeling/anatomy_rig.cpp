@@ -37,7 +37,7 @@ int main() {
         AIVERSE_TEST_CHECK(axis(flex.at(i))>axis(rest.at(i)));
     }
     auto frame=inspectRig(doc);
-    AIVERSE_TEST_CHECK(frame["parts"].size()==50);
+    AIVERSE_TEST_CHECK(frame["parts"].size()==67);
     bool rejected=false;
     try {(void)rigDocument(teachingBody(),v,dna,{190});} catch(const std::exception&){rejected=true;}
     AIVERSE_TEST_CHECK(rejected);

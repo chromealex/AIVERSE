@@ -8,7 +8,7 @@ namespace aiverse::platform { bool readContentFile(const std::string&,std::strin
 
 int main() {
     auto c=teachingBody();
-    AIVERSE_TEST_CHECK(c.layers.size()==9 && c.parts.size()==50);
+    AIVERSE_TEST_CHECK(c.layers.size()==9 && c.parts.size()==67);
     for (auto& l:c.layers)
         AIVERSE_TEST_CHECK(c.index("en",l.ru)["structures"].size()>0);
     auto en=c.index("en","СЕРДЦЕ"), ru=c.index("ru","HEART");

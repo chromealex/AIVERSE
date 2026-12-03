@@ -1119,9 +1119,9 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
-        {"id": "anima", "status": "in-progress", "title": "Анатомические слои и измерения", "titleEn": "Anatomical layers and measurements", "target": null},
-        {"id": "anima-rig", "status": "in-progress", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "target": null},
-        {"id": "vital", "status": "in-progress", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "target": null},
+        {"id": "anima", "status": "done", "title": "Анатомические слои и измерения", "titleEn": "Anatomical layers and measurements", "date": "2026-12-03"},
+        {"id": "anima-rig", "status": "done", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "date": "2026-12-03"},
+        {"id": "vital", "status": "done", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "date": "2026-12-03"},
         {"id": "atlas", "status": "in-progress", "title": "Уроки анатомии, экзамен и XR", "titleEn": "Anatomy lessons, exam and XR", "target": null},
         {
           "status": "done",

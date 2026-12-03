@@ -11,11 +11,12 @@ type Props = {
   children: ReactNode;
   inspector: ReactNode;
   inspectorLabel: string;
+  inspectorToggle?: [string,string];
   timeline?: ReactNode;
   notice?: ReactNode;
 };
 
-export function ClinicalWorkspace({title,source,className='',children,inspector,inspectorLabel,timeline,notice}:Props) {
+export function ClinicalWorkspace({title,source,className='',children,inspector,inspectorLabel,inspectorToggle,timeline,notice}:Props) {
   const [expanded,setExpanded]=useState(true);
   const id=useId();
   const Icon=expanded?PanelRightClose:PanelRightOpen;
@@ -25,7 +26,7 @@ export function ClinicalWorkspace({title,source,className='',children,inspector,
       <strong>{title}</strong>
       <span className="clinical-source">{source}</span>
       <StudioButton size="sm" aria-controls={id} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-        <Icon size={15} aria-hidden/>{expanded?'Hide':'Show'} {inspectorLabel}
+        <Icon size={15} aria-hidden/>{inspectorToggle?.[expanded?1:0]??(expanded?'Hide':'Show')} {inspectorLabel}
       </StudioButton>
     </header>
     {notice}

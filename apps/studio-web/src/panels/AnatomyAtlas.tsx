@@ -17,8 +17,8 @@ type Result={document:State;structures:Item[];layers:Label[];frame:Frame;
   response:{face:Record<string,number>;emotion:string;fatigue:number;breath:number;skin:number[]};
   lesson:{stage:string;text:string;total:number;score?:number;target?:string;review?:{answer:string;expected:string;correct:boolean}[]}};
 const fresh=(lesson='chest')=>({lesson,studied:[],answers:[]});
-const initial={version:1,language:'ru',selected:'heart',hiddenLayers:[],hidden:[],lod:1,arm:0,elbow:0,knee:0,head:0,ms:0,
-  dna:{anatomy:{heightMeters:1.74,shoulderWidth:.5,bodyBuild:.5}},progress:fresh(),isolate:false} as State;
+const initial:Omit<State,"events">={version:1,language:'ru',selected:'heart',hiddenLayers:[],hidden:[],lod:1,arm:0,elbow:0,knee:0,head:0,ms:0,
+  dna:{anatomy:{heightMeters:1.74,shoulderWidth:.5,bodyBuild:.5}},progress:fresh(),isolate:false};
 const toggle=(ids:string[],key:string)=>ids.includes(key)?ids.filter(x=>x!==key):[...ids,key];
 const fmt=(x:number)=>Number(x.toFixed(2));
 function Face({response:r}:{response:Result['response']}){
@@ -39,26 +39,30 @@ function Face({response:r}:{response:Result['response']}){
 }
 
 export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;active?:boolean}){
+  const [gpuError,setGpuError]=useState('');
   const [data,setData]=useState<Result>(),[error,fail]=useState(''),[busy,setBusy]=useState(false);
   const [history,setHistory]=useState<State[]>([]),[future,setFuture]=useState<State[]>([]);
   const [tab,setTab]=useState('layers'),[query,search]=useState(''),[paste,setPaste]=useState(''),[events,editEvents]=useState('');
+  const [cursor,scrub]=useState<number>();
   const [yaw,rotate]=useState(0),[zoom,magnify]=useState(1),[play,setPlay]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null),gpu=useRef<ReturnType<typeof renderer>|null>(null),lock=useRef(false);
-  const doc=data?.document??initial,ru=doc.language==='ru',t=(r:string,e:string)=>ru?r:e;
+  const doc=data?.document??{...initial,events:[]},ru=doc.language==='ru',t=(r:string,e:string)=>ru?r:e;
   const label=(id:string)=>data?.structures.find(i=>i.id===id)?.name??id;
   const item=data?.structures.find(i=>i.id===doc.selected),part=data?.frame.parts.find(p=>p.node===doc.selected);
   const list=data?.structures.filter(i=>[i.name,i.id].join(' ').toLowerCase().includes(query.toLowerCase()))??[];
   const cam=data&&camera(doc.isolate&&part?[part]:data.frame.parts,yaw,0,zoom);
   const end=doc.events?.at(-1)?.ms??0;
-  async function run(next:State,action:'edit'|'undo'|'redo'|'play'|'open'='edit',submit?:string){
+  const emotion=(key:string)=>ru?({neutral:'Покой',smile:'Улыбка',surprise:'Удивление',sad:'Грусть',
+    angry:'Гнев',disgust:'Отвращение',fear:'Страх'} as Record<string,string>)[key]??key:key;
+  async function run(next:State|typeof initial,action:'edit'|'undo'|'redo'|'play'|'open'='edit',submit?:string){
     if(lock.current)return;
-    lock.current=true;setBusy(true);fail('');
+    lock.current=true;setBusy(true);fail('');scrub(undefined);
     if(action!=='play')setPlay(false);
     try{
       const {result}=await invoke('studio.op',{op:'anatomy_atlas_preview',expectedProject:projectPath,params:{document:next,submit}});
       const r=result as Result;
       if(!r?.frame?.parts?.length||!r.document?.events?.length||!r.lesson)throw Error('Invalid atlas response');
-      if(action==='open'){setHistory([]);setFuture([]);search('');editEvents('');rotate(0);magnify(1);}
+      if(action==='open'){setDraft({});setHistory([]);setFuture([]);search('');editEvents('');rotate(0);magnify(1);}
       else if(action==='undo'){setHistory(history.slice(0,-1));setFuture([...future,doc]);}
       else if(action!=='play'){setHistory([...history.slice(-31),doc]);setFuture(action==='redo'?future.slice(0,-1):[]);}
       setData(r);
@@ -67,10 +71,13 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
   }
   const patch=(p:Partial<State>)=>void run({...doc,...p});
   useEffect(()=>{
-    try{gpu.current=renderer(canvas.current!);}catch(e){fail(String(e));}
+    try{gpu.current=renderer(canvas.current!);}catch(e){setGpuError(String(e));}
     return ()=>gpu.current?.dispose();
   },[]);
-  useEffect(()=>{if(data&&cam&&active)gpu.current?.draw(data.frame,cam,{fill:true});},[data,active,yaw,zoom]);
+  useEffect(()=>{if(data&&cam&&active){
+    const parts=data.frame.parts.map(p=>p.node===doc.selected&&p.alpha>0?{...p,color:[.08,.83,.68],alpha:1}:p);
+    gpu.current?.draw({...data.frame,parts},cam,{fill:true});
+  }},[data,active,yaw,zoom]);
   useEffect(()=>{
     if(!active||!play||busy||!data)return;
     const id=setTimeout(()=>{
@@ -89,18 +96,20 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
   function restore(){
     try{
       const saved=JSON.parse(paste);
-      if(saved?.version!==1||!saved.dna?.anatomy||!Array.isArray(saved.hiddenLayers)||!Array.isArray(saved.events))
+      if(saved?.version!==1||!saved.dna?.anatomy||!Array.isArray(saved.hiddenLayers)||!Array.isArray(saved.events)||
+        ![saved.arm,saved.elbow,saved.knee,saved.head,saved.ms,saved.dna.anatomy.heightMeters,
+          saved.dna.anatomy.shoulderWidth,saved.dna.anatomy.bodyBuild].every(Number.isFinite))
         throw Error(t('Нужен документ атласа версии 1','Expected a version 1 atlas document'));
       void run(saved,'open');
     }catch(e){fail(String(e));}
   }
   const group=(id:string)=>data?.layers.find(x=>x.id===id)?.name??id;
   const inspect=<fieldset disabled={busy} className="medical-fields">
-    <Select aria-label="Language" value={doc.language} onChange={e=>patch({language:e.target.value as State['language']})}>
+    <Select aria-label="Language" value={doc.language} onChange={e=>void run({...data?.document??initial,language:e.target.value as State['language']},data?'edit':'open')}>
       <option value="ru">Русский</option><option value="en">English</option>
     </Select>
     {data&&<>
-      <Select aria-label="Atlas tools" value={tab} onChange={e=>{setTab(e.target.value);setDraft({});setPlay(false);}}>
+      <Select aria-label="Atlas tools" value={tab} onChange={e=>{setTab(e.target.value);setDraft({});setPlay(false);scrub(undefined);}}>
         <option value="layers">{t('Структуры','Structures')}</option><option value="pose">{t('Поза и пропорции','Pose and proportions')}</option>
         <option value="vital">VITAL</option><option value="lesson">{t('Урок и экзамен','Lesson and exam')}</option>
         <option value="save">{t('Сохранение','Save and reopen')}</option>
@@ -137,12 +146,12 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
       </>}
       {tab==='vital'&&<>
         <Face response={data.response}/>
-        <strong>{data.response.emotion} · {doc.ms} ms</strong>
+        <strong>{emotion(data.response.emotion)} · {doc.ms} {t('мс','ms')}</strong>
         <small>{t('Вдох','Breath')} {fmt(data.response.breath)} · {t('Усталость','Fatigue')} {fmt(data.response.fatigue)}</small>
         <Button onClick={()=>{if(doc.ms===end&&!play)void run({...doc,ms:0},'play');setPlay(!play);}}>
           {play?t('Пауза','Pause'):t('По событиям','Play cues')}</Button>
         <Select aria-label="Cue" value={doc.ms} onChange={e=>patch({ms:+e.target.value})}>
-          {doc.events.map(e=><option key={e.ms} value={e.ms}>{e.ms} ms · {e.emotion??'neutral'}</option>)}
+          {doc.events.map(e=><option key={e.ms} value={e.ms}>{e.ms} {t('мс','ms')} · {emotion(e.emotion??'neutral')}</option>)}
         </Select>
         <details><summary>{t('Изменить запись','Edit recording')}</summary><div className="medical-fields">
           <Text aria-label="Events" rows={7} value={events||JSON.stringify(doc.events)} onChange={e=>editEvents(e.target.value)}/>
@@ -174,8 +183,14 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
     </>}
   </fieldset>;
   return <ClinicalWorkspace className="anatomy-atlas" title="Anatomy Atlas" source={t('Учебная модель','Teaching model')}
-    inspectorLabel={t('панель','tools')} inspector={inspect} notice={error&&<StudioAlert tone="danger">{error}</StudioAlert>}
-    timeline={part&&<><strong>{label(doc.selected)}</strong><span>{part.size.map(x=>fmt(1000*x)).join(' × ')} {t('мм','mm')}</span>
+    inspectorToggle={ru?['Показать','Скрыть']:undefined} inspectorLabel={t('панель','tools')} inspector={inspect} notice={(error||gpuError)&&<StudioAlert tone="danger">{error||gpuError}</StudioAlert>}
+    timeline={part&&<>{tab==='vital'&&<label className="atlas-scrub">
+      {t('Время','Time')} · {cursor??doc.ms} / {end} {t('мс','ms')}
+      <input aria-label="VITAL time" type="range" min={0} max={end} step={1} disabled={busy}
+        value={cursor??doc.ms} onChange={e=>{setPlay(false);scrub(e.target.valueAsNumber);}}
+        onPointerUp={e=>patch({ms:e.currentTarget.valueAsNumber})}
+        onKeyUp={e=>{if(cursor!==undefined)patch({ms:e.currentTarget.valueAsNumber})}}/>
+    </label>}<strong>{label(doc.selected)}</strong><span>{part.size.map(x=>fmt(1000*x)).join(' × ')} {t('мм','mm')}</span>
       <span>{fmt(part.area*10000)} {t('см²','cm²')}</span><small>{part.node} · LOD {doc.lod}</small></>}>
     {!data?<Button disabled={busy} onClick={()=>void run(initial,'open')}>{t('Открыть атлас','Open atlas')}</Button>:<>
       <div className="atlas-row">

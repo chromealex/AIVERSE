@@ -88,10 +88,11 @@ Json rigDocument(const Catalog& catalog,const View& view,const vivid::HumanDNA& 
             float bulge=1+.12f*flex;
             target={radius.x*bulge,radius.y/(bulge*bulge),radius.z*bulge};
         }
-        if (part.id.starts_with("lung.")||part.id=="torso") {
-            float k=p.breath*(part.id=="torso"?.035f:.09f);
+        if (part.id.starts_with("lung.")||part.id=="torso"||part.id.starts_with("rib")||part.id=="sternum") {
+            float k=p.breath*(part.id.starts_with("lung.")?.09f:.035f);
             target={radius.x*(1+k),radius.y*(1+k*.5f),radius.z*(1+k)};
-            key(part.id,"translation",vector(local),vector(local+float3{0,.006f*p.breath,.004f*p.breath}));
+            float forward=part.id=="sternum"?.0075f:.004f;
+            key(part.id,"translation",vector(local),vector(local+float3{0,.006f*p.breath,forward*p.breath}));
         }
         if (length(target-radius)>0) key(part.id,"scale",vector(radius),vector(target));
     }

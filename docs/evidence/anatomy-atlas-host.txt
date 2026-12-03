@@ -1,0 +1,5 @@
+PASS WKWebView StudioSession discovery, ANIMA, pose, VITAL, exam, undo/redo, reopen, spacing {"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"score":3,"otherTabs":4}
+2026-12-03 macOS 15.6 arm64 Apple M3 Ultra, development WKWebView, isolated Studio project
+Chrome via native stdio MCP, exerciseAtlas score 3/3, 7 widths, min 8 px. Time scrub 800 to 801 ms.
+XR hardware NOT RUN. xcrun devicectl list devices found 0 Vision Pro entries.
+adb devices -l returned 0 devices. system_profiler SPUSBDataType found 0 matching XR devices.

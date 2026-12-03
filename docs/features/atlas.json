@@ -19,7 +19,8 @@
     "tests/modeling/anatomy_atlas_mcp.py",
     "tools/mcp/audit_registry.py",
     "tools/modeling/AnatomyAtlas.cpp",
-    "tools/modeling/AnatomyAtlas.h"
+    "tools/modeling/AnatomyAtlas.h",
+    "apps/studio-web/src/ui/ClinicalWorkspace.tsx"
   ],
   "traits": {
     "editable": true,
@@ -120,10 +121,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
   "test_reports": []
 }
