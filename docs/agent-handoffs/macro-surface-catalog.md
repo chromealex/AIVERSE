@@ -30,3 +30,7 @@ signatures without locations left only the added metricHeightByte helper.
 This is a focused source check, not an ABI guarantee. The 24-manifest partial
 audit passed. Strict readiness remains blocked. Refresh dependency evidence
 and complete the outstanding platform and authoring checks before squash.
+
+## Combined stage 6237050d0b059de63511fa26abba3b34f85412b5
+
+Synced main 587126223. On M3 Ultra both runs of tests/render/macro_renderer_materials_metal.cpp failed the dual planar accumulation assertion. The original 3 mm crop produced 0 and 2 changed samples in a diagnostic run. An 8 mm crop covers four grain periods. Preserve the exact owner, root, depth, colour and shared budget assertions and verify both allocation modes.

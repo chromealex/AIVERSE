@@ -1159,6 +1159,9 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         secondDraw.world=mat4::translate({.04f,0,0});
         const std::array<ModelDraw,1> extras{{secondDraw}};
         auto multiCamera=perspectiveCam;multiCamera.target.x=.02f;
+        // Frame four 2 mm grain periods across the seam. With the single-chart
+        // 3 mm crop, one chart can have no observable FP16 history delta.
+        multiCamera.fovY=2.f*std::atan(.004f/multiCamera.distance);
         auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/512.f;multiMoved.target.z+=.0000002f;
         constexpr uint64_t multiView=749,multiCold=750;
         const auto multi=[&](uint64_t id,const char* label,const Camera& cam){
