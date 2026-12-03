@@ -3906,6 +3906,7 @@
           "titleEn": "Triplanar materials on models and UV-free CSG cut surfaces"
         },
         {
+          "id": "ui-model-view",
           "status": "in-progress",
           "title": "3D-объекты в интерфейсе",
           "text": "В игровом окне на Metal проверены воспроизведение анимации и ориентация модели в интерфейсе. Осталось сравнить ориентацию на OpenGL.",

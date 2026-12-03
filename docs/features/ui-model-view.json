@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "id": "ui-model-view",
+  "owner": "Animated UI portrait example",
+  "changed_paths": [
+    "docs/agent-handoffs/ui-portrait-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "demos/ui-model-view/main.cpp",
+    "demos/ui-model-view/index.html",
+    "demos/ui-model-view/build.sh",
+    "demos/ui-model-view/README.md",
+    "site/manifest.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending demo checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
