@@ -3,9 +3,13 @@
   "id": "vital",
   "owner": "vivid",
   "changed_paths": [
-    "tools/modeling/Vital.h",
+    "CMakeLists.txt",
     "apps/editor/core/AnatomyAtlasOps.cpp",
-    "apps/studio-web/src/panels/AnatomyAtlas.tsx"
+    "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+    "docs/anatomy-atlas.md",
+    "tests/modeling/vital.cpp",
+    "tools/modeling/Vital.cpp",
+    "tools/modeling/Vital.h"
   ],
   "traits": {
     "editable": true,
