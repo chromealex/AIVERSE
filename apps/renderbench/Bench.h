@@ -488,6 +488,7 @@ struct Bench {
     MacroReviewHud macroHud;
     float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
     StaticShadowGeometry reviewShadowSurfaces;
+    float3 macroShadowSubject{}; bool macroShadowSubjectSet=false;
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
@@ -1236,6 +1237,14 @@ struct Bench {
             macroShadowMinRadius=float(config["macroShadowMinRadius"].toDouble(radius));
             if(!std::isfinite(macroShadowMinRadius)||macroShadowMinRadius<.2f||macroShadowMinRadius>macroShadowRadius)
                 throw std::runtime_error("macroShadowMinRadius must be .2..macroShadowRadius metres");
+            if(config.has("macroShadowSubject")){
+                const auto& subject=config["macroShadowSubject"];
+                macroShadowSubject=v3(subject);
+                if(!subject[0].isNumber()||!subject[1].isNumber()||!subject[2].isNumber()||
+                   !std::isfinite(macroShadowSubject.x+macroShadowSubject.y+macroShadowSubject.z))
+                    throw std::runtime_error("macroShadowSubject requires a finite xyz position");
+                macroShadowSubjectSet=true;
+            }
             if(config.has("macroShadowPrecision")){
                 const auto& q=config["macroShadowPrecision"];
                 if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
@@ -1806,7 +1815,13 @@ struct Bench {
             const auto anchor=objectClose?eye+forward*hit:eye;
             const float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
-            if(!macroShadowAnchored||macroShadowActiveRadius!=r||
+            // A dolly can cross several shadow cells while the subject stays
+            // still. Hold the map on the subject for this shot only.
+            if(macroShadowSubjectSet && !options.walk && !local){
+                macroShadowAnchor=macroShadowSubject;
+                macroShadowActiveRadius=r;
+                macroShadowAnchored=false;
+            }else if(!macroShadowAnchored||macroShadowActiveRadius!=r||
                 std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
                 std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;

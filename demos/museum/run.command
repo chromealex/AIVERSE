@@ -137,7 +137,22 @@ fi
 # AIVERSE_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
 # field changed) is built once on the streaming worker and its cook rewritten into scene/strata/cooked,
 # so the next run reads it. Every run uses the same cook key (geometry + builder version only).
-run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+RECIPE="$SCENE/scene.json"
+MACRO_PRESET="${AIVERSE_MUSEUM_MACRO:-}"
+if [ -z "$MACRO_PRESET" ]; then
+  case "$MODE" in
+    walk|walktest|tour|prepare) MACRO_PRESET=balanced ;;
+    *) MACRO_PRESET=full ;;
+  esac
+fi
+case "$MACRO_PRESET" in
+  balanced|performance)
+    "$PY" "$SRC/tools/renderbench/museum_macro.py" "$RECIPE" "--$MACRO_PRESET" || exit 1
+    RECIPE="$SCENE/scene-$MACRO_PRESET.json" ;;
+  full) ;;
+  *) echo "Unknown macro preset: $MACRO_PRESET" >&2; exit 1 ;;
+esac
+run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$RECIPE" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
 # Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
 run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
@@ -246,10 +261,10 @@ fi
 # (and a package made from this scene) starts warm. Again only when the binary or scene.json is newer.
 if [ "$MODE" = all ] || [ "$MODE" = prepare ]; then
   PKEY="$SCENE/.cache/prepare.key"   # scene.json content + binary: museum_terra.py rewrites scene.json every run
-  KEY="$(cat "$SCENE/scene.json" "$BIN" | shasum -a 256 | cut -c1-64)"
+  KEY="$(cat "$RECIPE" "$BIN" | shasum -a 256 | cut -c1-64)"
   if [ "$MODE" = prepare ] || [ "$(cat "$PKEY" 2>/dev/null)" != "$KEY" ]; then
     echo "--- prepare: one loading pass (light cache, Metal shaders) so the walk starts warm"
-    if "$PY" "$SRC/tools/renderbench/museum_prepare.py" --bench "$BIN" --scene "$SCENE"; then echo "$KEY" > "$PKEY"
+    if "$PY" "$SRC/tools/renderbench/museum_prepare.py" --bench "$BIN" --scene "$SCENE" --recipe "$RECIPE"; then echo "$KEY" > "$PKEY"
     else echo "prepare failed: the walk compiles at run time"; fi
   fi
 fi

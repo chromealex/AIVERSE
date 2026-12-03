@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from museum_macro import bind_scene, planter_descent_scene, vertex_array
+from museum_macro import bind_scene, performance_scene, planter_descent_scene, vertex_array
 
 
 def verify_ribbons(doc, path, primitive):
@@ -21,17 +21,23 @@ def verify_ribbons(doc, path, primitive):
     roots = np.flatnonzero((uv == 0).all(axis=1))
     assert len(roots)
     fine = doc["accessors"][attrs["TEXCOORD_0"]]["name"] == "Museum fibre UV"
-    stride = 3 if fine else 2
+    stride = 9 if fine else 2
     if fine:
         rows = np.flatnonzero(uv[:, 0] == 0)
-        assert np.all(uv[rows+1, 0] == .5) and np.all(uv[rows+2, 0] == 1)
-        assert primitive["extras"]["rolledSheath"]
-        upper = rows[points[rows+1, 1] >= .312]
+        first = roots[np.searchsorted(roots, rows, side="right")-1]
+        widths = np.where(rows-first < 81, 9, 3)
+        assert primitive["extras"]["rolledSheath"] == 3
+        assert np.all(uv[rows+widths//2, 0] == .5) and np.all(uv[rows+widths-1, 0] == 1)
+        sections = roots[:, None, None] + 9*np.arange(9)[None, :, None] + np.arange(9)
+        assert np.all(uv[sections, 0] == np.arange(9)/8)
+        basal = points[sections[:, :, ::4]]
+        assert np.abs(np.diff(basal.astype(float), n=4, axis=1)).max() < 1e-5
+        upper = rows[(points[rows+1, 1] >= .312) & (widths == 3)]
         assert np.allclose(points[upper+1], .5*(points[upper]+points[upper+2]), atol=1e-6)
-        curl = .5*(points[roots]+points[roots+2])-points[roots+1]
-        assert np.all(np.sum(curl*normals[roots+1], axis=1) > 0)
-        assert np.max(np.linalg.norm(points[roots]-points[roots+2],axis=1)) < .00185
-        assert np.all(uv[rows+3, 1] > uv[rows, 1])
+        curl = .5*(points[roots]+points[roots+8])-points[roots+4]
+        assert np.all(np.sum(curl*normals[roots+4], axis=1) > 0)
+        assert np.max(np.linalg.norm(points[roots]-points[roots+8],axis=1)) < .00185
+        assert np.all(uv[rows+widths, 1] > uv[rows, 1])
     assert np.all(points[roots, 1] < points[roots+stride, 1])
     assert np.max(np.linalg.norm(points[roots]-points[roots+stride-1], axis=1)) < .0041
     # Every ribbon must terminate at its own tip with no links to adjacent roots.
@@ -39,7 +45,11 @@ def verify_ribbons(doc, path, primitive):
     view = doc["bufferViews"][index["bufferView"]]
     rows_total = (len(points)-len(roots))//stride
     assert index["componentType"] == 5125
-    assert index["count"] == 3*(stride-1)*(2*rows_total-len(roots))
+    if fine:
+        # Eight full 8-strip spans, ten join triangles, then two strips and a tip.
+        assert index["count"] == 3*((128+10+2)*len(roots)+4*(np.count_nonzero(widths == 3)-len(roots)))
+    else:
+        assert index["count"] == 3*(2*rows_total-len(roots))
     triangles = np.fromfile(path.parent / doc["buffers"][view["buffer"]]["uri"], dtype="<u4",
                             offset=view["byteOffset"], count=index["count"]).reshape(-1, 3)
     owner = np.cumsum((uv == 0).all(axis=1))
@@ -148,12 +158,50 @@ def verify(scene, captures):
     landing = {"eye": [-3.455, .3045, .731], "target": [-3.448, .301, .730]}
     tour = {"shots": [{"to": landing}]}
     original = json.dumps(recipe)
+    import tempfile
+    from shutil import copy2
+    with tempfile.TemporaryDirectory(dir=scene) as tmp:
+        root = Path(tmp)
+        for model in recipe["models"]:
+            if model.get("id", "").startswith("terra-grass-") or model is layer:
+                target = root / model["path"]
+                target.parent.mkdir(exist_ok=True)
+                copy2(scene / model["path"], target)
+        balanced = performance_scene(root, recipe, soil_only=True)
+        expected = json.loads(original)
+        next(m for m in expected["models"] if m.get("id") == layer["id"])["path"] = "performance-planter-0.gltf"
+        assert balanced == expected
+        bed_bytes = (root / "performance-planter-0.gltf").read_bytes()
+        fast = performance_scene(root, recipe)
+        assert bed_bytes == (root / "performance-planter-0.gltf").read_bytes()
+        assert fast == performance_scene(root, recipe)
+        assert fast["modelOptimization"]["rigidHeroRadiusMetres"] == .40
+        for model in fast["models"]:
+            if not model["path"].startswith("performance-planter-"):
+                continue
+            descriptor = root / model["path"]
+            doc = json.loads(descriptor.read_bytes())
+            for ref in doc["buffers"] + doc["images"]:
+                assert (scene / ref["uri"]).is_file()
+            if model["id"] == "macro-soil-relief":
+                middle = next(m for m in doc["meshes"] if m["name"] == "soil-middle")
+                assert sum("aiverseLods" in m.get("extras", {}) for m in doc["meshes"]) == 1
+                distant, = middle["extras"]["aiverseLods"]
+                assert distant["maxPixels"] == 105 and doc["meshes"][distant["mesh"]]["name"] == "soil-distance"
+                assert sum(doc["meshes"][node["mesh"]]["name"] == "soil-middle"
+                           for node in doc["nodes"]) == 9
+                assert doc["materials"][0]["extras"]["aiverseMacro"]["maxDetail"] == 3
+            else:
+                assert json.loads(descriptor.with_suffix(".gltf.batching.json").read_bytes())["independentShadowLod"]
+                assert doc["materials"][0]["extras"]["aiverseMacro"]["maxDetail"] == 1
+                assert doc["materials"][0]["extras"]["aiverseSubsurface"]["thinTransmission"] > 0
     take = planter_descent_scene(recipe, tour)
     assert original == json.dumps(recipe)
     fixed, = [m for m in take["models"] if m.get("id") == "macro-soil-relief"]
     assert fixed["detailGrid"]["fixedOrigin"] and not grid.get("fixedOrigin")
     assert (take["width"], take["height"]) == (2560, 1440)
     assert take["macroShadowRadius"] == take["macroShadowMinRadius"] == .65
+    assert take["macroShadowSubject"] == landing["target"]
     assert take["look"]["shadowSoftness"] == .012
     types = [e["type"] for e in take["postfx"]["effects"]]
     assert types.count("temporalResolve") == types.count("smaa") == 1 and types[-1] == "smaa"

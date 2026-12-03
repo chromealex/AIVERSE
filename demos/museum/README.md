@@ -86,6 +86,20 @@ moving through each exhibit and macro close-up. Connected segments share velocit
 at matching poses, and each cut starts with its own camera velocity. The site loop
 uses consecutive frames from a single atrium take at its closing and opening cut.
 
+Mac walks default to balanced. The nine near tiles use 193×193 vertices each,
+falling to 65×65 at 105 projected pixels. MACRO 3 grains and full blade shading
+remain active. Offline video keeps 961×961 for the nearest tier. Set
+`AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
+`AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
+Performance uses the middle soil grid
+with analytic grains, thin grass transmission and normal maps without
+blade height tracing. The highest grass mesh is limited to nearby patches
+(0.4 m from patch bounds). Shadows can use a separate mesh tier. The
+12M rigid hero triangle budget also applies to other eligible models.
+The far sun cascade refreshes every eighth frame. Alternate descriptors
+share the original buffers and images. Rebuild them for an existing scene
+with `python3 tools/renderbench/museum_macro.py scene.json --performance`.
+
 For the continuous descent to one blade, run
 `python3 tools/renderbench/museum_macro.py capture.json tour.json` on the
 prepared macro capture recipe. Use the sibling `capture-descent.json` for
@@ -96,7 +110,7 @@ in the bed. The camera finishes 4.5 mm above the substrate.
 The grouped grid keeps its altitude fade with `fixedOrigin` enabled. At
 the outer limit the relief starts below the receiving surface so the
 whole chart cannot show through from above. The shot uses a 4096 shadow
-map over a 0.65 m radius with a 12 mm maximum penumbra. Render at
+map locked to the final focus target with a 0.65 m radius with a 12 mm maximum penumbra. Render at
 2560×1440 with temporal resolve and SMAA, then use FFmpeg
 `scale=1280:720:flags=area` for the film.
 
@@ -255,10 +269,10 @@ at full strength. Scene preparation bends neighbouring blades together, keeps
 their horizontal root positions and derives normals from the ribbon winding
 for thin transmission. Above 2400 projected pixels per patch, the MACRO mesh rounds both blade edges
 with a quadratic spline. Each cross section shares a central vertex at U=0.5,
-so the fibres follow the taper symmetrically. The bottom 12 mm fold around
+so the fibres follow the taper symmetrically. Eight narrow strips follow the veins across the taper. A cubic transition smooths the lower rings as the bottom 12 mm fold around
 the vein. Contact shading fades out within 8 mm of the soil. The three previous meshes stay
 in the distance chain. Across the nine patches the new highest tier contains
-3,857,692 triangles, compared with 367,632 in the next tier.
+11,583,624 triangles, compared with 367,632 in the next tier.
 A pair of buried vertices extends each sheath 2–5 mm
 below the bed. The blade widens above the ground at a varying height. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter surface. Its 4.3 m radius disc
@@ -266,7 +280,7 @@ shares all four maps with the relief. The recipe's `detailGrid` uses the
 model translation as the lattice origin. Within 20 cm of soil level, up to
 nine 40 mm tiles around the eye supply MACRO 3 grains. Their grouped model
 includes a MACRO 2 height field whose relief tapers radially into the MACRO 1
-bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each tile has a
+bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each film tile has a
 961×961 near grid, a 193×193 middle grid and a 65×65 distant mesh with
 matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 4096² base colour and normal maps sample a
 3D grain field along the surface to preserve detail on steep clods. Specular highlights are limited

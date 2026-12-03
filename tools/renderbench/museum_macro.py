@@ -289,25 +289,62 @@ def refine_blade_fibres(doc, path, primitive):
         contact = np.clip(1.-h/.008, 0., 1.)
         contact = contact*contact*(3.-2.*contact)
         rgb[:, :, :, :3] *= 1.-contact[..., None, None]*np.array([.40,.87,.76], dtype="f")
+        # After folding, fit a single cubic through the basal span. Its
+        # outgoing tangent follows the next ring, avoiding a second shoulder
+        # in the silhouette. Interpolate the same section for both margins,
+        # pigment and normals, then recompute the fibre arc length below.
+        t = np.linspace(0, 1, 10, dtype="f")[:-1, None]
+        curve = np.hstack(((1-t)**3, 3*t*(1-t)**2, 3*t*t*(1-t), t**3))
+        def smooth_base(data):
+            section = data[:, :-1].reshape(count, rows, -1)
+            control = section[:, [0, 2, 4, 5]].copy()
+            control[:, 2] = section[:, 5] - .55*(section[:, 6]-section[:, 5])
+            base = (curve @ control).reshape(count, -1, data.shape[-1])
+            return np.concatenate((base, data[:, 15:]), axis=1)
+        xyz, n, color = map(smooth_base, (xyz, n, color))
+        rows += len(curve)-5
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-8)
         spine = np.concatenate((xyz[:, 1::3], xyz[:, -1:]), axis=1)
         arc = np.linalg.norm(np.diff(spine, axis=1), axis=2).cumsum(axis=1)
         st = np.zeros((count, rows*3+1, 2), dtype="<f4")
         st[:, :-1, 0] = np.tile([0., .5, 1.], rows)
         st[:, -1, 0] = .5
         st[:, 3:, 1] = np.repeat(arc/LEAF_TILE[1], 3, axis=1)[:, :-2]
+        # Wide trapezoids shear the vein texture at every triangle diagonal.
+        # Split only the basal span across U. The upper ribbon retains the
+        # three original columns. The join shares vertices, without T-joints.
+        def strips(data):
+            low = data[:, :27].reshape(count, 9, 3, -1)
+            u = np.arange(9, dtype="f")*.25
+            left = np.minimum(u.astype(int), 1)
+            f = (u-left).astype("f")[None, None, :, None]
+            low = low[:, :, left]*(1-f)+low[:, :, left+1]*f
+            return np.concatenate((low.reshape(count, -1, data.shape[-1]), data[:, 27:]), axis=1)
+        xyz, n, st, color = map(strips, (xyz, n, st, color))
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-8)
         batches.append(tuple(a.reshape(-1, a.shape[-1]) for a in (xyz, n, st, color)))
-        # Split both halves along mirrored diagonals. The central vein is a
-        # mesh edge, so neither side can pull it across the wider triangle.
-        a = 3*np.arange(rows-1)
-        strip = np.stack((a,a+1,a+3, a+1,a+4,a+3,
-                          a+1,a+2,a+5, a+1,a+5,a+4), axis=1).ravel()
-        end = 3*rows
+        strip = []
+        for row in range(rows-1):
+            width = 9 if row < 9 else 3
+            start = 9*min(row, 9) + 3*max(0, row-9)
+            for col in range(width-1):
+                i = start + col
+                if row == 8:
+                    j = start+width+col//4
+                    if col%4 == 2:
+                        strip.extend((i, j+1, j))
+                    strip.extend((i, i+1, j+int(col%4 >= 2)))
+                elif col < width//2:
+                    strip.extend((i,i+1,i+width, i+1,i+width+1,i+width))
+                else:
+                    strip.extend((i,i+1,i+width+1, i,i+width+1,i+width))
+        end = xyz.shape[1]-1
         strip = np.r_[strip, end-3,end-2,end, end-2,end-1,end]
         indices.append((first + (end+1)*np.arange(count)[:, None] + strip).astype("<u4").ravel())
         first += count*(end+1)
     arrays = [np.concatenate(group) for group in zip(*batches)]
-    write_blades(doc, path, primitive, arrays, np.concatenate(indices), "rolled", "Museum fibre UV")
-    primitive.setdefault("extras", {})["rolledSheath"] = True
+    write_blades(doc, path, primitive, arrays, np.concatenate(indices), "strips", "Museum fibre UV")
+    primitive.setdefault("extras", {})["rolledSheath"] = 3
     return True
 
 
@@ -372,7 +409,7 @@ def bind_model(path, assets, offset=None):
                                 # Upgrade an already staged fibre tier from the unchanged
                                 # sheath mesh without introducing another LOD.
                                 if (doc["accessors"][primitive["attributes"]["TEXCOORD_0"]].get("name") == "Museum fibre UV"
-                                        and not primitive.get("extras", {}).get("rolledSheath")):
+                                        and primitive.get("extras", {}).get("rolledSheath") != 3):
                                     source = doc["meshes"][levels[0]["mesh"]]["primitives"][0]
                                     replacement = copy.deepcopy(source)
                                     if not refine_blade_fibres(doc, path, replacement):
@@ -521,6 +558,7 @@ def planter_descent_scene(recipe, tour):
     # Resolve subpixel edges before the film is downsampled to 1280x720.
     # Keep temporal accumulation for the detailed bed beneath the blade.
     scene.update(width=2560, height=1440, macroShadowRadius=.65, macroShadowMinRadius=.65)
+    scene["macroShadowSubject"] = list(end["target"])
     scene.setdefault("look", {}).update(shadowSoftness=.012, shadowMapSize=4096)
     effects = scene.setdefault("postfx", {}).setdefault("effects", [])
     effects[:] = [e for e in effects if e["type"] != "smaa"]
@@ -532,14 +570,65 @@ def planter_descent_scene(recipe, tour):
     return scene
 
 
+def performance_scene(directory, source, *, soil_only=False):
+    """Write only alternate glTF descriptors. Share geometry and maps with the film."""
+    scene = copy.deepcopy(source)
+    patches = [m for m in scene["models"] if m.get("id", "").startswith("terra-grass-")]
+    bed, = [m for m in scene["models"] if m.get("id") == "macro-soil-relief"]
+    if not patches and not soil_only:
+        raise ValueError("Performance recipe needs a staged meadow")
+    for index, model in enumerate([bed] if soil_only else [bed, *patches]):
+        path = Path(model["path"])
+        doc = json.loads((directory / path).read_bytes())
+        # Alternate descriptors stay out of the Terra export discovery folder.
+        for item in doc["buffers"] + doc.get("images", []):
+            if "uri" in item and not item["uri"].startswith("data:"):
+                item["uri"] = (path.parent / item["uri"]).as_posix()
+        target = directory / f"performance-planter-{index}.gltf"
+        if model is bed:
+            meshes = {m["name"]: i for i, m in enumerate(doc["meshes"])}
+            # Keep the original distant cut when skipping the film-only grid.
+            tiers = doc["meshes"][meshes["soil-relief"]]["extras"].pop("aiverseLods")
+            distant, = [tier for tier in tiers if tier["mesh"] == meshes["soil-distance"]]
+            doc["meshes"][meshes["soil-middle"]].setdefault("extras", {})["aiverseLods"] = [distant]
+            for node in doc["nodes"]:
+                if node.get("mesh") == meshes["soil-relief"]:
+                    node["mesh"] = meshes["soil-middle"]
+        else:
+            # Preserve the rolled mesh, mapped normals, thin SSS and albedo.
+            # Avoid per-fragment height traversal on overlapping ribbons.
+            for material in doc["materials"]:
+                if material.get("name") == "TerraWeave Meadow Grass":
+                    material["extras"]["aiverseMacro"]["maxDetail"] = 1
+            target.with_suffix(".gltf.batching.json").write_text(
+                json.dumps({"independentShadowLod": True}) + "\n")
+        target.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+        model["path"] = target.name
+    if soil_only:
+        return scene
+    scene.setdefault("modelOptimization", {}).update(
+        rigidHeroTriangleBudget=12000000, rigidHeroRadiusMetres=.40)
+    scene.setdefault("look", {})["sunShadowCascadeRefresh"] = 8
+    return scene
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Prepare the museum grass descent beside its source scene.")
     parser.add_argument("scene", type=Path, help="Prepared macro capture scene JSON")
-    parser.add_argument("tour", type=Path, help="Single descent tour JSON or its evidence record")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("tour", type=Path, nargs="?", help="Single descent tour JSON or its evidence record")
+    mode.add_argument("--performance", action="store_true", help="Prepare interactive macro quality")
+    mode.add_argument("--balanced", action="store_true", help="Use interactive soil with full grass shading")
     args = parser.parse_args()
-    camera = json.loads(args.tour.read_bytes())
-    take = planter_descent_scene(json.loads(args.scene.read_bytes()), camera.get("tour", camera))
-    output = args.scene.with_name(args.scene.stem + "-descent.json")
+    source = json.loads(args.scene.read_bytes())
+    if args.performance or args.balanced:
+        take = performance_scene(args.scene.parent, source, soil_only=args.balanced)
+        suffix = "-balanced.json" if args.balanced else "-performance.json"
+    else:
+        camera = json.loads(args.tour.read_bytes())
+        take = planter_descent_scene(source, camera.get("tour", camera))
+        suffix = "-descent.json"
+    output = args.scene.with_name(args.scene.stem + suffix)
     output.write_text(json.dumps(take, indent=2) + "\n")
     print(output)
