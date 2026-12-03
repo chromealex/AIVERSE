@@ -56,6 +56,8 @@
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-rehab-mac.json",
@@ -221,7 +223,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS.",
+      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
       "evidence": [
         "tests/modeling/inspector.cpp",
         "tests/modeling/inspector_mcp.py",
@@ -238,7 +240,8 @@
         "docs/evidence/medical-motion-mac.log.txt",
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -286,6 +289,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-mac.json"
+    "docs/evidence/medical-patient-vivid-mac.json"
   ]
 }

@@ -16,6 +16,8 @@
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-rehab-mac.json",
@@ -145,7 +147,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS.",
+      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
       "evidence": [
         "tests/coordinate_frames_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -160,7 +162,8 @@
         "docs/evidence/medical-motion-mac.log.txt",
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -194,6 +197,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/medical-patient-mac.json"
+    "docs/evidence/medical-patient-vivid-mac.json"
   ]
 }

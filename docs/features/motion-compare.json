@@ -18,6 +18,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-rehab-host.txt",
     "docs/evidence/medical-rehab-mac.json",
     "docs/evidence/medical-rehab-mac.log.txt",
@@ -199,14 +201,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Paired cursor, range, symmetry, strict limits, dropout, exercise graph, save and reload. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS.",
+      "note": "Paired cursor, range, symmetry, strict limits, dropout, exercise graph, save and reload. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/rehabLab.tsx",
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-rehab-host.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -249,6 +252,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-mac.json"
+    "docs/evidence/medical-patient-vivid-mac.json"
   ]
 }

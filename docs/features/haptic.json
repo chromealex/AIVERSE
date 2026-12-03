@@ -16,6 +16,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-soft-body-host.txt",
     "docs/evidence/medical-soft-body-mac.json",
     "docs/evidence/medical-soft-body-mac.log.txt",
@@ -207,13 +209,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS.",
+      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
       "evidence": [
         "tests/modeling/soft_body.cpp",
         "apps/studio-web/tests/softBodyLab.tsx",
         "docs/evidence/medical-soft-body-mac.log.txt",
         "docs/evidence/medical-soft-body-host.txt",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -256,6 +259,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-mac.json"
+    "docs/evidence/medical-patient-vivid-mac.json"
   ]
 }

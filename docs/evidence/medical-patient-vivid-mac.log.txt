@@ -1,0 +1,613 @@
+PASS WKWebView StudioSession discovery, ANIMA, pose, VITAL, exam, undo/redo, reopen, spacing {"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4}
+2026-12-03 macOS 15.6 arm64 Apple M3 Ultra, development WKWebView, isolated Studio project
+Standalone window control exclusion checked for every header child, including at 356, 360 and 361 CSS px.
+XR hardware NOT RUN. xcrun devicectl list devices found 0 Vision Pro entries.
+adb devices -l returned 0 devices. system_profiler SPUSBDataType found 0 matching XR devices.
+Chrome via native stdio MCP, exerciseAtlas score 3/3, 10 widths, 17 controls, min 8 px.
+aiverse_anatomy_test
+Anatomy localization, links, hidden measurements and LOD identity passed
+        4.12 real         1.47 user         0.04 sys
+           218234880  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               12816  page reclaims
+                 819  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 392  involuntary context switches
+         19929049487  instructions retired
+          5512425696  cycles elapsed
+           136022528  peak memory footprint
+aiverse_anatomy_rig_test
+MotionWeave pose, VIVID proportions, breathing and bilateral bindings passed
+        4.33 real         0.55 user         0.02 sys
+            82935808  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4415  page reclaims
+                 883  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 355  involuntary context switches
+          7328340408  instructions retired
+          2076171396  cycles elapsed
+            50661248  peak memory footprint
+aiverse_vital_test
+VITAL timed responses, random seek and recording replay passed
+        4.19 real         0.03 user         0.00 sys
+             6619136  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 560  page reclaims
+                  80  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 127  involuntary context switches
+           414152806  instructions retired
+           132890568  cycles elapsed
+             2573312  peak memory footprint
+aiverse_anatomy_atlas_test
+Reopened exam, score recomputation and synthetic stereo rays passed. No hardware submission.
+        2.63 real         0.40 user         0.02 sys
+            81657856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4332  page reclaims
+                 888  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 285  involuntary context switches
+          5355158217  instructions retired
+          1548569192  cycles elapsed
+            58706048  peak memory footprint
+PASS WKWebView StudioSession discovery, GPU parity, mask, undo/redo, NIfTI, comparison, reopen, spacing {"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}
+aiverse_volume_test
+Verified volume formats, block edges, LODs, series, cache eviction and corrupted data
+        0.88 real         0.13 user         0.00 sys
+            14172160  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1037  page reclaims
+                  61  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  89  involuntary context switches
+          1960750601  instructions retired
+           500567748  cycles elapsed
+             8931008  peak memory footprint
+aiverse_volume_renderer_test
+Volume projection, linked physical cursor, mesh depth, interpolation and overlays passed
+        2.22 real         0.07 user         0.00 sys
+             6193152  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 544  page reclaims
+                  70  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  87  involuntary context switches
+           939183061  instructions retired
+           303284250  cycles elapsed
+             2327616  peak memory footprint
+aiverse_medical_import_test
+DICOM grouping, signed samples, rejected stacks and NIfTI geometry passed
+        1.63 real         0.01 user         0.00 sys
+             5701632  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 515  page reclaims
+                  69  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  51  involuntary context switches
+           137245414  instructions retired
+            52627342  cycles elapsed
+             1819520  peak memory footprint
+aiverse_volume_segmentation_test
+Mask edit, history, surface, calibrated export and suggestion review passed
+        1.60 real         0.01 user         0.00 sys
+             5881856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 519  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  53  involuntary context switches
+           134308552  instructions retired
+            52801634  cycles elapsed
+             1868672  peak memory footprint
+aiverse_volume_registration_test
+Translation, rotation, pivot, residuals and ambiguous registration passed
+        0.45 real         0.00 user         0.00 sys
+             5685248  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 523  page reclaims
+                  60  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  61  involuntary context switches
+           130710955  instructions retired
+            47818670  cycles elapsed
+             1934208  peak memory footprint
+aiverse_volume_comparison_test
+Chronology, common support, size, localized change and quantitative export passed
+        0.34 real         0.01 user         0.00 sys
+             5849088  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 521  page reclaims
+                  72  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  76  involuntary context switches
+           133530139  instructions retired
+            48780541  cycles elapsed
+             1901440  peak memory footprint
+PASS WKWebView StudioSession discovery, branch divergence, step, bookmark, export, rewind, restore, event [{"width":240,"count":24,"min":8},{"width":300,"count":24,"min":8},{"width":360,"count":24,"min":8},{"width":670,"count":24,"min":8},{"width":671,"count":24,"min":8},{"width":920,"count":24,"min":8},{"width":1400,"count":24,"min":8}]
+Timeline checkpoint, replay, isolation, clock, archive and journal passed
+        0.99 real         0.01 user         0.00 sys
+             2949120  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 309  page reclaims
+                  84  page faults
+                   0  swaps
+                   0  block input operations
+                   1  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  76  involuntary context switches
+           163991155  instructions retired
+            56520490  cycles elapsed
+             1377024  peak memory footprint
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"width":1432,"count":33,"min":8},"series":{"width":1440,"count":7,"min":8}}
+Inspector dimensions, topology, clipping, shell restoration and pose anchors passed
+        2.47 real         0.13 user         0.00 sys
+            33996800  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2208  page reclaims
+                 108  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   1  voluntary context switches
+                 123  involuntary context switches
+          1793375362  instructions retired
+           531344586  cycles elapsed
+            21562944  peak memory footprint
+PASS {"atlas":{"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4},"viewer":{"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}}
+PASS "Base Studio without SDK"
+macOS 15.6 arm64, WKWebView development host, real studio.ops plus ModelGraphPanel.
+Archive used in installed run, SHA-256 2160cfd71dbb6044c1e7d12ba7ea5656dd7b60b0ce261f8cafe764f6ff8ecb7a
+2026-12-03 · macOS arm64, AiverseStudioHTML5 debug WKWebView, isolated test profile
+apps/studio-web/tests/pluginManager.tsx in four fresh processes. Release download from GitHub. Local 1.1.0 fixture reuses module with test metadata.
+install PASS {"installed":"1.0.0","target":"darwin-arm64","latest":"1.0.0","source":"GitHub · chromealex/AIVERSE","size":7509775,"cached":true,"update":false,"warning":"","active":""}
+update PASS {"installed":"1.1.0","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.0.0"}
+remove PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.1.0"}
+clean PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":""}
+Playwright Chrome + Python 3.12 installer using system CA on Mac. 260 px panel width, 10 px vertical gap between wrapped actions.
+Site build: 9 languages, 747 pages. Opened catalog -> plugins. Chrome at 360, 1024 and 1440 px across all locales with SHA-256 expanded: no document overflow. ZIP and tag, hash, localization and images verified by tests/studio_plugin_site.py.
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpy6nu760b/plugins/medical-sdk Restart Studio and MCP.
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpy6nu760b/plugins/medical-sdk Restart Studio and MCP.
+Removed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpy6nu760b/plugins/medical-sdk Restart Studio and MCP.
+PASS download, offline install, checksums, rollback, crash recovery, update, downgrade refusal, removal, GitHub tags
+AIVERSE_BUILD_MEDICAL_SDK:BOOL=OFF
+2026-12-03 · Apple M3 Ultra, macOS arm64 · isolated Studio debug WKWebView · Medical SDK 1.0.0 → 1.1.0 via local catalog
+Installed ZIP, apps/studio-web/tests/motionLab.tsx: mirror, frame 55 loss, frame 60 recovery, sync, kinetics, calibration, undo/redo, reopen JSON, playback and field gaps.
+PASS {"gap":8,"playbackObservedMs":83,"recordingBytes":50828,"analysis":"Analysis round trip · 114.0 ms"}
+One software observation from Play to first observed range change. No physical device latency measured.
+Playwright Chrome using anatomy_atlas_preview via native MCP and WebGL. Inspected raised arm from front and back, intermediate pose at oblique angle. Residual shoulder crease. Teaching skin is approximate.
+Camera and USB inventory did not identify a usable test instrument. No device acceptance claimed.
+f91baa01caf471a0d9353fa154a49c06fd52a9d8252befec82c88f5ed351b32c  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/motion-v11/MedicalSDK-macOS-arm64.zip
+2026-12-03 · macOS arm64, M3 Ultra · AiverseStudioHTML5 debug WKWebView · isolated profile
+Updated 1.1.0 to 1.2.0 with Plugin Manager using a local release catalog. Installed production panel in native Studio test harness.
+apps/studio-web/tests/rehabLab.tsx · 2x tempo, balance, hard stop at 80 degrees, undo, insert rest, redo, annotate, export, delete, reopen and paired cursor at 4 s / 2 s.
+PASS {"workbookBytes":102255,"gap":8,"widths":[1180,300,240]}
+Chrome 1320 x 960 with native MCP and installed plugin. Captured Compare, Balance, Exercise, History. Virtual data only.
+29a231bfee12dc995d6a2119bfd03be206856a754cfe7a4008d741271d8ddf04  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/rehab-v12/MedicalSDK-macOS-arm64.zip
+At 4.00 s the normalized reference cursor reads 2.00 s and RMS 0.0 mm. Elapsed mode reads 4.00 s, angle difference 87.1 degrees and RMS 125.0 mm.
+Rehab: speed vs pose, measurements, limits, gaps, adaptive sequence and progress replay passed
+Motion: 81 frames, 8 streams, deterministic replay, IK, confidence, calibration, COM, force and sync passed
+        2.93 real         0.89 user         0.02 sys
+            96272384  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                7518  page reclaims
+                 894  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 384  involuntary context switches
+         10772716192  instructions retired
+          3348981695  cycles elapsed
+            68340096  peak memory footprint
+2026-12-03 · macOS arm64 · Apple M3 Ultra · Medical SDK 1.3.0
+After all development, cmake -S . -B <KINGSTON>/debug, then focused builds.
+Initial make target unknown before regenerating the existing Makefiles. Regenerated and built successfully.
+aiverse_soft_body_test (CPU, mock sink, watchdog timeout, write failure, stale latch, invalid calibration, two synthetic JSON formats, deterministic replay, contact):
+cells=2 maxDriftPct=0.859684 peakSpeed=0.104697 peakN=8.93599 minRatio=0.863751
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322707 peakN=1.73879 minRatio=0.646241
+aiverse_soft_body_test --metal (all nodes, all ticks, Metal compute and readback):
+cells=2 maxDriftPct=0.859678 peakSpeed=0.104696 peakN=8.936 minRatio=0.863751 gpuMaxMm=3.9e-05
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322708 peakN=1.73879 minRatio=0.646241 gpuMaxMm=3.43e-05
+Probe reaction depends strongly on resolution. Compare materials at fixed resolution only.
+Then aiverse_soft_body_test --rokoko right, real right Smartgloves II only, 127.0.0.1:14053, LZ4, two seconds, replay identical:
+right samples=61 tracked=61 angle=7.26833..33.835 peakN=0.542291
+No raw packets persisted. The value in N is simulated. No actuator, physical force or vibration verification.
+9/9 focused CTest checks including five Cloth tests, plugin lifecycle, MCP, CPU and GPU.
+Updated 1.2.0 to 1.3.0 in an isolated profile. WKWebView dev harness with installed production plugin, apps/studio-web/tests/softBodyLab.tsx
+PASS {"documentBytes":349,"gap":8,"widths":[1180,300,240]}
+All five tabs, disconnect, undo, JSON import/export, AITS1, Metal compare, layers and reference.
+Chrome with installed extension and native MCP, fixture project at 1320x960. Screenshot sample.png. Only console error was the harness favicon 404.
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=0 pipelines=0 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+cells=2 maxDriftPct=0.859678 peakSpeed=0.104696 peakN=8.936 minRatio=0.863751 gpuMaxMm=3.9e-05
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=0 pipelines=0 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322708 peakN=1.73879 minRatio=0.646241 gpuMaxMm=3.43e-05
+        2.19 real         0.29 user         0.02 sys
+            33554432  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2319  page reclaims
+                 109  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 511  involuntary context switches
+          3344326375  instructions retired
+          1165548044  cycles elapsed
+           329107456  peak memory footprint
+2026-12-03 · macOS arm64 · M3 Ultra · feature/medical_sdk
+Initial stage 8 host evidence is recorded in medical-patient-host.txt at 4d592d2d255217a32f7632a8d1c456ba2e3cad29. The candidate was withheld for the VIVID revision.
+After development, the new rejection test first used a const JSON accessor. Changed to member() and rebuilt the native test. New checks verify round-trip appearance data and rejection of invalid names, face and look. Focused CTest passed 5/5 including MCP and lifecycle.
+The first real camera capture framed the entire character. Moved face framing after the first Metal frame and repeated the test.
+Packaged ZIP 7942415 bytes, SHA-256 f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f, isolated upgrade from 1.3.0.
+WKWebView dev Studio loading the installed extension. apps/studio-web/tests/patientLab.tsx with project fixture content/MedicalAda/model.glb and appearance.json from the local museum test assets. No source character files in the plugin.
+PASS {"rendered":true,"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+VIVID generated look and blended face, native runtimeReady, saved and visually inspected 256x256 thumbnail in medical-patient-vivid.png. Switched to live 3D, waited for GPU readiness, chose the first question, checked VIVID smile mode, undid and returned to portrait. First frame slow under build load (4463 ms). No sustained frame-rate claim. No clinical validation.
+All seven tabs, 47-sample PULSE restore, NEURON arrival, authoring, exam, two branches and local file replay. Chrome 1320x960 with production plugin plus native MCP captured sample, graph and map. Repeated offline playback with 20868 samples. Browser console favicon unavailable.
+Site built 747 pages in nine locales. Localized plugin catalog tests passed for all nine.
+PULSE 81 rows, 10 restores. NEURON [{"tick":4,"node":"brain"},{"tick":16,"node":"cord"},{"tick":31,"node":"heart"},{"tick":39,"node":"lung.L"}] branches 5/5 and 0/5. Offline PCM 50 jaw frames.
+        2.51 real         0.18 user         0.01 sys
+            48545792  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2375  page reclaims
+                 830  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 211  involuntary context switches
+          2308904640  instructions retired
+           707504062  cycles elapsed
+            27608640  peak memory footprint
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.VB3eR7/medical-sdk Restart Studio and MCP.
+1.4.0 /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.VB3eR7/medical-sdk
+registered=501, required_families=18
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview, scenario_timeline_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "pass", "id": "atlas", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview"]}
+FEATURE {"declared_status": "pass", "id": "medical-import", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["medical_viewer_preview"]}
+FEATURE {"declared_status": "pass", "id": "medical-sdk-plugin", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview", "medical_viewer_preview"]}
+FEATURE {"declared_status": "pass", "id": "studio-plugin-manager", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["studio_plugins_status"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+Removed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.VB3eR7/medical-sdk Restart Studio and MCP.
+registered=499, required_families=18
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview, scenario_timeline_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/patient-v14/MedicalSDK-macOS-arm64.zip
+AIVERSE tests | commit=292d091e9 | build=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug | report=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-184703-35931
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug --build-config Debug --no-tests=error --output-on-failure --parallel 1 --output-junit /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-184703-35931/ctest.xml -R \^\(library_genre\|medical_patient\|medical_soft_body\|medical_soft_body_metal\|cloth_runtime\|cloth_gpu\|cloth_lod\|cloth_render\|cloth_sleep\|medical_motion\|anatomy_catalog\|anatomy_rig\|anatomy_vital\|anatomy_atlas\|anatomy_atlas_mcp\|volume_blocks\|volume_renderer\|medical_import\|volume_segmentation\|volume_registration\|volume_comparison\|medical_viewer_mcp\|medical_plugin_lifecycle\|studio_plugin_manager\|scenario_timeline\|scenario_timeline_mcp\|ecs_native_persistence_test\|physical_units\|coordinate_frames\|time_series\|time_series_mcp\|studio_session\|model_inspector\|model_inspector_mcp\|modeling_authoring\)\$
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+Test project /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+      Start   1: physical_units
+ 1/35 Test   #1: physical_units ...................   Passed    0.05 sec
+      Start   2: coordinate_frames
+ 2/35 Test   #2: coordinate_frames ................   Passed    0.08 sec
+      Start   3: time_series
+ 3/35 Test   #3: time_series ......................   Passed    0.11 sec
+      Start 171: scenario_timeline_mcp
+ 4/35 Test #171: scenario_timeline_mcp ............   Passed   16.52 sec
+      Start 172: time_series_mcp
+ 5/35 Test #172: time_series_mcp ..................   Passed    0.33 sec
+      Start 226: volume_blocks
+ 6/35 Test #226: volume_blocks ....................   Passed    0.14 sec
+      Start 227: scenario_timeline
+ 7/35 Test #227: scenario_timeline ................   Passed    0.11 sec
+      Start 228: ecs_native_persistence_test
+ 8/35 Test #228: ecs_native_persistence_test ......   Passed    3.27 sec
+      Start 250: library_genre
+ 9/35 Test #250: library_genre ....................   Passed    6.81 sec
+      Start 289: medical_patient
+10/35 Test #289: medical_patient ..................   Passed    0.18 sec
+      Start 290: medical_soft_body
+11/35 Test #290: medical_soft_body ................   Passed    0.87 sec
+      Start 291: medical_soft_body_metal
+12/35 Test #291: medical_soft_body_metal ..........   Passed    0.76 sec
+      Start 292: medical_motion
+13/35 Test #292: medical_motion ...................   Passed    0.90 sec
+      Start 293: anatomy_atlas
+14/35 Test #293: anatomy_atlas ....................   Passed    0.42 sec
+      Start 294: anatomy_vital
+15/35 Test #294: anatomy_vital ....................   Passed    0.03 sec
+      Start 295: anatomy_rig
+16/35 Test #295: anatomy_rig ......................   Passed    0.56 sec
+      Start 296: anatomy_catalog
+17/35 Test #296: anatomy_catalog ..................   Passed    1.49 sec
+      Start 297: volume_segmentation
+18/35 Test #297: volume_segmentation ..............   Passed    0.01 sec
+      Start 298: volume_registration
+19/35 Test #298: volume_registration ..............   Passed    0.01 sec
+      Start 299: volume_comparison
+20/35 Test #299: volume_comparison ................   Passed    0.01 sec
+      Start 300: medical_import
+21/35 Test #300: medical_import ...................   Passed    0.01 sec
+      Start 301: volume_renderer
+22/35 Test #301: volume_renderer ..................   Passed    0.08 sec
+      Start 302: model_inspector
+23/35 Test #302: model_inspector ..................   Passed    0.22 sec
+      Start 303: studio_plugin_manager
+24/35 Test #303: studio_plugin_manager ............   Passed    1.80 sec
+      Start 304: medical_plugin_lifecycle
+25/35 Test #304: medical_plugin_lifecycle .........   Passed   34.11 sec
+      Start 305: anatomy_atlas_mcp
+26/35 Test #305: anatomy_atlas_mcp ................   Passed   26.81 sec
+      Start 306: medical_viewer_mcp
+27/35 Test #306: medical_viewer_mcp ...............   Passed   12.91 sec
+      Start 307: model_inspector_mcp
+28/35 Test #307: model_inspector_mcp ..............   Passed    5.58 sec
+      Start 308: modeling_authoring
+29/35 Test #308: modeling_authoring ...............   Passed    3.36 sec
+      Start 620: cloth_runtime
+30/35 Test #620: cloth_runtime ....................   Passed    6.65 sec
+      Start 621: cloth_sleep
+31/35 Test #621: cloth_sleep ......................   Passed    0.12 sec
+      Start 622: cloth_lod
+32/35 Test #622: cloth_lod ........................   Passed    3.08 sec
+      Start 623: cloth_gpu
+33/35 Test #623: cloth_gpu ........................   Passed    0.46 sec
+      Start 624: cloth_render
+34/35 Test #624: cloth_render .....................   Passed    0.03 sec
+      Start 661: studio_session
+35/35 Test #661: studio_session ...................   Passed   61.82 sec
+
+100% tests passed, 0 tests failed out of 35
+
+Label Time Summary:
+EDITOR    =  61.82 sec*proc (1 test)
+
+Total Test time (real) = 193.32 sec
+PASS ctest
+
+========== SUMMARY ==========
+Passed stages: 1 | Failed stages: 0
+Logs: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-184703-35931
+PASS: all selected test stages
+Two rates, clock offsets, 1003 replay positions, gaps, exact import and 65536 samples passed
+Physical units: 12 dimensions, 30 symbols, reference conversions and bounds passed
+289 oblique round trips, worst error 5 Q16 steps. Frame mapping, bounds and transactional history passed.
+Validated 309 skills and isolated library mappings
+Validated 162 catalog entries
+Skill routing, ownership and dependency validation passed
+Skill audit multiline registration regression passed
+124 entries, 0 errors
+PASS localized plugin pages, navigation, preview, release URL and hash: 9
+................................................s......
+----------------------------------------------------------------------
+Ran 55 tests in 0.059s
+
+OK (skipped=1)
+
+> @aiverse/studio-web@0.1.0 build:medical
+> vite build --config medical.config.ts
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1625 modules transformed.
+rendering chunks...
+computing gzip size...
+medical-dist/panel.css   22.09 kB │ gzip:   4.80 kB
+medical-dist/panel.js   698.91 kB │ gzip: 214.31 kB
+✓ built in 1.16s
+
+> @aiverse/studio-web@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1968 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                          2.29 kB │ gzip:   1.08 kB
+dist/assets/sky-storm-BQB4hRNS.jpg      14.77 kB
+dist/assets/mark-D12d3ouS.png           23.01 kB
+dist/assets/sky-day-CwNvmNJ_.jpg        27.81 kB
+dist/assets/sky-dawn-CPkS8XPJ.jpg       43.49 kB
+dist/assets/sky-golden-S5uHUIjB.jpg     48.32 kB
+dist/assets/sky-dusk-Dp3AnNGr.jpg      102.83 kB
+dist/assets/index-DnDc8W88.css         299.14 kB │ gzip:  52.28 kB
+dist/assets/index-DkEA5kLf.js        1,874.98 kB │ gzip: 562.46 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.51s
+No medical panels in base web assets
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# tests 63
+# pass 63
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 12
+# pass 12
+# fail 0
+# skipped 0
+# tests 115
+# pass 115
+# fail 0
+# skipped 0
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# tests 16
+# pass 16
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0

@@ -5,8 +5,9 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/AnatomyAtlasOps.cpp",
-    "apps/studio-web/src/graphs/inspectorView.ts",
+    "apps/studio-web/medical.config.ts",
     "apps/studio-web/src/medical-sdk/CaseEditor.tsx",
+    "apps/studio-web/src/medical-sdk/PatientCharacter.tsx",
     "apps/studio-web/src/medical-sdk/PatientLab.css",
     "apps/studio-web/src/medical-sdk/PatientLab.tsx",
     "apps/studio-web/src/medical-sdk/PatientView.tsx",
@@ -22,6 +23,10 @@
     "docs/evidence/medical-patient-host.txt",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-host.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
+    "docs/evidence/medical-patient-vivid.png",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -92,7 +97,7 @@
         "tools/medical-sdk/Patient.cpp",
         "tools/medical-sdk/PatientSignals.cpp",
         "apps/studio-web/src/medical-sdk/PatientLab.tsx",
-        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
         "apps/studio-web/src/medical-sdk/PatientView.tsx"
       ]
     },
@@ -120,7 +125,7 @@
       "note": "Modeling workflow describes data and limitations.",
       "evidence": [
         "skills/visuals/aiverse-modeling/SKILL.md",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "mcp": {
@@ -129,16 +134,17 @@
       "evidence": [
         "apps/editor/core/AnatomyAtlasOps.cpp",
         "tests/modeling/anatomy_atlas_mcp.py",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Clinical Workspace in the optional Modeling panel.",
+      "note": "Clinical Workspace, native CharacterViewport and generated VIVID variations in the optional Modeling panel.",
       "evidence": [
         "apps/studio-web/src/medical-sdk/PatientLab.tsx",
         "apps/studio-web/tests/patientLab.tsx",
-        "docs/evidence/medical-patient-host.txt"
+        "docs/evidence/medical-patient-vivid-host.txt",
+        "apps/studio-web/src/medical-sdk/PatientCharacter.tsx"
       ]
     },
     "inspector": {
@@ -146,7 +152,7 @@
       "note": "Case authoring, recorded inputs, network delays and replay.",
       "evidence": [
         "apps/studio-web/src/medical-sdk/PatientLab.tsx",
-        "docs/evidence/medical-patient-host.txt"
+        "docs/evidence/medical-patient-vivid-host.txt"
       ]
     },
     "persistence": {
@@ -157,7 +163,7 @@
         "apps/studio-web/tests/patientLab.tsx",
         "tools/medical-sdk/Patient.cpp",
         "tests/modeling/patient.cpp",
-        "docs/evidence/medical-patient-host.txt"
+        "docs/evidence/medical-patient-vivid-host.txt"
       ]
     },
     "graphs": {
@@ -173,8 +179,8 @@
       "status": "pass",
       "note": "Bounded interview, recorded input and timed headless run.",
       "evidence": [
-        "docs/evidence/medical-patient-mac.log.txt",
-        "docs/evidence/medical-patient-host.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-host.txt",
         "tools/medical-sdk/Patient.cpp"
       ]
     },
@@ -182,8 +188,8 @@
       "status": "pass",
       "note": "Mac arm64 plugin, WKWebView and Chrome. Other platforms unverified.",
       "evidence": [
-        "docs/evidence/medical-patient-host.txt",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-host.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "dependencies": {
@@ -199,7 +205,7 @@
       "note": "Deterministic replay and MCP checks.",
       "evidence": [
         "tests/modeling/patient.cpp",
-        "docs/evidence/medical-patient-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt"
       ]
     },
     "examples": {
@@ -216,8 +222,8 @@
       "evidence": [
         "tests/modeling/patient.cpp",
         "apps/studio-web/tests/patientLab.tsx",
-        "docs/evidence/medical-patient-mac.log.txt",
-        "docs/evidence/medical-patient-host.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-host.txt"
       ]
     },
     "handoff": {
@@ -260,6 +266,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-mac.json"
+    "docs/evidence/medical-patient-vivid-mac.json"
   ]
 }
