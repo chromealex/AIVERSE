@@ -26,3 +26,7 @@ e5c1c588740b9151a805522338dbc0d2e19fd607 records docs/evidence/pr299-authoring-m
 
 ### Route synchronization
 af91779aa95c6ad23f514a20c7a045855f838cb1 incorporates 46aa2a080. Resolved docs/agents/feature-policy.json with both building-room-route and all integration registrations. JSON parse passed. Repeat platform, site, authoring, browser and Mac checks on the new base.
+
+### Current source 28e1451832b00ef3505bd13eea66534b66416143
+845fe5a10e5e6898aa5f3c649cf046303450be86 records docs/evidence/pr299-fixed-platform.json and log. Clang symbols, MinGW terrain objects, NDK variants, Xcode deployment, 120 host shutdown paths, release/standalone tests, mock devices, GL probes, CTest environment selection, 80 pinned files, 119 site entries, inspector and MCP, authoring, museum validation, and both Chrome profiles passed. After one forced loss each profile drew 64 terrain calls after recovery and 24 on repeat. See docs/evidence/pr299-views/fixed-*.png. This retains the previously documented physical-device and pinned-build limits.
+21910a1fd0f7eebcfebabb0eb9c030e1eeeb5668 records docs/evidence/pr299-fixed-metal.json. All 9 physical tests passed in 356.86 seconds. See docs/evidence/pr299-views/fixed-metal-details.txt for individual fixture lines. Next check default quick, owner tests and hosted Linux on the same source.
