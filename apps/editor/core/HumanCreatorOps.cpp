@@ -1,6 +1,6 @@
 #include "HumanCreatorOps.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
-#include "engine/character/vivid/HumanAppearance.h"
+#include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/render/Model.h"
 #include <fstream>
@@ -53,13 +53,15 @@ std::filesystem::path lookFile(const std::string& dir, const std::string& name) 
     if (std::filesystem::is_symlink(std::filesystem::symlink_status(folder))) throw std::runtime_error("human-looks cannot be a symlink");
     return folder / (name + ".json");
 }
-vivid::HumanAppearance readLook(const std::string& dir, const std::string& name) {
+vivid::HumanLookPreset readLook(const std::string& dir, const std::string& name) {
     const auto file = lookFile(dir, name);
-    if (!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) > 256 * 1024)
+    if (!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) > vivid::HumanLookPreset::maxBytes)
         throw std::runtime_error("human-looks/" + name + ".json not found");
     std::ifstream in(file, std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), {});
-    return vivid::HumanAppearance::fromJson(Json::parse(bytes));
+    auto preset = vivid::HumanLookPreset::read(Json::parse(bytes));
+    preset.look = vivid::HumanAppearance::fromJson(preset.look).toJson();
+    return preset;
 }
 
 } // namespace
@@ -144,6 +146,7 @@ void registerHumanCreatorOps(Workspace& ws) {
             Json r = Json::object();
             r.set("ok", Json::fromBool(true));
             r.set("schema", vivid::HumanAppearance::schema());
+            r.set("faceSchema", vivid::HumanFaceShape::schema());
             return r;
         }});
     ws.registerOp({"human_look_list", "Saved Character Creator looks of the open game (human-looks/<name>.json); Studio shows "
@@ -165,25 +168,36 @@ void registerHumanCreatorOps(Workspace& ws) {
     ws.registerOp({"human_look_get", "One saved Character Creator look with every value (defaults filled in).",
         Json::parse(R"({"properties": {"name": {"type": "string"}}, "required": ["name"]})"),
         [w](const Json& p) {
-            Json r = Json::object();
+            Json r = readLook(projectDir(*w), p.getStr("name")).result(p.getStr("name"));
             r.set("ok", Json::fromBool(true));
-            r.set("name", Json::string(p.getStr("name")));
-            r.set("look", readLook(projectDir(*w), p.getStr("name")).toJson());
             return r;
         }});
     ws.registerOp({"human_look_save",
         "Write a Character Creator look (agent draft from a text description). 'values' {key: number} from human_look_schema "
         "are merged onto 'base' (another saved look) or the defaults; 'materials' maps source material -> role. Fails if the "
-        "look exists unless overwrite:true. The artist then applies it in Studio > Character Creator > Presets.",
+        "look exists unless overwrite:true. Pair modelGuid and face (v1 meshes, values, landmarks) to bind sculpt data. The artist then applies it in Studio > Character Creator > Presets.",
         Json::parse(R"({"properties": {"name": {"type": "string"}, "base": {"type": "string"},
-            "values": {"type": "object"}, "materials": {"type": "object"}, "hairstyle": {"type":"string","pattern":"^[a-fA-F0-9]{32}$"}, "overwrite": {"type": "boolean"}}, "required": ["name"]})"),
+            "values": {"type": "object"}, "materials": {"type": "object"}, "hairstyle": {"type":"string","pattern":"^[a-fA-F0-9]{32}$"}, "modelGuid":{"type":"string","pattern":"^[a-fA-F0-9]{32}$"}, "face":{"type":"object"}, "overwrite": {"type": "boolean"}}, "required": ["name"]})"),
         [w](const Json& p) {
             const auto dir = projectDir(*w);
             const auto name = p.getStr("name");
             const auto file = lookFile(dir, name);
             if (!p.getBool("overwrite") && std::filesystem::exists(file))
                 throw std::runtime_error("human-looks/" + name + ".json exists (pass overwrite:true)");
-            Json look = p.has("base") ? readLook(dir, p.getStr("base")).toJson() : vivid::HumanAppearance{}.toJson();
+            auto preset = p.has("base") ? readLook(dir, p.getStr("base")) :
+                vivid::HumanLookPreset{vivid::HumanAppearance{}.toJson(), {}, Json()};
+            if (p.has("modelGuid") || p.has("face")) {
+                if (p.getStr("modelGuid").empty() || !p.has("face"))
+                    throw std::invalid_argument("Supply both modelGuid and face");
+                preset.modelGuid = p.getStr("modelGuid");
+                preset.face = p["face"];
+            }
+            if (std::filesystem::exists(file)) {
+                const auto previous = readLook(dir, name);
+                if (!previous.modelGuid.empty() && preset.modelGuid != previous.modelGuid)
+                    throw std::invalid_argument("Preset belongs to a different model. Choose a new name.");
+            }
+            auto& look = preset.look;
             if (p.has("values")) {
                 if (!p["values"].isObject()) throw std::invalid_argument("'values' must be {key: number}");
                 for (const auto& [k, v] : p["values"].members()) look.member("values").set(k, v);
@@ -193,18 +207,21 @@ void registerHumanCreatorOps(Workspace& ws) {
                 for (const auto& [k, v] : p["materials"].members()) look.member("materials").set(k, v);
             }
             if (p.has("hairstyle")) look.set("hairstyle", p["hairstyle"]);
-            const auto checked = vivid::HumanAppearance::fromJson(look); // validates keys and limits
+            look = vivid::HumanAppearance::fromJson(look).toJson();
+            const auto checked = vivid::HumanLookPreset::read(preset.document());
+            const auto bytes = checked.document().dump(2) + "\n";
+            if (bytes.size() > vivid::HumanLookPreset::maxBytes)
+                throw std::invalid_argument("Human preset exceeds 512 KiB");
             std::filesystem::create_directories(file.parent_path());
             {
                 std::ofstream out(file.string() + ".pending", std::ios::binary | std::ios::trunc);
-                out << checked.toJson().dump(2) << "\n";
+                out << bytes;
+                out.close();
                 if (!out) throw std::runtime_error("cannot write human-looks/" + name + ".json");
             }
             std::filesystem::rename(file.string() + ".pending", file);
-            Json r = Json::object();
+            Json r = checked.result(name);
             r.set("ok", Json::fromBool(true));
-            r.set("name", Json::string(name));
-            r.set("look", checked.toJson());
             r.set("summary", Json::string("Saved look " + name));
             return r;
         }});

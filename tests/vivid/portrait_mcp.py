@@ -16,9 +16,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 values={"portrait.age": 34, "portrait.lockGray": 1, "hair.gray": .7518,
                         "brows.gray": .05, "beard.gray": .1, "skin.wrinkles": .4,
                         "eyes.scleraDetail": .3, "mouth.wetness": .6})
+    face = dict(version=1, meshes=["Head"], values={"noseTip": .02, "chinWidth": -.08},
+                landmarks=[dict(radius=.2, weight=1, **{"from":[.5,.5,.8], "to":[.5,.5,.9]})])
+    shaped = dict(name="Sculpt", base="Portrait", modelGuid=guid, face=face, values={"body.hipDepth":1.1})
     calls = [("human_look_schema", {}), ("human_look_save", look),
              ("human_look_save", dict(look, overwrite=True, hairstyle="../bad")),
-             ("human_look_get", {"name": "Portrait"})]
+             ("human_look_get", {"name": "Portrait"}), ("human_look_save", shaped),
+             ("human_look_save", dict(shaped, overwrite=True, face=dict(face, values={"noseTip": .2}))),
+             ("human_look_get", {"name":"Sculpt"}), ("human_look_save", dict(name="Copy", base="Sculpt"))]
     messages = [("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
                                 "clientInfo": {"name": "portrait", "version": "1"}}), ("tools/list", {})]
     messages += [("tools/call", {"name": name, "arguments": args}) for name, args in calls]
@@ -32,6 +37,11 @@ with tempfile.TemporaryDirectory() as tmp:
         return json.loads(replies[i]["result"]["content"][0]["text"])
     assert set(look["values"]) <= {f["key"] for f in payload(2)["schema"]}
     assert "error" in replies[4] or replies[4]["result"]["isError"]
+    assert {"noseTip","chinWidth","noseBridge","browForward"} <= {f["key"] for f in payload(2)["faceSchema"]}
+    assert "error" in replies[7] or replies[7]["result"]["isError"]
+    for i in [6,8,9]:
+        assert payload(i)["face"] == face and payload(i)["modelGuid"] == guid
+        assert abs(payload(i)["look"]["values"]["body.hipDepth"]-1.1)<.00001
     saved = payload(5)["look"]
     assert saved == payload(3)["look"] and saved["hairstyle"] == guid
     assert saved["materials"]["Eyebrows__coverage_core"] == "brows" and saved["materials"]["Beard"] == "beard"

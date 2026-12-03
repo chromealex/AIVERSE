@@ -37,6 +37,26 @@ int main() {
   AIVERSE_TEST_CHECK(!call("studio.humanAppearanceSave",save).has("error"));
   AIVERSE_TEST_CHECK(call("studio.humanAppearanceLoad",save)["result"]["look"]==look.toJson());
   AIVERSE_TEST_CHECK(call("studio.humanAppearanceList")["result"]["looks"].size()==1);
+  {
+  save.set("name",Json::string("sculpt"));
+  save.set("modelGuid",Json::string(asset->guid));
+  auto face=Json::parse(R"({"version":1,"meshes":["Head"],"values":{"noseBridge":0.045,"chinWidth":-0.18},"landmarks":[]})");
+  auto stroke=Json::parse(R"({"from":[0.5,0.6,0.9],"to":[0.5,0.6,0.92],"radius":0.1,"weight":1})");
+  for(int i=0;i<1024;++i)face.member("landmarks").push(stroke);
+  save.set("face",face);
+  AIVERSE_TEST_CHECK(!call("studio.humanAppearanceSave",save).has("error"));
+  const auto loaded=call("studio.humanAppearanceLoad",save)["result"];
+  AIVERSE_TEST_CHECK(loaded["face"]==face && loaded["look"]==look.toJson() && loaded.getStr("modelGuid")==asset->guid);
+  auto invalid=save;
+  invalid.member("face").member("landmarks").push(stroke);
+  AIVERSE_TEST_CHECK(call("studio.humanAppearanceSave",invalid).has("error"));
+  invalid=save;invalid.set("modelGuid",Json::string("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  AIVERSE_TEST_CHECK(call("studio.humanAppearanceSave",invalid).has("error"));
+  AIVERSE_TEST_CHECK(call("studio.humanAppearanceLoad",save)["result"]==loaded);
+  save.set("face",Json());
+  AIVERSE_TEST_CHECK(!call("studio.humanAppearanceSave",save).has("error"));
+  AIVERSE_TEST_CHECK(call("studio.humanAppearanceLoad",save)["result"]["face"].isNull());
+  }
   save.set("name",Json::string("../escape"));AIVERSE_TEST_CHECK(call("studio.humanAppearanceSave",save).has("error"));
   fs::remove(project/"content/Ada/appearance.json");
   fs::create_symlink(project/"human-looks/matte.json",project/"content/Ada/appearance.json");

@@ -1,9 +1,9 @@
 #pragma once
 #include "apps/studio-native/StudioFacialRigDocument.h"
-#include "engine/character/vivid/HumanAppearance.h"
+#include "engine/character/vivid/HumanFaceShape.h"
 namespace aiverse::studio {
 inline bool validStudioHumanLookName(const std::string& name){return validStudioFacialRigName(name);}
-inline bool validStudioHumanLookDraft(const Json& doc,std::string* error){try{(void)vivid::HumanAppearance::fromJson(doc);return true;}catch(const std::exception& ex){if(error)*error=ex.what();return false;}}
+inline bool validStudioHumanLookDraft(const Json& doc,std::string* error){try{(void)vivid::HumanLookPreset::read(doc);return true;}catch(const std::exception& ex){if(error)*error=ex.what();return false;}}
 inline std::filesystem::path studioHumanLookFolder(
         const std::string& projectRoot,bool create=false) {
     namespace fs=std::filesystem;
@@ -68,7 +68,7 @@ inline Json listStudioHumanLooks(const std::string& projectRoot) {
 inline Json readStudioHumanLook(const std::string& root,const std::string& name) {
     namespace fs=std::filesystem;
     const fs::path file=studioHumanLookFile(root,name);
-    if(!fs::exists(file) || fs::file_size(file)>128u*1024u)
+    if(!fs::exists(file) || fs::file_size(file)>vivid::HumanLookPreset::maxBytes)
         throw std::runtime_error("Human look file unavailable or too large");
     std::ifstream input(file,std::ios::binary);
     if(!input)throw std::runtime_error("Cannot read human look file");
@@ -76,25 +76,20 @@ inline Json readStudioHumanLook(const std::string& root,const std::string& name)
                       std::istreambuf_iterator<char>{});
     Json doc=Json::parse(bytes);
     try {
-        // Resolve legacy strands without expanding sparse values or rewriting the file.
-        const auto profile=vivid::HumanAppearance::fromJson(doc);
-        for(const auto& [material,role]:profile.materials)
-            if(doc["materials"].getStr(material)!=role)doc.member("materials").set(material,Json::string(role));
+        return vivid::HumanLookPreset::read(doc).result(name);
     } catch(const std::exception& ex) {
         throw std::runtime_error(std::string("Invalid saved human look: ")+ex.what());
     }
-    Json result=Json::object();
-    result.set("name",Json::string(name));
-    result.set("look",doc);
-    return result;
+
 }
 
 inline Json saveStudioHumanLook(const std::string& root,
                                 const std::string& name,const Json& doc) {
     namespace fs=std::filesystem;
-    std::string error;
-    if(!validStudioHumanLookDraft(doc,&error))
-        throw std::invalid_argument(error);
+    const auto preset=vivid::HumanLookPreset::read(doc);
+    const auto bytes=preset.document().dump(2)+"\n";
+    if(bytes.size()>vivid::HumanLookPreset::maxBytes)
+        throw std::invalid_argument("Human preset exceeds 512 KiB");
     const fs::path file=studioHumanLookFile(root,name,true);
     // Descriptor-relative exclusive staging prevents path traversal,
     // following a substituted pending symlink, or truncating the live
@@ -102,7 +97,7 @@ inline Json saveStudioHumanLook(const std::string& root,
     const std::string filename=name+".json";
     const std::string pending=filename+".pending";
 #ifdef _WIN32
-    platform::stagedWrite(file.parent_path(),filename,pending,doc.dump(2)+"\n","human look");
+    platform::stagedWrite(file.parent_path(),filename,pending,bytes,"human look");
 #else
     const int dir=::open(file.parent_path().c_str(),
                          O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
@@ -111,7 +106,7 @@ inline Json saveStudioHumanLook(const std::string& root,
     try {
         fd=::openat(dir,pending.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
         if(fd<0)throw std::runtime_error("Cannot create exclusive human look staging file");
-        const std::string bytes=doc.dump(2)+"\n";
+
         std::size_t offset=0;
         while(offset<bytes.size()) {
             const ssize_t n=::write(fd,bytes.data()+offset,bytes.size()-offset);
@@ -135,10 +130,7 @@ inline Json saveStudioHumanLook(const std::string& root,
         throw;
     }
 #endif
-    Json result=Json::object();
-    result.set("name",Json::string(name));
-    result.set("look",doc);
-    return result;
+    return preset.result(name);
 }
 
 // Preset preview picture beside the look: human-looks/<name>.png, written by

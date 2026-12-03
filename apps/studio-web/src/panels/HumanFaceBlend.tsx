@@ -5,7 +5,7 @@ import type { HumanFaceShape, HumanLookInfo } from '../types';
 import { invoke, onNativeEvent } from '../bridge';
 import { StudioAlert } from '../ui';
 import { HcCard } from './HumanCreatorUi';
-import { FACE_ARCHETYPES, FACE_REGIONS, archetypePoint, blendFace, blendWeights, faceRegionAt, guessFaceMeshes } from './humanCreatorSchema';
+import { FACE_ARCHETYPES, FACE_REGIONS, archetypePoint, blendFace, blendWeights, mergeFaceRegion, faceRegionAt, guessFaceMeshes } from './humanCreatorSchema';
 import { HcSwitch } from './HumanCreatorUi';
 
 const R = 110, C = 150; // ring radius and centre in the 300x300 SVG
@@ -41,7 +41,7 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     return [x, y];
   };
-  const commit = async (h: [number, number], reg = regions) => {
+  const commit = async (h: [number, number], reg = regions, region = focus) => {
     setError('');
     try {
       let meshes = face?.meshes ?? [];
@@ -51,7 +51,9 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
         if (!meshes.length) throw Error('Не нашёл меш лица: отметьте его во вкладке «Пропорции»');
       }
       const parts = focus ? { ...partHandles, [focus]: h } : partHandles;
-      onCommit({ version: 1, meshes, landmarks: face?.landmarks ?? [], values: blendFace(focus ? handle : h, reg, schema, FACE_ARCHETYPES, parts) });
+      const blended = blendFace(focus ? handle : h, reg, schema, FACE_ARCHETYPES, parts);
+      const values = mergeFaceRegion(face?.values ?? {}, blended, region);
+      onCommit({ version: 1, meshes, landmarks: face?.landmarks ?? [], values });
     } catch (e) { setError(String(e)); }
   };
   const top = weights.map((w, i) => ({ w, a: FACE_ARCHETYPES[i] })).sort((a, b) => b.w - a.w).filter(x => x.w > .05).slice(0, 3);
@@ -87,7 +89,7 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
       <label htmlFor={'blend-' + r}>{r}</label>
       <input id={'blend-' + r} type="range" min={0} max={1} step={.01} value={regions[r]} disabled={disabled}
         onChange={e => setRegions(v => ({ ...v, [r]: Number(e.target.value) }))}
-        onPointerUp={() => void commit(shown, regions)}/>
+        onPointerUp={() => void commit(shown, regions, r)} onKeyUp={() => void commit(shown, regions, r)}/>
       <output className="hc-mono">{Math.round(regions[r] * 100)}%</output><span/></div>)}</div>
   </HcCard></>;
 }

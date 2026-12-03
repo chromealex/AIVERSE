@@ -70,6 +70,8 @@ inline constexpr AppearanceField appearanceFields[]={
  {"body.depth","Body depth",.8f,1.2f,1},{"body.shoulders","Shoulder width",.8f,1.2f,1},
  {"body.chest","Chest width",.8f,1.2f,1},{"body.waist","Waist width",.75f,1.25f,1},
  {"body.hips","Hip width",.8f,1.2f,1},{"body.head","Head scale",.85f,1.15f,1},
+ {"body.chestDepth","Chest depth",.85f,1.15f,1},{"body.waistDepth","Waist depth",.85f,1.15f,1},
+ {"body.hipDepth","Hip depth",.85f,1.15f,1},
  {"body.legs","Leg length",.85f,1.15f,1},{"body.torso","Torso length",.85f,1.15f,1},
  // Makeup / detail layers: UV-space ellipses on the skin texture (centre U of
  // the face, then per-layer centre V and size), aligned once per model.

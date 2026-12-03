@@ -47,16 +47,22 @@ const CATEGORIES: { id: Category; label: string; icon: typeof Sparkles; camera: 
   { id: 'clothing', label: 'Одежда', icon: Shirt, camera: 'full' },
   { id: 'pose', label: 'Поза и свет', icon: Lightbulb, camera: 'full' }];
 
+const bodyLabels: Record<string, string> = {
+  height: 'Рост', width: 'Ширина тела', depth: 'Глубина тела', shoulders: 'Ширина плеч',
+  chest: 'Ширина грудной клетки', waist: 'Ширина талии', hips: 'Ширина бёдер',
+  chestDepth: 'Глубина грудной клетки', waistDepth: 'Глубина талии', hipDepth: 'Глубина таза',
+  head: 'Размер головы', legs: 'Длина ног', torso: 'Длина торса',
+};
 function LookSliders({ groups, h, live }: { groups: string[]; h: ReturnType<typeof useHumanLook>; live: boolean }) {
   const fields = h.info?.schema.filter(f => groups.some(g => f.key.startsWith(g + '.'))) ?? [];
   if (!fields.length) return <p className="hc-empty">Выберите персонажа в «Пресетах» и загрузите его профиль.</p>;
   return <div className="hc-vsliders">{fields.map(f => {
     const value = h.draft.values[f.key] ?? f.initial; const changed = Math.abs(value - f.initial) > 1e-6;
     return <div key={f.key} className={'hc-vrow' + (changed ? ' hc-vrow--changed' : '')}>
-      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
+      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
         value={value} disabled={h.busy} onChange={v => { const next = { ...h.draft, values: { ...h.draft.values, [f.key]: v } }; h.edit(next); if (live) h.live(next, h.face); }}/>
       <button type="button" className="hc-reset" title="Сбросить к исходному" aria-label={'Сбросить ' + f.label} disabled={!changed || h.busy}
-        onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; h.edit({ ...h.draft, values: v }); }}>↺</button>
+        onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; const next = { ...h.draft, values: v }; h.edit(next); if (live) h.live(next, h.face); }}>↺</button>
     </div>;
   })}</div>;
 }
@@ -176,15 +182,15 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           </div>
           {understood && <p className="hc-hint">{understood.length ? 'Понял: ' + understood.join(', ') : 'Ничего не распознал — уточните цвет волос, глаз, кожу, телосложение или форму лица, либо отправьте запрос агенту.'}</p>}
         </HcCard>
-        <HcCard title="Образы" hint="Клик применяет образ к персонажу">
+        <HcCard title="Образы" hint={h.guid ? "Сохраняются лицо, лепка и тело для выбранной модели" : "Без модели сохраняются только материалы и пропорции тела"}>
           <div className="hc-cards">{h.saved.map(n => <button key={n} type="button" className="hc-card" disabled={h.busy}
-            onClick={() => void h.run(async () => { const r = await invoke('studio.humanAppearanceLoad', { name: n }); h.edit(r.look); setProfileName(n); if (autoApply && bound) await h.apply(h.face, r.look); })}>
+            onClick={() => void h.run(async () => { const r = await h.loadPreset(n); setAge(null); setProfileName(n); if (autoApply && bound) await h.apply(r.face, r.look); })}>
             {thumbs[n] ? <img className="hc-card__thumb" src={thumbs[n]} alt=""/> : <UserRound size={22}/>}<span>{n}</span></button>)}
             {!h.saved.length && <span className="hc-hint">Сохраните первый пресет ниже.</span>}</div>
           <div className="hc-row">
             <StudioInput aria-label="Имя пресета" value={profileName} onChange={e => setProfileName(e.target.value)}/>
             <StudioButton disabled={h.busy || !/^[A-Za-z0-9_-]{1,64}$/.test(profileName)} onClick={() => void h.run(async () => {
-              await invoke('studio.humanAppearanceSave', { name: profileName, look: h.draft });
+              await h.savePreset(profileName);
               h.setSaved((await invoke('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
               if (bound) {
                 // Picture for the preset card: face camera, one frame, back.
@@ -220,7 +226,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           ? <HumanFaceBlend guid={h.guid} face={h.face} schema={h.info?.faceSchema ?? []} disabled={h.busy || !h.guid}
               onCommit={f => { h.editFace(f); if (bound) void h.apply(f, h.draft); else h.setStatus('Форма готова — нажмите «Показать»'); }}/>
           : <HumanFaceControls key={'face' + project + h.guid} guid={h.guid} face={h.face}
-              schema={h.info?.faceSchema ?? []} onChange={f => { h.editFace(f); if (autoApply && bound) void h.apply(f, h.draft); }}
+              schema={h.info?.faceSchema ?? []} onChange={f => { h.editFace(f); if (autoApply && bound) h.live(h.draft, f); }}
               onImported={g => { h.setGuid(g); h.setFace(null); }}/>}</>;
       case 'makeup': return <HumanMakeupControls info={h.info} draft={h.draft}
           onChange={(look, live) => { h.edit(look); if (autoApply && bound) { if (live) h.live(look, h.face); else void h.apply(h.face, look); } }}/>;
@@ -245,7 +251,11 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           <StudioButton key={label} onClick={() => applyDraft({'hair.melanin':melanin,'hair.redness':redness},null)}>{label}</StudioButton>)}</div>
           <LookSliders groups={['hair']} h={h} live={autoApply && bound}/></HcCard><HumanHairstyleControls guid={h.guid} outfit={outfit} onSelect={hairstyle => h.edit({...h.draft, hairstyle})}/></>;
       case 'body': return <><HcHeader title="Тело" hint="Рост и пропорции. Одежда следует за скелетом — при крайних значениях проверьте пересечения."/>
-        <HcCard title="Пропорции"><LookSliders groups={['body']} h={h} live={autoApply && bound}/></HcCard><HcCard title="Рост" hint={pv?.baseHeight ? 'Исходная модель: ' + Math.round(pv.baseHeight * 100) + ' см' : 'Покажите персонажа, чтобы узнать рост'}>
+        <HcCard title="Пропорции" actions={<StudioButton size="sm" disabled={h.busy} onClick={() => {
+          const values = Object.fromEntries(Object.entries(h.draft.values).filter(([key]) => !key.startsWith('body.')));
+          const next = { ...h.draft, values };
+          h.edit(next); if (autoApply && bound) h.live(next, h.face);
+        }}>Сбросить тело</StudioButton>}><LookSliders groups={['body']} h={h} live={autoApply && bound}/></HcCard><HcCard title="Рост" hint={pv?.baseHeight ? 'Исходная модель: ' + Math.round(pv.baseHeight * 100) + ' см' : 'Покажите персонажа, чтобы узнать рост'}>
           {pv?.baseHeight ? <div className="hc-row">
             <StudioInput type="number" aria-label="Рост, см" min={Math.round(pv.baseHeight * 80)} max={Math.round(pv.baseHeight * 120)} step={1}
               value={Math.round(pv.baseHeight * 100 * (h.draft.values['body.height'] ?? 1))}

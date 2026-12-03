@@ -2137,3 +2137,7 @@ ivory tint) for baked packages. Handoff [museum-mh-full](handoffs/museum-mh-full
 ## Imported portrait controls · 2026-12-03
 
 See [Character Creator](vivid-creator.md). HumanAppearance v1 adds independent strand roles, age and manual gray lock, optional project hairstyle GUID, imported crease contrast, sclera detail and oral surfaces. Live preview and offline baking share the material graph. Existing projects remain readable. Updated profiles require a Studio build that understands the new fields. No new simulation owner or GPU material layout.
+
+## Creator 10.4 · imported identity
+
+HumanFaceShape applies 22 bind-frame controls and sculpt landmarks to the selected meshes and their LODs. HumanMaterials::applyHumanBody adds three independent depth bands to the pose copy. HumanLookPreset reads legacy appearance v1 and version 2 model-bound documents. Studio and human_look_* share validation. See [Creator](vivid-creator.md) for orientation and limits.

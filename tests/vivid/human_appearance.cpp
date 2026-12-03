@@ -90,6 +90,13 @@ void test() {
     const auto original=world;
     applyHumanBody(source,look,world);
     expect(world[1].m[13]==original[1].m[13],"neutral body changes pose");
+    for(auto [key,y]:{std::pair{"body.chestDepth",.73f},std::pair{"body.waistDepth",.61f},std::pair{"body.hipDepth",.49f}}) {
+        auto pose=original;pose[1]=render::mat4::translate({.1f,2*y,.2f});
+        HumanAppearance depth;depth.values[key]=1.15f;
+        applyHumanBody(source,depth,pose);
+        expect(std::abs(pose[1].m[14]-.23f)<.0001f && pose[1].m[12]==.1f &&
+               pose[1].m[13]==2*y && pose[0].m[14]==0,"local depth changed unrelated axes");
+    }
     look.values["body.height"]=1.2f;applyHumanBody(source,look,world);
     expect(std::abs(world[1].m[13]-1.2f)<.001f && world[0].m[13]==1.f,"body deformation double applied or absent");
     expect(source.nodes[1].t.y==0,"body mutated source skeleton");

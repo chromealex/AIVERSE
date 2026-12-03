@@ -599,7 +599,10 @@ void applyHumanBody(const render::Model& model,const HumanAppearance& look,
         const float shapedY=yp+(look.get("body.legs")-1)*std::min(yp,.52f)
           +(look.get("body.torso")-1)*std::clamp(yp-.52f,0.f,.34f);
         return render::float3{cx+(p.x-cx)*width,a.y+h*shapedY*look.get("body.height"),
-          cz+(p.z-cz)*look.get("body.depth")*(1+(look.get("body.head")-1)*bell(.94f,.06f))};
+          cz+(p.z-cz)*look.get("body.depth")*(1+(look.get("body.head")-1)*bell(.94f,.06f)
+            +(look.get("body.chestDepth")-1)*bell(.73f,.08f)
+            +(look.get("body.waistDepth")-1)*bell(.61f,.07f)
+            +(look.get("body.hipDepth")-1)*bell(.49f,.10f))};
     };
     // Warp only actual skin joints (not mesh owner nodes as well: that would
     // apply deformation twice). All duplicate clothing skeletons are included.

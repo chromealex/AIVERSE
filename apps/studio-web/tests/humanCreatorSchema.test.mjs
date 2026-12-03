@@ -102,3 +102,26 @@ test('portrait age survives variations, manual gray and look blending',async()=>
  const b={version:1,values:{},materials:{}};
  assert.equal(blendLooks(a,b,.1,[]).hairstyle,a.hairstyle);assert.equal(blendLooks(a,b,.9,[]).hairstyle,undefined);
 });
+
+import {mergeFaceRegion,presetFace,resetFaceRegion} from '../src/panels/humanCreatorSchema.ts';
+test('shape presets preserve portable v1 faces and respect the model binding and explicit neutral',()=>{
+ const face={version:1,meshes:['Head'],values:{noseTip:.02},landmarks:[]};
+ assert.equal(presetFace({look:{}},'a',face),face);
+ assert.equal(presetFace({modelGuid:'a',face:null},'a',face),null);
+ assert.equal(presetFace({modelGuid:'a',face},'a',null),face);
+ assert.throws(()=>presetFace({modelGuid:'b',face},'a',null));
+});
+test('resetting nose preserves sculpt and jaw without mutating history',()=>{
+ const face={values:{noseTip:.02,noseBridge:.03,chinWidth:.1},landmarks:[{}],meshes:['Head']};
+ const next=resetFaceRegion(face,'Нос');
+ assert.deepEqual(next.values,{chinWidth:.1});
+ assert.equal(next.landmarks,face.landmarks);
+ assert.equal(face.values.noseTip,.02);
+});
+
+test('local blending applies only the chosen zone, including neutral weights',()=>{
+ const before={chinWidth:.12,noseTip:.02,browHeight:.04};
+ assert.deepEqual(mergeFaceRegion(before,{noseBridge:.03,chinWidth:-.07},'Нос'),
+   {chinWidth:.12,browHeight:.04,noseBridge:.03});
+ assert.equal(before.noseTip,.02);
+});

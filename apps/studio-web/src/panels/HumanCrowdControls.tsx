@@ -25,7 +25,7 @@ export default function HumanCrowdControls({ info, draft, face, guid, name, lock
         const variant = name + '_v' + i;
         const look: HumanLook = { ...draft, values: { ...draft.values, ...randomLook(base, locked) } };
         setStatus(`Вариант ${i} из ${count}: сохраняю образ`);
-        await invoke('studio.humanAppearanceSave', { name: variant, look });
+        await invoke('studio.humanAppearanceSave', { name: variant, look, ...(guid ? { modelGuid: guid, face } : {}) });
         if (!bake) continue;
         setStatus(`Вариант ${i} из ${count}: собираю персонажа`);
         let job: HumanBuildStatus = await invoke('studio.humanCharacterBuild', { guid, look, wardrobe: outfit.recipe, name: variant, textureSize: 512, face });

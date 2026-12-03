@@ -3688,7 +3688,21 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             } else if(method=="studio.humanAppearanceThumbnails") {
                 reply.set("result",readStudioHumanLookThumbnails(ws_.project.dir));
             } else if(method=="studio.humanAppearanceSave") {
-                reply.set("result",saveStudioHumanLook(ws_.project.dir,params.getStr("name"),params["look"]));
+                auto preset=vivid::HumanLookPreset{params["look"],{},Json()};
+                if(params.has("modelGuid") || params.has("face")) {
+                    preset.modelGuid=params.getStr("modelGuid");
+                    if(preset.modelGuid.empty() || !params.has("face"))
+                        throw std::invalid_argument("Supply both modelGuid and face");
+                    preset.face=params["face"];
+                }
+                (void)vivid::HumanAppearance::fromJson(preset.look);
+                const auto name=params.getStr("name");
+                if(std::filesystem::exists(studioHumanLookFile(ws_.project.dir,name))) {
+                    const auto previous=readStudioHumanLook(ws_.project.dir,name);
+                    if(previous.has("modelGuid") && previous.getStr("modelGuid")!=preset.modelGuid)
+                        throw std::invalid_argument("Preset belongs to a different model. Choose a new name.");
+                }
+                reply.set("result",saveStudioHumanLook(ws_.project.dir,params.getStr("name"),preset.document()));
             } else if(method=="studio.humanAppearanceLoad") {
                 reply.set("result",readStudioHumanLook(ws_.project.dir,params.getStr("name")));
             } else if(method=="studio.humanAppearanceList" || method=="studio.humanAppearanceFromAsset") {

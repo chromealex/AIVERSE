@@ -1,5 +1,5 @@
 // Pure helpers for the Digital Human Creator window (no React, node-testable).
-import type { HumanCreatorField, HumanCreatorInfo, HumanLook, HumanLookField } from '../types';
+import type { HumanFaceShape, HumanPreset, HumanCreatorField, HumanCreatorInfo, HumanLook, HumanLookField } from '../types';
 
 export type CreatorValue = number | string | number[] | string[];
 
@@ -85,16 +85,38 @@ export const FACE_ARCHETYPES: FaceArchetype[] = [
   { id: 'base', label: 'Базовое', values: {} },
   { id: 'narrow', label: 'Узкое', values: { width: -0.108, jawWidth: -0.09, cheekWidth: -0.072, noseWidth: -0.072, chinLength: 0.048, height: 0.048 } },
   { id: 'broad', label: 'Широкое', values: { width: 0.12, jawWidth: 0.132, cheekWidth: 0.09, noseWidth: 0.09, mouthWidth: 0.06, height: -0.03 } },
-  { id: 'sharp', label: 'Острое', values: { cheekForward: 0.06, chinForward: 0.072, noseForward: 0.06, noseLength: 0.06, jawWidth: -0.048, browHeight: 0.036 } },
-  { id: 'soft', label: 'Мягкое', values: { cheekForward: -0.048, lipVolume: 0.042, noseLength: -0.048, chinForward: -0.048, eyeSpacing: 0.03, width: 0.036 } },
+  { id: 'sharp', label: 'Острое', values: { noseBridge: .014, noseTip: .008, browForward: .01, chinWidth: -.05, cheekForward: 0.06, chinForward: 0.072, noseForward: 0.06, noseLength: 0.06, jawWidth: -0.048, browHeight: 0.036 } },
+  { id: 'soft', label: 'Мягкое', values: { noseBridge: -.01, noseTip: -.006, browForward: -.008, chinWidth: .04, cheekForward: -0.048, lipVolume: 0.042, noseLength: -0.048, chinForward: -0.048, eyeSpacing: 0.03, width: 0.036 } },
   { id: 'long', label: 'Вытянутое', values: { height: 0.12, chinLength: 0.09, noseLength: 0.072, eyeHeight: 0.036, mouthHeight: -0.036, width: -0.048 } }];
 export const FACE_REGIONS: Record<string, string[]> = {
-  'Нос': ['noseWidth', 'noseLength', 'noseForward'],
+  'Нос': ['noseWidth', 'noseLength', 'noseForward', 'noseBridge', 'noseTip'],
   'Глаза': ['eyeSpacing', 'eyeHeight'],
   'Рот': ['mouthWidth', 'mouthHeight', 'lipVolume'],
-  'Челюсть': ['jawWidth', 'chinLength', 'chinForward'],
-  'Брови': ['browHeight'],
-  'Скулы и овал': ['cheekWidth', 'cheekForward', 'width', 'height']};
+  'Челюсть': ['jawWidth', 'chinLength', 'chinForward', 'chinWidth'],
+  'Брови': ['browHeight', 'browForward', 'forehead'],
+  'Скулы и овал': ['cheekWidth', 'cheekForward', 'width', 'height', 'earWidth']};
+export function presetFace(preset: HumanPreset, guid: string, current: HumanFaceShape | null) {
+  if (!preset.modelGuid) return current;
+  if (preset.modelGuid !== guid) throw Error('Форма лица привязана к другой модели. Выберите исходного персонажа.');
+  return preset.face ?? null;
+}
+
+export function resetFaceRegion(face: HumanFaceShape, region: string): HumanFaceShape {
+  const values = { ...face.values };
+  for (const key of FACE_REGIONS[region] ?? []) delete values[key];
+  return { ...face, values };
+}
+
+export function mergeFaceRegion(current: Record<string, number>, blended: Record<string, number>, region: string | null) {
+  if (!region) return blended;
+  const values = { ...current };
+  for (const key of FACE_REGIONS[region] ?? []) {
+    if (key in blended) values[key] = blended[key];
+    else delete values[key];
+  }
+  return values;
+}
+
 /** Ring position of archetype i (unit circle, first at the top). */
 export function archetypePoint(i: number, n = FACE_ARCHETYPES.length): [number, number] {
   const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [Math.cos(a), Math.sin(a)];

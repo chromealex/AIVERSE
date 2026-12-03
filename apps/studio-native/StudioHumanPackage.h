@@ -43,7 +43,7 @@ inline Json exportStudioHumanPackage(const std::string& project,const std::strin
     namespace fs=std::filesystem;
     auto pkg=Json::object();pkg.set("format",Json::string("aiverse-character"));pkg.set("version",Json::number(int64_t(1)));
     const auto lookFile=studioHumanLookFile(project,look);
-    pkg.set("look",Json::string(look));pkg.set("lookJson",Json::parse(studioReadSmallFile(lookFile,256*1024)));
+    pkg.set("look",Json::string(look));pkg.set("lookJson",Json::parse(studioReadSmallFile(lookFile,vivid::HumanLookPreset::maxBytes)));
     const auto thumb=studioHumanLookThumbnailFile(project,look);
     if(fs::exists(thumb))pkg.set("thumbnail",Json::string(studioBase64(studioReadSmallFile(thumb,512*1024))));
     if(!character.empty()) {
@@ -67,7 +67,7 @@ inline Json importStudioHumanPackage(const std::string& project,const std::strin
     if(pkg.getStr("format")!="aiverse-character"||!pkg["version"].isNumber()||pkg["version"].toDouble()!=1)throw std::runtime_error("Not an AIVERSE character package");
     auto freeName=[&](const std::string& base,auto taken){std::string n=base;for(int i=2;taken(n);++i)n=base.substr(0,60)+"_"+std::to_string(i);return n;};
     std::string look=pkg.getStr("look");if(!validStudioHumanLookName(look))throw std::runtime_error("Invalid look name in package");
-    (void)vivid::HumanAppearance::fromJson(pkg["lookJson"]);
+    (void)vivid::HumanLookPreset::read(pkg["lookJson"]);
     look=freeName(look,[&](const std::string& n){return fs::exists(studioHumanLookFile(project,n,true));});
     saveStudioHumanLook(project,look,pkg["lookJson"]);
     if(pkg.has("thumbnail"))studioWriteNew(studioHumanLookThumbnailFile(project,look),studioUnbase64(pkg.getStr("thumbnail")));

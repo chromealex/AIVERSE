@@ -113,3 +113,16 @@ Reference: `docs/vivid.md` (Studio Human Creator), `docs/agent-handoffs/vivid.md
 ## Imported portrait presets
 
 Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (18–85), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. Studio variations respect the age and manual lock. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.
+
+## Imported face and body presets
+
+Read human_look_schema.schema for body.* (including chestDepth, waistDepth and hipDepth)
+and faceSchema for noseBridge, noseTip, browForward and chinWidth. Supply the selected project
+modelGuid together with face to human_look_save. Use the actual mesh names on that model.
+Example face for an asset whose head mesh is named Head
+```json
+{"version":1,"meshes":["Head"],"values":{"noseBridge":0.01,"chinWidth":-0.04},"landmarks":[]}
+```
+human_look_get returns look and, for bound presets, modelGuid and face. Use base to keep the
+sculpt when editing materials. Preserve the source GUID and avoid applying a sculpt to a baked
+copy. Legacy looks leave the face unchanged. Studio saves a neutral bound face as null.

@@ -16,9 +16,11 @@ constexpr AppearanceField fields[]={
  {"mouthWidth","Ширина рта",-.25f,.25f,0},{"mouthHeight","Положение рта",-.12f,.12f,0},
  {"lipVolume","Объём губ",-.1f,.1f,0},{"eyeSpacing","Расстояние между глазами",-.15f,.15f,0},
  {"eyeHeight","Положение глаз",-.12f,.12f,0},{"browHeight","Высота бровей",-.15f,.15f,0},
+ {"noseBridge","Переносица",-.045f,.045f,0},{"noseTip","Кончик носа",-.035f,.035f,0},
+ {"browForward","Выступ надбровья",-.04f,.04f,0},{"chinWidth","Ширина подбородка",-.18f,.18f,0},
  {"forehead","Форма лба",-.15f,.15f,0},{"earWidth","Положение ушей",-.2f,.2f,0}};
 void require(bool ok,const char* message){if(!ok)throw std::invalid_argument(message);}
-float number(const Json& j,float lo,float hi){require(j.isNumber()&&std::isfinite(j.toDouble())&&j.toDouble()>=lo&&j.toDouble()<=hi,"Invalid facial number");return float(j.toDouble());}
+float number(const Json& j,float lo,float hi){require(j.isNumber()&&std::isfinite(j.toDouble())&&float(j.toDouble())>=lo&&float(j.toDouble())<=hi,"Invalid facial number");return float(j.toDouble());}
 float3 vector(const Json& j){require(j.isArray()&&j.size()==3,"Facial landmark requires XYZ");return {number(j[0],-1,2),number(j[1],-1,2),number(j[2],-1,2)};}
 Json json(float3 v){auto a=Json::array();for(float f:{v.x,v.y,v.z})a.push(Json::number(double(f),8));return a;}
 struct Point {uint32_t vertex;mat4 bind;};
@@ -43,6 +45,47 @@ HumanFaceShape HumanFaceShape::fromJson(const Json& j){require(j.isObject()&&j["
 }
 Json HumanFaceShape::toJson() const{auto j=Json::object(),m=Json::array(),v=Json::object(),l=Json::array();j.set("version",Json::number(int64_t(1)));for(auto& n:meshes)m.push(Json::string(n));for(auto& [k,f]:values)v.set(k,Json::number(double(f),8));for(auto& p:landmarks){auto a=Json::object();a.set("from",json(p.from));a.set("to",json(p.to));a.set("radius",Json::number(double(p.radius),8));a.set("weight",Json::number(double(p.weight),8));l.push(a);}j.set("meshes",m);j.set("values",v);j.set("landmarks",l);return j;}
 Json HumanFaceShape::schema(){auto a=Json::array();for(auto f:fields){auto j=Json::object();j.set("key",Json::string(f.key));j.set("label",Json::string(f.label));j.set("min",Json::number(double(f.min)));j.set("max",Json::number(double(f.max)));a.push(j);}return a;}
+HumanLookPreset HumanLookPreset::read(const Json& doc) {
+    HumanLookPreset preset;
+    if(doc["version"].isNumber() && doc["version"].toDouble()==2) {
+        require(doc.isObject() && doc.members().size()==4 && doc.has("face") &&
+                doc.has("look") && doc["modelGuid"].isString(),"Invalid model preset");
+        preset.modelGuid=doc.getStr("modelGuid");
+        require(preset.modelGuid.size()==32 &&
+                preset.modelGuid.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos,
+                "Invalid preset model GUID");
+        preset.face=doc["face"];
+        if(!preset.face.isNull()) (void)HumanFaceShape::fromJson(preset.face);
+        preset.look=doc["look"];
+    } else preset.look=doc;
+    const auto appearance=HumanAppearance::fromJson(preset.look);
+    for(const auto& [material,role]:appearance.materials)
+        if(preset.look["materials"].getStr(material)!=role)
+            preset.look.member("materials").set(material,Json::string(role));
+    return preset;
+}
+Json HumanLookPreset::document() const {
+    if(modelGuid.empty()) {
+        require(face.isNull(),"Face requires a source model");
+        return look;
+    }
+    auto doc=Json::object();
+    doc.set("version",Json::number(int64_t(2)));
+    doc.set("look",look);
+    doc.set("modelGuid",Json::string(modelGuid));
+    doc.set("face",face);
+    return doc;
+}
+Json HumanLookPreset::result(const std::string& name) const {
+    auto out=Json::object();
+    out.set("name",Json::string(name));
+    out.set("look",look);
+    if(!modelGuid.empty()) {
+        out.set("modelGuid",Json::string(modelGuid));
+        out.set("face",face);
+    }
+    return out;
+}
 void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){(void)HumanFaceShape::fromJson(recipe.toJson());bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
  auto value=[&](const char* key){auto i=recipe.values.find(key);return i==recipe.values.end()?0.f:i->second;};
  auto field=[&](float3 p){const auto q=normalized(p,s);auto r=q;const float x=q.x-.5f,y=q.y;auto bell=[](float v,float c,float w){const float t=(v-c)/w;return std::exp(-t*t);};
@@ -52,6 +95,13 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){(void)HumanF
   r.y+=face*((y-.5f)*value("height")-value("chinLength")*bell(y,.23f,.09f)+value("noseLength")*nose+value("mouthHeight")*mouth+value("eyeHeight")*eye+value("browHeight")*bell(y,.74f,.07f)*front);
   r.x+=face*(x<0?-1.f:1.f)*value("eyeSpacing")*eye;
   r.z+=face*(value("chinForward")*bell(y,.23f,.10f)*front+value("cheekForward")*cheek*front+value("noseForward")*nose+value("lipVolume")*mouth+value("forehead")*bell(y,.85f,.13f)*front);
+  // Smooth, paired edits in the same normalized bind frame as the brush.
+  const float bridge=bell(x,0,.075f)*bell(y,.62f,.085f);
+  const float tip=bell(x,0,.085f)*bell(y,.49f,.065f);
+  const float ridge=bell(std::abs(x),.18f,.145f)*bell(y,.735f,.065f);
+  r.z+=front*face*(value("noseBridge")*bridge+value("browForward")*ridge);
+  r.y+=front*face*value("noseTip")*tip;
+  r.x+=front*face*x*value("chinWidth")*bell(x,0,.21f)*bell(y,.25f,.085f);
   float3 displacement{};float weight=0;for(const auto& l:recipe.landmarks){const float d=length(q-l.from)/l.radius;if(d<1){const float w=(1-d)*(1-d)*(1+2*d)*l.weight;displacement+=(l.to-l.from)*w;weight+=w;}}
   r+=displacement*(1/std::max(1.f,weight));return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
  };

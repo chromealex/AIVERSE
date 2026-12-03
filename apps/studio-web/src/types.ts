@@ -422,6 +422,7 @@ export interface HumanLookField { key:string; label:string; min:number; max:numb
 export interface HumanPreviewAnimationSettings {pose:string;playing:boolean;faceIdle:boolean;speed:number;automaticLod?:boolean;expression?:string;clip?:string}
 export interface HumanStudioLightingSettings {preset:string;rotation:number;gain:number;backdrop:boolean}
 export interface HumanStudioLightingInfo {settings:HumanStudioLightingSettings;presets:{id:string;label:string;sources:number}[]}
+export interface HumanPreset { name: string; look: HumanLook; modelGuid?: string; face?: HumanFaceShape | null }
 export interface HumanFaceShape {version:1;meshes:string[];values:Record<string,number>;landmarks:{from:[number,number,number];to:[number,number,number];radius:number;weight:number}[]}
 export interface HumanLookInfo {face:HumanFaceShape|null;faceSchema:{key:string;label:string;min:number;max:number}[];schema:HumanLookField[];look:HumanLook;preview:StudioFacialPreviewBinding}
 export interface StudioBuildingFunction { id: string; name: string; width: number; height: number; depth: number }
@@ -715,7 +716,7 @@ export interface StudioParams {
   'studio.humanCreatorList': Record<string,never>;
   'studio.humanCreatorPreview': { enabled:boolean };
   'studio.humanAppearanceApply': {guid:string;revision:number;look:HumanLook;face?:HumanFaceShape|null};
-  'studio.humanAppearanceSave': {name:string;look:HumanLook};
+  'studio.humanAppearanceSave': HumanPreset;
   'studio.humanAppearanceLoad': {name:string};
   'studio.humanAppearanceList': Record<string,never>;
   'studio.humanAppearanceThumbnails': Record<string,never>;
@@ -1017,8 +1018,8 @@ export interface StudioResult {
   'studio.humanCreatorList': { humans:string[] };
   'studio.humanCreatorPreview': Required<HumanCreatorInfo>;
   'studio.humanAppearanceApply': HumanLookInfo;
-  'studio.humanAppearanceSave': {name:string;look:HumanLook};
-  'studio.humanAppearanceLoad': {name:string;look:HumanLook};
+  'studio.humanAppearanceSave': HumanPreset;
+  'studio.humanAppearanceLoad': HumanPreset;
   'studio.humanAppearanceList': {looks:string[]};
   'studio.humanAppearanceThumbnails': Record<string,string>;
   'studio.humanLookCapture': {ok:boolean};

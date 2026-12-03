@@ -2,6 +2,7 @@
 // (VIVID Appearance window and the Human Creator "model" source).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HumanFaceShape, HumanLook, HumanLookInfo } from '../types';
+import { presetFace } from './humanCreatorSchema';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 
 export const emptyLook = (): HumanLook => ({ version: 1, values: {}, materials: {} });
@@ -61,6 +62,20 @@ export function useHumanLook(project: string) {
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
   }, []);
+  // Presets are discrete history steps even immediately after a slider drag.
+  const loadPreset = async (name: string) => {
+    const saved = await invoke('studio.humanAppearanceLoad', { name });
+    const next = { look: saved.look, face: presetFace(saved, guid, face) };
+    lastRecord.current = 0; record(); lastRecord.current = 0;
+    setDraft(next.look); setFace(next.face); setStatus('Загружен пресет ' + name);
+    return next;
+  };
+  const savePreset = (name: string) => invoke('studio.humanAppearanceSave',
+    { name, look: draft, ...(guid ? { modelGuid: guid, face } : {}) });
+  const selectModel = (next: string) => {
+    if (next === guid) return;
+    setGuid(next); setFace(null); setUndo([]); setRedo([]); lastRecord.current = 0;
+  };
   const loadAsset = () => run(async () => {
     const result = await invoke('studio.humanAppearanceFromAsset', { guid });
     edit(result.look); setStatus('Профиль загружен — нажмите «Показать»');
@@ -114,7 +129,7 @@ export function useHumanLook(project: string) {
     if (event === 'human.sculpt' && (payload as { hit?: boolean } | null)?.hit) { record(); void refresh().catch(() => {}); }
   }), [refresh, record]);
 
-  return { info, setInfo, face, setFace, draft, setDraft, edit, guid, setGuid, saved, setSaved, busy, error, setError,
+  return { info, setInfo, face, setFace, draft, setDraft, edit, guid, setGuid: selectModel, savePreset, loadPreset, saved, setSaved, busy, error, setError,
     status, setStatus, undo, redo, undoLook, redoLook, run, loadAsset, apply, live, refresh, editFace };
 }
 export type HumanLookState = ReturnType<typeof useHumanLook>;

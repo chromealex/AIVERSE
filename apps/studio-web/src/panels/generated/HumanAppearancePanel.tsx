@@ -81,12 +81,12 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
    <StudioSection title="Saved looks">
     <StudioField label="Profile name" htmlFor="human-look-name"><StudioInput id="human-look-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></StudioField>
     <StudioButton disabled={busy||!validName} onClick={()=>void run(async()=>{
-     await invoke('studio.humanAppearanceSave',{name,look:draft});setSaved((await invoke('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
+     await h.savePreset(name);setSaved((await invoke('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
     })}>Save profile</StudioButton>
     <StudioField label="Saved profile" htmlFor="human-look-saved"><StudioSelect id="human-look-saved" value={selected} disabled={busy} onChange={e=>setSelected(e.target.value)}>
      <option value="">Select a profile</option>{saved.map(n=><option key={n}>{n}</option>)}
     </StudioSelect></StudioField>
-    <StudioButton disabled={busy||!selected} onClick={()=>void run(async()=>{const result=await invoke('studio.humanAppearanceLoad',{name:selected});edit(result.look);setName(result.name);})}>Load profile</StudioButton>
+    <StudioButton disabled={busy||!selected} onClick={()=>void run(async()=>{await h.loadPreset(selected);setName(selected);})}>Load profile</StudioButton>
    </StudioSection>
   </div></div>
  </StudioPanel>;

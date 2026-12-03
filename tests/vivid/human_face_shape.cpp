@@ -9,6 +9,23 @@ int main(){try{
  check(vivid::HumanFaceShape::fromJson(shape.toJson()).toJson()==shape.toJson(),"face recipe roundtrip");
  vivid::applyHumanFaceShape(*edited.model,shape);check(edited.model->vertices[0].pos.x==base.model->vertices[0].pos.x,"neutral shape changed source");
  shape.values["width"]=.2f;vivid::applyHumanFaceShape(*edited.model,shape);check(edited.model->vertices.size()==base.model->vertices.size()&&edited.model->indices==base.model->indices,"face edit changed topology");check(edited.model->boundsMax.x>base.model->boundsMax.x,"width control has no effect");
+ for(const auto& key:{"noseBridge","noseTip","browForward","chinWidth"}) {
+  auto sample=modeling::build(doc);
+  auto& m=*sample.model;
+  const auto lo=m.boundsMin,extent=m.boundsMax-lo;
+  const std::string control=key;
+  const float x=control=="browForward"?.68f:control=="chinWidth"?.60f:.5f;
+  const float y=control=="noseBridge"?.62f:control=="noseTip"?.49f:control=="browForward"?.735f:.25f;
+  const auto id=m.indices.front();
+  auto& vertex=m.vertices[id];
+  const render::float3 start{lo.x+x*extent.x,lo.y+y*extent.y,m.boundsMax.z};
+  vertex.pos=start;
+  auto edit=shape;edit.values={{key,.025f}};
+  vivid::applyHumanFaceShape(m,edit);
+  const auto d=m.vertices[id].pos-start;
+  check((control=="chinWidth"?d.x:control=="noseTip"?d.y:d.z)>.0001f,"missing localized face displacement");
+  check(m.indices==base.model->indices,"profile changed indices");
+ }
  auto photo=modeling::build(doc);shape.values.clear();shape.landmarks={{{1,1,1},{.8f,1,1},.5f,1}};vivid::applyHumanFaceShape(*photo.model,shape);bool moved=false;for(size_t i=0;i<photo.model->vertices.size();++i){auto a=base.model->vertices[i].pos,b=photo.model->vertices[i].pos;check(std::abs(a.z-b.z)<1e-5f,"front-photo landmark invented depth");moved|=std::abs(a.x-b.x)>1e-3f;}check(moved,"photo landmark has no effect");
  shape.landmarks.clear();auto fit=vivid::faceShapeFromScan(*base.model,*edited.model,shape,.4f,1);check(fit.landmarks.size()>=4,"scan correspondences missing");check(vivid::HumanFaceShape::fromJson(fit.toJson()).landmarks.size()==fit.landmarks.size(),"scan output invalid");
  auto bad=shape.toJson();bad.member("values").set("width",Json::number(100.));bool rejected=false;try{vivid::HumanFaceShape::fromJson(bad);}catch(...){rejected=true;}check(rejected,"out of range face edit accepted");

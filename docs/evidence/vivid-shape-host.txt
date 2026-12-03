@@ -1,0 +1,16 @@
+2026-12-03 · feature/medical_sdk · macOS 15.6 Apple M3 Ultra, Metal
+Local KINGSTON fixture, project-supplied Ada. The GLB remains local.
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_face_shape_tests aiverse_vivid_human_wardrobe_tests aiverse_studio_session_tests aiverse_vivid_human_appearance_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+First Studio session test compile failed with a duplicate local variable face. Scoped the preset test separately.
+Rebuilt aiverse_studio_human_appearance_session_tests and aiverse_patient_test.
+Focused CTest 5/5 in 2.08 s (appearance, wardrobe, face shape, MetaHuman adapter and fringe).
+Focused CTest 2/2 in 2.50 s (medical_patient and studio_human_appearance_session).
+python3.12 -B tests/vivid/portrait_mcp.py "$B/debug/aiversemcp" . passed including invalid face, base and readback.
+Web build and plugin UI build, 324/324 web tests.
+Native WKWebView and Metal, apps/studio-web/tests/vividShape.tsx, original v1 PatientQA_1796323114558.
+PASS ["ShapeQA_1796330276790_0","ShapeQA_1796330276790_1","ShapeQA_1796330276790_2","ShapeQA_1796330276790_3","ShapeQA_1796330276790_4","ShapeQA_1796330276790_5"]
+Captured after save, load and apply via Studio bridge. Neutral and edited front, profile and torso in order.
+Opened body and face tabs. Measured nose slider layout at 248px and 380px in WKWebView.
+[metal-assets] libraries=0 sourceMisses=48 pipelines=55 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+Backdrop edge visible on rotated shots. No sustained frame-time or clothing collision acceptance.
+No second model, other platforms, interactive LOD transition or cross-project GUID remapping verified.

@@ -1,8 +1,9 @@
+import './generated/HumanAppearancePanel.css';
 import {useEffect,useRef,useState} from 'react';
 import type {HumanFaceShape,HumanLookInfo,HumanBuildStatus} from '../types';
 import {invoke} from '../bridge';
 import AssetReferencePicker from '../components/AssetReferencePicker';
-import {guessFaceMeshes} from './humanCreatorSchema';
+import {FACE_REGIONS,guessFaceMeshes,resetFaceRegion} from './humanCreatorSchema';
 import {HcCard,HcNote} from './HumanCreatorUi';
 import {StudioField,StudioInput,StudioSelect,StudioButton,StudioAlert} from '../ui';
 const neutral=():HumanFaceShape=>({version:1,meshes:[],values:{},landmarks:[]});
@@ -28,8 +29,30 @@ export default function HumanFaceControls({guid,face,schema,onChange,onImported}
   <div className="hc-meshes">{meshes.map((mesh,i)=><StudioField key={mesh} htmlFor={'face-mesh-'+i} label={mesh}><StudioInput id={'face-mesh-'+i} type="checkbox" disabled={disabled} checked={draft.meshes.includes(mesh)} onChange={()=>{const selected=draft.meshes.includes(mesh)?draft.meshes.filter(m=>m!==mesh):[...draft.meshes,mesh];edit(selected.length?{...draft,meshes:selected}:null);}}/></StudioField>)}</div>
   </HcCard>
 
-  <details className="hc-more"><summary>Восстановить форму из файла рецепта</summary><StudioField htmlFor="face-recipe" label="Восстановить форму из source.json / face.json" hint="Рецепт относится к исходной модели; не применяйте его повторно к уже запечённому GLB."><StudioInput id="face-recipe" type="file" accept=".json,application/json" disabled={disabled} onChange={e=>{const file=e.target.files?.[0];if(!file)return;void run(async()=>{if(file.size>512*1024)throw Error('Рецепт превышает 512 KiB');const parsed=JSON.parse(await file.text());const f=parsed.face??parsed;const vec=(v:unknown)=>Array.isArray(v)&&v.length===3&&v.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=-1&&n<=2);if(f.version!==1||!Array.isArray(f.meshes)||!f.meshes.length||f.meshes.length>16||!f.meshes.every((m:unknown)=>typeof m==='string'&&m.length>0&&m.length<=256)||!f.values||typeof f.values!=='object'||Array.isArray(f.values)||!Object.entries(f.values).every(([k,v])=>schema.some(s=>s.key===k&&typeof v==='number'&&Number.isFinite(v)&&v>=s.min&&v<=s.max))||!Array.isArray(f.landmarks)||f.landmarks.length>256||!f.landmarks.every((m:HumanFaceShape['landmarks'][number])=>m&&vec(m.from)&&vec(m.to)&&typeof m.radius==='number'&&m.radius>=.01&&m.radius<=1&&typeof m.weight==='number'&&m.weight>=0&&m.weight<=1))throw Error('Некорректный рецепт лица');if(live.current)edit(f);});}}/></StudioField></details>
-  <HcCard title="Пропорции" hint="Точные значения — круг смешивания пишет сюда же">{schema.map(f=><StudioField key={f.key} label={f.label} htmlFor={'face-'+f.key}><StudioInput id={'face-'+f.key} type="range" min={f.min} max={f.max} step={.001} disabled={disabled||!face} value={draft.values[f.key]??0} onChange={e=>edit({...draft,values:{...draft.values,[f.key]:Number(e.target.value)}})}/><output>{(draft.values[f.key]??0).toFixed(3)}</output></StudioField>)}</HcCard>
+  <details className="hc-more"><summary>Восстановить форму из файла рецепта</summary><StudioField htmlFor="face-recipe" label="Восстановить форму из source.json / face.json" hint="Рецепт относится к исходной модели; не применяйте его повторно к уже запечённому GLB."><StudioInput id="face-recipe" type="file" accept=".json,application/json" disabled={disabled} onChange={e=>{const file=e.target.files?.[0];if(!file)return;void run(async()=>{if(file.size>512*1024)throw Error('Рецепт превышает 512 KiB');const parsed=JSON.parse(await file.text());const f=parsed.face??parsed;const vec=(v:unknown)=>Array.isArray(v)&&v.length===3&&v.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=-1&&n<=2);if(f.version!==1||!Array.isArray(f.meshes)||!f.meshes.length||f.meshes.length>16||!f.meshes.every((m:unknown)=>typeof m==='string'&&m.length>0&&m.length<=256)||!f.values||typeof f.values!=='object'||Array.isArray(f.values)||!Object.entries(f.values).every(([k,v])=>schema.some(s=>s.key===k&&typeof v==='number'&&Number.isFinite(v)&&v>=s.min&&v<=s.max))||!Array.isArray(f.landmarks)||f.landmarks.length>1024||!f.landmarks.every((m:HumanFaceShape['landmarks'][number])=>m&&vec(m.from)&&vec(m.to)&&typeof m.radius==='number'&&m.radius>=.01&&m.radius<=1&&typeof m.weight==='number'&&m.weight>=0&&m.weight<=1))throw Error('Некорректный рецепт лица');if(live.current)edit(f);});}}/></StudioField></details>
+  <HcCard title="Пропорции" hint="При сбросе зоны сохраняются остальные настройки и штрихи кисти">
+   <div className="hc-shape-groups">
+    {Object.entries(FACE_REGIONS).map(([region, keys])=>{
+     const fields=schema.filter(f=>keys.includes(f.key));
+     if(!fields.length)return null;
+     const count=fields.filter(f=>draft.values[f.key]).length;
+     return <details className="hc-more" key={region} open={region==='Нос'||undefined}>
+      <summary>{region}{count ? ' · '+count : ''}</summary>
+      <div className="hc-shape-fields">
+       {fields.map(f=><div key={f.key} className="hc-shape-field">
+        <label htmlFor={'face-'+f.key}>{f.label}</label>
+        <output htmlFor={'face-'+f.key}>{(draft.values[f.key]??0).toFixed(3)}</output>
+        <StudioInput id={'face-'+f.key} type="range" min={f.min} max={f.max} step={.001}
+          disabled={disabled||!face} value={draft.values[f.key]??0}
+          onChange={e=>edit({...draft,values:{...draft.values,[f.key]:Number(e.target.value)}})}/>
+       </div>)}
+       <StudioButton size="sm" disabled={disabled||!face||!count}
+         onClick={()=>edit(resetFaceRegion(draft,region))}>Сбросить зону</StudioButton>
+      </div>
+     </details>;
+    })}
+   </div>
+  </HcCard>
   <HcCard title="Импорт лица" hint="Подгоните шаблон по фото или 3D-скану, либо поставьте отдельную голову на тело"><details className="hc-more"><summary>По фото · ручные точки</summary>
    <StudioAlert>Выберите кадр с плотно обрезанной головой. Это ручная деформация шаблона: фронт меняет X/Y, профиль — Z/Y. Невидимая глубина, текстура и геометрия из фото автоматически не восстанавливаются. Фото служит только локальным ориентиром.</StudioAlert>
    <StudioField htmlFor="face-photo" label="Фото"><StudioInput id="face-photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.target.files?.[0];if(f){if(f.size>20*1024*1024){setError('Фото превышает 20 MiB');return;}setPhoto(URL.createObjectURL(f));}}}/></StudioField>
