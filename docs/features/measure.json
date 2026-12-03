@@ -40,6 +40,8 @@
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-spacing.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
     "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
     "docs/evidence/clinical-host.txt",
     "docs/evidence/clinical-sizing.json",
     "docs/evidence/clinical-sizing.log.txt",
@@ -217,7 +219,8 @@
         "docs/evidence/clinical-workspace-mac.log.txt",
         "docs/evidence/clinical-sizing.log.txt",
         "docs/evidence/timeline-mac.log.txt",
-        "docs/evidence/medical-viewer-mac.log.txt"
+        "docs/evidence/medical-viewer-mac.log.txt",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
       ]
     },
     "handoff": {
@@ -265,6 +268,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-viewer-mac.json"
+    "docs/evidence/anatomy-atlas-mac-serial.json"
   ]
 }

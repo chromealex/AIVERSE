@@ -28,3 +28,38 @@ Native anatomy tests 5/5. Chrome and WKWebView 3/3, ten widths including 356 px,
 Combined Mac regression passed 22/23. studio_session timed out waiting for its
 local agent fixture. See docs/evidence/anatomy-atlas-mac.json and its log.
 Next rerun with one CTest worker, then complete the remaining checks. XR hardware unavailable.
+
+## Stage 4 · 2026-12-03
+
+VIVID / Modeling · feature/medical_sdk · registration 6b00011d4.
+Tested implementation 6e734c7bc4b30956abc6be6d66f16cd8d339f928.
+Two lessons and exams, localized results, sections and LENS adapter with ray selection. Hardware unavailable.
+Native API tools/modeling/AnatomyAtlas.h, implementation tools/modeling/AnatomyAtlas.cpp, fixture tests/modeling/anatomy_atlas.cpp.
+Shared projection apps/editor/core/AnatomyAtlasOps.cpp, Studio apps/studio-web/src/panels/AnatomyAtlas.tsx. Full paths in docs/features/atlas.json.
+See docs/anatomy-atlas.md and docs/handoff/studio-html5/anatomy-atlas.md.
+
+Implementation 7ca080dc8c41b0fb628881bc509fd4a93290c385. Prior run 22/23 timed out in the local Studio agent fixture. Repeated with one CTest worker, same test code and timeouts.
+Verification started after development of 4.1–4.4. Reused KINGSTON medical-sdk/debug.
+Built aiverse_anatomy_test aiverse_anatomy_rig_test aiverse_vital_test aiverse_anatomy_atlas_test aiverse_volume_test aiverse_volume_renderer_test aiverse_medical_import_test aiverse_volume_segmentation_test aiverse_volume_registration_test aiverse_volume_comparison_test aiverse_scenario_timeline_test aiverse_ecs_native_persistence_test aiverse_inspector_tests aiversemcp aiverse_modeling_cli aiverse_modeling_tests aiverse_studio_session_tests aiverse_studio.
+Commands and results in docs/evidence/anatomy-atlas-mac-serial.json and docs/evidence/anatomy-atlas-mac-serial.log.txt.
+23/23 CTest, 320/320 web tests, 55 Python Studio tests with 1 skipped. UBSan fixtures, skill and library catalogs and site check passed. 116 entries, 0 errors. Chrome and WKWebView restored 3/3.
+Initial TypeScript build rejected the initial request without a returned event list.
+The initial request and returned document now have distinct types. After the visual review, replaced the procedural body with 117 indexed surfaces
+including one illustrative fat layer. Eight separate routes remain schematic.
+Fixed a stray TS brace during seam blending. Kept original skin boundaries
+and separated coronary reduction from heart wall simplification. Aligned walls
+and branches to 4.0. Chrome reloaded after HMR invalidated the React cache.
+The shared ClinicalWorkspace header now clears macOS controls at 240–1400 px.
+See docs/evidence/anatomy-atlas-host.txt for WKWebView results, tools/modeling/assets/NOTICE.md for attribution
+and apps/studio-web/src/panels/AnatomySurfaces.ts for the rendering path.
+Facial channels are metered, without facial mesh morphs.
+
+| Subsystem | Status | Remaining |
+|---|---|---|
+| ANIMA, RIG and VITAL | verified on Mac | Expert review and deformable face work remain |
+| ATLAS desktop | verified on Mac | Other desktop platforms untested |
+| XR adapter | synthetic checks only | Device run with host swapchain and controller |
+
+No XR device via USB, Xcode or ADB. No clinical validation.
+No merged-tree quick or main integration. Next verify on device when available,
+then 5.1 per plan. Run merged-tree quick before main.

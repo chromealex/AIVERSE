@@ -5,14 +5,81 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/editor/core/AnatomyAtlasOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/graphs/inspectorView.ts",
+    "apps/studio-web/src/panels/AnatomyAtlas.css",
     "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+    "apps/studio-web/src/panels/AnatomySurfaces.ts",
+    "apps/studio-web/src/ui/ClinicalWorkspace.css",
+    "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+    "apps/studio-web/tests/anatomyAtlas.ts",
+    "apps/studio-web/tests/clinicalWorkspace.ts",
+    "docs/agent-handoffs/anima-initial.md",
+    "docs/agent-handoffs/anima-rig-initial.md",
+    "docs/agent-handoffs/atlas-initial.md",
+    "docs/agent-handoffs/vital-initial.md",
+    "docs/agents/feature-policy.json",
     "docs/anatomy-atlas.md",
+    "docs/devlog/entries/2026-12-03-vivid-anatomy-atlas.json",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-host.txt",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/anatomy-atlas-mac.json",
+    "docs/evidence/anatomy-atlas-mac.log.txt",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/anatomy-atlas.md",
+    "docs/medical-sdk-plan.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
     "tests/modeling/anatomy.cpp",
+    "tests/modeling/anatomy_atlas.cpp",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tests/modeling/anatomy_rig.cpp",
+    "tests/modeling/vital.cpp",
+    "tools/mcp/audit_registry.py",
     "tools/modeling/Anatomy.cpp",
     "tools/modeling/Anatomy.h",
+    "tools/modeling/AnatomyAtlas.cpp",
+    "tools/modeling/AnatomyAtlas.h",
+    "tools/modeling/AnatomyRig.cpp",
+    "tools/modeling/AnatomyRig.h",
+    "tools/modeling/Geometry.cpp",
+    "tools/modeling/Inspector.cpp",
+    "tools/modeling/Inspector.h",
     "tools/modeling/TeachingBody.cpp",
+    "tools/modeling/Vital.cpp",
+    "tools/modeling/Vital.h",
     "tools/modeling/assets/BodyParts3D.bin",
+    "tools/modeling/assets/BodyParts3D.json",
     "tools/modeling/assets/NOTICE.md",
+    "tools/modeling/assets/embed.cmake",
     "tools/modeling/assets/prepare_body.py"
   ],
   "traits": {
@@ -23,94 +90,169 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Reopened after mannequin review. Require detailed anatomical surface data and repeat captures.",
-      "evidence": []
+      "note": "Nine bilingual layers and 125 structures using adapted BodyParts3D surfaces and eight additional guides, stable IDs, links, materials, visibility and LOD measurements.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.h",
+        "tools/modeling/Anatomy.cpp",
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "One isolated presentation World. Inspector consumes its published pose.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.cpp",
+        "tools/modeling/AnatomyRig.cpp",
+        "tools/modeling/Inspector.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Nine bilingual layers and 125 structures using adapted BodyParts3D surfaces and eight additional guides, stable IDs, links, materials, visibility and LOD measurements.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.h",
+        "tests/modeling/anatomy.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Modeling authoring workflow and catalog.",
+      "status": "pass",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Real stdio client with bilingual catalog and score restore.",
+      "status": "pass",
+      "evidence": [
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Clinical Workspace through studio.op on macOS.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "apps/studio-native/StudioTools.h",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Tool rail checked at ten widths with an 8 px minimum gap. macOS control exclusion checked at 356 px.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Version 1 document reopened with score recomputed from submitted IDs.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Portable Posture clip and graph sampled by MotionWeave.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/AnatomyRig.cpp",
+        "tests/modeling/anatomy_rig.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Timed native fixtures with peak RSS in log. No real-time throughput claim.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy.cpp",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "macOS arm64 Debug, Chrome and WKWebView. No headset attached. Stereo adapter tested on synthetic rays only. Windows and Linux untested.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/anatomy-atlas-host.txt",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Shared Modeling, MotionWeave, VIVID, Time Series, LENS and adapted BodyParts3D surfaces.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/assets/NOTICE.md",
+        "tools/modeling/assets/BodyParts3D.json",
+        "tools/modeling/Anatomy.cpp",
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native fixture and requests through real MCP.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Studio teaching body and synthetic cues.",
+      "status": "pass",
+      "evidence": [
+        "docs/anatomy-atlas.md",
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "tools/modeling/TeachingBody.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Focused regression and Studio suite. See logs for skips.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/anatomy-atlas-host.txt",
+        "tests/modeling/anatomy.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "apps/studio-web/tests/anatomyAtlas.ts"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Tested SHA, paths, results and next step.",
+      "status": "pass",
+      "evidence": [
+        "docs/agent-handoffs/anima-initial.md",
+        "docs/handoff/studio-html5/anatomy-atlas.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Atlas workflow, limits, recording and XR adapter.",
+      "status": "pass",
+      "evidence": [
+        "docs/anatomy-atlas.md",
+        "docs/medical-sdk-plan.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Local Studio editor requires a native project. Bilingual devlog and real Chrome captures. MAIN owns publication.",
+      "status": "pass",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-anatomy-atlas.json",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png"
+      ]
     }
   },
   "integrations": {
@@ -127,5 +269,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/anatomy-atlas-mac-serial.json"
+  ]
 }

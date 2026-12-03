@@ -26,6 +26,8 @@
     "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
     "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
     "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
     "docs/evidence/medical-viewer-host.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
@@ -209,7 +211,8 @@
         "docs/evidence/medical-viewer-host.txt",
         "tests/volume_test.cpp",
         "tests/modeling/medical_viewer_mcp.py",
-        "apps/studio-web/tests/medicalViewer.ts"
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
       ]
     },
     "handoff": {
@@ -257,6 +260,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-viewer-mac.json"
+    "docs/evidence/anatomy-atlas-mac-serial.json"
   ]
 }
