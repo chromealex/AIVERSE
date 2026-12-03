@@ -12,7 +12,8 @@
     "engine/splash/SplashScreen.cpp",
     "tests/splash/boot_steps.cpp",
     "third_party/miniaudio/miniaudio.h",
-    "third_party/miniaudio/README.md"
+    "third_party/miniaudio/README.md",
+    "third_party/notices.json"
   ],
   "traits": {
     "editable": false,
