@@ -182,3 +182,7 @@ Follow-up — break up smooth loam ridges using compact chart-driven aggregates 
 Stage 5aabc129c42c2367fcc91feed8b4db6c5b3c12f5. tools/renderbench/{museum_soil,verify_museum_macro}.py, demos/museum/{README.md,macro/specimens/soil*}, docs/{devlog/systems.json,features/museum-macro.json,evidence/museum-review-20261203/soil-crumbs.{json,jpg}}. KINGSTON Mac two-pass verify61.py, byte-identical rebake, buried rims and raised crowns, structural gate and Metal HDR 864 frames without asset warnings. Decoded 816 comparison and 264 close frames. First taller chips looked pointed, reduced their lift. Check close LOD in other lighting. No main gate or Windows/Web run.
 
 Follow-up — replace uniform fine stripes with staggered cell relief and match the signed height convention.
+
+### 2026-12-03 — Blade cells
+
+Stage a2b7fc00e231f012a499758544f64fd1b9a8e3ba. tools/renderbench/{museum_grass,verify_museum_macro}.py, demos/museum/{README.md,macro/specimens/grass*}, docs/{devlog/systems.json,features/museum-macro.json,evidence/museum-review-20261203/blade-cells.{json,jpg}}. First trial had rectangular cell ends. Softened ends and varied cell length along the blade. Two-pass scene verification including both slope axes, structural gate and diff checks passed. Mac Metal 864 HDR frames without asset warnings, 816 and 360 decoded frames. Next review oak veins. No main gate or Windows/Web run.
