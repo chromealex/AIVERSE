@@ -8,6 +8,8 @@
     "docs/agent-handoffs/coordinate-frames-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/coordinate-frames-mac.json",
+    "docs/evidence/coordinate-frames-mac.log.txt",
     "docs/features/coordinate-frames.json",
     "docs/medical-sdk-plan.md",
     "engine/core/CoordinateFrames.h",
@@ -22,101 +24,146 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Calibrated four landmarks, mapped points and displacements, checked world identity and tick history.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h",
+        "tests/coordinate_frames_test.cpp",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No scene writer. Caller owns per-frame history. Derived matrices use shared Fixed math.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Frame::calibrate, aligned, toWorld, fromWorld, mapTo and History compiled in C++20.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h",
+        "tests/coordinate_frames_test.cpp",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Extended aiverse-math with world units, axes, history and failure handling. Catalog checks passed.",
+      "evidence": [
+        "skills/core/aiverse-math/SKILL.md",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Pure math API without a project resource or remote editing operation.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No scene authoring or editor operation in this mathematical foundation.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new inspectable entity or component.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Archive v1 restores full capacity, rejects truncations and malformed second records without overwriting state.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h",
+        "tests/coordinate_frames_test.cpp",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph or authoring schema.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No allocation per mapping. Binary search over at most 4096 records. Full history round trip and capacity rejection exercised on CPU.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h",
+        "tests/coordinate_frames_test.cpp",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 Debug and optimized UBSan passed. Other platforms untested.",
+      "evidence": [
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses Fixed.cpp, FixedLinear, FixedMatrix, PhysicalUnits and Archive. Standalone CTest build without renderer.",
+      "evidence": [
+        "engine/core/CoordinateFrames.h",
+        "CMakeLists.txt",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Ran two native tests without a game client or GPU.",
+      "evidence": [
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device, object and anisotropic image examples tested with physical lengths and reflected axes.",
+      "evidence": [
+        "skills/core/aiverse-math/SKILL.md",
+        "tests/coordinate_frames_test.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials.",
+      "evidence": [
+        "tests/coordinate_frames_test.cpp",
+        "docs/evidence/coordinate-frames-mac.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Recorded branch, SHA, limitations, evidence and next step.",
+      "evidence": [
+        "docs/agent-handoffs/coordinate-frames-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Documented unit landmarks, bounds, archive ownership and error tolerances.",
+      "evidence": [
+        "skills/core/aiverse-math/SKILL.md",
+        "docs/medical-sdk-plan.md",
+        "engine/core/CoordinateFrames.h"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Nonvisual foundation. Include with the first visible measurement demo.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-math"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/coordinate-frames-mac.json"
+  ]
 }
