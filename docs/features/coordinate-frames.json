@@ -36,6 +36,8 @@
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
     "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
     "docs/features/coordinate-frames.json",
     "docs/medical-sdk-plan.md",
     "engine/core/CoordinateFrames.h",
@@ -153,7 +155,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update.",
+      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update.",
       "evidence": [
         "tests/coordinate_frames_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -172,7 +174,8 @@
         "docs/evidence/medical-patient-vivid-mac.log.txt",
         "docs/evidence/medical-hospital-mac.log.txt",
         "docs/evidence/vivid-portrait-mac.log.txt",
-        "docs/evidence/vivid-shape-mac.log.txt"
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -206,6 +209,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-shape-mac.json"
+    "docs/evidence/vivid-skin-mac.json"
   ]
 }

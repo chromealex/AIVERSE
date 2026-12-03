@@ -3420,3 +3420,113 @@ Evidence and manifest paths
 - docs/features/volume-renderer.json
 - docs/features/volume.json
 - docs/features/xray.json
+
+## 2026-12-04 · VIVID skin generator and portrait library · feature/medical_sdk
+
+Synced origin/main e9002c897 at a0b53ae92. Registration 55ab010b1.
+Implementation e4d70badb4e862c6b73a3205ed2a663e9fdca3d8.
+Optional seeded UV skin layer, bounded layered material and CPU baking, four finishes, ten
+artist tone swatches and fourteen fictional portraits using the existing face and look editors.
+The picker applies individually authored recipes. Region is only a browsing category.
+Locks are shared with random generation. Hair geometry stays with the selected asset.
+
+Evidence in docs/evidence/vivid-skin-host.txt and docs/evidence/vivid-skin-mac.{json,log.txt}.
+Mac arm64 CTest 50/50, web 327/327, Studio Python 55/55, MCP readback and invalid overwrite,
+CPU bake, plugin lifecycle and nine localized site checks passed. Vite warned about large chunks.
+Corrected a TS module name collision, recovered two demo HTML checksums from tracked Git blobs.
+Native WKWebView and Metal on Ada. Fourteen selections, six skin frames, then a corrected Ren
+capture after removing a shoulder intersection and a second skin pass with ten tone swatches.
+Observed slow frames up to 5.11 s during preset changes. Profile material pipeline caching and
+geometry edits before claiming interactive throughput. UV layout, underlying head and hairstyle
+constrain results. Other models and platforms unverified. No new plugin release or site deployment.
+The current external 1.5.1 plugin predates the expanded look fields. MAIN retains the merged Mac gate.
+Next steps include broader source model coverage, switching performance and age-driven shape changes.
+
+Implementation and registration paths
+- apps/studio-web/src/panels/HumanPortraitLibrary.tsx
+- apps/studio-web/src/panels/HumanSkinGenerator.tsx
+- apps/studio-web/src/panels/generated/HumanAppearancePanel.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.css
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/humanCreatorSchema.ts
+- apps/studio-web/src/panels/humanLookSchema.ts
+- apps/studio-web/src/panels/humanPortraitPresets.ts
+- apps/studio-web/src/panels/useHumanLook.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividLibrary.tsx
+- apps/studio-web/tests/vividSkin.tsx
+- docs/agent-handoffs/vivid-skin-initial.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-03-vivid-skin.json
+- docs/devlog/media/2026-12-03-vivid-skin/freckles.png
+- docs/devlog/media/2026-12-03-vivid-skin/matte.png
+- docs/devlog/media/2026-12-03-vivid-skin/natural.png
+- docs/devlog/media/2026-12-03-vivid-skin/radiant.png
+- docs/devlog/media/2026-12-03-vivid-skin/source.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-skin-host.txt
+- docs/evidence/vivid-skin/ama.png
+- docs/evidence/vivid-skin/iris.png
+- docs/evidence/vivid-skin/luca.png
+- docs/evidence/vivid-skin/ren.png
+- docs/evidence/vivid-skin/sol.png
+- docs/evidence/vivid-skin/yuna.png
+- docs/features/vivid-skin.json
+- docs/handoff/studio-html5/vivid-skin.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearance.h
+- engine/character/vivid/HumanAppearanceBake.h
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/human_appearance.cpp
+- tests/vivid/portrait_mcp.py
+Evidence and manifest paths
+- docs/evidence/vivid-skin-mac.json
+- docs/evidence/vivid-skin-mac.log.txt
+- docs/agent-handoffs/vivid.md
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json

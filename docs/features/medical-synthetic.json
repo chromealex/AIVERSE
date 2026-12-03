@@ -24,6 +24,8 @@
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
     "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -228,7 +230,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Detours, conservation, shared arrivals and pixel alignment. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update.",
+      "note": "Detours, conservation, shared arrivals and pixel alignment. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update.",
       "evidence": [
         "tests/modeling/hospital.cpp",
         "tests/modeling/hospital_capture.py",
@@ -236,7 +238,8 @@
         "docs/evidence/medical-hospital-mac.log.txt",
         "docs/evidence/medical-hospital-host.txt",
         "docs/evidence/vivid-portrait-mac.log.txt",
-        "docs/evidence/vivid-shape-mac.log.txt"
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -279,6 +282,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-shape-mac.json"
+    "docs/evidence/vivid-skin-mac.json"
   ]
 }

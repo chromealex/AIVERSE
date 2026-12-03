@@ -47,6 +47,8 @@
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
     "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
     "docs/features/annotate.json",
     "docs/features/checkpoint.json",
     "docs/features/coordinate-frames.json",
@@ -195,7 +197,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio web suite. See logs for counts and skipped checks. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update.",
+      "note": "Focused regression and Studio web suite. See logs for counts and skipped checks. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update.",
       "status": "pass",
       "evidence": [
         "docs/evidence/timeline-mac.log.txt",
@@ -214,7 +216,8 @@
         "docs/evidence/medical-patient-vivid-mac.log.txt",
         "docs/evidence/medical-hospital-mac.log.txt",
         "docs/evidence/vivid-portrait-mac.log.txt",
-        "docs/evidence/vivid-shape-mac.log.txt"
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -258,6 +261,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-shape-mac.json"
+    "docs/evidence/vivid-skin-mac.json"
   ]
 }
