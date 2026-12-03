@@ -1,3 +1,9 @@
 # WebGL terrain, recovery and loading, issue 298
 
 In progress on c6b187f8945b6bdb2fe73ca20b5375c8bbc068aa. Restore the shared boot lifecycle on GPU recreation, validate terrain links during tier selection, use the existing mobile GPU list and move model warmup into map loading. Preserve CSS input coordinates, explicit quality controls, checked buffer creation and native defaults. Verify boot replay, mobile resolution, shader fallback, actual context loss and first map frame on Chrome and physical mobile browsers. No new device support promise.
+
+## Integration d70783cd2a4a73ac791dcd72ba66f34d063084b6
+
+Included in #299. engine/splash/SplashBoot.cpp and SplashScreen.cpp reset prior progress, image cursor, skip and phase on reinitialization. tests/splash/boot_steps.cpp exercises two consecutive device lifecycles. engine/gfx/Gfx.h and gl/GfxGL.cpp allow callers to require a completed link and re-enable anisotropy and parallel compilation per context. engine/view/game/GameTerrainRender.cpp uses that contract in both terrain paths. engine/platform/web/PlatformWeb.cpp keeps CSS coordinates and uses 720 or 540 physical pixels on the short side for coarse touch, with AIVERSE_RENDER_SCALE from 0.25 to 1 and AIVERSE_WEB_MAX_PIXELS as a ceiling. apps/client/ClientLoading.cpp submits model work during map loading even without radius streaming. Outstanding GPU work may still block on draw. No change to saves, simulation or the device support baseline.
+
+git diff --check passed for the stage. Started aiversebuild --target web --config Release --jobs 14 against the installed skirmish template, pack and CMake configuration succeeded. Next check live context loss in Chrome, repeat startup and the Mac suite. Physical phone timing, Safari session exhaustion and the intermittent emulator exit are unverified.
