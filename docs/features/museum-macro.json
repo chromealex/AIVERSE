@@ -204,7 +204,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Repeated binding is byte-identical. Metal rendered all three authored surface classes and recorded draw tiers.",
+      "note": "Verify repeat binding on a fresh export including the separate coastal field. Earlier planter binding was byte-identical. Metal rendered all three authored surface classes and recorded draw tiers.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json"
       ]

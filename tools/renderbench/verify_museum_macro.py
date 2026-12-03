@@ -114,6 +114,13 @@ def verify(scene, captures):
     def digest():
         return [hashlib.sha256(path.read_bytes()).digest() for path in models]
 
+    for model in recipe["models"]:
+        if model.get("id") == "terra-coast":
+            field = json.loads((scene / model["path"]).read_bytes())
+            assert field["scenes"][0]["nodes"], "no coastal grass instances"
+            assert field["materials"][0]["name"] == "TerraWeave Coastal Grass"
+            assert all("aiverseMacro" not in m.get("extras", {}) for m in field["materials"])
+            assert any(mesh.get("extras", {}).get("rtsLods") for mesh in field["meshes"])
     before = digest()
     assets = Path(__file__).resolve().parents[2] / "demos/museum/macro"
     bind_scene(scene, recipe, assets)

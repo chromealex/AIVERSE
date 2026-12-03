@@ -63,6 +63,9 @@ def bind_field(scene, recipe):
     # Viewed from above the roof, the near blades project below a pixel.
     # Start with the exporter's width-compensated middle LOD. Keep the last
     # tier attached to it and discard back faces with inverted sky normals.
+    # The atrium binder recognizes its blade ribbons by material name.
+    # Coastal instances use the exported middle and distant LODs instead.
+    doc["materials"][0]["name"] = "TerraWeave Coastal Grass"
     doc["materials"][0]["doubleSided"] = False
     doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = [.57, .92, .66, 1]
     for i, base in enumerate(bases):

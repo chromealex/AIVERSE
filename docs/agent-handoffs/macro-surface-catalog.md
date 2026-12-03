@@ -47,3 +47,7 @@ aiverse_macro_appearance_shaders_tests passed on the reordered source. No
 binding indices changed. Combined with main 46aa2a080 at 6c1565953b17ea52b69cd3d02fc78065293fe594.
 Linux ARM64 job 144550327689 rejected a missing optional member initializer in
 tests/render/macro_frustum_estimate.cpp. Verify a complete aggregate with warnings as errors.
+
+## 51d7511546be0125f4cad9399835d69c617a42c5
+
+Strict frustum compilation and execution passed with AppleClang and warnings as errors. GCC CI recheck pending. On a fresh 12-patch vegetation export the field built by tools/renderbench/museum_meadow.py retained the planter material name. tools/renderbench/verify_museum_macro.py failed its first rebinding digest, then tried to read atrium UV names from the distant coastal instances. Give that field its own material identity and verify its geometry stays unchanged on repeat binding.
