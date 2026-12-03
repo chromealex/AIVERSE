@@ -8,6 +8,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/site-brandbook-20261203.json",
     "docs/evidence/site-brandbook-20261203.log.txt",
+    "docs/evidence/site-brandbook-museum-20261203.json",
+    "docs/evidence/site-brandbook-museum-20261203.log.txt",
     "docs/evidence/site-brandbook/en1440home.png",
     "docs/evidence/site-brandbook/ru1440brand.png",
     "docs/evidence/site-brandbook/ru390brand.png",
@@ -145,7 +147,7 @@
       "status": "pass",
       "note": "Verified downloads, navigation and archive across nine locales.",
       "evidence": [
-        "docs/evidence/site-brandbook-20261203.json",
+        "docs/evidence/site-brandbook-museum-20261203.json",
         "tests/site_brandbook.py"
       ]
     },
@@ -180,6 +182,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-brandbook-20261203.json"
+    "docs/evidence/site-brandbook-museum-20261203.json"
   ]
 }
