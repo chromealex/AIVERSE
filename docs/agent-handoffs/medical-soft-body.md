@@ -1,0 +1,2 @@
+# Soft Body Lab · stage 7
+Base 861618ecc. Cloth XPBD supports a 2D grid, compliance, pins and rigid primitives, without tetrahedral volume constraints. Box3D supplies transient sphere contact manifolds. Extend cloth with a volumetric presentation mode and share the projection with its offscreen compute counterpart. Medical SDK owns samples, profiles, diagnostics and the disconnected-by-default haptic adapter. Compare drift, stability, divergence, calibration, repeatability and faults only after all three implementations. No matching USB/Bluetooth actuator identified.

@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "tissue",
+  "owner": "physics",
+  "changed_paths": [
+    "engine/cloth/Volume.h",
+    "tools/medical-sdk/SoftBody.cpp",
+    "apps/studio-web/src/medical-sdk/SoftBodyLab.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verify after implementing the entire Soft Body Lab stage.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
