@@ -903,6 +903,13 @@ void caveGraphCaptureWorkflow() {
         edited.set("nodes",Json::parse(R"([{"id":"input","op":"input","position":[10,20]}])"));
         Json save=Json::object();save.set("name",Json::string("guarded"));save.set("graph",edited);
         const auto projectPath=session.workspace().project.dir;
+        Json inspector=Json::parse(R"({"op":"modeling_inspector_preview","params":{"document":{"version":1,"nodes":[{"id":"cube","geometry":{"kind":"box"}}]}}})");
+        inspector.set("expectedProject",Json::string(projectPath));
+        const auto inspected=call("studio.op",inspector);
+        AIVERSE_TEST_CHECK(!inspected.has("error") && !inspected["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(inspected["result"]["result"]["parts"][0].getBool("closed"));
+        inspector.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",inspector).has("error"));
         Json seriesRequest=Json::parse(R"({"op":"time_series_preview","params":{"recording":"AITS1\n@ path camera mm 0 10\n0 65536\n"}})");
         seriesRequest.set("expectedProject",Json::string(projectPath));
         const auto projection=call("studio.op",seriesRequest);

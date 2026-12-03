@@ -1,0 +1,1 @@
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"count":32,"min":8}}

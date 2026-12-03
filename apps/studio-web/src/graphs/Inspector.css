@@ -1,0 +1,26 @@
+.model-inspector { container-type:inline-size; overflow:auto; min-height:16rem; flex:1 1 auto; padding:var(--au-space-3); }
+.model-inspector .inspect-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(17rem,32%); gap:var(--au-space-4); }
+.model-inspector .inspect-stage { position:relative; aspect-ratio:1; width:min(100%,68vh); margin:auto; background:radial-gradient(ellipse,var(--au-panel-raised),var(--au-canvas)); border:1px solid var(--au-line); border-radius:var(--studio-radius); }
+.inspect-stage canvas,.inspect-stage svg { position:absolute; inset:0; width:100%; height:100%; }
+.inspect-stage canvas { cursor:crosshair; }
+.inspect-stage svg { pointer-events:none; overflow:hidden; }
+.inspect-stage text { paint-order:stroke; stroke:var(--au-canvas); stroke-width:4; font:600 15px var(--studio-font); }
+.model-inspector .au-row { flex-wrap:wrap; gap:var(--au-space-2); }
+.model-inspector label { display:flex; align-items:center; gap:var(--au-space-2); min-width:0; color:var(--au-text-soft); }
+.model-inspector input,.model-inspector select { min-width:0; max-width:100%; flex:1; }
+.model-inspector input[type=range] { accent-color:var(--au-accent); }
+.model-inspector fieldset { min-width:0; display:grid; gap:var(--au-space-2); border:1px solid var(--au-line); border-radius:var(--studio-radius); padding:var(--au-space-3); margin:0; }
+.model-inspector legend { color:var(--au-accent); font-weight:600; padding-inline:var(--au-space-1); }
+.model-inspector output { font-variant-numeric:tabular-nums; line-height:1.6; overflow-wrap:anywhere; }
+.model-inspector .inspect-note { color:var(--au-text-muted); line-height:1.5; margin:0; overflow-wrap:anywhere; }
+@container (max-width: 670px) { .model-inspector .inspect-grid { grid-template-columns:minmax(0,1fr); } }
+
+.model-inspector .medical-field {
+ display:grid; grid-template-columns:5.5rem minmax(0,1fr); align-items:center;
+ min-width:0; gap:var(--medical-field-gap); color:var(--au-text-soft);
+}
+.model-inspector .medical-field input { width:100%; }
+.model-inspector .inspect-plane { container-type:inline-size; }
+@container (max-width: 280px) {
+ .model-inspector .medical-field { grid-template-columns:minmax(0,1fr); }
+}

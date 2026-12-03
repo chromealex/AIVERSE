@@ -2,6 +2,7 @@
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
 #include "tools/modeling/Modeling.h"
+#include "tools/modeling/Inspector.h"
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -124,6 +125,17 @@ void registerModelingOps(Workspace &ws) {
     auto add = [&](const char *name, const char *description, Workspace::OpFn fn) {
         ws.registerOp({name, description, schema, std::move(fn)});
     };
+    add("modeling_inspector_preview",
+        "Inspect document or saved name at clip/time. Returns dimensions, anchored marks, shell styles, "
+        "posed triangles and cut contours/caps. Save document.inspector with modeling_edit.",
+        [&ws,service](const Json& p) {
+            auto doc=p["document"];
+            if (doc.isNull()) doc=read(path(ws,p.getStr("name")))["document"];
+            auto settings=doc["inspector"];
+            doc.erase("inspector");
+            auto built=modeling::build(doc,nullptr,&service->cache);
+            return modeling::inspectModel(*built.model,settings,p);
+        });
     add("model_info",
         "Inspect a type model without requiring a visible Models window; lists nodes, clips, materials and loader "
         "warnings.",

@@ -1,4 +1,5 @@
 #include "Modeling.h"
+#include "Inspector.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Subsurface.h"
 #include <algorithm>
@@ -272,6 +273,7 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         m->meshes.push_back(md);
     }
     m->finalize();
+    if (doc.has("inspector")) inspectModel(*m,doc["inspector"]);
     for (const auto &matrix : m->bindWorld)
         for (float f : matrix.m)
             require(std::isfinite(f) && std::abs(f) <= 1e9f, "hierarchy transform exceeds numeric limits");

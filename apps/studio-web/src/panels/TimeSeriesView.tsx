@@ -1,3 +1,4 @@
+import '../ui/MedicalFields.css';
 import { useEffect, useState } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import type { StudioTimeSeries } from '../types';
@@ -88,7 +89,7 @@ export function TimeSeriesView({projectPath}: {projectPath:string}) {
     } finally { setPending(false); }
   }
   return <StudioSection title="Time series">
-    <div className="au-stack">
+    <div className="medical-fields">
       <small>Paste an AITS1 recording or open a synthetic two-clock example. Gaps stay blank.</small>
       <div className="simulation-profiler-actions">
         <StudioButton disabled={!connected || pending} onClick={()=>void load(example)}>Load example</StudioButton>

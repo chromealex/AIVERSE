@@ -28,3 +28,11 @@ For editable solid models, start with `examples/modeling/volume-csg.json`. In St
 ## Capture an imported model
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.
+
+## 3D Inspector
+
+In Model source graph choose **Create inspector demo**, select Slide and play the sweep.
+Use `modeling_inspector_preview` with a source document or name, clip and time. Read the
+posed dimensions, marks and section geometry. Persist only document.inspector through
+revision-checked modeling_edit, never the sampled triangles. See docs/model-inspector.md
+and apps/studio-web/src/graphs/inspectorDemo.json. Run model_inspector and model_inspector_mcp.

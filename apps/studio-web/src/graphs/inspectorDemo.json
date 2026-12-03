@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "materials": [
+    {"id":"porcelain","color":[0.18,0.58,0.89,1]},
+    {"id":"amber","color":[0.98,0.36,0.09,1]}
+  ],
+  "nodes": [
+    {"id":"Shell","material":"porcelain","geometry":{"kind":"sphere","radius":0.5,"segments":32,"rings":20}},
+    {"id":"Joint","translation":[-0.08,0,0]},
+    {"id":"Core","parent":"Joint","material":"amber","geometry":{"kind":"box","size":[0.32,0.42,0.28]}}
+  ],
+  "clips":[{"id":"Slide","channels":[{"node":"Joint","path":"translation","times":[0,1,2],"values":[[-0.08,0,0],[0.08,0,0],[-0.08,0,0]]}]}],
+  "inspector":{
+    "edges":true,"opacity":{"Shell":0.22},"unit":"mm",
+    "planes":[{"normal":[1,0,0],"offset":0.21,"speed":-0.12}],
+    "marks":[
+      {"kind":"label","text":"Core","anchors":[{"node":"Joint","local":[0,0,0]}]},
+      {"kind":"line","text":"Height","anchors":[{"node":"Joint","local":[0.16,-0.21,0.14]},{"node":"Joint","local":[0.16,0.21,0.14]}]}
+    ]
+  }
+}
