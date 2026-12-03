@@ -1,0 +1,11 @@
+{
+  "sha": "bf75dc1ca618145436900e45d8f036cbfee2a57a",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nctest --test-dir \"$B/main-quick\" -R \"^(world_processes_gamecore_native_test|ecs_nereid_sphere_water_test)$\" --output-on-failure --no-tests=error\n\"$B/apps/studio-native/aiverse_studio_session_tests\" --planet-current\npython3.12 -B tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine \"$PWD\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/planet-drift-final-20261204.log.txt",
+  "sha256": "e1cced9139540e0781e61c0213af567a6a6a9c573834ba4013879810ce6aa8af"
+}
