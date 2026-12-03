@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "coordinate-frames": {"requires": ["physical-units"], "roadmap": {"system": "physics", "id": "coordinate-frames"}, "api_paths": ["engine/core/CoordinateFrames.h"]},
     "physical-units": {"requires": [], "roadmap": {"system": "physics", "id": "physical-units"}, "api_paths": ["engine/core/PhysicalUnits.h"]},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},
     "web-idbfs-flush": {"requires": [], "roadmap": {"system": "build", "id": "web-idbfs-flush"}, "api_paths": []},
