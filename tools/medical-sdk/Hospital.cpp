@@ -3,6 +3,7 @@
 #include "engine/nav/NavMesh.h"
 #include "engine/systems/BuildingCirculationRuntime.h"
 #include <set>
+#include <stdexcept>
 #include <tuple>
 
 namespace aiverse::medical::facility {

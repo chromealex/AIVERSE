@@ -85,3 +85,7 @@ In Modeling → Graph open Soft Body Lab or request anatomy_atlas_preview with s
 ## Motion Lab (optional Medical SDK 1.1)
 
 In Modeling → Graph choose Motion Lab. Call anatomy_atlas_preview with motion:{} for a virtual session. Replay the returned session in motion.session. Set motion.render=false to omit avatar matrices, motion.exportSeries=true for AITS1 instrument channels. Only consume de-identified recordings. Inspect offsetUs, residualUs, missing joints and channel quality. Never substitute zero for an absent force or infer clinical loads. Save raw streams and settings together. See docs/medical-motion.md and tests/modeling/medical_motion.cpp.
+
+## Hospital Lab (optional Medical SDK 1.5)
+
+Use Modeling → Graph → Hospital Lab or anatomy_atlas_preview with hospital:{}. Reuse the returned document with action route, flow, compare (repeats) or capture (tick). The first three return projections of stable room IDs and synthetic arrival journals. Capture returns files as Base64 and metadata with COCO annotations. Check the source tick, viewProjectionRowMajor, ID image and depth before using joint visibility. Use synthetic examples only. Planning widths, scheduled transit, sampled tracks and VIVID reference figures are illustrative. See docs/medical-hospital.md.

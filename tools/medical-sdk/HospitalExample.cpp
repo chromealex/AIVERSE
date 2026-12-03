@@ -17,7 +17,7 @@ Json exampleHospital(){
       ]},
       "flow":{"seed":17,"count":24,"horizon":180,"interval":4,"peakStart":20,"peakEnd":44,
         "service":8,"evacuate":-1,"exit":"entry","origin":"entry","destination":"imaging","appointments":[]},
-      "camera":{"width":320,"height":240,"eye":[6,9,13],"target":[6,1,4],"fov":55,"variation":0}
+      "camera":{"width":320,"height":240,"eye":[6,3.8,8],"target":[6,1,2],"fov":56,"variation":0,"floor":0,"occluders":[]}
     })FAC");
     auto& layout=doc.member("layout");
     const char* ids[]={"entry","hall","east","west","waiting","supply","ward","upper","imaging","therapy","office","store"};
@@ -49,11 +49,27 @@ Json hospital(const Json& request){
     require(request.isObject(),"Expected facility request");
     auto doc=request.has("document")?request["document"]:exampleHospital();
     integer(doc["version"],1,1);
+    label(doc["layout"]["name"],160);
+    count(doc["layout"]["resources"],0,128);
+    const auto& camera=doc["camera"];
+    for(auto key:{"eye","target"}){
+        count(camera[key],3,3);
+        for(const auto& v:camera[key].items())require(v.isNumber()&&std::abs(v.toDouble())<=500,"Invalid camera vector");
+    }
+    integer(camera["width"],64,640);integer(camera["height"],64,480);
+    integer(camera["floor"],0,7);integer(camera["variation"],0,1000000);integer(camera["fov"],15,110);
+    const facility::Stream stream(doc["flow"]);
+    facility::Layout layout(doc["layout"]);
+    for(auto id:{stream.origin,stream.destination,stream.exit})layout.room(Json::string(id));
+    require(stream.origin!=stream.destination,"Origin and destination must differ");
+    for(const auto& r:doc["layout"]["resources"].items()){
+        label(r["id"],48);layout.room(r["room"]);label(r["kind"],32);
+        require(integer(r["start"],0,3600)<integer(r["end"],1,7200),"Invalid shift range");
+    }
     auto out=Json::object();
     out.set("route",hospitalRoute(doc["layout"],request.has("journey")?request["journey"]:doc["journey"]));
     const auto action=request.getStr("action","route");
     if(action=="flow"){
-        facility::Stream stream(doc["flow"]);
         int t=request.has("tick")?integer(request["tick"],0,stream.horizon):stream.horizon;
         auto run=facility::simulate(doc["layout"],stream,t,true);
         run.report.set("arrivals",stream.journal());

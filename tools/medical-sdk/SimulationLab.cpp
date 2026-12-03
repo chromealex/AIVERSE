@@ -2,7 +2,6 @@
 #include "PatientFields.h"
 #include "engine/core/Hash.h"
 #include <algorithm>
-#include <set>
 
 namespace aiverse::medical {
 using namespace fields;

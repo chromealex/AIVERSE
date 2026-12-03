@@ -3679,7 +3679,7 @@ if(AIVERSE_BUILD_MEDICAL_SDK AND TARGET aiverse_editor_core)
     target_sources(aiverse_medical_core PRIVATE tools/medical-sdk/SoftBody.cpp tools/medical-sdk/Haptic.cpp
         tools/medical-sdk/Patient.cpp tools/medical-sdk/PatientSignals.cpp
         tools/medical-sdk/Hospital.cpp tools/medical-sdk/HospitalExample.cpp
-        tools/medical-sdk/FacilityFlow.cpp tools/medical-sdk/SimulationLab.cpp)
+        tools/medical-sdk/FacilityFlow.cpp tools/medical-sdk/SimulationLab.cpp tools/medical-sdk/Synthetic.cpp)
     target_link_libraries(aiverse_medical_core PRIVATE AIVERSE::lib_navmesh AIVERSE::lib_reservations)
     target_link_libraries(aiverse_medical_core PRIVATE AIVERSE::lib_narrative_graphs AIVERSE::lib_lip_sync)
     target_link_libraries(aiverse_medical_core PRIVATE AIVERSE::vivid_human AIVERSE::MotionWeave AIVERSE::cloth box3d::box3d)

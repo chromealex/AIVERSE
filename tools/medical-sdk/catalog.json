@@ -3,10 +3,10 @@
   "abi": "aiverse-medical-1",
   "builds": {
     "darwin-arm64": {
-      "version": "1.4.0",
+      "version": "1.5.0",
       "archive": "MedicalSDK-macOS-arm64.zip",
-      "size": 7942415,
-      "sha256": "f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f"
+      "size": 8326802,
+      "sha256": "c3957b330c637e8bc5c6309afd2a5156afd6d980659972b205246800091c44d8"
     }
   }
 }

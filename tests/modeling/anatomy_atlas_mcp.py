@@ -30,6 +30,12 @@ with tempfile.TemporaryDirectory() as tmp:
     facility, bad_facility = calls(project, [{"hospital": {}}, {"hospital": {"document": {}}}])
     assert isinstance(bad_facility, str) and facility["route"]["reachable"]
     site = facility["document"]
+    from hospital_capture import check_capture
+    check_capture(calls, project, site)
+    flow, lab = calls(project, [{"hospital": {"action": "flow", "tick": 6}},
+                                {"hospital": {"action": "compare", "repeats": 2}}])
+    assert flow["flow"]["tick"] == 6 and len(lab["lab"]["layouts"]) == 10
+    assert flow["flow"]["arrivals"] == lab["lab"]["streams"][0]["arrivals"]
     for edge in site["layout"]["edges"]:
         if edge["kind"] == "lift":
             edge["closed"] = True

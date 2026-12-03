@@ -1,0 +1,18 @@
+.hospital-lab fieldset { border:0; padding:0; margin:0; min-width:0; }
+.hospital-lab .clinical-body { margin-block:10px; }
+.hospital-lab .clinical-content { align-content:start; gap:14px; }
+.hospital-lab label { display:grid; min-width:0; gap:8px; }
+.hospital-lab :is(button,input,select,textarea) { min-width:0; max-width:100%; }
+.hospital-lab button { white-space:normal; overflow-wrap:anywhere; min-height:34px; height:auto; }
+.hospital-lab :is(input,select,textarea) { width:100%; accent-color:var(--au-accent); }
+.hospital-lab .hs-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.hospital-lab .hs-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,114px),1fr)); gap:12px; }
+.hospital-lab button[aria-pressed=true] { background:var(--au-active); color:var(--au-accent); }
+.hospital-lab :is(strong,a) { color:var(--au-accent); }
+.hospital-lab small { color:var(--au-text-muted); }
+.hospital-lab .hs-card { padding:12px; background:var(--au-panel-raised); border-radius:8px; }
+.hospital-lab .hs-map { width:100%; min-width:0; max-height:49vh; background:var(--au-canvas); border-radius:10px; }
+.hospital-lab .hs-wait { color:var(--au-warning); }
+.hospital-lab .hs-card svg { width:100%; max-height:20vh; }
+.hospital-lab .clinical-timeline input { flex:1 1 10rem; }
+.hospital-lab textarea { font-family:monospace; resize:vertical; }

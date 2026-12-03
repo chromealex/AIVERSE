@@ -1,4 +1,5 @@
 #include "VolumeRenderer.h"
+#include "ProjectionSamples.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -75,29 +76,12 @@ void rasterize(const Surface& surface,const Image& image,std::vector<Hit>& pixel
         require(finite(screen)&&length(screen)<1e8f,"Invalid projected vertex");
         return screen;
     };
-    auto edge=[](V a,V b,V p){return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);};
-    const int last=int(image.side)-1;
-    for (size_t i=0;i<mesh.indices.size();i+=3) {
+    for(size_t i=0;i<mesh.indices.size();i+=3){
         V a=vertex(mesh.indices[i]),b=vertex(mesh.indices[i+1]),c=vertex(mesh.indices[i+2]);
-        float area=edge(a,b,c);
-        if (std::abs(area)<1e-7f) continue;
-        int xmax=std::min(last,int(std::ceil(std::max({a.x,b.x,c.x}))));
-        int ymax=std::min(last,int(std::ceil(std::max({a.y,b.y,c.y}))));
-        const int ymin=std::max(0,int(std::floor(std::min({a.y,b.y,c.y}))));
-        const int xmin=std::max(0,int(std::floor(std::min({a.x,b.x,c.x}))));
-        if (ymin>ymax || xmin>xmax) continue;
-        const uint64_t work=uint64_t(ymax-ymin+1)*(xmax-xmin+1);
-        require(work<=budget,"Mesh overlay exceeds projection budget");
-        budget-=work;
-        for (int y=ymin;y<=ymax;++y)
-            for (int x=xmin;x<=xmax;++x) {
-                V p{float(x),float(y),0};
-                float u=edge(b,c,p)/area,v=edge(c,a,p)/area,w=1-u-v;
-                if (std::min({u,v,w})<0) continue;
-                auto& pixel=pixels[y*image.side+x];
-                float depth=u*a.z+v*b.z+w*c.z;
-                if (depth<pixel.depth) pixel={depth,surface.color};
-            }
+        triangleSamples(a,b,c,int(image.side),int(image.side),budget,[&](int index,float depth){
+            auto& pixel=pixels[index];
+            if(depth<pixel.depth)pixel={depth,surface.color};
+        });
     }
 }
 } // namespace

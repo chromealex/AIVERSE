@@ -939,7 +939,7 @@
         "Делить экран между игроками или камерами, у каждой — свои постэффекты и видимые слои."
       ],
       "roadmap": [
-        {"id": "medical-synthetic", "status": "in-progress", "title": "Синхронные кадры и разметка для исследований", "titleEn": "Synchronized research frames and annotations", "target": null},
+        {"id": "medical-synthetic", "status": "done", "title": "Синхронные кадры и разметка для исследований", "titleEn": "Synchronized research frames and annotations", "date": "2026-12-03"},
         {
           "status": "done",
           "date": "2026-11-24",
@@ -2545,9 +2545,9 @@
       "nameEn": "Roads and the city",
       "doc": "docs/city-planner.md",
       "roadmap": [
-        {"id": "simulation-lab", "status": "in-progress", "title": "Сравнение планировок на общих потоках", "titleEn": "Layout comparison with shared arrivals", "target": null},
-        {"id": "hospital-flow", "status": "in-progress", "title": "Очереди, смены и резервирование ресурсов", "titleEn": "Queues, shifts and resource bookings", "target": null},
-        {"id": "hospital", "status": "in-progress", "title": "Маршруты и доступность в больнице", "titleEn": "Hospital routes and accessibility", "target": null},
+        {"id": "simulation-lab", "status": "done", "title": "Сравнение планировок на общих потоках", "titleEn": "Layout comparison with shared arrivals", "date": "2026-12-03"},
+        {"id": "hospital-flow", "status": "done", "title": "Очереди, смены и резервирование ресурсов", "titleEn": "Queues, shifts and resource bookings", "date": "2026-12-03"},
+        {"id": "hospital", "status": "done", "title": "Маршруты и доступность в больнице", "titleEn": "Hospital routes and accessibility", "date": "2026-12-03"},
         {
           "status": "done",
           "title": "Стили построек: здания в сеттинге из файла стиля (первый — sci-fi в духе RTS)",

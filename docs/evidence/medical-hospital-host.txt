@@ -1,0 +1,21 @@
+Medical SDK 1.5.0 | Hospital Lab | 2026-12-03
+macOS 15.6 arm64, Apple M3 Ultra, 96 GiB unified memory. Isolated plugin home on KINGSTON.
+All four parts of stage 9 were developed before testing.
+cmake --build "$B/debug" --target aiverse_hospital_test aiverse_medical_sdk --parallel 6
+/usr/bin/time -l ./aiverse_hospital_test
+First priority assertion conflated 10 s exclusive lift boarding with 5 s service. Split the fixture to check both.
+A subsequent native run took 0.46 s elapsed, 14729216 bytes maximum RSS for the entire executable.
+Included accessible detour, blocked access, shifts, evacuation and 10 distinct placements x 2 common arrival logs,
+deterministic replay and a peak of 1000 simultaneous arrivals with 999 waiting. No real-time FPS inference.
+Signed the stripped module ad hoc and verified it with codesign --verify.
+Installed 1.4.0 then updated to 1.5.0 through manager.py with a local catalog.
+tests/modeling/anatomy_atlas_mcp.py using installed module and native MCP
+SYNTHETIC 11 visible joints, 564 person pixels, PNG/EXR/COCO alignment verified
+Atlas discovery, bilingual lookup, visibility, rig, VITAL, invalid progress and exam reopen passed
+Studio --dev WKWebView with tests/hospitalLab.tsx using the fixture project and installed module
+PASS {"gap":8,"widths":[1180,300,240],"tabs":5}
+Playwright Chrome with real plugin and local MCP bridge, route closure, undo, flow, comparison, capture
+Save all channels downloaded frame-6.json without an error. Native WebView download support unverified.
+Screenshots in docs/devlog/media/2026-12-03-world-medical-hospital/.
+Reference VIVID geometry, CPU rasterization, simulated movement and illustrative clearances.
+No real patient data or equipment control. No clinical or building safety validation.

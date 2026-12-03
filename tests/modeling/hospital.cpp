@@ -60,6 +60,11 @@ static void flow(){
         {"tick":0,"priority":0,"mode":"walk","duration":5},
         {"tick":0,"priority":9,"mode":"walk","duration":5}])"));
     auto run=[&]{return facility::simulate(doc["layout"],facility::Stream(settings),10,true).report;};
+    // The east lift is exclusive for ten ticks. First verify priority at
+    // boarding, then isolate the service queue by routing both via stairs.
+    auto lift=run();
+    AIVERSE_TEST_CHECK(lift["people"][1].getInt("serviceStart")+10==lift["people"][0].getInt("serviceStart"));
+    byId(doc.member("layout").member("edges"),"east-lift").set("closed",Json::fromBool(true));
     auto report=run();
     AIVERSE_TEST_CHECK(report==run()&&report.getInt("finished")==2&&report.getInt("held")==0);
     AIVERSE_TEST_CHECK(report["people"][1].getInt("serviceStart")+5==report["people"][0].getInt("serviceStart"));

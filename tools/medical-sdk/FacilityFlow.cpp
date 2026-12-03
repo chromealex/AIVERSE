@@ -235,12 +235,17 @@ Run simulate(const Json& layout,const Stream& stream,int sampleTick,bool detail)
             if(v.state==Waiting&&t<stream.horizon){++v.wait;++totalWait;}
             if(v.state!=Waiting&&v.state!=Moving&&v.state!=Serving&&v.state!=Blocked)continue;
             if(t<stream.horizon)++heat[v.room];
-            if(!detail||(t!=sampleTick&&i>=32))continue;
+            if(!detail||t>sampleTick)continue;
             const auto& a=site.rooms[v.room];const auto& b=site.rooms[v.next<0?v.room:v.next];
             auto lerp=[&](int x,int y){return v.next<0?x:x+(y-x)*(t-v.started)/(v.until-v.started);};
             int x=lerp(a.cx(),b.cx()),y=lerp(a.height(),b.height()),z=lerp(a.cz(),b.cz());
+            // Local offsets distinguish occupants of the same planning bay.
+            // Apply once, before both trajectory sampling and frame publication.
+            const int slot=(v.id-1)%9;
+            x+=((slot+1)%3-1)*85;
+            z+=((slot/3+1)%3-1)*85;
             if(t==sampleTick)output.frame.push_back({v.id,stream.arrivals[i].mode,x,y,z,b.cx()-a.cx(),b.cz()-a.cz()});
-            if(i<32&&t<=sampleTick&&(t==sampleTick||t%std::max(1,sampleTick/100)==0)){
+            if(t==sampleTick||t==stream.arrivals[i].tick||t%std::max(1,sampleTick/std::max(1,4000/n))==0){
                 auto p=Json::array();for(int value:{v.id,t,x,y,z})p.push(num(value));tracks.push(std::move(p));
             }
         }

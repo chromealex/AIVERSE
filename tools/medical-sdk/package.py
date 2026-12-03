@@ -11,7 +11,7 @@ import zipfile
 
 ID = "medical-sdk"
 ABI = "aiverse-medical-1"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 TARGET = platform.system().lower() + "-" + platform.machine().lower()
 FILES = {"medical.module": 256 << 20, "panel.js": 4 << 20, "panel.css": 1 << 20, "NOTICE.md": 65536}
 
