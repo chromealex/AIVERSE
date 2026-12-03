@@ -27,6 +27,7 @@
     "rt-dynamic-geometry": {"requires": ["rt-accel"], "roadmap": {"system": "render", "id": "rt-dynamic-geometry"}, "api_paths": ["engine/render/RtScene.h", "engine/render/RtDeform.h", "engine/render/Renderer3D.h"]},
     "rt-reflections": {"requires": ["rt-accel", "rt-materials-gbuffer"], "roadmap": {"system": "render", "id": "rt-reflections"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/RtReflectionComposite.h", "engine/render/PrismaData.h", "engine/render/Renderer3D.h"]},
     "impostor-mask-authoring": {"requires": [], "roadmap": {"system": "strata", "id": "impostor-mask-authoring"}, "api_paths": ["engine/render/ImpostorMaskBounds.h", "tools/modeling/SurfaceProxy.h"]},
+    "museum-oak-moss": {"requires": ["arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-oak-moss"}, "api_paths": []},
     "arbor-bark-specimens": {"requires": [], "roadmap": {"system": "terraweave", "id": "arbor-bark-specimens"}, "api_paths": []},
     "terraweave-arbor-shoots": {"requires": [], "roadmap": {"system": "terraweave", "id": "terraweave-arbor-shoots"}, "api_paths": ["engine/world/TerraWeaveArborShoots.h"]},
     "terraweave-impostor-contour": {"requires": ["impostor-mask-authoring"], "roadmap": {"system": "terraweave", "id": "terraweave-impostor-contour"}, "api_paths": ["engine/render/TerraWeaveImpostorAtlas.h", "engine/render/TerraWeaveForestAdapter.h"]},
