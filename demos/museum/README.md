@@ -322,3 +322,11 @@ Cross-Origin-Embedder-Policy set to require-corp for the worker threads.
 
 Serve the generated museum-chunks directory beside the player. Its hash-named
 directories hold the original range models, fetched when the range cell becomes wanted.
+
+### Tree close-ups
+
+The museum staging command accepts `--tree-species` with a species from the TerraWeave catalog.
+Oak remains the default when available. Spruce, pine, fir and larch retain needle cross sections.
+Oak, maple, birch, apple, willow and poplar use the profile's blade contour.
+Near groups use relief, distant groups share the same pigment, normal and transmission maps without MACRO.
+Bark uses the corresponding wood profile. The three moss colonies belong to the museum oak.

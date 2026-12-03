@@ -27,6 +27,7 @@ def main():
     ap.add_argument("source")
     ap.add_argument("--time-of-day", default="")
     ap.add_argument("--font", default="")
+    ap.add_argument("--tree-species", help="TerraWeave species present in the scene catalog")
     args = ap.parse_args()
     scene = args.scene
     path = os.path.join(scene, "scene.json")
@@ -43,31 +44,47 @@ def main():
             print("terra catalog keys:", list(cat)[:12])
         grass = [f for f in files if "grass" in f.lower()]
         trees = [f for f in files if f not in grass]
-        pick = None
-        for entry in (cat.get("prototypes") or cat.get("trees") or []):
-            if isinstance(entry, dict) and str(entry.get("species", entry.get("kind", ""))).lower() in ("oak", "maple", "willow"):
-                pick = entry.get("file") or entry.get("model") or entry.get("path")
-                break
-        pick = pick or (trees[0] if trees else None)
+        from terra_tree_materials import TREE_PROFILES
+        candidates = {}
+        for entry in (cat.get("prototypes") or []) + (cat.get("trees") or []):
+            if isinstance(entry, dict):
+                name = entry.get("file") or entry.get("model") or entry.get("path")
+                if name in trees:
+                    candidates[name] = entry
+        def kind(name):
+            entry = candidates.get(name, {})
+            return str(entry.get("species") or entry.get("kind", "")).lower()
+        by_species = {}
+        for name in candidates:
+            by_species.setdefault(kind(name), name)
+        if args.tree_species:
+            if args.tree_species not in TREE_PROFILES or args.tree_species not in by_species:
+                ap.error("Tree species missing from the TerraWeave registry or scene catalog")
+            pick = by_species[args.tree_species]
+        else:
+            pick = next((by_species[k] for k in ("oak", "maple", "willow", *TREE_PROFILES)
+                         if k in by_species), trees[0] if trees else None)
         print("terra files:", files[:40])
         print("tree:", pick, "grass:", grass)
         if pick:   # the mature oak is ~25 m wide: scale it to fit inside the ramp (radius 8 m)
             models.append({"id": "terra-tree", "path": "terra/" + pick, "translation": [0, 0.3, 0], "scale": 0.58, "bake": False})
             # Walk mode: the same oak grows, ages and dies from the bottom bar (apps/renderbench/WalkTree.h);
             # its trunk and low limbs collide. Seed and species come from the exporter catalog.
-            entry = next((e for e in (cat.get("trees") or []) if isinstance(e, dict) and e.get("file") == pick), {})
-            s.setdefault("walk", {})["tree"] = {"asset": "terra/" + pick, "preset": str(entry.get("kind", "oak")),
+            entry = candidates.get(pick, {})
+            species = kind(pick)
+            s.setdefault("walk", {})["tree"] = {"asset": "terra/" + pick, "preset": species or "oak",
                 "seed": str(entry.get("seed", "2718")), "scale": 0.58, "translation": [0, 0.3, 0],
                 "matureTicks": 100, "lifespanTicks": 400, "maxAgeTicks": 500, "ageTicks": 100, "keys": 44,
                 "ticksPerSecond": 25, "collider": {"minRadiusCm": 4, "maxLowestPointCm": 1200}}
-            if entry.get("kind") == "oak":
-                from museum_oak import export_oak
-                export_oak(Path(scene) / "oak")
-                models[-1].update(path="oak/oak.gltf", scale=1.0)
-                # The native TAR3 oak is baked at age 55, with seed 2718.
-                s["walk"]["tree"].update(asset="oak/oak.gltf", scale=1.0, seed="2718",
+            if species in TREE_PROFILES:
+                from museum_oak import export_tree
+                export_tree(Path(scene) / species, species)
+                asset = f"{species}/{species}.gltf"
+                models[-1].update(path=asset, scale=1.0)
+                # The native TAR3 tree is baked at age 55, with seed 2718.
+                s["walk"]["tree"].update(asset=asset, scale=1.0, seed="2718",
                                          ageTicks=55, authoredAgeTicks=55,
-                                         growthFoliageMaterial="Terra_oak_Sprays")
+                                         growthFoliageMaterial=f"Terra_{species}_Sprays")
         offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
         for g in grass:
             models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})

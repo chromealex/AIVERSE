@@ -1,4 +1,4 @@
-"""Export the connected TerraWeave oak for the museum's mature canopy."""
+"""Export the connected TerraWeave trees for the museum's mature canopy."""
 import copy
 import json
 from pathlib import Path
@@ -47,41 +47,50 @@ def displace_bark(mesh, height_path, bound):
 
 
 def export_oak(directory):
+    return export_tree(directory, "oak")
+
+
+def export_tree(directory, species):
     from museum_showcase import Scene
     from arbor_moss import add_moss, tint_fissures
-    from terra_apple_geometry import load_terra_tree, ROLES, native_tree, textured_oak_blades
+    from terra_apple_geometry import load_terra_tree, ROLES, native_tree, textured_tree_blades
     from terra_tree_materials import TREE_PROFILES, leaf_half_width
     from terra_bark_material import BARK_TILE, build_shoot_materials
     from terra_tree_materials import build_terra_tree_materials, build_terra_sprig_material
 
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    output = directory / "oak.gltf"
-    policy = directory / "oak.gltf.batching.json"
+    output = directory / f"{species}.gltf"
+    policy = directory / f"{species}.gltf.batching.json"
     metadata = directory / "metrics.json"
     modules = Path(__file__).parent
-    sources = [Path(__file__), modules / "assets/terra-oak-2718.bin.gz",
+    sources = [Path(__file__), modules / f"assets/terra-{species}-2718.bin.gz", modules / "macro_tree_materials.py",
                modules / "terra_apple_geometry.py", modules / "terra_tree_materials.py",
                modules / "terra_bark_material.py", modules / "arbor_moss.py", modules / "bark_specimens.py"]
     if policy.exists() and output.exists() and metadata.exists() and output.with_suffix(".bin").exists():
         if all(source.stat().st_mtime < metadata.stat().st_mtime for source in sources):
             doc = json.loads(output.read_bytes())
             cached = json.loads(metadata.read_bytes())
-            if cached.get("moss") and all((directory / image["uri"]).is_file() for image in doc["images"]):
+            if cached.get("species") == species and all((directory / image["uri"]).is_file() for image in doc["images"]):
                 return cached
     from terra_apple_geometry import separate_oak_blades
-    rows = separate_oak_blades(native_tree("oak")[4])
-    tree = load_terra_tree("oak", detail="textured", oak_rows=rows)
+    profile = TREE_PROFILES[species]
+    rows = native_tree(species)[4]
+    if species == "oak":
+        rows = separate_oak_blades(rows)
+        tree = load_terra_tree(species, detail="textured", oak_rows=rows)
+    else:
+        tree = load_terra_tree(species, detail="canopy")
     scene = Scene()
-    bark_tile = (.72, .90)
-    scene.materials.extend(build_terra_tree_materials(directory, scene.tex, "oak", bark_tile=bark_tile))
-    scene.materials.extend(build_shoot_materials(directory, scene.tex, "oak"))
+    bark_tile = (.72, .90) if species == "oak" else None
+    scene.materials.extend(build_terra_tree_materials(directory, scene.tex, species, bark_tile=bark_tile))
+    scene.materials.extend(build_shoot_materials(directory, scene.tex, species))
 
     def add(name, part, faces, material):
         vertices, local = np.unique(faces, return_inverse=True)
         mesh = SimpleNamespace(p=part["position"][vertices], n=part["normal"][vertices],
                                uv=part["uv"][vertices], i=local.reshape(-1).tolist())
-        if material == 0:
+        if material == 0 and bark_tile:
             # Only mature wood uses the wider scan. Young bark retains its
             # native metric chart, even at a junction with a larger branch.
             mesh.uv *= np.asarray(BARK_TILE) / np.asarray(bark_tile)
@@ -92,7 +101,7 @@ def export_oak(directory):
 
     for stage in np.unique(tree["barkStage"]):
         faces = tree["bark"]["indices"][tree["barkStage"] == stage]
-        add(f"Oak wood {stage}", tree["bark"], faces, 0 if stage == 0 else int(stage) + len(ROLES))
+        add(f"{species.title()} wood {stage}", tree["bark"], faces, 0 if stage == 0 else int(stage) + len(ROLES))
     # Bound each native LOD decision to a spatial group of shoots. A single
     # canopy-sized bound would retain the finest level across the atrium.
     lods = []
@@ -117,22 +126,30 @@ def export_oak(directory):
         _, groups = np.unique(cells, axis=0, return_inverse=True)
         for group_id in np.unique(groups):
             members = np.flatnonzero(groups.ravel() == group_id)
-            fine = textured_oak_blades(None, selected[members], TREE_PROFILES["oak"],
-                                       leaf_half_width, close=True)
             name = f"{role}-{group_id}"
             base = len(scene.objects)
-            mesh = SimpleNamespace(p=fine["position"], n=fine["normal"], uv=fine["uv"],
-                                   i=fine["indices"].reshape(-1).tolist())
-            scene.add(name, mesh, index)
+            if profile.needle:
+                # Preserve the closed, species-specific cross section. The near
+                # material adds fine relief without flattening needles to cards.
+                add(name, coarse, faces[members], index)
+            else:
+                fine = textured_tree_blades(None, selected[members], profile,
+                                            leaf_half_width, species=species, close=True)
+                mesh = SimpleNamespace(p=fine["position"], n=fine["normal"], uv=fine["uv"],
+                                       i=fine["indices"].reshape(-1).tolist())
+                scene.add(name, mesh, index)
+            positions = coarse["position"][faces[members].ravel()]
             add(name + "-far", coarse, faces[members], far_material)
-            diameter = float(np.linalg.norm(np.ptp(mesh.p, axis=0)))
+            diameter = float(np.linalg.norm(np.ptp(positions, axis=0)))
             lods.append((base, max(48., diameter * 2800.)))
-    scene.materials.append(build_terra_sprig_material(directory, scene.tex, "oak"))
-    wood = next(mesh for name, mesh, *_ in scene.objects if name == "Oak wood 0")
-    tint_fissures(wood, directory / "textures/terra_oak_bark_height.png")
-    moss_chains, moss = add_moss(scene, wood, [
-        ("cushion", (-.038, .788), 2718), ("creeping", (-.006, .827), 2731),
-        ("turf", (.022, .785), 2777)])
+    scene.materials.append(build_terra_sprig_material(directory, scene.tex, species))
+    moss_chains, moss = [], {}
+    if species == "oak":
+        wood = next(mesh for name, mesh, *_ in scene.objects if name == "Oak wood 0")
+        tint_fissures(wood, directory / "textures/terra_oak_bark_height.png")
+        moss_chains, moss = add_moss(scene, wood, [
+            ("cushion", (-.038, .788), 2718), ("creeping", (-.006, .827), 2731),
+            ("turf", (.022, .785), 2777)])
     scene.write(output)
     doc = json.loads(output.read_bytes())
     hidden = set()
@@ -147,7 +164,7 @@ def export_oak(directory):
     output.write_text(json.dumps(doc, separators=(",", ":")))
     near_triangles = sum(doc["accessors"][prim["indices"]]["count"] // 3
                          for node in doc["nodes"] for prim in doc["meshes"][node["mesh"]]["primitives"])
-    result = dict(moss=moss, lodGroups=len(lods), leaves=tree["leafCount"], shoots=tree["shootCount"],
+    result = dict(species=species, moss=moss, lodGroups=len(lods), leaves=tree["leafCount"], shoots=tree["shootCount"],
                   triangles=near_triangles, distantTriangles=tree["triangles"] + sum(m["triangles"][-1] for m in moss.values()), cameras=tree["cameras"])
     policy.write_text(json.dumps({"independentShadowLod": True}) + "\n")
     metadata.write_text(json.dumps(result))

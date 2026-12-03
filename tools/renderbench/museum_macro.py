@@ -519,7 +519,7 @@ def canopy_scene(recipe):
 
 
 def bind_scene(scene, recipe, assets):
-    if any(m.get("path") == "oak/oak.gltf" for m in recipe["models"]):
+    if any(m.get("id") == "terra-tree" and not m.get("path", "").startswith("terra/") for m in recipe["models"]):
         configure_canopy_lod(recipe)
     primary = scene / recipe["model"]
     if primary.suffix == ".gltf" and bind_model(primary, assets):

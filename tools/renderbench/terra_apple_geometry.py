@@ -530,7 +530,7 @@ def compact_blades(part, rows, species, profile, envelope, dense):
     return start,nv
 
 
-def textured_oak_blades(part, rows, profile, envelope, *, close=False):
+def textured_tree_blades(part, rows, profile, envelope, *, species="oak", close=False):
     """One curved textured surface per native leaf. MACRO fades relief by pixel footprint."""
     from terra_tree_materials import leaf_edge_station
     # Sample each sinus and both shoulders. Keep the opaque silhouette for
@@ -540,10 +540,10 @@ def textured_oak_blades(part, rows, profile, envelope, *, close=False):
     if close:
         # Cosine spacing closes the tip smoothly. Extra samples around the
         # five sinuses follow the same envelope as the distant texture chart.
-        t = .5 - .5*np.cos(np.linspace(0., np.pi, 105))
+        t = .5 - .5*np.cos(np.linspace(0., np.pi, 105 if species in ("oak", "maple") else 65))
         t[-1] = .99999
-    span = np.r_[.032, np.maximum(.032*(1.-t)**2, envelope("oak", t))]
-    station = t + .62 * (leaf_edge_station("oak", t) - t)
+    span = np.r_[.032, np.maximum(.032*(1.-t)**2, envelope(species, t))]
+    station = t + (.12 if species == "maple" else .62) * (leaf_edge_station(species, t) - t)
     axis = unit(rows["forward"].astype(float))
     side = unit(rows["side"].astype(float))
     normal = unit(np.cross(side, axis))
@@ -738,7 +738,7 @@ def load_terra_tree(species="apple", *, detail="hero", oak_rows=None):
         coarse=np.flatnonzero((variants==variant)&~fine)
         if len(coarse):
             if textured:
-                start,nv=textured_oak_blades(part,rows[coarse],profile,envelope)
+                start,nv=textured_tree_blades(part,rows[coarse],profile,envelope)
             elif species in ("spruce","pine","fir"):
                 start,nv=compact_conifer_needles(part,rows[coarse],species)
             else:
