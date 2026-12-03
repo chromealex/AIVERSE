@@ -225,3 +225,6 @@ On 9eb3242c1dfc019f97cd320573cba6170e90e95c the fresh botanical export includes 
 
 ### Linux build blockers, Dec 3
 At 8aa633b9188525a0be8364e56fc4735734afe057, Actions run 47166304849 failed in GCC x64 job 144467425942 and ARM64 job 144467426034 on the optional rectangle copy in engine/render/TerrainControlFarPages.h. Clang job 144467426019 found an ambiguous Primitive in tests/render/strata_vulkan_kernel.cpp. Keep full warning flags and all tests. Verify no-change, delta and invalidation behaviour and compile the Vulkan fixture before repeating hosted builds.
+
+### Linux build fixes, Dec 3
+9d722d7645aa68551465f3b8c2bd432e31bb7789 in engine/render/TerrainControlFarPages.h and tests/render/strata_vulkan_kernel.cpp. Reuse the immutable map change only on a complete matching delta and disambiguate the model primitive from the graphics enum. Apple Clang C++20 -O2 -DNDEBUG -Wall -Wextra -Werror syntax checks passed for strata_vulkan_kernel and geometry_clipmap_gpu_test. Compiled and ran tests/terrain_control_map_test.cpp with the same flags. Map, palette and atlas mock RHI passed, including unchanged, scroll, dirty, rollback and failed publication cases. Hosted Linux GCC and Clang and the final Mac quick still required.
