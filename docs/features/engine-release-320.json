@@ -13,7 +13,13 @@
     "docs/evidence/engine-release-320-mapped.json",
     "docs/evidence/engine-release-320.log.txt",
     "docs/evidence/engine-release-320-brand.json",
-    "docs/evidence/engine-release-320-brand.log.txt"
+    "docs/evidence/engine-release-320-brand.log.txt",
+    "AGENTS.md",
+    "README.md",
+    "docs/agents/contracts/release-site.md",
+    "docs/devlog/releases.json",
+    "docs/evidence/site-release-320.json",
+    "docs/evidence/site-release-320.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -100,9 +106,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Build-index fixture passed. Desktop packages and the full gate are tracked independently.",
+      "note": "Release site validation passed after adding the build roadmap date. Package verification recorded separately in handoff.",
       "evidence": [
-        "docs/evidence/engine-release-320-brand.json"
+        "docs/evidence/site-release-320.json"
       ]
     },
     "handoff": {
@@ -116,7 +122,8 @@
       "status": "pass",
       "note": "Release scope and exclusions are documented.",
       "evidence": [
-        "docs/agent-handoffs/release-3.2.0-integration.md"
+        "docs/agent-handoffs/release-3.2.0-integration.md",
+        "docs/devlog/releases.json"
       ]
     },
     "publishing": {
@@ -132,6 +139,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/engine-release-320-brand.json"
+    "docs/evidence/site-release-320.json"
   ]
 }
