@@ -234,12 +234,19 @@ the planter soil, and the outdoor meadow. The renderer selects detail by
 projected size. The authored oak has a curved, textured blade at each native
 petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
-Grass uses the MACRO sand/grass maps. Run `python3 tools/renderbench/museum_soil.py`
+Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
+blade maps. The TerraWeave material repeats the cell pattern ten times along
+each ribbon. Scene preparation bends neighbouring blades together, keeps their
+root positions and derives normals from the deformed ribbon winding for thin
+transmission. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter surface. Its 4.3 m radius disc
 shares all four maps with the relief. The recipe's `detailGrid` uses the
-model translation as the lattice origin. Within 12 cm of soil level, up to
-nine 40 mm tiles around the eye supply geometry. Each tile has a
-961×961 near grid and a 65×65 distant mesh with matching boundaries. The 4096² base colour and normal maps sample a
+model translation as the lattice origin. Within 20 cm of soil level, up to
+nine 40 mm tiles around the eye supply MACRO 3 grains. Their grouped model
+includes a MACRO 2 height field whose relief tapers radially into the MACRO 1
+bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each tile has a
+961×961 near grid, a 193×193 middle grid and a 65×65 distant mesh with
+matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 4096² base colour and normal maps sample a
 3D grain field along the surface to preserve detail on steep clods. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
 span 75–218 micrometres with at most 39 micrometres of height.

@@ -19,11 +19,13 @@ namespace aiverse::bench {
 struct DetailGrid {
     render::float3 origin{}, center{};
     float step = 0, radius = 0;
+    bool grouped = false;
     void read(const Json& entry) {
         if (!entry.has("detailGrid")) return;
         const auto& grid = entry["detailGrid"];
         const auto& t = entry["translation"];
         const auto& c = grid["center"];
+        grouped = grid.getBool("grouped", false);
         step = float(grid["step"].toDouble());
         radius = float(grid["radius"].toDouble());
         if (!(step > 0 && radius >= step && radius/step < 100000) ||
@@ -37,9 +39,14 @@ struct DetailGrid {
             throw std::runtime_error("invalid detailGrid origin");
     }
     template<class Emit> void visit(render::float3 eye, Emit emit) const {
-        if (!step || !(std::abs(eye.y-origin.y)<3*step &&
+        if (!step || !(std::abs(eye.y-origin.y)<(grouped?5:3)*step &&
             std::abs(eye.x-center.x)<radius+step && std::abs(eye.z-center.z)<radius+step)) return;
         int ix=int(std::round((eye.x-origin.x)/step)), iz=int(std::round((eye.z-origin.z)/step));
+        // Grouped assets already include their neighbours and outer LOD skirt.
+        if (grouped) {
+            emit(render::float3{origin.x+ix*step,origin.y,origin.z+iz*step});
+            return;
+        }
         for(int z=iz-1;z<=iz+1;++z) for(int x=ix-1;x<=ix+1;++x) {
             render::float3 p{origin.x+x*step,origin.y,origin.z+z*step};
             float dx=std::abs(p.x-center.x)-.5f*step, dz=std::abs(p.z-center.z)-.5f*step;
@@ -47,9 +54,17 @@ struct DetailGrid {
             emit(p);
         }
     }
+    float reliefScale(float eyeY) const {
+        if (!grouped || !step) return 1.f;
+        // Raise relief gradually from the receiver. Keep a non-singular
+        // transform at the outer limit for the inverse normal matrix.
+        float t=std::clamp((5.f-std::abs(eyeY-origin.y)/step)/3.f,0.f,1.f);
+        return .005f+.995f*t*t*(3.f-2.f*t);
+    }
     void draw(render::Renderer3D& r, const render::Model& model) const {
         visit(r.camera().eye(), [&](render::float3 p){
             render::ModelDraw md; md.model=&model; md.world=render::mat4::translate(p);
+            if(grouped) md.world=md.world*render::mat4::scale({1.f,reliefScale(r.camera().eye().y),1.f});
             r.drawModel(md);
         });
     }

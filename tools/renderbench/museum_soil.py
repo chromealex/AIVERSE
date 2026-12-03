@@ -1,4 +1,5 @@
 """Bake continuous planter relief for dark, loose loam. Run from the repository root."""
+import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -175,7 +176,7 @@ def bake(out):
                             maxDiameter=.000218, maxHeight=.000039, minAspect=.61,
                             microShadowStrength=.68)
     profile["appearance"].update(grainMix=.66, grainTint=.35)
-    profile["appearance"]["roughnessVariation"] = .015
+    profile["appearance"].update(roughnessVariation=.015, dielectricIor=1.17, diffuseCoupling=.15)
     # The coarse slope is already present on the mesh. Only unresolved
     # pores belong in the normal map, or the same ridge catches light twice.
     low = Image.fromarray(h.astype("f")).resize((512,512), Image.Resampling.BOX)
@@ -221,12 +222,42 @@ def bake(out):
 
     surface(np.linspace(0,1,961), resample(resample(h,2048)+detail,961), "soil-relief")
     surface(np.linspace(0,1,65), coarse, "soil-distance")
+    surface(np.linspace(0,1,193), resample(h,193), "soil-middle")
+    # MACRO 2 retains the continuous chart outside the nine grain tiles.
+    # Taper its height and slope radially into MACRO 1. The inner edge
+    # samples the same 65 vertices as both neighbouring mesh LODs.
+    middle = copy.deepcopy(scene.materials[0])
+    middle["name"] = "Planter continuous height"
+    middle["extras"]["aiverseMacro"]["maxDetail"] = 2
+    # Height tracing requires a matched normal/height pair on the same grid.
+    middle["normalTexture"] = texture("transition_normal", normal_map(
+        (2*bounded-1)*SOIL_RELIEF, (tile,tile)))
+    scene.materials.append(middle)
+    half = 352  # 5.5 repeats of 64 intervals
+    z,x = np.mgrid[-half:half+1,-half:half+1]
+    u,v = x/64., z/64.
+    distance = np.hypot(u,v)
+    a = np.clip((distance-2.15)/3.25, 0., 1.)
+    weight = 1.-a*a*(3.-2.*a)
+    level = coarse[(z+32)%64,(x+32)%64]
+    y = (.00056 + 1.17*level)*weight - .00008
+    dz,dx = np.gradient(y, tile/64.)
+    n = np.stack((-dx,np.ones_like(y),-dz),-1)
+    side = 2*half+1
+    cells = np.arange(side*side).reshape(side,side)[:-1,:-1]
+    keep = (np.maximum(abs(x[:-1,:-1]+.5),abs(z[:-1,:-1]+.5))>96) & (distance[:-1,:-1]<5.46)
+    i = cells[keep]
+    idx = np.stack((i,i+side,i+side+1,i,i+side+1,i+1),-1)
+    scene.add("soil-transition", SimpleNamespace(p=np.stack((u*tile,y,v*tile),-1).reshape(-1,3),
+              n=n.reshape(-1,3), uv=np.stack((u+.5,v+.5),-1).reshape(-1,2),
+              i=idx.ravel().tolist()), 1)
     path = out / "soil-relief.gltf"
     scene.write(path)
     doc = json.loads(path.read_bytes())
-    doc["meshes"][0]["extras"] = {"aiverseLods": [{"mesh": 1, "maxPixels": 260}]}
-    doc["nodes"] = doc["nodes"][:1]
-    doc["scenes"][0]["nodes"] = [0]
+    doc["meshes"][0]["extras"] = {"aiverseLods": [{"mesh": 2, "maxPixels": 440}, {"mesh": 1, "maxPixels": 105}]}
+    doc["nodes"] = [dict(mesh=0, name=f"soil-{x}-{z}", translation=[x*tile,0,z*tile])
+                    for x in range(-1,2) for z in range(-1,2)] + [doc["nodes"][3]]
+    doc["scenes"][0]["nodes"] = list(range(len(doc["nodes"])))
     path.write_text(json.dumps(doc))
 
 

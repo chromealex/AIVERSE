@@ -1,0 +1,44 @@
+"""Bake a periodic metric blade chart for the museum's TerraWeave ribbons."""
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from macro_sand_grass import noise, normal_map, srgb
+from macro_vegetation_profiles import LEAF_TILE
+
+
+def bake(out):
+    rng = np.random.default_rng(92619)
+    n = 512
+    u = (np.arange(n) + .5) / n
+    def field(x, y):
+        return noise(rng, x, y, n)
+
+    # Vascular bundles, finer parallel strands and staggered epidermal cells.
+    phase = u + .004 * (field(13, 4) - .5) + .0009 * (field(59, 19) - .5)
+    midrib = np.maximum(0, np.cos(2*np.pi*(u-.5)))**96
+    bundles = (.5+.5*np.cos(2*np.pi*phase*23))**3
+    strands = (.5+.5*np.cos(2*np.pi*phase*96))**2
+    cells = field(168, 53)
+    pores = field(336, 287)
+    flecks = field(89, 34)**5
+    hue = field(31, 7)
+    relief = (.06 + .34*midrib + .17*bundles + .10*strands +
+              .18*cells + .08*pores + .07*flecks)
+    pigment = (.13*bundles + .12*strands + .36*cells + .13*pores +
+               .36*hue + .35*flecks)
+    rgb = (np.array([.015, .039, .007]) + pigment[..., None]*[.069, .155, .038]
+           + midrib[..., None]*[.031, .045, .009])
+    rough = .59+.16*hue+.09*pores
+    maps = dict(albedo=srgb(rgb), height=relief, normal=normal_map(relief*.00004, LEAF_TILE),
+                thickness=.24+.53*midrib+.13*bundles+.09*cells,
+                orm=np.stack((np.ones_like(rough), rough, np.zeros_like(rough)), -1))
+    for name, data in maps.items():
+        if data.ndim == 2:
+            data = np.repeat(data[..., None], 3, axis=2)
+        Image.fromarray(np.uint8(np.clip(data, 0, 1)*255+.5)).save(out / f"grass_{name}.png")
+
+
+if __name__ == "__main__":
+    bake(Path("demos/museum/macro/specimens"))

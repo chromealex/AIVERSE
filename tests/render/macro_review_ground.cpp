@@ -98,6 +98,15 @@ int main() {
         });
         if(count==0 || count>9 || nearest>.02001f) return 10;
     }
+    grid.grouped=true;
+    if(grid.reliefScale(.50f)>.006f || grid.reliefScale(.38f)<.999f ||
+       std::abs(grid.reliefScale(.44f)-.5025f)>.001f) return 13;
+    int grouped=0;
+    grid.visit({-3.45f,.34f,.73f},[&](auto p){
+        ++grouped;
+        if(std::abs(p.x+3.462f)>.00001f || std::abs(p.z-.74f)>.00001f) grouped+=100;
+    });
+    if(grouped!=1) return 12;
     int distant=0;
     for(auto eye:{render::float3{0,1,0},render::float3{6,.3f,0}})
         grid.visit(eye,[&](auto){++distant;});

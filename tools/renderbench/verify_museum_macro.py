@@ -5,7 +5,20 @@ import hashlib
 import json
 from pathlib import Path
 
-from museum_macro import bind_scene
+from museum_macro import bind_scene, vertex_array
+
+
+def verify_ribbons(doc, path, attrs):
+    import numpy as np
+    def read(key, width):
+        return vertex_array(doc, path, doc["accessors"][attrs[key]], width)
+    points, normals, uv = read("POSITION", 3), read("NORMAL", 3), read("TEXCOORD_0", 2)
+    assert np.isfinite(points).all() and np.isfinite(normals).all()
+    roots = np.flatnonzero((uv == 0).all(axis=1))
+    assert len(roots)
+    faces = np.cross(points[roots+1]-points[roots], points[roots+2]-points[roots])
+    assert (np.sum(faces * normals[roots], axis=1) >= -1e-10).all()
+
 
 
 def verify(scene, captures):
@@ -32,9 +45,24 @@ def verify(scene, captures):
             if mat.get("name") == "TerraWeave Meadow Grass":
                 assert profile and profile["mode"] == "normalHeight"
                 transmission = mat["extras"]["aiverseSubsurface"]
+                assert transmission["localLights"] and transmission["thinTransmission"] > 0
+                base = mat["pbrMetallicRoughness"]["baseColorTexture"]
+                assert base["extensions"]["KHR_texture_transform"]["scale"] == [1., 10.]
                 assert transmission["strength"] > 0 and transmission["backlight"] > 0
                 assert all(doc["materials"][primitive["material"]] == mat
                            for mesh in doc["meshes"] for primitive in mesh["primitives"])
+                for mesh in doc["meshes"]:
+                    for primitive in mesh["primitives"]:
+                        attrs = primitive["attributes"]
+                        assert "TANGENT" not in attrs
+                        verify_ribbons(doc, path, attrs)
+                        for key, label in (("POSITION", "Museum blade positions"),
+                                           ("COLOR_0", "Museum blade pigment"), ("NORMAL", None)):
+                            accessor = doc["accessors"][attrs[key]]
+                            assert accessor.get("name") == label
+                            view = doc["bufferViews"][accessor["bufferView"]]
+                            buf = doc["buffers"][view["buffer"]]
+                            assert (path.parent / buf["uri"]).stat().st_size == buf["byteLength"]
             if profile:
                 counts[mat["name"]] += 1
                 for binding in (mat["normalTexture"], profile.get("heightTexture")):
@@ -58,10 +86,13 @@ def verify(scene, captures):
             assert image.size == (4096, 4096)
     layer, = [m for m in recipe["models"] if m.get("id") == "macro-soil-relief"]
     grid = layer["detailGrid"]
+    assert grid["grouped"] and len(soil["nodes"]) == 10
+    assert [m["extras"]["aiverseMacro"]["maxDetail"] for m in soil["materials"]] == [3, 2]
     assert grid["radius"] == 4.3 and grid["center"] == [0., 0.]
     assert profile["tileMetres"] == [grid["step"]]*2
     primary = json.loads(models[0].read_bytes())
     bed, = [m for m in primary["materials"] if m["name"] == "Soil"]
+    assert bed["extras"]["aiverseMacro"]["maxDetail"] == 1
     base = bed["pbrMetallicRoughness"]["baseColorTexture"]
     transform = base["extensions"]["KHR_texture_transform"]
     from macro_vegetation_profiles import SAND_TILE
@@ -71,6 +102,10 @@ def verify(scene, captures):
         assert abs((x*scale + transform["offset"][i]) % 1 - .5) < 1e-6
     def image_path(doc, ref):
         return doc["images"][doc["textures"][ref["index"]]["source"]]["uri"]
+    transition = soil["materials"][1]
+    for ref in (transition["normalTexture"], transition["extras"]["aiverseMacro"]["heightTexture"]):
+        with Image.open(scene / "specimens" / image_path(soil, ref)) as image:
+            assert image.size == (512, 512)
     for model in (primary, soil):
         material = bed if model is primary else soil["materials"][0]
         maps = material["pbrMetallicRoughness"]
@@ -91,7 +126,13 @@ def verify(scene, captures):
             mesh = model["meshes"][index]
             if mesh["name"].startswith("Oak wood"):
                 continue
-            level, = mesh["extras"]["aiverseLods"]
+            if mesh["name"] == "soil-transition":
+                assert mesh["primitives"][0]["material"] == 1
+                continue
+            levels = mesh["extras"]["aiverseLods"]
+            if model is soil:
+                assert [level["maxPixels"] for level in levels] == [440, 105]
+            level = levels[0]
             assert level["mesh"] not in active and level["maxPixels"] > 0
             near = mesh["primitives"][0]
             far = model["meshes"][level["mesh"]]["primitives"][0]
