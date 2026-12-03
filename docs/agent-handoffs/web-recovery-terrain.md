@@ -11,3 +11,7 @@ git diff --check passed for the stage. Started aiversebuild --target web --confi
 ## Follow-up after Chrome recovery on 5b7677bdc69fcbc6384f6dbea9c343d2e4161ae7
 
 Compiled skirmish Web Release, 22 MB. Chrome desktop and emulated touch both rendered tier 1 terrain after forced loss, restoration and reload with a user gesture. Before any interaction Web Audio rejected the pending resume when the first device was closed. Gameplay continued. Handle that lifecycle rejection in the Web Audio backend and repeat without a gesture. No native audio change.
+
+## Audio teardown 7eae27166b428db18c75f5355afc91056f58632b
+
+third_party/miniaudio/miniaudio.h observes the original context when its pending resume rejects. third_party/miniaudio/README.md records the local adjustment. Only closed contexts ignore cancellation. Release CMake configuration stopped in platform/cmake/GenerateNotices.cmake because the source digest and embedded notice offset changed. Re-extract the original license, compare the exact bytes and regenerate notices before retrying.
