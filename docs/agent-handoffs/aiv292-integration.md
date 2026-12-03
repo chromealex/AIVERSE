@@ -246,3 +246,6 @@ The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was inter
 
 ### Native regression rerun
 835f3080c126f75df649158e249d110f4cc7cba1 points tests/render/macro_appearance_shaders.cpp at kModelMSL. The initial kLitMSL check failed because it contains no model table. The rebuilt shader test passed and aiverse_deferred_loading_tests passed in 37.25 s with live, failed-idle and successful rebind cases. Continue the physical MDI and ICB checks.
+
+### Web loss-time retirement
+b3a17ea7ff2baba606eeece0b826c2f966e53833 changes engine/platform/web/PlatformWeb.cpp. Before this change, the two-device fix recovered real terrain after the second loss but Chrome reported invalid deletes from the previous generation. Retire the device on the suspended main loop while lost. Do not dispatch app events between shutdown and re-init. git diff --check passed. Next validate fresh and forced losses, GL errors and repeat loads on both profiles.
