@@ -87,16 +87,16 @@ at matching poses, and each cut starts with its own camera velocity. The site lo
 uses consecutive frames from a single atrium take at its closing and opening cut.
 
 Mac walks default to balanced. The nine near tiles use 193×193 vertices each,
-falling to 65×65 at 105 projected pixels. MACRO 3 grains and full blade shading
-remain active. Offline video keeps 961×961 for the nearest tier. Set
+falling to 65×65 at 105 projected pixels. Both interactive presets keep
+MACRO 3 grains and the curved, translucent grass mesh with mapped normals
+and MACRO 1 pigment. They skip blade height tracing and omit unused
+generation buffers. Offline video keeps full blade relief and a 961×961 near grid. Set
 `AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
 `AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
-Performance uses the middle soil grid
-with analytic grains, thin grass transmission and normal maps without
-blade height tracing. The highest grass mesh is limited to nearby patches
+In both walk presets the highest grass mesh is limited to nearby patches
 (0.4 m from patch bounds). Shadows can use a separate mesh tier. The
 12M rigid hero triangle budget also applies to other eligible models.
-The far sun cascade refreshes every eighth frame. Alternate descriptors
+Balanced preserves the scene shadow cadence. Performance refreshes the far sun cascade every eighth frame. Alternate descriptors
 share the original buffers and images. Rebuild them for an existing scene
 with `python3 tools/renderbench/museum_macro.py scene.json --performance`.
 

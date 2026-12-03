@@ -570,14 +570,37 @@ def planter_descent_scene(recipe, tour):
     return scene
 
 
-def performance_scene(directory, source, *, soil_only=False):
+def compact_grass_buffers(doc):
+    """Drop obsolete generation passes from static, external-buffer grass exports."""
+    primitives = [p for mesh in doc["meshes"] for p in mesh["primitives"]]
+    if (any(doc.get(k) for k in ("skins", "animations", "extensionsUsed"))
+            or any("targets" in p for p in primitives)
+            or any("bufferView" in image for image in doc.get("images", []))
+            or any("sparse" in a for a in doc["accessors"])):
+        return
+
+    def compact(table, refs):
+        indices = sorted({obj[key] for obj, key in refs})
+        remap = {old: new for new, old in enumerate(indices)}
+        doc[table] = [doc[table][i] for i in indices]
+        for obj, key in refs:
+            obj[key] = remap[obj[key]]
+
+    refs = [(p, "indices") for p in primitives]
+    refs.extend((p["attributes"], k) for p in primitives for k in p["attributes"])
+    compact("accessors", refs)
+    compact("bufferViews", [(a, "bufferView") for a in doc["accessors"]])
+    compact("buffers", [(v, "buffer") for v in doc["bufferViews"]])
+
+
+def performance_scene(directory, source, *, balanced=False):
     """Write only alternate glTF descriptors. Share geometry and maps with the film."""
     scene = copy.deepcopy(source)
     patches = [m for m in scene["models"] if m.get("id", "").startswith("terra-grass-")]
     bed, = [m for m in scene["models"] if m.get("id") == "macro-soil-relief"]
-    if not patches and not soil_only:
+    if not patches:
         raise ValueError("Performance recipe needs a staged meadow")
-    for index, model in enumerate([bed] if soil_only else [bed, *patches]):
+    for index, model in enumerate([bed, *patches]):
         path = Path(model["path"])
         doc = json.loads((directory / path).read_bytes())
         # Alternate descriptors stay out of the Terra export discovery folder.
@@ -595,6 +618,7 @@ def performance_scene(directory, source, *, soil_only=False):
                 if node.get("mesh") == meshes["soil-relief"]:
                     node["mesh"] = meshes["soil-middle"]
         else:
+            compact_grass_buffers(doc)
             # Preserve the rolled mesh, mapped normals, thin SSS and albedo.
             # Avoid per-fragment height traversal on overlapping ribbons.
             for material in doc["materials"]:
@@ -604,11 +628,10 @@ def performance_scene(directory, source, *, soil_only=False):
                 json.dumps({"independentShadowLod": True}) + "\n")
         target.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
         model["path"] = target.name
-    if soil_only:
-        return scene
     scene.setdefault("modelOptimization", {}).update(
         rigidHeroTriangleBudget=12000000, rigidHeroRadiusMetres=.40)
-    scene.setdefault("look", {})["sunShadowCascadeRefresh"] = 8
+    if not balanced:
+        scene.setdefault("look", {})["sunShadowCascadeRefresh"] = 8
     return scene
 
 
@@ -619,11 +642,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("tour", type=Path, nargs="?", help="Single descent tour JSON or its evidence record")
     mode.add_argument("--performance", action="store_true", help="Prepare interactive macro quality")
-    mode.add_argument("--balanced", action="store_true", help="Use interactive soil with full grass shading")
+    mode.add_argument("--balanced", action="store_true", help="Use interactive grass and soil with normal shadow cadence")
     args = parser.parse_args()
     source = json.loads(args.scene.read_bytes())
     if args.performance or args.balanced:
-        take = performance_scene(args.scene.parent, source, soil_only=args.balanced)
+        take = performance_scene(args.scene.parent, source, balanced=args.balanced)
         suffix = "-balanced.json" if args.balanced else "-performance.json"
     else:
         camera = json.loads(args.tour.read_bytes())

@@ -167,14 +167,28 @@ def verify(scene, captures):
                 target = root / model["path"]
                 target.parent.mkdir(exist_ok=True)
                 copy2(scene / model["path"], target)
-        balanced = performance_scene(root, recipe, soil_only=True)
-        expected = json.loads(original)
-        next(m for m in expected["models"] if m.get("id") == layer["id"])["path"] = "performance-planter-0.gltf"
-        assert balanced == expected
-        bed_bytes = (root / "performance-planter-0.gltf").read_bytes()
+        balanced = performance_scene(root, recipe, balanced=True)
+        assert balanced.get("look") == recipe.get("look")
+        paths = [root / m["path"] for m in balanced["models"]
+                 if m["path"].startswith("performance-planter-")]
+        assert len(paths) == 10
+        descriptors = [path.read_bytes() for path in paths]
         fast = performance_scene(root, recipe)
-        assert bed_bytes == (root / "performance-planter-0.gltf").read_bytes()
+        assert fast["look"]["sunShadowCascadeRefresh"] == 8
+        assert fast["models"] == balanced["models"]
+        assert descriptors == [path.read_bytes() for path in paths]
         assert fast == performance_scene(root, recipe)
+        originals = {m.get("id"): m["path"] for m in recipe["models"]}
+
+        def streams(data, parent):
+            for mesh in data["meshes"]:
+                for prim in mesh["primitives"]:
+                    for key, index in dict(prim["attributes"], indices=prim["indices"]).items():
+                        accessor = dict(data["accessors"][index])
+                        view = dict(data["bufferViews"][accessor.pop("bufferView")])
+                        buf = data["buffers"][view.pop("buffer")]
+                        yield key, accessor, view, parent / buf["uri"], buf["byteLength"]
+
         assert fast["modelOptimization"]["rigidHeroRadiusMetres"] == .40
         for model in fast["models"]:
             if not model["path"].startswith("performance-planter-"):
@@ -192,6 +206,11 @@ def verify(scene, captures):
                            for node in doc["nodes"]) == 9
                 assert doc["materials"][0]["extras"]["aiverseMacro"]["maxDetail"] == 3
             else:
+                source_path = Path(originals[model["id"]])
+                source = json.loads((root / source_path).read_bytes())
+                assert list(streams(source, source_path.parent)) == list(streams(doc, Path(".")))
+                assert {v["buffer"] for v in doc["bufferViews"]} == set(range(len(doc["buffers"])))
+                assert len(doc["buffers"]) <= len(source["buffers"])
                 assert json.loads(descriptor.with_suffix(".gltf.batching.json").read_bytes())["independentShadowLod"]
                 assert doc["materials"][0]["extras"]["aiverseMacro"]["maxDetail"] == 1
                 assert doc["materials"][0]["extras"]["aiverseSubsurface"]["thinTransmission"] > 0
