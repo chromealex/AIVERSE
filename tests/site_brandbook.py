@@ -25,11 +25,19 @@ for lang in locales:
             assert path.read_bytes() == (site / path.relative_to(out)).read_bytes(), path
         links = re.findall(r'<link rel="alternate" hreflang="[^"]+" href="([^"]+)"', page)
         assert len(links) == len(locales) and all((root / link).is_file() for link in links)
+def check_member(pack, name, source):
+    data = pack.read('AIVERSE/' + name)
+    if name.endswith('.svg'):  # Git may normalize SVG line endings on checkout.
+        assert data.decode('utf-8').splitlines() == source.read_text(encoding='utf-8').splitlines()
+    else:
+        assert data == source.read_bytes()
+
+
 with ZipFile(out / 'brand/AIVERSE.zip') as pack:
     assert pack.testzip() is None
-    assert pack.read('AIVERSE/symbol.svg') == (site / 'favicon.svg').read_bytes()
+    check_member(pack, 'symbol.svg', site / 'favicon.svg')
     for name in ['wordmark.svg', 'wordmark-light.svg', 'AIVERSE-EN.pdf', 'AIVERSE-RU.pdf']:
-        assert pack.read('AIVERSE/' + name) == (site / 'brand' / name).read_bytes()
+        check_member(pack, name, site / 'brand' / name)
     for name in ['wordmark.png', 'wordmark-light.png', 'symbol.png']:
         assert pack.read('AIVERSE/' + name).startswith(b'\x89PNG')
 print(f'{len(locales)} locales, 5 page types, 7 downloads per locale, language links and logo archive OK')
