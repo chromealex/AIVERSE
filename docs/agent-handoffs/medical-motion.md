@@ -8,6 +8,8 @@ See docs/evidence/medical-motion-mac.json, docs/evidence/medical-motion-mac.log.
 
 The first experimental manual link crashed. The original module could collide with host unit definitions. The final CMake module exports only _aiverseMedicalV1 on Mac (nm -gU). Tested the installed package with the original host and rebuilt Studio. The first panel test found a negative gap. Reflow and margins restored 8 px. Import is asynchronous, so the test waits for frame zero before timing Play. Two WKWebView runs during compilation missed the three-second playback deadline. One instrumented repeat passed (103 ms), then the unchanged test passed twice in separate processes (81 and 53 ms to observed advance, 112 and 115 ms analysis). Cause of the two timeouts remains unconfirmed. These measurements are local playback only. The raised arm uses blended skin and an axillary fold in the BodyParts3D rest space. A crease can remain near the shoulder, especially at oblique angles.
 
+The first branch audit flagged five missing simulation traits for the shared engine/core/PhysicalUnits.h change. All five manifests now declare the core scope with native, persistence and headless test evidence. No separate simulation loop is introduced.
+
 ## Distribution and next steps
 
 https://github.com/chromealex/AIVERSE/releases/tag/plugin-medical-sdk-v1.1.0 · 7333399 bytes, SHA-256 f91baa01caf471a0d9353fa154a49c06fd52a9d8252befec82c88f5ed351b32c. AIVERSE 3.2.0 retained Latest. In a new profile the manager from 79cea48c8 refreshed from GitHub, found the update for installed 1.0.0, downloaded and verified 1.1.0, reported 1.1.0 installed and removed it cleanly. Mac Apple Silicon, ad hoc signed, no notarization.
