@@ -136,6 +136,7 @@ private:
         int levels = 1, grid = 16;
         uint64_t caveCutEpoch=0,caveCutWatermark=0;
         bool caveCutAggregate=false;
+        bool editedSinceLoad=false;
         gfx::TextureHandle vision;
         std::vector<uint8_t> visionPx;
         bool fog = false;

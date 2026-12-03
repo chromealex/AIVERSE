@@ -1,6 +1,7 @@
 // Compile the runtime sources on the actual Metal device, including the normal-mapped path.
 #import <Metal/Metal.h>
 #include "engine/render/ModelShaders.h"
+#include "engine/view/game/GamePlanetShaders.h"
 #include "engine/gfx/ColorSpace.h"
 #include <cstdio>
 int main() {
@@ -22,6 +23,21 @@ int main() {
                 }
                 ++count;
             }
+        for (int tier : {0,1,2}) for (int detail : {0,1}) for (bool replay : {false,true}) for (bool hdr : {false,true}) {
+            auto source = aiverse::gfx::colorShaderPrefix(true,hdr) +
+                std::string(replay ? "#define PLANET_AO_REPLAY 1\n" : "") +
+                "#define PLANET_TIER " + std::to_string(tier) +
+                "\n#define PLANET_DETAIL " + std::to_string(detail) + "\n" +
+                aiverse::game::shaders::kPlanetMSL;
+            NSError* error = nil;
+            id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
+                                                      options:nil error:&error];
+            if (!lib || ![lib newFunctionWithName:@"vs_main"] || ![lib newFunctionWithName:@"fs_main"]) {
+                std::fprintf(stderr,"Planet tier %d detail %d: %s\n",tier,detail,error.localizedDescription.UTF8String);
+                return 1;
+            }
+            ++count;
+        }
         std::printf("%s: %d Metal shader variants compiled\n",device.name.UTF8String,count);
     }
 }

@@ -32,7 +32,8 @@ struct StudioPlanetPreview {
                 const size_t quad=(face*bakeSegments+y)*bakeSegments+x;
                 const int c=reversed[quad]?(4-corner)%4:corner;
                 const float u=float(x+(c==1||c==2))/bakeSegments,v=float(y+(c>=2))/bakeSegments;
-                s.uv2.push_back({(face%3+.04f+.92f*u)/3.f,(face/3+.04f+.92f*v)/2.f});
+                const auto st=render::planetLightmapTransform(face);
+                s.uv2.push_back({(face%3+u)*st.x/3.f+st.z,(face/3+v)*st.y/2.f+st.w});
             }
         return s;
     }

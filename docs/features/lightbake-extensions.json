@@ -11,6 +11,7 @@
     "apps/studio-native/StudioPlanetPreview.h",
     "apps/studio-native/StudioScene.cpp",
     "apps/studio-native/StudioScene.h",
+    "apps/studio-native/tests/StudioMetalLightingTests.mm",
     "apps/studio-native/tests/StudioTerrainGeometryTests.cpp",
     "apps/studio-web/README.md",
     "apps/studio-web/src/panels/LightBakePanel.tsx",
@@ -122,10 +123,14 @@
     "engine/bake/LightmapWrite.cpp",
     "engine/bake/SceneBuilder.h",
     "engine/bake/StaticSurface.h",
+    "engine/render/BakedLighting.h",
     "engine/render/BakedShaders.h",
     "engine/render/LightmapUv.h",
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3DBaked.cpp",
+    "engine/view/game/GamePlanetRender.cpp",
+    "engine/view/game/GamePlanetRender.h",
+    "engine/view/game/GamePlanetShaders.h",
     "engine/view/game/GameShapes.cpp",
     "examples/world/building-caverns-web/README.md",
     "examples/world/terraweave_native/README.md",
@@ -156,10 +161,11 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Static CPU geometry and Studio globe preview implemented. Streaming planet parity and end-to-end authoring checks remain open.",
+      "note": "Shared cube-face atlas transforms connect the Studio surface snapshot to streamed chunks. A live gameplay scene and external scene round trip remain to be verified.",
       "evidence": [
         "engine/bake/CapturedBake.cpp",
-        "apps/studio-native/StudioPlanetPreview.h"
+        "apps/studio-native/StudioPlanetPreview.h",
+        "engine/view/game/GamePlanetRender.cpp"
       ]
     },
     "architecture": {
@@ -229,7 +235,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal variants compiled on macOS. Gameplay captures and non-Mac targets not verified.",
+      "note": "Compiled 48 Metal variants and linked 96 GLSL pairs for desktop and ES. Non-Mac device checks remain open.",
       "evidence": [
         "tests/bake/metal_variants.mm"
       ]
@@ -255,8 +261,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Focused CPU regression and Apple Metal compilation passed. Wider acceptance is tracked separately.",
+      "status": "not_run",
+      "note": "Previous stage results recorded in its handoff. Recording updated target results after compilation.",
       "evidence": [
         "docs/evidence/lightbake-extensions-20261203.json"
       ]
@@ -304,7 +310,5 @@
       "studio.lightBakeDisplay"
     ]
   },
-  "test_reports": [
-    "docs/evidence/lightbake-extensions-20261203.json"
-  ]
+  "test_reports": []
 }

@@ -50,7 +50,8 @@ void Renderer3D::bakedItem(ModelItem& it, const ModelDraw& d, int node) {
     if (it.morph < 0 && baked_->probeTexture().valid()) { it.gi = 2; ++bakedCountPr_; }
 }
 
-static float daylightScale(const bake::LightmapData& data, const Lighting& l) {
+float BakedLighting::daylightScale(const Lighting& l) const {
+    const auto& data = data_;
     if (data.referenceDaylight <= 0) return 1;
     auto linear = [](float3 c) { return float3{c.x*c.x,c.y*c.y,c.z*c.z}; };
     return data.daylightScale(bake::LightmapData::daylight(linear(l.skyColor),linear(l.groundColor),
@@ -68,7 +69,7 @@ void Renderer3D::bindBakedGI(const ModelItem& it) {
     }
     float gi[16];
     baked_->giBlock(gi);
-    const float scale = daylightScale(baked_->data(),lighting);
+    const float scale = baked_->daylightScale(lighting);
     if (it.gi == 1) {
         gi[3] = baked_->data().directional ? 1.f : 0.f;
         gi[7] *= scale;
@@ -86,7 +87,7 @@ void Renderer3D::bindBakedGI(const ModelItem& it) {
 void Renderer3D::bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) {
     float b[12] = {};
     if (bakedActive() && baked_->terrainBlock(b)) {
-        b[5] *= daylightScale(baked_->data(),lighting);
+        b[5] *= baked_->daylightScale(lighting);
         const auto& pg = baked_->pages()[size_t(baked_->data().terrain.page)];
         dev_->setTexture(lightmapSlot, pg.lightmap);
         dev_->setTexture(maskSlot, pg.mask.valid() ? pg.mask : white_);

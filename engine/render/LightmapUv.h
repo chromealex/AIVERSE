@@ -13,6 +13,13 @@
 
 namespace aiverse::render {
 
+// Keep the six cube faces separate even where adjacent chunks share a seam.
+// Input UVs use the planet renderer's continuous 3 by 2 vision atlas.
+inline float4 planetLightmapTransform(int face) {
+    constexpr float gutter = 0.04f, scale = 1.f - 2.f * gutter;
+    return {scale, scale, (2*(face%3)+1)*gutter/3.f, (2*(face/3)+1)*gutter/2.f};
+}
+
 inline void setLightmapUv(ModelVertex& v, float2 uv) {
     auto q = [](float x) { return uint32_t(x <= 0 ? 0 : x >= 1 ? 65535 : x * 65535.0f + 0.5f); };
     const uint32_t u = q(uv.x), w = q(uv.y);

@@ -128,6 +128,8 @@ Keep lamps realtime if they must stay bright at night. This option has no effect
   Use `StaticSurface::sprite` for an alpha-tested quad. Call `capture` before baking, then upload
   the result of `model()` and use `drawModel` with the same world transform.
 - Open the planet surface in Studio and bake after editing. Each of the six faces has a separate UV2 region.
+  Runtime chunks share the same atlas across detail levels. Live edits to heights, detail or cell types
+  disable the bake for that body until reload. Active cave cuts also switch the body to realtime lighting.
 
 ## Bringing lighting from Unity and Bakery
 
@@ -146,5 +148,5 @@ Keep lamps realtime if they must stay bright at night. This option has no effect
 - Unity import reads `lightmapColor` with an output RGBM range of 16. Direction maps, shadow masks,
   probes and proprietary Bakery formats are excluded.
 - Daylight scaling keeps baked shadows in place. Rebake after changing geometry.
-- Studio captures a static planet preview. Streamed terrain, camera-facing billboards and GPU-only
+- Studio bakes the planet preview geometry. Camera-facing billboards and GPU-only
   `drawMesh` calls are outside automatic capture.
