@@ -1327,7 +1327,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
         "terra": terra_recipe(),
         "nereidWater": ocean_recipe(),
-        "enclosedLightCells": {"ceiling": max(f + h for f, h in zip(A.HALL_FLOORS, A.HALL_HEIGHT)), "fade": 0.7},
+        # Above the highest portal, the enclosed halls no longer light the stair.
+        "enclosedLightCells": {"ceiling": max(A.HALL_FLOORS) + A.DOOR_H, "fade": 0.6},
         "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
                             # 136 = 128 px interior + 2 x 4 gutter: the 2048 x 4096 leaves are exactly 16 x 32 pages (an
                             # interior that does not divide the image left a padded last column: streaked bars).
