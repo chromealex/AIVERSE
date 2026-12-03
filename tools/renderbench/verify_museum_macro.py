@@ -20,20 +20,29 @@ def verify_ribbons(doc, path, primitive):
     assert np.isfinite(points).all() and np.isfinite(normals).all()
     roots = np.flatnonzero((uv == 0).all(axis=1))
     assert len(roots)
-    assert np.all(points[roots, 1] < points[roots+2, 1])
-    assert np.max(np.linalg.norm(points[roots]-points[roots+1], axis=1)) < .0041
+    fine = doc["accessors"][attrs["TEXCOORD_0"]]["name"] == "Museum fibre UV"
+    stride = 3 if fine else 2
+    if fine:
+        rows = np.flatnonzero(uv[:, 0] == 0)
+        assert np.all(uv[rows+1, 0] == .5) and np.all(uv[rows+2, 0] == 1)
+        assert np.allclose(points[rows+1], .5*(points[rows]+points[rows+2]), atol=1e-6)
+        assert np.all(uv[rows+3, 1] > uv[rows, 1])
+    assert np.all(points[roots, 1] < points[roots+stride, 1])
+    assert np.max(np.linalg.norm(points[roots]-points[roots+stride-1], axis=1)) < .0041
     # Every ribbon must terminate at its own tip with no links to adjacent roots.
     index = doc["accessors"][primitive["indices"]]
     view = doc["bufferViews"][index["bufferView"]]
-    assert index["componentType"] == 5125 and index["count"] == 3*(len(points)-2*len(roots))
+    rows_total = (len(points)-len(roots))//stride
+    assert index["componentType"] == 5125
+    assert index["count"] == 3*(stride-1)*(2*rows_total-len(roots))
     triangles = np.fromfile(path.parent / doc["buffers"][view["buffer"]]["uri"], dtype="<u4",
                             offset=view["byteOffset"], count=index["count"]).reshape(-1, 3)
     owner = np.cumsum((uv == 0).all(axis=1))
     assert np.all(owner[triangles] == owner[triangles[:, :1]])
     ends = np.r_[roots[1:], len(points)] - 1
-    distance = np.linalg.norm(points[ends] - .5*(points[roots] + points[roots+1]), axis=1)
+    distance = np.linalg.norm(points[ends] - .5*(points[roots] + points[roots+stride-1]), axis=1)
     assert np.all(uv[ends, 1]*.016 >= distance - 1e-5)
-    faces = np.cross(points[roots+1]-points[roots], points[roots+2]-points[roots])
+    faces = np.cross(points[roots+stride-1]-points[roots], points[roots+stride]-points[roots])
     assert (np.sum(faces * normals[roots], axis=1) >= -1e-10).all()
 
 
@@ -78,9 +87,14 @@ def verify(scene, captures):
                     for primitive in mesh["primitives"]:
                         attrs = primitive["attributes"]
                         assert "TANGENT" not in attrs
+                        meta = mesh.get("extras", {})
+                        levels = meta.get("aiverseLods", meta.get("rtsLods", []))
+                        if levels:
+                            assert levels[0]["maxPixels"] == 2400
+                        uv_name = "Museum fibre UV" if levels else "Museum sheath UV"
                         verify_ribbons(doc, path, primitive)
                         for key, label in (("POSITION", "Museum blade positions"),
-                                           ("TEXCOORD_0", "Museum sheath UV"),
+                                           ("TEXCOORD_0", uv_name),
                                            ("COLOR_0", "Museum blade pigment"), ("NORMAL", None)):
                             accessor = doc["accessors"][attrs[key]]
                             assert accessor.get("name") == label

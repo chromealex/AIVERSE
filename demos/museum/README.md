@@ -239,7 +239,12 @@ blade maps. Each TerraWeave blade carries one central vein. Its epidermal cells
 repeat every 16 mm along the curved centreline. The dry roughness map is used
 at full strength. Scene preparation bends neighbouring blades together, keeps
 their horizontal root positions and derives normals from the ribbon winding
-for thin transmission. A pair of buried vertices extends each sheath 2–5 mm
+for thin transmission. Above 2400 projected pixels per patch, the MACRO mesh rounds both blade edges
+with a quadratic spline. Each cross section shares a central vertex at U=0.5,
+so the fibres follow the taper symmetrically. The three previous meshes stay
+in the distance chain. Across the nine patches the new highest tier contains
+3,857,692 triangles, compared with 367,632 in the next tier.
+A pair of buried vertices extends each sheath 2–5 mm
 below the bed. The blade widens above the ground at a varying height. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter surface. Its 4.3 m radius disc
 shares all four maps with the relief. The recipe's `detailGrid` uses the

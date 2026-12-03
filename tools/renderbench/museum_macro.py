@@ -200,10 +200,18 @@ def shape_blades(doc, path, primitive, offset):
     i = i[(i-np.repeat(base, lengths+2)) < np.repeat(lengths, lengths+2)]
     odd = (i-np.repeat(base, lengths)) % 2
     triangles = np.stack((i+odd, i+1-odd, i+2), axis=1).astype("<u4").ravel()
-    name = f"{path.stem}-sheath-{attrs['POSITION']}.bin"
+    write_blades(doc, path, primitive, (xyz, n, st, pigment), triangles, "sheath", "Museum sheath UV")
+    return True
+
+
+def write_blades(doc, path, primitive, arrays, triangles, suffix, uv_label):
+    attrs = primitive["attributes"]
+    keys = ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0")
+    xyz, n, st, pigment = arrays
+    name = f"{path.stem}-{suffix}-{attrs['POSITION']}.bin"
     with (path.parent / name).open("wb") as f:
         for key, data, label in zip((*keys, "indices"), (xyz, n, st, pigment, triangles),
-                                    ("Museum blade positions", None, "Museum sheath UV", "Museum blade pigment", None)):
+                                    ("Museum blade positions", None, uv_label, "Museum blade pigment", None)):
             index = key == "indices"
             doc["bufferViews"].append(dict(buffer=len(doc["buffers"]), byteOffset=f.tell(),
                                            byteLength=data.nbytes, target=34963 if index else 34962))
@@ -217,6 +225,68 @@ def shape_blades(doc, path, primitive, offset):
             doc["accessors"].append(a)
             data.tofile(f)
         doc["buffers"].append(dict(uri=name, byteLength=f.tell()))
+
+
+def refine_blade_fibres(doc, path, primitive):
+    """Round the near ribbon and keep U=.5 on its spine through every taper."""
+    import numpy as np
+    attrs = primitive["attributes"]
+    uv = doc["accessors"][attrs["TEXCOORD_0"]]
+    if uv.get("name") != "Museum sheath UV":
+        return False
+    keys = ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0")
+    points, normals, coords, pigment = [
+        vertex_array(doc, path, doc["accessors"][attrs[k]], width)
+        for k, width in zip(keys, (3, 3, 2, 4))]
+    starts = np.flatnonzero((coords == 0).all(axis=1))
+    lengths = np.diff(np.r_[starts, len(coords)])
+    if not len(starts) or starts[0] or not np.isin(lengths, (5, 7, 9, 11)).all():
+        raise ValueError(f"Unexpected sheath topology in {path}")
+
+    # Quadratic corner cutting with shared endpoint tangents. Keep the buried
+    # foot and the apex fixed. Rows carry both edges through the same spline.
+    batches, indices = [], []
+    first = 0
+    for size in np.unique(lengths):
+        ids = starts[lengths == size, None] + np.arange(size)
+        count = len(ids)
+        rings = (size+1)//2
+        eye = np.eye(rings, dtype="f")
+        knots = np.vstack((eye[0], .5*(eye[:-1]+eye[1:]), eye[-1]))
+        t = np.arange(4, dtype="f")[:, None]/4
+        weights = np.vstack([*(knots[i]*(1-t)**2 + eye[i]*2*t*(1-t) + knots[i+1]*t*t
+                               for i in range(rings)), eye[-1]])
+        # The first and last half-spans are straight.
+        weights = np.vstack((eye[0], weights[2:-2], eye[-1]))
+        rows = len(weights)-1
+        across = np.linspace(0, 1, 3, dtype="f")[None, None, :, None]
+        def sample(data):
+            source = data[ids]
+            ends = np.concatenate((source, source[:, -1:]), axis=1)
+            edges = (weights @ ends.reshape(count, rings, -1)).reshape(count, rows+1, 2, -1)
+            grid = edges[:, :-1, :1]*(1-across) + edges[:, :-1, 1:]*across
+            return np.concatenate((grid.reshape(count, rows*3, -1), source[:, -1:]), axis=1)
+
+        xyz, n, color = map(sample, (points, normals, pigment))
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-8)
+        spine = np.concatenate((xyz[:, 1::3], xyz[:, -1:]), axis=1)
+        arc = np.linalg.norm(np.diff(spine, axis=1), axis=2).cumsum(axis=1)
+        st = np.zeros((count, rows*3+1, 2), dtype="<f4")
+        st[:, :-1, 0] = np.tile([0., .5, 1.], rows)
+        st[:, -1, 0] = .5
+        st[:, 3:, 1] = np.repeat(arc/LEAF_TILE[1], 3, axis=1)[:, :-2]
+        batches.append(tuple(a.reshape(-1, a.shape[-1]) for a in (xyz, n, st, color)))
+        # Split both halves along mirrored diagonals. The central vein is a
+        # mesh edge, so neither side can pull it across the wider triangle.
+        a = 3*np.arange(rows-1)
+        strip = np.stack((a,a+1,a+3, a+1,a+4,a+3,
+                          a+1,a+2,a+5, a+1,a+5,a+4), axis=1).ravel()
+        end = 3*rows
+        strip = np.r_[strip, end-3,end-2,end, end-2,end-1,end]
+        indices.append((first + (end+1)*np.arange(count)[:, None] + strip).astype("<u4").ravel())
+        first += count*(end+1)
+    arrays = [np.concatenate(group) for group in zip(*batches)]
+    write_blades(doc, path, primitive, arrays, np.concatenate(indices), "fibres", "Museum fibre UV")
     return True
 
 
@@ -274,7 +344,17 @@ def bind_model(path, assets, offset=None):
                         if doc["materials"][primitive.get("material", 0)] is mat:
                             changed |= blade_pigment(doc, path, primitive["attributes"])
                             changed |= shape_blades(doc, path, primitive, offset)
+                            meta = mesh.get("extras", {})
                             changed |= primitive["attributes"].pop("TANGENT", None) is not None
+                            levels = meta.get("aiverseLods", meta.get("rtsLods"))
+                            if levels and len(mesh["primitives"]) == 1:
+                                simple = copy.deepcopy(primitive)
+                                if refine_blade_fibres(doc, path, primitive):
+                                    # Keep the original mesh between the new macro tier and
+                                    # TerraWeave's two distance tiers. Rebinding is idempotent.
+                                    levels.insert(0, dict(mesh=len(doc["meshes"]), maxPixels=2400))
+                                    doc["meshes"].append(dict(name="Grass sheath", primitives=[simple]))
+                                    changed = True
                 # Keep the thin green sheath visible under grazing illumination.
                 profile["appearance"].update(dielectricIor=1.09, diffuseCoupling=.12,
                                              firstScaleMetres=.00012, strength=.20, chroma=.04)
