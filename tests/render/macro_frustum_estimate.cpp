@@ -8,7 +8,7 @@
 using namespace aiverse::render::macro;
 static bool close(double a,double b,double tol=1e-8){return std::abs(a-b)<=tol*std::max(1.,std::abs(b));}
 static GrainEstimateTriangle tri(EstimatePoint a,EstimatePoint b,EstimatePoint c,double area=1.){
-    return {{a,b,c},area,39062500.,false};
+    return {{a,b,c},area,39062500.,false,std::nullopt};
 }
 int main(){
     GrainEstimateView v;v.width=1920;v.height=1080;v.nearMetres=.1;v.farMetres=10;

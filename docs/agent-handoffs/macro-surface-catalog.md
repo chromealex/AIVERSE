@@ -38,3 +38,12 @@ Synced main 587126223. On M3 Ultra both runs of tests/render/macro_renderer_mate
 ## Stage 74c2dc837eaeb72fce0044fd18d10349f6cd78d2
 
 tests/render/macro_renderer_materials_metal.cpp verified on Metal with the identical diagnostic copy in both modes, 1844 scheduled sites, 2 changed samples for each owner. Dedicated completed. Pooled failed the next 16-command MDI assertion. With AIVERSE_ICB_TRACE=1, Metal rejected argument buffer ID 26 after 48. Fix the field order without moving any runtime bindings, add a regression and rerun.
+
+## Metal field ordering bced4795ce762ccd092de6536767db56a213a043
+
+engine/render/ModelShaders.h and tests/render/macro_appearance_shaders.cpp.
+The new check failed on the old source at tex13 before farShadow. Rebuilding
+aiverse_macro_appearance_shaders_tests passed on the reordered source. No
+binding indices changed. Combined with main 46aa2a080 at 6c1565953b17ea52b69cd3d02fc78065293fe594.
+Linux ARM64 job 144550327689 rejected a missing optional member initializer in
+tests/render/macro_frustum_estimate.cpp. Verify a complete aggregate with warnings as errors.
