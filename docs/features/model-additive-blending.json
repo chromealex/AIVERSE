@@ -191,9 +191,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on ef18e0400 passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
+      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
       "evidence": [
-        "docs/evidence/aiv298-mac-ef18e0400.json",
+        "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.log.txt",
         "docs/agent-handoffs/issues-20261127-verification.md",
@@ -248,6 +248,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/aiv298-mac-ef18e0400.json"
+    "docs/evidence/aiv298-mac-f045f4e0b.json"
   ]
 }

@@ -429,7 +429,7 @@
       "status": "pass",
       "note": "Geometry, masked seams, coverage, height and GPU contract tests passed. Real Linux/Windows backend verification and full authoring checks remain open.",
       "evidence": [
-        "docs/evidence/aiv298-mac-ef18e0400.json",
+        "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/aiv292-integration.md",
         "docs/evidence/terrain-clipmap-mcp-roundtrip-dec02.json"
@@ -474,7 +474,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/aiv298-mac-ef18e0400.json",
+    "docs/evidence/aiv298-mac-f045f4e0b.json",
     "docs/evidence/aiv298-platform-f045f4e0b.json"
   ]
 }

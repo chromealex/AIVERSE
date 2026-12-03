@@ -1,0 +1,11 @@
+{
+  "sha": "f045f4e0b19b7c4b0544c0197d1d26db5d6c8551",
+  "argv": [
+    "bash",
+    "-ec",
+    "\n./run-tests.sh --quick --build-dir \"$B/tests298\" --jobs 10 --ctest-jobs 4 >\"$B/gatecomplete.log\" 2>&1 || { grep -E \"error:|Failed|FAILED|Exception:\" \"$B/gatecomplete.log\" | tail -20; tail -20 \"$B/gatecomplete.log\"; exit 1; }\nhead -1 \"$B/gatecomplete.log\"\ngrep -E \"Test +#[0-9]+: |tests passed|Test time|\\(Skipped\\)|^PASS \" \"$B/gatecomplete.log\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiv298-mac-f045f4e0b.log.txt",
+  "sha256": "29b1c9f59f527b5386492397e57e255fe856723c7ca920938312a1c87798c754"
+}

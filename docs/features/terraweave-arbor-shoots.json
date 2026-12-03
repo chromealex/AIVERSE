@@ -171,9 +171,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on ef18e0400 passed terraweave_arbor, terraweave_tree_life, terraweave_tree_lifecycle. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
+      "note": "Mac quick on f045f4e0b passed terraweave_arbor, terraweave_tree_life, terraweave_tree_lifecycle. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
       "evidence": [
-        "docs/evidence/aiv298-mac-ef18e0400.json",
+        "docs/evidence/aiv298-mac-f045f4e0b.json",
         "tests/terraweave_arbor_test.cpp",
         "docs/evidence/terraweave-arbor-shoots-mac.json",
         "docs/evidence/terra-cone-reference-native.json",
@@ -215,6 +215,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv298-mac-ef18e0400.json"
+    "docs/evidence/aiv298-mac-f045f4e0b.json"
   ]
 }

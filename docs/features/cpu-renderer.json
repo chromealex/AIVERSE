@@ -154,9 +154,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on ef18e0400 passed render_cpu_device, additive_blend_frame, render_cpu_textured_model. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
+      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame, render_cpu_textured_model. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
       "evidence": [
-        "docs/evidence/aiv298-mac-ef18e0400.json",
+        "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml",
         "docs/evidence/museum-native-panels-and-blend-20261202.json",
@@ -195,6 +195,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv298-mac-ef18e0400.json"
+    "docs/evidence/aiv298-mac-f045f4e0b.json"
   ]
 }
