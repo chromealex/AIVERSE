@@ -16,6 +16,8 @@ for lang in locales:
         # The current-language switcher and SEO alternates point to the brand page itself.
         links = re.findall(r'<a\b(?![^>]*\bhreflang=)[^>]*\bhref="brand\.html"[^>]*>', page)
         assert len(links) == 1 and links[0] in footer.group(), (lang, name, "brand link must be footer-only")
+        first_column = footer.group().split('<div class="foot-cols">', 1)[1].split('</div>', 1)[0]
+        assert links[0] in first_column and 't.me/' not in first_column, (lang, name, "brand column")
         assert 'class="wordmark"' in page, (lang, name)
         assert '<span>AIVERSE</span>' not in page
         if name == 'index':

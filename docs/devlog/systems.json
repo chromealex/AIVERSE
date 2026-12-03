@@ -3637,7 +3637,7 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
-          "id": "engine-release-320", "status": "done", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
+          "id": "engine-release-320", "status": "done", "date": "2026-12-03", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
         },
         {
           "id": "linux-release-validation",
