@@ -2631,18 +2631,22 @@
           "textEn": "A three-storey route works in both directions. The middle floor connects the stairwell to the lift through a passage. The route rejects steps between unconnected rooms."
         },
         {
-          "status": "in-progress",
+          "id": "building-lift-traversal",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Навигация и коллизии движущегося лифта",
           "titleEn": "Moving lift navigation and collision",
-          "text": "Проверены построение навигационной сетки и поездка пассажира между этажами. Остаётся проверить проход персонажа по всем переходам с учётом движущихся коллизий.",
-          "textEn": "Navigation mesh generation and a passenger ride between floors were tested. Traversal across all links with moving colliders remains open."
+          "text": "Персонаж подходит к лифту, заходит в кабину и выходит на нужном этаже. В поездке туда и обратно проверено, что пассажир движется вместе с кабиной, а закрытые двери перекрывают проход на обоих этажах.",
+          "textEn": "The character approaches the lift, boards and exits at the destination. A round trip verified that the rider moves with the cabin and closed doors block both landings."
         },
         {
-          "status": "in-progress",
+          "id": "building-lift-cabin",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Отображение кабины и дверей лифта",
           "titleEn": "Lift cabin and door rendering",
-          "text": "Клиент получает модель кабины и четыре створки по состоянию здания. Предстоит проверить их движение в отрисованной сцене.",
-          "textEn": "The client receives a cabin and four door panels from the building state. Their motion still needs review in a rendered scene."
+          "text": "Пол, каркас и крыша кабины движутся вместе. Створки закрываются до начала движения и открываются только на этаже остановки.",
+          "textEn": "The deck, frame and roof move together. The doors close before departure and open only at the landing where the cabin stops."
         },
         {
           "status": "done",
@@ -3973,11 +3977,13 @@
           "titleEn": "Triplanar materials on models and UV-free CSG cut surfaces"
         },
         {
-          "status": "in-progress",
+          "id": "ui-model-view",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "3D-объекты в интерфейсе",
-          "text": "В игровом окне на Metal проверены воспроизведение анимации и ориентация модели в интерфейсе. Осталось сравнить ориентацию на OpenGL.",
+          "text": "В интерфейсе можно показать 3D-модель в позе из сцены или воспроизводить отдельную анимацию. Положение модели проверено на Metal и WebGL 2.",
           "titleEn": "3D objects in UI",
-          "textEn": "Live animation and model orientation were checked in a Metal game window. An orientation comparison on OpenGL is still pending."
+          "textEn": "A UI panel can display a model in its scene pose or play a separate animation. Model orientation was verified on Metal and WebGL 2."
         },
         {
           "id": "projectile-impact-height",

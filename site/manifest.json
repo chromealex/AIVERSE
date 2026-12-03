@@ -24,6 +24,18 @@
     }
   ],
   "webDemos": {
+    "lift-cabin": {
+      "index.data": "cd69a12c17d54f6c5225ab61b62fc59f277b6660819bdd32755ae73b328710c3",
+      "index.html": "71dd43bd944aaa13ac4fc942966373234282186866be3b9b29ecb0ca91de7858",
+      "index.js": "fd4e804ce9eec4873350b91897b24a30f1232d7d5c2449be6f407c8cf10e9103",
+      "index.wasm": "0ee42431c794e915cde181d6d2acdf7465647585ff19835379037aa1be7121e8"
+    },
+    "ui-model-view": {
+      "index.data": "06e86a37b37ca0eab19881d3bc50c1fa5ff110299aca67ae1588d6dd047171aa",
+      "index.html": "80fcce4120782e7b6cb7764d8e6a82957fe93cdef32b9d0ddeeb4f285f6b26e5",
+      "index.js": "bb5ded82042bd01890e6619dc7c8647a96099b1e82be3d8a0017480091d5e683",
+      "index.wasm": "d6904be2393325df86e8d1af6829929c9eee5194d64f73734201ec67feb4b6e8"
+    },
     "construction-preview": {
       "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
       "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",

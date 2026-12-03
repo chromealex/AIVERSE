@@ -1,0 +1,11 @@
+{
+  "sha": "3e085adb3320fdde4cac0d8525e0756edf690fff",
+  "argv": [
+    "bash",
+    "-ec",
+    "\n\"$B/lift\" \"$PWD\" --lockstep\n\"$B/lift\" \"$PWD\"\npython3.12 -B tools/site/build.py check\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lift-traversal-20261203.log.txt",
+  "sha256": "527bdd2b70320cfab2417abb5a39b849fa99aeaa1614ad6d9454d6a7a9ed6a99"
+}

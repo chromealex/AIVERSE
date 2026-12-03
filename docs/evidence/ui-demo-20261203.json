@@ -1,0 +1,11 @@
+{
+  "sha": "1061c2442674e506ffe6b9848625d84f3c8c15dc",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nnode demos/ui-model-view/check.cjs http://127.0.0.1:18755/ \"$B/output/playwright/uidemo\"\npython3.12 -B tools/site/build.py check\npython3.12 -B tests/site_web_demos.py\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ui-demo-20261203.log.txt",
+  "sha256": "6e76936b4c512eb75295494a634e12822c32a2c8044283ac8ab7e8c39c9750d4"
+}
