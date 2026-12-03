@@ -272,16 +272,20 @@ Json resolve(const Json& mark,const std::map<std::string,Surface>& surfaces,
 } // namespace
 
 Json inspectModel(const Model& m,const Json& s,const Json& request) {
+    return inspectPose(m,s,samplePose(m,request),number(request["time"],0,"time"));
+}
+
+Json inspectPose(const Model& m,const Json& s,const Pose& pose,float t) {
+    require(pose.size()==m.nodes.size() && std::isfinite(t),"invalid inspection pose");
     require(s.isNull() || s.isObject(),"inspector must be an object");
     for (auto key:{"marks","planes","hidden"}) require(!s.has(key)||s[key].isArray(),"expected inspector array");
     require(s["marks"].size()<=128 && s["hidden"].size()<=512,"inspection limit");
-    float t=number(request["time"],0,"time");
     auto cuts=planes(s,t);
     auto result=Json::object(), parts=Json::array(), marks=Json::array(), equations=Json::array();
     for (auto p:cuts) {append(equations,p.n); equations.push(scalar(p.d));}
     result.set("planes",std::move(equations));
     std::vector<mat4> world,palette;
-    worldMatrices(m,samplePose(m,request),world);
+    worldMatrices(m,pose,world);
     std::map<std::string,mat4> transforms;
     std::map<std::string,Surface> surfaces;
     size_t budget=0;

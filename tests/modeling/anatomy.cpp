@@ -4,6 +4,8 @@
 #include <iostream>
 using namespace aiverse::modeling::anatomy;
 
+namespace aiverse::platform { bool readContentFile(const std::string&,std::string&) {return false;} }
+
 int main() {
     auto c=teachingBody();
     AIVERSE_TEST_CHECK(c.layers.size()==9 && c.parts.size()==50);
