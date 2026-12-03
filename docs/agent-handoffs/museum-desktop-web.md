@@ -188,3 +188,7 @@ Follow-up — replace uniform fine stripes with staggered cell relief and match 
 Stage a2b7fc00e231f012a499758544f64fd1b9a8e3ba. tools/renderbench/{museum_grass,verify_museum_macro}.py, demos/museum/{README.md,macro/specimens/grass*}, docs/{devlog/systems.json,features/museum-macro.json,evidence/museum-review-20261203/blade-cells.{json,jpg}}. First trial had rectangular cell ends. Softened ends and varied cell length along the blade. Two-pass scene verification including both slope axes, structural gate and diff checks passed. Mac Metal 864 HDR frames without asset warnings, 816 and 360 decoded frames. Next review oak veins. No main gate or Windows/Web run.
 
 Follow-up — connect oak laterals to tapered branches and couple their relief and optical thickness.
+
+### 2026-12-03 — Oak veins
+
+Stage f72de2fbb630a98adf47cbd1d458e6939b730d65. tools/renderbench/terra_tree_materials.py, tests/vegetation/terra_tree_materials_test.py, demos/museum/README.md, docs/{devlog/systems.json,features/museum-macro.json,evidence/museum-review-20261203/oak-veins.jpg}. KINGSTON Mac tests passed for all ten tree profiles. All 15 oak leaf maps matched the captured scene byte for byte. Metal HDR oak15 gallery camera with regenerated materials, 624 frames, no asset warnings. Removed two seconds of lead-in, decoded 576 frames at 1920x1080 24 fps. Structural feature validation and diff checks passed. Next verify on Windows and Web before integration. No merged-tree gate or main integration.
