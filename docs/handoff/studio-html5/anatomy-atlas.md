@@ -3,7 +3,7 @@
 ModelGraphPanel mounts the project-keyed atlas on demand. StudioTools routes
 anatomy_atlas_preview through studio.op. ClinicalWorkspace owns the dock,
 spacing and colours. Inspector supplies the WebGL canvas, picking and sections.
-Use an isolated native project and the synthetic reference only. Run
+Use an isolated native project and the bundled BodyParts3D reference only. Run
 apps/studio-web/tests/anatomyAtlas.ts in Chrome and WKWebView after development.
 Save the full document before changing project. XR needs separate host evidence.
 
@@ -11,12 +11,12 @@ Save the full document before changing project. XR needs separate host evidence.
 
 StudioSession discovery and the real panel passed in development WKWebView.
 Chrome used the same source with a local stdio MCP fixture. Both restored
-the chest exam with 3/3 after restart. Seven widths from 240 to 1400 px
-gave a minimum gap of 8 px for 16 controls. Four other tabs also checked at
-240, 671 and 1400 px. Chrome additionally sampled the timeline at 801 ms.
+the chest exam with 3/3 after restart. Ten widths from 240 to 1400 px
+gave a minimum gap of 8 px for 17 controls. Four other tabs also checked at
+240, 671 and 1400 px. Checked both analysis LODs and all four view modes. On macOS the standalone header reserves 84 px at left or 44 px above the title up to 360 px wide.
 See docs/evidence/anatomy-atlas-host.txt and docs/devlog/media/2026-12-03-vivid-anatomy-atlas/.
 The screenshots are from the Studio panel in the Chrome harness.
-The teaching body is schematic. No specialist or clinical validation.
+The adapted BodyParts3D surfaces include a derived fat overlay and eight illustrative guides. No specialist or clinical validation.
 
 The LENS adapter test uses synthetic views and a controller ray through a
 section cap. No headset available on this Mac. Hardware test still open.

@@ -98,7 +98,9 @@ Json document(const Catalog& c,const View& view) {
         auto n=Json::object();
         n.set("id",Json::string(p.id));n.set("material",Json::string(p.layer));
         n.set("translation",xyz(p.center));n.set("scale",xyz(p.radii));
-        n.set("geometry",p.geometry[view.lod]);nodes.push(std::move(n));
+        const bool detailed=view.isolate==p.id && view.lod==0 && p.detail.isObject();
+        n.set("geometry",detailed?p.detail:p.geometry[view.isolate.empty()?view.lod:1]);
+        nodes.push(std::move(n));
         if (view.isolate!=p.id && (view.hidden.count(p.id)||view.hiddenLayers.count(p.layer)))
             hidden.push(Json::string(p.id));
     }

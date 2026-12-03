@@ -74,6 +74,17 @@
   .clinical-body > aside { border-inline-start: 0; border-top: 1px solid var(--au-line); max-height: none; }
   .clinical-content,.clinical-body > aside,.clinical-header,.clinical-timeline { padding: var(--au-space-3); }
 }
+/* Standalone WKWebViews have no shell title bar above the panel.
+   Reserve the same 84px as Studio. Docked panels already sit below it. */
+.clinical-workspace[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .clinical-header {
+  padding-left: 84px;
+}
+@container clinical (max-width: 360px) {
+  .clinical-workspace[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .clinical-header {
+    padding-left: var(--au-space-3);
+    padding-top: 44px;
+  }
+}
 .clinical-workspace .au-badge--accent {
   background: var(--au-active);
   border-color: var(--au-line);

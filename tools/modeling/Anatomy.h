@@ -16,6 +16,7 @@ struct Structure {
     std::vector<std::string> related;
     float3 center, radii;
     std::array<Json, 2> geometry;
+    Json detail{}; // Full surface for isolated inspection.
 };
 struct Catalog {
     std::vector<Layer> layers;
@@ -30,7 +31,8 @@ struct View {
     std::string isolate;
     Json inspector;
 };
-Catalog teachingBody();
+const std::string& referenceSurfaces();
+const Catalog& teachingBody();
 // A normal Modeling document ready for rig binding, export or inspection.
 Json document(const Catalog& catalog, const View& view);
 Json inspect(const Json& doc, const Json& sample = {});

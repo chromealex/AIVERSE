@@ -28,7 +28,7 @@ Json rigDocument(const Catalog& catalog,const View& view,const vivid::HumanDNA& 
     limits(p.headDegrees,-65,65,"head");limits(p.tremorDegrees,-5,5,"tremor");
     auto doc=document(catalog,view);
     auto& a=dna.anatomy;
-    float height=a.heightMeters/1.74f;
+    float height=a.heightMeters/1.7194712f;
     float width=1+.4f*(a.shoulderWidth-.5f), buildFactor=1+.5f*(a.bodyBuild-.5f);
     for (auto& m:doc.member("materials").itemsMut()) if (m.getStr("id")=="skin") {
         auto& color=m.member("color");
@@ -57,14 +57,14 @@ Json rigDocument(const Catalog& catalog,const View& view,const vivid::HumanDNA& 
     };
     joint("root","",{0,0,0},{},0);
     joint("chest","root",{0,.94f,0},{},0);
-    joint("head","chest",{0,1.5f,0},{0,1,0},p.headDegrees);
+    joint("head","chest",{0,1.48f,0},{0,1,0},p.headDegrees);
     for (float s:{-1.f,1.f}) {
         std::string side=s>0?".L":".R";
-        float x=.236f*s*width;
-        joint("shoulder"+side,"chest",{x,1.42f,0},{0,0,s},p.armDegrees+p.tremorDegrees);
-        joint("elbow"+side,"shoulder"+side,{x,1.11f,0},{-1,0,0},p.elbowDegrees);
-        joint("hip"+side,"root",{s*.094f,.9f,0},{},0);
-        joint("knee"+side,"hip"+side,{s*.094f,.47f,0},{1,0,0},p.kneeDegrees);
+        float x=.163f*s*width;
+        joint("shoulder"+side,"chest",{x,1.39f,-.019f},{0,0,s},p.armDegrees+p.tremorDegrees);
+        joint("elbow"+side,"shoulder"+side,{s*(.219f+.163f*(width-1)),1.11f,-.018f},{-1,0,0},p.elbowDegrees);
+        joint("hip"+side,"root",{s*.096f,.89f,-.02f},{},0);
+        joint("knee"+side,"hip"+side,{s*.077f,.45f,.005f},{1,0,0},p.kneeDegrees);
     }
     for (size_t i=0;i<catalog.parts.size();++i) {
         auto& part=catalog.parts[i];
@@ -72,8 +72,8 @@ Json rigDocument(const Catalog& catalog,const View& view,const vivid::HumanDNA& 
         require(pivots.count(part.joint),"unmapped teaching joint "+part.joint);
         auto center=part.center, radius=part.radii;
         if (part.joint.starts_with("shoulder")||part.joint.starts_with("elbow"))
-            center.x+=std::copysign(.236f,center.x)*(width-1);
-        if (part.joint=="chest") {
+            center.x+=(part.joint.ends_with(".L")?.163f:-.163f)*(width-1);
+        if (part.joint=="chest" && part.geometry[0].has("q16")) {
             center.x*=width;radius.x*=width;
         }
         if (part.layer=="muscle"||part.layer=="fat"||(part.layer=="skin"&&part.joint!="head")) {
@@ -88,8 +88,8 @@ Json rigDocument(const Catalog& catalog,const View& view,const vivid::HumanDNA& 
             float bulge=1+.12f*flex;
             target={radius.x*bulge,radius.y/(bulge*bulge),radius.z*bulge};
         }
-        if (part.id.starts_with("lung.")||part.id=="torso"||part.id.starts_with("rib")||part.id=="sternum") {
-            float k=p.breath*(part.id.starts_with("lung.")?.09f:.035f);
+        if (part.id.starts_with("lung.")||part.id.starts_with("bronchi.")||part.id=="torso"||part.id.starts_with("rib")||part.id=="sternum") {
+            float k=p.breath*((part.id.starts_with("lung.")||part.id.starts_with("bronchi."))?.06f:.035f);
             target={radius.x*(1+k),radius.y*(1+k*.5f),radius.z*(1+k)};
             float forward=part.id=="sternum"?.0075f:.004f;
             key(part.id,"translation",vector(local),vector(local+float3{0,.006f*p.breath,forward*p.breath}));
@@ -125,6 +125,15 @@ Json inspectRig(const Json& doc,float phase) {
     source.erase("inspector");
     auto built=build(source);
     auto pose=evaluateRig(*built.model,doc["graph"],phase);
-    return inspectPose(*built.model,doc["inspector"],pose,phase);
+    auto frame=inspectPose(*built.model,doc["inspector"],pose,phase);
+    std::vector<mat4> world;
+    worldMatrices(*built.model,pose,world);
+    for (auto& part:frame.member("parts").itemsMut()) {
+        auto matrix=Json::array();
+        auto& transform=world.at(built.model->findNode(part.getStr("node")));
+        for (auto v:transform.m) matrix.push(Json::number(double(v),9));
+        part.set("world",std::move(matrix));
+    }
+    return frame;
 }
 } // namespace aiverse::modeling::anatomy

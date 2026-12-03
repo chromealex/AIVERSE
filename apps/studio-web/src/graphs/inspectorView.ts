@@ -4,6 +4,7 @@ export type Mark={kind:string;text:string;anchors:Anchor[];tone?:string};
 export type Settings={marks?:Mark[];planes?:{normal:Vec;offset:number;speed:number}[];box?:Vec[];
   hidden?:string[];isolate?:string;opacity?:Record<string,number>;depth?:boolean;edges?:boolean;fill?:boolean;unit?:string};
 export type Part={node:string;triangles:number[];caps:number[];contour:number[];color:Vec;alpha:number;
+  world?:Vec;surface?:{vertices:Float32Array;indices:Uint16Array};gloss?:number;windowed?:boolean;
   min:Vec;max:Vec;size:Vec;area:number;volume:number|null;closed:boolean};
 export type Frame={parts:Part[];planes:number[];marks:(Mark&{points:Vec[];value?:number})[]};
 
@@ -33,6 +34,7 @@ export function pick(frame:Frame,cam:Camera,x:number,y:number) {
    const weights=[u,v,1-u-v];
    if(weights.some(w=>w<0))continue;
    const point=a.map((_,k)=>points.reduce((sum,p,j)=>sum+p[k]*weights[j],0));
+   if(part.windowed&&insideWindow(point,part))continue;
    const z=cam.project(point)[2];
    if(z>=best)continue;
    const q=frame.planes;
@@ -42,6 +44,12 @@ export function pick(frame:Frame,cam:Camera,x:number,y:number) {
   }
  }
  return hit;
+}
+
+function insideWindow(point:Vec,p:Part){
+ const q=point.map((x,i)=>(x-p.min[i])/p.size[i]);
+ const y=p.node==='torso'?q[1]:(1-q[1])*2;
+ return q[2]>.46&&((q[0]-.5)/.38)**4+(y/.93)**4<1;
 }
 
 // Local analysis canvas only. Scene rendering and the native viewport keep their original materials.
@@ -58,11 +66,16 @@ export function renderer(canvas:HTMLCanvasElement) {
  shader(gl.VERTEX_SHADER,`#version 300 es
  layout(location=0) in vec3 position;
  uniform vec3 center,rx,ry,rz;
- out vec3 world;
- void main(){world=position;vec3 p=world-center;gl_Position=vec4(dot(rx,p),dot(ry,p),dot(rz,p),1.);}`);
+ layout(location=1) in vec3 normal;
+ out vec3 world,viewNormal;
+ void main(){viewNormal=vec3(dot(normal,normalize(rx)),dot(normal,normalize(ry)),-dot(normal,normalize(rz)));
+ world=position;vec3 p=world-center;gl_Position=vec4(dot(rx,p),dot(ry,p),dot(rz,p),1.);}`);
  shader(gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
- in vec3 world;
+ in vec3 world,viewNormal;
+ uniform float gloss;
+ uniform int windowMode;
+ uniform vec3 lo,extent;
  uniform vec4 planes[12],color;
  uniform int count,mode;
  uniform bool depth,edges;
@@ -71,6 +84,23 @@ export function renderer(canvas:HTMLCanvasElement) {
    vec3 n=normalize(cross(dFdx(world),dFdy(world)));
    if(mode==0){
      for(int i=0;i<count;i++)if(dot(world,planes[i].xyz)>planes[i].w)discard;
+     if(windowMode!=0){
+       vec3 q=(world-lo)/extent;
+       float y=windowMode==1?q.y:(1.-q.y)*2.;
+       vec2 uv=vec2((q.x-.5)/.38,y/.93);
+       if(q.z>.46&&dot(uv*uv,uv*uv)<1.)discard;
+     }
+     if(gloss>0.){
+       n=normalize(viewNormal);
+       if(n.z<0.)n=-n;
+       vec3 key=normalize(vec3(-.55,.74,.64));
+       float diffuse=max(0.,dot(n,key));
+       float sheen=pow(max(0.,dot(n,normalize(key+vec3(0.,0.,1.)))),36.);
+       float fill=max(0.,dot(n,normalize(vec3(.8,.24,-.45))));
+       vec3 lit=color.rgb*(vec3(.33,.25,.23)+.8*diffuse+.13*n.z);
+       pixel=vec4(lit+gloss*sheen+vec3(.22,.29,.35)*fill*fill,color.a);
+       return;
+     }
      float rim=pow(1.-abs(n.z),3.);
      float light=.42+.58*abs(dot(n,normalize(vec3(.35,.7,.8))));
      vec3 base=depth?mix(vec3(.14,.35,.65),vec3(.8,1.,.95),1.-gl_FragCoord.z):color.rgb;
@@ -79,9 +109,9 @@ export function renderer(canvas:HTMLCanvasElement) {
  }`);
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program)??'Shader link failed');
- const buf=gl.createBuffer();
+ const buf=gl.createBuffer(),elements=gl.createBuffer();
  const loc=(s:string)=>gl.getUniformLocation(program,s);
- return {dispose(){gl.deleteBuffer(buf);gl.deleteProgram(program);},
+ return {dispose(){gl.deleteBuffer(buf);gl.deleteBuffer(elements);gl.deleteProgram(program);},
  draw(frame:Frame,cam:Camera,s:Settings){
   gl.useProgram(program);gl.viewport(0,0,canvas.width,canvas.height);
   gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -95,6 +125,8 @@ export function renderer(canvas:HTMLCanvasElement) {
   gl.uniform1i(loc('depth'),Number(!!s.depth));gl.uniform1i(loc('edges'),Number(!!s.edges));
   const draw=(data:number[],mode:number,color:number[])=>{
    if(!data.length)return;
+   gl.disableVertexAttribArray(1);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+   gl.uniform1f(loc('gloss'),0);
    gl.uniform1i(loc('mode'),mode);gl.uniform4fv(loc('color'),color);
    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STREAM_DRAW);
    gl.drawArrays(mode===2?gl.LINES:gl.TRIANGLES,0,data.length/3);
@@ -103,7 +135,18 @@ export function renderer(canvas:HTMLCanvasElement) {
   for(const pass of [false,true]){
    gl.depthMask(!pass);
    for(const p of visible.filter(p=>(p.alpha<1)===pass)){
-    draw(p.triangles,0,[...p.color.map(x=>Math.pow(x,1/2.2)),p.alpha]);
+    const tint=[...p.color.map(x=>Math.pow(x,1/2.2)),p.alpha];
+    gl.uniform1i(loc('windowMode'),p.windowed?(p.node==='torso'?1:2):0);
+    if(p.windowed){gl.uniform3fv(loc('lo'),p.min);gl.uniform3fv(loc('extent'),p.size);}
+    if(p.surface){
+     gl.uniform1f(loc('gloss'),p.gloss??0);gl.uniform1i(loc('mode'),0);gl.uniform4fv(loc('color'),tint);
+     gl.enableVertexAttribArray(1);
+     gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+     gl.bufferData(gl.ARRAY_BUFFER,p.surface.vertices,gl.STREAM_DRAW);
+     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,p.surface.indices,gl.STREAM_DRAW);
+     gl.drawElements(gl.TRIANGLES,p.surface.indices.length,gl.UNSIGNED_SHORT,0);
+    }else draw(p.triangles,0,tint);
     if(s.fill!==false)draw(p.caps,1,[1,.56,.23,p.alpha]);
    }
   }

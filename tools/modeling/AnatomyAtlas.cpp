@@ -77,7 +77,7 @@ Json lessonReport(const Catalog& c,const Json& progress,const std::string& langu
 
 Json atlasPreview(const Json& request) {
     require(request.isObject(),"expected atlas request");
-    auto catalog=teachingBody();
+    const auto& catalog=teachingBody();
     auto state=request.has("document")?request["document"]:Json::parse(R"({"version":1})");
     require(state.isObject() && integer(state,"version",0,1)==1,"unknown atlas version");
     auto language=state.getStr("language","en");
@@ -116,6 +116,7 @@ Json atlasPreview(const Json& request) {
     Vital timeline(state["events"]);
     auto response=timeline.sample(integer(state,"ms",0,timeline.durationMs()),dna,pose);
     out.set("response",response.report());
+    out.set("attribution",Json::string("BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International"));
     auto doc=rigDocument(catalog,v,response.dna,response.posture);
     if (request.getBool("model")) out.set("model",doc);
     if (request.getBool("render",true)) {

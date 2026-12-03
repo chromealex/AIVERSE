@@ -20,7 +20,8 @@ export function ClinicalWorkspace({title,source,className='',children,inspector,
   const [expanded,setExpanded]=useState(true);
   const id=useId();
   const Icon=expanded?PanelRightClose:PanelRightOpen;
-  return <section className={'clinical-workspace '+className} aria-label={title}>
+  const mac=!!window.webkit?.messageHandlers?.aiverse&&!window.__aiverseLinux;
+  return <section data-mac-window={mac||undefined} className={'clinical-workspace '+className} aria-label={title}>
     <header className="clinical-header">
       <span className="clinical-brand"><Activity size={16} aria-hidden/>Medical SDK</span>
       <strong>{title}</strong>

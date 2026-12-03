@@ -1,8 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {invoke} from '../bridge';
 import {ClinicalWorkspace} from '../ui/ClinicalWorkspace';
 import {StudioButton as Button,StudioInput as Input,StudioSelect as Select,StudioTextarea as Text,StudioAlert} from '../ui';
 import {camera,pick,renderer,type Frame,type Settings} from '../graphs/inspectorView';
+import {decodeSurfaces,present,type Surfaces,type ViewMode} from './AnatomySurfaces';
 import './AnatomyAtlas.css';
 
 type Label={id:string;name:string};
@@ -17,28 +18,13 @@ type Result={document:State;structures:Item[];layers:Label[];frame:Frame;
   response:{face:Record<string,number>;emotion:string;fatigue:number;breath:number;skin:number[]};
   lesson:{stage:string;text:string;total:number;score?:number;target?:string;review?:{answer:string;expected:string;correct:boolean}[]}};
 const fresh=(lesson='chest')=>({lesson,studied:[],answers:[]});
-const initial:Omit<State,"events">={version:1,language:'ru',selected:'heart',hiddenLayers:[],hidden:[],lod:1,arm:0,elbow:0,knee:0,head:0,ms:0,
+const initial:Omit<State,"events">={version:1,language:'ru',selected:'heart',hiddenLayers:[],hidden:[],lod:0,arm:0,elbow:0,knee:0,head:0,ms:0,
   dna:{anatomy:{heightMeters:1.74,shoulderWidth:.5,bodyBuild:.5}},progress:fresh(),isolate:false};
 const toggle=(ids:string[],key:string)=>ids.includes(key)?ids.filter(x=>x!==key):[...ids,key];
 const fmt=(x:number)=>Number(x.toFixed(2));
-function Face({response:r}:{response:Result['response']}){
-  const f=r.face,dx=6*(f.eyeLookOutLeft-f.eyeLookInLeft),dy=5*(f.eyeLookDownLeft-f.eyeLookUpLeft);
-  const bend=17*(f.mouthSmileLeft-f.mouthFrownLeft);
-  const color='rgb('+r.skin.map(x=>Math.round(255*Math.sqrt(x))).join(',')+')';
-  return <svg viewBox="0 0 150 155" className="atlas-face" aria-label="VIVID">
-    <path fill={color} d="M20 65 Q18 6 75 6 Q132 6 130 65 L124 102 Q111 147 75 149 Q39 147 26 102Z"/>
-    {[49,101].map(x=><g key={x} transform={'translate('+x+' 68)'}>
-      <path d={'M-14 -16 q14 '+(-7-9*f.browInnerUp)+' 28 0'} stroke="#382e2d" fill="none" strokeWidth="4"/>
-      <g transform={'scale(1 '+Math.max(.04,1-f.eyeBlinkLeft+.3*f.eyeWideLeft)+')'}>
-        <ellipse rx="15" ry="10" fill="white"/><circle cx={dx} cy={dy} r="6" fill="#173536"/>
-      </g>
-    </g>)}
-    <path d="M75 77 l-5 15 10 0" fill="none" stroke="#744739" strokeWidth="2"/>
-    <path d={'M53 111 q22 '+(bend+35*f.jawOpen)+' 44 0 q-22 '+(bend-20*f.jawOpen)+' -44 0'} fill="#472729" stroke="#663532" strokeWidth="3"/>
-  </svg>;
-}
-
 export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;active?:boolean}){
+  const surfaces=useRef<Surfaces>(new Map());
+  const [view,setView]=useState<ViewMode>('window');
   const [gpuError,setGpuError]=useState('');
   const [data,setData]=useState<Result>(),[error,fail]=useState(''),[busy,setBusy]=useState(false);
   const [history,setHistory]=useState<State[]>([]),[future,setFuture]=useState<State[]>([]);
@@ -50,7 +36,9 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
   const label=(id:string)=>data?.structures.find(i=>i.id===id)?.name??id;
   const item=data?.structures.find(i=>i.id===doc.selected),part=data?.frame.parts.find(p=>p.node===doc.selected);
   const list=data?.structures.filter(i=>[i.name,i.id].join(' ').toLowerCase().includes(query.toLowerCase()))??[];
-  const cam=data&&camera(doc.isolate&&part?[part]:data.frame.parts,yaw,0,zoom);
+  const frame=useMemo(()=>data&&present(data.frame,data.structures,surfaces.current,view,data.document.isolate,data.response.skin,data.document.lod),[data,view]);
+  const focus=frame?.parts.filter(p=>p.alpha&&!p.node.startsWith('eye.')&&!p.node.startsWith('brachial.'));
+  const cam=data&&camera(doc.isolate&&part?[part]:view==='organs'&&focus?.length?focus:data.frame.parts,yaw,0,zoom);
   const end=doc.events?.at(-1)?.ms??0;
   const emotion=(key:string)=>ru?({neutral:'Покой',smile:'Улыбка',surprise:'Удивление',sad:'Грусть',
     angry:'Гнев',disgust:'Отвращение',fear:'Страх'} as Record<string,string>)[key]??key:key;
@@ -59,10 +47,14 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
     lock.current=true;setBusy(true);fail('');scrub(undefined);
     if(action!=='play')setPlay(false);
     try{
+      if(!surfaces.current.size){
+        const pack=await invoke('studio.op',{op:'anatomy_atlas_preview',expectedProject:projectPath,params:{surfaces:true}});
+        surfaces.current=decodeSurfaces((pack.result as {binary:string}).binary);
+      }
       const {result}=await invoke('studio.op',{op:'anatomy_atlas_preview',expectedProject:projectPath,params:{document:next,submit}});
       const r=result as Result;
       if(!r?.frame?.parts?.length||!r.document?.events?.length||!r.lesson)throw Error('Invalid atlas response');
-      if(action==='open'){setDraft({});setHistory([]);setFuture([]);search('');editEvents('');rotate(0);magnify(1);}
+      if(action==='open'){setView('window');setDraft({});setHistory([]);setFuture([]);search('');editEvents('');rotate(0);magnify(1);}
       else if(action==='undo'){setHistory(history.slice(0,-1));setFuture([...future,doc]);}
       else if(action!=='play'){setHistory([...history.slice(-31),doc]);setFuture(action==='redo'?future.slice(0,-1):[]);}
       setData(r);
@@ -74,10 +66,7 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
     try{gpu.current=renderer(canvas.current!);}catch(e){setGpuError(String(e));}
     return ()=>gpu.current?.dispose();
   },[]);
-  useEffect(()=>{if(data&&cam&&active){
-    const parts=data.frame.parts.map(p=>p.node===doc.selected&&p.alpha>0?{...p,color:[.08,.83,.68],alpha:1}:p);
-    gpu.current?.draw({...data.frame,parts},cam,{fill:true});
-  }},[data,active,yaw,zoom]);
+  useEffect(()=>{if(frame&&cam&&active)gpu.current?.draw(frame,cam,{fill:true});},[frame,active,yaw,zoom]);
   useEffect(()=>{
     if(!active||!play||busy||!data)return;
     const id=setTimeout(()=>{
@@ -127,12 +116,12 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
         </div>
       </>}
       {tab==='layers'&&item&&<>
-        <strong>{group(item.layer)} · {item.joint}</strong>
+        <strong>{group(item.layer)} · {ru?({chest:'Грудная клетка',head:'Голова',root:'Таз'} as Record<string,string>)[item.joint]??item.joint:item.joint}</strong>
         <small>{t('Связанные структуры','Related structures')}</small>
         <div className="atlas-row">{item.related.map(id=><Button key={id} onClick={()=>{search('');patch({selected:id})}}>{label(id)}</Button>)}</div>
-        <strong>{t('Слои','Layers')}</strong>
+        <strong>{t('Слои · режим «Все слои»','Layers · All layers view')}</strong>
         {data.layers.map(l=><Button key={l.id} disabled={doc.isolate} aria-pressed={!doc.hiddenLayers.includes(l.id)}
-          onClick={()=>patch({hiddenLayers:toggle(doc.hiddenLayers,l.id)})}>{l.name}</Button>)}
+          onClick={()=>{setView('all');patch({hiddenLayers:toggle(doc.hiddenLayers,l.id)});}}>{l.name}</Button>)}
       </>}
       {tab==='pose'&&<>
         {(['arm','elbow','knee','head'] as const).map((k,i)=>range(
@@ -145,7 +134,9 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
         <Button onClick={()=>{patch({arm:90,elbow:90,knee:60});setDraft({});}}>{t('Контрольная поза','Reference pose')}</Button>
       </>}
       {tab==='vital'&&<>
-        <Face response={data.response}/>
+        {['eyeBlinkLeft','browInnerUp','jawOpen','mouthSmileLeft'].map((channel,i)=>
+          <label key={channel}>{[t('Моргание','Blink'),t('Подъём бровей','Brow raise'),t('Челюсть','Jaw'),t('Улыбка','Smile')][i]}
+            <meter value={data.response.face[channel]??0} min={0} max={1}/></label>)}
         <strong>{emotion(data.response.emotion)} · {doc.ms} {t('мс','ms')}</strong>
         <small>{t('Вдох','Breath')} {fmt(data.response.breath)} · {t('Усталость','Fatigue')} {fmt(data.response.fatigue)}</small>
         <Button onClick={()=>{if(doc.ms===end&&!play)void run({...doc,ms:0},'play');setPlay(!play);}}>
@@ -194,21 +185,27 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
       <span>{fmt(part.area*10000)} {t('см²','cm²')}</span><small>{part.node} · LOD {doc.lod}</small></>}>
     {!data?<Button disabled={busy} onClick={()=>void run(initial,'open')}>{t('Открыть атлас','Open atlas')}</Button>:<>
       <div className="atlas-row">
+        <Select aria-label="View" disabled={busy||doc.isolate} value={view} onChange={e=>{setView(e.target.value as ViewMode);magnify(1);}}>
+          <option value="window">{t('Анатомическое окно','Cutaway')}</option>
+          <option value="body">{t('Тело','Body')}</option>
+          <option value="organs">{t('Внутренние органы','Internal organs')}</option>
+          <option value="all">{t('Все слои','All layers')}</option>
+        </Select>
         <Button disabled={busy||!history.length} onClick={()=>void run(history.at(-1)!,'undo')}>{t('Отменить','Undo')}</Button>
         <Button disabled={busy||!future.length} onClick={()=>void run(future.at(-1)!,'redo')}>{t('Повторить','Redo')}</Button>
         <Button disabled={busy} onClick={()=>patch({lod:1-doc.lod})}>LOD {doc.lod}</Button>
         <Button disabled={busy} aria-pressed={!!doc.planes?.length} onClick={()=>patch({planes:doc.planes?.length?[]:[{normal:[0,0,1],offset:part?(part.min[2]+part.max[2])/2:0,speed:0}]})}>
           {t('Срез','Section')}</Button>
-        <Button disabled={busy} onClick={()=>{rotate(0);magnify(1);search('');patch({isolate:false,hidden:[],hiddenLayers:[],planes:[]});}}>{t('Общий вид','Overview')}</Button>
+        <Button disabled={busy} onClick={()=>{setView('window');rotate(0);magnify(1);search('');patch({isolate:false,hidden:[],hiddenLayers:[],planes:[]});}}>{t('Общий вид','Overview')}</Button>
       </div>
     </>}
     <div className="atlas-stage" hidden={!data}>
-      <canvas width="800" height="800" ref={canvas} aria-label="3D anatomy" onClick={e=>{
-        if(!data||!cam||busy)return;
-        const r=e.currentTarget.getBoundingClientRect(),hit=pick(data.frame,cam,2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
+      <canvas width="1500" height="1500" ref={canvas} aria-label="3D anatomy" onClick={e=>{
+        if(!frame||!cam||busy)return;
+        const r=e.currentTarget.getBoundingClientRect(),hit=pick(frame,cam,2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
         if(hit){search('');patch({selected:hit.anchor.node});}
       }}/>
-      <small>{part?.alpha===0?t('Скрыто','Hidden'):label(doc.selected)} · {busy?'…':'3D'}</small>
+      <small>{frame?.parts.find(p=>p.node===doc.selected)?.alpha===0?t('Скрыто','Hidden'):label(doc.selected)} · {busy?'…':'3D'}</small>
     </div>
     {data&&<div className="atlas-camera">
       {range(t('Поворот','Rotate'),yaw,3.14,rotate,-3.14,.01)}
@@ -217,5 +214,6 @@ export function AnatomyAtlas({projectPath,active=true}:{projectPath:string;activ
         v=>setDraft({...draft,planes:[{normal:[0,0,1],offset:v,speed:0}]}),-1,.001):null}
       {draft.planes&&<Button disabled={busy} onClick={()=>{patch({planes:draft.planes});setDraft({});}}>{t('Применить срез','Apply section')}</Button>}
     </div>}
+    {data&&<small>BodyParts3D, © The Database Center for Life Science · CC BY 4.0</small>}
   </ClinicalWorkspace>;
 }

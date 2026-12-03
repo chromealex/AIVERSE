@@ -8,7 +8,7 @@ namespace aiverse::platform { bool readContentFile(const std::string&,std::strin
 
 int main() {
     auto c=teachingBody();
-    AIVERSE_TEST_CHECK(c.layers.size()==9 && c.parts.size()==67);
+    AIVERSE_TEST_CHECK(c.layers.size()==9 && c.parts.size()==125);
     for (auto& l:c.layers)
         AIVERSE_TEST_CHECK(c.index("en",l.ru)["structures"].size()>0);
     auto en=c.index("en","СЕРДЦЕ"), ru=c.index("ru","HEART");
@@ -31,12 +31,17 @@ int main() {
             }
             seen=true;
             AIVERSE_TEST_CHECK((part["alpha"].toDouble()>0)==bool(lod));
-            AIVERSE_TEST_CHECK(std::abs(part["size"][1].toDouble()-.140)<1e-5);
+            AIVERSE_TEST_CHECK(std::abs(part["size"][1].toDouble()-.115)<.012);
             if (lod) AIVERSE_TEST_CHECK(part["triangles"].size()<triangles);
             triangles=part["triangles"].size();
         }
         AIVERSE_TEST_CHECK(seen);
     }
+    v.lod=0;
+    auto detailed=inspect(document(c,v));
+    for(auto& part:detailed["parts"].items()) if(part.getStr("node")==id)
+        AIVERSE_TEST_CHECK(part["triangles"].size()>9*25000);
+    AIVERSE_TEST_CHECK(referenceSurfaces().size()>4000000);
     auto rejects=[](const Catalog& catalog) {
         try {catalog.validate();} catch(const std::exception&) {return true;}
         return false;

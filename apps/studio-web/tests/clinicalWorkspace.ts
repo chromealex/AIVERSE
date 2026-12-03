@@ -6,6 +6,12 @@ export function verifyClinical(root:HTMLElement) {
   if(css.backgroundColor!=='rgb(21, 27, 32)' || css.getPropertyValue('--au-accent').trim().toLowerCase()!=='#60dbc8')
     throw Error('Clinical palette missing');
   if(root.scrollWidth>root.clientWidth+1)throw Error('Horizontal overflow at '+root.clientWidth);
+  if(window.webkit?.messageHandlers?.aiverse&&!window.__aiverseLinux){
+    for(const child of root.querySelectorAll('.clinical-header > *')){
+      const rect=child.getBoundingClientRect();
+      if(rect.left<84&&rect.top<44)throw Error('macOS window controls overlap '+child.textContent);
+    }
+  }
   const rail=root.querySelector('aside')!;
   const content=root.querySelector('.clinical-content')!.getBoundingClientRect();
   if(!rail.hidden){

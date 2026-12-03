@@ -3641,13 +3641,18 @@ endif()
 
 # Host authoring: shared by the editor, MCP and CPU tests.
 if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
-    add_library(aiverse_modeling STATIC tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
+    set(body_assets "${CMAKE_CURRENT_SOURCE_DIR}/tools/modeling/assets")
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc"
+        COMMAND "${CMAKE_COMMAND}" "-DSRC=${body_assets}/BodyParts3D.bin"
+            "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" -P "${body_assets}/embed.cmake"
+        DEPENDS "${body_assets}/BodyParts3D.bin" "${body_assets}/embed.cmake" VERBATIM)
+    add_library(aiverse_modeling STATIC "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
         tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
         tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
     target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
     target_sources(aiverse_modeling PRIVATE tools/modeling/AnatomyRig.cpp tools/modeling/Vital.cpp tools/modeling/AnatomyAtlas.cpp)
     target_link_libraries(aiverse_modeling PRIVATE AIVERSE::vivid_human AIVERSE::MotionWeave)
-    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
 if(TARGET aiverse_editor_core)

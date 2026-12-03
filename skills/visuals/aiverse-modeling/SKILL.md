@@ -58,6 +58,7 @@ for the desired edits. Search by query in Russian or English. Stable IDs
 survive LOD, layer hiding and isolation. Use model:true to inspect the
 VIVID-proportioned MotionWeave graph. Replay the events with ms, keep the
 whole document to resume. Submit the selected ID through submit, confirm
-the returned lesson stage and score. This original schematic example is for
-training only. A synthetic XR ray check cannot establish headset readiness.
+the returned lesson stage and score. Use surfaces=true for the offline BodyParts3D
+pack. Read tools/modeling/assets/NOTICE.md for attribution. Isolate at lod=0
+for detailed measurements. The training reference includes schematic guides. A synthetic XR ray check cannot establish headset readiness.
 See docs/anatomy-atlas.md.

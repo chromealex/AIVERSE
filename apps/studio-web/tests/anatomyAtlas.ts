@@ -25,6 +25,9 @@ export async function exerciseAtlas(root:HTMLElement){
   }
   await click('Открыть атлас');
   await change('Language','en');
+  if(select('Structure').options.length!==126)throw Error('Incomplete reference catalog');
+  for(const mode of ['body','organs','all','window'])await change('View',mode);
+  await click('LOD 0');await click('LOD 1');
   await click('Hide');
   if(!button('Show'))throw Error('Hide');
   await click('Undo');await click('Redo');await click('Show');
@@ -48,7 +51,7 @@ export async function exerciseAtlas(root:HTMLElement){
   await click('Reopen');await change('Atlas tools','lesson');
   if(!root.querySelector('[data-score="3"]'))throw Error('Lost progress');
   const widths=[];
-  for(const width of [240,300,475,670,671,920,1400]){
+  for(const width of [240,300,356,360,361,475,670,671,920,1400]){
     root.style.width=width+'px';await sleep(80);widths.push(verifyClinical(root));
   }
   for(const tab of ['save','vital','pose','layers']){
