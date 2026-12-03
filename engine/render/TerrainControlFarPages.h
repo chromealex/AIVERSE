@@ -154,7 +154,9 @@ inline std::vector<TerrainControlFarPage> terrainControlFarChangedPages(
     const auto& change=source.lastChange();
     const bool reusable=before&&validTerrainControlFarWindow(*before,source)&&before->levels==next.levels&&
         (before->stamp==next.stamp||(change&&change->before==before->stamp&&change->after==next.stamp));
-    const auto dirty=reusable&&before->stamp!=next.stamp?change->dirty:std::optional<terrain::TerrainControlRect>{};
+    const terrain::TerrainControlRect* dirty=nullptr;
+    if(reusable&&before->stamp!=next.stamp&&change->dirty)
+        dirty=&*change->dirty;
     std::vector<TerrainControlFarPage> out;
     for(uint32_t i=0;i<next.levels;++i){
         const auto o=next.level[i].pageOrigin;

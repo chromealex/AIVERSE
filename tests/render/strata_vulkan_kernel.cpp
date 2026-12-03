@@ -248,7 +248,7 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
     model.vertices[0].pos={0,0,2};model.vertices[1].pos={2,0,2};model.vertices[2].pos={0,2,2};
     model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
     model.order={0};model.meshes.resize(1);model.materials.resize(1);
-    Primitive p;p.indexCount=p.vertexCount=3;model.meshes[0].primitives.push_back(p);
+    aiverse::render::Primitive p;p.indexCount=p.vertexCount=3;model.meshes[0].primitives.push_back(p);
     auto asset=sample();auto& a=asset.primitives[0];
     a.material=0;a.geometry.nodes[0].materialGroup=0;a.geometry.seamCertified=true;
     a.geometry.bounds[0]={{0,0,2},{2,2,2}};asset.sourceSeamsCertified=true;
