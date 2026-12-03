@@ -1,0 +1,10 @@
+{
+  "sha": "ceb76934fa161d349a37d20fe4eece757eeef2f3",
+  "argv": [
+    "python3.12",
+    "tools/release/test_release.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/engine-release-320-mapped.log.txt",
+  "sha256": "3fe431ce79d695e7c5fc7abd65599b8f76996db9feb12e61f1eb09cfe04386dc"
+}

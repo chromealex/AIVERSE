@@ -333,7 +333,10 @@
     "apps/studio-web/src/panels/TerrainClipmapInspector.tsx",
     "tools/mcp/test_clipmap_stdio.py",
     "tools/mcp/workspace_stdio.py",
-    "tools/mcp/test_night_sky_stdio.py"
+    "tools/mcp/test_night_sky_stdio.py",
+    "engine/render/TerrainControlRasterGraph.h",
+    "engine/world/TerraWeaveNativeSceneDraw.h",
+    "tests/render/TerraWeaveStreamedHeightPixels.h"
   ],
   "traits": {
     "editable": true,

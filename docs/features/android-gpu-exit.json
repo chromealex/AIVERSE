@@ -69,8 +69,8 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_applicable",
-      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring performance integration.",
+      "status": "not_run",
+      "note": "One extra idle wait only at process exit. Galaxy S7 timing remains unverified.",
       "evidence": []
     },
     "platforms": {
