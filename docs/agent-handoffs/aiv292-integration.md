@@ -47,3 +47,165 @@ This revision and ef18e040002b84f95f46fdce4e93457ea8a3ea81 differ only in handof
 ## Combined verification for f045f4e0b19b7c4b0544c0197d1d26db5d6c8551
 
 7563f350e436bc01b294900ec69b2af74aa116e9 recorded the mobile and browser reruns. All seven mobile/Web strict manifests passed. Chrome replay on the same branded artifacts, digest verified and non-documentation paths unchanged, reached the map at 1633.9 / 1112.8 ms on simulated touch and 1707.5 / 1117.2 ms on desktop. Mac quick on KINGSTON tests298 with 10 build jobs and 4 CTest workers passed configure, build and CTest. 623 tests passed, zero failed and six skipped of 629 in 1078.87 seconds. The skipped cases were museum_range_assets, material_technique_frame, model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame. Full run receipts docs/evidence/aiv298-{mac,platform,web}-f045f4e0b.json. These checks leave physical devices, museum visuals and the incomplete imported feature gates open.
+
+## Final disposition for PR 299
+
+405dceff612d5b6a31a2ed5ab22cbd7fbac0589b recorded the Mac receipt and confirmed all referenced tests. d4621acd7a9d33bb6e078fb7911c0717df7dc286 attached the release heading validation to the existing release manifest after the initial partial check identified one uncovered file. Only reports, handoffs and feature records changed since f045f4e0b19b7c4b0544c0197d1d26db5d6c8551. Base de66735f35b5f923481a53b4b987128b7216b676. Site 117 entries and contract routing both passed. audit_compliance.py --base origin/main --allow-partial passed 35 manifests. The strict audit reported 184 findings including dependencies. check_feature.py --ready on the 35 changed manifests reported 84 findings in 23 manifests, 40 uncompleted checks and 44 provenance findings. These counts overlap. Keep draft and leave all source PRs and issues open. Do not squash before acceptance.
+
+PR 300 (496a9d1b0) and draft 303 (f554d6dd7) appeared during testing. They independently address terrain fallback and mobile sizing already implemented for issue 298. Their commits were not merged. The integrated route requires the terrain shader to link before publishing it, while 300 checks the active color variant later. Check HDR-specific behavior separately. Both sizing policies use 720/540 and the existing override. Confirm the device support baseline with the project owner before advertising it. Resolve hardware, Linux and visual acceptance, then regenerate reports from the accepted tree. No public deployment or release.
+
+### Remaining strict feature findings
+
+**android-gpu-exit**
+
+- performance: not ready (not_run)
+- platforms: not ready (not_run)
+
+**arbor-bark-specimens**
+
+- docs/evidence/arbor-bark-cpu-scale-metal.json: report for a different tree
+- docs/evidence/arbor-bark-cpu-scale-metal.json: tested SHA is not a reachable ancestor
+
+**direct3d-renderer**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**graph-framework**
+
+- docs/evidence/graph-owner-runtime-dec02.json: report for a different tree
+- docs/evidence/graph-owner-runtime-dec02.json: tested SHA is not a reachable ancestor
+
+**linux-egl-forest**
+
+- platforms: not ready (not_run)
+- tests: not ready (not_run)
+
+**luma-exact-moving-lights**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**macro-microgeometry**
+
+- implementation: not ready (not_run)
+
+**museum-ios-quality**
+
+- docs/evidence/museum-ios-linear-walk-20261202.json: report for a different tree
+- docs/evidence/museum-ios-linear-walk-20261202.json: tested SHA is not a reachable ancestor
+
+**museum-macro**
+
+- skill: not ready (not_run)
+- mcp: not ready (not_run)
+- studio: not ready (not_run)
+- inspector: not ready (not_run)
+- persistence: not ready (not_run)
+- graphs: not ready (not_run)
+- performance: not ready (not_run)
+- platforms: not ready (not_run)
+- dependencies: not ready (not_run)
+- handoff: not ready (not_run)
+- documentation: not ready (not_run)
+- publishing: not ready (not_run)
+- docs/evidence/museum-oak-density-metal-final.json: report for a different tree
+- docs/evidence/museum-oak-density-metal-final.json: tested SHA is not a reachable ancestor
+
+**museum-oak-moss**
+
+- platforms: not ready (not_run)
+- publishing: not ready (not_run)
+- docs/evidence/museum-oak-moss-geometry.json: report for a different tree
+- docs/evidence/museum-oak-moss-geometry.json: tested SHA is not a reachable ancestor
+
+**museum-shine**
+
+- performance: not ready (not_run)
+- platforms: not ready (not_run)
+- tests: not ready (not_run)
+- publishing: not ready (not_run)
+
+**museum-vivid-shading**
+
+- implementation: not ready (not_run)
+- performance: not ready (not_run)
+- platforms: not ready (not_run)
+- tests: not ready (not_run)
+- publishing: not ready (not_run)
+- docs/evidence/museum-review-20261203/materials-test.json: report for a different tree
+- docs/evidence/museum-review-20261203/materials-test.json: tested SHA is not a reachable ancestor
+
+**museum-walk-controls**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**night-sky**
+
+- docs/evidence/night-sky-native-and-authoring-20261202.json: report for a different tree
+- docs/evidence/night-sky-native-and-authoring-20261202.json: tested SHA is not a reachable ancestor
+
+**quake3-bsp**
+
+- docs/evidence/issues-mac-quick-final-retained-20261127.json: report for a different tree
+- docs/evidence/issues-mac-quick-final-retained-20261127.json: tested SHA is not a reachable ancestor
+
+**render-subsurface**
+
+- docs/evidence/subsurface-linux-gate-20261130.json: report for a different tree
+- docs/evidence/subsurface-linux-gate-20261130.json: tested SHA is not a reachable ancestor
+
+**rt-accel**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**rt-dynamic-geometry**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**rt-reflections**
+
+- docs/evidence/museum-combined-owners-20261202.json: report for a different tree
+- docs/evidence/museum-combined-owners-20261202.json: tested SHA is not a reachable ancestor
+
+**structure-upgrade-appearance**
+
+- docs/evidence/issues-mac-quick-final-retained-20261127.json: report for a different tree
+- docs/evidence/issues-mac-quick-final-retained-20261127.json: tested SHA is not a reachable ancestor
+
+**terraweave-caverns**
+
+- docs/evidence/feature-gate-e0b95cf24-contracts.json: report for a different tree
+- docs/evidence/feature-gate-e0b95cf24-contracts.json: tested SHA is not a reachable ancestor
+- docs/evidence/feature-gate-e0b95cf24-catalog.json: report for a different tree
+- docs/evidence/feature-gate-e0b95cf24-catalog.json: tested SHA is not a reachable ancestor
+- docs/evidence/feature-gate-e0b95cf24-skill-audit.json: report for a different tree
+- docs/evidence/feature-gate-e0b95cf24-skill-audit.json: tested SHA is not a reachable ancestor
+
+**terraweave-geometry-clipmap**
+
+- implementation: not ready (not_run)
+- architecture: not ready (not_run)
+- native_api: not ready (not_run)
+- studio: not ready (not_run)
+- inspector: not ready (not_run)
+- graphs: not ready (not_run)
+- performance: not ready (not_run)
+- platforms: not ready (not_run)
+- dependencies: not ready (not_run)
+- headless: not ready (not_run)
+- examples: not ready (not_run)
+- documentation: not ready (not_run)
+
+**terraweave-impostor-contour**
+
+- docs/evidence/impostor-pr227-integrated-mac.json: report for a different tree
+- docs/evidence/impostor-pr227-integrated-mac.json: tested SHA is not a reachable ancestor
+- docs/evidence/impostor-pr227-windows.json: report for a different tree
+- docs/evidence/impostor-pr227-windows.json: tested SHA is not a reachable ancestor
+- docs/evidence/impostor-pr227-ubuntu.json: report for a different tree
+- docs/evidence/impostor-pr227-ubuntu.json: tested SHA is not a reachable ancestor
+
