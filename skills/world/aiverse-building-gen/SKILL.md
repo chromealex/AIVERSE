@@ -46,3 +46,14 @@ Authoring checklist:
 5. Keep setting-specific skins and materials separate from structural/collision constraints. Record unsupported requirements and the branch containing any experimental extension.
 
 This skill remains a **building generation library** contract; new branch-local grammar capabilities must be merged and tested before documenting them as shipped in `main`.
+
+## Combining stairs and lifts
+
+Plan room transitions with `planBuildingRoomRoute` and pass the result to
+`BuildingRouteExecutor::begin`. Each connection must join the two rooms in
+either direction. A passage requires a walking acknowledgement and a stair
+requires a climbing acknowledgement from the movement owner. An exterior
+ladder cannot substitute for a passage. While aboard, finish the ride and
+confirm exit or cancel at an open landing before submitting a replacement
+route. The example in `tests/libraries/building_structure_graph_tests.cpp`
+forces a transfer on the middle floor and checks both directions.

@@ -1,7 +1,7 @@
 // Standalone C++20 test. BuildingStructureGraph is independent of engine
 // materials, rendering, game modules and editor runtime.
 #include <engine/systems/BuildingStructureGraph.h>
-#include <engine/systems/BuildingCirculationRuntime.h>
+#include <engine/systems/BuildingRouteExecutor.h>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -295,6 +295,80 @@ int main(){
         CHECK(threeGraph);
         CHECK(threeGraph.rooms.size()==12);
         CHECK(threeGraph.connections.size()==16); // 12 horizontal + 4 vertical
+        {
+            // A closed upper stair and a closed ground lift landing force a transfer on floor one.
+            auto routeGraph=threeGraph;
+            using Kind=BuildingConnectionKind;
+            using Phase=BuildingRoutePhase;
+            std::erase_if(routeGraph.connections,[](const auto& edge){
+                return (edge.kind==Kind::Stair&&edge.floor==1)||
+                       (edge.kind==Kind::Elevator&&edge.floor==0);
+            });
+            std::map<uint32_t,BuildingLiftController> lifts;
+            auto& cabin=lifts[1];
+            CHECK(cabin.initialize(threeGraph,1));
+            std::string first,last;
+            for(const auto& edge:routeGraph.connections){
+                if(edge.kind==Kind::Stair)first=edge.from;
+                if(edge.kind==Kind::Elevator)last=edge.to;
+            }
+            CHECK(!first.empty()&&!last.empty());
+            CHECK(!planBuildingRoomRoute(routeGraph,first,last,{},nullptr).reachable);
+            BuildingRoutePolicy noStairs;
+            noStairs.allowStairs=false;
+            CHECK(!planBuildingRoomRoute(routeGraph,first,last,noStairs,&lifts).reachable);
+            BuildingRoutePolicy noLift;
+            noLift.allowElevators=false;
+            CHECK(!planBuildingRoomRoute(routeGraph,first,last,noLift,&lifts).reachable);
+            auto closed=routeGraph;
+            for(auto& edge:closed.connections)if(edge.kind==Kind::Stair)edge.kind=Kind::Ladder;
+            CHECK(!planBuildingRoomRoute(closed,first,last,{},&lifts).reachable);
+            for(int reverse=0;reverse<2;++reverse){
+                const auto route=planBuildingRoomRoute(routeGraph,first,last,{},&lifts);
+                CHECK(route.reachable&&route.steps.size()>=3);
+                BuildingRouteExecutor actor;
+                CHECK(actor.begin(route,routeGraph,first));
+                bool walked=false,climbed=false,rode=false;
+                std::string actual=first;
+                for(int tick=0;tick<500&&!actor.finished();++tick){
+                    const auto cmd=actor.command(routeGraph);
+                    CHECK(!cmd.terminal&&cmd.fromRoom==actual);
+                    if(cmd.requiresMovementAck){
+                        CHECK(!actor.acknowledgeMovement(actual));
+                        CHECK(actor.acknowledgeMovement(cmd.toRoom));
+                        actual=cmd.toRoom;
+                        walked|=cmd.phase==Phase::Walk;
+                        climbed|=cmd.phase==Phase::TraverseStairs;
+                    }else if(cmd.phase==Phase::BoardLift){
+                        CHECK(cabin.readyAt(cmd.fromFloor));
+                        CHECK(actor.acknowledgeBoarded(cabin));
+                        CHECK(!actor.begin(route,routeGraph,first));
+                        CHECK(actor.phase()==Phase::SelectDestination);
+                    }else if(cmd.phase==Phase::DisembarkLift){
+                        CHECK(!actor.acknowledgeDisembarked(cabin,actual));
+                        CHECK(actor.acknowledgeDisembarked(cabin,cmd.toRoom));
+                        actual=cmd.toRoom;
+                        rode=true;
+                    }else{
+                        actor.pump(routeGraph,lifts);
+                        cabin.advance(100);
+                    }
+                }
+                CHECK(actor.finished()&&walked&&climbed&&rode&&actual==last);
+                auto mismatched=route;
+                mismatched.steps.resize(1);
+                mismatched.steps.front().toRoom=last;
+                CHECK(!actor.begin(mismatched,routeGraph,first));
+                CHECK(actor.blocked());
+                auto wrongAction=route;
+                wrongAction.steps.front().action=BuildingRouteAction::WalkThrough;
+                CHECK(!actor.begin(wrongAction,routeGraph,first));
+                auto broken=route;
+                broken.steps[1].fromRoom=first;
+                CHECK(!actor.begin(broken,routeGraph,first));
+                std::swap(first,last);
+            }
+        }
         int liftPlatforms=0,guides=0,upperHoles=0;
         for(const auto& part:threeGraph.solids){
             if(part.part==BuildingGraphPart::ElevatorPlatform)++liftPlatforms;
