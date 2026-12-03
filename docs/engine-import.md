@@ -1,9 +1,6 @@
 # Importing an engine project
 
-The implementation lives on `agent-engine-import`; the source specification is
-[engine-import-spec.md](engine-import-spec.md). The simulation and template checksums are unchanged.
-This is a working import foundation, **not completion of every stage of the specification**.
-The coverage and outstanding work below are part of the handoff to MAIN.
+See the [import specification](engine-import-spec.md) for format details and the coverage table below for supported data.
 
 ## CLI and intermediate data
 
@@ -56,9 +53,6 @@ Scan the source, choose destination/scale/2D/3D, then import. The UI runs the im
 render thread and can open the result. **Copy AI handoff** copies an explicit task and opens the
 Agent window; it does not claim that an agent has been launched.
 
-The current base branch has no “Make a game” wizard. Integration with the separate
-`agent-gamewizard` branch remains for MAIN; no unrelated branch was merged.
-
 Registered operations (import settings can also be nested in `options`):
 
 - `port_scan {path}`: source discovery, serialization checks, asset/scene/script lists.
@@ -101,7 +95,7 @@ inside Unreal Editor with the Python plugin enabled and a fresh output folder. I
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 It exports the currently loaded level and `/Game` assets; it does not traverse unloaded levels.
 
-## World: terrain, roads, meshes and map markers (agent-unity-terrain)
+## World: terrain, roads, meshes and map markers
 
 Unity keeps native assets binary even with Force Text. Editor-saved files carry a **type tree**, so
 `lib/unity/serialized.py` (SerializedFile formats 9–22, little/big endian, Unity's built-in string table)
@@ -151,7 +145,7 @@ editor-export path, repeat-import idempotence and (with `AIVERSE_PORT_HEADLESS`)
 
 Ext-Client: all 114 binary `.asset` files parse with their type trees; every TerrainData decodes (none uses trees,
 detail or holes). Each world scene was imported separately with `--include` at `--scale 2` into
-`/Volumes/KINGSTON/DroneFall/imports/terrain/<scene>` (outside both repositories; VFX conversion skipped
+`imports/terrain/<scene>` (outside both repositories; VFX conversion skipped
 in this run), and every map loaded and simulated in `aiverse_headless` (5 s, seed 3); World-Ira also with
 `terrain.model: "heightfield"`:
 
@@ -167,6 +161,7 @@ Drone Fall terrains are nearly flat (heights within ±0.1 m). Whole-project emis
 components produces a ~360 MB intermediate model and needs more than 3 GB of RAM: import world scenes
 per scene (or per group) with `--include`.
 
+<!-- internal:start -->
 ## Verification, 2026-11-03
 
 Synthetic fixtures under `tests/data/port` are original test data. The Unreal FBX is the existing
@@ -197,12 +192,7 @@ The standalone import form was inspected in the native macOS editor. Automated c
 keyboard entry did not populate ImGui text reliably, so a full click-through import is not claimed;
 the same operations were verified through the C++ MCP bridge and CLI. macOS editor/Metal compiled.
 
-After merging current master (`82c47120`), two `std::filesystem::path` loops in
-`NativeBuild.cpp` were changed to `const auto&` to compile with AppleClang. This is a minimal
-shared-file compatibility fix. MAIN should republish editor packages after integrating and
-verifying this branch; this branch does not publish builds.
-
-Final verification after the master merge and compatibility fix:
+Verification results on macOS
 
 - macOS editor (Metal), aiversemcp, aiverse_headless and aiverse_tests rebuilt successfully.
 - Full C++ suite outside the socket-restricted sandbox: **5930 checks, 0 failures**.
@@ -211,3 +201,4 @@ Final verification after the master merge and compatibility fix:
 - End-to-end `aiversemcp --no-editor` import accepts nested `options`, applies scale=2 and handles an
   output path containing spaces and an apostrophe.
 - `skirmish --seed 3`: Blue wins at 470 game seconds; `mushrooms --seed 3`: Red wins at 92 seconds.
+<!-- internal:end -->

@@ -35,11 +35,11 @@ the default optional runtime mode (CTest skip code 77 if unavailable), and
 `--require-device` (unavailable device/compute is a failure). The focused
 Lavapipe CI uses the strict mode. Shader compilation alone is not GPU parity.
 
-Resume from the [Stage21 QA handoff](agent-handoffs/strata-stage21-system-qa-2026-11-20.md)
+<!-- internal:start -->Resume from the [Stage21 QA handoff](agent-handoffs/strata-stage21-system-qa-2026-11-20.md)
 and its follow-up fixes. The [original feature log](agent-handoffs/strata-virtual-geometry.md)
 and numbered stages below are historical implementation checkpoints;
 their dated “not implemented/not tested” statements describe those stages,
-not the current summary above.
+not the current summary above.<!-- internal:end -->
 
 ## Cooked hierarchies (strata.cooked) and load diagnostics (2026-11-30)
 
@@ -70,13 +70,7 @@ rebuild takes; format 1 files still load when the signature matches.
 ## Hardware acceptance and default-on decision (2026-11-22)
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path
-(`AIVERSE_STRATA=off`) on the same scenes, branch `agent-strata-accept`
-(includes the compacted submission and multi-million staging of
-`agent-wind-masks` 8f63db5c0). Drivers: `tools/strata/accept-mac.sh`, `accept-android.sh`, `stage-bench.sh`.
-Raw logs and screenshots: `/Volumes/KINGSTON/AIVERSE-builds/strata-accept/`
-(`logs/`, `runs/`, `android/runs-v2/`;
-`runs-v1/` and `android/runs/` hold the earlier pass without compaction).
-Other agents shared the Mac (load average 4–23): treat Mac frame times as
+(`AIVERSE_STRATA=off`) on the same scenes. The Mac was under concurrent load (load average 4–23). Treat Mac frame times as
 ±15 %; every mode ran twice, alternating.
 
 ### What could run where
@@ -87,7 +81,7 @@ Other agents shared the Mac (load average 4–23): treat Mac frame times as
 | GLES 3.2 | Samsung Galaxy A05s (SM-A057F), Adreno 610, Android 15, USB | Ran: castle game scene, STRATA on/off |
 | Vulkan | same Android device (Adreno 610 Vulkan driver) | Ran: castle game scene, STRATA on/off |
 | Vulkan on macOS | — | **Not possible on this Mac**: no Vulkan loader and no MoltenVK (`vulkaninfo`, `libvulkan*.dylib`, `libMoltenVK.dylib`, Vulkan SDK absent). The engine now looks for `libvulkan.1.dylib` / `libMoltenVK.dylib` and enables `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset` when present (unverified until the LunarG SDK or `brew install molten-vk vulkan-loader` is installed). The macOS game client creates only a Metal device; a `VK_EXT_metal_surface` window path does not exist, so only the headless Vulkan tests could use MoltenVK. `strata_vulkan_kernel` reports `SKIP no device: Vulkan: loader not found` (exit 77); `strata_vulkan_compile` passes. |
-| WebGL2 | — | **Not possible on this Mac**: no Emscripten SDK (`emcc` absent; no emsdk in home, `/opt`, KINGSTON). `aiversebuild --target web --install-missing` would download it, which needs the owner's consent. Chrome and Safari are installed for the run once emsdk exists. |
+| WebGL2 | — | Not tested. The Emscripten SDK was unavailable. |
 
 Earlier QA binaries were x86_64 under Rosetta because `/usr/local/bin/cmake`
 is an x86_64 binary and the compilers it starts pick the x86_64 slice.
@@ -114,7 +108,7 @@ as GeometryScene does. `geometry_stats.strata.stageMs` reports the same in the e
 | Asset | Triangles | Stage time | Result | Peak RSS |
 | --- | --- | --- | --- | --- |
 | Loarre castle `loarre.glb`, before the staging fixes | 732 376 | 871 s | **failed**: source seam audit exceeds boundary budget | 1.9 GB |
-| same, current branch (M3 Ultra) | 732 376 | 37 s idle Mac (editor `stageMs` 36.5–41.4 s), 75 s under build load | staged: 11 primitives, 13 974 nodes, 12 460 meshlets, 12.5 MB indices | 1.6 GB |
+| same, compacted submission (M3 Ultra) | 732 376 | 37 s idle Mac (editor `stageMs` 36.5–41.4 s), 75 s under build load | staged: 11 primitives, 13 974 nodes, 12 460 meshlets, 12.5 MB indices | 1.6 GB |
 | Intel Sponza 2022 (M3 Ultra) | 3 747 018 | 46–73 s (+25–44 s glTF load) | staged: 401 primitives (4 blended skipped), 72 905 nodes, 90.5 MB indices | 10.6 GB |
 | castle on the A05s phone (game start → first frame window) | 732 376 | 406 s vs 17 s off (GLES), 405 s vs 23 s off (Vulkan) | staged | — |
 
@@ -146,7 +140,7 @@ differences are scattered single pixels on the castle silhouette.
 
 ### Castle scene on Android (game client, skirmish copy + castle, 1200 frames)
 
-Current branch (compacted submission), one run per mode, 1200 frames after load:
+Compacted submission, one run per mode, 1200 frames after load:
 
 | Backend | STRATA | fps | wall ms avg / p95 | Draw calls / frame | Start → first frame window |
 | --- | --- | --- | --- | --- | --- |
@@ -306,10 +300,10 @@ actual Strata render submission, or terrain/foliage integration.
 
 ## Stage 5 — shared GPU batching foundation (pinned integration)
 
-A genuine two-parent merge commit `0913b82088b63913e1313557de16d85e7c79b89f`
+<!-- internal:start -->A genuine two-parent merge commit `0913b82088b63913e1313557de16d85e7c79b89f`
 integrates the pinned `perf/incremental-static-model-cache` head
-`1043a9de747fe89cb42de899c15c6d2f4db8e0e1` into the Strata feature.
-The batching branch/PR #34 remains separately owned by its agent.
+`1043a9de747fe89cb42de899c15c6d2f4db8e0e1` into the Strata feature.<!-- internal:end -->
+<!-- internal:start -->The batching branch/PR #34 remains separately owned by its agent.<!-- internal:end -->
 
 **Reused existing systems** (do not recreate them in Strata):
 - `GlobalGeometryPool`, eligibility checks and geometry revisions: shared GPU
@@ -328,10 +322,10 @@ The batching branch/PR #34 remains separately owned by its agent.
 **Current behavior remains unchanged:** `GeometryScene` Strata staging is
 OFF unless explicitly enabled; CPU/GPU batching experimental flags retain
 their existing defaults. No Strata GPU culling, selected-cluster draw,
-streaming or residency path has been activated or validated. PR #35 is a
-stacked draft based on the batching work until PR #34 is merged or replaced.
-The batching agent may push new commits after the pinned snapshot; explicitly
-review and merge those changes before relying on later APIs.
+streaming or residency path has been activated or validated. <!-- internal:start -->PR #35 is a
+stacked draft based on the batching work until PR #34 is merged or replaced.<!-- internal:end -->
+<!-- internal:start -->The batching agent may push new commits after the pinned snapshot; explicitly
+review and merge those changes before relying on later APIs.<!-- internal:end -->
 
 Do not conflate the already existing `GeometryCluster`/static pooling path
 with Strata's new `ClusterNode` hierarchy. Strata staging currently stores
@@ -711,87 +705,12 @@ ctest --test-dir build/strata \
 - **Pass separation**: main-camera, shadows, reflections and portals may
   require distinct culling/error metrics and shadow caster inclusion.
 
-## Known shortcomings / next steps
-
-1. Compile and execute focused tests on a native project checkout:
-   ```sh
-   cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STRATA=ON
-   cmake --build build/strata --target aiverse_strata_builder_tests aiverse_strata_model_adapter_tests aiverse_strata_view_tests aiverse_strata_gpu_scene_tests aiverse_strata_gpu_culling_tests -j 8
-   ctest --test-dir build/strata -R '^strata_(builder|model_adapter|view|gpu_scene) --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. The existing `GlobalGeometryPool` now reserves auxiliary Strata index
-   spans without creating a new page, and version-2 metadata maps primitive
-   bases to their actual pooled GPU offsets. Verify on Mac Metal and Vulkan:
-   shared-buffer writes, reupload/revision invalidation, in-flight retirement,
-   surrounding rigid models, and all original fallback paths before enabling
-   submission. Default staging remains OFF.
-5. Stage 9 adds an explicit exclusive route/candidate command preflight.
-   Execute the Stage 8.2 real Metal parity runner and the sixth route test,
-   then randomized camera/LOD/material variants before accepting GPU output;
-   previous mock/CPU tests do not establish raster parity.
-6. Add mutually exclusive Renderer3D selected-range submission only after
-   GPU/CPU selection AND screenshot parity. Preserve legacy fallback on all
-   unsupported devices; then pursue Hi-Z, streaming and independent CPU/GPU
-   benchmarks.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
- --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. Extend **existing** `GlobalGeometryPool` to safely allocate an auxiliary
-   Strata index stream on an existing pooled page, with explicit scene/
-   model revision checks, upload failure rollback, frame-fenced retirement
-   and shared-buffer synchronization. Do not add a second geometry VB/IB pool.
-   All current Strata metadata offsets remain source-local, not drawable.
-5. Build a capability-gated GPU scene/cluster selection path using the
-   CPU planner as a correctness oracle. Submit visible ranges through one
-   existing `Renderer3D` batching/MDI owner, or fall back to normal models.
-6. Benchmark CPU and GPU time separately, validate view-dependent shadows,
-   reflection views and multi-world lifetime, then pursue streaming.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
- \
-  --output-on-failure
-build/strata/aiverse_strata_metal_parity
-```
-
-**Validation distinction:** The previous five CPU/mock CTests were
-owner-confirmed PASS. The new Stage 8.2 changes, real MSL shader compile,
-GPU dispatch, asynchronous readback, Metal GPU-vs-CPU selection parity and
-image parity are **NOT RUN** as of this documentation entry. The real
-runner is intentionally not an unattended CTest; it creates a macOS window.
-Do not infer speedup or complete rendering from a valid diagnostic selection.
-
-Remaining mandatory gate before enabling draw submission:
-native Stage 8.2 tests, genuine Metal shader compilation, mismatched/overflow
-handling, camera thresholds and geometry quality, explicit GPU/CPU parity
-over randomized transformations and materials, per-pass shadows/reflections,
-and a one-owner, non-double-submitted Renderer3D integration. Vulkan compute,
-Hi-Z and streaming remain future work.
-
 ## Stage 9 — exclusive renderer routing preflight (no GPU draws)
 
-After Stage 8.2, the batching PR #34 was merged into `main` at
-`58e29ab052458fffcdebebffe27022b53adb9367`. Strata synchronizes
+<!-- internal:start -->After Stage 8.2, the batching PR #34 was merged into `main` at
+`58e29ab052458fffcdebebffe27022b53adb9367`.<!-- internal:end --> <!-- internal:start -->Strata synchronizes
 this `main` through a two-parent merge `a77cd830e8dee751658028786066111bc8e65f6a`
-while preserving the independent batching changes and handoff.
+while preserving the independent batching changes and handoff.<!-- internal:end -->
 Renderer3D, StaticModelCache, GlobalGeometryPool and CPU MDI/GPU ICB still
 belong to the existing batching implementation.
 
@@ -1020,83 +939,6 @@ ctest --test-dir build/strata \
 - **Pass separation**: main-camera, shadows, reflections and portals may
   require distinct culling/error metrics and shadow caster inclusion.
 
-## Known shortcomings / next steps
-
-1. Compile and execute focused tests on a native project checkout:
-   ```sh
-   cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STRATA=ON
-   cmake --build build/strata --target aiverse_strata_builder_tests aiverse_strata_model_adapter_tests aiverse_strata_view_tests aiverse_strata_gpu_scene_tests aiverse_strata_gpu_culling_tests -j 8
-   ctest --test-dir build/strata -R '^strata_(builder|model_adapter|view|gpu_scene) --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. The existing `GlobalGeometryPool` now reserves auxiliary Strata index
-   spans without creating a new page, and version-2 metadata maps primitive
-   bases to their actual pooled GPU offsets. Verify on Mac Metal and Vulkan:
-   shared-buffer writes, reupload/revision invalidation, in-flight retirement,
-   surrounding rigid models, and all original fallback paths before enabling
-   submission. Default staging remains OFF.
-5. Experimental Metal compute culling now emits diagnostic GPU-selected
-   ranges but does not render them. Run native Metal compile, GPU readback
-   and sorted CPU `planView` parity, including stack/output overflow and
-   zero-to-one depth convention, before any renderer connection.
-6. Add mutually exclusive Renderer3D selected-range submission only after
-   GPU/CPU selection AND screenshot parity. Preserve legacy fallback on all
-   unsupported devices; then pursue Hi-Z, streaming and independent CPU/GPU
-   benchmarks.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
- --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. Extend **existing** `GlobalGeometryPool` to safely allocate an auxiliary
-   Strata index stream on an existing pooled page, with explicit scene/
-   model revision checks, upload failure rollback, frame-fenced retirement
-   and shared-buffer synchronization. Do not add a second geometry VB/IB pool.
-   All current Strata metadata offsets remain source-local, not drawable.
-5. Build a capability-gated GPU scene/cluster selection path using the
-   CPU planner as a correctness oracle. Submit visible ranges through one
-   existing `Renderer3D` batching/MDI owner, or fall back to normal models.
-6. Benchmark CPU and GPU time separately, validate view-dependent shadows,
-   reflection views and multi-world lifetime, then pursue streaming.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
- \
-  --output-on-failure
-./build/strata/aiverse_strata_metal_parity
-./build/strata/aiverse_strata_metal_raster_parity
-```
-
-Expected **but NOT yet observed** for the new raster probe:
-`[strata-raster] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity`
-followed by `[strata-raster] status=PASSED`.
-Failure exit or any image difference means raster parity remains unverified.
-The prior **actual** Metal GPU compute parity 5/5 and focused CPU
-CTests 6/6 are recorded separately and must not be represented as
-proof that Stage 11 raster parity passes.
-
-`.github/workflows/strata-focused.yml` now uses the corrected
-six-test CTest regex and additionally **compiles** both native Metal
-fixtures on macOS CI. It does **not execute the GUI tests there**,
-so a green compile job alone is not evidence of GPU raster parity.
-Keep the feature PR Draft and production renderer unchanged until
-exact visual and shadow/reflection parity is demonstrated on hardware.
-
 ## Stage 11.1 — Metal raster capture alignment fix (2026-11-19)
 
 The owner compiled the real Metal `aiverse_strata_metal_raster_parity`
@@ -1189,64 +1031,6 @@ LOD error-budget tests before production draw routing.
 - **Pass separation**: main-camera, shadows, reflections and portals may
   require distinct culling/error metrics and shadow caster inclusion.
 
-## Known shortcomings / next steps
-
-1. Compile and execute focused tests on a native project checkout:
-   ```sh
-   cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STRATA=ON
-   cmake --build build/strata --target aiverse_strata_builder_tests aiverse_strata_model_adapter_tests aiverse_strata_view_tests aiverse_strata_gpu_scene_tests aiverse_strata_gpu_culling_tests -j 8
-   ctest --test-dir build/strata -R '^strata_(builder|model_adapter|view|gpu_scene) --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. The existing `GlobalGeometryPool` now reserves auxiliary Strata index
-   spans without creating a new page, and version-2 metadata maps primitive
-   bases to their actual pooled GPU offsets. Verify on Mac Metal and Vulkan:
-   shared-buffer writes, reupload/revision invalidation, in-flight retirement,
-   surrounding rigid models, and all original fallback paths before enabling
-   submission. Default staging remains OFF.
-5. Experimental Metal compute culling now emits diagnostic GPU-selected
-   ranges but does not render them. Run native Metal compile, GPU readback
-   and sorted CPU `planView` parity, including stack/output overflow and
-   zero-to-one depth convention, before any renderer connection.
-6. Add mutually exclusive Renderer3D selected-range submission only after
-   GPU/CPU selection AND screenshot parity. Preserve legacy fallback on all
-   unsupported devices; then pursue Hi-Z, streaming and independent CPU/GPU
-   benchmarks.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
- --output-on-failure
-   ```
-2. Add a recording-device scene fixture comparing Strata staging OFF/ON,
-   instance deduplication, material/LOD/shadow draw parity and unload/reload.
-3. Validate silhouette and seam quality for different LOD depths and attribute
-   discontinuities; parent simplification and locked borders alone do not
-   guarantee crack-free transitions.
-4. Extend **existing** `GlobalGeometryPool` to safely allocate an auxiliary
-   Strata index stream on an existing pooled page, with explicit scene/
-   model revision checks, upload failure rollback, frame-fenced retirement
-   and shared-buffer synchronization. Do not add a second geometry VB/IB pool.
-   All current Strata metadata offsets remain source-local, not drawable.
-5. Build a capability-gated GPU scene/cluster selection path using the
-   CPU planner as a correctness oracle. Submit visible ranges through one
-   existing `Renderer3D` batching/MDI owner, or fall back to normal models.
-6. Benchmark CPU and GPU time separately, validate view-dependent shadows,
-   reflection views and multi-world lifetime, then pursue streaming.
-
-## Verification policy
-
-Compiler, CTest, screenshots, GPU timing and benchmarks must be reported only
-after **actual execution** with exact logs or CI URLs. Queued/cancelled runs
-are not passing results.
-
-
 ## Stage 11.1 — owner-verified real Metal raster parity PASS (2026-11-19)
 
 **Actual native Mac Studio output**, after the Metal screenshot scheduling
@@ -1281,8 +1065,8 @@ with main/shadow pass submission counters.** It does NOT demonstrate
 direct shadow-map depth-texture equality, reflection parity,
 arbitrary material equivalence, intentionally simplified LOD visual
 quality, crack-free mixed LOD seams, GPU-selected indirect rendering,
-automatic streaming, or cross-backend parity. Production Strata
-draw routing remains OFF; main remains unchanged; PR #35 stays Draft.
+automatic streaming, or cross-backend parity. <!-- internal:start -->Production Strata
+draw routing remains OFF; main remains unchanged; PR #35 stays Draft.<!-- internal:end -->
 
 Next: add independent shadow depth texture readback parity and reflection/
 multiview fixtures, then materially varied, simplified and multi-instance
@@ -1385,7 +1169,7 @@ cmake --build build/strata --target \
 ./build/strata/aiverse_strata_metal_depth_multiview_parity
 ```
 
-Switching commits requires a clean worktree or saved local edits.
+<!-- internal:start -->Switching commits requires a clean worktree or saved local edits.<!-- internal:end -->
 Expected, **not yet observed**, successful summaries:
 
 ```text
@@ -1446,9 +1230,9 @@ compilation and runtime execution** of the Stage 12 manual fixture
 
 The previous documentation's `NOT RUN` status describes the
 *pre-verification state* and is superseded by this actual Mac Studio
-output. The owner did not print `git rev-parse HEAD` in the log;
+output. <!-- internal:start -->The owner did not print `git rev-parse HEAD` in the log;
 the exact **tested** commit SHA therefore remains unverified and
-must not be guessed.
+must not be guessed.<!-- internal:end -->
 
 **Proof scope:** The fixture uses intentionally **lossless**
 parent/leaf cluster geometry. It validates two real main views
@@ -1639,18 +1423,18 @@ submission, Vulkan or HDR reflection parity, production Strata
 legacy suppression/fallback, GPU frame times or multiworld
 streaming/recycling. Stage 13 is now owner-verified **PASS
 within the strict fixture scope**, superseding the earlier
-'not yet run' planning note. PR #35 remains Draft and the
-production renderer remains unchanged.
+'not yet run' planning note. <!-- internal:start -->PR #35 remains Draft and the
+production renderer remains unchanged.<!-- internal:end -->
 
 ### Integration risk
 
 At this verification point the branch remained diverged from
 the concurrent `main` work. The isolated Stage 13 PASS does
-**not** certify the combined main+Strata tree. Before merging
+**not** certify the combined main+Strata tree. <!-- internal:start -->Before merging
 anything, preserve local worktrees, reconcile the latest main
 changes in a separate integration validation, and run the
 focused CTests plus all native Metal parity executables against
-that merged source snapshot.
+that merged source snapshot.<!-- internal:end -->
 
 
 ## Stage 14 — actual portable Strata raster path on Vulkan and GLES3 (2026-11-19)
@@ -1817,11 +1601,11 @@ executed in Stage 14.1.** The earlier owner-verified Stage 13 Metal
 strict reflection/shadow/main pixel parity applies only to the
 older test scenario, not the new production CPU-selected route.
 
-See `docs/agent-handoffs/strata-virtual-geometry.md` for exact
+<!-- internal:start -->See `docs/agent-handoffs/strata-virtual-geometry.md` for exact
 Stage 14.1 commits, changed files, limitations and next validation
-plan. `main` is not merged into this unfinished feature branch;
+plan.<!-- internal:end --> <!-- internal:start -->`main` is not merged into this unfinished feature branch;
 retain the default-OFF switch and do not treat this as hardware
-Vulkan/GLES3 certification.
+Vulkan/GLES3 certification.<!-- internal:end -->
 
 
 ## Stage 15 — opt-in budgeted GPU index residency (implementation, not yet validated)
@@ -1877,8 +1661,8 @@ Repeated buffer repacking is correctness-first rather than optimized
 small page upload. Tests were authored but **not executed**; Stage 15
 has no verified real Metal/Vulkan/GLES3 visual or performance results.
 
-Detailed commit-level handoff:
-`docs/agent-handoffs/strata-virtual-geometry.md` (Stage 15).
+<!-- internal:start -->Detailed commit-level handoff:
+`docs/agent-handoffs/strata-virtual-geometry.md` (Stage 15).<!-- internal:end -->
 
 
 ### Stage 15.1 — aggregate scene budget, deterministic root admission
@@ -1907,8 +1691,8 @@ source vertex/index buffers, other rendering systems and RHI copies
 of retired but still in-flight Strata index generations. It is not
 a global/multi-world GPU memory manager and does not yet avoid
 whole-buffer repacking. The pure allocation policy is tested by
-authored but **unexecuted** regression fixtures. For commit references
-see Stage 15.1 in the agent handoff.
+authored but **unexecuted** regression fixtures. <!-- internal:start -->For commit references
+see Stage 15.1 in the agent handoff.<!-- internal:end -->
 
 
 ## Stage 15.2 — Incremental GPU index pages on Metal and Vulkan
@@ -1963,9 +1747,9 @@ defer that group's refinement indefinitely until reconfigured.
 
 Stage 15.2 source and regression tests are committed, but **no
 Stage 15.2 compilation, native CTest or real-device parity has yet
-been performed**. See the Stage 15.2 entry in
+been performed**. <!-- internal:start -->See the Stage 15.2 entry in
 `docs/agent-handoffs/strata-virtual-geometry.md` for exact changed
-files, commits, failure cases and continuation.
+files, commits, failure cases and continuation.<!-- internal:end -->
 
 
 ## Stage 15.3 — disk-backed async GPU index streaming (2026-11-20)
@@ -2039,8 +1823,8 @@ The archive format, worker, scene integration and GPU upload governor
 have recording-RHI tests authored for the final verification pass.
 Full CPU index release, shared global IO workers, cross-world
 memory budgets, Vulkan GPU-driven selection and crack-free lossy LOD
-remain future stages. For all exact commits and test cases see
-`docs/agent-handoffs/strata-virtual-geometry.md`, Stage 15.3.
+remain future stages. <!-- internal:start -->For all exact commits and test cases see
+`docs/agent-handoffs/strata-virtual-geometry.md`, Stage 15.3.<!-- internal:end -->
 
 
 ## Stage 15.4 — Shared Multi-World Streaming Coordinator (2026-11-20)
@@ -2131,9 +1915,9 @@ has not been natively compiled or run.** The
 `aiverse_strata_streaming_coordinator_tests` target covers two-world
 GPU leases, cross-world per-frame transfer counters and 24 archive
 instances sharing two workers. ModelAdapter/View/Disk tests additionally
-exercise release of staged CPU indices after verification. Full
+exercise release of staged CPU indices after verification. <!-- internal:start -->Full
 Stage 15.4 file/commit/test handoff:
-`docs/agent-handoffs/strata-virtual-geometry.md`.
+`docs/agent-handoffs/strata-virtual-geometry.md`.<!-- internal:end -->
 
 
 ## Stage 16.1–16.2 — Vulkan GPU cluster compute and indexed-indirect candidates
@@ -2197,9 +1981,9 @@ turn. New test fixtures:
 `strata_vulkan_kernel` (optional real GPU + SPIR-V),
 `strata_gpu_culling` (recording backend), and
 `strata_render_routing` (strict material/state gate).
-See Stage 16.1 and Stage 16.2 in
+<!-- internal:start -->See Stage 16.1 and Stage 16.2 in
 `docs/agent-handoffs/strata-virtual-geometry.md` for code commits,
-explicit limitations and the next agent handoff.
+explicit limitations and the next agent handoff.<!-- internal:end -->
 
 
 ## Stage 16.3 — single-primitive Vulkan Renderer3D GPU indirect route (experimental)
@@ -2264,9 +2048,9 @@ test cases, but an actual native Renderer3D main-camera RGBA
 Legacy-vs-GPU A/B fixture is still required before enabling
 `setStrataVulkanGpuParityGates(true,true)`. Multiple independent
 materials/instances, shadow/reflection GPU routing and optimized
-GPU page workloads remain further functionality work. Complete
+GPU page workloads remain further functionality work. <!-- internal:start -->Complete
 file/commit/API handoff: `docs/agent-handoffs/strata-virtual-geometry.md`,
-Stage 16.3.
+Stage 16.3.<!-- internal:end -->
 
 
 ## Stage 16.4 — bounded multi-material / multi-instance / multi-camera GPU rendering
@@ -2335,8 +2119,8 @@ These tests also remain **unexecuted**. Production acceptance
 requires a real Vulkan Renderer3D legacy/GPU A/B fixture covering
 the exact colors, shadows and planar RTT; finish Stage17 crack-free
 lossy LOD and Stage18 profiling before the owner's combined final
-suite. Full Stage16.4a/b/c file and test handoffs are in
-`docs/agent-handoffs/strata-virtual-geometry.md`.
+suite. <!-- internal:start -->Full Stage16.4a/b/c file and test handoffs are in
+`docs/agent-handoffs/strata-virtual-geometry.md`.<!-- internal:end -->
 
 
 ## Stage 17 — crack-resistant mixed-depth LOD contour certification (2026-11-20)
@@ -2403,10 +2187,10 @@ different transformed meshes, split physical edge and near-offset
 gap) were **authored but NOT RUN** in Stage17. The branch has
 not been natively compiled or rendered since these changes.
 Actual Vulkan/Metal/GLES3 pixel/depth and mixed-LOD visual
-acceptance is still required. Full architecture, specific commits,
+acceptance is still required. <!-- internal:start -->Full architecture, specific commits,
 test cases and limitations:
 `docs/agent-handoffs/strata-virtual-geometry.md`,
-Stage17.1 and Stage17.2.
+Stage17.1 and Stage17.2.<!-- internal:end -->
 
 **Next functional work:** optional stable LOD hysteresis and popping
 mitigation, multi-source terrain boundary coordination, Stage18
@@ -2479,8 +2263,8 @@ cold/warm parity are future Stage17.4 tasks. No native CMake,
 CTest, Metal/Vulkan/GLES3 hardware run or LOD frame-time
 benchmark was conducted on this code. Extended existing
 `strata_view` and `strata_portable` test fixtures are
-**authored but unexecuted**. See the Stage17.3 handoff in
-`docs/agent-handoffs/strata-virtual-geometry.md`.
+**authored but unexecuted**. <!-- internal:start -->See the Stage17.3 handoff in
+`docs/agent-handoffs/strata-virtual-geometry.md`.<!-- internal:end -->
 
 
 ## Stage 17.4 — GPU-only temporal LOD hysteresis (Metal + Vulkan)
@@ -2568,8 +2352,8 @@ mandatory. Next Stage18 covers performance, descriptor/encoder
 count, GPU mask bandwidth, memory/high-water and frame-time
 comparison to the zero-hysteresis baseline; Stage19 is the
 single final full build, CTest and real hardware acceptance.
-Exact commits/next-agent handoff:
-`docs/agent-handoffs/strata-virtual-geometry.md`, Stage17.4.
+<!-- internal:start -->Exact commits/next-agent handoff:
+`docs/agent-handoffs/strata-virtual-geometry.md`, Stage17.4.<!-- internal:end -->
 
 
 ## Engine skill and MCP authoring (2026-11-20)

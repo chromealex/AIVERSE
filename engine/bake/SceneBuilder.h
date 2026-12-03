@@ -16,6 +16,8 @@ class SceneBuilder {
 public:
     SceneBuilder(BakeScene& scene, render::FileReader read, WriteFn write, float texelsPerUnit)
         : scene_(scene), read_(std::move(read)), write_(std::move(write)), tpu_(texelsPerUnit) {}
+    // Optional offline CPU geometry provider for generated models. Invoked once per path.
+    std::function<std::unique_ptr<render::Model>(const std::string&)> generatedModel;
     // nodeWorld: world matrix of every node (as drawn); overrides: per-instance materials (null = the model's).
     // False with a message when the model can't be loaded.
     // nodeMask: nodes to use (0 = skip, e.g. animated); null = all.

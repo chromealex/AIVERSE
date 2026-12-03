@@ -1,0 +1,40 @@
+{
+  "id": "2026-12-03-lighting-directional-bake",
+  "date": "2026-12-03",
+  "system": "lighting",
+  "status": "in-progress",
+  "title": "Направленный свет в LightBake",
+  "titleEn": "Directional lighting in LightBake",
+  "summary": "При запекании можно сохранить направление света. На моделях с картами нормалей свет подчёркивает рельеф, а шероховатость материала меняет ширину блика.",
+  "summaryEn": "LightBake can now store a light direction. Normal maps bring out surface detail and material roughness controls the width of the highlight.",
+  "body": [
+    "В панели Light Bake включите Directional lightmaps and highlights и запеките карту. Переключатель Show baked lighting in Scene позволяет сравнить результат с освещением в реальном времени, сохранив положение камеры.",
+    "На этих кадрах у неба при запекании синий оттенок. Земля и неподвижная пирамида получают свет из атласа. Для второй пирамиды, которая может двигаться, движок выбирает освещение по ближайшим пробам."
+  ],
+  "bodyEn": [
+    "In Light Bake, enable Directional lightmaps and highlights and bake the map. Toggle Show baked lighting in Scene to compare the result with realtime lighting from the same camera.",
+    "The bake uses a blue sky. The ground and fixed pyramid sample the atlas. The second pyramid can move, so the engine uses nearby light probes."
+  ],
+  "verified": "Оба кадра сняты в Studio на macOS с Metal при одном положении камеры.",
+  "verifiedEn": "Both frames were captured in Studio on macOS with Metal from the same camera.",
+  "limits": "В каждом текселе хранится одно усреднённое направление света. Когда источники светят навстречу друг другу, блик ослабевает.",
+  "limitsEn": "Each texel stores one average light direction. Opposing lights can weaken the highlight.",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+      "caption": "Две пирамиды и площадка при освещении в реальном времени",
+      "captionEn": "Two pyramids and the ground in realtime lighting"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
+      "caption": "Синий свет неба на площадке и моделях после запекания",
+      "captionEn": "Baked blue skylight on the ground and both models"
+    }
+  ],
+  "links": [
+    {
+      "title": "LightBake",
+      "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
+    }
+  ]
+}

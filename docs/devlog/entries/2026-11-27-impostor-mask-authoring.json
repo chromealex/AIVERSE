@@ -17,5 +17,5 @@
   "limitsEn": "Editor tool for rigid assets, illustrated with a Studio panel capture. Area reduction is measured before rasterization.",
   "status": "in-progress",
   "links": [],
-  "media": [{"src":"docs/agent-handoffs/media/impostor-mask-studio.png","caption":"Контур подрезанной карточки и площадь до и после","captionEn":"Fitted card boundary and original and selected areas"}]
+  "media": [{"src":"docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png","caption":"Контур подрезанной карточки и площадь до и после","captionEn":"Fitted card boundary and original and selected areas"}]
 }

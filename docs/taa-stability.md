@@ -35,7 +35,7 @@ RGB8 между соседними кадрами. При замороженны
 Сильнее сглаженный промежуточный вариант давал меньше ряби, но был отклонён после
 проверки резкости. Финальные цифры выше относятся к кубическому восстановлению
 без FXAA. Данные: `build/bench-results/autolod/taa-cubic-gl-static.json`,
-изображение `taa-cubic-gl.png`; серии кадров на Kingston в `Sponza/validation/`.
+изображение `taa-cubic-gl.png`; серии кадров в `Sponza/validation/`.
 
 Проверены по 7 HDR-проб и 22 варианта шейдеров в GL и Metal; Metal API Validation
 не сообщил ошибок. 10 Python-тестов benchmark tooling проходят. Android/Web

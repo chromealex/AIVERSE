@@ -27,4 +27,4 @@ there (the files exceed 100 MB in total: use `tools/catalog.py upload`), open a 
 Planned (not done): an AKM 4k build from the author's HQ pack (`akm_high/`: FBX/OBJ + 8k
 BaseColor/Metallic/Roughness/AO/Normal_DirectX PNGs). Offline step on the Mac: keep the akm.glb
 geometry, downsample the textures to 4k, pack occlusion/roughness/metallic into one ORM map, flip
-the green channel of the DirectX normals, write a glTF next to the GLB, cache it on KINGSTON.
+the green channel of the DirectX normals, write a glTF next to the GLB, cache it.

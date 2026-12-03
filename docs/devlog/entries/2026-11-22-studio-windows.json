@@ -32,12 +32,6 @@
       "captionEn": "Studio on the Mac after moving to the core shared with Windows: the Iron and Gold project, the Scene drawn on its own thread"
     }
   ],
-  "links": [
-    {
-      "title": "Описание этапа",
-      "titleEn": "Stage notes",
-      "href": "docs/handoff/studio-html5/113-windows-studio-host.md"
-    }
-  ],
+  "links": [],
   "author": "studio"
 }

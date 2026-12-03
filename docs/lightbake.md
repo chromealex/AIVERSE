@@ -3,7 +3,6 @@
 AIVERSE bakes global illumination itself: an offline CPU path tracer (`engine/bake`) writes lightmaps for
 static objects and the terrain plus a light probe grid for everything that moves. The runtime samples
 them in the lit shaders (GLSL + MSL) and mixes them with the realtime sun like Unity's mixed lighting.
-Owner: agent-lightbake.
 
 ## Quick start
 
@@ -85,7 +84,7 @@ Presets: `preview` (16 samples, 1 bounce, 2 texels/m), `medium` (64, 2, 4), `hig
 
 `lightmap.json` (version, hash, mode, RGBM range, pages, regions `key -> [page, scale.xy, offset.xy]`,
 terrain region, probe grid, settings, stats), `lm<i>.png` RGBM pages (linear, range `rgbmRange`),
-`mask<i>.png` (shadowmask mode, r = sun visibility), `probes.bin` (float16 × 12 per probe). PNG and
+`mask<i>.png` (shadowmask or directional, R stores sun visibility, GBA stores the optional direction), `probes.bin` (float16 × 12 per probe). PNG and
 float16 keep the folder small and pack-friendly; the folder is plain content (rpak includes it like any
 other file). Settings live in the map's `"bake"` block.
 
@@ -109,13 +108,45 @@ page (terrain region left, crystal tower and windmill regions top right):
 Bake: 0.5 s on 4 VM cores (medium: 64 samples, 2 bounces, 52k texels, 2475 probes); a second
 `lightbake_bake` reports "up to date" (hash unchanged).
 
+## Direction and time of day
+
+Enable `directional` in the bake settings or with `lightbake_set` and rebake.
+Model normal maps affect baked diffuse lighting and roughness controls the highlight width.
+Each texel stores one average direction, so opposing lights can weaken the highlight.
+Flat terrain uses colour and intensity only.
+
+For a day/night cycle, select `indirect` and enable `followDaylight`. Lightmaps and probes scale
+with sky, ground and sun lighting. The multiplier is capped at 8 and also affects baked lamps.
+Keep lamps realtime if they must stay bright at night. This option has no effect in `subtractive` mode.
+
+## Static surfaces
+
+- Bounces use terrain layers and vertex colours where enabled by the material.
+  Missing layers fall back to the base terrain colour.
+- Ship `content/lightmap-uv/` with the map for stationary `shape:*` models.
+- For a custom mesh, supply a unique `id`, geometry and non-overlapping UV2 in `bake::StaticSurface`.
+  Use `StaticSurface::sprite` for an alpha-tested quad. Call `capture` before baking, then upload
+  the result of `model()` and use `drawModel` with the same world transform.
+- Open the planet surface in Studio and bake after editing. Each of the six faces has a separate UV2 region.
+  Runtime chunks share the same atlas across detail levels. Live edits to heights, detail or cell types
+  disable the bake for that body until reload. Active cave cuts also switch the body to realtime lighting.
+
+## Bringing lighting from Unity and Bakery
+
+1. Copy `tools/importers/unity_project/editor/AiverseLightmapExport.cs` into your Unity project's
+   `Assets/Editor`. Bake in Full HDR. For Bakery select Unity-compatible lightmap output.
+2. Choose **Tools → AIVERSE → Export HDR Lightmaps** and select an empty directory.
+3. For each entry in `unityRenderers` in `lightmap.json`, set the AIVERSE model path `model`, node index
+   `node` and AIVERSE world transform `world` (16 numbers in column-major order).
+   Preserve UV2, `page` and `scaleOffset`. The importer flips V automatically.
+4. The default mode is `indirect`. Use `subtractive` if direct sunlight is already baked to avoid
+   lighting the surface twice. Back up the previous bake, copy the JSON and PNG files into
+   `maps/<map>.bake/` and reopen the map.
+
 ## Limits / not yet
 
-- No directional lightmaps (normal maps use the lightmap irradiance only), no baked specular.
-- Albedo of the terrain in the bake is a constant (bounce colour from splat materials is not sampled);
-  vertex colours are ignored in bounces.
-- Planet terrain, sprites and procedural shapes (`shape:*` models of types without a model file, `drawMesh`) are
-  not part of the bake: they neither receive lightmaps nor occlude; shape models are lit by the probes.
-- A day/night cycle keeps baked indirect light fixed (use `indirect` mode).
-- Importing Bakery / Unity lightmaps is not implemented (rebake with the engine's baker; UV2 is read).
-- Metal (MSL) variants are written but compiled only on macOS/iOS builds.
+- Unity import reads `lightmapColor` with an output RGBM range of 16. Direction maps, shadow masks,
+  probes and proprietary Bakery formats are excluded.
+- Daylight scaling keeps baked shadows in place. Rebake after changing geometry.
+- Studio bakes the planet preview geometry. Camera-facing billboards and GPU-only
+  `drawMesh` calls are outside automatic capture.

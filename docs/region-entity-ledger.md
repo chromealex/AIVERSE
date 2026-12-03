@@ -131,7 +131,7 @@ contract rather than registering a second conflicting codec.
 No production host calls these APIs automatically. Missing: authoritative
 ECS state parking/reification, collision/navmesh barrier, active/cold tier
 scheduler, externally journalled region storage, automatic group discovery,
-runtime instrumentation and Mac/KINGSTON full-suite acceptance. W1 remains
+runtime instrumentation and macOS full-suite acceptance. W1 remains
 `partial`. The bridge is an opt-in reusable layer, not a complete seamless
 open-world feature.
 
@@ -244,7 +244,7 @@ rollback and consistent failure on partial groups.
 compiled/run on a Mac.** Full W1 acceptance still needs a
 production-game integration, persistent disk-backed regional payload
 ownership, NavMesh/collision barriers, event/timer policy for cold
-regions, performance checks, and a green Mac/KINGSTON merged-tree suite.
+regions, performance checks, and a green macOS merged-tree suite.
 Keep `W1` partial and the PR draft.
 
 
@@ -322,7 +322,7 @@ safe when collision/navmesh chunks are unready.
 CTest target: `aiverse_region_gamecore_integration_test`, name
 `region_gamecore_integration_test`, links `aiverse_game`, uses the
 normal external test template package. It is source-registered, but
-actual Mac/KINGSTON compilation and runtime checks have **not** been
+actual macOS compilation and runtime checks have **not** been
 performed yet. The PR remains Draft and W1 remains partial.
 
 
@@ -386,7 +386,7 @@ Tests:
   confirms an incomplete W1 registration cannot mutate ownership.
 
 These tests are source-registered but **not compiled or executed on
-Mac/KINGSTON yet**. W1 remains partial; the existing native game
+macOS yet**. W1 remains partial; the existing native game
 world/vehicle simulation has not been switched over to the cold
 region lifecycle. Next work: canonical shared positions, component
 owner participation, collision/nav admission, and full deterministic
@@ -476,7 +476,7 @@ legacy v9 format with no opt-in. The fixture's synthetic
 part of the map's ordinary vehicle configuration.
 
 Tests are committed and CMake-registered but **not compiled or
-executed** in the required Mac/KINGSTON checkout yet. W1 remains
+executed** in the required macOS checkout yet. W1 remains
 partial. Still needed: real vehicle movement transitions from the
 gameplay tick, dynamic respawns/destructions tracked in ledger,
 source/destination load retry integration, actual hot/cold guards
@@ -561,7 +561,7 @@ across entity recycling, and no-opt-in legacy saves.
 previous owners, sorted revisions, no-op relocation and a stale
 source-owner rejection.
 
-**Not yet run:** these CTests and the Mac/KINGSTON full suite.
+**Not yet run:** these CTests and the macOS full suite.
 Every-tick scanning of the registered actor pools and all
 ledger tombstones is an intentionally simple correctness policy;
 the production large-world system must replace it with
@@ -648,7 +648,7 @@ request waiting for a new admission and a grouped arcade car move.
 The queue is bounded to 64 target entities. It does not contain a
 fully typed transport movement contract, a transactional ECS tick
 rollback or an outdoor streamed NavMesh. It also does not remove
-W1.8's full-scan ownership reconciliation cost. Actual Mac/KINGSTON
+W1.8's full-scan ownership reconciliation cost. Actual macOS
 CMake+CTest execution **has not been completed** as part of this
 source stage; W1 remains partial and PR #116 Draft.
 
@@ -716,7 +716,7 @@ COW rollback; refused independent passenger teleport; and
 refusal of mismatched seat/backlink relationships.
 
 The fixture and production code are committed, but this stage's
-native C++ test **has not been built or executed on Mac/KINGSTON**.
+native C++ test **has not been built or executed on macOS**.
 Its source assertions cannot be treated as passing test results.
 
 ### Still incomplete
@@ -778,7 +778,7 @@ The existing `actor_region_admission_test` gains an opt-in real
 ActorHost + async collision fixture in which a vehicle begins at a
 remote original spawn and is then moved near the players. The original
 reset destination must still be prepared before a step can advance.
-These are **written tests, not passed test results**: Mac/KINGSTON
+These are **written tests, not passed test results**: macOS
 build and execution are outstanding.
 
 This is intentionally a conservative **fail-closed** policy. Several
@@ -863,7 +863,7 @@ Its bomb round-reset fixture was updated to verify the remote original
 car position is needed **only when reset is due**.
 
 These are authored CTest assertions, not executed results.
-No Mac/KINGSTON native build or CTest was run. The branch remains WIP
+No macOS native build or CTest was run. The branch remains WIP
 and must pass the merged-tree suite before release or main merge.
 
 Remaining limits: the fixed maximum-controller-speed envelope is for
@@ -935,7 +935,7 @@ maintenance, thousands of tombstones and archive rebuild;
 `actor_region_admission_test` validates valid and invalid stable-ID
 move staging in a real world-space GameCore.
 
-**Tests authored, not run** on the required Mac/KINGSTON build; the
+**Tests authored, not run** on the required macOS build; the
 feature remains W1 partial and PR #116 Draft.
 
 
@@ -1000,7 +1000,7 @@ positions that never reached the ledger.
 The `region_entity_ledger_test` source now checks
 pagination over repeated transfers, mixed owners, tombstones,
 transactional archive reconstitution, acknowledged callback failure
-and retry, and cursor reset. No Mac/KINGSTON native build/CTest
+and retry, and cursor reset. No macOS native build/CTest
 was run here, so these are authored assertions rather than
 passing-test evidence.
 
@@ -1085,7 +1085,7 @@ old-style direct position update (which must still be detected),
 persistent dirty ACK state after save/reload.
 
 This change is source-committed and CTest-registered only. Native
-C++ compilation and Mac/KINGSTON CTests were **not executed**;
+C++ compilation and macOS CTests were **not executed**;
 W1 remains partial and PR #116 remains Draft.
 
 
@@ -1144,7 +1144,7 @@ not a durable per-action disk journal and does not enable
 automatic hot/cold eviction.
 
 CTest was authored/extended but **not compiled or executed** on
-the required Mac/KINGSTON build. PR #116 remains Draft.
+the required macOS build. PR #116 remains Draft.
 
 
 ## Stage 17 — close missed movement owner paths and batch-atomic dirty marks
@@ -1197,7 +1197,7 @@ event-feed path cannot be treated as complete until a
 real compiled, tested writer audit has been executed.
 
 All tests here were authored and committed in source; none
-were executed on the user's Mac/KINGSTON build. W1 remains
+were executed on the user's macOS build. W1 remains
 partial and PR #116 Draft.
 
 
@@ -1220,7 +1220,7 @@ workflow is now committed at
   `--output-on-failure` and captures configure/build/CTest logs
   as artifacts even on failure.
 - The workflow uses a GitHub-hosted **macos-15** runner, not the
-  owner's `/Volumes/KINGSTON` worktree. A green hosted CI, once
+  integration worktree. A green hosted CI, once
   available, will be valuable compile/functional evidence but not
   proof of the owner's local full suite or native hardware GPU parity.
 - At this stage, **no W1 workflow run has been observed** on
@@ -1288,7 +1288,7 @@ outside the configured world limit is rejected before changing
 **Status:** workflow started but no completed build or CTest
 result yet; the new test is written but not executed. W1 remains
 partial and the PR Draft. Hosted macOS CI, even when completed,
-must be supplemented by the merged-tree Mac/KINGSTON quick suite.
+must be supplemented by the merged-tree macOS quick suite.
 
 ## W1.29a — native cold advancement
 

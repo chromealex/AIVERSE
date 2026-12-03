@@ -23,12 +23,13 @@ uint64_t hashBakeInput(const BakeScene& sc, const BakeSettings& s) {
     h.str(settingsToJson(s));
     h.pod(sc.sourceHash);
     for (const auto& m : sc.materials) {
-        h.f3(m.albedo); h.f3(m.emissive); h.pod(m.alphaCutoff); h.pod(m.doubleSided);
+        h.f3(m.albedo); h.f3(m.emissive); h.pod(m.alphaCutoff); h.pod(m.doubleSided); h.pod(m.vertexColors);
         if (m.texture) { h.pod(m.texture->width); h.pod(m.texture->height); h.bytes(m.texture->rgba.data(), m.texture->rgba.size()); }
     }
     for (const auto& m : sc.meshes) {
         h.bytes(m.pos.data(), m.pos.size() * sizeof(float3)); h.bytes(m.nrm.data(), m.nrm.size() * sizeof(float3));
         h.bytes(m.uv.data(), m.uv.size() * sizeof(float2)); h.bytes(m.uv2.data(), m.uv2.size() * sizeof(float2));
+        h.pod(uint64_t(m.colors.size())); h.bytes(m.colors.data(), m.colors.size() * sizeof(uint32_t));
         h.bytes(m.idx.data(), m.idx.size() * 4); h.bytes(m.triMaterial.data(), m.triMaterial.size() * 2);
     }
     for (const auto& i : sc.instances) { h.pod(i.mesh); h.bytes(i.world.m, sizeof i.world.m); h.pod(i.key); h.pod(i.receive); h.pod(i.cast); h.pod(i.scale); h.bytes(i.materials.data(), i.materials.size() * 2); }
@@ -51,6 +52,8 @@ std::string settingsToJson(const BakeSettings& s) {
     j.set("bounces", Json::number(int64_t(s.bounces)));
     j.set("aoDistance", Json::number(double(s.aoDistance), 4));
     j.set("aoStrength", Json::number(double(s.aoStrength), 4));
+    j.set("followDaylight", Json::fromBool(s.followDaylight));
+    j.set("directional", Json::fromBool(s.directional));
     j.set("denoise", Json::fromBool(s.denoise));
     j.set("indirectIntensity", Json::number(double(s.indirectIntensity), 4));
     j.set("maskSamples", Json::number(int64_t(s.maskSamples)));
@@ -86,6 +89,8 @@ bool settingsFromJson(const std::string& text, BakeSettings& s, std::string& err
     i("bounces", s.bounces, 0, 8);
     f("aoDistance", s.aoDistance, 0, 1000);
     f("aoStrength", s.aoStrength, 0, 8);
+    if (j.has("followDaylight")) s.followDaylight = j["followDaylight"].boolean(s.followDaylight);
+    if (j.has("directional")) s.directional = j["directional"].boolean(s.directional);
     if (j.has("denoise")) s.denoise = j["denoise"].boolean(s.denoise);
     f("indirectIntensity", s.indirectIntensity, 0, 16);
     i("maskSamples", s.maskSamples, 1, 1024);
@@ -106,7 +111,20 @@ SceneBuilder::Loaded* SceneBuilder::load(const std::string& path, std::string& e
     Loaded& l = models_[path];
     try {
         std::vector<std::string> warn;
-        l.model = render::loadModel(path, read_, &warn);
+        if (path.starts_with("surface:")) {
+            if (!generatedModel || !(l.model = generatedModel(path))) {
+                error = "Missing static surface: " + path;
+                return nullptr;
+            }
+        } else if (path.starts_with("shape:")) {
+            const auto file = render::lightmapSidecar(path);
+            if (file.empty() || !generatedModel || !(l.model = generatedModel(path))) {
+                error = "Unknown generated model: " + path;
+                return nullptr;
+            }
+            std::string bytes;
+            if (read_ && read_(file, bytes)) render::applyLightmapUvs(*l.model,bytes);
+        } else l.model = render::loadModel(path, read_, &warn);
         for (auto& w : warn) if (w.find(".lmuv") != std::string::npos) warnings.push_back(w);
     } catch (const std::exception& e) {
         error = e.what();
@@ -118,7 +136,8 @@ SceneBuilder::Loaded* SceneBuilder::load(const std::string& path, std::string& e
     if (n < 0) warnings.push_back(err);
     if (n > 0) {
         ++unwrapped;
-        if (!write_ || !write_(path + ".lmuv", sidecar)) warnings.push_back(path + ".lmuv: could not be written (the game will not find these lightmap UVs)");
+        const auto file = render::lightmapSidecar(path);
+        if (!write_ || !write_(file, sidecar)) warnings.push_back(file + ": could not be written (the game will not find these lightmap UVs)");
     }
     scene_.sources.push_back(path);
     // one bake mesh per model mesh (object space)
@@ -136,7 +155,7 @@ SceneBuilder::Loaded* SceneBuilder::load(const std::string& path, std::string& e
             render::primitiveVertexRange(m, p, first, count);
             for (uint32_t v = 0; v < count; ++v) {
                 const auto& mv = m.vertices[first + v];
-                bm.pos.push_back(mv.pos); bm.nrm.push_back(mv.nrm); bm.uv.push_back(mv.uv);
+                bm.pos.push_back(mv.pos); bm.nrm.push_back(mv.nrm); bm.uv.push_back(mv.uv); bm.colors.push_back(mv.color);
                 if (lmuv) bm.uv2.push_back(render::lightmapUv(mv));
             }
             for (uint32_t i = 0; i < p.indexCount; ++i) bm.idx.push_back(m.indices[p.firstIndex + i] - first + base);
@@ -153,6 +172,7 @@ int SceneBuilder::material(Loaded& l, const render::Material& mt, int) {
     bm.albedo = {mt.baseColor.x, mt.baseColor.y, mt.baseColor.z};
     bm.emissive = mt.emissive * mt.emissiveStrength;
     bm.doubleSided = mt.doubleSided;
+    bm.vertexColors = mt.vertexColors;
     if (mt.shading == render::ShadingModel::Unlit) { bm.emissive = bm.albedo; bm.albedo = {0, 0, 0}; }   // unlit surfaces glow with their colour
     // This builder imports offline assets. A live graph image cannot be
     // copied into the index-keyed CPU cache (it would copy GPU ownership).
@@ -169,6 +189,7 @@ int SceneBuilder::material(Loaded& l, const render::Material& mt, int) {
     uint64_t key = fnv1a(texName.data(), texName.size());
     key = fnv1a(&bm.albedo, sizeof bm.albedo, key); key = fnv1a(&bm.emissive, sizeof bm.emissive, key);
     key = fnv1a(&bm.alphaCutoff, sizeof bm.alphaCutoff, key); key = fnv1a(&bm.doubleSided, sizeof bm.doubleSided, key);
+    key = fnv1a(&bm.vertexColors, sizeof bm.vertexColors, key);
     if (auto it = materialIds_.find(key); it != materialIds_.end()) return it->second;
     const int id = int(scene_.materials.size());
     scene_.materials.push_back(std::move(bm));

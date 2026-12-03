@@ -56,6 +56,7 @@ struct Tri {
     float3 n0, n1, n2;     // world vertex normals
     float3 fn;             // world face normal (unit)
     float2 t0, t1, t2;     // texture uv
+    uint32_t colors[3] = {~0u, ~0u, ~0u};
     uint16_t material;
     int32_t instance;
 };
@@ -83,7 +84,7 @@ struct SceneRT {
     Surface surface(const BvhHit& h, float3 org, float3 dir) const;
     // Direct light at a point (sun + lights) with one shadow ray each. bakedOnlyLights: only lights with
     // bakedOnly; withSun: include the sun.
-    float3 direct(float3 pos, float3 n, Rng& rng, bool withSun, int lightsFilter) const;   // lightsFilter: 0 none, 1 baked-only, 2 all
+    float3 direct(float3 pos, float3 n, Rng& rng, bool withSun, int lightsFilter, float3* moment = nullptr) const;   // lightsFilter: 0 none, 1 baked-only, 2 all
     // Radiance arriving along dir from org (sky, emissive, bounced direct light).
     float3 radiance(float3 org, float3 dir, Rng& rng, int bounces, bool* backfaceFirst = nullptr, float* firstT = nullptr) const;
 };

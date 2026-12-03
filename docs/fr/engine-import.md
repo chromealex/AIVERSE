@@ -1,10 +1,5 @@
 # Importer un projet d’un autre moteur
 
-L’implémentation se trouve dans `agent-engine-import` ; la spécification d’origine est
-[engine-import-spec.md](../engine-import-spec.md). Les sommes de contrôle de la simulation et des modèles sont inchangées.
-C’est une base d’import fonctionnelle, **et non l’achèvement de toutes les étapes de la spécification**. La couverture et le
-travail restant ci-dessous font partie de la passation à MAIN.
-
 ## CLI et données intermédiaires
 
 Python 3.8+ ; aucun paquet Python n’est requis. Le lanceur exécutable est `tools/importers/port/aiverse_port` (ou la forme
@@ -56,9 +51,6 @@ choisissez destination/échelle/2D/3D, puis importez. L’interface exécute l�
 le résultat. **Copier la passation IA** copie une tâche explicite et ouvre la fenêtre Agent ; elle ne prétend pas qu’un agent a
 été lancé.
 
-La branche de base actuelle n’a pas d’assistant « Créer un jeu ». L’intégration avec la branche séparée `agent-gamewizard`
-reste à la charge de MAIN ; aucune branche étrangère n’a été fusionnée.
-
 Opérations enregistrées (les réglages d’import peuvent aussi être imbriqués dans `options`) :
 
 - `port_scan {path}` : détection de la source, vérification de la sérialisation, listes de ressources/scènes/scripts.
@@ -100,6 +92,7 @@ Editor avec le plugin Python activé et un nouveau dossier de sortie. Référenc
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 Il exporte le niveau actuellement chargé et les ressources `/Game` ; il ne parcourt pas les niveaux non chargés.
 
+<!-- internal:start -->
 ## Vérification, 2026-11-03
 
 Les projets synthétiques sous `tests/data/port` sont des données de test originales. Le FBX Unreal est le
@@ -143,3 +136,4 @@ Vérification finale après la fusion du master et le correctif de compatibilit�
 - L’import de bout en bout via `aiversemcp --no-editor` accepte des `options` imbriquées, applique scale=2 et gère un chemin de
   sortie contenant des espaces et une apostrophe.
 - `skirmish --seed 3` : les bleus gagnent à 470 secondes de jeu ; `mushrooms --seed 3` : les rouges gagnent à 92 secondes.
+<!-- internal:end -->

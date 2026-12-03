@@ -32,7 +32,7 @@ AIVERSE_VIVID_CREATOR_CAPTURE="$BUILD/ada-front.ppm" \
   --asset "$BUILD/ada-front/manifest.json"
 ```
 
-Set BUILD, SDK, ASSET and NATIVE on KINGSTON for this project. A decoder output or
+Set BUILD, SDK, ASSET and NATIVE for this project. A decoder output or
 package destination must not already exist. Interrupted decoder output is marked
 `.partial`; inspect/remove only that failed output before retrying.
 
@@ -95,7 +95,7 @@ body DNA, clothing, original RigLogic or skinning from the old head-only sample.
 
 `prepare_full_character.cjs` uses external packages `@gltf-transform/core@4.2.1`,
 `@gltf-transform/extensions@4.2.1`, `draco3dgltf@1.5.7` installed into a separate
-KINGSTON tooling directory. It decodes Draco offline because the native importer
+tooling directory. It decodes Draco offline because the native importer
 requires uncompressed geometry. The 7 meshes, 15 primitives, 5 skin palettes and
 16 texture images are retained; duplicate garment bone names are made unique.
 The face skin's own head bone becomes `vivid_face_head`. A parent frame uniformly
@@ -124,15 +124,13 @@ has 119916 position vertices; after importer skin-palette splitting Creator show
 125302 vertices. The full body is in its rest pose; complete rig animation and
 original facial solver parity have NOT been tested.
 
-All assets, package-lock, builds, provenance and captures are external under
-`/Volumes/KINGSTON/AIVERSE-builds/motionweave-vivid/full-character/`.
 No character asset or external dependency is vendored in the repository.
 
 ## Companion texture conversion (2026-11-20)
 
 Pass a final `source-maps` directory to `prepare_full_character.cjs` after the
 material JSON. It must contain the published `textures/*.png` paths from that
-JSON. Also install external `sharp@0.34.5` in TOOLING (on KINGSTON). With this
+JSON. Also install external `sharp@0.34.5` in TOOLING. With this
 argument the former uniform-cloth fallback is replaced by `bake_materials.cjs`:
 
 - Cloth: source mask channel blends authored linear colours, available textile
@@ -221,7 +219,7 @@ scalp barycentric deformation. Brows retain their named face morphs (46 on Ada);
 lashes already belong to the skinned facial mesh. All use the existing animation
 pose; no copied animation or independent clock is introduced.
 
-Test: `node tools/vivid-dna-import/test_attach_grooms.cjs <KINGSTON tooling dir>`.
+Test: `node tools/vivid-dna-import/test_attach_grooms.cjs <tooling dir>`.
 Checks bind preservation, rotation/nonuniform scale following, morph ownership,
 idempotence, cycle/skinned rejection and GLB hierarchy roundtrip.
 

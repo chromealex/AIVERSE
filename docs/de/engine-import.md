@@ -1,10 +1,5 @@
 # Import eines Projekts aus einer anderen Engine
 
-Die Implementierung liegt in `agent-engine-import`; die Ausgangsspezifikation ist
-[engine-import-spec.md](../engine-import-spec.md). Die Prüfsummen von Simulation und Vorlagen sind unverändert.
-Dies ist eine funktionierende Import-Grundlage, **nicht die Erfüllung aller Stufen der Spezifikation**. Abdeckung und
-offene Arbeit unten sind Teil der Übergabe an MAIN.
-
 ## CLI und Zwischendaten
 
 Python 3.8+; keine Python-Pakete nötig. Der ausführbare Starter ist `tools/importers/port/aiverse_port` (oder die explizite
@@ -56,9 +51,6 @@ Ziel/Maßstab/2D/3D wählen, dann importieren. Die Oberfläche führt den Import
 Ergebnis öffnen. **KI-Übergabe kopieren** kopiert eine explizite Aufgabe und öffnet das Agent-Fenster; es behauptet nicht,
 dass ein Agent gestartet wurde.
 
-Der aktuelle Basis-Branch hat keinen Assistenten „Spiel erstellen“. Die Integration mit dem separaten Branch
-`agent-gamewizard` bleibt bei MAIN; fremde Branches wurden nicht zusammengeführt.
-
 Registrierte Operationen (Importeinstellungen können auch in `options` verschachtelt werden):
 
 - `port_scan {path}`: Erkennung der Quelle, Prüfung der Serialisierung, Listen von Assets/Szenen/Skripten.
@@ -101,6 +93,7 @@ Unreal Editor mit aktiviertem Python-Plugin und einem neuen Ausgabeordner auf. A
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 Es exportiert das aktuell geladene Level und die `/Game`-Assets; nicht geladene Level werden nicht durchlaufen.
 
+<!-- internal:start -->
 ## Prüfung, 2026-11-03
 
 Die synthetischen Projekte unter `tests/data/port` sind originale Testdaten. Das Unreal-FBX ist das vorhandene,
@@ -145,3 +138,4 @@ Abschließende Prüfung nach dem master-Merge und dem Kompatibilitäts-Fix:
 - Durchgehender Import über `aiversemcp --no-editor` akzeptiert verschachtelte `options`, wendet scale=2 an und verarbeitet
   einen Ausgabepfad mit Leerzeichen und Apostroph.
 - `skirmish --seed 3`: Blau gewinnt bei 470 Spielsekunden; `mushrooms --seed 3`: Rot gewinnt bei 92 Sekunden.
+<!-- internal:end -->

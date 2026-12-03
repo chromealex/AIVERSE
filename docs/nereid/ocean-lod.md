@@ -52,7 +52,6 @@ k = 8 halves the fine square and gives 3 840 triangles for the same extent.
 
 Fixture: open sea at y = 0, cameras ~3.9 km from the origin, far plane 12 km,
 960x540, profile `low`, frozen time, 30 samples x 3 runs.
-Output kept on KINGSTON `AIVERSE-builds/nereid-next/ocean-lod-metal{,2}`.
 
 | camera | variant | water tris | water draws | ocean in 5.5 km region | to horizon |
 |---|---|---|---|---|---|

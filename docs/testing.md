@@ -7,7 +7,7 @@ cd /path/to/AIVERSE
 ./run-tests.sh
 ```
 
-The script configures a dedicated CMake tree (local macOS: `/Volumes/KINGSTON/AIVERSE-builds/<worktree>/all-tests`; other platforms and hosted GitHub Actions: `build/all-tests`), builds the
+The script configures a dedicated CMake tree for the tests, builds the
 default target including all registered test executables, runs **every CTest
 test** (without `-R`), and then runs the separate suites registered in
 `tests/extra-test-suites.txt`. Those include ECS standalone tests, the
@@ -30,10 +30,10 @@ The real command/output of every stage is logged under
 | `./run-tests.sh --quick` | Build and run all CTest, omit standalone suites |
 | `./run-tests.sh --no-build` | Reuse previously built executables, rerun full tests |
 | `./run-tests.sh --filter '^(fps|ecs_.*)$'` | Target selected CTest; skip standalone |
-| `./run-tests.sh --build-dir /Volumes/KINGSTON/AIVERSE-builds/my-task/debug` | Use an existing external CMake directory on Mac |
+| `./run-tests.sh --build-dir "$BUILD_DIR"` | Use an existing external CMake directory on Mac |
 | `./run-tests.sh --jobs 4 --ctest-jobs 2` | Limit compilation/test concurrency |
 
-Local macOS requires a mounted, writable KINGSTON volume; the runner rejects build directories resolving outside it and sets `TMPDIR` inside the external build directory. It does not migrate or delete old caches. The default full mode deliberately runs expensive suites and may create extra builds using the temporary directory for ECS ON/OFF parity. It is a local
+The default full mode deliberately runs expensive suites and may create extra builds using the temporary directory for ECS ON/OFF parity. It is a local
 desktop runner: mobile device smoke, GPU visual screenshots, Steam SDK and web
 browser end-to-end checks remain platform-specific CI tasks, **not** implicitly
 executed by one Mac. Do not claim those passed based on this runner.
@@ -88,4 +88,4 @@ timing should be measured in separate optimized builds.
 
 ## Caverns Stage55 acceptance (Mac)
 
-Box3D is optional and defaults OFF: a normal green run may omit its tests. Preconfigure the dedicated KINGSTON build with `-DAIVERSE_ENABLE_PHYSICS=ON` and Studio enabled, then run the existing unified runner against that same build directory. The runner preserves these CMake cache options. Use `--quick` for the required full CTest gate; inspect the inventory for both planetary authority and collision tests, and do not treat skipped GPU tests or the CPU renderer fixtures as live GPU/GI acceptance. Use Node 22 for Studio web checks. See `docs/agent-handoffs/caverns-stage55a-2026-11-24.md` for the exact gate and missing evidence.
+Box3D is optional and defaults OFF: a normal green run may omit its tests. Preconfigure the dedicated build with `-DAIVERSE_ENABLE_PHYSICS=ON` and Studio enabled, then run the existing unified runner against that same build directory. The runner preserves these CMake cache options. Use `--quick` for the required full CTest gate; inspect the inventory for both planetary authority and collision tests, and do not treat skipped GPU tests or the CPU renderer fixtures as live GPU/GI acceptance. Use Node 22 for Studio web checks. See `docs/agent-handoffs/caverns-stage55a-2026-11-24.md` for the exact gate and missing evidence.

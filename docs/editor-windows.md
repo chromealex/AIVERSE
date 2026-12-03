@@ -101,7 +101,6 @@ Rules for windows:
 - Never write into the simulation (`ed.sim()`): it is deterministic and replayable; use commands.
 - Change rules and maps through `ws().call(...)` or `doc().beginEdit()` + edit + `doc().touched()`.
 - Keep per-window state in members (one instance per window).
-- Russian UI text, English code and comments (see AGENTS.md).
 
 ## 3. Look: theme, icons, toolbars
 

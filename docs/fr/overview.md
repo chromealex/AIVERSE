@@ -2,7 +2,6 @@
 
 Une référence pour chaque partie du moteur : structure, compilation, formats, sous-systèmes, plateformes et état des
 vérifications. L’introduction courte — à quoi sert le moteur et quels problèmes il résout — est dans le [README](../../README.fr.md).
-Les règles pour les agents qui modifient le moteur sont dans [AGENTS.md](../../AGENTS.md).
 
 ## Structure
 
@@ -156,7 +155,7 @@ L’auteur du jeu décide de tout, dans `game.json` (réglages communs et par pl
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -533,7 +532,6 @@ Un agent qui construit un jeu sans code vérifie les mécaniques de façon cibl�
 - **`rules_schema`** — `part: "keys"` : chaque clé que le chargeur demande dans chaque bloc (`types.*.weapons[]`), collectée
   sur tous les jeux, et les clés absentes de `docs/game-format.md` ; `part: "doc"` — le document lui-même.
 - L’événement de simulation `kEvTriggerFired` (pour les outils et la présentation seulement, hors somme de contrôle).
-- Branche `agent-mech-tools`.
 
 ## Post-effets
 
@@ -640,7 +638,7 @@ L’éditeur et les outils précompilés sont publiés sur la branche **`builds`
 `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (actuellement `windows` x86_64 et `macos` arm64 ; `linux` x86_64 quand
 l’intégrateur le publiera). Dedans, un dossier `AIVERSE/` avec les sources du moteur à ce commit (modèles `templates/`,
 `engine/assets`, `docs/` — le serveur MCP les lit) et `AIVERSE/bin/` avec les programmes. Empaqueté par
-`tools/release/package_engine.py`, publié par `tools/release/publish_builds.py` (AGENTS.md §8) ; le paquet Linux peut venir
+`tools/release/package_engine.py`, publié par `tools/release/publish_builds.py` ; le paquet Linux peut venir
 sans l’éditeur — seulement `aiversemcp` et `aiverse_headless`.
 
 Le serveur MCP depuis le dossier décompressé (les parties de bots et `balance_*` tournent dans aiversemcp, il n’a pas besoin

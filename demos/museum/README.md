@@ -34,7 +34,7 @@ geometry (degenerate and coplanar overlapping surfaces, walk steps/headroom, ocu
 
 ## Walk
 
-Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON build with
+Double-click `run.command` (macOS, Metal). The first run configures a build with
 `-DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON`, builds `aiverse_renderbench` and
 `aiverse_terraweave_vegetation`, exports the tree and grass, opens the museum and streams the STRATA hierarchy as you approach it. Use `stills` for screenshots or
 `prepare` to warm the caches before a presentation.

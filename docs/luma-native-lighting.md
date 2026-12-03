@@ -41,7 +41,7 @@ idle, poll, drain retired textures, then check `shutdown()` success.
 `lighting_luma_gpu` compares actual Metal RGB against analytic Lambert/GGX
 values, using 128 co-located sources to force clustered overflow. It covers
 on/off, source removal, diffuse-only metallic rejection, legacy ownership,
-GGX, BVH blockage and geometry restoration. Build/test artifacts go to KINGSTON.
+GGX, BVH blockage and geometry restoration.
 Native host/editor adoption, mobile/Vulkan implementations and production
 performance are separate stages, not implied by this renderer integration.
 

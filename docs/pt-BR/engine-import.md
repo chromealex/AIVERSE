@@ -1,9 +1,5 @@
 # Importar um projeto de outra engine
 
-A implementação está em `agent-engine-import`; a especificação de origem é [engine-import-spec.md](../engine-import-spec.md).
-Os checksums da simulação e dos templates não mudaram. Esta é uma base de importação funcional, **não a conclusão de todas as
-etapas da especificação**. A cobertura e o trabalho pendente abaixo fazem parte da passagem para o MAIN.
-
 ## CLI e dados intermediários
 
 Python 3.8+; nenhum pacote Python é necessário. O lançador executável é `tools/importers/port/aiverse_port` (ou a forma
@@ -54,9 +50,6 @@ Abra **Projeto → Importar projeto de engine** ou `editor_window {id:"project_i
 destino/escala/2D/3D e importe. A interface roda o importador fora da thread de renderização e pode abrir o resultado.
 **Copiar passagem para IA** copia uma tarefa explícita e abre a janela Agent; não afirma que um agente foi iniciado.
 
-A branch base atual não tem o assistente «Criar um jogo». A integração com a branch separada `agent-gamewizard` fica com o
-MAIN; nenhuma branch alheia foi mesclada.
-
 Operações registradas (as configurações de importação também podem ficar aninhadas em `options`):
 
 - `port_scan {path}`: detecção da origem, verificação da serialização, listas de assets/cenas/scripts.
@@ -98,6 +91,7 @@ Editor com o plugin de Python ativado e uma pasta de saída nova. Referências d
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 Ele exporta o nível carregado no momento e os assets de `/Game`; não percorre níveis não carregados.
 
+<!-- internal:start -->
 ## Verificação, 2026-11-03
 
 Os projetos sintéticos em `tests/data/port` são dados de teste originais. O FBX do Unreal é o `tests/data/models/cube.fbx`
@@ -140,3 +134,4 @@ Verificação final após o merge do master e a correção de compatibilidade:
 - A importação de ponta a ponta via `aiversemcp --no-editor` aceita `options` aninhadas, aplica scale=2 e trata um caminho de
   saída com espaços e apóstrofo.
 - `skirmish --seed 3`: o azul vence aos 470 segundos de jogo; `mushrooms --seed 3`: o vermelho vence aos 92 segundos.
+<!-- internal:end -->

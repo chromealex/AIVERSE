@@ -29,7 +29,7 @@ AIVERSE_ALPHA_COVERAGE_MIPS=0 disables derivation for load-time A/B; default on.
 Changing source cutoff/content requires normal asset reload, not in-place mutation
 of a shared immutable texture. RHI TextureDesc defaults remain unchanged.
 
-Actual acceptance on KINGSTON: CPU alpha_coverage_mips, mock model_batching_policy
+Acceptance tests: CPU alpha_coverage_mips, mock model_batching_policy
 including cache separation/fallback/nearest/shared policies/base-alpha factor,
 real metal_texture_gpu fragment alpha-test and existing terraweave_horizon all pass.
 A separate native pine A/B uses identical4140triangles; primaryAlphaCoverageImages

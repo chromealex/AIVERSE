@@ -114,6 +114,7 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
             } catch(const std::runtime_error&) {}
             input.folder="field.bake";input.settings.pageSize=64;input.settings.texelsPerUnit=2;
             input.settings.samples=8;input.settings.threads=2;input.settings.mode=bake::BakedMode::Subtractive;
+            input.settings.directional=true;
             input.settings.probeSpacing=2;input.settings.probeHeight=2;input.settings.probeSamples=16;
             input.sun.on=false;input.sky.sky=input.sky.ground={.1f,.15f,2.f};
             studio::StudioLightBakeJob job;
@@ -156,6 +157,9 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
             output.publish();
             std::string published;
             if(!read(header,published))throw std::runtime_error("Missing published bake");
+            const auto metadata=Json::parse(published);
+            if(!metadata.getBool("directional") || metadata["pages"][0].getStr("mask").empty())
+                throw std::runtime_error("Studio bake lost its direction page");
             std::filesystem::remove(project/(asset+".lmuv"));
             studio::StudioLightBakeFiles recovery(project,input.folder);
             input.oldHash=result.hash;

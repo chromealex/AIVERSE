@@ -61,43 +61,17 @@ All values used by gameplay use `Fixed`; never feed presentation floats back int
 - Fire, flood and quakes are base ECS mechanics; hurricane/tornado are simplified deterministic vortex/forcing fields, **not** complete atmospheric CFD, volcano, avalanche, fluid, terrain deformation or destruction solvers.
 - Responses like traction multiplier and runoff potential are coefficients/hints. An **optional, explicit** `engine/physics/PhysisBox3D.h` adapter now applies PHYSIS wind/ gravity corrections to `physics::Scene` dynamic bodies, but no automatic Scene/WorldScene hookup is wired. Since 2026-11-21 an opt-in **nature presentation host** drives TerraWeave grass (burn/wind), SpectraFX fire/smoke, fire light and audio, and the editor shows it live without a play-test (see «Nature presentation host» below); the native game client is not hooked up yet.
 - Grid updates can run on several threads (bit-identical) and only in active chunks (see "Automatic integration, parallel update and streaming" below). Still no distributed weather, disk paging of cells or grids above 1,048,576 cells.
-- No compile/CTest/CI verification has been completed in this connector session; **code present does not mean tests passed**.
+<!-- internal:start -->- No compile/CTest/CI verification has been completed in this connector session; **code present does not mean tests passed**.<!-- internal:end -->
 
 ## Tests
 
-Use the project-wide unified runner (required by AGENTS.md):
+Use the project-wide unified runner:
 
 ```sh
 ./run-tests.sh --filter '^physis_'
 ```
 
-This performs full Debug configure/build before filtered CTest. For investigating a standalone target, see the individual handoff for exact CMake commands.
-
-## AI agent continuity
-
-- Stage 1: [Core](agent-handoffs/physis-core-2026-11-18.md)
-- Stage 2: [Climate](agent-handoffs/physis-climate-2026-11-18.md)
-- Stage 3: [Environment](agent-handoffs/physis-environment-2026-11-18.md)
-- Stage 4: [Disasters](agent-handoffs/physis-disasters-2026-11-18.md)
-- Stage 5: [Simulation/persistence](agent-handoffs/physis-integration-2026-11-18.md)
-- Stage 6: [PHYSIS / NEREID / TerraWeave ownership and reuse](agent-handoffs/physis-ownership-terra-water-2026-11-18.md)
-- Stage 7: [External water authority mode](agent-handoffs/physis-flood-authority-2026-11-18.md)
-- Stage 8: [Wind, gust and shelter](agent-handoffs/physis-wind-2026-11-18.md)
-- Stage 9: [Gravity fields](agent-handoffs/physis-gravity-2026-11-18.md)
-- Stage 10: [Hurricane and tornado events](agent-handoffs/physis-storm-2026-11-18.md)
-- Stage 11: [Forces and Box3D adapter](agent-handoffs/physis-forces-box3d-2026-11-18.md)
-- Stage 12: [Numerical bounds and native CI](agent-handoffs/physis-numerical-ci-2026-11-18.md)
-- Stage 13: [Unified environment sampling and save compatibility](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-- Stage 14: [Read-only diagnostic rasters](agent-handoffs/physis-diagnostics-2026-11-18.md)
-- Stage 13: [Unified nature field sampling and save-schema compatibility](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-
-
-- Stage 15: [Fast diagnostic ECS reads](agent-handoffs/physis-diagnostic-fastpath-2026-11-18.md)
-- Stage 16: [Snapshot-backed spatial index](agent-handoffs/physis-spatial-index-2026-11-18.md)
-- Stage 17: [PHYSIS editor debug view](agent-handoffs/physis-editor-debug-view-2026-11-18.md)
-- Main merge: [merged InputFlow/main verification](agent-handoffs/physis-main-merge-2026-11-18.md)
-- Stage 18: [Scene overlay + Inspector authoring/Undo](agent-handoffs/physis-editor-scene-inspector-2026-11-18.md)
-- Stage 19: [Field assets, Gizmos and single-Undo editing](agent-handoffs/physis-field-assets-gizmos-2026-11-18.md)Each next stage gets code commit(s) followed by a separate handoff commit with SHA, paths, real tests, gaps, and the next exact task. Agent-specific constraints: `engine/physis/AGENTS.md`.
+This performs full Debug configure/build before filtered CTest. <!-- internal:start -->For investigating a standalone target, see the individual handoff for exact CMake commands.<!-- internal:end -->
 
 ## Automatic integration, parallel update and streaming (2026-11-22)
 
@@ -314,9 +288,9 @@ whirl's flames follow the vortex, not individual plants.
 
 ## Cross-system ownership (PHYSIS / NEREID / TerraWeave)
 
-PHYSIS owns **climate/weather, natural event fields and environmental force/gravity policies**, but never Box3D rigid-body integration itself. NEREID (Water agent,
+PHYSIS owns **climate/weather, natural event fields and environmental force/gravity policies**, but never Box3D rigid-body integration itself. <!-- internal:start -->NEREID (Water agent,
 draft PR #23) owns water-body geometry, flow, contacts and buoyancy; TerraWeave
-(Terra agent, draft PR #24) owns terrain, biomes, vegetation and land rendering.
+(Terra agent, draft PR #24) owns terrain, biomes, vegetation and land rendering.<!-- internal:end -->
 Use the opt-in host integration plan and precise metre/centimetre conversion in
 [`physis-nereid-terraweave-integration.md`](physis-nereid-terraweave-integration.md).
 The existing PHYSIS shallow-flood prototype is **not** an authoritative
@@ -326,8 +300,8 @@ to update fire and quake but clears/skips its local shallow-flood depth. This
 opt-in switch is authored and covered by tests; cross-module NEREID/Terra
 integration and real build/CTest verification remain pending.
 
-This is a **design contract only**. Terra/NEREID integration, rendering and
-cross-system tests remain NOT IMPLEMENTED / NOT RUN on this branch.
+This is a **design contract only**. <!-- internal:start -->Terra/NEREID integration, rendering and
+cross-system tests remain NOT IMPLEMENTED / NOT RUN on this branch.<!-- internal:end -->
 
 ## Wind, gravity, storms and optional Box3D usage
 
@@ -563,7 +537,7 @@ in CTest. The last one needs `aiverse_editor_core` and runs in the editor /
 unified build; the PHYSIS-focused headless CI compiles the other two.
 Studio validation was updated to build/run all three and compile the editor.
 As of this commit, **C++ build, CTest, CI PASS, editor interaction and
-screenshot are NOT RUN / UNVERIFIED**. See the separate Stage 18 handoff.
+screenshot are NOT RUN / UNVERIFIED**. <!-- internal:start -->See the separate Stage 18 handoff.<!-- internal:end -->
 
 ## Stage 19 — individually authored WindZone, StormEvent and GravityField
 
@@ -652,8 +626,8 @@ No live PHYSIS World, Box3D body, NEREID water, or game genre state is edited.
 
 The existing `tests/physis_field_authoring_test.cpp` has new source fixtures
 for radius Undo/Redo, invalid radii, no-op edits and negative-coordinate snap.
-**Native build, CTest and graphical editor validation remain NOT RUN.** See
-`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.
+<!-- internal:start -->**Native build, CTest and graphical editor validation remain NOT RUN.** See
+`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.<!-- internal:end -->
 
 
 ## Stage 21 — multi-select, group transforms, duplication and deletion
@@ -691,7 +665,7 @@ Box3D, NEREID or TerraWeave mutation and no ECS save-schema change.
 Source fixtures for group Undo/Redo, atomic rejection, new ID generation,
 custom-key preservation and regular/FPS map roundtrips are in
 tests/physis_field_authoring_test.cpp. Native build, CTest and GUI QA
-NOT RUN. See docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.
+NOT RUN. <!-- internal:start -->See docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.<!-- internal:end -->
 
 
 ### Group rotation and uniform geometric scale (Stage 21 extension)
@@ -746,8 +720,8 @@ NEREID, TerraWeave, Box3D, FPS or RTS mutation occurs.
 
 Source fixtures cover pivot rules, reverse rectangle, ray/axis degeneracy
 and frozen-baseline Undo. Native CTest/editor QA NOT RUN; GitHub Actions
-jobs observed queued only. See the Stage 22 handoff under
-docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.
+jobs observed queued only. <!-- internal:start -->See the Stage 22 handoff under
+docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 23 — opt-in authoritative field reconciliation and command replay
@@ -830,8 +804,8 @@ network Command wire roundtrip, identity-preserving updates, add/remove,
 type replacement, replay, SimSnapshot rollback, persistent save/load,
 revision conflict, invalid network payloads, oversized command rejection
 and Simulation::submit tick scheduling. These tests were authored but have
-NOT been compiled or run. See the separate Stage 23 handoff under
-docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.
+NOT been compiled or run. <!-- internal:start -->See the separate Stage 23 handoff under
+docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 24 — editor live requests, verification and authenticated server admission
@@ -875,8 +849,8 @@ engine/physis/PhysisFieldRuntime.h (trusted admission policy), and
 engine/sim/Simulation.h (const module accessor).
 No new default PHYSIS schemas or water/terrain/Box3D/genre dependencies.
 CTest physis_live_edit was authored and registered in CMake/PHYSIS/Studio
-workflows; native compilation and tests have NOT RUN. See
-docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.
+workflows; native compilation and tests have NOT RUN. <!-- internal:start -->See
+docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 25 — reliable remote PHYSIS editing
@@ -924,8 +898,8 @@ runtime. Do not install both. No change to legacy installFromMap,
 FPS/RTS authority, NEREID Water, TerraWeave or Box3D.
 CTest physis_remote_edit added to PHYSIS and Studio CI, including
 actual net::Conn loopback, reconnect, ACL, duplicate, jitter and
-rollback source tests. NATIVE BUILD AND TESTS NOT RUN. Handoff:
-docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.
+rollback source tests. NATIVE BUILD AND TESTS NOT RUN. <!-- internal:start -->Handoff:
+docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.<!-- internal:end -->
 
 
 ## Stage 26 — durable admin journal and authenticated loopback endpoint
@@ -1007,9 +981,9 @@ authorities. This is opt-in infrastructure for authenticated native hosts.
 A new physis_admin_journal CTest target and PHYSIS/Studio CI registration
 contain source fixtures for journal corruption and restart recovery,
 write failure, challenge/response rejection and real local WebSocket
-handshake plus ECS update. **No native compilation, CTest PASS, TLS
+handshake plus ECS update. <!-- internal:start -->**No native compilation, CTest PASS, TLS
 integration or macOS GUI test has been performed.** Handoff:
-docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.
+docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.<!-- internal:end -->
 
 
 ### Stage 26 crash-recovery correction — persisted Queued != pending command
@@ -1035,12 +1009,12 @@ The journal and Simulation save remain separate durability domains:
 this is safe resubmission/reconciliation, NOT full cross-file
 crash-atomic exactly-once commit.
 
-Stage-specific handoff:
-docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.
+<!-- internal:start -->Stage-specific handoff:
+docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.<!-- internal:end -->
 
 
 ### Stage 26 crash-recovery fix for durable field receipts
-An authenticated PHYSIS editor request may be persisted in the file journal as Queued before the authoritative Simulation step. If the process crashes, its pending in-memory command queue may be gone even though the journal still says Queued. Recovery now converts Queued to Unknown, then compares the restored ECS state: matching revision + fingerprints proves Applied; a still-current revision permits the original authenticated request to be resubmitted once. This prevents premature Rejected or incorrect Applied reports after restart. Test fixtures in `tests/physis_admin_journal_test.cpp` cover both crash-before-commit and crash-after-commit-before-receipt; native CTest has NOT RUN. See `docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md`.
+An authenticated PHYSIS editor request may be persisted in the file journal as Queued before the authoritative Simulation step. If the process crashes, its pending in-memory command queue may be gone even though the journal still says Queued. Recovery now converts Queued to Unknown, then compares the restored ECS state: matching revision + fingerprints proves Applied; a still-current revision permits the original authenticated request to be resubmitted once. This prevents premature Rejected or incorrect Applied reports after restart. Test fixtures in `tests/physis_admin_journal_test.cpp` cover both crash-before-commit and crash-after-commit-before-receipt; native CTest has NOT RUN.
 
 ### Stage 64 — ignore stale remote ACK after Apply
 
@@ -1059,8 +1033,8 @@ V1 has no per-Query correlation nonce, so arrival after a Query is
 not cryptographic proof that a delayed Applied packet was generated
 for that Query. A future protocol version should add correlation and
 server generation. Source fixtures are authored, but native engine
-CTest has NOT RUN. See
-`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.
+CTest has NOT RUN. <!-- internal:start -->See
+`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 65 — macOS remote edit and admin journal integration GREEN
 
@@ -1078,12 +1052,11 @@ and edit, avoiding unsigned elapsed-time underflow.
 `physis_journal_posix_io`, `physis_journal_locked_io`,
 `physis_journal_crash_recovery`, `physis_admin_journal`,
 `physis_remote_edit`, `physis_field_runtime`.
-Report:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
+
 No changes to wire format, saved ECS data, runtime Box3D or other
 agents' NEREID/TerraWeave source. Complete PHYSIS/physics/editor
-CI remains unverified. See stage handoff:
-`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.
+CI remains unverified. <!-- internal:start -->See stage handoff:
+`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 66 — forces fixed-point rounding test correction
 
@@ -1098,23 +1071,22 @@ Commit `2dda8ccfa242b14b327a01a0cd7ea7ca16ea4d90`
 updates only the test to assert exact PHYSIS policy
 `gravityForce.y == gravity.baseline.y * body.massKg`
 and a bounded two-raw-unit error against ideal -98.1 N.
-No production changes. **The corrected test has not been rerun yet.**
+No production changes. <!-- internal:start -->**The corrected test has not been rerun yet.**
 Handoff:
-`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 67 — complete headless PHYSIS suite verified (macOS)
 
 User-provided native `--full` output **after** the Stage66
 forces Q47.16 test correction confirms **24/24 tests PASS,
-0 failed, 10.51s**, PHYSIS validation PASS. Report:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
+0 failed, 10.51s**, PHYSIS validation PASS.
 This covers the headless PHYSIS suite with Box3D, nature fields,
 network, security and persistence. The editor-only
 `physis_authoring` and `physis_field_authoring` targets are
 registered only when `aiverse_editor_core` exists; they still
 require an editor-core enabled CMake configuration and CTest.
-Do not claim those editor tests or GUI QA passed. See handoff:
-`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.
+<!-- internal:start -->Do not claim those editor tests or GUI QA passed.<!-- internal:end --> <!-- internal:start -->See handoff:
+`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 68 — native PHYSIS editor authoring tests PASS
 
@@ -1124,8 +1096,8 @@ PASS (2.70s), **2/2, zero failures**, with EDITOR/PHYSIS label
 5.99 sec*proc. Together with prior headless/Box3D 24/24, this
 confirms 26 PHYSIS test executions over two distinct builds.
 This does not verify interactive GUI usage, full-engine CTest
-or completed cross-platform CI. Stage-specific handoff:
-`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.
+or completed cross-platform CI. <!-- internal:start -->Stage-specific handoff:
+`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 69 — actual editor build namespace correction
 
@@ -1137,8 +1109,8 @@ fully qualifies the actual transport references with
 `::aiverse::net::` and adds a compile regression in the existing
 `physis_remote_edit` native test source. There is no networking,
 permission, gameplay, save schema, Box3D, NEREID, or TerraWeave change.
-The full GUI rebuild and new source test are NOT RUN yet. Handoff:
-`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.
+The full GUI rebuild and new source test are NOT RUN yet. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 70 — corrected remote bridge ternary compilation
 
@@ -1151,7 +1123,6 @@ the operator with spaces. The qualified engine transport namespace
 remains unchanged. Post-fix native CTest and GUI build are NOT RUN;
 the previous headless 24/24 and editor authoring 2/2 remain
 historical prior-test evidence, not validation of new source.
-Handoff: `docs/agent-handoffs/physis-stage70-ternary-net-qualification-2026-11-19.md`.
 
 ### Stage 71 — macOS GUI editor native build now passes
 
@@ -1164,8 +1135,8 @@ not a GUI runtime test. PHYSIS headless 24/24 and editor authoring
 2/2 were also user-reported passing in earlier separate builds.
 No runtime C++ change this stage. Interactive Scene gizmos,
 Inspector Undo/Redo, visual overlays, admin connection, broad
-regressions and completed CI remain unverified. See
-`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.
+regressions and completed CI remain unverified. <!-- internal:start -->See
+`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 72 — NEREID canonical water imported from main
 
@@ -1182,8 +1153,8 @@ experimental shallow-flood solver in the same region. The host
 must explicitly install and schedule each ECS system; source
 merging is not an automatic runtime integration.
 GitHub static ancestry/CMake/catalog checks PASS, but no combined
-native build/CTest or Metal visual tests have run. Full details:
-`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.
+native build/CTest or Metal visual tests have run. <!-- internal:start -->Full details:
+`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 73 — native post-merge 40/40 CTest success
 
@@ -1199,8 +1170,8 @@ modules running together in the same host World, GUI interactions,
 Metal rendering or remote admin transport. Next: broader
 repository-wide CTest and explicit dual-module host smoke with
 `FloodMode::ExternalAuthority`; preserve save/rollback parity.
-Handoff:
-`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.
+<!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 74 — broad repository CTest: 148/150, targeted mitigations
 
@@ -1214,9 +1185,9 @@ skill source path and adds CMake `RUN_SERIAL TRUE` for the
 Place timing benchmark, without modifying the tick threshold or
 Place/PHYSIS physics. A small external CMake fixture verified the
 RUN_SERIAL property, not the actual Place speed.
-**Native macOS post-fix CTest remains UNVERIFIED.**
+<!-- internal:start -->**Native macOS post-fix CTest remains UNVERIFIED.**
 See the dedicated Stage74 handoff at
-`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 75 — build/test visibility and Place performance follow-up
 
@@ -1235,7 +1206,6 @@ versus its strict 5.0ms threshold. This is an unrelated Place
 server performance gate, not a PHYSIS/Water simulation assertion.
 No threshold/physics code changed. Next: separate Release Place
 benchmark and phase profiling if it still exceeds 5ms.
-Handoff: `docs/agent-handoffs/physis-stage75-progress-monitor-place-2026-11-19.md`.
 
 ### Stage 76 — live terminal warnings/errors and Release Place result
 
@@ -1251,7 +1221,6 @@ tick average was not included in the short summary, and the
 isolated Debug performance test still failed at 8.110ms. No
 PHYSIS/NEREID gameplay, network or physics code changed.
 Guide: `docs/aiverse-build-monitor.md`.
-Handoff: `docs/agent-handoffs/physis-stage76-build-monitor-diagnostics-2026-11-19.md`.
 
 ## PHYSIS Stage 78 — optional per-entity Nature Contacts (2026-11-19)
 
@@ -1281,7 +1250,6 @@ PHYSIS/NEREID/SpectraFX PASS predates these commits and must NOT
 be cited as testing Nature Contacts. Review possible compile or
 runtime errors in the new test rather than claiming readiness.
 
-Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 
 ### Stage 79 — structural environmental impacts without genre coupling
 
@@ -1312,8 +1280,8 @@ a newer PHYSIS climate tick.
 Native test `physis_nature_stress` and prior Stage78
 `physis_nereid_contacts` are registered but **NOT RUN** on
 the latest branch. Do not label them passing based on Stage73's
-older 40/40 result. Follow
-`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
+older 40/40 result. <!-- internal:start -->Follow
+`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage79 compile-safety follow-up
 
@@ -1330,8 +1298,8 @@ The expected native Stage79 test outcome remains
 - Initial user-native AppleClang compile FAILED in `tests/physis_nereid_nature_contacts_test.cpp:103–104` with two `no matching member function for call to 'get'` errors. Test bound `const auto& world=sim->world()`, while `World::get<T>(Entity)` in `engine/core/ECS.h` is non-const.
 - Implementation commit `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: replace two reads with `world.tryGetConst<T>(entity)`, check both pointers, copy their component values. Existing mutable test setup continues using `get<T>`. No runtime ECS, PHYSIS, NEREID, Box3D, save schema or renderer changes.
 - **Post-fix user-reported macOS native monitor: `AIVERSE: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
-- Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified. PR #25 stays Draft.
-- Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.
+- Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. <!-- internal:start -->Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified.<!-- internal:end --> <!-- internal:start -->PR #25 stays Draft.<!-- internal:end -->
+<!-- internal:start -->- Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
@@ -1350,7 +1318,6 @@ This supersedes Stage80's note that the named test results were
 not yet available. **It does not establish full AIVERSE suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
-Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.
 
 ### PHYSIS Stage 82 — persistent fracture event handoff (2026-11-19)
 
@@ -1385,9 +1352,9 @@ with ECS ack; host must deduplicate/resynchronize on rollback.
 NEREID still owns water. Grass uses per-cluster probes.
 
 Prior Stage81 user macOS 2/2 nature tests PASS confirmed;
-Stage82 native compile/CTest **NOT RUN**. PR #25 remains
-Draft. Handoff:
-`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.
+Stage82 native compile/CTest **NOT RUN**. <!-- internal:start -->PR #25 remains
+Draft.<!-- internal:end --> <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.<!-- internal:end -->
 
 ## MCP map configuration
 
@@ -1426,8 +1393,8 @@ along the spread direction, tailwind ×2 at 20 m/s, headwind ×¼). Zero wind is
 unchanged; wind+fire replays from before differ.
 
 Tests: `physis_nature_presentation`, `physis_nature_cues`, `physis_nature_preview`,
-extended `physis_disasters`. Handoff:
-`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (macOS build/visual QA NOT RUN).
+extended `physis_disasters`. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (macOS build/visual QA NOT RUN).<!-- internal:end -->
 
 ### Stage 20I1 — PHYSIS authoritative snow columns and terrain/MACRO adapters
 

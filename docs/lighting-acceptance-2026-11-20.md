@@ -18,8 +18,6 @@ Runner/catalog integration: 6ce5b19c061ec16a450f60bc475e0e9f6e6674fe.
 
 ## Verification actually executed
 
-All build/dependency/temp/capture/report output is on KINGSTON:
-`/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120`.
 
 Full quick run report `build/test-reports/20261120-155447-18337`:
 313/316 passed, three skill metadata tests failed before the integration fix.
@@ -55,7 +53,7 @@ window pacing is not FPS. No experimental ICB flag was enabled for these runs.
 | B-on | 1.445 / 1.337 / 2.029 | 2.116 / 2.115 / 2.252 | 30042.651 | 256.140 |
 | A2-off | 0.476 / 0.422 / 0.943 | 2.198 / 2.019 / 2.228 | 29441.502 | 0.000 |
 
-GPU P50 baseline drift: 0.012%. Raw recipes, reports, logs and captures: `/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120/release-sponza-aba`.
+GPU P50 baseline drift: 0.012%.
 
 ### Luma 128 sources, 1280x720
 
@@ -65,7 +63,7 @@ GPU P50 baseline drift: 0.012%. Raw recipes, reports, logs and captures: `/Volum
 | B-on | 0.166 / 0.166 / 0.191 | 0.855 / 0.853 / 0.902 | 764.661 | 0.000 |
 | A2-off | 0.108 / 0.109 / 0.124 | 0.467 / 0.397 / 0.719 | 0.119 | 0.000 |
 
-GPU P50 baseline drift: -2.723%. Raw recipes, reports, logs and captures: `/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120/release-luma-aba`.
+GPU P50 baseline drift: -2.723%.
 
 Sponza retained 3,738,878 opaque GI triangles (3,747,018 total scene triangles)
 and correctly selected CPU because the full geometry exceeds bounded GPU

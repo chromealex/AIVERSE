@@ -18,6 +18,8 @@
 #include "../../game/MapGrid.h"
 #include "../../game/Sphere.h"
 #include "GamePlanetShaders.h"
+#include "engine/render/BakedLighting.h"
+#include "engine/render/LightmapUv.h"
 #include "engine/render/RtScene.h"
 #include <limits>
 
@@ -34,6 +36,7 @@ uint32_t hashCell(int f, int x, int y) { uint32_t h = uint32_t(x) * 73856093u ^ 
 struct PU0 {
     float model[16];
     float morph[4], body[4], opts[4], scale[4], tint[4][4], cliff[4], cliffTint[4], water[4], fog[4], fogColor[4], atmo[4], sun[4];
+    float bakeST[4], bakeInfo[4];
     float detail[4], rock[4];   // detail look (PLANET_DETAIL): x cavity, y rock on slopes, zw slope range; rock rgb
 };
 struct SU0 { float inv[16]; float eye[4], star[4], starColor[4]; };
@@ -715,6 +718,7 @@ void PlanetRenderer::updateHeights(int body, const std::vector<int16_t>& corners
     if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before height edit");
     if(!b.snowLeaves.empty())snowFineDirty_=true;
     ++caveSurfaceRevision_;
+    b.editedSinceLoad=true;
     pb.corners = corners;
     // seams: a changed corner on a face edge changes its duplicates on the neighbour faces too
     CubeSphere cs(N);
@@ -781,6 +785,7 @@ bool PlanetRenderer::updateDetail(int body, const std::vector<int16_t>& detail) 
     if(pb.detail==detail)return true;
     if(b.caveCutEpoch||!b.snowLeaves.empty())throw std::logic_error("Retire planetary physical surface before detail edit");
     ++caveSurfaceRevision_;
+    b.editedSinceLoad=true;
     pb.detail = detail;
     PlanetSurface::Rect gr[6];
     if (!b.surf->updateDetail(detail, gr)) return true;
@@ -887,6 +892,7 @@ void PlanetRenderer::updateFlags(int body, const std::vector<uint8_t>& flags) {
     if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before flag edit");
     if(!b.snowLeaves.empty())snowFineDirty_=true;
     ++caveSurfaceRevision_;
+    b.editedSinceLoad=true;
     const int K = b.surf->detailScale(), N = pb.faceSize;
     if (K && flags.size() == pb.flags.size()) { // detail: only around the changed cells (fine noise follows the cell kinds)
         PlanetSurface::Rect rect[6];
@@ -1234,7 +1240,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     put(base.rock, look_.rockColor, 0);
     base.water[0] = look_.waterColor.x; base.water[1] = look_.waterColor.y; base.water[2] = look_.waterColor.z; base.water[3] = look_.waterColor.w;
     const bool shadows = r.shadowQuality() != ShadowQuality::Off && planetBlend < 0.5f;
-    struct BodyU { PU0 u; int body; };
+    struct BodyU { PU0 u; int body; BakedLighting::Page page; };
     auto bodyU = std::make_shared<std::vector<BodyU>>();
     for (auto& bd : *bodyDraws) {
         const PlanetBody& pb = world_.bodies[size_t(bd.body)];
@@ -1259,7 +1265,18 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             u.fog[2] = float(3 * pb.faceSize); u.fog[3] = float(2 * pb.faceSize);
             put(u.fogColor, {fl.color[0], fl.color[1], fl.color[2]}, fl.style == FogLook::Cells || fl.style == FogLook::Grid ? 1.0f : 0.0f);
         }
-        bodyU->push_back({u, bd.body});
+        BakedLighting::Page page{white_,white_};
+        if (r.bakedActive() && !b.caveCutEpoch && !b.editedSinceLoad) {
+            const auto& baked=*r.bakedLighting();
+            if (const auto* region=baked.find("surface:planet/"+pb.id,1,mat4{})) {
+                page=baked.pages()[region->page];
+                if (!page.mask.valid()) page.mask=white_;
+                std::copy_n(region->st,4,u.bakeST);
+                u.bakeInfo[0]=float(baked.modeIndex());
+                u.bakeInfo[1]=baked.data().rgbmRange*baked.data().intensity*baked.daylightScale(r.lighting);
+            }
+        }
+        bodyU->push_back({u, bd.body, page});
     }
     // ---- terrain (opaque, before meshes and models)
     if (pipe.valid() && !items->empty()) {
@@ -1274,7 +1291,8 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             for (auto& it : *items) {
                 if (it.body != cur) {
                     cur = it.body;
-                    for (auto& bu : *bodyU) if (bu.body == cur) u = bu.u;
+                    BakedLighting::Page page{white_,white_};
+                    for (const auto& bu : *bodyU) if (bu.body == cur) { u = bu.u; page = bu.page; }
                     d.setTexture(2, bodies_[size_t(cur)].vision.valid() ? bodies_[size_t(cur)].vision : white_);
                     const Body& bb = bodies_[size_t(cur)];
                     const bool det = pipeDetail.valid() && bb.surf && bb.surf->detailScale() && bb.detailTex.valid();
@@ -1287,8 +1305,15 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
                         d.setTexture(2, bb.vision.valid() ? bb.vision : white_);
                     }
                     if (det) d.setTexture(3, bb.detailTex);
+                    d.setTexture(4,page.lightmap);
+                    d.setTexture(9,page.mask);
                 }
                 PU0 uu = u;
+                if (u.bakeInfo[0]>0) {
+                    const auto st=planetLightmapTransform(it.c->face);
+                    uu.bakeST[0]*=st.x; uu.bakeST[1]*=st.y;
+                    uu.bakeST[2]+=u.bakeST[0]*st.z; uu.bakeST[3]+=u.bakeST[1]*st.w;
+                }
                 // chunk-relative vertices: model = rotation * translate(chunk centre) + body centre
                 const float3 cc = float3{u.body[0], u.body[1], u.body[2]};
                 mat4 m;
@@ -1378,6 +1403,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             r.bindLitFrame();
             for (int i = 0; i < 4; ++i) d.setTexture(5 + i, white_);
             d.setTexture(13, gray_);
+            d.setTexture(4,white_); d.setTexture(9,white_);
             int cur = -1;
             PU0 u{};
             for (auto& it : *oceanItems) {

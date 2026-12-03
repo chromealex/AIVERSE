@@ -22,10 +22,10 @@ namespace aiverse::game::shaders {
 
 #define AIVERSE_PLANET_GLSL_U0 \
     "layout(std140) uniform U0 { mat4 p_model; vec4 p_morph; vec4 p_body; vec4 p_opts; vec4 p_scale; vec4 p_tint[4];\n" \
-    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_detail; vec4 p_rock; };\n"
+    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; };\n"
 #define AIVERSE_PLANET_MSL_U0 \
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
-    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 detail; float4 rock; };\n"
+    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; };\n"
 
 inline const char* kPlanetVS =
     AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME
@@ -73,6 +73,7 @@ void main() {
 )";
 
 inline const char* kPlanetFS =
+    "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
     AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
     R"(
 uniform mediump sampler2D tex2;
@@ -80,6 +81,8 @@ uniform sampler2D tex5;
 uniform sampler2D tex6;
 uniform sampler2D tex7;
 uniform sampler2D tex8;
+uniform sampler2D tex4;
+uniform sampler2D tex9;
 uniform sampler2D tex13;
 #if PLANET_DETAIL
 uniform sampler2D tex3;
@@ -160,6 +163,13 @@ void main() {
     float day = mix(p_atmo.w, 1.0, smoothstep(-0.25, 0.3, dot(up, L)));   // ambient fades on the night side
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 amb = mix(rtsDecodeScene(u_groundColor.rgb), rtsDecodeScene(u_skyColor.rgb), dot(n, up) * 0.5 + 0.5) * day;
+    if (!ocean && p_bakeInfo.x > 0.5) {
+        vec2 lmUV = v_uv * p_bakeST.xy + p_bakeST.zw;
+        vec4 radiance = texture(tex4, lmUV);
+        amb = radiance.rgb * (radiance.a * p_bakeInfo.y);
+        if (p_bakeInfo.x > 2.5) sh = 0.0;
+        else if (p_bakeInfo.x > 1.5) sh = min(sh, texture(tex9, lmUV).r);
+    }
     vec3 H = normalize(L + V);
     float specK = ocean ? 0.9 : p_opts.x;
     float spec = pow(max(dot(n, H), 0.0), ocean ? 80.0 : 40.0) * specK;
@@ -260,6 +270,8 @@ fragment float4 fs_main(
                         texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]],
                         texture2d<float> tex7 [[texture(7)]], sampler s7 [[sampler(7)]],
                         texture2d<float> tex8 [[texture(8)]], sampler s8 [[sampler(8)]],
+                        texture2d<float> tex4 [[texture(4)]], sampler s4 [[sampler(4)]],
+                        texture2d<float> tex9 [[texture(9)]], sampler s9 [[sampler(9)]],
                         texture2d<float> tex13 [[texture(13)]], sampler s13 [[sampler(13)]]) {
     float3 n = normalize(in.nrm);
     float3 up = normalize(in.wpos - u.body.xyz);
@@ -311,6 +323,13 @@ fragment float4 fs_main(
     float day = mix(u.atmo.w, 1.0, smoothstep(-0.25, 0.3, dot(up, L)));
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 amb = mix(rtsDecodeScene(f.groundColor.rgb), rtsDecodeScene(f.skyColor.rgb), dot(n, up) * 0.5 + 0.5) * day;
+    if (!ocean && u.bakeInfo.x > 0.5) {
+        float2 lmUV = in.uv * u.bakeST.xy + u.bakeST.zw;
+        float4 radiance = tex4.sample(s4, lmUV);
+        amb = radiance.rgb * (radiance.a * u.bakeInfo.y);
+        if (u.bakeInfo.x > 2.5) sh = 0.0;
+        else if (u.bakeInfo.x > 1.5) sh = min(sh, tex9.sample(s9, lmUV).r);
+    }
     float3 H = normalize(L + V);
     float specK = ocean ? 0.9 : u.opts.x;
     float spec = pow(max(dot(n, H), 0.0), ocean ? 80.0 : 40.0) * specK;

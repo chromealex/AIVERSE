@@ -53,7 +53,7 @@ Cross-cutting render, animation and build changes must be small and coordinated 
 ## Ada groom/head binding correction — 2026-11-20
 
 The two unskinned Ada card nodes (hair, eyebrows) now attach to the mapped facial
-head through bind-preserving transforms. The working KINGSTON source and separate
+head through bind-preserving transforms. The working source and separate
 Ada-Groom-Bound package are corrected; brows retain46 morph targets, lashes remain
 in the skinned face. Companion preparation now performs this binding too.
 [Focused QA](qa/vivid-head-binding-2026-11-20.md) records exaggerated turn/tilt and
@@ -129,7 +129,7 @@ supplied official DNA Calibration reader. Real Ada.dna LOD0 imports into Creator
 as 9 meshes / 34625 layout vertices; one selected source morph is routable through
 VIVID CPU/GPU. See [adapter guide](../tools/vivid-dna-import/README.md). This is
 **partial compatibility**: no RigLogic behavior, skeleton/skin weights, texture
-maps or groom import yet. The SDK and sample remain external on KINGSTON.
+maps or groom import yet. The SDK and sample remain external.
 `--smoke --still` provides a frozen pose and snapped face channels for comparison.
 
 ## Integration visual checkpoint — 2026-11-20
@@ -2100,7 +2100,7 @@ strand groom (cards only), proprietary .dna (offline `tools/vivid-dna-import` on
 Surfaces: Studio Character Creator > Пресеты > "MetaHuman" (`studio.humanMetaHuman {guid}` applies roles and face
 meshes to the look); MCP `human_metahuman_check {path, save_look?}`.
 
-Verification (KINGSTON, Mac build, ctest `vivid_metahuman_adapter` PASS): synthetic fixture plus two real local
+Verification (Mac build, ctest `vivid_metahuman_adapter` PASS): synthetic fixture plus two real local
 MetaHuman exports (not vendored) via `AIVERSE_METAHUMAN_SAMPLES`: Ada (`VIVID-Look-Lab/content/Ada/model.gltf`):
 detected, score 5, head bone `head`, 2 face meshes, 10 material roles, 4 hidden, ARKit 51/52 (missing `tongueOut`),
 843 FACIAL joints, 271 corrective joints, 5 skins; Bruce (`Characters/Bruce-Full/model.gltf`): detected with >=40

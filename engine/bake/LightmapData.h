@@ -48,6 +48,10 @@ struct LightProbeGrid {
 
 struct LightmapData {
     int version = 1;
+    bool directional = false;
+    float referenceDaylight = 0; // zero keeps legacy constant illumination
+    static float daylight(float3 sky, float3 ground, float3 sun, float elevation);
+    float daylightScale(float current) const;
     uint64_t hash = 0;                     // content hash of everything the bake depended on (rebake skip)
     BakedMode mode = BakedMode::Shadowmask;
     float rgbmRange = 8, intensity = 1;

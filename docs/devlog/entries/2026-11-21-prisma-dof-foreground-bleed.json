@@ -30,12 +30,7 @@
       "captionEn": "The whole frame after the fix: focus at 4 m, the near blue curtain and the distance are blurred"
     }
   ],
-  "links": [
-    {
-      "title": "Handoff",
-      "href": "docs/handoffs/prisma-stage-dof-foreground-bleed-2026-11-21.md"
-    }
-  ],
+  "links": [],
   "author": "lens",
   "titleEn": "Depth of field: the blurred foreground is no longer cut out",
   "summaryEn": "Blurred foreground objects now spread over the background as in a real lens instead of ending on a hard line, as if cut out with scissors. The background still does not bleed onto a sharp foreground.",

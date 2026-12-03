@@ -339,6 +339,15 @@ int main() {
     globe.data.entities.push_back(e);
     const auto preview=StudioPlanetPreview::build(globe,0);
     AIVERSE_TEST_CHECK(preview&&preview->mesh.indices().size()==6*8*8*6);
+    const auto bakedSurface=preview->bakeSurface();
+    AIVERSE_TEST_CHECK(bakedSurface.path()=="surface:planet/terra");
+    AIVERSE_TEST_CHECK(bakedSurface.uv2.size()==preview->mesh.vertexCount());
+    for(size_t i=0;i<bakedSurface.uv2.size();++i){
+        const auto uv=bakedSurface.uv2[i];
+        const int face=int(i/(8*8*4));
+        AIVERSE_TEST_CHECK(uv.x*3>face%3 && uv.x*3<face%3+1);
+        AIVERSE_TEST_CHECK(uv.y*2>face/3 && uv.y*2<face/3+1);
+    }
     // Exact vertices and shared cube seams must pick the front hemisphere.
     const game::CubeSphere sphere(body.faceSize);
     for(int face=0;face<6;++face)for(int x=0;x<=body.faceSize;++x)for(int y=0;y<=body.faceSize;++y){

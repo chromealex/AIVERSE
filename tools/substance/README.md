@@ -4,7 +4,7 @@ Requires a separately installed/licensed Adobe Substance Automation Toolkit.
 No Adobe binaries are bundled. Run from the project root:
 
 ```sh
-python3 tools/substance/bake.py material.sbsar --cache /Volumes/KINGSTON/aiverse-substance --size 2048
+python3 tools/substance/bake.py material.sbsar --cache "$CACHE_DIR" --size 2048
 ```
 
 Optional `--parameters values.json` accepts numeric exposed inputs, for example

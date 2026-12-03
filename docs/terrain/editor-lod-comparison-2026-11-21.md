@@ -1,7 +1,7 @@
 # Native editor LOD/material comparison,2026-11-21
 
 Source5d35629dd (detail implementation768fdb19e), branch feature/aiv87_terrain_pbr.
-Review-only project KINGSTON/terraweave-unified/review-project-v1 contains copies
+The review project contains copies
 of original top-level JSON and map, links original assets read-only and new
 terrain-detail-full-v1 / flora-full-v8 packs. Original AlpineValley dirty game.json
 preserved; original map/rules/assets unchanged.1391entities in both projects.
@@ -30,7 +30,6 @@ Actually run: native aiverse_editor+aiverse_studio builds PASS
 terrain-detail-editors-build.log; native vegetation export PASS flora-full-v8.log;
 48tile offline detail bake+atlas package PASS terrain-detail-full-bake.log;
 editor map_info dirty:false; screenshot/geometry_stats on both ports47325/47326.
-Scene-only images and source metrics at KINGSTON/terraweave-unified/review-comparison-v1.
 Near frame inspected: canopy detail and grass still below supplied art references,
 far trees show excessively thin bare leaders, dense haze and background remain
 poor. Water appearance remains unfinished. This is genuine LOD evidence, NOT
