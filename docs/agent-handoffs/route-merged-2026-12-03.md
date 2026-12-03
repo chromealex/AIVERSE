@@ -1,0 +1,5 @@
+# Building route integration, 2026-12-03
+
+Owner building circulation. codex/route-integration-dec03 at eeb8343ec20abe6f8d770b631f1a3474972d9910 on 587126223492b993fdb6fd57a68f76b3b5bced81. The previous quick run on d9682bedb passed all three stages with 587 passes and six skips. After squash, merge-base audit against the old branch included prior manifests. Recreated the exact tested fc5debe3f tree on the updated main. Verified Git tree equality including docs/agents/feature-policy.json and docs/devlog/entries/2026-12-03-gameplay-construction-preview.json.
+
+Paths and remaining physical limitations in building-transfer-2026-12-03.md and construction-safari-2026-12-03.md. Repeated standalone and optimized graph tests, skill audit and site check on the integration commit. Updated docs/features/building-room-route.json with docs/evidence/route-merged-20261203.json and .log.txt. Built 729 pages with 224 completed rows, 37 in progress and 11 planned in all nine languages. No API or save migration. Next run strict audit and full Mac quick, integrate only on success and verify deployment.
