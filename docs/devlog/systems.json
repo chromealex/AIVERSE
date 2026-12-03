@@ -1249,6 +1249,13 @@
       ],
       "roadmap": [
         {
+          "id": "lightbake-extensions",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "title": "LightBake учитывает материалы, геометрию и смену освещения",
+          "titleEn": "LightBake material, geometry and lighting changes"
+        },
+        {
           "status": "done",
           "date": "2026-11-12",
           "title": "Пробы GI и переносимые кэши освещения",
