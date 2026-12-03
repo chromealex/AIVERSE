@@ -7,7 +7,8 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "examples/world/runtime-building/main.cpp",
-    "examples/world/runtime-building/README.md"
+    "examples/world/runtime-building/README.md",
+    "docs/agent-handoffs/lift-traversal-2026-12-03.md"
   ],
   "traits": {
     "editable": false,
@@ -17,93 +18,109 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two trips with continuous volume sweeps and landing checks.",
+      "evidence": [
+        "examples/world/runtime-building/main.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses BuildingAgentRoute, BuildingWorldRuntime, ECS passenger extent and SpatialWorld casts.",
+      "evidence": [
+        "examples/world/runtime-building/main.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "No additional memory owner or library.",
+      "evidence": [
+        "examples/world/runtime-building/main.cpp"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses native movement and collision queries without graphics.",
+      "evidence": [
+        "docs/evidence/lift-traversal-20261203.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native example executes this check in lockstep mode.",
+      "evidence": [
+        "examples/world/runtime-building/main.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native checkpoint, loopback and round trip passed.",
+      "evidence": [
+        "docs/evidence/lift-traversal-20261203.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Coverage and compatibility.",
+      "evidence": [
+        "docs/agent-handoffs/lift-traversal-2026-12-03.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
-      "evidence": []
+      "status": "pass",
+      "note": "Explains the round trip and fixture scope.",
+      "evidence": [
+        "examples/world/runtime-building/README.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending native round trip.",
+      "status": "not_applicable",
+      "note": "Headless example acceptance only. No changes to engine APIs, authored data, graphics or editor.",
       "evidence": []
     }
   },
@@ -113,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/lift-traversal-20261203.json"
+  ]
 }
