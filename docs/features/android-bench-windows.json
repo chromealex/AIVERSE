@@ -91,9 +91,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No automated test: verified by real runs on Windows.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bash syntax passed. The separate simulated --no-build quick run selected SECOND, resolved aapt2.exe and parsed CRLF battery and thermal readings. No physical device was connected.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -122,6 +125,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/dec02-main-delivery-mac.json"
+    "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
   ]
 }

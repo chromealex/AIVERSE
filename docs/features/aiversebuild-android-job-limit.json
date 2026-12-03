@@ -91,9 +91,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No unit test: the change is a build argument; verified by a real Windows APK build.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiversebuild generated skirmish Gradle arguments with compile=3 and link=1 for --jobs 3. The automatic macOS run selected 19.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -122,6 +125,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/dec02-main-delivery-mac.json"
+    "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
   ]
 }

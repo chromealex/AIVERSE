@@ -71,9 +71,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Final integrated test evidence pending. The iOS preset now matches the Xcode application target and aiversebuild at iOS 15.0.",
-      "evidence": []
+      "status": "pass",
+      "note": "Xcode generation on macOS successfully selects iOS 15.0. This is a preset-only change. Device execution was not tested.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -93,9 +95,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Final integrated test evidence pending. The iOS preset now matches the Xcode application target and aiversebuild at iOS 15.0.",
-      "evidence": []
+      "status": "pass",
+      "note": "The ios preset generated the Xcode project at 15.0. Its IPHONEOS_DEPLOYMENT_TARGET matches the application and aiversebuild.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -123,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
+  ]
 }
