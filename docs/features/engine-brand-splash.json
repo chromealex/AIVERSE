@@ -3,6 +3,15 @@
   "id": "engine-brand-splash",
   "owner": "build",
   "changed_paths": [
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "demos/engine-splash/README.md",
     "demos/engine-splash/build.sh",
     "demos/engine-splash/index.html",
@@ -16,8 +25,12 @@
     "docs/devlog/systems.json",
     "docs/evidence/engine-brand-splash-20261203.json",
     "docs/evidence/engine-brand-splash-20261203.log.txt",
+    "docs/evidence/engine-brand-splash-readme-20261203.json",
+    "docs/evidence/engine-brand-splash-readme-20261203.log.txt",
     "docs/features/engine-brand-splash.json",
     "docs/game-format.md",
+    "docs/images/aiverse-engine-dark.svg",
+    "docs/images/aiverse-engine-light.svg",
     "docs/ru/game-format.md",
     "engine/assets/branding/splash_engine.png",
     "engine/splash/EngineIntro.h",
@@ -129,7 +142,7 @@
       "status": "pass",
       "note": "Focused CTest and web verification.",
       "evidence": [
-        "docs/evidence/engine-brand-splash-20261203.json",
+        "docs/evidence/engine-brand-splash-readme-20261203.json",
         "tests/splash/choice.cpp"
       ]
     },
@@ -145,7 +158,8 @@
       "note": "Default loading and skip documented.",
       "evidence": [
         "docs/game-format.md",
-        "docs/ru/game-format.md"
+        "docs/ru/game-format.md",
+        "README.md"
       ]
     },
     "publishing": {
@@ -164,6 +178,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/engine-brand-splash-20261203.json"
+    "docs/evidence/engine-brand-splash-readme-20261203.json"
   ]
 }
