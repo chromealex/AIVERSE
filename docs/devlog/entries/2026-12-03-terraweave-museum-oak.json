@@ -21,7 +21,13 @@
   "verifiedEn": "Captured in the museum on an Apple M3 Ultra Mac using Metal.",
   "limits": "Показана экспериментальная версия для macOS. Этот режим микрорельефа пока недоступен в WebGL 2.",
   "limitsEn": "This preview shows the experimental macOS version. This microgeometry path is not available in WebGL 2 yet.",
-  "links": [],
+  "links": [
+    {
+      "label": "MACRO · 1080p",
+      "labelEn": "MACRO · 1080p",
+      "href": "https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-MACRO.mp4"
+    }
+  ],
   "media": [
     {
       "src": "docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg",
@@ -29,9 +35,9 @@
       "captionEn": "Side veins of a backlit oak leaf."
     },
     {
-      "src": "docs/devlog/media/2026-12-03-terraweave-museum-oak/canopy.mp4",
-      "caption": "Подлёт к листу в кроне музейного дуба.",
-      "captionEn": "Moving in towards a leaf in the museum oak."
+      "src": "docs/devlog/media/2026-12-03-terraweave-museum-oak/macro.mp4",
+      "caption": "Дуб на просвет, травинка и грунт. Слева исходная сетка травы и земли, справа карты материалов.",
+      "captionEn": "Backlit oak, grass and soil. The grass and soil shots show the base mesh on the left and material maps on the right."
     },
     {
       "src": "docs/devlog/media/2026-12-03-terraweave-museum-oak/bark.jpg",

@@ -822,3 +822,14 @@ html.demo-open, html.demo-open body { overflow: hidden; }
   body:has(.atrium) .lang-menu > summary { padding: 8px 10px; }
   .atrium-inner { min-height: calc(100svh - 110px); }
 }
+
+.museum-downloads { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:24px; align-items:baseline; font-size:16px; }
+.museum-downloads a { color:var(--paper); text-underline-offset:5px; }
+.museum-downloads a:hover { color:var(--accent); }
+.atrium-copy small { max-width:480px; }
+@media(max-width:700px) {
+  .museum-downloads { font-size:14px; margin-top:18px; }
+  .museum-downloads span { flex-basis:100%; }
+  .atrium-copy { padding:40px 0 32px; }
+  .atrium-copy small { font-size:12px; }
+}
