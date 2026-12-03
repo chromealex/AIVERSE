@@ -1,0 +1,30 @@
+796f9cb6588106e426b8737dba622b4a154669c419231798067f40da852b8e1a  /Volumes/KINGSTON/AIVERSE-builds/aiv292/game298audio/web/index.wasm
+d72ad7246a5320fbda35a2da8fa1c729cae033a0f022528680699641de96a091  /Volumes/KINGSTON/AIVERSE-builds/aiv292/game298audio/web/index.js
+check298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 422.5 ms (5 types)
+[loading] first map frame in 3070.2 ms
+cold {"draws":2247,"terrain":204,"tiers":{"1":204},"lost":0,"restored":0,"w":1558,"h":720} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 461.0 ms (5 types)
+restore {"draws":5472,"terrain":504,"tiers":{"1":504},"lost":1,"restored":1,"w":1558,"h":720} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 253.1 ms (5 types)
+[loading] first map frame in 1066.9 ms
+repeat {"draws":296,"terrain":24,"tiers":{"1":24},"lost":0,"restored":0,"w":1558,"h":720} 2
+desktop298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 426.9 ms (5 types)
+[loading] first map frame in 3499.8 ms
+cold {"draws":396,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 453.9 ms (5 types)
+restore {"draws":22542,"terrain":1744,"tiers":{"1":1744},"lost":1,"restored":1,"w":844,"h":390} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 257.5 ms (5 types)
+[loading] first map frame in 1087.2 ms
+repeat {"draws":356,"terrain":24,"tiers":{"1":24},"lost":0,"restored":0,"w":844,"h":390} 2

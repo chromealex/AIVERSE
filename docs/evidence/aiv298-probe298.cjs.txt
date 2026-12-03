@@ -1,0 +1,28 @@
+const {chromium}=require('playwright'), assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({channel:"chrome"});try{
+ for(const [label,touch,coarse,mode,expect] of [["desktop",false,false,"actual","0 weak=0"],["hybrid",true,false,"masked","0 weak=0"],["mobile",true,true,"mali","1 weak=1"],["private",true,true,"masked","1 weak=0"]]){
+ const context=await browser.newContext({deviceScaleFactor:2,hasTouch:touch,isMobile:coarse,viewport:{width:800,height:480}});
+ const p=await context.newPage();
+ await p.addInitScript(({mode,coarse})=>{
+  const m=window.matchMedia.bind(window);
+  window.matchMedia=q=>q==='(pointer: coarse)'?{matches:coarse}:m(q);
+  const P=WebGL2RenderingContext.prototype,ext=P.getExtension,param=P.getParameter,err=P.getError,data=P.bufferData;
+  P.getExtension=function(k){if(mode==='masked'&&k==='WEBGL_debug_renderer_info')return null;return ext.call(this,k)};
+  P.getParameter=function(k){if(mode==='mali'&&k===0x9246)return 'Mali-T880';return param.call(this,k)};
+  P.bufferData=function(...args){if(globalThis.failAllocate){globalThis.failAllocate=false;globalThis.oom=true;return;}return data.apply(this,args)};
+  P.getError=function(){globalThis.reads=(globalThis.reads||0)+1;if(globalThis.oom){globalThis.oom=false;return 0x505;}return err.call(this)};
+ },{mode,coarse});
+ p.on('console',m=>{if(m.text().includes('UPLOAD round='))console.log(label,m.text())});
+ p.on('pageerror',e=>console.error(e.message));
+ const result=p.waitForEvent('console',{predicate:m=>m.text().includes("PROBE touch="),timeout:50000});
+ await p.goto(process.argv[2],{waitUntil:"domcontentloaded"});
+ const line=(await result).text();console.log(label,line);
+ assert.ok(line.includes("touch="+expect+" tex=1 legacy=0 checked=1 reads="));
+ assert.match(line,/reads=[1-9][0-9]* invalid=0 buffer=1 failed=0/);
+ const size=await p.evaluate(()=>{const c=document.querySelector('canvas');return [c.width,c.height,innerWidth,innerHeight,devicePixelRatio]});
+ console.log(label,"size",size);
+ const native=Math.min(size[2],size[3])*size[4];
+ assert.ok(Math.abs(Math.min(...size.slice(0,2))-(coarse?Math.min(mode==="mali"?540:720,native):native))<=1);
+ await context.close();
+ }
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

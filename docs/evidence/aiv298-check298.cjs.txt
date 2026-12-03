@@ -1,0 +1,40 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try{
+ const page=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:2});
+ page.setDefaultTimeout(360000);
+ await page.addInitScript(()=>{
+   const proto=WebGL2RenderingContext.prototype;
+   let src=new WeakMap(),tier=new WeakMap();
+   window.metrics={draws:0,terrain:0,tiers:{},lost:0,restored:0};
+   const wrap=(key,after)=>{const fn=proto[key];proto[key]=function(...args){const r=fn.apply(this,args);after.call(this,args);return r}};
+   wrap('shaderSource',([s,str])=>{const x=str.match(/#define TERRAIN_TIER (\d+)/);if(x)src.set(s,x[1])});
+   wrap('attachShader',([p,s])=>{if(src.has(s))tier.set(p,src.get(s))});
+   wrap('useProgram',function([p]){this.currentTerrain=tier.get(p)});
+   for(const key of ['drawElements','drawElementsInstanced','drawArrays','drawArraysInstanced'])wrap(key,function(){
+     ++metrics.draws;if(this.currentTerrain!==undefined){++metrics.terrain;let k=this.currentTerrain;metrics.tiers[k]=(metrics.tiers[k]||0)+1;}
+   });
+   document.addEventListener('webglcontextlost',()=>metrics.lost++,true);
+   document.addEventListener('webglcontextrestored',()=>metrics.restored++,true);
+ });
+ let errors=[],frames=0;
+ page.on('console',m=>{let t=m.text();if(/\[loading\] first map frame/.test(t))frames++;
+ if(/\[loading\]|\[gfx\]|context lost|context restored|INVALID_ENUM|Aborted|RuntimeError|terrain.*link|failed to/i.test(t))console.log(t.slice(0,240));
+ if(/RuntimeError|INVALID_ENUM|Aborted|memory access out of bounds/.test(t))errors.push(t.slice(0,180))});
+ page.on('pageerror',e=>{console.error('pageerror',e.message);errors.push(e.message)});
+ const first=page.waitForEvent('console',{predicate:m=>m.text().includes('[loading] first map frame')});
+ await page.goto(process.argv[2]+'?map=0&spectate',{waitUntil:'domcontentloaded'});
+ await first;
+ for(const name of ['cold','restore','repeat']){
+   if(name==='restore')await page.evaluate(()=>{let e=document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');document.querySelector('canvas').addEventListener('webglcontextlost',()=>setTimeout(()=>e.restoreContext(),600),{once:true});e.loseContext()});
+   if(name==='repeat'){let again=page.waitForEvent('console',{predicate:m=>m.text().includes('[loading] first map frame')});await page.reload({waitUntil:'domcontentloaded'});await again}
+   await page.waitForFunction(r=>metrics.restored===r && metrics.terrain>0 && !document.querySelector('canvas').getContext('webgl2').isContextLost(),name==='restore'?1:0);
+   const before=await page.evaluate(()=>metrics.terrain);
+   await page.waitForFunction(x=>metrics.terrain>x+4,before);
+   const stats=await page.evaluate(()=>{const c=document.querySelector('canvas');return {...metrics,w:c.width,h:c.height}});
+   console.log(name,JSON.stringify(stats),frames);assert.ok(Math.min(stats.w,stats.h)<=720 && Math.min(stats.w,stats.h)>0);
+   await page.screenshot({path:process.env.B+'/game298-'+name+'.png',timeout:60000});assert.deepEqual(errors,[]);
+ }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
