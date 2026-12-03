@@ -228,3 +228,6 @@ At 8aa633b9188525a0be8364e56fc4735734afe057, Actions run 47166304849 failed in G
 
 ### Linux build fixes, Dec 3
 9d722d7645aa68551465f3b8c2bd432e31bb7789 in engine/render/TerrainControlFarPages.h and tests/render/strata_vulkan_kernel.cpp. Reuse the immutable map change only on a complete matching delta and disambiguate the model primitive from the graphics enum. Apple Clang C++20 -O2 -DNDEBUG -Wall -Wextra -Werror syntax checks passed for strata_vulkan_kernel and geometry_clipmap_gpu_test. Compiled and ran tests/terrain_control_map_test.cpp with the same flags. Map, palette and atlas mock RHI passed, including unchanged, scroll, dirty, rollback and failed publication cases. Hosted Linux GCC and Clang and the final Mac quick still required.
+
+### Main synchronization
+74282736dca89caff226729d221dfb03123c618f integrates 41cf5f3b6. The only conflict was in docs/agents/feature-policy.json. Retained all keys from both parents, rejected duplicate keys and passed tools/agents/check_contracts.py. Repeat the Mac gate and platform checks on the joined sources.
