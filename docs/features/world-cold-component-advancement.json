@@ -60,9 +60,11 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two hosts exercised fresh restore, elapsed time, paused components, rollback and group rejection.",
+      "evidence": [
+        "docs/evidence/w1-cold-20261203.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -70,14 +72,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Debug GameCore suite with 100 crossings and five fresh reloads ran in 0.29 s. No per-skipped-tick loop or new store. Owner callback costs vary.",
+      "evidence": [
+        "docs/evidence/w1-cold-20261203.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified macOS Debug x86_64. Windows and Linux have not been run for this native API.",
+      "evidence": [
+        "docs/evidence/w1-cold-20261203.log.txt"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -87,9 +93,11 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both simulation fixtures ran without a client or graphics device.",
+      "evidence": [
+        "docs/evidence/w1-cold-20261203.log.txt"
+      ]
     },
     "examples": {
       "status": "pass",
@@ -99,14 +107,18 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three native CTests passed on the implementation commit.",
+      "evidence": [
+        "docs/evidence/w1-cold-20261203.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Dated code SHA, paths, native tests, scope and next gate recorded.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-cold-2026-12-03.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -129,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/w1-cold-20261203.json"
+  ]
 }
