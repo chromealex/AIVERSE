@@ -1322,8 +1322,8 @@
           "date": "2026-11-29",
           "title": "Плоские зеркала на стенах и потолках",
           "titleEn": "Planar mirrors on walls and ceilings",
-          "text": "Отдельный проход отражает сцену относительно заданной плоскости и отсекает объекты за зеркалом. Предстоит проверить результат на разных GPU.",
-          "textEn": "A dedicated pass reflects the scene across the mirror plane and clips objects behind it. Output still needs review across GPUs."
+          "text": "На Mac с Metal в зеркале видны предметы перед ним, а объекты за стеной скрыты. Остаётся сравнить изображение на другом аппаратном GPU.",
+          "textEn": "On Mac with Metal, the mirror reflects objects in front of it and hides objects behind the wall. A comparison on a second hardware GPU is still pending."
         },
         {
           "status": "done",
@@ -1333,13 +1333,13 @@
           "id": "luma-exact-moving-lights"
         },
         {
-          "status": "in-progress",
-          "date": "2026-11-29",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Локальные пробы отражений",
           "titleEn": "Local reflection probes",
           "id": "reflection-probes",
-          "text": "Когда объект вне экрана, отражение может использовать снимок комнаты. После смены освещения снимок можно обновить. Изображение проверено в Linux с программным рендерингом.",
-          "textEn": "Off-screen objects can appear in reflections using a room capture. The capture can be refreshed after lighting changes. Image checks so far used software rendering on Linux."
+          "text": "Снимок комнаты добавляет в отражение объекты за пределами кадра. При смене освещения его можно обновить. Эффект проверен на Metal, а также с программным рендерингом OpenGL ES и Vulkan.",
+          "textEn": "A room capture adds off-screen objects to reflections. Refresh it after lighting changes. Verified on Metal and with software rendering on OpenGL ES and Vulkan."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -3349,11 +3349,12 @@
         },
         {
           "id": "studio-world-persistence-panel",
+          "date": "2026-12-03",
           "title": "Управление сохранениями мира",
           "titleEn": "World persistence panel",
-          "text": "Восстановление копии и очистка проверены в открытом проекте Studio. Остаётся проверить управление этими операциями в самой панели.",
-          "textEn": "Backup recovery and cleanup have been tested in an open Studio project. The panel controls still need an end-to-end check.",
-          "status": "in-progress"
+          "text": "В панели World Persistence можно создать контрольную точку, проверить копии и восстановить выбранную версию как отдельный мир. Перед очисткой виден точный список удаляемых версий.",
+          "textEn": "The World Persistence panel can create checkpoints, verify backups and restore a version as a separate world. It lists the exact generations to delete before cleanup.",
+          "status": "done"
         },
         {
           "status": "done",
@@ -3382,34 +3383,37 @@
         },
         {
           "id": "studio-linked-asset-mcp",
+          "date": "2026-12-03",
           "title": "MCP для ассетов и восстановления",
           "titleEn": "Linked asset and recovery MCP",
-          "text": "Через MCP можно посмотреть зависимости и корзину, удалить ресурс с возможностью восстановления и подтвердить возврат файла. Проверка общей истории изменений продолжается.",
-          "textEn": "MCP can inspect dependencies and trash, move an asset to trash and confirm its restoration. Shared history checks continue.",
-          "status": "in-progress"
+          "text": "Через MCP можно проверить зависимости, переместить ресурс в корзину и восстановить его. Отмену и повтор удаления нужно подтвердить. Если история изменилась, Studio попросит обновить её.",
+          "textEn": "MCP can inspect dependencies, move an asset to trash and restore it. Undo and redo require confirmation. If history has changed, Studio asks you to refresh it.",
+          "status": "done"
         },
         {
           "id": "studio-recovery-storage-quota",
+          "date": "2026-12-03",
           "title": "Квоты восстановления Studio",
           "titleEn": "Studio recovery storage quotas",
-          "text": "Studio учитывает место, занятое файлами и журналами. Перед очисткой можно просмотреть список. Данные, нужные для отмены, защищены от удаления.",
-          "textEn": "Studio tracks space used by files and journals. Users can review cleanup candidates. Files required for undo are protected.",
-          "status": "in-progress"
+          "text": "Можно ограничить объём данных для восстановления. При превышении квоты Studio блокирует рост хранилища, но позволяет вернуть файлы. Очистка защищает данные для отмены и повтора правок.",
+          "textEn": "Set a recovery storage limit. When the quota is exceeded, Studio blocks further growth and still lets you restore files. Cleanup protects undo and redo data.",
+          "status": "done"
         },
         {
           "id": "studio-asset-dependency-graph",
+          "date": "2026-12-03",
           "title": "Граф зависимостей ассетов",
           "titleEn": "Asset dependency graph",
-          "text": "Граф показывает, какие карты и модели ссылаются на ресурс. Продолжается проверка восстановления ссылок в больших файлах GLB.",
-          "textEn": "The graph identifies maps and models that reference an asset. Repair of references in large GLB files is still being checked.",
-          "status": "in-progress"
+          "text": "Граф показывает ссылки из карт и моделей. При переносе текстуры Studio обновляет путь в GLB и сохраняет двоичные данные модели. Отменить перенос можно и после повторного открытия проекта.",
+          "textEn": "The graph shows references from maps and models. Moving a texture updates its GLB path while preserving the model’s binary data. You can undo the move after reopening the project.",
+          "status": "done"
         },
         {
           "id": "studio-map-history-transactions",
           "title": "Транзакции и история редактора",
           "titleEn": "Editor history and transactions",
-          "text": "Связанные правки можно отменять вместе. Остаются ограничения при изменении состава внешних файлов модели glTF.",
-          "textEn": "Related edits can be undone together. Changing the set of external files referenced by a glTF model is still limited.",
+          "text": "Studio отменяет связанные правки и восстанавливает ссылки glTF при совместном переносе модели и текстуры. Замену версии модели и перенос содержащей её папки пока нужно отменять отдельно.",
+          "textEn": "Studio can undo related edits and restore glTF links when a model moves with its texture. Undo a model version change and a move of its parent folder separately.",
           "status": "in-progress"
         },
         {
@@ -3903,9 +3907,9 @@
         {
           "status": "in-progress",
           "title": "3D-объекты в интерфейсе",
-          "text": "Модель можно отрисовать в текстуру интерфейса с позой из сцены или собственной анимацией. Осталось проверить живую анимацию и ориентацию изображения в игровом окне.",
+          "text": "В игровом окне на Metal проверены воспроизведение анимации и ориентация модели в интерфейсе. Осталось сравнить ориентацию на OpenGL.",
           "titleEn": "3D objects in UI",
-          "textEn": "A UI texture can render a scene pose or a separately animated model. Live animation and image orientation still need verification in a game window."
+          "textEn": "Live animation and model orientation were checked in a Metal game window. An orientation comparison on OpenGL is still pending."
         },
         {
           "id": "projectile-impact-height",
@@ -4094,11 +4098,13 @@
           "date": "2026-11-23"
         },
         {
-          "status": "planned",
+          "id": "construction-shared-preview",
+          "status": "done",
           "title": "Общая сетка для предпросмотра и размещения построек",
           "titleEn": "Shared grid for building previews and placement",
-          "text": "В клиенте уже есть силуэт будущего здания и команда строительства. Предстоит связать оба действия с общей сеткой и едиными правилами проверки места.",
-          "textEn": "The client already displays a building preview and issues build commands. Both still need to use the shared grid and placement checks."
+          "text": "Подсветка и команда строительства используют одни и те же клетки. Перед началом работ игра ещё раз проверяет, свободно ли место.",
+          "textEn": "The preview and build order use the same cells. The game checks that the site is still free before construction starts.",
+          "date": "2026-12-03"
         },
         {
           "status": "done",

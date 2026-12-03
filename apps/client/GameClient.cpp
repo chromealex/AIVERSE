@@ -1170,15 +1170,15 @@ void GameClient::command(uint16_t type, float sx, float sy, bool queue) {
     if (hitGround) markers_.push_back({g, time_ + 0.6});
 }
 
-Vec3 GameClient::placeCentre(float sx, float sy, bool& ok) {
-    ok = false;
+GameClient::BuildPreview GameClient::buildPreview(float sx, float sy) {
     float3 g;
-    if (placeType_ < 0 || !groundAt(sx, sy, g)) return {};
-    if (planet()) { ok = true; return simPoint(g); }   // the sim snaps footprints on faces (snapToFootprint)
-    const UnitType& t = rules_.types[size_t(placeType_)];
-    float cx = std::floor(g.x) + (t.footprintW % 2 ? 0.5f : 0.0f), cz = std::floor(g.z) + (t.footprintH % 2 ? 0.5f : 0.0f);
-    ok = true;
-    return {Fixed::fromInt(int64_t(cx * 2)) / 2, Fixed{}, Fixed::fromInt(int64_t(cz * 2)) / 2};
+    if (placeType_ < 0 || size_t(placeType_) >= rules_.types.size() || !groundAt(sx, sy, g)) return {};
+    const UnitType& type = rules_.types[size_t(placeType_)];
+    // Preserve the side of every half-cell boundary when converting a flat pick.
+    const auto fixed = [](float v) { return Fixed::fromRaw(int64_t(std::floor(double(v) * Fixed::kOne))); };
+    const Vec3 point = planet() ? simPoint(g) : Vec3{fixed(g.x), Fixed{}, fixed(g.z)};
+    const Vec3 centre = GameCore::snapToFootprint(type, point, mod().surface(*sim_));
+    return {centre, true, mod().canPlace(*sim_, human_, uint16_t(placeType_), centre)};
 }
 
 // ------------------------------------------------------------------ input
@@ -1320,8 +1320,9 @@ void GameClient::event(const Event& incoming) {
         if (toolMouseDown(e)) return;   // skills, rect tools, hand, possession (ClientActions.cpp)
         if (e.button == 0) {
             if (mode_ == Mode::Place) {
-                bool ok;
-                Vec3 c = placeCentre(e.x, e.y, ok);
+                const auto preview = buildPreview(e.x, e.y);
+                const bool ok = preview.allowed;
+                const Vec3 c = preview.centre;
                 if (!ok) sound_.play(Cue::Error);
                 if (ok && placeProducer_.valid()) {
                     Command cmd; cmd.type = kCmdPlace; cmd.units = {placeProducer_}; cmd.point = c;
@@ -1870,9 +1871,7 @@ std::string GameClient::cursorState() {
     const Entity hovered = pick(mouseX_, mouseY_);
     const Unit* target = w.alive(hovered) ? w.tryGet<Unit>(hovered) : nullptr;
     if (mode_ == Mode::Place && placeType_ >= 0) {
-        bool onMap = false;
-        const Vec3 centre = placeCentre(mouseX_, mouseY_, onMap);
-        return onMap && mod().canPlace(*sim_, human_, uint16_t(placeType_), centre) ? "place" : "invalid";
+        return buildPreview(mouseX_, mouseY_).allowed ? "place" : "invalid";
     }
     if (mode_ == Mode::Move || mode_ == Mode::AttackMove || mode_ == Mode::Ability || mode_ == Mode::Skill || entityPointer_) {
         float3 ground;
@@ -2256,12 +2255,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             float3 g;
             if (groundAt(mouseX_, mouseY_, g)) { oc.hasCursor = true; oc.cursor = g; }
             if (mode_ == Mode::Place && placeType_ >= 0) {
-                bool ok;
-                Vec3 c = placeCentre(mouseX_, mouseY_, ok);
-                if (ok) {
+                const auto preview = buildPreview(mouseX_, mouseY_);
+                if (preview.hit) {
+                    const Vec3 c = preview.centre;
                     oc.placeType = placeType_;
                     oc.placeAt = {float(c.x.toDouble()), 0, float(c.z.toDouble())};
-                    oc.placeOk = mod().canPlace(*sim_, human_, uint16_t(placeType_), c);
+                    oc.placeOk = preview.allowed;
                 }
             }
             oc.keys = keys_; oc.keyCount = int(platform::Key::Count);
@@ -2314,10 +2313,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_.drawGround(r3d_, ground);
         } else view_.drawGround(r3d_, groundCanvas_);
         if (mode_ == Mode::Place && placeType_ >= 0) { // ghost of the building to place (its footprint is the "placement" overlay)
-            bool ok;
-            Vec3 c = placeCentre(mouseX_, mouseY_, ok);
-            if (ok) {
-                bool can = mod().canPlace(*sim_, human_, uint16_t(placeType_), c);
+            const auto preview = buildPreview(mouseX_, mouseY_);
+            if (preview.hit) {
+                const Vec3 c = preview.centre;
+                const bool can = preview.allowed;
                 view_.drawGhost(r3d_, uint16_t(placeType_), {float(c.x.toDouble()), 0, float(c.z.toDouble())}, can, mod().state(*sim_).grid, time_);
             }
         }

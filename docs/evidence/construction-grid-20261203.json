@@ -1,0 +1,11 @@
+{
+  "sha": "c4b0ad1e91314e68c0bfc97f2ac7845f5364f657",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nfor t in construction_shared_grid_preview construction_recheck_after_preview construction_demo_placement aiverse_build_structure; do \"$B/grid-native/tests\" \"$t\"; done\npython3.12 -B tools/libraries/generate_gameplay.py --check\npython3.12 -B tools/libraries/catalog.py check\npython3.12 -B tests/libraries/gameplay_tools.py\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/construction-grid-20261203.log.txt",
+  "sha256": "8a7f58018726e083db84fa5de89a696c1431e2ffcf2e706deeda8421f33605a2"
+}
