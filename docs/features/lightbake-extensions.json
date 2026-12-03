@@ -26,6 +26,7 @@
     "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
     "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
     "docs/agent-handoffs/lightbake-public-docs-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
     "docs/agents/feature-policy.json",
     "docs/camera-system.md",
     "docs/de/engine-import.md",
@@ -59,6 +60,8 @@
     "docs/es/overview.md",
     "docs/evidence/lightbake-extensions-20261203.json",
     "docs/evidence/lightbake-extensions-20261203.log.txt",
+    "docs/evidence/lightbake-integration-20261203.json",
+    "docs/evidence/lightbake-integration-20261203.log.txt",
     "docs/evidence/lightbake-planets-20261203.json",
     "docs/evidence/lightbake-planets-20261203.log.txt",
     "docs/features/lightbake-extensions.json",
@@ -167,12 +170,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Shared cube-face atlas transforms connect the Studio surface snapshot to streamed chunks. A live gameplay scene and external scene round trip remain to be verified.",
+      "status": "pass",
+      "note": "Opt-in static surfaces, terrain and model bounce, directional atlas, daylight scaling and compatible Unity colour data tested. Planet UV layout and shader variants checked separately. External project and live globe images remain follow-up validation.",
       "evidence": [
-        "engine/bake/CapturedBake.cpp",
-        "apps/studio-native/StudioPlanetPreview.h",
-        "engine/view/game/GamePlanetRender.cpp"
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "tests/bake/bake_tests.cpp",
+        "apps/studio-native/tests/StudioTerrainGeometryTests.cpp"
       ]
     },
     "architecture": {
@@ -200,25 +203,27 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Settings registered on lightbake_set. Live editor command round trip pending.",
+      "status": "pass",
+      "note": "Built registry and native settings mutation, undo, redo, save and reopen passed. GPU job exercised separately by Studio.",
       "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
         "apps/editor/core/LightBakeOps.cpp"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Native Metal bake, directional mask reload, receiver selection and frame comparison passed. Interactive panel and streamed globe validation remain open.",
+      "status": "pass",
+      "note": "Native Studio Metal bake and display toggling passed, including directional metadata and receiver counts. Web controls exercised separately with a test bridge.",
       "evidence": [
-        "apps/studio-native/tests/StudioMetalLightingTests.mm",
-        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "apps/studio-native/tests/StudioMetalLightingTests.mm"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify both controls in a running editor.",
+      "status": "pass",
+      "note": "Checked both controls, Apply payload and subtractive disabling in the web panel. Legacy ImGui was syntax checked only.",
       "evidence": [
-        "apps/editor/windows/LightBakeWindow.cpp"
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "apps/studio-web/src/panels/LightBakePanel.tsx"
       ]
     },
     "persistence": {
@@ -236,14 +241,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "No controlled before/after frame or bake cost measurement.",
-      "evidence": []
+      "status": "pass",
+      "note": "Measured atlas storage and one-thread CPU cost with both settings. Indirect map pixel storage doubles only when direction data is requested. No frame-rate claim.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "engine/bake/Baker.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Compiled 48 Metal variants and linked 96 GLSL pairs for desktop and ES. Non-Mac device checks remain open.",
+      "status": "pass",
+      "note": "Mac Metal Studio GPU and 48 shader variants passed. Desktop GLSL and ES 300 linked in 96 combinations. Other device execution not claimed.",
       "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
         "tests/bake/metal_variants.mm"
       ]
     },
@@ -271,10 +280,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Four focused CTests passed including native Studio Metal and planet geometry. Evidence replay covers CPU, shader compilation and geometry.",
+      "note": "Replayed focused tests after main sync. Four native CTests passed in the source stage.",
       "evidence": [
-        "docs/evidence/lightbake-planets-20261203.json",
-        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "docs/evidence/lightbake-integration-20261203.json"
       ]
     },
     "handoff": {
@@ -282,7 +291,8 @@
       "note": "Recorded implementation head, results, compatibility and follow-up.",
       "evidence": [
         "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
-        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
+        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md"
       ]
     },
     "documentation": {
@@ -323,6 +333,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/lightbake-planets-20261203.json"
+    "docs/evidence/lightbake-integration-20261203.json"
   ]
 }
