@@ -1,0 +1,13 @@
+building deterministic checkpoint and late-input rollback: PASS
+Lift round trip PASS
+building native world + Replica loopback + ECS lift checkpoint: PASS
+cold both floors, pause, visible departure and return passed
+repeat both floors, pause, visible departure and return passed
+Validated 309 skills and isolated library mappings
+0 error(s), 0 warning(s)
+116 entries, 0 errors
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.589s
+
+OK

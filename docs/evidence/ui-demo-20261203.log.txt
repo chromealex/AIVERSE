@@ -1,0 +1,8 @@
+cold pause, step, reset, resume passed
+repeat pause, step, reset, resume passed
+115 entries, 0 errors
+....
+----------------------------------------------------------------------
+Ran 4 tests in 3.479s
+
+OK
