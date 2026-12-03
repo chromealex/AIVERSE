@@ -15,13 +15,15 @@ int main() {
   {std::ofstream f(project/"rules.json");f<<R"({"resources":{},"types":{"person":{"name":"Person","health":{"max":1}}}})";}
   {std::ofstream f(project/"content/Ada/model.gltf");f<<"{}";}
   vivid::HumanAppearance look;look.materials["Face"]="skin";look.values["skin.roughness"]=.8f;
+  look.values["portrait.age"]=34;look.values["portrait.lockGray"]=1;look.values["hair.gray"]=.75f;
+  look.values["brows.gray"]=.1f;look.hairstyle="abcdef0123456789abcdef0123456789";
   {std::ofstream f(project/"content/Ada/appearance.json");f<<look.toJson().dump();}
   studio::StudioSession session(root.string(),project.string());
   auto call=[&](const char* method,Json params=Json::object()) {
    auto r=Json::object();r.set("id",Json::number(int64_t(1)));r.set("method",Json::string(method));r.set("params",std::move(params));return session.dispatch(r);
   };
   const auto info=call("studio.humanAppearanceInfo");
-  AIVERSE_TEST_CHECK(!info.has("error")&&info["result"]["schema"].size()==102);
+  AIVERSE_TEST_CHECK(!info.has("error")&&info["result"]["schema"]==vivid::HumanAppearance::schema());
   studio::StudioAssetCatalog catalog(project);catalog.rebuild();const auto asset=catalog.byPath("Ada/model.gltf");
   AIVERSE_TEST_CHECK(asset.has_value());
   auto params=Json::object();params.set("guid",Json::string(asset->guid));

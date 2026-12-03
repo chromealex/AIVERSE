@@ -350,15 +350,15 @@ struct VividHumans {
         const auto role=[&](const std::string& name){const auto it=roles.find(name);return it==roles.end()?std::string():it->second;};
         for(const auto& mat:m.materials) {
             const auto r=role(mat.name);
-            if(r!="hair"&&r!="lashes")continue;
+            if(r!="hair"&&r!="brows"&&r!="beard"&&r!="lashes")continue;
             const auto t=vivid::inspectHumanCardTexture(m,mat);
-            if(r=="hair"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
+            if(r!="lashes"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
             if(r=="lashes"&&t.known&&t.opaque)pkg.specLook.values["lashes.procedural"]=1;
         }
         if(pkg.baked)return;   // fringe/core split and lash coverage come from the package step (Studio's)
         // Lash cards drawn sorted-blended (some exports) become stable alpha-tested cores like the other cards.
         for(auto& mat:m.materials)if(role(mat.name)=="lashes"&&mat.alpha==render::AlphaMode::Blend){mat.alpha=render::AlphaMode::Mask;mat.alphaCutoff=.45f;mat.transparent=false;}
-        pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="lashes";});
+        pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="brows"||r=="beard"||r=="lashes";});
     }
     static std::unique_ptr<Human> prepareImported(const Json& v,const Json& e,const std::string& sceneRoot,
                                                   std::map<std::string,std::shared_ptr<Package>>& packages) {

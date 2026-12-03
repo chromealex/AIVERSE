@@ -139,3 +139,13 @@
 .studio-panel-human_creator .hc-mh{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
 .studio-panel-human_creator .hc-mh div{display:flex;flex-direction:column;align-items:center;padding:6px 4px;border:1px solid var(--au-line);border-radius:var(--au-radius-md)}
 .studio-panel-human_creator .hc-mh b{font-size:14px}.studio-panel-human_creator .hc-mh span{font-size:10.5px;color:var(--au-text-muted);text-align:center}
+
+/* A preset crops the inner 75% of the preview. Give the face space for a 256 px card. */
+.studio-panel-human_creator .character-page > .character-viewport .asset-native-surface {
+  height: clamp(260px, 48vh, 460px);
+}
+@container studio-page (min-width: 680px) {
+  .studio-panel-human_creator .character-page > .character-viewport .asset-native-surface {
+    height: clamp(350px, 64vh, 720px);
+  }
+}

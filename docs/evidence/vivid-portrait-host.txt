@@ -1,0 +1,25 @@
+2026-12-03 · macOS 15.6 · Apple M3 Ultra, 96 GiB · feature/medical_sdk
+Native fixture at KINGSTON/AIVERSE-builds/medical-sdk/fixture, local museum Ada GLB and old v1 look.
+No source mesh, character package, or project assets shipped with the plugin.
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_human_appearance_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+Also built aiverse_vivid_human_wardrobe_tests. Focused CTest 7/7 (28.70 s), wardrobe 1/1.
+python3.12 -B tests/vivid/portrait_mcp.py "$B/debug/aiversemcp" .
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed.
+Studio --dev local WKWebView, Vite, real native project bridge and Metal viewport.
+apps/studio-web/tests/vividPortrait.tsx exercisePortrait with legacy PatientQA_1796323114558.
+First capture was undersampled in a small preview. Increased the preview and repeated using Studio page layout.
+Final 7 captures under docs/devlog/media/2026-12-03-vivid-portrait. Same camera and neutral lighting for indices 0–3.
+Original manual fraction 0.7518, automatic 34 years 0, automatic 70 years 0.8, locked 34 years 0.7518.
+A byte-identical PNG check failed. After PNG decoding the manual and locked captures differed by one level in
+70 color samples out of 256 x 256 x 3. The saved values differed only by portrait.lockGray.
+Also inspected side light, profile with automatic LOD disabled and smile. Visible edge of studio background in profile.
+No claim of animated LOD parity or flicker-free motion. Slots tested with fixture materials and synthetic unit inputs.
+A second licensed hairstyle with a matching skeleton was unavailable for visual swap verification.
+No dedicated tongue, teeth or gum close-up. Their mappings and material application were tested in code.
+Local ad hoc signed package 1.5.1 updated an isolated 1.5.0 installation. SHA-256 d6b1dc57e976cdb180e61f78a9f49b28aa82f5f2a4812facc8c82d040001724f.
+apps/studio-web/tests/patientLab.tsx exercisePatient with the installed extension.
+Large gallery originally hid the character viewport. A vertically scrolling gallery then failed the 300 px gap check.
+Changed to a horizontal strip and scrolled the active model into view. Rebuilt and installed the final ZIP.
+PASS {"rendered":true,"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+No Metal pipeline failures reported. Slow render/resolve frames included 3972.8 ms during the patient run.
+No real-time performance or photorealism claim. Tested Studio only on Apple Silicon.

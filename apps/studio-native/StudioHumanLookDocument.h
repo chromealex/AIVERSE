@@ -74,10 +74,15 @@ inline Json readStudioHumanLook(const std::string& root,const std::string& name)
     if(!input)throw std::runtime_error("Cannot read human look file");
     std::string bytes(std::istreambuf_iterator<char>{input},
                       std::istreambuf_iterator<char>{});
-    const Json doc=Json::parse(bytes);
-    std::string error;
-    if(!validStudioHumanLookDraft(doc,&error))
-        throw std::runtime_error("Invalid saved human look: "+error);
+    Json doc=Json::parse(bytes);
+    try {
+        // Resolve legacy strands without expanding sparse values or rewriting the file.
+        const auto profile=vivid::HumanAppearance::fromJson(doc);
+        for(const auto& [material,role]:profile.materials)
+            if(doc["materials"].getStr(material)!=role)doc.member("materials").set(material,Json::string(role));
+    } catch(const std::exception& ex) {
+        throw std::runtime_error(std::string("Invalid saved human look: ")+ex.what());
+    }
     Json result=Json::object();
     result.set("name",Json::string(name));
     result.set("look",doc);

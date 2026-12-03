@@ -111,7 +111,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     h.edit(look); if (f !== h.face) h.editFace(f);
     if (bound) await h.apply(f, look); else h.setStatus('Черновик готов — нажмите «Показать»');
   });
-  const outfit = useOutfit(h.guid);
+  const outfit = useOutfit(h.guid, h.draft.hairstyle);
   const [comparing, setComparing] = useState(false);
   const compare = (original: boolean) => { setComparing(original); void invoke('studio.humanCompare', { original }).catch(() => {}); };
   const applyNow = () => void h.apply(h.face, h.draft);
@@ -148,8 +148,10 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
         <HumanMetaHumanControls guid={h.guid} draft={h.draft} face={h.face}
           onApply={(look, f) => { h.edit(look); if (f !== h.face) h.editFace(f); if (autoApply && bound) void h.apply(f, look); }}/>
         <HcCard title="Возраст" hint="Седина, фактура и цвет кожи вместе; форму лица меняйте в «Лице»">
+          <StudioCheckbox label="Закрепить седину" checked={(h.draft.values['portrait.lockGray'] ?? 0) >= .5}
+            onChange={e => h.edit({...h.draft, values:{...h.draft.values,'portrait.lockGray':e.target.checked ? 1 : 0}})}/>
           <HcSlider id="hc-age" label="Возраст" min={18} max={85} step={1} value={age ?? lookAge(h.draft.values)} disabled={!h.info}
-            format={v => Math.round(v) + ' лет'} onChange={v => { setAge(v); const look = { ...h.draft, values: { ...h.draft.values, ...ageLook(v) } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}
+            format={v => Math.round(v) + ' лет'} onChange={v => { setAge(v); const look = { ...h.draft, values: { ...h.draft.values, ...ageLook(v, h.draft.values) } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}
             onCommit={() => { setAge(null); commit(); }}/>
         </HcCard>
         <HcCard title="Случайный персонаж" hint="Закреплённые части не меняются">
@@ -233,11 +235,15 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             h.setFace(f); await h.apply(f, h.draft);
           }}/>;
       case 'skin': return <><HcHeader title="Кожа" hint="Тон, текстура и блеск кожи. Изменения применяются, когда вы отпускаете ползунок."/>
-        <HcCard title="Тон и поверхность"><LookSliders groups={['skin']} h={h} live={autoApply && bound}/></HcCard></>;
+        <HcCard title="Тон и поверхность"><LookSliders groups={['skin']} h={h} live={autoApply && bound}/></HcCard>
+        <HcCard title="Зубы и слизистая" hint="Для материалов teeth и oral"><LookSliders groups={['mouth']} h={h} live={autoApply && bound}/></HcCard></>;
       case 'eyes': return <><HcHeader title="Глаза" hint="Цвет радужки, склера и блеск. Камера приближена к лицу."/>
         <HcCard title="Радужка и склера"><LookSliders groups={['eyes']} h={h} live={autoApply && bound}/></HcCard></>;
       case 'hair': return <><HcHeader title="Волосы" hint="Цвет и финиш прядей, бровей и ресниц. Форму причёски задаёт модель волос."/>
-        <HcCard title="Волосы и ресницы"><LookSliders groups={['hair', 'lashes']} h={h} live={autoApply && bound}/></HcCard><HumanHairstyleControls guid={h.guid} outfit={outfit}/></>;
+        <HcCard title="Брови, ресницы и борода"><LookSliders groups={['brows', 'lashes', 'beard']} h={h} live={autoApply && bound}/></HcCard>
+        <HcCard title="Волосы"><div className="hc-chips">{([['Блонд',.15,.15],['Русый',.42,.18],['Рыжий',.45,.9],['Каштан',.65,.25],['Чёрный',.94,.05]] as const).map(([label,melanin,redness]) =>
+          <StudioButton key={label} onClick={() => applyDraft({'hair.melanin':melanin,'hair.redness':redness},null)}>{label}</StudioButton>)}</div>
+          <LookSliders groups={['hair']} h={h} live={autoApply && bound}/></HcCard><HumanHairstyleControls guid={h.guid} outfit={outfit} onSelect={hairstyle => h.edit({...h.draft, hairstyle})}/></>;
       case 'body': return <><HcHeader title="Тело" hint="Рост и пропорции. Одежда следует за скелетом — при крайних значениях проверьте пересечения."/>
         <HcCard title="Пропорции"><LookSliders groups={['body']} h={h} live={autoApply && bound}/></HcCard><HcCard title="Рост" hint={pv?.baseHeight ? 'Исходная модель: ' + Math.round(pv.baseHeight * 100) + ' см' : 'Покажите персонажа, чтобы узнать рост'}>
           {pv?.baseHeight ? <div className="hc-row">
@@ -256,7 +262,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
         <details><summary>Роли материалов ({Object.keys(h.draft.materials).length})</summary><div className="hc-grid">
           {Object.entries(h.draft.materials).map(([m, role]) => <StudioField key={m} label={m} htmlFor={'role-' + m}>
             <StudioSelect id={'role-' + m} value={role} disabled={h.busy} onChange={e => h.edit({ ...h.draft, materials: { ...h.draft.materials, [m]: e.target.value } })}>
-              {['skin', 'hair', 'lashes', 'eyes', 'cloth'].map(r => <option key={r}>{r}</option>)}</StudioSelect></StudioField>)}
+              {['skin', 'hair', 'brows', 'beard', 'lashes', 'eyes', 'teeth', 'oral', 'cloth'].map(r => <option key={r}>{r}</option>)}</StudioSelect></StudioField>)}
         </div></details></>;
     }
   };

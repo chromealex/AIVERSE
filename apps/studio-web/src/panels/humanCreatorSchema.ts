@@ -71,10 +71,10 @@ export function blendLooks(a: HumanLook, b: HumanLook, t: number, schema: HumanL
   const values: Record<string, number> = {};
   for (const f of schema) {
     const va = a.values[f.key] ?? f.initial, vb = b.values[f.key] ?? f.initial;
-    const v = va + (vb - va) * w;
+    const v = f.key === 'portrait.lockGray' ? (w < .5 ? va : vb) : va + (vb - va) * w;
     if (Math.abs(v - f.initial) > 1e-6) values[f.key] = Math.min(f.max, Math.max(f.min, v));
   }
-  return { version: 1, values, materials: { ...(w < .5 ? a.materials : b.materials) } };
+  return { ...(w < .5 ? a : b), values, materials: { ...(w < .5 ? a.materials : b.materials) } };
 }
 
 /** MetaHuman-style face blend circle: archetypes sit on a ring, the handle's
@@ -149,7 +149,8 @@ export function randomLook(current: Record<string, number>, locked: LookPart[], 
   const out = { ...current }; const r = (a: number, b: number) => +(a + (b - a) * rnd()).toFixed(4);
   if (!locked.includes('skin')) Object.assign(out, { 'skin.exposure': r(-.6, .6), 'skin.saturation': r(.85, 1.15), 'skin.redness': r(0, .35), 'skin.freckles': rnd() < .3 ? r(.2, .8) : 0 });
   if (!locked.includes('eyes')) { const c = EYE_COLOURS[Math.floor(rnd() * EYE_COLOURS.length)]; Object.assign(out, { 'eyes.irisR': c[0], 'eyes.irisG': c[1], 'eyes.irisB': c[2], 'eyes.redness': r(0, .15) }); }
-  if (!locked.includes('hair')) Object.assign(out, { 'hair.melanin': r(.1, .98), 'hair.redness': rnd() < .2 ? r(.6, .95) : r(0, .25), 'hair.gray': rnd() < .2 ? r(.3, .9) : 0 });
+  if (!locked.includes('hair')) Object.assign(out, { 'hair.melanin': r(.1, .98), 'hair.redness': rnd() < .2 ? r(.6, .95) : r(0, .25), 'hair.gray': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.gray'] ?? 0 :
+    Math.min(1, Math.max(0, +(((lookAge(current) - 38) / 40) + r(-.12,.12)).toFixed(4))) });
   if (!locked.includes('body')) for (const k of ['height', 'width', 'shoulders', 'chest', 'waist', 'hips', 'legs']) out['body.' + k] = r(.93, 1.07);
   return out;
 }
@@ -158,8 +159,8 @@ export function randomHandle(rnd: () => number = Math.random): [number, number] 
 }
 interface Rule { re: RegExp; values?: Record<string, number>; face?: string; label: string }
 const RULES: Rule[] = [
-  { re: /стар|пожил|в возрасте/, values: { 'hair.gray': .6, 'skin.roughness': .78, 'skin.redness': .2 }, label: 'возраст' },
-  { re: /молод|юн/, values: { 'hair.gray': 0, 'skin.roughness': .55 }, label: 'молодой' },
+  { re: /стар|пожил|в возрасте/, values: { 'portrait.age': 62, 'hair.gray': .6, 'skin.roughness': .78, 'skin.redness': .2 }, label: 'возраст' },
+  { re: /молод|юн/, values: { 'portrait.age': 24, 'hair.gray': 0, 'skin.roughness': .55 }, label: 'молодой' },
   { re: /сед/, values: { 'hair.gray': .9, 'hair.grayLightness': .75 }, label: 'седина' },
   { re: /рыж/, values: { 'hair.melanin': .45, 'hair.redness': .9 }, label: 'рыжие волосы' },
   { re: /блонд|светловолос|белокур|светлые волосы/, values: { 'hair.melanin': .15, 'hair.redness': .2 }, label: 'светлые волосы' },
@@ -209,15 +210,15 @@ export function agentLookPrompt(text: string, name: string): string {
 
 /** One "age" control (18..85): moves grey hair, skin roughness, pores,
  *  redness and saturation together; neutral at 30. */
-export function ageLook(age: number): Record<string, number> {
+export function ageLook(age: number, current: Record<string, number> = {}): Record<string, number> {
   const a = Math.min(85, Math.max(18, age)), t = Math.max(0, (a - 30) / 55), y = Math.max(0, (30 - a) / 12);
   const r = (v: number) => Math.round(v * 1e4) / 1e4;
-  return { 'hair.gray': r(Math.min(1, Math.max(0, (a - 38) / 40))), 'hair.grayLightness': r(.6 + .25 * t),
+  return { 'portrait.age': Math.round(a), 'skin.wrinkles': r(t * .85),
+    'hair.gray': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.gray'] ?? 0 : r(Math.min(1, Math.max(0, (a - 38) / 40))), 'hair.grayLightness': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.grayLightness'] ?? .65 : r(.22 + .15 * t),
     'skin.roughness': r(.62 + .25 * t - .06 * y), 'skin.pores': r(.1 + .4 * t), 'skin.redness': r(.08 * y + .25 * t),
     'skin.saturation': r(1 - .18 * t + .05 * y), 'skin.cavity': r(Math.min(1, .8 + .2 * t)), 'skin.oiliness': r(.06 + .08 * y - .04 * t) };
 }
-/** Inverse estimate of the age a look shows (for the slider position). */
+/** An artistic parameter, independent of pigment and clinical data. */
 export function lookAge(values: Record<string, number>): number {
-  const g = values['hair.gray'] ?? 0, r = values['skin.roughness'] ?? .62;
-  return Math.round(Math.min(85, Math.max(18, g > 0 ? 38 + g * 40 : 30 + Math.max(-12, ((r - .62) / .25) * 55))));
+  return Math.round(Math.min(85, Math.max(18, values['portrait.age'] ?? 34)));
 }

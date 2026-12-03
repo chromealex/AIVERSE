@@ -1,0 +1,61 @@
+{
+  "id": "2026-12-03-vivid-portrait",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Возраст и седина в VIVID Creator",
+  "titleEn": "Age and gray hair in VIVID Creator",
+  "summary": "При генерации нового варианта возраст сохраняется. Седину можно закрепить вручную, а оттенок бровей и бороды настроить отдельно.",
+  "summaryEn": "Variations keep the selected age. Lock gray hair manually and adjust brows and beard independently.",
+  "body": [
+    "В «Пресетах» задайте возраст, затем сгенерируйте вариант. Для ранней седины выберите нужную долю седых прядей и включите блокировку.",
+    "На вкладке «Волосы» доступны пять оттенков и модели причёсок из проекта. В пресете хранится ссылка на ассет. Для кожи, склеры, зубов и слизистой появились дополнительные настройки материалов."
+  ],
+  "bodyEn": [
+    "Choose an age in Presets, then generate a variation. To keep early gray hair, set the fraction manually and turn on the lock.",
+    "Hair offers five colors and project hairstyles. Presets store the project asset reference. Skin, sclera, teeth and oral surfaces have new material controls."
+  ],
+  "verified": "Сравнили семь кадров Ada в Metal. После блокировки сохранилась исходная доля седины 75,18%.",
+  "verifiedEn": "Compared seven Metal captures of Ada. The lock retained the original 75.18% gray setting.",
+  "limits": "Для независимой окраски нужны отдельные материалы. Возраст меняет внешний вид поверхностей, геометрия лица сохраняется. Модель Ada в поставку не входит.",
+  "limitsEn": "Independent coloring requires separate materials. Age adjusts surface appearance and retains the face mesh. Ada is a local test asset.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/manual.png",
+      "caption": "Исходная доля седины 75,18% на обновлённом материале.",
+      "captionEn": "Original 75.18% gray setting on the updated material."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
+      "caption": "Вариант в 34 года.",
+      "captionEn": "Age 34 variation."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/age70.png",
+      "caption": "Вариант в 70 лет с той же геометрией лица.",
+      "captionEn": "Age 70 variation with the same face geometry."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/side.png",
+      "caption": "Боковое освещение.",
+      "captionEn": "Side lighting."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/profile.png",
+      "caption": "Профиль с отключённым автоматическим выбором детализации.",
+      "captionEn": "Profile with automatic LOD disabled."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
+      "caption": "Проверка мимики.",
+      "captionEn": "Expression preview."
+    }
+  ]
+}

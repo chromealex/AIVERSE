@@ -139,7 +139,7 @@ void registerHumanCreatorOps(Workspace& ws) {
         }});
     ws.registerOp({"human_look_schema",
         "Character Creator look fields for an imported character model (Studio > Character Creator: Skin, Eyes, Hair, Body): "
-        "key, label, min, max, initial. A look is {version:1, values:{key:number}, materials:{sourceMaterial: role}}.",
+        "key, label, min, max, initial. A look is {version:1, values:{key:number}, materials:{sourceMaterial: role}, hairstyle?: project asset GUID}.",
         Json::parse("{}"), [](const Json&) {
             Json r = Json::object();
             r.set("ok", Json::fromBool(true));
@@ -176,7 +176,7 @@ void registerHumanCreatorOps(Workspace& ws) {
         "are merged onto 'base' (another saved look) or the defaults; 'materials' maps source material -> role. Fails if the "
         "look exists unless overwrite:true. The artist then applies it in Studio > Character Creator > Presets.",
         Json::parse(R"({"properties": {"name": {"type": "string"}, "base": {"type": "string"},
-            "values": {"type": "object"}, "materials": {"type": "object"}, "overwrite": {"type": "boolean"}}, "required": ["name"]})"),
+            "values": {"type": "object"}, "materials": {"type": "object"}, "hairstyle": {"type":"string","pattern":"^[a-fA-F0-9]{32}$"}, "overwrite": {"type": "boolean"}}, "required": ["name"]})"),
         [w](const Json& p) {
             const auto dir = projectDir(*w);
             const auto name = p.getStr("name");
@@ -192,6 +192,7 @@ void registerHumanCreatorOps(Workspace& ws) {
                 if (!p["materials"].isObject()) throw std::invalid_argument("'materials' must be {material: role}");
                 for (const auto& [k, v] : p["materials"].members()) look.member("materials").set(k, v);
             }
+            if (p.has("hairstyle")) look.set("hairstyle", p["hairstyle"]);
             const auto checked = vivid::HumanAppearance::fromJson(look); // validates keys and limits
             std::filesystem::create_directories(file.parent_path());
             {

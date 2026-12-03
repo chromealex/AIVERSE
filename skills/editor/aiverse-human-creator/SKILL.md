@@ -109,3 +109,7 @@ renderbench recipe `"vivid"` (`apps/renderbench/VividHumans.h`, museum hall 6).
 - After a change: `python3 tools/skills/catalog.py generate` and `python3 tools/skills/audit.py --strict`.
 
 Reference: `docs/vivid.md` (Studio Human Creator), `docs/agent-handoffs/vivid.md`.
+
+## Imported portrait presets
+
+Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (18–85), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. Studio variations respect the age and manual lock. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.

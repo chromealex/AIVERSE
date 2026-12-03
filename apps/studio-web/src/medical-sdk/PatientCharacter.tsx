@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import CharacterViewport from '../panels/CharacterViewport';
 import type {HumanPreviewAnimationSettings} from '../types';
 import type {HumanLook,HumanFaceShape,HumanLookInfo,StudioAsset} from '../types';
@@ -12,8 +12,10 @@ type Props={actor?:PatientActor;assign:(actor?:PatientActor)=>Promise<boolean>};
 // A newly loaded mesh resets the camera on its first frame. Frame the face only afterwards.
 function Viewport({revision}:{revision:number}){
   const [error,fail]=useState('');
+  const surface=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     let live=true;
+    surface.current?.scrollIntoView({block:'nearest'});
     async function focus(){
       for(let i=0;live&&i<120;i++){
         const {preview}=await invoke('studio.humanAppearanceInfo',{});
@@ -31,7 +33,7 @@ function Viewport({revision}:{revision:number}){
     return ()=>{live=false};
   },[revision]);
   if(error)return <StudioAlert tone="danger">{error}</StudioAlert>;
-  return <div className="vp-human"><CharacterViewport id="appearance" label="VIVID patient model"/></div>;
+  return <div ref={surface} className="vp-human"><CharacterViewport id="appearance" label="VIVID patient model"/></div>;
 }
 export function PatientPortrait({actor,jaw,emotion,talking=false}:{actor?:PatientActor;jaw:number;emotion?:string;talking?:boolean}){
   const [binding,bind]=useState(0);
@@ -73,15 +75,19 @@ export function PatientPortrait({actor,jaw,emotion,talking=false}:{actor?:Patien
   </figure>;
 }
 
-const controls=['skin.freckles','skin.roughness','hair.melanin','hair.gray','eyes.irisR','eyes.irisG','eyes.irisB','body.height','body.shoulders'];
+const controls=['skin.wrinkles','skin.pores','skin.scatter','brows.melanin','brows.gray','beard.melanin','beard.gray','lashes.coverage','eyes.scleraDetail','mouth.enamel','mouth.wetness','skin.freckles','skin.roughness','hair.melanin','hair.gray','eyes.irisR','eyes.irisG','eyes.irisB','body.height','body.shoulders'];
 export function PatientCharacter({actor,assign}:Props){
   const [info,update]=useState<HumanLookInfo>(),[models,list]=useState<StudioAsset[]>([]);
   const [names,presets]=useState<string[]>([]),[images,pictures]=useState<Record<string,string>>({});
   const [look,edit]=useState<HumanLook>(actor?.look??{version:1,values:{},materials:{}});
   const [face,shape]=useState(actor?.face),[guid,model]=useState(actor?.guid??'');
-  const [name,title]=useState(''),[age,years]=useState(34),[error,fail]=useState(''),[busy,lock]=useState(false);
+  const [name,title]=useState(''),[error,fail]=useState(''),[busy,lock]=useState(false);
   const [status,note]=useState(''),[revision,applied]=useState<number>();
   const [handle,move]=useState<[number,number]>();
+  const [legacyAge, setLegacyAge]=useState(34);
+  const modern=info?.schema.some(f=>f.key==='portrait.age');
+  const age=modern?lookAge(look.values):legacyAge;
+  const supported=(values:Record<string,number>)=>Object.fromEntries(Object.entries(values).filter(([key])=>info?.schema.some(f=>f.key===key)));
   async function run(fn:()=>Promise<void>){
     lock(true);fail('');note('');
     try{await fn()}catch(e){fail(String(e))}finally{lock(false)}
@@ -93,13 +99,13 @@ export function PatientCharacter({actor,assign}:Props){
   useEffect(()=>{void run(async()=>{
     await library();
     const [current,assets]=await Promise.all([invoke('studio.humanAppearanceInfo',{}),invoke('studio.assets',{})]);
-    update(current);years(lookAge((actor?.look??current.look).values));list(assets.files.filter(f=>f.guid&&/\.(gltf|glb)$/i.test(f.path)));
+    update(current);list(assets.files.filter(f=>f.guid&&/\.(gltf|glb)$/i.test(f.path)));
     if(!actor?.guid&&current.preview.bound&&current.preview.guid!=='vivid-creator'){
       model(current.preview.guid);if(!actor?.look){edit(current.look);shape(current.face??undefined)}
     }
   })},[]);
   function change(values:Record<string,number>){
-    edit({...look,values:{...look.values,...values}});applied(undefined);
+    edit({...look,values:{...look.values,...supported(values)}});applied(undefined);
   }
   async function preview(){
     if(!info||!guid)return;
@@ -152,14 +158,15 @@ export function PatientCharacter({actor,assign}:Props){
       if(id)void run(async()=>{edit((await invoke('studio.humanAppearanceFromAsset',{guid:id})).look)});
     }}><option value="">Select GLB or glTF</option>{models.map(m=><option key={m.guid} value={m.guid}>{m.path}</option>)}</Select></label>
     {!models.length&&<small>Import a rigged human with materials in Studio → Character (⌘7). Reopen this tab to load the project models.</small>}
-    <div className="vp-row"><Button disabled={!info} onClick={()=>{const values=randomLook(look.values,[]);years(lookAge(values));change(values);move(randomHandle())}}>Generate variation</Button>
+    <div className="vp-row"><Button disabled={!info} onClick={()=>{const values=randomLook({...look.values,'portrait.age':age},[]);change(values);move(randomHandle())}}>Generate variation</Button>
       <Button disabled={!guid||!info} onClick={()=>run(preview)}>Apply to VIVID</Button></div>
     {revision!==undefined&&<>
       <Viewport revision={revision}/>
       <div className="vp-row">{(['face','torso','full'] as const).map(view=><Button key={view} onClick={()=>run(async()=>{await invoke('studio.humanCamera',{view})})}>{view}</Button>)}</div>
     </>}
     <div className="vp-sliders">
-      <label>Age · {age}<Input type="range" min="18" max="85" value={age} onChange={e=>{years(+e.target.value);change(ageLook(+e.target.value))}}/></label>
+      <label>Age · {age}<Input type="range" min="18" max="85" value={age} onChange={e=>{setLegacyAge(+e.target.value);change(ageLook(+e.target.value,look.values))}}/></label>
+      <Button disabled={!modern} aria-pressed={(look.values['portrait.lockGray']??0)>=.5} onClick={()=>change({'portrait.lockGray':(look.values['portrait.lockGray']??0)>=.5?0:1})}>Lock gray hair</Button>
       {(['Face blend X','Face blend Y'] as const).map((label,i)=><label key={i}>{label} · {(handle?.[i]??0).toFixed(2)}
         <Input type="range" min="-1" max="1" step=".01" value={handle?.[i]??0} onChange={e=>{
           const point:[number,number]=[...(handle??[0,0] as [number,number])];point[i]=+e.target.value;move(point);applied(undefined);

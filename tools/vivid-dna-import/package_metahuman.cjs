@@ -12,8 +12,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {createRequire}=require('node:module');
-const ROLE=(spec)=>spec.kind==='skin'?'skin':spec.kind==='hair'?'hair':spec.kind==='cloth'?'cloth':
-  spec.face_slot==='eyelashes'?'lashes':spec.params&&spec.params.eye_pole_uv?'eyes':null;
+const {appearanceRole:ROLE}=require('./bake_materials.cjs');
 async function packageMetaHuman(tooling,source,materialsPath,maps,destination) {
   if(fs.existsSync(destination))throw Error('Output exists: '+destination);
   const load=createRequire(path.join(path.resolve(tooling),'package.json'));

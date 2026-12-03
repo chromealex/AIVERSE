@@ -84,9 +84,10 @@ MetaHumanReport adaptMetaHuman(const render::Model& m) {
         }
         else if(has(l,"eyelashes"))role="lashes";
         else if(has(l,"eyeshell")||has(l,"eyeedge")||has(l,"saliva")||has(l,"cartilage")){r.hiddenMaterials.push_back(mat.name);continue;}
-        else if(has(l,"teeth"))continue; // keeps its source PBR
-        else if((has(l,"hair")||has(l,"eyebrows")||has(l,"beard")||has(l,"mustache")||has(l,"fuzz"))&&!has(l,"coverage")) {
-            role="hair";
+        else if(has(l,"teeth"))role="teeth";
+        else if(has(l,"tongue")||has(l,"gums")||has(l,"gingiva"))role="oral";
+        else if((has(l,"hair")||strandRole(l)!="hair"||has(l,"fuzz"))&&!has(l,"coverage")) {
+            role=strandRole(mat.name);
             // Baked card colour without any coverage (MetaHuman Creator 5 exports: opaque RGB atlas):
             // VIVID cuts procedural strands into the cards instead of drawing solid sheets.
             if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
@@ -148,7 +149,7 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         const auto& params=(*entry)["params"];
         std::string role;
         if(kind=="skin")role="skin";
-        else if(kind=="hair")role="hair";
+        else if(kind=="hair")role=strandRole(mat.name);
         else if(kind=="cloth")role="cloth";
         else if((*entry)["face_slot"].isString()&&entry->getStr("face_slot")=="eyelashes")role="lashes";
         else if(params.isObject()&&params.has("eye_pole_uv"))role="eyes";

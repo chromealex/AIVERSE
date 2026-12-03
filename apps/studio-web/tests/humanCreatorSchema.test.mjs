@@ -86,3 +86,19 @@ test('age control is neutral at 30 and greys and roughens with age',async()=>{
  assert.ok(ageLook(70)['hair.gray']>.7&&ageLook(70)['skin.roughness']>.75);
  assert.ok(Math.abs(lookAge(ageLook(70))-70)<=2);
 });
+
+test('portrait age survives variations, manual gray and look blending',async()=>{
+ const {randomLook,ageLook,lookAge,blendLooks}=await import('../src/panels/humanCreatorSchema.ts');
+ for(const seed of [0,.1,.5,.99]){
+  const young=randomLook(ageLook(34),[],()=>seed),old=randomLook(ageLook(70),[],()=>seed);
+  assert.equal(lookAge(young),34);assert.equal(lookAge(old),70);
+  assert.ok(young['hair.gray']<.03&&old['hair.gray']>.65);
+ }
+ const fixed={...ageLook(34),'portrait.lockGray':1,'hair.gray':.7518,'brows.gray':.2};
+ assert.equal(ageLook(70,fixed)['hair.gray'],.7518);
+ const next=randomLook(fixed,[],()=>.35);
+ assert.equal(next['hair.gray'],.7518);assert.equal(next['brows.gray'],.2);assert.equal(lookAge(next),34);
+ const a={version:1,values:fixed,materials:{},hairstyle:'abcdef0123456789abcdef0123456789'};
+ const b={version:1,values:{},materials:{}};
+ assert.equal(blendLooks(a,b,.1,[]).hairstyle,a.hairstyle);assert.equal(blendLooks(a,b,.9,[]).hairstyle,undefined);
+});

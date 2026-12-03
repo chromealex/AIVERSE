@@ -13,7 +13,7 @@ import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioEmptyState,
 import './HumanAppearancePanel.css';
 import { validateHumanLook } from '../humanLookSchema';
 const groups:Record<string,string>={skin:'Skin · tone & texture',hair:'Hair · colour & finish',
-  lashes:'Eyelashes',eyes:'Eyes · iris & sclera',cloth:'Clothing · fabric',body:'Body proportions'};
+  portrait:'Age and gray lock',brows:'Eyebrows',beard:'Beard',mouth:'Teeth and mouth',lashes:'Eyelashes',eyes:'Eyes · iris & sclera',cloth:'Clothing · fabric',body:'Body proportions'};
 export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot|null}) {
  const project=snapshot?.project.path ?? '';
  const h=useHumanLook(project);
@@ -70,7 +70,7 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
    <details><summary>Material assignments ({Object.keys(draft.materials).length})</summary><StudioSection title="Source material roles">
     {Object.entries(draft.materials).map(([material,role])=><StudioField key={material} label={material} htmlFor={'role-'+material}>
      <StudioSelect id={'role-'+material} value={role} disabled={busy} onChange={e=>edit({...draft,materials:{...draft.materials,[material]:e.target.value}})}>
-      {['skin','hair','lashes','eyes','cloth'].map(r=><option key={r}>{r}</option>)}
+      {['skin','hair','brows','beard','lashes','eyes','teeth','oral','cloth'].map(r=><option key={r}>{r}</option>)}
      </StudioSelect></StudioField>)}
     {!Object.keys(draft.materials).length&&<StudioAlert>Load the model profile or import appearance.json to assign its materials.</StudioAlert>}
    </StudioSection></details>

@@ -2133,3 +2133,7 @@ package had them through `tools/vivid-dna-import/prepare_full_character.cjs` + `
 by SHA-256 (`tools/renderbench/museum_metahuman_maps.json`) and VividHumans reads the package's
 HumanImportManifest + appearance roles, skipping the runtime duplicates (cloth bake, card re-mask, fringe twins,
 ivory tint) for baked packages. Handoff [museum-mh-full](handoffs/museum-mh-full-2026-11-30.md).
+
+## Imported portrait controls · 2026-12-03
+
+See [Character Creator](vivid-creator.md). HumanAppearance v1 adds independent strand roles, age and manual gray lock, optional project hairstyle GUID, imported crease contrast, sclera detail and oral surfaces. Live preview and offline baking share the material graph. Existing projects remain readable. Updated profiles require a Studio build that understands the new fields. No new simulation owner or GPU material layout.

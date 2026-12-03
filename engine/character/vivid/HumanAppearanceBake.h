@@ -4,12 +4,12 @@
 namespace aiverse::vivid::detail {
 using Pixel=std::array<float,4>;
 struct BakeGraph {
- enum Op { Constant,Input,Uv,Alpha,Red,Green,Multiply,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
+ enum Op { Constant,Input,Uv,Alpha,Red,Green,Blue,Multiply,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
  struct Instruction {Op op;int a=0,b=0,c=0;Pixel value{};};
  std::vector<Instruction> code;
  int output=0;
  BakeGraph(const Json& graph) {
-  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"alpha",Alpha},{"red",Red},{"green",Green},{"multiply",Multiply},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
+  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"alpha",Alpha},{"red",Red},{"green",Green},{"blue",Blue},{"multiply",Multiply},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
   std::map<std::string,int> ids;
   for(const auto& n:graph["nodes"].items()) {
    auto found=ops.find(n.getStr("op"));if(found==ops.end())throw std::runtime_error("Appearance bake: unsupported operation");
@@ -37,7 +37,7 @@ struct BakeGraph {
    else if(i.op==Length)scalar=std::sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
    for(int k=0;k<4;++k)switch(i.op) {
     case Constant:r[k]=i.value[k];break;case Input:r[k]=input[k];break;case Uv:r[k]=k==0?u:k==1?v:k==3?1:0;break;
-    case Alpha:r[k]=a[3];break;case Red:r[k]=a[0];break;case Green:r[k]=a[1];break;
+    case Alpha:r[k]=a[3];break;case Red:r[k]=a[0];break;case Green:r[k]=a[1];break;case Blue:r[k]=a[2];break;
     case Multiply:r[k]=a[k]*b[k];break;case Add:r[k]=a[k]+b[k];break;case Subtract:r[k]=a[k]-b[k];break;
     case Mix:r[k]=a[k]+(b[k]-a[k])*c[k];break;case Dot:case Noise:case Length:r[k]=scalar;break;
     case Smooth:{const float t=std::clamp((c[k]-a[k])/std::max(b[k]-a[k],1e-8f),0.f,1.f);r[k]=t*t*(3-2*t);break;}

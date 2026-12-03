@@ -33,7 +33,9 @@ export async function exercisePatient(node:HTMLElement,path:string){
       const ada=[...select.options].find(o=>o.text.includes('MedicalAda/model.glb'));
       if(ada){
         select.value=ada.value;select.dispatchEvent(new Event('change',{bubbles:true}));
-        await click('Generate variation');await click('Apply to VIVID');
+        await click('Generate variation');
+        if(!lab.innerText.includes('Age · 34'))throw Error('Generation changed portrait age');
+        await click('Apply to VIVID');
         await wait(()=>lab.innerText.includes('Applied to the VIVID viewport'),'VIVID model');
         const {invoke}=await import('../src/bridge');
         for(let i=0;i<100;i++){

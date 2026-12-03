@@ -298,4 +298,18 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
  }
  return report;
 }
-module.exports={bakeMaterials,linear,srgb,sample,coverageDownscale,MAX_COVERAGE_SIZE};
+// The package and Studio share the same names for the source and its coverage core.
+function appearanceRole(spec) {
+ const slot=spec.face_slot;
+ if(slot==='teeth')return 'teeth';
+ if(['tongue','gums','gingiva'].includes(slot))return 'oral';
+ if(slot==='eyelashes')return 'lashes';
+ if(spec.kind==='hair'){
+  if(/brow/i.test(spec.material_name))return 'brows';
+  if(/beard|moustache|mustache|goatee|sideburn/i.test(spec.material_name))return 'beard';
+  return 'hair';
+ }
+ if(spec.kind==='skin'||spec.kind==='cloth')return spec.kind;
+ return spec.params?.eye_pole_uv?'eyes':null;
+}
+module.exports={appearanceRole,bakeMaterials,linear,srgb,sample,coverageDownscale,MAX_COVERAGE_SIZE};

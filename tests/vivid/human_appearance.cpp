@@ -37,13 +37,37 @@ void test() {
         try{bakeHumanAppearance(graphModel,offlineLook,16);}catch(const std::exception&){refused=true;}
         expect(refused&&graphModel.images.size()==1,"offline appearance bake accepted live graph texture");
     }
+    {
+        auto old=Json::parse(R"({"version":1,"values":{"hair.gray":0.75},"materials":{"Eyebrows__coverage_core":"hair","Beard":"hair","Scalp":"hair"}})");
+        auto profile=HumanAppearance::fromJson(old);
+        expect(profile.materials.at("Eyebrows__coverage_core")=="brows"&&profile.materials.at("Beard")=="beard","legacy strands");
+        profile.hairstyle="abcdef0123456789abcdef0123456789";
+        profile.values["portrait.age"]=34;profile.values["portrait.lockGray"]=1;
+        profile.values["hair.attributeAtlas"]=1;
+        expect(HumanAppearance::fromJson(profile.toJson()).toJson()==profile.toJson(),"portrait round trip");
+        auto baked=[&](float gray){
+            render::Model model;
+            for(const auto& [name,role]:profile.materials){render::Material material;material.name=name;model.materials.push_back(material);}
+            profile.values["hair.gray"]=gray;
+            bakeHumanAppearance(model,profile,16);
+            return model;
+        };
+        auto dark=baked(0),silver=baked(1);
+        for(const auto& [name,role]:profile.materials){
+            const auto i=dark.findMaterial(name);
+            expect((dark.images[dark.materials[i].baseTex].rgba==silver.images[silver.materials[i].baseTex].rgba)==(role!="hair"),"independent strand pigment");
+        }
+        old.set("hairstyle",Json::string("../invalid"));
+        bool rejected=false;try{(void)HumanAppearance::fromJson(old);}catch(const std::invalid_argument&){rejected=true;}
+        expect(rejected,"invalid hairstyle");
+    }
     HumanAppearance look;
     expect(HumanAppearance::fromJson(look.toJson()).toJson()==look.toJson(),"appearance roundtrip");
     auto invalid=look.toJson();auto badValues=invalid["values"];badValues.set("skin.roughness",Json::number(-1.0));invalid.set("values",badValues);
     bool rejected=false;try{(void)HumanAppearance::fromJson(invalid);}catch(...){rejected=true;}
     expect(rejected,"negative roughness accepted");
     render::Model source;
-    for(const auto* role:{"skin","hair","lashes","eyes","cloth"}) {
+    for(const auto* role:{"skin","hair","lashes","eyes","cloth","brows","beard","teeth","oral"}) {
         render::Material m;m.name=role;m.alpha=render::AlphaMode::Blend;m.baseTex=3;
         source.materials.push_back(m);look.materials[role]=role;
     }

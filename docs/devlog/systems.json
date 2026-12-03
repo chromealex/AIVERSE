@@ -1209,8 +1209,8 @@
         },
         {
           "id": "vivid-portrait",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Естественные волосы и брови в VIVID Creator",
           "titleEn": "Natural hair and eyebrows in VIVID Creator",
           "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",

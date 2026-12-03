@@ -417,7 +417,7 @@ export interface HumanCreatorInfo { revision?:number; schema?:HumanCreatorSectio
   preview?:StudioFacialPreviewBinding & {creator?:boolean} }
 export interface HumanSculptState { armed:boolean; radius:number; strength:number; mode:'push'|'pull'; symmetry:boolean; strokes:number; preview:StudioFacialPreviewBinding }
 export type HumanCreatorUndoTarget = 'dna' | 'rig' | 'skin';
-export interface HumanLook { version: 1; values: Record<string,number>; materials: Record<string,string> }
+export interface HumanLook { version: 1; hairstyle?: string; values: Record<string,number>; materials: Record<string,string> }
 export interface HumanLookField { key:string; label:string; min:number; max:number; initial:number }
 export interface HumanPreviewAnimationSettings {pose:string;playing:boolean;faceIdle:boolean;speed:number;automaticLod?:boolean;expression?:string;clip?:string}
 export interface HumanStudioLightingSettings {preset:string;rotation:number;gain:number;backdrop:boolean}
