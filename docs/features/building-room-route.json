@@ -77,16 +77,16 @@
     },
     "performance": {
       "status": "pass",
-      "note": "The optimized full graph test took 0.23 seconds on this Mac. Validation runs at route creation.",
+      "note": "The optimized full graph test completed on this Mac. Validation runs at route creation.",
       "evidence": [
-        "docs/evidence/building-route-20261203.json"
+        "docs/evidence/building-transfer-final-20261203.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Portable C++20 compiled with Apple Clang in default and optimized configurations. Other platforms unverified.",
       "evidence": [
-        "docs/evidence/building-route-20261203.json"
+        "docs/evidence/building-transfer-final-20261203.json"
       ]
     },
     "dependencies": {
@@ -114,7 +114,7 @@
       "status": "pass",
       "note": "Debug and optimized standalone graph checks passed.",
       "evidence": [
-        "docs/evidence/building-route-20261203.json"
+        "docs/evidence/building-transfer-final-20261203.json"
       ]
     },
     "handoff": {
@@ -146,6 +146,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/building-route-20261203.json"
+    "docs/evidence/building-transfer-final-20261203.json"
   ]
 }
