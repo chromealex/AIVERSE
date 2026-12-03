@@ -60,7 +60,7 @@
       ],
       "roadmap": [
         {"id":"museum-tree-profiles","status":"in-progress","target":null,"title":"Крона и кора вблизи в музее","titleEn":"Museum foliage and bark up close","text":"Приближение к листьям и коре с переключением детализации по расстоянию.","textEn":"Leaves and bark gain detail as the camera moves closer."},
-        {"id": "renderbench-terra-landscape", "status": "in-progress", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum"},
+        {"id": "renderbench-terra-landscape", "status": "done", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum", "date": "2026-12-02"},
         {
           "id": "terraweave-impostor-contour",
           "status": "done",
@@ -134,8 +134,10 @@
         {
           "status": "planned",
           "target": null,
-          "title": "Автоматический стриминг, коллизии деревьев и панель генератора в Studio",
-          "titleEn": "Automatic streaming, tree collisions and a Studio generator panel"
+          "title": "Стриминг и коллизии деревьев в сценах из генератора Studio",
+          "titleEn": "Tree streaming and collisions in scenes from the Studio generator",
+          "text": "Панель генератора уже есть в Studio. Осталось проверить совместную работу стриминга и коллизий на больших сценах.",
+          "textEn": "The generator panel is available in Studio. Large scenes still need combined streaming and collision checks."
         },
         {
           "id": "terraweave-caverns",
@@ -162,44 +164,44 @@
           "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: пространственная выборка камеры",
           "titleEn": "Planetary forest: camera-prioritized live sampling",
           "text": "Stage 161D5b: приоритет видимой области, ближайшие растения и реальные позиции упавших стволов, общий лимит.",
-          "textEn": "Stage 161D5b: viewport priority, nearby plants and actual fallen log positions within shared bounds."
+          "textEn": "Stage 161D5b: viewport priority, nearby plants and actual fallen log positions within shared bounds.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: выбор тела и перетаскивание",
           "titleEn": "Planetary forest: body selector and drag relocation",
           "text": "Stage 161D5a: независимый выбор тела, предварительная геометрия перемещения и одна транзакция на отпускании мыши.",
-          "textEn": "Stage 161D5a: independent body selection, relocation preview and one transaction on pointer release."
+          "textEn": "Stage 161D5a: independent body selection, relocation preview and one transaction on pointer release.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: живой рельеф и выборка активного тела",
           "titleEn": "Planetary forest: live terrain and active body sampling",
           "text": "Stage 161D4c3: ограниченный снимок высот Surface, отдельный GPU-меш, приоритет активного тела.",
-          "textEn": "Stage 161D4c3: bounded Surface height snapshot, separate GPU mesh, active body priority."
+          "textEn": "Stage 161D4c3: bounded Surface height snapshot, separate GPU mesh, active body priority.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: обновление материалов и штормовой ветер",
           "titleEn": "Planetary forest: texture refresh and storm presentation",
           "text": "Stage 161D4c2: отслеживание PBR-файлов, видовые материалы брёвен, PHYSIS штормы в касательной системе, частичная сезонная прозрачность.",
-          "textEn": "Stage 161D4c2: PBR file tracking, species log materials, tangent-space PHYSIS storms, partial seasonal opacity."
+          "textEn": "Stage 161D4c2: PBR file tracking, species log materials, tangent-space PHYSIS storms, partial seasonal opacity.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: ветер и сезонная листва PHYSIS",
           "titleEn": "Planetary forest: PHYSIS wind and seasonal canopy",
           "text": "Stage 161D4c1: явные климатические привязки, локальный ветер в касательной системе, GPU-риг ARBOR, сезонный оттенок и сброс листвы.",
-          "textEn": "Stage 161D4c1: explicit climate anchors, tangent-space local wind, ARBOR GPU rig, seasonal tint and leaf suppression."
+          "textEn": "Stage 161D4c1: explicit climate anchors, tangent-space local wind, ARBOR GPU rig, seasonal tint and leaf suppression.",
+          "date": "2026-11-25"
         },
         {
           "status": "in-progress",
@@ -211,60 +213,60 @@
           "id": "planet-forest-authoring"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: объёмный ARBOR в Scene",
           "titleEn": "Planetary forest: rendered ARBOR trees in Scene",
           "text": "Stage 161D4a: общие прототипы ARBOR с тремя LOD, PBR-пакетами и сферическим размещением; ограниченный кеш GPU.",
-          "textEn": "Stage 161D4a: shared three-tier ARBOR prototypes, PBR texture sets and spherical placement; bounded GPU cache."
+          "textEn": "Stage 161D4a: shared three-tier ARBOR prototypes, PBR texture sets and spherical placement; bounded GPU cache.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: выбор и перемещение в Scene",
           "titleEn": "Planetary forest: Scene selection and relocation",
           "text": "Stage 161D3: выбор стабильного species/key, подсветка, перемещение одним кликом через MapDoc, отмена и Undo.",
-          "textEn": "Stage 161D3: stable species/key picking, highlighting, one-click relocation via MapDoc, cancellation and Undo."
+          "textEn": "Stage 161D3: stable species/key picking, highlighting, one-click relocation via MapDoc, cancellation and Undo.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: live-диагностика ECS",
           "titleEn": "Planetary forest: completed-tick ECS diagnostics",
           "text": "Stage 161D2b: положения корней и физических капсул из авторитетного снимка, переключатель Live, общие лимиты.",
-          "textEn": "Stage 161D2b: root positions and physical capsules from authoritative snapshot, Live toggle and shared budgets."
+          "textEn": "Stage 161D2b: root positions and physical capsules from authoritative snapshot, Live toggle and shared budgets.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: нативная диагностика геометрии",
           "titleEn": "Planetary forest: native geometry diagnostics",
           "text": "Stage 161D2a: линии реального прототипа ARBOR, корневая опора и контур проектной капсулы на активном теле; отдельный лимит геометрии.",
-          "textEn": "Stage 161D2a: actual ARBOR prototype branches, root footprint and authored capsule outline on active body; independent geometry budget."
+          "textEn": "Stage 161D2a: actual ARBOR prototype branches, root footprint and authored capsule outline on active body; independent geometry budget.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: редактирование размещения и выбор текстур",
           "titleEn": "Planetary forest: placement editing and texture folder picker",
           "text": "Stage 161D1: редактируемые body/face/x/y, переключение marker/direct, выбор папки content через Assets; сохранение и Undo через существующий валидатор. Геометрические оверлеи отдельно.",
-          "textEn": "Stage 161D1: editable body/face/x/y, marker/direct conversion, content folder choice from Assets; existing validator and Undo. Geometry overlays separately."
+          "textEn": "Stage 161D1: editable body/face/x/y, marker/direct conversion, content folder choice from Assets; existing validator and Undo. Geometry overlays separately.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: посадка на поверхности Scene",
           "titleEn": "Planetary forest: direct Scene planting",
           "text": "Stage 161C: канонические body/face/x/y без служебных ECS-объектов, one-shot Scene pick, Undo.",
-          "textEn": "Stage 161C: canonical body/face/x/y without artificial ECS markers, one-shot Scene pick, Undo."
+          "textEn": "Stage 161C: canonical body/face/x/y without artificial ECS markers, one-shot Scene pick, Undo.",
+          "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Планетарный лес: Studio и Inspector",
           "titleEn": "Planetary forest: Studio and Inspector",
           "text": "Stage 161A: редактирование карты, общий валидатор профилей и экологии, выбор существующих маркеров, диагностика живого ECS.",
-          "textEn": "Stage 161A: map authoring, shared profile/ecology validation, existing marker selection, live ECS diagnostics."
+          "textEn": "Stage 161A: map authoring, shared profile/ecology validation, existing marker selection, live ECS diagnostics.",
+          "date": "2026-11-25"
         },
         {
           "status": "done",
@@ -478,11 +480,12 @@
           "textEn": "Tornadoes from map data: a path or a wander, a vortex in PHYSIS wind, fire, debris, damage; a funnel, sound, wind in the grass and choppy water."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "title": "Огненные и водяные смерчи, размытие земли",
           "text": "Смерч затягивает пожар и становится огненным вихрем (поджог, угли, жар), слабеет и гаснет над водой, водяной смерч на озере, размытый след на суше. Рельеф пока не опускается.",
           "titleEn": "Fire whirls, waterspouts, scoured ground",
-          "textEn": "A tornado draws a wildfire in and becomes a fire whirl (ignition, embers, heat), weakens and is quenched over water, waterspouts on lakes, a scoured track on land. The terrain surface stays at its original height."
+          "textEn": "A tornado draws a wildfire in and becomes a fire whirl (ignition, embers, heat), weakens and is quenched over water, waterspouts on lakes, a scoured track on land. The terrain surface stays at its original height.",
+          "date": "2026-11-22"
         },
         {
           "status": "planned",
@@ -649,12 +652,12 @@
           "titleEn": "Ocean LOD acceptance for large worlds"
         },
         {
-          "status": "planned",
-          "target": null,
-          "title": "Перевод старой RTS-воды на NEREID",
-          "text": "Старая вода остаётся до отдельной проверенной миграции.",
-          "titleEn": "Moving legacy RTS water to NEREID",
-          "textEn": "Legacy water stays until a separate verified migration."
+          "status": "done",
+          "title": "Вода карт RTS в NEREID",
+          "text": "Конвертер сохраняет уровни воды. Десять шаблонов перешли на NEREID. Старые карты сохраняют прежний режим по умолчанию.",
+          "titleEn": "RTS map water in NEREID",
+          "textEn": "The converter keeps water levels intact. Ten templates use NEREID. Existing maps retain the legacy default.",
+          "date": "2026-11-22"
         }
       ],
       "taglineEn": "Water that behaves like water",
@@ -818,24 +821,26 @@
         {
           "status": "in-progress",
           "target": null,
-          "title": "Приёмка на реальном железе Vulkan, GLES и WebGL",
-          "titleEn": "Acceptance on real Vulkan, GLES and WebGL hardware",
+          "title": "Проверка WebGL и сравнение с Vulkan и GLES",
+          "titleEn": "WebGL validation and comparison with Vulkan and GLES",
           "text": "На Galaxy A05s сцена с 20 млн треугольников при бюджете 60 тыс. показала 58,4 кадра/с в пролёте камеры на GLES. На Vulkan с поворотом изображения в движке измерено 48 кадров/с. Осталась проверка WebGL на устройстве.",
           "textEn": "On a Galaxy A05s, the 20-million-triangle scene with a 60k budget reached 58.4 fps in a GLES camera fly-through. Vulkan reached 48 fps with in-engine image rotation. WebGL device validation remains open."
         },
         {
-          "status": "planned",
-          "target": null,
-          "title": "Нативная сборка arm64 и приёмка производительности",
-          "titleEn": "Native arm64 build and performance acceptance"
+          "status": "done",
+          "title": "Проверка STRATA на Apple Silicon",
+          "titleEn": "STRATA on Apple Silicon",
+          "date": "2026-11-22",
+          "text": "На M3 Ultra прошли 19 тестов и 6 проверок Metal. В сцене замка число треугольников снизилось на 2–8%, время кадра осталось в пределах разброса.",
+          "textEn": "On M3 Ultra, 19 tests and six Metal checks passed. Castle geometry fell by 2–8% with frame time within measurement noise."
         },
         {
           "status": "planned",
           "target": null,
           "title": "Включение по умолчанию",
-          "text": "Сейчас экспериментальные флаги выключены.",
+          "text": "Перед включением нужно сократить время подготовки сцены и подтвердить выигрыш по времени кадра.",
           "titleEn": "On by default",
-          "textEn": "Experimental flags are off for now."
+          "textEn": "Reduce scene preparation time and verify frame-time gains before enabling STRATA by default."
         }
       ],
       "taglineEn": "Virtualized geometry",
@@ -1298,8 +1303,8 @@
           "titleEn": "Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data"
         },
         {
-          "status": "in-progress",
-          "date": "2026-11-29",
+          "status": "done",
+          "date": "2026-12-02",
           "title": "Luma Exact: 1000 движущихся источников без шума (полное разрешение, все кандидаты кластера, тени по лучу) поверх запечённой сетки; коридор света в музее",
           "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor",
           "id": "luma-exact-moving-lights"
@@ -2970,7 +2975,7 @@
     {
       "id": "inputflow",
       "roadmap": [
-        {"id": "museum-walk-controls", "status": "in-progress", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions"}
+        {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"}
       ],
       "name": "InputFlow",
       "nameEn": "InputFlow",
@@ -3189,9 +3194,8 @@
       "roadmap": [
         {
           "id": "studio-windows-session-end",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Подтверждать выход при несохранённом проекте",
           "titleEn": "Confirm sign-out with unsaved edits",
           "text": "Подтверждать выход при несохранённом проекте.",
@@ -3199,9 +3203,8 @@
         },
         {
           "id": "studio-windows-worker-lifetime",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Дождаться фоновых операций при закрытии Studio",
           "titleEn": "Wait for Studio workers before shutdown",
           "text": "Дождаться фоновых операций при закрытии Studio.",
@@ -3209,9 +3212,8 @@
         },
         {
           "id": "windows-project-type-name",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Обновить подписи файлов проектов Windows",
           "titleEn": "Update Windows project file labels",
           "text": "Обновить подписи файлов проектов Windows.",
@@ -3451,11 +3453,12 @@
         },
         {
           "id": "game-ai-kit-skills",
-          "status": "in-progress",
+          "status": "done",
           "title": "Процесс игрового проекта: QA версии, критик фичи, модель экономики, стор",
           "titleEn": "Game project process: version QA, feature critic, economy model, store kit",
           "text": "Навыки QA-прогона версии и состязательного ревью фичи, правила замеров в балансе и визуальной проверке, модель экономики до билда и сборка стор-скриншотов с настоящим кадром игры.",
-          "textEn": "Skills for a version QA pass and adversarial feature review, measurement rules in balance and visual QA, a design-time economy model and store screenshots with a real game capture."
+          "textEn": "Skills for a version QA pass and adversarial feature review, measurement rules in balance and visual QA, a design-time economy model and store screenshots with a real game capture.",
+          "date": "2026-11-29"
         }
       ]
     },
@@ -3611,9 +3614,8 @@
       "roadmap": [
         {
           "id": "voxel-headless-grid-options",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Обрабатывать параметры сетки для воксельных проектов",
           "titleEn": "Handle grid options for voxel projects",
           "text": "Обрабатывать параметры сетки для воксельных проектов.",
@@ -3621,9 +3623,8 @@
         },
         {
           "id": "web-idbfs-flush",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Сохранять браузерные данные без перекрывающихся вызовов",
           "titleEn": "Serialize browser save flushes",
           "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
@@ -3631,15 +3632,14 @@
         },
         {
           "id": "linux-release-validation",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Проверять шаблоны из установленного каталога Linux",
           "titleEn": "Check Linux templates against the installed catalog",
           "text": "Проверять установленные шаблоны и нативный пример сетевой сессии.",
           "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native session fixture follows the actor rules schema. The arm64 software runner tests the Vulkan fallback. Linux x64 retains ray-query coverage."
         },
-        {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
+        {"id": "renderbench-loading-screen", "status": "done", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup", "date": "2026-12-02"},
         {
           "id": "minimap-background-packaging",
           "status": "done",
@@ -3696,9 +3696,8 @@
         },
         {
           "id": "engine-layer-ownership",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Перенести общие заголовки в движок",
           "titleEn": "Move shared headers into the engine",
           "text": "Обновить пути подключений в движке и потребителях библиотек.",
@@ -3787,9 +3786,8 @@
       "roadmap": [
         {
           "id": "modelview-key-routing",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Восстановить клавиши просмотра модели",
           "titleEn": "Restore model viewer shortcuts",
           "text": "Восстановить клавиши просмотра модели.",
@@ -3797,23 +3795,23 @@
         },
         {
           "id": "rtdeform-buffer-size",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-02",
-          "target": null,
           "title": "Проверять размер буфера деформации до выделения",
           "titleEn": "Check deformation buffer size before allocation",
           "text": "Проверять размер буфера деформации до выделения.",
           "textEn": "The vertex byte count uses a wide intermediate on every architecture."
         },
-        {"id": "render-frame-perf", "status": "in-progress", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing"},
-        {"id": "model-virtual-texture-streaming", "status": "in-progress", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures"},
+        {"id": "render-frame-perf", "status": "done", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing", "date": "2026-12-02"},
+        {"id": "model-virtual-texture-streaming", "status": "done", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures", "date": "2026-12-02"},
         {
-          "status": "in-progress",
+          "status": "done",
           "id": "rt-reflections",
           "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
           "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
           "text": "Эффект PRISMA rayTracedReflections: лучи из G-буфера через TLAS (объекты вне кадра тоже), материалы и текстуры в точке попадания, режимы hybrid (сначала SSR) и full, временная стабилизация, композит заменяет окружение спекуляра модели без двойного счёта. Vulkan ray query и Metal ray tracing.",
-          "textEn": "PRISMA rayTracedReflections: rays from the G-buffer through the TLAS (off-screen objects too), hit materials and textures, hybrid (SSR first) and full modes, temporal stabilization; the composite replaces the model's environment specular without double counting. Vulkan ray query and Metal ray tracing."
+          "textEn": "PRISMA rayTracedReflections: rays from the G-buffer through the TLAS (off-screen objects too), hit materials and textures, hybrid (SSR first) and full modes, temporal stabilization; the composite replaces the model's environment specular without double counting. Vulkan ray query and Metal ray tracing.",
+          "date": "2026-12-02"
         },
         {
           "status": "in-progress",
@@ -3824,12 +3822,13 @@
           "textEn": "bounces 1..4 (reflections of reflections, mirror corridors; energy never grows, quality-tier cap) and the rayTracedReflections denoiser: temporal accumulation with virtual-point reprojection, history rejection, YCoCg variance clipping, à-trous over depth, normal, roughness and luminance with a GGX-lobe radius, depth- and normal-aware upsample. Compute on Vulkan and Metal."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "id": "rt-dynamic-geometry",
           "title": "RT-сцена: персонажи, морфы, террейн, деревья и свои рендереры",
           "titleEn": "RT scene: characters, morphs, terrain, trees and custom renderers",
           "text": "Скиннинг, морфы, запечённая анимация и потоки VIVID попадают в TLAS через буферы позы (compute) и BLAS с refit при смене позы (бюджет refit за кадр, реже вдали, пересборка после N refit); нормали и UV попадания из той же позы. Чанки террейна грубым LOD со стримингом, деревья (ствол непрозрачный, листва alpha-tested), трава по флагу rtFoliage, хук для любых своих рендереров.",
-          "textEn": "Skinning, morphs, baked animation and VIVID streams enter the TLAS through compute pose buffers and BLAS refit on pose change (refits per frame budget, lower rate far away, rebuild after N refits); hit normals and UVs from the same pose. Terrain chunks at a coarse LOD with streaming, trees (opaque trunk, alpha-tested leaves), grass behind rtFoliage, a hook for any custom renderer."
+          "textEn": "Skinning, morphs, baked animation and VIVID streams enter the TLAS through compute pose buffers and BLAS refit on pose change (refits per frame budget, lower rate far away, rebuild after N refits); hit normals and UVs from the same pose. Terrain chunks at a coarse LOD with streaming, trees (opaque trunk, alpha-tested leaves), grass behind rtFoliage, a hook for any custom renderer.",
+          "date": "2026-12-02"
         },
         {
           "status": "in-progress",
@@ -3840,12 +3839,13 @@
           "textEn": "Glass and transparent objects in reflections (up to 4 layers: colour, alpha, Fresnel, then the opaque surface), foliage alpha test; at hits LumaWeave lights, Metal lamp shadow rays and TLAS AO (matched to SSAO); Off/Hybrid/Full tiers per GPU, GPU-time governor with hysteresis and quality presets low/medium/high/ultra."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "id": "rt-materials-gbuffer",
           "title": "Аппаратные RT-отражения: материалы в точке попадания и общий G-буфер нормалей",
           "titleEn": "Hardware RT reflections: hit-point materials and shared surface normal G-buffer",
           "text": "Таблицы материалов/инстансов для TLAS, bindless-текстуры (Vulkan descriptor indexing, Metal argument buffers), общий шейдинг попадания; G-буфер нормали/шероховатости из opaque-прохода моделей по запросу, вход PRISMA SSR.",
-          "textEn": "Material/instance tables for the TLAS, bindless textures (Vulkan descriptor indexing, Metal argument buffers), shared hit shading; on-request normal/roughness G-buffer from the opaque model pass feeding PRISMA SSR."
+          "textEn": "Material/instance tables for the TLAS, bindless textures (Vulkan descriptor indexing, Metal argument buffers), shared hit shading; on-request normal/roughness G-buffer from the opaque model pass feeding PRISMA SSR.",
+          "date": "2026-12-02"
         },
         {
           "status": "done",
@@ -3937,13 +3937,12 @@
         },
         {
           "id": "rt-accel",
-          "status": "in-progress",
+          "status": "done",
           "title": "Аппаратная трассировка лучей: возможности и структуры ускорения",
           "titleEn": "Hardware ray tracing: capability and acceleration structures",
-          "target": null,
           "text": "Флаги RT у устройства (Metal, Vulkan ray query), BLAS/TLAS из того, что рисует рендерер, кэш BLAS, компакция, refit, отладочный вид ray query. Основа RT-отражений.",
           "textEn": "Device ray tracing flags (Metal, Vulkan ray query), BLAS/TLAS from what the renderer draws, BLAS cache, compaction, refit and a ray-query debug view. Foundation for RT reflections.",
-          "date": "2026-11-29"
+          "date": "2026-12-02"
         },
         {
           "id": "render-subsurface",
