@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "vivid-portrait": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-portrait"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},
     "medical-synthetic": {"requires": ["hospital-flow", "coordinate-frames"], "roadmap": {"system": "lens", "id": "medical-synthetic"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
     "simulation-lab": {"requires": ["hospital-flow"], "roadmap": {"system": "world", "id": "simulation-lab"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
     "hospital-flow": {"requires": ["hospital"], "roadmap": {"system": "world", "id": "hospital-flow"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},

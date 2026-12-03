@@ -1208,7 +1208,8 @@
           "date": "2026-11-21"
         },
         {
-          "status": "planned",
+          "id": "vivid-portrait",
+          "status": "in-progress",
           "target": null,
           "title": "Естественные волосы и брови в VIVID Creator",
           "titleEn": "Natural hair and eyebrows in VIVID Creator",
