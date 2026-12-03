@@ -62,6 +62,23 @@ def verify_ribbons(doc, path, primitive):
 
 
 
+def verify_blade_relief(folder):
+    import numpy as np
+    from macro_vegetation_profiles import LEAF_RELIEF, LEAF_TILE
+
+    with Image.open(folder / "grass_height.png") as image:
+        height = (np.asarray(image, dtype=float)[:,:,0]/127.5-1)*LEAF_RELIEF
+    with Image.open(folder / "grass_normal.png") as image:
+        normal = np.asarray(image, dtype=float)/127.5-1
+    assert height.shape == (512,512) and normal.shape == (512,512,3)
+    assert np.all(normal[:,:,2] > 0)
+    for channel, length in enumerate(LEAF_TILE):
+        delta = np.roll(height,-1,1-channel) - np.roll(height,1,1-channel)
+        slope = delta*512/(2*length)
+        assert np.std(slope) > .02
+        assert np.max(np.abs(normal[:,:,channel]+slope*normal[:,:,2])) < .009
+
+
 def verify_crumbs(doc, path):
     import numpy as np
 
@@ -101,6 +118,7 @@ def verify(scene, captures):
     assets = Path(__file__).resolve().parents[2] / "demos/museum/macro"
     bind_scene(scene, recipe, assets)
     assert before == digest(), "packaged material binding was incomplete"
+    verify_blade_relief(assets / "specimens")
     # Both sides of the repeating blade chart carry a thin, pale margin.
     # Check the actual shipped channels instead of just their filenames.
     from PIL import ImageStat

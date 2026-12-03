@@ -268,8 +268,10 @@ projected size. The authored oak has a curved, textured blade at each native
 petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
-blade maps. Each TerraWeave blade carries one central vein, uneven secondary veins and thinner translucent margins. Its epidermal cells
-repeat every 16 mm along the curved centreline. The dry roughness map is used
+blade maps. Each TerraWeave blade carries one central vein, uneven secondary veins and thinner translucent margins. The generator staggers 72 files of epidermal cells with varying lengths
+and pigment along the curved centreline. The 16 mm repeat uses a whole number
+of cells per file. Normals use the signed, quantized height sampled by MACRO
+(±40 µm), including the periodic boundary. The dry roughness map is used
 at full strength. Scene preparation bends neighbouring blades together, keeps
 their horizontal root positions and derives normals from the ribbon winding
 for thin transmission. Above 2400 projected pixels per patch, the MACRO mesh rounds both blade edges
