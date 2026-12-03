@@ -219,3 +219,6 @@ Tested df06a1c7eec3714c2fb8807591bbba44316c2648 after the owner suite. See docs/
 
 ### Museum rebind plan and material check
 On 9eb3242c1dfc019f97cd320573cba6170e90e95c the fresh botanical export includes three distant prototypes and nine planter patches. A second bind_scene rewrote coast/field.gltf, then the verifier treated the distant meshes as close-up ribbons. Preserve the independently batched coast field and verify it remains unchanged alongside all planter assertions. docs/evidence/pr299-material.json records a failed combined run. Material authoring, Studio schema and the coast test completed before an incorrect file argument to verify_arbor_moss.py. Retry using an output directory.
+
+### Coast field regression
+5ef14deca6097224a1ae3beee21d93274da48e2d changed tools/renderbench/museum_macro.py, tools/renderbench/verify_museum_macro.py and tests/render/museum_coast.py. Python 3.10 museum_coast passed. The full private export retained its field byte for byte and verified all nine ribbons and six oak materials. The old oak camera pointed to the discarded catalog asset, so its report failed. Recapture the packaged oak and relief and repeat Mac quick.
