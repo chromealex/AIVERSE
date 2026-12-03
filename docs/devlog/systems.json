@@ -2570,6 +2570,7 @@
           "textEn": "A three-storey route works in both directions. The middle floor connects the stairwell to the lift through a passage. The route rejects steps between unconnected rooms."
         },
         {
+          "id": "building-lift-traversal",
           "status": "in-progress",
           "title": "Навигация и коллизии движущегося лифта",
           "titleEn": "Moving lift navigation and collision",

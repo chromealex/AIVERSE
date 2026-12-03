@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "id": "building-lift-traversal",
+  "owner": "Native building acceptance",
+  "changed_paths": [
+    "docs/agent-handoffs/building-lift-traversal-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "examples/world/runtime-building/main.cpp",
+    "examples/world/runtime-building/README.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending native round trip.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
