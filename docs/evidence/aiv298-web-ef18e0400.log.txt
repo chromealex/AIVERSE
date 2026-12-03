@@ -1,0 +1,36 @@
+[100%] Built target aiverse_client
+    иконки web + PWA manifest + заставка: 10 файл(ов)
+    Готово: /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web  (проверка: python3 -m http.server -d '/Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web')
+    размер: web: web — 22.1 MB
+
+Сборка завершена.
+87f6d98fcc0bd0e250a77ebc55aa0240f829e1ba792e08e78ec3e243fe4a68b5  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.wasm
+ff617ab53ea25cb0e644e63a3235d08e1aca08dea30f99aed07ed2e44af4ae6d  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.js
+check298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 436.8 ms (5 types)
+[loading] first map frame in 3045.9 ms
+cold {"draws":518,"terrain":36,"tiers":{"1":36},"lost":0,"restored":0,"w":1558,"h":720} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 458.7 ms (5 types)
+restore {"draws":2229,"terrain":188,"tiers":{"1":188},"lost":1,"restored":1,"w":1558,"h":720} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 234.7 ms (5 types)
+[loading] first map frame in 1031.9 ms
+repeat {"draws":212,"terrain":16,"tiers":{"1":16},"lost":0,"restored":0,"w":1558,"h":720} 2
+desktop298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 428.0 ms (5 types)
+[loading] first map frame in 3156.9 ms
+cold {"draws":396,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 456.7 ms (5 types)
+restore {"draws":13872,"terrain":1064,"tiers":{"1":1064},"lost":1,"restored":1,"w":844,"h":390} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 225.8 ms (5 types)
+[loading] first map frame in 1048.2 ms
+repeat {"draws":304,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 2
