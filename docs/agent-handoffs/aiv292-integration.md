@@ -243,3 +243,6 @@ The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was inter
 
 ### Indirect shader correction
 91ef20510c67ee9df29e6d035f4c41255a17d63d moves the ID 48 declaration behind optional textures in engine/render/ModelShaders.h without changing binding IDs. tests/render/macro_appearance_shaders.cpp checks ordering against both low and high optional slots. Diff check passed. Native rebuild and MDI and ICB replays are pending.
+
+### Native regression rerun
+835f3080c126f75df649158e249d110f4cc7cba1 points tests/render/macro_appearance_shaders.cpp at kModelMSL. The initial kLitMSL check failed because it contains no model table. The rebuilt shader test passed and aiverse_deferred_loading_tests passed in 37.25 s with live, failed-idle and successful rebind cases. Continue the physical MDI and ICB checks.
