@@ -256,3 +256,6 @@ b3a17ea7ff2baba606eeece0b826c2f966e53833 changes engine/platform/web/PlatformWeb
 
 ### Physical ICB fixture
 f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_materials_metal.cpp to 384 square for all reference and actual captures. Diagnostic passed all four physical modes and opt-out. Diff check passed. Next run all opt-in Metal tests and standard quick.
+
+### Opt-in Metal validation
+8e113b4c523c381f4367610c4c5de6bde8e4ef5a records docs/evidence/pr299-metal-joined.json and its log. The nine opt-in tests, including pooled CPU commands, GPU ICB and gallery, passed. Return to the default configuration for the complete Mac quick suite.
