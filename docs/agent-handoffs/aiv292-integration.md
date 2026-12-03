@@ -272,3 +272,7 @@ Run 47176255401 at fbe4c81e1900bd69d8387c99ffce0d86db990c5a failed during link. 
 ### Runtime callback fix and Windows follow-up
 ba94dfcd7af5ccce091a88284991427c5fdd5cdc changed tests/render/rt_deform_visibility_vulkan.cpp and tests/vivid/vulkan_vertex_override.cpp. Strict Release Clang compilation passed and nm showed aiverseMain(int, char**) with no competing main in each object. Hosted link pending.
 Windows MinGW job 144503122319 found the same GCC 13 optional copy warning in engine/render/TerrainControlMapRhi.h that the far-page path previously had. source.lastChange() returns a const reference. Borrow only a present dirty rectangle from the validated transition and retain existing full/empty semantics. Recheck both affected objects and run the CPU regression.
+
+### Atlas change and route verification
+0c80231ec744e4de05c929b491bb7eb77b753d67 changes engine/render/TerrainControlMapRhi.h. Cross-compiled tests/terrain_control_map_test.cpp and tests/geometry_clipmap_gpu_test.cpp as optimized MinGW GCC 16.2 objects with CI warnings as errors. Clang CPU terrain/atlas test passed, as did strict syntax checks for clipmap and STRATA Vulkan. GCC 13 on GitHub is still pending.
+b597d28f999a6788b3ab9794ffff8fb2372331f3 records docs/evidence/pr299-route-platform.json on 2849e6cad before the Linux entry and atlas fixes. Browser restoration and repeat, site, authoring and platform probes passed. Revalidate the new source including the two fixes, physical Metal, Mac quick and the hosted builds.
