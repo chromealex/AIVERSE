@@ -262,3 +262,6 @@ f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_mat
 
 ### Standard Mac suite
 9e3b3af932dc7d9390c73386e916646e62da82be records docs/evidence/pr299-mac-joined.json and .log.txt. Command ./run-tests.sh --quick --build-dir "$B/all-tests" --jobs 8 --ctest-jobs 4 on the integrated source. See recorded skip list. Next recheck the owner cases and merged manifests.
+
+### Focused owner tests
+4e5035074725ddefb92aa11b1a4245f5a47a2aab records docs/evidence/pr299-integration.json and log. Three repeats of vegetation and forest tests plus the owner subset and native Metal receiver passed. Next rerun the full quick gate with building routes from 46aa2a080.
