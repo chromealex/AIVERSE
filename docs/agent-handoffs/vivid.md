@@ -3869,3 +3869,99 @@ Paths
 - tests/vivid/human_appearance.cpp
 - tests/vivid/human_face_shape.cpp
 - tests/vivid/portrait_mcp.py
+
+## 2026-12-04 · Fitted hair geometry · feature/medical_sdk
+
+Synced origin/main dd4d72d02 in a907f665d. Registered 011b7f3b5.
+Tested implementation 0e62e37142cc3c585fd69570c2838cde3373f1cf. Uses existing glTF morphs, rigid head
+skin binding, Hair graph, actor GUIDs, Studio and MCP look persistence.
+
+| Scope | Status | Remaining work |
+| --- | --- | --- |
+| Five styles, both libraries and both groups | implemented and archive checked | Finer taper at short frontal edge |
+| Actor preview | 12 native scenarios | More profile and motion review |
+| Standalone busts | archive checked | Separate visual review |
+| Strand dynamics and collision | not implemented | Long locks may cross clothing |
+
+Earlier attempts found out-of-range scalp intersections and a coordinate shape mismatch.
+Constrained the sampling domain, broadcast angles and added a rear layer after visual review.
+Rebuilt from pinned assets with NumPy and Pillow. VividActors and VividHeads ZIPs
+are under /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/locks.KIWgA6.
+Checksums and timing in docs/evidence/vivid-hair-geometry-host.txt. The actor buffer is now about 30 MiB per family.
+See docs/evidence/vivid-hair-geometry-mac.json and docs/evidence/vivid-hair-geometry-mac.log.txt. Passed 50 CTests, 332 web and 55 Python tests, both hair archives, MCP and nine catalog locales.
+Focused regression with cached native binaries, no runtime code changes.
+No merged-tree Mac quick gate, main integration, release or deployment.
+Next profile hair LOD, shoulder intersections and soften the short fringe.
+
+Paths
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-hair-geometry-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-hair-geometry.json
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-hair-geometry-host.txt
+- docs/evidence/vivid-hair-geometry-mac.json
+- docs/evidence/vivid-hair-geometry-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/handoff/studio-html5/vivid-hair-geometry.md
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/hair_geometry.py
+- tools/vivid-dna-import/HEADS-LICENSE.txt
+- tools/vivid-dna-import/README.md
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/hair_geometry.py

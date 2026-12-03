@@ -34,6 +34,8 @@
     "docs/evidence/timeline-mac.log.txt",
     "docs/evidence/vivid-actors-mac.json",
     "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-hair-geometry-mac.json",
+    "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
@@ -160,7 +162,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes.",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives.",
       "evidence": [
         "tests/physical_units_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -183,7 +185,8 @@
         "docs/evidence/vivid-skin-mac.log.txt",
         "docs/evidence/vivid-heads-mac.log.txt",
         "docs/evidence/vivid-actors-mac.log.txt",
-        "docs/evidence/vivid-portrait-detail-mac.log.txt"
+        "docs/evidence/vivid-portrait-detail-mac.log.txt",
+        "docs/evidence/vivid-hair-geometry-mac.log.txt"
       ]
     },
     "handoff": {
@@ -217,6 +220,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-portrait-detail-mac.json"
+    "docs/evidence/vivid-hair-geometry-mac.json"
   ]
 }
