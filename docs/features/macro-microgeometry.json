@@ -3,6 +3,7 @@
   "id": "macro-microgeometry",
   "owner": "render",
   "changed_paths": [
+    "docs/agent-handoffs/macro-surface-catalog.md",
     "demos/macro-sand-grass/web/.gitattributes",
     "demos/macro-sand-grass/web/build.sh",
     "demos/macro-sand-grass/web/index.html",
