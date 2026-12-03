@@ -75,7 +75,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Final integrated test evidence pending. Android checks device health and idle before final teardown. On failure NativeActivity retains the entire GPU owner graph until process exit and bypasses static destructors. Vulkan stops counting frames on device loss.",
+      "note": "NDK API 26 syntax and Mac policy tests passed. Physical Galaxy S7 GLES and Vulkan exit verification is outstanding.",
       "evidence": []
     },
     "dependencies": {
@@ -130,6 +130,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
+    "docs/evidence/aiv298-platform-0db49c954.json"
   ]
 }

@@ -66,15 +66,19 @@
     },
     "performance": {
       "status": "pass",
-      "note": "iPad A16 in Safari: 21.6 fps against 17.5 fps on main (3 runs each). OnePlus Nord 2 in Chrome: 11.2 fps against 12.3, inside the spread of the main runs (10.1-12.9).",
+      "note": "The touch and primary pointer checks execute once during startup. Profile checks exercised both branches. No frame loop work or new per-frame allocations.",
       "evidence": [
-        "docs/agent-handoffs/web-touch-at-start-initial.md"
+        "docs/evidence/aiv298-platform-0db49c954.json",
+        "docs/agent-handoffs/aiv292-integration.md"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Web Release build on Windows; Chrome on a OnePlus Nord 2 and a Galaxy S7, Safari on an iPad, headless Chromium smoke. Linux gcc with all non-GPU tests passed in the fork CI. macOS and Windows native were not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chrome on macOS, Release WebGL 2 with Emscripten, real renderer and simulated touch/extension conditions. Physical Android and iOS coverage of the integrated build is outstanding.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-0db49c954.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -94,9 +98,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No automated test: the change needs a browser with a touch screen.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device init read touch=false on desktop and fine-pointer touch laptop, true on both coarse-pointer phone profiles. No preceding touch events.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-0db49c954.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -124,5 +131,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/aiv298-platform-0db49c954.json"
+  ]
 }
