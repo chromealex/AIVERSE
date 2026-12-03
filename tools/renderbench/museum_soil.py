@@ -61,6 +61,25 @@ def bake(out):
     loose = np.clip(.68 + .46*clusters, .22, 1.)
     height += (loose*(.000059*np.tanh(fragments) - .000064*fissure)
                - .34*clods + .000048*aggregate + .000134*clusters)
+    # Pack chips preferentially on the shoulders of the existing clods.
+    # Periodic splats form a single envelope, so overlapping crumbs cannot
+    # z-fight. Use the same envelope for geometry, cavities and normal maps.
+    chips = np.zeros_like(height)
+    for count, radius, rise in ((5100, 13, .00028), (18500, 6, .00014)):
+        row, col = rng.integers(0, len(height), (2, count))
+        keep = rng.random(count) < np.clip(.73 + .2*relief[row,col], .35, .96)
+        row, col = row[keep,None], col[keep,None]
+        dv, du = np.mgrid[-radius:radius+1, -radius:radius+1].reshape(2,-1)
+        angle = rng.uniform(0,np.pi,row.shape)
+        scale = rng.uniform(.44,1.,row.shape)*radius
+        x = (du*np.cos(angle) + dv*np.sin(angle))/scale
+        z = (dv*np.cos(angle) - du*np.sin(angle))/(scale*rng.uniform(.5,1.,row.shape))
+        inside = np.nonzero(x*x + z*z < 1.)
+        ij = ((row + dv)[inside] % len(height), (col + du)[inside] % len(height))
+        cap = np.clip(1.-(x*x+z*z)[inside] + .16*fragments[ij], 0., 1.)
+        np.maximum.at(chips, ij, rise*(scale[:,0][inside[0]]/radius)*cap**.54)
+    height = .64*height + 1.36*chips - .000064
+    tint *= .84 + .54*np.clip(chips/.00018,0.,1.)
     # Fine pores affect pigment and roughness only. Keep them out of the
     # displaced silhouette so highlights do not turn into repeated spikes.
     pore = field(472)
@@ -127,7 +146,7 @@ def bake(out):
     # Avoid applying the mesh slope twice. Leave only the residual between
     # the substrate and the 512-wide chart in tangent space.
     chart = (2*bounded-1)*SOIL_RELIEF
-    normals = normal_map(.45*(chart-resample(resample(chart,193),512)), (tile,tile))
+    normals = normal_map(.78*(chart-resample(resample(chart,129),512)), (tile,tile))
     orm = box(np.stack((occlusion, rough, np.zeros_like(rough)), axis=-1))
     pbr = dict(baseColorTexture=texture("albedo", albedo), metallicFactor=0,
                metallicRoughnessTexture=texture("orm", orm), roughnessFactor=1)
@@ -162,11 +181,56 @@ def bake(out):
         normals = np.stack((-dx,np.ones_like(y),-dz), -1)
         a = np.arange(n*n).reshape(n,n)[:-1,:-1]
         indices = np.stack((a,a+n,a+n+1,a,a+n+1,a+1), -1)
-        scene.add(name, SimpleNamespace(p=np.stack((x,y,z),-1).reshape(-1,3),
+        mesh = SimpleNamespace(p=np.stack((x,y,z),-1).reshape(-1,3),
                   n=normals.reshape(-1,3), uv=np.stack((u,v),-1).reshape(-1,2),
-                  i=indices.ravel().tolist()), 0)
+                  i=indices.ravel().tolist())
+        if name == "soil-relief":
+            add_crumbs(mesh, y)
+        scene.add(name, mesh, 0)
 
-    surface(np.linspace(0,1,193), resample(h,193), "soil-relief")
+    def add_crumbs(mesh, bed):
+        # Spend the difference between the 193 and 129 grids on irregular
+        # shoulders and crowns. Sample the actual supporting triangle at
+        # every rim vertex, including on slopes. No separate draw per chip.
+        count = 1850
+        weight = box(chips).copy()
+        weight[:9] = weight[-9:] = weight[:, :9] = weight[:, -9:] = 0
+        sites = rng.choice(weight.size, count, replace=False, p=weight.ravel()/weight.sum())
+        centres = (np.stack((sites%512,sites//512),1)+.5)/512
+        radius = rng.uniform(.00013,.00052,(count,1))
+        angle = rng.uniform(0,2*np.pi,(count,1)) + np.arange(5)*2*np.pi/5
+        ring = np.stack((np.cos(angle),np.sin(angle)),2)*rng.uniform(.76,1.2,(count,5,1))
+        ring[:,:,1] *= rng.uniform(.70,1.,(count,1))
+        offsets = np.concatenate((ring,ring*rng.uniform(.52,.84,(count,5,1)),
+                                  rng.uniform(-.15,.15,(count,1,2))),1)
+        uv = centres[:,None,:] + offsets*radius[:,:,None]/tile
+        grid = uv*(len(bed)-1)
+        ix,iz = grid.astype(int).transpose(2,0,1)
+        fx,fz = grid.transpose(2,0,1) - (ix,iz)
+        ground = (bed[iz,ix]*(1-np.maximum(fx,fz)) + bed[iz+1,ix+1]*np.minimum(fx,fz)
+                  + bed[iz,ix+1]*np.maximum(fx-fz,0) + bed[iz+1,ix]*np.maximum(fz-fx,0))
+        lift = np.column_stack((np.full((count,5),-.36),rng.uniform(.21,.43,(count,5)),
+                                rng.uniform(.39,.56,count)))
+        px,pz = ((uv-.5)*tile).transpose(2,0,1)
+        pos = np.stack((px,ground+lift*radius,pz),2).reshape(-1,3)
+        a = np.arange(5)
+        b = (a+1)%5
+        faces = np.stack((a,a+5,b, b,a+5,b+5, a+5,np.full(5,10),b+5),1).reshape(-1,3)
+        faces = (faces + 11*np.arange(count)[:,None,None]).reshape(-1,3)
+        p0,p1,p2 = pos[faces].transpose(1,0,2)
+        normals = np.zeros_like(pos)
+        area = np.cross(p1-p0,p2-p0)
+        for ids in faces.T:
+            np.add.at(normals,ids,area)
+        mesh.i.extend((faces+len(mesh.p)).ravel().tolist())
+        mesh.p = np.vstack((mesh.p,pos))
+        # Give the sloping sides a little more chart area than a vertical
+        # projection to keep the mineral pattern from stretching downhill.
+        chip_uv = centres[:,None,:] + 1.18*(uv-centres[:,None,:])
+        mesh.uv = np.vstack((mesh.uv,chip_uv.reshape(-1,2)))
+        mesh.n = np.vstack((mesh.n,normals))
+
+    surface(np.linspace(0,1,129), resample(h,129), "soil-relief")
     surface(np.linspace(0,1,intervals+1), coarse, "soil-distance")
     surface(np.linspace(0,1,129), resample(h,129), "soil-middle")
     # MACRO 2 retains the continuous chart outside the nine grain tiles.
@@ -175,7 +239,7 @@ def bake(out):
     middle = copy.deepcopy(scene.materials[0])
     # Only the close material resolves secondary strata of the same chart.
     # Leave the filtered base and transition ring at their previous contrast.
-    profile["appearance"]["strength"] = .81
+    profile["appearance"]["strength"] = .52
     middle["name"] = "Planter continuous height"
     middle["extras"]["aiverseMacro"]["maxDetail"] = 2
     # Height tracing requires a matched normal/height pair on the same grid.

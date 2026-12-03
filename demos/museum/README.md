@@ -90,7 +90,7 @@ Mac walks default to balanced. The nine near tiles use 129×129 vertices each,
 falling to 33×33 at 105 projected pixels. Both interactive presets keep
 MACRO 3 grains and the curved, translucent grass mesh with mapped normals
 and MACRO 1 pigment. They skip blade height tracing and omit unused
-generation buffers. Offline video keeps full blade relief and a 193×193 near grid. Set
+generation buffers. Offline video keeps full blade relief and a 129×129 bed with raised aggregates. Set
 `AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
 `AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
 In both walk presets the highest grass mesh is limited to nearby patches
@@ -288,8 +288,11 @@ model translation as the lattice origin. Within 20 cm of soil level, up to
 nine 40 mm tiles around the eye supply MACRO 3 grains. Their grouped model
 includes a MACRO 2 height field whose relief tapers radially into the height-mapped
 bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each film tile has a
-193×193 near grid, a 129×129 middle grid and a 33×33 distant mesh with
-matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 512×512 maps hold the substrate. MACRO 3 intersects the
+129×129 near grid plus 1,850 embedded crumbs, a 129×129 middle grid and a 33×33 distant mesh with
+matching boundaries. The generator places irregular chips on the same height
+field used for normal, albedo and occlusion maps. Five buried rim vertices,
+five shoulder vertices and one crown per chip keep each near tile at 36,991
+vertices. Middle and distant tiles omit the chips. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 512×512 maps hold the substrate. MACRO 3 intersects the
 procedural grain shapes in the shader and computes hit depth, surface normal,
 pigment and micro-shadows without storing one mesh per grain. On dense dark
 sediment the close shader also samples the same pigment and slope textures at

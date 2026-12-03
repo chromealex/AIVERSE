@@ -62,6 +62,29 @@ def verify_ribbons(doc, path, primitive):
 
 
 
+def verify_crumbs(doc, path):
+    import numpy as np
+
+    def positions(index):
+        attrs = doc["meshes"][index]["primitives"][0]["attributes"]
+        return vertex_array(doc, path, doc["accessors"][attrs["POSITION"]], 3)
+
+    near, middle = positions(0), positions(2)
+    assert np.array_equal(near[:len(middle)], middle)
+    chips = near[len(middle):].reshape(-1, 11, 3)
+    assert len(chips) and np.isfinite(chips).all()
+    bed = middle[:,1].reshape(129,129)
+    grid = (chips[:,:,[0,2]]/.040 + .5)*128
+    assert grid.min() > 0 and grid.max() < 128
+    x,z = grid.astype(int).transpose(2,0,1)
+    fx,fz = grid.transpose(2,0,1) - (x,z)
+    ground = (bed[z,x]*(1-np.maximum(fx,fz)) + bed[z+1,x+1]*np.minimum(fx,fz)
+              + bed[z,x+1]*np.maximum(fx-fz,0) + bed[z+1,x]*np.maximum(fz-fx,0))
+    lift = chips[:,:,1] - ground
+    assert np.all(lift[:,:5] < 0) and np.all(lift[:,5:] > 0)
+    assert lift.max() < .0003
+
+
 def verify(scene, captures):
     recipe = json.loads((scene / "scene.json").read_bytes())
     assert recipe["macroMode"] == "auto"
@@ -152,6 +175,7 @@ def verify(scene, captures):
             assert image.size == (512, 512)
     near = soil["meshes"][0]["primitives"][0]
     assert soil["accessors"][near["attributes"]["POSITION"]]["count"] <= 193**2
+    verify_crumbs(soil, scene / "specimens/soil-relief.gltf")
     layer, = [m for m in recipe["models"] if m.get("id") == "macro-soil-relief"]
     grid = layer["detailGrid"]
     assert grid["grouped"] and len(soil["nodes"]) == 10
