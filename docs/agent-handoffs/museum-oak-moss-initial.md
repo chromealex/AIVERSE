@@ -1,2 +1,4 @@
 # Atrium oak moss
 TerraWeave presentation on codex/museum-desktop-web from d4e6d1bcfadd34653f3c3b6300c5ea73e8d86495. The mature oak exporter retains the native tree. TerraWeaveArborLife.h tints aging bark, bark_specimens.py supplies one folded blade recipe on apple, and bark_mobile.py simplifies it. Neither attaches multiple shoot forms to the actual displaced oak. Extend the offline cook with bounded, rooted clusters and standard projected LODs. No new renderer, runtime state, save or public API. Validate contact, deterministic geometry, cache invalidation and Metal costs. Tests pending.
+
+Planning stage 56fc4de24c5a94bd27fb1f00ae2746bc915805a8 updated docs/devlog/systems.json, docs/agents/feature-policy.json and docs/features/museum-oak-moss.json. git diff --cached --check passed. No implementation tests yet. Next fit clusters to the mature surface.
