@@ -1,0 +1,43 @@
+"""Check the published layout, downloads and existing symbol against the site sources."""
+from pathlib import Path
+from zipfile import ZipFile
+import re
+import sys
+
+site = Path(__file__).resolve().parents[1] / 'site'
+out = Path(sys.argv[1]).resolve()
+locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
+for lang in locales:
+    root = out if lang == 'en' else out / lang
+    for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
+        page = (root / (name + '.html')).read_text(encoding='utf-8')
+        assert 'href="brand.html"' in page and 'class="wordmark"' in page, (lang, name)
+        assert '<span>AIVERSE</span>' not in page
+        if name == 'index':
+            assert re.search(r'<h1 id="engine-title"><img [^>]+wordmark-light.svg', page)
+        if name != 'brand':
+            continue
+        assert '{{' not in page
+        downloads = re.findall(r'download href="([^"]+)"', page)
+        assert len(downloads) == 7 and downloads[0].endswith('RU.pdf' if lang == 'ru' else 'EN.pdf')
+        for href in downloads:
+            path = (root / href).resolve()
+            assert path.read_bytes() == (site / path.relative_to(out)).read_bytes(), path
+        links = re.findall(r'<link rel="alternate" hreflang="[^"]+" href="([^"]+)"', page)
+        assert len(links) == len(locales) and all((root / link).is_file() for link in links)
+def check_member(pack, name, source):
+    data = pack.read('AIVERSE/' + name)
+    if name.endswith('.svg'):  # Git may normalize SVG line endings on checkout.
+        assert data.decode('utf-8').splitlines() == source.read_text(encoding='utf-8').splitlines()
+    else:
+        assert data == source.read_bytes()
+
+
+with ZipFile(out / 'brand/AIVERSE.zip') as pack:
+    assert pack.testzip() is None
+    check_member(pack, 'symbol.svg', site / 'favicon.svg')
+    for name in ['wordmark.svg', 'wordmark-light.svg', 'AIVERSE-EN.pdf', 'AIVERSE-RU.pdf']:
+        check_member(pack, name, site / 'brand' / name)
+    for name in ['wordmark.png', 'wordmark-light.png', 'symbol.png']:
+        assert pack.read('AIVERSE/' + name).startswith(b'\x89PNG')
+print(f'{len(locales)} locales, 5 page types, 7 downloads per locale, language links and logo archive OK')

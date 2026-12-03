@@ -2,6 +2,7 @@
   "schema": 1,
   "features": {
     "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},
+    "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},
     "web-idbfs-flush": {"requires": [], "roadmap": {"system": "build", "id": "web-idbfs-flush"}, "api_paths": []},
     "rtdeform-buffer-size": {"requires": [], "roadmap": {"system": "render", "id": "rtdeform-buffer-size"}, "api_paths": []},

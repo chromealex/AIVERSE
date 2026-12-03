@@ -3656,6 +3656,7 @@
           "text": "Загрузка логического изображения восстанавливает его из атласа; фон миникарты сохраняется в пакетах.",
           "textEn": "Logical image loading reconstructs atlas entries, preserving minimap backgrounds in packaged builds."
         },
+        {"id": "site-brandbook", "status": "done", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",
           "status": "done",

@@ -548,7 +548,7 @@ def cmd_build(args):
         sys.exit('--out must be outside the repository or under build/ or dist/')
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', 'i18n', '.DS_Store'))
+    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'i18n', '.DS_Store'))
     manifest = json.loads((SITE / 'manifest.json').read_text(encoding='utf-8'))
     try:
         copy_web_demos(manifest.get('webDemos', {}), out, args.demo_root, ROOT)
@@ -602,6 +602,7 @@ def cmd_build(args):
     doc_pages = {p['source']: p['id'] for sec in manifest_docs['sections'] for p in sec['pages']}
     generated = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     pages = 0
+    brand = (SITE / '_brand.html').read_text(encoding='utf-8')
     for lang in LANGS:
         T = json.loads((SITE / 'i18n' / f'{lang}.json').read_text(encoding='utf-8'))
         ctx = Ctx(lang, T, LANGS)
@@ -612,6 +613,13 @@ def cmd_build(args):
         # Keep contributor workflow metadata in the source log only.
         loc_entries = [{k: v for k, v in entry.items() if k not in ('author', 'branch')}
                        for entry in localized_entries(entries, ctx)]
+        guide, other = ('RU', 'EN') if lang == 'ru' else ('EN', 'RU')
+        brand_content = brand.replace('{{guideLang}}', guide).replace('{{otherLang}}', other)
+        brand_content = brand_content.replace('{{otherTitle}}', 'English' if other == 'EN' else 'Русский')
+        (d / 'brand.html').write_text(render_page(
+            layout, ctx, 'brand.html', T['brandTitle'] + ' — AIVERSE', T['brandLead'],
+            fill_tokens(brand_content, ctx, 'brand.html')), encoding='utf-8')
+        pages += 1
         # static pages per language: site/<page>.html (English, the root) and site/<lang>/<page>.html
         for name in ('index.html', 'devlog.html'):
             f = d / name
