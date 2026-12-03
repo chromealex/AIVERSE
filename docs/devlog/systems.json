@@ -1129,10 +1129,10 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
-        {"id": "pulse", "status": "in-progress", "title": "Связанные показатели", "titleEn": "Pulse variables", "target": null},
-        {"id": "neuron", "status": "in-progress", "title": "Сигналы в атласе", "titleEn": "Atlas signals", "target": null},
-        {"id": "virtual-patient", "status": "in-progress", "title": "Виртуальный пациент", "titleEn": "Virtual patient", "target": null},
-        {"id": "clinical-scenarios", "status": "in-progress", "title": "Учебные случаи", "titleEn": "Clinical scenarios", "target": null},
+        {"id": "pulse", "status": "done", "title": "Связанные показатели", "titleEn": "Pulse variables", "date": "2026-12-03"},
+        {"id": "neuron", "status": "done", "title": "Сигналы в атласе", "titleEn": "Atlas signals", "date": "2026-12-03"},
+        {"id": "virtual-patient", "status": "done", "title": "Виртуальный пациент", "titleEn": "Virtual patient", "date": "2026-12-03"},
+        {"id": "clinical-scenarios", "status": "done", "title": "Учебные случаи", "titleEn": "Clinical scenarios", "date": "2026-12-03"},
         {"id": "motion-compare", "status": "done", "title": "Сравнение движений", "titleEn": "Motion comparison", "date": "2026-12-03"},
         {"id": "range-balance", "status": "done", "title": "Диапазон движений и равновесие", "titleEn": "Range and balance", "date": "2026-12-03"},
         {"id": "adaptive-exercises", "status": "done", "title": "Конструктор упражнений", "titleEn": "Adaptive exercise editor", "date": "2026-12-03"},

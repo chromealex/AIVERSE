@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-03-vivid-medical-patient",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Две версии одного разговора",
+  "titleEn": "Two paths through an interview",
+  "summary": "Преподаватель задаёт реплики, факты и критерии, а студент сравнивает последствия собственных вопросов.",
+  "summaryEn": "Teachers define replies, facts and criteria. Students compare the consequences of different questions.",
+  "body": [
+    "Откройте Modeling → Graph → Virtual Patient. В первой беседе спросите, какой формат объяснения удобен пациенту. В Review создайте ветку перед первым вопросом и попробуйте закончить разговор раньше.",
+    "В Author можно переставлять карточки, менять условия переходов и записывать в документ голосовые ответы. На вкладке PULSE доступно восстановление показателей, а NEURON показывает время прихода сигнала на анатомической модели."
+  ],
+  "bodyEn": [
+    "Open Modeling → Graph → Virtual Patient. Ask how the patient would like information presented. In Review, fork before the first question and try ending the interview earlier.",
+    "Author lets you move cards, adjust conditions and attach voice clips. PULSE restores recorded trajectories. NEURON shows arrival times on an anatomical model."
+  ],
+  "verified": "Ветви дали 5 и 0 баллов из 5. Восстановление из десяти контрольных точек повторило исходную траекторию.",
+  "verifiedEn": "The two branches scored 5 and 0 out of 5. Ten restored checkpoints reproduced the original trajectory.",
+  "limits": "Плагин для нативной Studio. Учебные данные вымышлены. Локальный экзамен скрывает подсказки, но владелец файла имеет доступ к ответам.",
+  "limitsEn": "Native Studio plugin. All example data are fictional. The local exam hides hints. File owners can inspect the answer key.",
+  "links": [
+    {
+      "label": "Virtual Patient",
+      "href": "docs/medical-patient.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
+      "caption": "Начало учебной беседы.",
+      "captionEn": "The opening exchange."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-medical-patient/graph.png",
+      "caption": "Ветви диалога в редакторе.",
+      "captionEn": "Interview branches in the editor."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
+      "caption": "Приход демонстрационного сигнала на такте 31.",
+      "captionEn": "An illustrative signal arrives at tick 31."
+    }
+  ]
+}

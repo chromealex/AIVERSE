@@ -4,6 +4,7 @@ export type Mark={kind:string;text:string;anchors:Anchor[];tone?:string};
 export type Settings={marks?:Mark[];planes?:{normal:Vec;offset:number;speed:number}[];box?:Vec[];
   hidden?:string[];isolate?:string;opacity?:Record<string,number>;depth?:boolean;edges?:boolean;fill?:boolean;unit?:string};
 export type Part={node:string;triangles:number[];caps:number[];contour:number[];color:Vec;alpha:number;
+  radialTint?:{center:Vec;radius:number;inner:number;color:Vec;core:Vec};
   world?:Vec;surface?:{vertices:Float32Array;indices:Uint16Array};gloss?:number;windowed?:boolean;
   min:Vec;max:Vec;size:Vec;area:number;volume:number|null;closed:boolean};
 export type Frame={parts:Part[];planes:number[];marks:(Mark&{points:Vec[];value?:number})[]};
@@ -74,6 +75,9 @@ export function renderer(canvas:HTMLCanvasElement) {
  precision highp float;
  in vec3 world,viewNormal;
  uniform float gloss;
+ uniform vec4 tintSphere;
+ uniform vec3 tintColor,tintCore;
+ uniform float coreRadius;
  uniform int windowMode;
  uniform vec3 lo,extent;
  uniform vec4 planes[12],color;
@@ -97,7 +101,14 @@ export function renderer(canvas:HTMLCanvasElement) {
        float diffuse=max(0.,dot(n,key));
        float sheen=pow(max(0.,dot(n,normalize(key+vec3(0.,0.,1.)))),36.);
        float fill=max(0.,dot(n,normalize(vec3(.8,.24,-.45))));
-       vec3 lit=color.rgb*(vec3(.33,.25,.23)+.8*diffuse+.13*n.z);
+       vec3 albedo=color.rgb;
+       if(tintSphere.w>0.){
+         float d=distance(world,tintSphere.xyz);
+         float aa=max(fwidth(d),.0002);
+         vec3 dye=mix(tintCore,tintColor,smoothstep(coreRadius-aa,coreRadius+aa,d));
+         albedo=mix(dye,albedo,smoothstep(tintSphere.w-aa,tintSphere.w+aa,d));
+       }
+       vec3 lit=albedo*(vec3(.33,.25,.23)+.8*diffuse+.13*n.z);
        pixel=vec4(lit+gloss*sheen+vec3(.22,.29,.35)*fill*fill,color.a);
        return;
      }
@@ -135,6 +146,13 @@ export function renderer(canvas:HTMLCanvasElement) {
   for(const pass of [false,true]){
    gl.depthMask(!pass);
    for(const p of visible.filter(p=>(p.alpha<1)===pass)){
+    const mask=p.radialTint;
+    gl.uniform4fv(loc('tintSphere'),mask?[...mask.center,mask.radius]:[0,0,0,0]);
+    if(mask){
+      gl.uniform1f(loc('coreRadius'),mask.inner);
+      gl.uniform3fv(loc('tintColor'),mask.color);
+      gl.uniform3fv(loc('tintCore'),mask.core);
+    }
     const tint=[...p.color.map(x=>Math.pow(x,1/2.2)),p.alpha];
     gl.uniform1i(loc('windowMode'),p.windowed?(p.node==='torso'?1:2):0);
     if(p.windowed){gl.uniform3fv(loc('lo'),p.min);gl.uniform3fv(loc('extent'),p.size);}

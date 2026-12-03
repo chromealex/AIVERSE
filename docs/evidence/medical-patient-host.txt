@@ -1,0 +1,11 @@
+2026-12-03 · Mac arm64 · Virtual Patient · prototype cases only
+Development of all four parts preceded execution. Reused the medical-sdk tree on KINGSTON.
+Initial typecheck rejected an unused import and an object passed instead of a record. Corrected both. The original Studio build target name did not exist, switched to aiverse_studio.
+aiverse_patient_test: PULSE 81 rows with 10 restores, NEURON brain 4, cord 16, heart 31, lung.L 39. Correct and missed interview scored 5/5 and 0/5. Offline PCM yielded 50 jaw samples. Native tests include rejected graph cycles, unknown anchors, missing trust, invalid clips, immutable authored facts, recomputation, prefix replay and reordered checkpoint keys.
+5/5 focused CTest including timeline, MCP and plugin lifecycle. library_genre passed separately.
+The first WKWebView run exposed omitted triangle arrays in compact atlas replies. Normalized the optional buffers. The second exposed a dictionary-key ordering issue at tick 34. Network comparison now preserves array order but ignores dictionary order. Added a native reordered-key regression. Adjusted the atlas labels, eye tint and collar after visual review.
+Final ad hoc signed package SHA-256 e3880ea6f3ed3993376eb163aefccd2b56ccea8c6ce5d1a5e9291da28252d283. Updated an isolated profile from Medical SDK 1.3.0 to 1.4.0.
+Native WKWebView dev harness, packaged production extension, apps/studio-web/tests/patientLab.tsx
+PASS {"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+Six tabs, restored 47 samples from tick 34, jumped to tick 31, created a case and undid the edit, completed an exam, forked, reopened and compared results.
+Chrome at 1320x960, native MCP, same installed package. Captures sample.png, graph.png and map.png. Imported a temporary locally synthesized WAV, 2.6085 seconds at 8000 Hz, saved and reopened 20868 PCM samples. Pressed Play recording with browser networking disabled for 2.9 seconds. No panel error. The harness favicon request failed offline. No acoustic measurement or independent phoneme accuracy test. No test voice distributed.

@@ -1,6 +1,7 @@
 import './series.css';
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {PatientLab} from './PatientLab';
 import {SoftBodyLab} from './SoftBodyLab';
 import {RehabLab} from './RehabLab';
 import {MotionLab} from './MotionLab';
@@ -17,7 +18,7 @@ export {default as demo} from '../graphs/inspectorDemo.json';
 function Tools({projectPath}:{projectPath:string}){
   const [active,show]=useState('');
   const [opened,remember]=useState<string[]>([]);
-  const tools=['Medical Viewer','Anatomy Atlas','Motion Lab','Rehab Lab','Soft Body Lab'];
+  const tools=['Medical Viewer','Anatomy Atlas','Motion Lab','Rehab Lab','Soft Body Lab','Virtual Patient'];
   return <>
     <div className="medical-fields"><div className="au-row" style={{flexWrap:'wrap'}}>
       {tools.map(name=><StudioButton key={name} aria-expanded={active===name} onClick={()=>{
@@ -26,7 +27,8 @@ function Tools({projectPath}:{projectPath:string}){
       }}>{active===name?'Hide '+name:name}</StudioButton>)}
     </div></div>
     {opened.map(name=><div key={name} hidden={active!==name}>
-      {name==='Soft Body Lab'?<SoftBodyLab key={projectPath} projectPath={projectPath} active={active===name}/>:
+      {name==='Virtual Patient'?<PatientLab key={projectPath} projectPath={projectPath} active={active===name}/>:
+       name==='Soft Body Lab'?<SoftBodyLab key={projectPath} projectPath={projectPath} active={active===name}/>:
        name==='Rehab Lab'?<RehabLab key={projectPath} projectPath={projectPath} active={active===name}/>:
        name==='Motion Lab'?<MotionLab key={projectPath} projectPath={projectPath} active={active===name}/>:
        name==='Anatomy Atlas'?<AnatomyAtlas projectPath={projectPath} active={active===name}/>:

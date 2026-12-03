@@ -1,4 +1,5 @@
 #include "ScenarioTimeline.h"
+#include "TimelinePrefix.h"
 #include "../net/SnapshotDelta.h"
 #include <algorithm>
 #include <stdexcept>
@@ -164,8 +165,7 @@ Branch Branch::fork(uint32_t tick,std::string name) const {
     auto staged=at(tick);
     Branch child(factory_,options_,std::move(name));
     child.live_=std::move(staged);
-    child.replay_.commands.assign(replay_.commands.begin(),std::lower_bound(replay_.commands.begin(),replay_.commands.end(),
-        tick,[](auto& c,uint32_t t){return c.tick<t;}));
+    child.replay_.commands=inputPrefix(replay_.commands,tick,[](const auto& c){return c.tick;});
     child.replay_.checksums.assign(replay_.checksums.begin(),replay_.checksums.begin()+tick+1);
     child.replay_.endTick=tick;
     child.replay_.finalChecksum=child.replay_.checksums.back().second;

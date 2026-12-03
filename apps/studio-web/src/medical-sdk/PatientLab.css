@@ -1,0 +1,19 @@
+.patient-lab .clinical-body { margin-block:10px; }
+.patient-lab fieldset { border:0; min-inline-size:0; margin:0; padding:0; }
+.patient-lab label { display:grid; min-width:0; gap:8px; }
+.patient-lab aside :is(input,select,textarea,progress) { width:100%; min-width:0; accent-color:var(--au-accent); }
+.patient-lab .vp-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.patient-lab .vp-card { background:var(--au-panel-raised); border-radius:8px; padding:14px; }
+.patient-lab .vp-card svg { width:100%; display:block; max-height:20vh; }
+.patient-lab .vp-graph { display:flex; overflow:hidden; min-width:0; height:clamp(320px,55vh,650px); }
+.patient-lab .vp-graph .au-row { gap:10px; flex-wrap:wrap; }
+.patient-lab .vp-interview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); align-items:center; gap:16px; }
+.patient-lab .vp-view { background:var(--au-canvas); position:relative; width:min(100%,55vh); aspect-ratio:1; margin:auto; border-radius:10px; overflow:hidden; }
+.patient-lab .vp-view :is(canvas,svg) { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; }
+.patient-lab .vp-view svg { pointer-events:none; }
+.patient-lab .vp-dialog { gap:14px; }
+.patient-lab .vp-dialog strong { font-size:var(--au-font-lg); line-height:1.55; }
+.patient-lab strong { color:var(--au-accent); }
+.patient-lab small { color:var(--au-text-muted); }
+.patient-lab button[aria-pressed=true] { background:var(--au-active); color:var(--au-accent); }
+.patient-lab :is(aside,.vp-dialog) button { white-space:normal; overflow-wrap:anywhere; height:auto; min-height:34px; max-width:100%; }
