@@ -3,6 +3,10 @@
   "id": "world-cold-component-advancement",
   "owner": "World region lifecycle",
   "changed_paths": [
+    "docs/agent-handoffs/roadmap-cold-2026-12-03.md",
+    "docs/agent-handoffs/world-cold-component-advancement-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
     "docs/region-entity-ledger.md",
     "engine/world/RegionColdStore.h",
     "skills/world/aiverse-region-lifecycle/SKILL.md",
