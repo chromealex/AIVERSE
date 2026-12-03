@@ -36,3 +36,15 @@ Use `modeling_inspector_preview` with a source document or name, clip and time. 
 posed dimensions, marks and section geometry. Persist only document.inspector through
 revision-checked modeling_edit, never the sampled triangles. See docs/model-inspector.md
 and apps/studio-web/src/graphs/inspectorDemo.json. Run model_inspector and model_inspector_mcp.
+
+## Calibrated volumes
+
+Read docs/medical-viewer.md, docs/volume-fields.md and docs/medical-import.md.
+Open Modeling → Graph → Medical Viewer or use medical_viewer_preview in an
+open project. Start with the synthetic phantom and a shared LPS cursor.
+Use reviewed local inputs only. Keep the coverage mask with a difference map.
+Inspect proposed masks and residuals before accepting edits. Preserve the
+applied JSON and verify its fingerprint on reopen. Never infer anonymization
+of pixel content from stripped headers. After development run volume_blocks,
+volume_renderer, medical_import, volume_segmentation, volume_registration,
+volume_comparison and medical_viewer_mcp plus the Studio host workflow.

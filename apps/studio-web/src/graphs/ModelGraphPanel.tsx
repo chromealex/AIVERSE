@@ -3,6 +3,7 @@ import {invoke,nativeConnected} from '../bridge';
 import {StudioInput,StudioPanel,StudioAlert,StudioEmptyState,StudioButton,StudioSelect,StudioSection,StudioTextarea} from '../ui';
 import VolumeCsgEditor,{initialVolume} from './VolumeCsgEditor';
 import Inspector from './Inspector';
+import {MedicalViewer} from '../panels/MedicalViewer';
 import demo from './inspectorDemo.json';
 import GraphCanvas from './GraphCanvas';
 import {BuildingInspectionImport} from './BuildingStructureGraphView';
@@ -25,6 +26,7 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
  const [modifierKind,setModifierKind]=useState('transform');
  const [preview,setPreview]=useState('');
  const [inspect,showInspector]=useState(false);
+ const [medical,showMedical]=useState<boolean|null>(null);
  const [showBuilding,setShowBuilding]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
  const history=useRef<DraftHistory<GraphObject>|null>(null),epoch=useRef(0),lock=useRef(false);
@@ -107,6 +109,10 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
  });
  const move=(p:Positioned[])=>setPositions(old=>({...old,...Object.fromEntries(p.map(n=>[mode+':'+n.id,n]))}));
  return <StudioPanel title="Model source graph" flush>
+  {projectPath&&nativeConnected()&&<>
+    <div className="au-row"><StudioButton aria-expanded={medical??false} onClick={()=>showMedical(!medical)}>{medical?'Hide Medical Viewer':'Medical Viewer'}</StudioButton></div>
+    {medical!==null&&<div hidden={!medical}><MedicalViewer key={projectPath} projectPath={projectPath}/></div>}
+  </>}
   <div className="au-row"><StudioButton size="sm" onClick={()=>setShowBuilding(v=>!v)}>{showBuilding?'Hide building inspection':'Inspect building report'}</StudioButton></div>
   {showBuilding&&<BuildingInspectionImport key={projectPath}/>}
 

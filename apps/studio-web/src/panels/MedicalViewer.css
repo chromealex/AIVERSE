@@ -1,0 +1,52 @@
+.medical-viewer .viewer-tools {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-inline-size: 0;
+}
+.medical-viewer .viewer-row, .medical-viewer .viewer-caption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--clinical-gap);
+}
+.medical-viewer .viewer-caption {
+  justify-content: space-between;
+  padding: var(--au-space-2) var(--au-space-3);
+  background: var(--au-panel-raised);
+}
+.medical-viewer .viewer-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--clinical-gap);
+}
+.medical-viewer .viewer-cell {
+  min-width: 0;
+  background: var(--au-canvas);
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-sm);
+  overflow: hidden;
+}
+.medical-viewer .viewer-image {
+  position: relative;
+  width: min(100%, max(13rem, 30vh));
+  aspect-ratio: 1;
+  margin: auto;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.medical-viewer .viewer-image:focus-visible { box-shadow: var(--au-focus); }
+.medical-viewer .viewer-image img { width: 100%; height: 100%; display: block; }
+.medical-viewer .viewer-cross { position: absolute; pointer-events: none; }
+.medical-viewer .viewer-cross::before, .medical-viewer .viewer-cross::after {
+  position: absolute;
+  content: '';
+  background: var(--au-accent);
+  opacity: .7;
+}
+.medical-viewer .viewer-cross::before { left: -100vmax; width: 200vmax; height: 1px; }
+.medical-viewer .viewer-cross::after { top: -100vmax; height: 200vmax; width: 1px; }
+.medical-viewer .viewer-tools :is(input,textarea,select) { min-width: 0; width: 100%; }
+@container clinical (max-width: 475px) {
+  .medical-viewer .viewer-grid { grid-template-columns: minmax(0,1fr); }
+}
