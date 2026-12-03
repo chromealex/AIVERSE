@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T20:29:57+00:00",
+ "generated": "2026-12-03T22:54:14+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -179,6 +179,39 @@
    ],
    "verified": "In Studio on macOS, both objects kept their IDs after recovery. The current version of the original world remained available after cleanup.",
    "limits": "Stop the server before maintenance. Recovery requires compatible project rules and the original simulation seed."
+  },
+  {
+   "id": "2026-12-03-terraweave-oak-moss",
+   "date": "2026-12-03",
+   "system": "terraweave",
+   "title": "Three forms of moss on the atrium oak",
+   "summary": "Green streaks follow the furrows at the foot of the oak. Higher up, a cushion, creeping islands and fresh turf grow on the trunk.",
+   "body": [
+    "The curved tips resolve up close. At middle distance a single triangle retains each tip. Farther out, only the raised mat remains."
+   ],
+   "status": "in-progress",
+   "verified": "Captured in the museum on Mac with Metal. Exposure and focus were set for the close views.",
+   "limits": "The raised moss is present on the mature oak. Browser and Windows checks are pending.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
+     "caption": "Curved olive tips above a dark cushion"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
+     "caption": "Creeping islands along a bark groove"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
+     "caption": "Young turf with sunlit tips"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
+     "caption": "All three forms on the same side of the oak"
+    }
+   ],
+   "links": []
   },
   {
    "id": "2026-12-03-terraweave-museum-oak",
@@ -362,6 +395,72 @@
    ]
   },
   {
+   "id": "2026-12-02-terraweave-geometry-clipmap",
+   "date": "2026-12-02",
+   "system": "terraweave",
+   "title": "How the terrain mesh follows the observer",
+   "summary": "Move the observer and trace the change in sample spacing from the centre to the outer ring.",
+   "body": [
+    "The centre samples heights every 25 cm. Each successive ring doubles the spacing. As the observer moves, each ring snaps to its next grid position independently.",
+    "Change the ring count and toggle triangle edges to inspect the shared boundaries across the continuous height profile."
+   ],
+   "status": "done",
+   "verified": "The engine topology runs in WebAssembly. Chrome WebGL2 was checked by moving the observer and returning to the starting point.",
+   "limits": "This sample uses an analytic heightfield. The native planner and index templates supply the terrain rings.",
+   "commit": "d539c34ba",
+   "media": [
+    {
+     "src": "../media/docs/evidence/geometry-clipmap-web/initial.jpg",
+     "caption": "Four rings around the world origin."
+    },
+    {
+     "src": "../media/docs/evidence/geometry-clipmap-web/moved.jpg",
+     "caption": "The same heightfield with the observer 9.5 m east and 6.25 m south."
+    }
+   ],
+   "links": [
+    {
+     "title": "Terrain rings, Кольца рельефа",
+     "href": "https://chromealex.github.io/AIVERSE/demos/geometry-clipmap/"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-terraweave-bark-specimens",
+   "date": "2026-12-02",
+   "system": "terraweave",
+   "title": "Moss and honeysuckle on apple bark",
+   "summary": "Inspect the plants on a branch and turn the light across a sample of the same bark.",
+   "body": [
+    "The moss Orthotrichum affine and the honeysuckle Lonicera periclymenum grow on the same apple branch. The close views show individual moss stems and opposite pairs of honeysuckle leaves.",
+    "The browser opens a 30 × 45 mm bark sample. Tilt the view and toggle the height and normal maps individually to see how each affects the lit surface."
+   ],
+   "status": "done",
+   "verified": "The plant scenes were captured on Metal. The bark sample was checked in Chrome with WebGL2.",
+   "limits": "The browser displays a bark patch. The plant specimens appear in the native captures.",
+   "commit": "696e58bcd",
+   "media": [
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/moss-overview.png",
+     "caption": "A moss cushion on an apple branch."
+    },
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/moss-macro.png",
+     "caption": "Close view of moss stems and leaves."
+    },
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/vine-overview.png",
+     "caption": "A honeysuckle shoot against the bark."
+    }
+   ],
+   "links": [
+    {
+     "title": "Apple bark, Кора яблони",
+     "href": "https://chromealex.github.io/AIVERSE/demos/arbor-bark/"
+    }
+   ]
+  },
+  {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",
    "system": "render",
@@ -415,6 +514,122 @@
     {
      "title": "Генератор материала шишки, Cone material generator",
      "href": "https://github.com/chromealex/AIVERSE/blob/9eca77116a306fad1e0fc2ea9223a1d1bbf55bab/tools/renderbench/terra_cone_material.py"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-render-macro-field",
+   "date": "2026-12-02",
+   "system": "render",
+   "title": "From a quartz path to a cone scale",
+   "summary": "Walk along the path, lower the camera to a single grain, then inspect a cone scale in the same scene. In the browser microscope you can choose the scale and turn the light yourself.",
+   "body": [
+    "Quartz and soil mix as individual grains. As the camera pulls back and grains become smaller than a pixel, the two materials converge to their average colour.",
+    "Spruce and pine cones have different scale shapes. At close range the material supplies colour, surface normals and height.",
+    "The web demo lets you compare sand, snowflakes and porous stone at field widths from 2 to 40 mm. Toggling relief keeps the material, light and camera position fixed.",
+    "Orbit the larch shoot in the browser to inspect the cone attachment. Hide the cone scales to see the wood and needles behind them."
+   ],
+   "status": "done",
+   "verified": "The outdoor scene and cones were captured with Metal on Mac. The browser microscope uses the engine’s MACRO shaders and packed material presets.",
+   "limits": "The browser shows three samples on a flat surface. The native demo contains the full walkable scene.",
+   "commit": "4f04b004e",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/trail.jpg",
+     "caption": "Shallow furrows cross a quartz path through the grass."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/quartz.jpg",
+     "caption": "At close range each visible quartz grain has lit and shaded facets."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/soil.jpg",
+     "caption": "Quartz gives way to soil aggregates at the edge of the path."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg",
+     "caption": "Sunlight passing through a grass blade reveals differences between its edge and centre."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce.jpg",
+     "caption": "A spruce cone attached to its shoot, seen at ordinary scale."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce-scale.jpg",
+     "caption": "A 4 mm view of a spruce scale. Its height map raises the longitudinal ridges."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/pine-scale.jpg",
+     "caption": "Procedural surface detail on a pine cone scale at the same macro tier."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/fir-scale.jpg",
+     "caption": "Fir scale surface. The native fir and spruce cones also have distinct silhouettes."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/larch-scale.jpg",
+     "caption": "A larch cone scale at close range."
+    }
+   ],
+   "links": [
+    {
+     "title": "Material microscope, Браузерное демо",
+     "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
+    },
+    {
+     "title": "Birch leaf transmission, Свет сквозь лист",
+     "href": "https://chromealex.github.io/AIVERSE/demos/subsurface-leaf/"
+    },
+    {
+     "title": "Native scene, Нативная сцена",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/macro-sand-grass/README.md"
+    },
+    {
+     "title": "MACRO",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/macro.md"
+    },
+    {
+     "title": "Larch shoot, Побег лиственницы",
+     "href": "https://chromealex.github.io/AIVERSE/demos/arbor-shoot/"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-prisma-night-sky",
+   "date": "2026-12-02",
+   "system": "prisma",
+   "title": "Moon phases and stars after sunset",
+   "summary": "Change the Moon’s phase and latitude in the browser, or set the night sky for a map in Studio.",
+   "body": [
+    "Stars, the Milky Way and the Moon follow the scene sun. A map can set its own lunar phase and inherit the game’s latitude and star brightness.",
+    "The browser camera points at the Moon. Narrow the field of view to inspect its illuminated disk."
+   ],
+   "status": "done",
+   "verified": "The native captures were taken on Metal on Mac. Lunar phases were also checked on desktop OpenGL and in a browser.",
+   "limits": "The native captures show the cloud layer. The interactive browser view shows a clear sky.",
+   "commit": "168bd2458",
+   "media": [
+    {
+     "src": "../media/docs/evidence/night-sky/metal-night-crescent.jpg",
+     "caption": "A young crescent above the horizon."
+    },
+    {
+     "src": "../media/docs/evidence/night-sky/metal-night-clouds.jpg",
+     "caption": "Moonlight behind volumetric clouds."
+    },
+    {
+     "src": "../media/docs/evidence/night-sky/milkyway-zenith.jpg",
+     "caption": "The Milky Way near the zenith."
+    }
+   ],
+   "links": [
+    {
+     "title": "Night sky, Интерактивное небо",
+     "href": "https://chromealex.github.io/AIVERSE/demos/physical-sky-night/"
+    },
+    {
+     "title": "Physical sky",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physical-sky.md"
     }
    ]
   },

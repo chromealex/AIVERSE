@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T20:29:57+00:00",
+ "generated": "2026-12-03T22:54:14+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -179,6 +179,39 @@
    ],
    "verified": "В Studio на macOS оба объекта сохранили свои идентификаторы после восстановления. После очистки активная версия исходного мира осталась доступна.",
    "limits": "Обслуживание доступно при остановленном сервере. Для восстановления нужны совместимые правила проекта и исходное значение seed."
+  },
+  {
+   "id": "2026-12-03-terraweave-oak-moss",
+   "date": "2026-12-03",
+   "system": "terraweave",
+   "title": "Три формы мха на дубе в атриуме",
+   "summary": "У основания дуба зеленеют углубления коры. Чуть выше можно разглядеть оливковую подушку, цепочку низких островков и яркую молодую дернину.",
+   "body": [
+    "При приближении становятся видны изогнутые кончики побегов. На среднем расстоянии силуэт каждого кончика сохраняет один треугольник. Издалека остаётся только объёмная основа."
+   ],
+   "status": "in-progress",
+   "verified": "Кадры сняты в музее на Mac с Metal. Для крупных планов настроены экспозиция и глубина резкости.",
+   "limits": "Объёмный мох показан на взрослом дубе. Проверка в браузере и на Windows ещё впереди.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
+     "caption": "Изогнутые оливковые кончики над тёмной подушкой"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
+     "caption": "Стелющиеся островки в углублении коры"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
+     "caption": "Молодая дернина со светлыми верхушками"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
+     "caption": "Все три формы на одной стороне ствола"
+    }
+   ],
+   "links": []
   },
   {
    "id": "2026-12-03-terraweave-museum-oak",
@@ -362,6 +395,72 @@
    ]
   },
   {
+   "id": "2026-12-02-terraweave-geometry-clipmap",
+   "date": "2026-12-02",
+   "system": "terraweave",
+   "title": "Как сетка рельефа движется за наблюдателем",
+   "summary": "Сдвигайте наблюдателя и следите за шагом выборки от центра к внешнему кольцу.",
+   "body": [
+    "В центре вершины расположены через 25 см. Каждое следующее кольцо удваивает шаг. При движении камеры кольца по очереди переходят на следующую позицию сетки.",
+    "Измените число колец и уберите контуры треугольников, чтобы рассмотреть общие границы на непрерывном профиле высот."
+   ],
+   "status": "done",
+   "verified": "Топология движка собрана в WebAssembly. WebGL2 проверен в Chrome перемещением камеры и возвратом в исходную точку.",
+   "limits": "Высоты заданы демонстрационной функцией. Кольца и их индексы формирует штатный планировщик.",
+   "commit": "d539c34ba",
+   "media": [
+    {
+     "src": "../media/docs/evidence/geometry-clipmap-web/initial.jpg",
+     "caption": "Четыре кольца вокруг начала координат."
+    },
+    {
+     "src": "../media/docs/evidence/geometry-clipmap-web/moved.jpg",
+     "caption": "Та же местность при смещении наблюдателя на 9,5 м к востоку и 6,25 м к югу."
+    }
+   ],
+   "links": [
+    {
+     "title": "Terrain rings, Кольца рельефа",
+     "href": "https://chromealex.github.io/AIVERSE/demos/geometry-clipmap/"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-terraweave-bark-specimens",
+   "date": "2026-12-02",
+   "system": "terraweave",
+   "title": "Мох и жимолость на яблоневой коре",
+   "summary": "Рассмотрите растения на ветке и поверните свет над образцом той же коры.",
+   "body": [
+    "Мох Orthotrichum affine и жимолость Lonicera periclymenum показаны на одной яблоневой ветке. На крупном плане видны стебли мха и пары супротивных листьев жимолости.",
+    "В браузере открыт участок коры размером 30 × 45 мм. Посмотрите на него сбоку и по очереди отключите карты высот и нормалей, чтобы увидеть их вклад."
+   ],
+   "status": "done",
+   "verified": "Сцены растений сняты на Metal. Образец коры проверен в Chrome с WebGL2.",
+   "limits": "В браузере доступен фрагмент коры. Растения показаны на нативных кадрах.",
+   "commit": "696e58bcd",
+   "media": [
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/moss-overview.png",
+     "caption": "Подушка мха на ветке яблони."
+    },
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/moss-macro.png",
+     "caption": "Стебли и листья мха вблизи."
+    },
+    {
+     "src": "../media/docs/evidence/arbor-bark-specimens/vine-overview.png",
+     "caption": "Побег жимолости на коре."
+    }
+   ],
+   "links": [
+    {
+     "title": "Apple bark, Кора яблони",
+     "href": "https://chromealex.github.io/AIVERSE/demos/arbor-bark/"
+    }
+   ]
+  },
+  {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",
    "system": "render",
@@ -415,6 +514,122 @@
     {
      "title": "Генератор материала шишки, Cone material generator",
      "href": "https://github.com/chromealex/AIVERSE/blob/9eca77116a306fad1e0fc2ea9223a1d1bbf55bab/tools/renderbench/terra_cone_material.py"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-render-macro-field",
+   "date": "2026-12-02",
+   "system": "render",
+   "title": "От кварцевой тропы до чешуи шишки",
+   "summary": "В одной сцене можно пройти по тропе, опустить камеру к отдельной песчинке и рассмотреть рельеф на шишке. В браузерном микроскопе можно выбрать масштаб и повернуть свет.",
+   "body": [
+    "Кварц и почва перемешиваются отдельными зёрнами. Когда камера отдаляется и зёрна перестают занимать целый пиксель, цвета материалов постепенно усредняются.",
+    "У еловых и сосновых шишек разная форма чешуи. На крупном плане рисунок материала задаёт цвет, нормали и высоту.",
+    "В веб-демо сравните песок, снежинки и пористый камень при ширине поля от 2 до 40 мм. Переключатель рельефа сохраняет тот же материал, свет и ракурс.",
+    "Поверните побег лиственницы в браузере, чтобы рассмотреть место крепления шишки. Отключите чешуйки, и за ними станут видны древесина и хвоя."
+   ],
+   "status": "done",
+   "verified": "Сцена и шишки сняты в Metal на Mac. Веб-микроскоп использует исходные шейдеры MACRO и параметры материалов движка.",
+   "limits": "В браузере показаны три образца на плоской поверхности. Полная прогулка по сцене доступна в нативном демо.",
+   "commit": "4f04b004e",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/trail.jpg",
+     "caption": "Кварцевая тропа в траве. На общем плане видны неглубокие бороздки."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/quartz.jpg",
+     "caption": "На крупном плане видны освещённые и теневые грани зёрен кварца."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/soil.jpg",
+     "caption": "На границе тропы кварц переходит в комочки почвы под травой."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg",
+     "caption": "Солнечный свет проходит через травинку. Её край и середина пропускают разное количество света."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce.jpg",
+     "caption": "Еловая шишка на побеге в обычном масштабе."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce-scale.jpg",
+     "caption": "Поле шириной 4 мм. Карта высот приподнимает продольные гребни на поверхности еловой чешуи."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/pine-scale.jpg",
+     "caption": "Процедурный рисунок на чешуе сосновой шишки в том же макрорежиме."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/fir-scale.jpg",
+     "caption": "Еловые и пихтовые шишки в сцене имеют разные силуэты. Здесь видна поверхность чешуи пихты."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/larch-scale.jpg",
+     "caption": "Чешуя лиственницы крупным планом."
+    }
+   ],
+   "links": [
+    {
+     "title": "Material microscope, Браузерное демо",
+     "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
+    },
+    {
+     "title": "Birch leaf transmission, Свет сквозь лист",
+     "href": "https://chromealex.github.io/AIVERSE/demos/subsurface-leaf/"
+    },
+    {
+     "title": "Native scene, Нативная сцена",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/macro-sand-grass/README.md"
+    },
+    {
+     "title": "MACRO",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/macro.md"
+    },
+    {
+     "title": "Larch shoot, Побег лиственницы",
+     "href": "https://chromealex.github.io/AIVERSE/demos/arbor-shoot/"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-02-prisma-night-sky",
+   "date": "2026-12-02",
+   "system": "prisma",
+   "title": "Луна, звёзды и облака после заката",
+   "summary": "Меняйте фазу Луны и широту в браузере или задайте ночное небо для карты в Studio.",
+   "body": [
+    "Звёзды, Млечный Путь и Луна следуют за направлением солнца. На одной карте можно изменить фазу и оставить широту и яркость звёзд из настроек игры.",
+    "В браузере камера направлена на Луну. Уменьшите поле зрения, чтобы увидеть освещённую часть диска."
+   ],
+   "status": "done",
+   "verified": "Кадры сняты в Metal на Mac. Фаза Луны также проверена в OpenGL и в браузере.",
+   "limits": "Облака показаны на нативных кадрах. Интерактивный браузерный вид открывает ясное небо.",
+   "commit": "168bd2458",
+   "media": [
+    {
+     "src": "../media/docs/evidence/night-sky/metal-night-crescent.jpg",
+     "caption": "Тонкий серп над горизонтом."
+    },
+    {
+     "src": "../media/docs/evidence/night-sky/metal-night-clouds.jpg",
+     "caption": "Полнолуние за объёмными облаками."
+    },
+    {
+     "src": "../media/docs/evidence/night-sky/milkyway-zenith.jpg",
+     "caption": "Млечный Путь вблизи зенита."
+    }
+   ],
+   "links": [
+    {
+     "title": "Night sky, Интерактивное небо",
+     "href": "https://chromealex.github.io/AIVERSE/demos/physical-sky-night/"
+    },
+    {
+     "title": "Physical sky",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physical-sky.md"
     }
    ]
   },

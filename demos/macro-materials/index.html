@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>MACRO, Material microscope</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171613;color:#faf8f3;font:16px/1.45 system-ui,sans-serif}
+main{width:min(100%,1080px);margin:auto;padding:16px}h1{font-size:clamp(22px,4vw,36px);margin:0 0 12px}
+figure{margin:0}canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#25211b}
+.controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px 24px;margin-top:14px}label{display:grid;gap:3px}
+select,input{font:inherit;accent-color:#e0bb70}select{padding:5px}label.check{display:flex;align-items:center;gap:6px;min-height:36px}
+</style><main><h1 data-ru="Микроскоп материалов">Material microscope</h1><figure><canvas id="chart" width="800" height="450" aria-label="Rendered material surface"></canvas></figure>
+<div class="controls"><label><span data-ru="Материал">Material</span><select id="material"><option data-ru="Песок">Sand</option><option data-ru="Снежинки">Snowflakes</option><option data-ru="Пористый камень">Porous stone</option></select></label>
+<label><span data-ru="Ширина поля">Field width</span><output id="widthValue">8 mm</output><input id="width" type="range" min="2" max="40" step="1" value="8"></label>
+<label><span data-ru="Направление света">Light direction</span><input id="light" type="range" min="-180" max="180" value="35"></label>
+<label class="check"><input id="relief" type="checkbox" checked><span data-ru="Аналитический рельеф">Analytic relief</span></label></div>
+<p id="status" role="status">Loading the material kernel…</p></main>
+<script type="module" src="viewer.js"></script></html>
