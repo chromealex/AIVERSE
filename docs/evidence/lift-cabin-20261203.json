@@ -1,0 +1,11 @@
+{
+  "sha": "79e60057e8325a7c0f20e0190418b53b3beb8afc",
+  "argv": [
+    "bash",
+    "-ec",
+    "\n\"$B/lift\" \"$PWD\" --lockstep\n\"$B/lift\" \"$PWD\"\nnode demos/lift-cabin/check.cjs http://127.0.0.1:18757/ \"$B/output/playwright/liftdemo\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\npython3.12 -B tests/site_web_demos.py\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lift-cabin-20261203.log.txt",
+  "sha256": "0577b8e4313cc77bffb4a3885b7be9de0dfb5cd3b2e013518e0caa7f0efdacf5"
+}
