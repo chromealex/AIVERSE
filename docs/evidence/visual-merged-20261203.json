@@ -1,0 +1,11 @@
+{
+  "sha": "1e8658f7901d26157669028b717815b1cd42fe88",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nctest --test-dir \"$B/main-quick\" -R \"^building_native_world_(replica|lockstep)$\" --no-tests=error --output-on-failure\nnode demos/ui-model-view/check.cjs http://127.0.0.1:18756/ \"$B/output/playwright/uidemo\"\nnode demos/lift-cabin/check.cjs http://127.0.0.1:18757/ \"$B/output/playwright/liftdemo\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\npython3.12 -B tests/site_web_demos.py\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/visual-merged-20261203.log.txt",
+  "sha256": "479fa1e1a06f72109e3e9bdfc84f27e2ae3e6e46a4e84d78b52a40e4468d3faf"
+}
