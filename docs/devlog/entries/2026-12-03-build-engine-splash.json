@@ -1,0 +1,43 @@
+{
+  "id": "2026-12-03-build-engine-splash",
+  "date": "2026-12-03",
+  "system": "build",
+  "status": "done",
+  "branch": "feature/aiv20261203_engine_splash",
+  "commit": "f17ea0f21",
+  "title": "Заставка AIVERSE ENGINE",
+  "titleEn": "The AIVERSE ENGINE splash screen",
+  "summary": "При запуске игры три части знака сходятся вокруг ромба. Знак смещается влево, освобождая место для названия движка.",
+  "summaryEn": "Three blades settle around a diamond, then move left to reveal the engine name.",
+  "body": [
+    "Под словом AIVERSE появляется подпись ENGINE. Она помогает отличить заставку движка от титульного экрана игры.",
+    "В демо можно остановить анимацию в любой момент и посмотреть, как собираются буквы."
+  ],
+  "bodyEn": [
+    "ENGINE appears below AIVERSE to distinguish the engine credit from the game title.",
+    "Drag the slider in the demo to inspect how each letter appears."
+  ],
+  "verified": "Кадры сняты на Mac с Metal. Демо проверено в Chrome.",
+  "verifiedEn": "Frames captured on macOS using Metal. Demo tested in Chrome.",
+  "limits": "В демо нет загрузки игры, поэтому полоса прогресса скрыта.",
+  "limitsEn": "The demo loads no game and omits the progress bar.",
+  "links": [
+    {
+      "label": "Посмотреть анимацию",
+      "labelEn": "Play the animation",
+      "href": "https://chromealex.github.io/AIVERSE/demos/engine-splash/index.html"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-build-engine-splash/title.png",
+      "caption": "Название движка после сборки знака.",
+      "captionEn": "The complete engine credit."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
+      "caption": "Появляются первые буквы.",
+      "captionEn": "The first letters appear."
+    }
+  ]
+}

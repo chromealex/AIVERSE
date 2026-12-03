@@ -1,0 +1,12 @@
+# AIVERSE ENGINE startup • build
+
+Implementation f17ea0f21f3cfbf5797c7609d224ebad9c499ca3 on feature/aiv20261203_engine_splash. Planning ca0868b9ed71a0203f08fa19199806ca6da3d7ae. Shared engine/splash, engine/assets/branding/splash_engine.png, tools/branding, platform/web/shell.html, tests/splash and demos/engine-splash. One texture, animated UV quads, no changes to authored data. Horizontal reveals replace the film's diagonal wipe. The DOM shell hands elapsed time to WebAssembly.
+
+Mac Metal: six actual frames (0.12, 0.85, 1.68, 2.24, 3.00 and 4.15 s). First capture attempt retained only the last frame, then waited for each readback. See docs/devlog/media/2026-12-03-build-engine-splash. Focused CTest passed 3/3 (splash_choice, splash_boot_steps, branding_loader). Emscripten compiled SplashScreen and ran choice under Node. Chrome 960×540 and 390×844 cold/repeat, replay and seek passed with nonempty canvases. Tested browser shell separately. No native Windows, Android, Linux or iOS run. No installed release changes.
+
+Docs in docs/{ru/,}game-format.md and docs/devlog. Site validation initially rejected the missing roadmap date for engine-release-320. Added its main commit date, 2026-12-03. Site check now passes 111 entries. Next record clean-tree evidence, validate pins and run macOS quick on the squash tree.
+
+README stage cd4c18989643d027de03bea7f846a3744c8943d7 after syncing release 21450a581. README*.md and docs/images/aiverse-engine-{light,dark}.svg. Local Chrome selected both variants. Darker ENGINE caption on white for contrast. tools/readme/check.py: nine files, zero problems. Site check: 111 entries, zero errors. Focused CTest 3/3. Release main independently supplied the same roadmap date.
+Previous candidate 161d4e1616557cd1deffceb6f9c078061d174e0c passed macOS quick (586 passed, 6 skipped, 0 failures in 1119.43 s), superseded by release and README changes. Repeat quick on final squash before push. For 3.3.0 notes: animated AIVERSE ENGINE default splash with unchanged custom splash format and skip semantics.
+
+Integration refresh ed4d78832ede6256186f1bed7e7da2a336eb2f33 includes upstream 70ee6e98b. Retained both feature registrations in docs/agents/feature-policy.json. README checker 9/9, site 112 entries with zero errors, focused CTest 3/3. Superseded candidate 840453d23a07f97eaa63ee3dc8b4df070067c656 passed Mac quick (586 passed, six skipped, zero failures in 1046.41 s). Run again on combined tree.
