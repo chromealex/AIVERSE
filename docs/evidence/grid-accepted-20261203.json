@@ -1,0 +1,11 @@
+{
+  "sha": "f5762038a1ea65f475abce1318d33235053a5a77",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nfor t in construction_shared_grid_preview construction_recheck_after_preview construction_demo_placement aiverse_build_structure; do \"$B/main-quick/aiverse_tests\" \"$t\"; done\nctest --test-dir \"$B/main-quick\" -R \"^aiverse_gameplay_tests$\" --no-tests=error --output-on-failure\nctest --test-dir \"$B\" -R \"^studio_session$\" --no-tests=error --output-on-failure\npython3.12 -B tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine .\npython3.12 -B tools/libraries/generate_gameplay.py --check\npython3.12 -B tools/libraries/catalog.py check\npython3.12 -B tests/libraries/gameplay_tools.py\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/grid-accepted-20261203.log.txt",
+  "sha256": "004fea0e7eb7675d3c6602b2a70ead93693fbdd8f722814a47de0a6742297e14"
+}

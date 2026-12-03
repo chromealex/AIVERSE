@@ -99,7 +99,7 @@
       "status": "pass",
       "note": "Confirmed and stale versions across the linked Studio client.",
       "evidence": [
-        "docs/evidence/recovery-integrated-20261203.json"
+        "docs/evidence/grid-accepted-20261203.json"
       ]
     },
     "handoff": {
@@ -139,6 +139,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/recovery-integrated-20261203.json"
+    "docs/evidence/grid-accepted-20261203.json"
   ]
 }
