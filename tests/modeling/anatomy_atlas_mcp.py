@@ -27,6 +27,16 @@ def calls(project, cases):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp)/"fixture"
     shutil.copytree(Path(root)/"tests/checksums/games/triggerlab", project)
+    facility, bad_facility = calls(project, [{"hospital": {}}, {"hospital": {"document": {}}}])
+    assert isinstance(bad_facility, str) and facility["route"]["reachable"]
+    site = facility["document"]
+    for edge in site["layout"]["edges"]:
+        if edge["kind"] == "lift":
+            edge["closed"] = True
+    blocked, walk = calls(project, [{"hospital": {"document": site}},
+                                    {"hospital": {"document": site, "journey": {**site["journey"], "mode": "walk"}}}])
+    assert not blocked["route"]["reachable"] and blocked["route"]["excluded"]
+    assert any(leg["edge"] == "stair" for leg in walk["route"]["legs"])
     initial, invalid_case = calls(project, [{"patient": {}}, {"patient": {"document": {}}}])
     assert isinstance(invalid_case, str) and initial["known"] == [] and len(initial["pulse"]["rows"]) == 81
     answer, = calls(project, [{"patient": {"document": initial["document"], "choose": 0}}])
