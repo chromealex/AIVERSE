@@ -1208,6 +1208,15 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-shape",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "title": "Редактор пропорций лица и тела",
+          "titleEn": "Face and body proportions",
+          "text": "Настроить профиль лица и силуэт тела, сохранить пропорции и лепку для выбранной модели.",
+          "textEn": "Shape the facial profile and body silhouette and save proportions and sculpt strokes for the selected model."
+        },
+        {
           "id": "vivid-portrait",
           "status": "done",
           "date": "2026-12-03",
