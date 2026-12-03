@@ -10,7 +10,9 @@
     "engine/view/game/GameTerrainRender.cpp",
     "engine/splash/SplashBoot.cpp",
     "engine/splash/SplashScreen.cpp",
-    "tests/splash/boot_steps.cpp"
+    "tests/splash/boot_steps.cpp",
+    "third_party/miniaudio/miniaudio.h",
+    "third_party/miniaudio/README.md"
   ],
   "traits": {
     "editable": false,
@@ -21,7 +23,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Boot and splash reset on reuse. GL terrain variants require successful links before publication. Non-streaming Web maps submit model warmups while loading. Mobile Web uses a short-side limit.",
+      "note": "Boot and splash reset on reuse. GL terrain variants require successful links before publication. Non-streaming Web maps submit model warmups while loading. Mobile Web uses a short-side limit. Handle a pending browser audio resume when GPU recovery closes the old device.",
       "evidence": [
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
