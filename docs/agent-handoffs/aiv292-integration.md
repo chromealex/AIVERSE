@@ -265,3 +265,6 @@ f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_mat
 
 ### Focused owner tests
 4e5035074725ddefb92aa11b1a4245f5a47a2aab records docs/evidence/pr299-integration.json and log. Three repeats of vegetation and forest tests plus the owner subset and native Metal receiver passed. Next rerun the full quick gate with building routes from 46aa2a080.
+
+### Linux ARM64 job 144503122844
+Run 47176255401 at fbe4c81e1900bd69d8387c99ffce0d86db990c5a failed during link. Both tests/render/rt_deform_visibility_vulkan.cpp and tests/vivid/vulkan_vertex_override.cpp defined main while CMakeLists.txt links the complete aiverse_runtime object library. engine/platform/linux/PlatformLinux.cpp provides main and requires aiverseMain. Use the same callback as the native runtime-backed forest test. Keep all shaders, skip rules and test assertions intact. Check Clang objects and rerun hosted GCC.

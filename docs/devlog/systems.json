@@ -3694,8 +3694,8 @@
           "target": null,
           "title": "Запускать тест леса GLES без оконного сервера в Linux CI",
           "titleEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test",
-          "text": "Запускать тест леса GLES без оконного сервера в Linux CI.",
-          "textEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test."
+          "text": "Запускать тест леса GLES без оконного сервера в Linux CI. Подключать тесты видимости и VIVID через общую точку входа платформы.",
+          "textEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test. Use the platform entry point for the visibility and VIVID Vulkan tests."
         },
         {
           "id": "ios-minimum",

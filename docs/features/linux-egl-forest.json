@@ -3,7 +3,9 @@
   "id": "linux-egl-forest",
   "owner": "build",
   "changed_paths": [
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "tests/render/rt_deform_visibility_vulkan.cpp",
+    "tests/vivid/vulkan_vertex_override.cpp"
   ],
   "traits": {
     "editable": false,
@@ -13,8 +15,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Only the hosted Linux GLES forest pbuffer test requests Mesa surfaceless EGL. The Vulkan test and local environment remain unchanged.",
+      "status": "not_run",
+      "note": "Only the hosted Linux GLES forest pbuffer test requests Mesa surfaceless EGL. The Vulkan test and local environment remain unchanged. The two Vulkan executables that link the complete runtime must export aiverseMain for the platform launcher.",
       "evidence": [
         "docs/agent-handoffs/linux-egl-forest-initial.md"
       ]
