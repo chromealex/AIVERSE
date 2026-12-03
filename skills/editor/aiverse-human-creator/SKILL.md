@@ -167,3 +167,5 @@ and a paired blink and smile. In Studio select the generated walk clip in Pose
 and Light. Return to the preview pose before trying a T-pose.
 
 For VividActors with diffuse hair cards, query human_look_schema and set hair.diffuseDetail to 0.9 in the appearance values. Preserve the face, material roles and unrelated values. Leave it at zero for legacy root maps. Packed attribute atlases ignore it. In Studio, use «Обновить материалы портрета» on a matching textured actor to reset portrait parameters. Wait for preview readiness before capture and verify both irises, brows and hairline after reload.
+
+For fitted hair, confirm vivid-strands.png is present alongside the family glTF and heads.bin. Use the existing actor or bust GUID and the style suffix bob, short, curls, long or waves. Preserve .meta on pack updates. Keep using the Hair role and verify the same style after identity mixing and save / reopen. A material edit alone cannot upgrade old geometry. The hair follows the head rigidly.

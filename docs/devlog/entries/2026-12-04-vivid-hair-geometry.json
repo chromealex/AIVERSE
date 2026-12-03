@@ -1,0 +1,56 @@
+{
+  "id": "2026-12-04-vivid-hair-geometry",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Пять причёсок для VIVID",
+  "titleEn": "Five fitted hairstyles for VIVID",
+  "summary": "У Ирис, Амы и Луки изменились линия роста волос, форма прядей и силуэт причёски.",
+  "summaryEn": "See the new hairlines, locks and silhouettes on Iris, Ama and Luca.",
+  "body": [
+    "Обновите VividActors или VividHeads в проекте и сохраните файлы .meta. Откройте пресеты в Character Creator.",
+    "Сравните каре и волны у Ирис. Добавьте вторую форму головы и измените её вес. Корни волос следуют за изменениями черепа."
+  ],
+  "bodyEn": [
+    "Update VividActors or VividHeads while retaining project metadata. Open Character Creator presets.",
+    "Compare the bob and waves on Iris. Blend a second identity and watch the roots follow the changing scalp."
+  ],
+  "verified": "Сравнили портреты в Studio на Metal и проверили архивы обеих библиотек.",
+  "verifiedEn": "Compared Studio portraits on Metal and checked both library archives.",
+  "limits": "Длинные пряди закреплены на голове и могут пересекать одежду при движении.",
+  "limitsEn": "Long locks follow the head rigidly and may intersect clothing during movement.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png",
+      "caption": "Ирис с волнистыми волосами",
+      "captionEn": "Iris with waves"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png",
+      "caption": "Ама с кудрями",
+      "captionEn": "Ama with curls"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
+      "caption": "Короткая стрижка Луки",
+      "captionEn": "Luca with short hair"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png",
+      "caption": "Каре Ирис",
+      "captionEn": "Iris with a bob"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
+      "caption": "Длинные волосы Юны",
+      "captionEn": "Yuna with long hair"
+    }
+  ]
+}

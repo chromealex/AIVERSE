@@ -23,7 +23,7 @@ export async function exerciseHeads(node:HTMLElement,actors=false){
     const cases=Object.keys(heads).map(id=>[id,'clay']);
     if(family==='Female')cases.push(['ama','curls'],['iris','bob'],['yuna','long'],['leila','waves'],['ama','mix']);
     else cases.push(['luca','short'],['kofi','bare']);
-    const actorCases=family==='Female'?[['iris','waves','full'],['iris','waves','face'],['ama','curls','face'],['ama','mix','face']]:
+    const actorCases=family==='Female'?[['iris','waves','full'],['iris','waves','face'],['ama','curls','face'],['ama','mix','face'],['iris','bob','face'],['yuna','long','face']]:
       [['luca','short','full'],['luca','short','t_pose'],['luca','short','walk'],['luca','short','face'],['ren','bare','portrait'],['luca','short','torso']];
     for(const [id,style,view] of actors?actorCases:cases){
       await choose('Первая голова',id);const blend=style==='mix';

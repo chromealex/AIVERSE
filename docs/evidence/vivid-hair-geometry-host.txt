@@ -1,0 +1,12 @@
+VIVID hair geometry 2026-12-04, macOS arm64 / Apple M3 Ultra
+Native Studio Debug with WKWebView and Metal. Cached host 06da38369, revised test page and new content in the isolated Fixture project.
+Rebuilt both packs from the pinned source and asset checksums using Python 3.12, NumPy 2.5.5 and Pillow 13.0.0.
+Artifacts in /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/locks.KIWgA6
+VividActors.zip cddd107a348c17a7636e9e4ccfabb3771d6c44d2925e1169981b6caca2868399
+VividHeads.zip 97abe287b9727889217d799da906ec748832c55e6928bc5d38e5a9972b3ac512
+Approximate shared heads.bin size per family increased from 7.3 to 30 MiB for actors. Bust buffer 18 MiB. No steady-state FPS or cold cache claim.
+Earlier generator attempts rejected rays beyond the nape and mismatched array dimensions. Limited the angular domain and explicitly broadcast the angles. The second preview had a hollow space behind the neck, corrected with rear cards.
+Final run of apps/studio-web/tests/vividHeads.tsx in actor mode. Neutral lighting, 256 px native captures, identity readback, 12 scenarios.
+Short hair still has a stepped front edge. Rigid head attachment can intersect clothing. No strand simulation.
+PASS ["iris_full_ready_ms=2208","ActorQA_1796337154105_iris_waves_full","iris_full_png_ms=3925","iris_face_ready_ms=53","ActorQA_1796337154105_iris_waves_face","iris_face_png_ms=1782","ama_face_ready_ms=1771","ActorQA_1796337154105_ama_curls_face","ama_face_png_ms=3512","ama_face_ready_ms=1332","ActorQA_1796337154105_ama_mix_face","ama_face_png_ms=3082","iris_face_ready_ms=1735","ActorQA_1796337154105_iris_bob_face","iris_face_png_ms=3500","yuna_face_ready_ms=1679","ActorQA_1796337154105_yuna_long_face","yuna_face_png_ms=3456","luca_full_ready_ms=1280","ActorQA_1796337154105_luca_short_full","luca_full_png_ms=3067","luca_t_pose_ready_ms=53","ActorQA_1796337154105_luca_short_t_pose","luca_t_pose_png_ms=1845","luca_walk_ready_ms=53","ActorQA_1796337154105_luca_short_walk","luca_walk_png_ms=1861","luca_face_ready_ms=53","ActorQA_1796337154105_luca_short_face","luca_face_png_ms=1871","ren_portrait_ready_ms=980","ActorQA_1796337154105_ren_bare_portrait","ren_portrait_png_ms=2807","luca_torso_ready_ms=1167","ActorQA_1796337154105_luca_short_torso","luca_torso_png_ms=3001"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off

@@ -1,0 +1,183 @@
+"""Generate fitted VIVID hair cards in metres, with one topology for all morphs."""
+import numpy as np
+
+STYLES = ("bob", "short", "curls", "long", "waves")
+PI = np.pi
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-10)
+
+
+def atlas(path):
+    # The solid strip at the bottom covers the scalp. Four cards above it
+    # contain independent, tapered filaments with small changes in direction.
+    from PIL import Image
+    rng = np.random.default_rng(710)
+    y = np.linspace(0, 1, 960)[:, None]
+    x = np.arange(256)[None, :]
+    image = np.empty((1024, 1024, 4), np.uint8)
+    image[:] = (57, 36, 26, 255)
+    for i in range(4):
+        density = np.zeros((960, 256))
+        light = np.zeros_like(density)
+        for _ in range(86):
+            u = rng.uniform(-108, 108)
+            wave = rng.uniform(0, 2*PI)
+            center = 128 + u*(1-.22*y) + 6*np.sin(wave+6*y) + rng.uniform(-14,14)*y
+            tip = rng.uniform(.74, 1.03)
+            width = rng.uniform(1.2, 3.6)*np.clip((tip-y)*6, 0, 1)
+            coverage = np.clip(width - abs(x-center), 0, 1)
+            density += coverage
+            light += coverage*rng.uniform(35, 143)
+        brightness = light/np.maximum(density, .01)
+        image[:960, i*256:(i+1)*256] = np.stack(
+            [brightness, brightness*.67, brightness*.45, 255*np.minimum(density, 1)], axis=-1)
+    Image.fromarray(image).save(path)
+
+
+def direction(a, p):
+    a, p = np.broadcast_arrays(a, p)
+    return np.stack([np.sin(a)*np.sin(p), np.cos(p), np.cos(a)*np.sin(p)], axis=-1)
+
+
+def hairline(a):
+    # Keep the temples above the ears, then drop towards the nape.
+    angle = np.arccos(np.clip(np.cos(a), -1, 1))
+    return np.interp(angle, [0,.25,.63,.88,1.08,1.25,1.62,2.1,2.6,PI],
+                     [.96,.93,1.01,1.13,1.38,1.43,1.41,1.70,2.16,2.24]) + .014*np.sin(11*a)
+
+
+class Scalp:
+    def __init__(self, head, triangles):
+        # Intersect the actual skin once. Carry barycentric coordinates across
+        # the full identity set to prevent hair sliding during a blend.
+        self.center = np.array([0., .009, -.066])
+        self.scale = np.array([.076, .1, .094])
+        t = (head[0, triangles]-self.center)/self.scale
+        valid = (np.abs(np.linalg.det(t)) > 1e-8) & (t[:,:,1].max(axis=1)>-.88)
+        inv = np.linalg.inv(t[valid])
+        p, a = np.mgrid[0:2.5:41j, 0:2*PI:81j]
+        coords = []
+        for rays in direction(a,np.minimum(p,np.minimum(hairline(a)+.10,2.30))):
+            w = rays @ inv
+            sums = w.sum(axis=-1)
+            distance = np.where((w.min(axis=-1)>-1e-6) & (sums>.65), -sums, np.inf)
+            face = distance.argmin(axis=0)
+            if not np.isfinite(distance.min(axis=0)).all():
+                raise ValueError(f"Open scalp at row {len(coords)}, columns {np.where(~np.isfinite(distance.min(axis=0)))[0]}")
+            weights = w[face, np.arange(len(rays))]
+            weights /= weights.sum(axis=-1,keepdims=True)
+            coords.append((head[:,triangles[valid][face]]*weights[None,:,:,None]).sum(axis=2))
+        self.grid = np.stack(coords,axis=1)
+
+    def sample(self, a, p):
+        x = (a % (2*PI))*(80/(2*PI))
+        y = np.clip(p*16, 0, 40)
+        i, j = np.minimum(x.astype(int),79), np.minimum(y.astype(int),39)
+        u, v = (x-i)[...,None], (y-j)[...,None]
+        g = self.grid
+        return ((1-v)*((1-u)*g[:,j,i]+u*g[:,j,i+1]) +
+                v*((1-u)*g[:,j+1,i]+u*g[:,j+1,i+1]))
+
+    def mesh(self, style, bust):
+        rng = np.random.default_rng(430 + STYLES.index(style))
+        a = np.linspace(0,2*PI,81)[None,:]
+        p = np.linspace(.001,1,19)[:,None]*(hairline(a)-.035)
+        cap = self.sample(a,p) + .002*direction(a,p)
+        rows = np.arange(18)[:,None]*81 + np.arange(80)
+        faces = [np.stack([rows, rows+81, rows+1, rows+1, rows+81, rows+82],axis=-1).reshape(-1,3)]
+        points = [cap.reshape(len(cap),-1,3)]
+        uv = [np.full((19*81,2), [.5,.97])]
+
+        def cards(path, out, width, twist):
+            n, steps = path.shape[1:3]
+            t = np.linspace(0,1,steps)[None,:,None]
+            tangent = unit(np.gradient(path,axis=2))
+            across = unit(np.cross(tangent,out))
+            turn = twist[...,None]
+            across = np.cos(turn)*across + np.sin(turn)*np.cross(tangent,across)
+            edge = width[...,None]*(1-.70*t**3)*across
+            start = sum(len(item) for item in uv)
+            points.append(np.stack([path-edge,path+edge],axis=3).reshape(len(cap),-1,3))
+            base = rng.integers(4,size=(n,1,1))
+            u = (base+np.array([.015,.985]))/4
+            uv.append(np.stack(np.broadcast_arrays(u,.006+.923*t),axis=-1).reshape(-1,2))
+            k = start+2*(np.arange(n)[:,None]*steps+np.arange(steps-1))
+            faces.append(np.stack([k,k+2,k+1,k+1,k+2,k+3],axis=-1).reshape(-1,3))
+
+        # Fine swept-back edge locks break the regular border at the temples.
+        a = np.linspace(-PI,PI,188,endpoint=False)[:,None]
+        t = np.linspace(0,1,6)[None,:]
+        p = hairline(a)+rng.uniform(-.05,.05,a.shape)-t*rng.uniform(.18,.4,a.shape)
+        a = a + .09*t*np.sin(a*2)
+        out = direction(a,p)
+        cards(self.sample(a,p)+out*(.001+.005*t[...,None]),out,
+              rng.uniform(.0015,.0035,a.shape),.2*np.sin(a*12+t))
+
+        if style in ("short","curls"):
+            curl = style=="curls"
+            n = 570 if curl else 465
+            a = rng.uniform(-PI,PI,(n,1))
+            p = hairline(a)*np.sqrt(rng.uniform(.001,1,(n,1)))
+            t = np.linspace(0,1,15 if curl else 8)[None,:]
+            phase = rng.uniform(0,2*PI,a.shape)
+            if curl:
+                angle = phase+t*rng.uniform(7,12,a.shape)
+                radius = rng.uniform(.055,.14,a.shape)*t**.5
+                u = a + radius*np.sin(angle)/np.maximum(.25,np.sin(p))
+                v = abs(p + radius*np.cos(angle))
+                lift = .002 + rng.uniform(.012,.028,a.shape)*np.sin(2.25*t)
+            else:
+                # Sweep the front up and sideways. Follow the nape at the back.
+                u = a + t*(.31+.12*np.sin(phase))
+                v = np.maximum(.005,p-t*(.27+.2*np.cos(a)))
+                lift = .002 + (.008+.006*np.cos(a)+.004*np.sin(phase))*np.sin(2.5*t)
+                lift = np.maximum(lift,.002)
+            out = direction(u,v)
+            cards(self.sample(u,v)+lift[...,None]*out,out,
+                  rng.uniform(.004,.009,a.shape) if curl else rng.uniform(.002,.006,a.shape),.44*np.sin(phase+5*t))
+        else:
+            n = 250
+            side = rng.choice([-1,1],(n,1))
+            part = rng.uniform(-1.76,.94,(n,1))
+            phase = rng.uniform(0,2*PI,(n,1))
+            t = np.linspace(0,1,21)[None,:]
+            s = np.minimum(t/.49,1)
+            angle = s*1.53
+            x = side*np.sin(angle)*np.cos(part*.56)
+            z = np.sin(part)*(1-.52*s**2)
+            y = np.cos(part)*np.cos(angle)
+            u = np.arctan2(x,z)
+            v = np.arctan2(np.hypot(x,z),y)
+            out = direction(u,v)
+            depth = rng.uniform(.006,.021,(n,1))
+            path = self.sample(u,v) + out*(.002+depth[...,None]*np.sin(1.95*s[...,None]))
+            fall = np.maximum(0,(t-.49)/.51)
+            length = (.112 if style=="bob" else .17 if bust else .265)
+            path[...,1] -= length*fall*rng.uniform(.9,1.05,(n,1))
+            path[...,2] += .045*fall*np.sin(part)
+            path[...,0] += side*(.012*fall-.031*fall**4 if style=="bob" else .022*fall)
+            if style=="waves":
+                path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.22))*np.minimum(1,fall*5)
+                path[...,2] += .012*np.cos(12*fall+phase*.25)*np.minimum(1,fall*5)
+                path[...,2] += .023*fall*np.maximum(0,np.sin(part))
+            cards(path,out,rng.uniform(.005,.012,(n,1)),.35*np.sin(phase+6*t))
+            # Continue the layers down the back. The side locks alone leave
+            # an empty wedge between the neck and the silhouette in front view.
+            a = np.linspace(1.55,2*PI-1.55,108)[:,None]
+            phase = rng.uniform(0,2*PI,a.shape)
+            t = np.linspace(0,1,14)[None,:]
+            p = .71+.95*np.minimum(1,t/.4)
+            u = a+.06*np.sin(phase+4*t)
+            out = direction(u,p)
+            fall = np.maximum(0,(t-.4)/.6)
+            depth = .003 + .013*np.minimum(1,3*t)+.009*fall
+            path = self.sample(u,p) + depth[...,None]*out
+            path[...,1] -= length*fall*rng.uniform(.86,1.03,a.shape)
+            path[...,0] *= 1-.14*fall**2
+            if style=="waves":
+                path[...,0] += .009*np.sin(11*fall+phase*.4)*fall
+            cards(path,out,rng.uniform(.006,.011,a.shape),.23*np.sin(phase+4*t))
+        xyz = np.concatenate(points,axis=1)
+        return xyz, np.concatenate(uv), np.arange(xyz.shape[1]), np.concatenate(faces)

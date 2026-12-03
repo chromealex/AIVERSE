@@ -238,3 +238,7 @@ are bind-world; lower-neck band is centered on world X0. Hands are retained by
 hand-joint ancestry. This is intended for an explicitly closed upper-body outfit,
 not a general clothes detector. Rebuild from original for another outfit, and
 regenerate external vertex-index/LOD sidecars after import topology changes.
+
+### Optional VIVID hair cards
+
+Run build_head_library.py with Python 3.11+, NumPy and Pillow. See docs/vivid-creator.md for pinned inputs and content paths. The offline builder samples skin triangles in eye-relative metres, propagates barycentric weights through the shape targets and generates a seeded RGBA atlas and five hairstyles. The renderer uses the existing Hair material. These assets do not require a groom runtime. Run tests/vivid/head_library.py and tests/vivid/hair_geometry.py on each ZIP.

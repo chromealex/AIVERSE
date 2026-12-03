@@ -1,4 +1,4 @@
-"""Build optional VIVID portrait assets from pinned CC0 MakeHuman data. Requires NumPy."""
+"""Build optional VIVID portrait assets from pinned CC0 MakeHuman data. Requires NumPy and Pillow."""
 import argparse
 import hashlib
 import json
@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from hair_geometry import Scalp, STYLES, atlas
 
 BASE = "makehuman-a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/"
 MODELS = {
@@ -32,7 +33,6 @@ MODELS = {
         ("mateo", (.12,.21,.67), .68, "triangular", .23,-.3,.14,-.1,-.09,-.27,"old_caucasian",7,"grey"),
     ],
 }
-HAIR = {"bob":"bob02", "short":"short01", "curls":"afro01", "long":"long01", "waves":"long01"}
 
 
 def obj(text, body=False, *, torso=False, hidden=None):
@@ -195,19 +195,6 @@ def build(folder, data, assets, sex, recipes, actors=False):
         v, tex, idx, tri = obj(assets.read(path+".obj").decode())
         points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
         local = frame(points)
-        if actors and name in HAIR:
-            # Give fitted cards a few millimetres of clearance at the crown.
-            height = local[:,:,1]-offset[1]
-            local[:,:,1] += .0035*np.clip((height-.018)/.055,0,1)
-        if not actors and name in ("long", "waves"):
-            # Keep the loose ends in frame for standalone neck-length busts.
-            y = local[:,:,1]
-            y[:] = np.where(y < -.055, -.055-.127*np.tanh((-.055-y)/.127), y)
-        if name == "waves":
-            # Leave the roots fixed and bend the loose lengths below the temples.
-            x, y = local[:,:,0], local[:,:,1]-(offset[1] if actors else 0)
-            falloff = np.clip((.035-y)/.11, 0, 1)
-            x += .012*falloff*np.sin(68*y+6*x)
         parts[name] = geometry.mesh(local,tex,idx,tri)
         if rig:
             rig.bind(parts[name],idx,rigid=True)
@@ -215,8 +202,13 @@ def build(folder, data, assets, sex, recipes, actors=False):
     attachment("Lashes","eyelashes/eyelashes01/eyelashes01")
     for brow in (1,7,9):
         attachment(f"Brow{brow}",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}")
-    for key, style in HAIR.items():
-        attachment(key, f"hair/{style}/{style}")
+    scalp = Scalp(head-offset, ids[faces])
+    atlas(folder/"vivid-strands.png")
+    for key in STYLES:
+        locks, tex, idx, tri = scalp.mesh(key, bust=not actors)
+        parts[key] = geometry.mesh(locks+offset,tex,idx,tri)
+        if rig:
+            rig.bind(parts[key],idx,rigid=True)
     (folder/"heads.bin").write_bytes(geometry.data)
 
     def model(filename, layers):
@@ -273,8 +265,8 @@ def build(folder, data, assets, sex, recipes, actors=False):
                   (f"Brow{brow}","Brows",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}.png"),
                   ("Lashes","Lashes","eyelashes/eyelashes01/eyelashes01.png")]
         model(row[0]+"-bare",layers)
-        for key, style in HAIR.items():
-            model(row[0]+"-"+key,layers+[(key,"Hair",diffuse("hair/"+style))])
+        for key in STYLES:
+            model(row[0]+"-"+key,layers+[(key,"Hair","vivid-strands.png")])
 
 
 def main():
