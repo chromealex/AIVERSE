@@ -2579,6 +2579,7 @@
           "textEn": "The character approaches the lift, boards and exits at the destination. A round trip verified that the rider moves with the cabin and closed doors block both landings."
         },
         {
+          "id": "building-lift-cabin",
           "status": "in-progress",
           "title": "Отображение кабины и дверей лифта",
           "titleEn": "Lift cabin and door rendering",

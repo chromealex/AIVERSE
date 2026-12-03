@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "building-lift-cabin",
+  "owner": "Building lift presentation",
+  "changed_paths": [
+    "docs/agent-handoffs/lift-cabin-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "engine/buildings/BuildingLiftPlatformModel.h",
+    "engine/buildings/BuildingLiftPresentation.h",
+    "examples/world/runtime-building/main.cpp",
+    "docs/building-runtime-circulation.md",
+    "skills/world/aiverse-building-gen/SKILL.md",
+    "site/manifest.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending native and web checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-building-gen"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
