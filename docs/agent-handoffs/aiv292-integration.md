@@ -253,3 +253,6 @@ b3a17ea7ff2baba606eeece0b826c2f966e53833 changes engine/platform/web/PlatformWeb
 ### Combined platform and browser checks, ICB sampling
 18428c48614c51c45bfb58729415bc9d18852c8a and 18fe289e080c0070808b8b1d4fb7378c284a274e record docs/evidence/pr299-platform and pr299-web-joined. Both Chrome profiles recovered terrain after explicit context loss and reload. Galaxy A05s separate QA app saw an input ANR on first launch and about 21.6 FPS on retry before lock and manual termination. No normal exit claim. Further device checks cancelled at user request.
 6579bc1d16ca81ecb3cbb18ab2c83dd757e19951 includes main 587126223 and retains both sets of entries in docs/agents/feature-policy.json. Retest this tree. In tests/render/macro_renderer_materials_metal.cpp the 96px ICB view maps 12 mm to 24 px. At most 0.95 mm per grain gives 1.9 px below macroGrainVisibility in engine/render/MacroAnalyticShaders.h. Diagnostic 384px run passed, with 8394, 8432 and 11022 nearer pixels in modes 2-4. Update the fixture resolution and rerun native targets.
+
+### Physical ICB fixture
+f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_materials_metal.cpp to 384 square for all reference and actual captures. Diagnostic passed all four physical modes and opt-out. Diff check passed. Next run all opt-in Metal tests and standard quick.
