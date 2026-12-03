@@ -154,11 +154,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The current combined tree passed render_cpu_device and the Metal additive_blend_frame image test. Historical cross-platform coverage is retained in the evidence list.",
+      "note": "Mac quick on ef18e0400 passed render_cpu_device, additive_blend_frame, render_cpu_textured_model. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
       "evidence": [
+        "docs/evidence/aiv298-mac-ef18e0400.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml",
-        "docs/evidence/museum-native-panels-and-blend-20261202.json"
+        "docs/evidence/museum-native-panels-and-blend-20261202.json",
+        "docs/evidence/museum-combined-owners-20261202.json"
       ]
     },
     "handoff": {
@@ -193,6 +195,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/aiv298-mac-ef18e0400.json"
   ]
 }

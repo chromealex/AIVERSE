@@ -171,11 +171,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Existing Mac terraweave_arbor CTest passed including ten-species ownership, repeated seed, seasonal foliage and phyllotaxy checks.",
+      "note": "Mac quick on ef18e0400 passed terraweave_arbor, terraweave_tree_life, terraweave_tree_lifecycle. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
       "evidence": [
+        "docs/evidence/aiv298-mac-ef18e0400.json",
         "tests/terraweave_arbor_test.cpp",
         "docs/evidence/terraweave-arbor-shoots-mac.json",
-        "docs/evidence/terra-cone-reference-native.json"
+        "docs/evidence/terra-cone-reference-native.json",
+        "docs/evidence/terra-arbor-platform-dec02.json"
       ]
     },
     "handoff": {
@@ -213,7 +215,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terra-cone-reference-native.json",
-    "docs/evidence/terra-arbor-platform-dec02.json"
+    "docs/evidence/aiv298-mac-ef18e0400.json"
   ]
 }
