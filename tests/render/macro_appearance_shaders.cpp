@@ -33,6 +33,15 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 #endif
 
 int main(){
+    // Every optional graph/VT texture has a lower ID than the far cascade.
+    const std::string modelSource=shaders::kLitMSL;
+    const auto argsBegin=modelSource.find("struct IcbPbrTextures {");
+    const auto argsEnd=modelSource.find("};",argsBegin);
+    AIVERSE_TEST_CHECK(argsBegin!=std::string::npos&&argsEnd!=std::string::npos);
+    const auto farShadow=modelSource.find("tex24 [[id(48)]]",argsBegin);
+    AIVERSE_TEST_CHECK(farShadow<argsEnd);
+    AIVERSE_TEST_CHECK(modelSource.rfind("tex13 [[id(26)]]",argsEnd)<farShadow);
+    AIVERSE_TEST_CHECK(modelSource.rfind("tex18 [[id(36)]]",argsEnd)<farShadow);
     MaterialProfile p;p.mode=MaterialMode::Normal;
     AppearanceGpuParams params;
     AIVERSE_TEST_CHECK(!packAppearanceGpu(p,0,params));
