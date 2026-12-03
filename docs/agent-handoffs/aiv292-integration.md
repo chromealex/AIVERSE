@@ -209,3 +209,7 @@ PR 300 (496a9d1b0) and draft 303 (f554d6dd7) appeared during testing. They indep
 - docs/evidence/impostor-pr227-ubuntu.json: report for a different tree
 - docs/evidence/impostor-pr227-ubuntu.json: tested SHA is not a reachable ancestor
 
+
+## Readiness follow-up
+
+8c928f94a52e55e11879c72de2789e3d6a3f1543 recorded the initial museum check. The old packaged scene still included macro-meadow-blade. Standard rebinding removed the old model, but the old grass meshes lacked the current fibre tier. Re-export the vegetation on a private scene copy. The current CMake build on KINGSTON tests298 includes the native renderbench. Its source worktree f045f4e0b and the PR differ only in docs. The new docs/evidence/pr299-owner-tests.json records 112 focused CTests, 4 more cases repeated three times with AIVERSE_COMPARE_PALM_BOUNDS and 16 graph tests, all passing. Next run clipmap receiver readback, MCP and inspector checks.

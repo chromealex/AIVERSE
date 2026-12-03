@@ -1,0 +1,393 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+    Start  43: static_impostor_lod
+    Test  #43: static_impostor_lod ..............   Passed    0.65 sec
+    Start  43: static_impostor_lod
+    Test  #43: static_impostor_lod ..............   Passed    0.10 sec
+    Start  43: static_impostor_lod
+1/4 Test  #43: static_impostor_lod ..............   Passed    0.10 sec
+    Start 301: surface_proxy
+    Test #301: surface_proxy ....................   Passed    4.63 sec
+    Start 301: surface_proxy
+    Test #301: surface_proxy ....................   Passed    0.89 sec
+    Start 301: surface_proxy
+2/4 Test #301: surface_proxy ....................   Passed    0.90 sec
+    Start 385: terraweave_metal_forest
+    Test #385: terraweave_metal_forest ..........   Passed   14.45 sec
+    Start 385: terraweave_metal_forest
+    Test #385: terraweave_metal_forest ..........   Passed   12.64 sec
+    Start 385: terraweave_metal_forest
+3/4 Test #385: terraweave_metal_forest ..........   Passed   12.27 sec
+    Start 463: terraweave_model
+    Test #463: terraweave_model .................   Passed   24.25 sec
+    Start 463: terraweave_model
+    Test #463: terraweave_model .................   Passed   20.61 sec
+    Start 463: terraweave_model
+4/4 Test #463: terraweave_model .................   Passed   19.51 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+MetalGPU      =  12.27 sec*proc (1 test)
+RHI           =  12.27 sec*proc (1 test)
+Renderer3D    =  12.27 sec*proc (1 test)
+TERRAWEAVE    =  12.27 sec*proc (1 test)
+
+Total Test time (real) = 113.83 sec
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+        Start  27: macro_reference
+  1/112 Test  #27: macro_reference .................................   Passed    0.40 sec
+        Start  28: macro_material
+  2/112 Test  #28: macro_material ..................................   Passed    1.63 sec
+        Start  29: macro_review_ground
+  3/112 Test  #29: macro_review_ground .............................   Passed    2.31 sec
+        Start  30: macro_frustum_estimate
+  4/112 Test  #30: macro_frustum_estimate ..........................   Passed    0.87 sec
+        Start  31: macro_scene
+  5/112 Test  #31: macro_scene .....................................   Passed    1.43 sec
+        Start  32: macro_virtual_points
+  6/112 Test  #32: macro_virtual_points ............................   Passed    0.72 sec
+        Start  33: macro_screen
+  7/112 Test  #33: macro_screen ....................................   Passed    2.40 sec
+        Start  34: macro_appearance
+  8/112 Test  #34: macro_appearance ................................   Passed    1.70 sec
+        Start  35: macro_appearance_shaders
+  9/112 Test  #35: macro_appearance_shaders ........................   Passed    4.29 sec
+        Start  36: macro_analytic
+ 10/112 Test  #36: macro_analytic ..................................   Passed    1.48 sec
+        Start  37: macro_gpu_screen
+ 11/112 Test  #37: macro_gpu_screen ................................   Passed    1.41 sec
+        Start  41: quake3_bsp
+ 12/112 Test  #41: quake3_bsp ......................................   Passed    4.42 sec
+        Start  46: vivid_human_appearance
+ 13/112 Test  #46: vivid_human_appearance ..........................   Passed    5.31 sec
+        Start 106: museum_range_content
+ 14/112 Test #106: museum_range_content ............................   Passed    1.35 sec
+        Start 136: rt_scene_contract
+ 15/112 Test #136: rt_scene_contract ...............................   Passed    0.96 sec
+        Start 137: render_cpu_device
+ 16/112 Test #137: render_cpu_device ...............................   Passed    0.27 sec
+        Start 176: splash_boot_steps
+ 17/112 Test #176: splash_boot_steps ...............................   Passed    0.26 sec
+        Start 230: geometry_clipmap
+ 18/112 Test #230: geometry_clipmap ................................   Passed    4.37 sec
+        Start 231: geometry_clipmap_height
+ 19/112 Test #231: geometry_clipmap_height .........................   Passed    1.45 sec
+        Start 232: geometry_clipmap_gpu_contract
+ 20/112 Test #232: geometry_clipmap_gpu_contract ...................   Passed    4.78 sec
+        Start 233: geometry_clipmap_coverage
+ 21/112 Test #233: geometry_clipmap_coverage .......................   Passed    1.16 sec
+        Start 234: geometry_clipmap_masked
+ 22/112 Test #234: geometry_clipmap_masked .........................   Passed    3.79 sec
+        Start 247: terraweave_caverns_planet_authority
+ 23/112 Test #247: terraweave_caverns_planet_authority .............   Passed    3.51 sec
+        Start 319: static_light_grid
+ 24/112 Test #319: static_light_grid ...............................   Passed    1.36 sec
+        Start 321: walk_controls
+ 25/112 Test #321: walk_controls ...................................   Passed    1.75 sec
+        Start 338: reflection_probes_unit
+ 26/112 Test #338: reflection_probes_unit ..........................   Passed    0.58 sec
+        Start 342: virtual_texture_pack
+ 27/112 Test #342: virtual_texture_pack ............................   Passed    1.99 sec
+        Start 354: virtual_texture_pages
+ 28/112 Test #354: virtual_texture_pages ...........................   Passed    0.51 sec
+        Start 355: virtual_texture_page_table
+ 29/112 Test #355: virtual_texture_page_table ......................   Passed    0.38 sec
+        Start 356: virtual_texture_streamer
+ 30/112 Test #356: virtual_texture_streamer ........................   Passed    0.19 sec
+        Start 357: virtual_texture_mip_pipeline
+ 31/112 Test #357: virtual_texture_mip_pipeline ....................   Passed    0.37 sec
+        Start 358: virtual_texture_disk_queue
+ 32/112 Test #358: virtual_texture_disk_queue ......................   Passed    0.21 sec
+        Start 359: virtual_texture_file_streamer
+ 33/112 Test #359: virtual_texture_file_streamer ...................   Passed    0.27 sec
+        Start 360: virtual_texture_prefetch
+ 34/112 Test #360: virtual_texture_prefetch ........................   Passed    0.17 sec
+        Start 361: virtual_texture_feedback
+ 35/112 Test #361: virtual_texture_feedback ........................   Passed    0.17 sec
+        Start 362: virtual_texture_feedback_pass
+ 36/112 Test #362: virtual_texture_feedback_pass ...................   Passed    0.18 sec
+        Start 364: virtual_texture_feedback_shaders
+ 37/112 Test #364: virtual_texture_feedback_shaders ................   Passed    0.35 sec
+        Start 365: virtual_texture_sampling_glsl
+ 38/112 Test #365: virtual_texture_sampling_glsl ...................   Passed    0.34 sec
+        Start 366: virtual_texture_sampling_vulkan_spirv
+ 39/112 Test #366: virtual_texture_sampling_vulkan_spirv ...........   Passed    0.36 sec
+        Start 367: virtual_texture_feedback_msl
+ 40/112 Test #367: virtual_texture_feedback_msl ....................   Passed   11.07 sec
+        Start 368: virtual_texture_sampling_msl
+ 41/112 Test #368: virtual_texture_sampling_msl ....................   Passed    0.84 sec
+        Start 370: vfx_graph_compiler
+ 42/112 Test #370: vfx_graph_compiler ..............................   Passed    0.31 sec
+        Start 386: android_gpu_exit
+ 43/112 Test #386: android_gpu_exit ................................   Passed    0.16 sec
+        Start 387: vfx_graph_assets
+ 44/112 Test #387: vfx_graph_assets ................................   Passed    0.36 sec
+        Start 389: additive_blend_frame
+ 45/112 Test #389: additive_blend_frame ............................   Passed    3.25 sec
+        Start 395: vfx_graph_ops
+ 46/112 Test #395: vfx_graph_ops ...................................   Passed    8.12 sec
+        Start 426: physis_presentation
+ 47/112 Test #426: physis_presentation .............................   Passed    0.22 sec
+        Start 469: terraweave_forest_scene
+ 48/112 Test #469: terraweave_forest_scene .........................   Passed    7.34 sec
+        Start 475: vfx_graph_runtime
+ 49/112 Test #475: vfx_graph_runtime ...............................   Passed    1.83 sec
+        Start 476: physical_sky
+ 50/112 Test #476: physical_sky ....................................   Passed    0.18 sec
+        Start 477: physis_sky
+ 51/112 Test #477: physis_sky ......................................   Passed    0.19 sec
+        Start 486: order_upgrade_mcp
+ 52/112 Test #486: order_upgrade_mcp ...............................   Passed    4.69 sec
+        Start 494: lighting_lumaweave_clusters
+ 53/112 Test #494: lighting_lumaweave_clusters .....................   Passed    0.17 sec
+        Start 495: lighting_lumaweave_gpu_packet
+ 54/112 Test #495: lighting_lumaweave_gpu_packet ...................   Passed    0.17 sec
+        Start 507: lighting_model_vt_shader_injection
+ 55/112 Test #507: lighting_model_vt_shader_injection ..............   Passed    0.16 sec
+        Start 511: lighting_lumaweave_direct_reference
+ 56/112 Test #511: lighting_lumaweave_direct_reference .............   Passed    0.24 sec
+        Start 524: lighting_lumaweave_exact
+ 57/112 Test #524: lighting_lumaweave_exact ........................   Passed    0.23 sec
+        Start 532: rt_deform_visibility_caster
+ 58/112 Test #532: rt_deform_visibility_caster .....................   Passed    0.87 sec
+        Start 541: vivid_human_wardrobe
+ 59/112 Test #541: vivid_human_wardrobe ............................   Passed    0.99 sec
+        Start 557: texture_graph_pipeline_cache
+ 60/112 Test #557: texture_graph_pipeline_cache ....................   Passed    0.17 sec
+        Start 558: texture_graph_shared_scratch
+ 61/112 Test #558: texture_graph_shared_scratch ....................   Passed    0.16 sec
+        Start 559: texture_graph_liveness
+ 62/112 Test #559: texture_graph_liveness ..........................   Passed    0.16 sec
+        Start 560: texture_graph_pass_schedule
+ 63/112 Test #560: texture_graph_pass_schedule .....................   Passed    0.16 sec
+        Start 561: texture_graph_dag_lowering
+ 64/112 Test #561: texture_graph_dag_lowering ......................   Passed    0.17 sec
+        Start 562: texture_graph_output_reuse
+ 65/112 Test #562: texture_graph_output_reuse ......................   Passed    0.17 sec
+        Start 563: texture_graph_image_pins
+ 66/112 Test #563: texture_graph_image_pins ........................   Passed    0.16 sec
+        Start 564: texture_graph_group_profile
+ 67/112 Test #564: texture_graph_group_profile .....................   Passed    0.16 sec
+        Start 566: texture_graph_request_queue
+ 68/112 Test #566: texture_graph_request_queue .....................   Passed    0.17 sec
+        Start 567: texture_graph_kernel_source
+ 69/112 Test #567: texture_graph_kernel_source .....................   Passed    0.17 sec
+        Start 568: texture_graph_materialized_dispatch
+ 70/112 Test #568: texture_graph_materialized_dispatch .............   Passed    0.17 sec
+        Start 569: texture_graph_gpu_resource_cache
+ 71/112 Test #569: texture_graph_gpu_resource_cache ................   Passed    0.16 sec
+        Start 570: texture_graph_fusion
+ 72/112 Test #570: texture_graph_fusion ............................   Passed    0.17 sec
+        Start 571: texture_graph_gpu_texture_transfer
+ 73/112 Test #571: texture_graph_gpu_texture_transfer ..............   Passed    0.17 sec
+        Start 572: texture_graph_gpu_texture_budget
+ 74/112 Test #572: texture_graph_gpu_texture_budget ................   Passed    0.16 sec
+        Start 574: terraweave_caverns_edit_runtime_test
+ 75/112 Test #574: terraweave_caverns_edit_runtime_test ............   Passed    0.27 sec
+        Start 575: terraweave_caverns_editor_visual_preview_test
+ 76/112 Test #575: terraweave_caverns_editor_visual_preview_test ...   Passed    0.22 sec
+        Start 576: terraweave_caverns_multinav_test
+ 77/112 Test #576: terraweave_caverns_multinav_test ................   Passed    0.17 sec
+        Start 577: terraweave_caverns_surface_cut_test
+ 78/112 Test #577: terraweave_caverns_surface_cut_test .............   Passed    0.18 sec
+        Start 578: terraweave_caverns_batch_geometry_test
+ 79/112 Test #578: terraweave_caverns_batch_geometry_test ..........   Passed    0.63 sec
+        Start 579: terraweave_caverns_edit_presentation_test
+ 80/112 Test #579: terraweave_caverns_edit_presentation_test .......   Passed    0.64 sec
+        Start 580: terraweave_caverns_geometry_scene_test
+ 81/112 Test #580: terraweave_caverns_geometry_scene_test ..........   Passed    0.62 sec
+        Start 581: terraweave_caverns_mixed_shard_test
+ 82/112 Test #581: terraweave_caverns_mixed_shard_test .............   Passed    0.64 sec
+        Start 582: terraweave_caverns_presentation_test
+ 83/112 Test #582: terraweave_caverns_presentation_test ............   Passed    0.17 sec
+        Start 583: terraweave_caverns_resident_test
+ 84/112 Test #583: terraweave_caverns_resident_test ................   Passed    0.62 sec
+        Start 584: terraweave_caverns_shard_gpu_host_test
+ 85/112 Test #584: terraweave_caverns_shard_gpu_host_test ..........   Passed    0.63 sec
+        Start 585: terraweave_caverns_stage6_test
+ 86/112 Test #585: terraweave_caverns_stage6_test ..................   Passed    0.18 sec
+        Start 586: terraweave_caverns_editor_test
+ 87/112 Test #586: terraweave_caverns_editor_test ..................   Passed    4.12 sec
+        Start 587: terraweave_caverns_mesh_test
+ 88/112 Test #587: terraweave_caverns_mesh_test ....................   Passed    1.61 sec
+        Start 588: terraweave_caverns_swap_policy_test
+ 89/112 Test #588: terraweave_caverns_swap_policy_test .............   Passed    0.75 sec
+        Start 589: terraweave_caverns_owner_barrier_test
+ 90/112 Test #589: terraweave_caverns_owner_barrier_test ...........   Passed    0.21 sec
+        Start 590: terraweave_caverns_preview_pacer_test
+ 91/112 Test #590: terraweave_caverns_preview_pacer_test ...........   Passed    0.43 sec
+        Start 591: terraweave_caverns_streaming_test
+ 92/112 Test #591: terraweave_caverns_streaming_test ...............   Passed    0.88 sec
+        Start 592: terraweave_caverns_test
+ 93/112 Test #592: terraweave_caverns_test .........................   Passed    0.69 sec
+        Start 593: terraweave_caverns_async_rebuild_test
+ 94/112 Test #593: terraweave_caverns_async_rebuild_test ...........   Passed    1.94 sec
+        Start 594: terraweave_caverns_dirty_queue_test
+ 95/112 Test #594: terraweave_caverns_dirty_queue_test .............   Passed    0.83 sec
+        Start 595: terraweave_caverns_entrances_test
+ 96/112 Test #595: terraweave_caverns_entrances_test ...............   Passed    1.13 sec
+        Start 596: terraweave_caverns_lod_policy_test
+ 97/112 Test #596: terraweave_caverns_lod_policy_test ..............   Passed    0.76 sec
+        Start 597: terraweave_caverns_lod_transition_test
+ 98/112 Test #597: terraweave_caverns_lod_transition_test ..........   Passed    0.63 sec
+        Start 598: terraweave_caverns_lod_weld_test
+ 99/112 Test #598: terraweave_caverns_lod_weld_test ................   Passed    1.02 sec
+        Start 599: terraweave_caverns_publication_test
+100/112 Test #599: terraweave_caverns_publication_test .............   Passed    0.85 sec
+        Start 600: terraweave_caverns_raycast_test
+101/112 Test #600: terraweave_caverns_raycast_test .................   Passed    0.27 sec
+        Start 601: terraweave_caverns_seam_gate_test
+102/112 Test #601: terraweave_caverns_seam_gate_test ...............   Passed    0.62 sec
+        Start 602: terraweave_caverns_shard_seam_test
+103/112 Test #602: terraweave_caverns_shard_seam_test ..............   Passed    0.42 sec
+        Start 603: terraweave_caverns_snapshot_workers_test
+104/112 Test #603: terraweave_caverns_snapshot_workers_test ........   Passed    1.59 sec
+        Start 606: vivid_human_rig
+105/112 Test #606: vivid_human_rig .................................   Passed    1.03 sec
+        Start 609: vivid_human_lod
+106/112 Test #609: vivid_human_lod .................................   Passed    1.55 sec
+        Start 610: vivid_human_hair_fringe
+107/112 Test #610: vivid_human_hair_fringe .........................   Passed    0.76 sec
+        Start 611: vivid_human_import
+108/112 Test #611: vivid_human_import ..............................   Passed    3.84 sec
+        Start 612: vivid_human_figure
+109/112 Test #612: vivid_human_figure ..............................   Passed    5.29 sec
+        Start 613: vivid_human_creator
+110/112 Test #613: vivid_human_creator .............................   Passed    6.87 sec
+        Start 614: vivid_human_dna
+111/112 Test #614: vivid_human_dna .................................   Passed    0.77 sec
+        Start 623: vivid_human_retirement
+112/112 Test #623: vivid_human_retirement ..........................   Passed    0.73 sec
+
+100% tests passed, 0 tests failed out of 112
+
+Label Time Summary:
+CPU              =  55.86 sec*proc (46 tests)
+Caverns          =  27.24 sec*proc (31 tests)
+ECS              =   4.36 sec*proc (5 tests)
+EDITOR           =   4.12 sec*proc (1 test)
+GPU              =   3.25 sec*proc (1 test)
+Lighting         =   2.43 sec*proc (7 tests)
+MACRO            =  16.32 sec*proc (10 tests)
+MCP              =   8.80 sec*proc (2 tests)
+Material         =   3.25 sec*proc (1 test)
+Metal            =   3.25 sec*proc (1 test)
+PHYSIS           =   0.22 sec*proc (1 test)
+RHI              =   8.30 sec*proc (7 tests)
+Render           =   0.96 sec*proc (1 test)
+Renderer3D       =  36.55 sec*proc (24 tests)
+RtDeform         =   0.87 sec*proc (1 test)
+SHADERS          =   5.77 sec*proc (2 tests)
+SpectraFX        =  13.87 sec*proc (5 tests)
+TEXTURE_GRAPH    =   0.66 sec*proc (4 tests)
+TerraWeave       =  42.78 sec*proc (36 tests)
+
+Total Test time (real) = 162.29 sec
+TAP version 13
+# Subtest: graph policy allows animation loops but rejects dataflow cycles
+ok 1 - graph policy allows animation loops but rejects dataflow cycles
+  ---
+  duration_ms: 1.491709
+  type: 'test'
+  ...
+# Subtest: topology detects dangling ports and multiple single-port links
+ok 2 - topology detects dangling ports and multiple single-port links
+  ---
+  duration_ms: 0.166042
+  type: 'test'
+  ...
+# Subtest: typed compatibility is policy-owned
+ok 3 - typed compatibility is policy-owned
+  ---
+  duration_ms: 0.262292
+  type: 'test'
+  ...
+# Subtest: registry rejects duplicate domains and history clears redo on edit
+ok 4 - registry rejects duplicate domains and history clears redo on edit
+  ---
+  duration_ms: 0.197834
+  type: 'test'
+  ...
+# Subtest: selection rectangle and modifiers are deterministic
+ok 5 - selection rectangle and modifiers are deterministic
+  ---
+  duration_ms: 0.156625
+  type: 'test'
+  ...
+# Subtest: group movement clamps without distorting relative spacing
+ok 6 - group movement clamps without distorting relative spacing
+  ---
+  duration_ms: 0.095875
+  type: 'test'
+  ...
+# Subtest: multiple named output ports have distinct anchors and follow preview positions
+ok 7 - multiple named output ports have distinct anchors and follow preview positions
+  ---
+  duration_ms: 0.240833
+  type: 'test'
+  ...
+# Subtest: texture DAG layout orders dependencies and has bounded nonoverlapping positions
+ok 8 - texture DAG layout orders dependencies and has bounded nonoverlapping positions
+  ---
+  duration_ms: 0.419875
+  type: 'test'
+  ...
+# Subtest: texture duplicate preserves source connections but never rebinds outputs
+ok 9 - texture duplicate preserves source connections but never rebinds outputs
+  ---
+  duration_ms: 0.408583
+  type: 'test'
+  ...
+# Subtest: texture preview key ignores coordinates but includes parameters and output
+ok 10 - texture preview key ignores coordinates but includes parameters and output
+  ---
+  duration_ms: 0.351834
+  type: 'test'
+  ...
+# Subtest: thumbnail geometry reserves an extra 72 pixels without moving ports
+ok 11 - thumbnail geometry reserves an extra 72 pixels without moving ports
+  ---
+  duration_ms: 0.122875
+  type: 'test'
+  ...
+# Subtest: saved texture graphs instantiate independent IDs and parameter bindings
+ok 12 - saved texture graphs instantiate independent IDs and parameter bindings
+  ---
+  duration_ms: 0.399208
+  type: 'test'
+  ...
+# Subtest: saved texture graph insertion rejects dangling references and exceeded budgets atomically
+ok 13 - saved texture graph insertion rejects dangling references and exceeded budgets atomically
+  ---
+  duration_ms: 0.244083
+  type: 'test'
+  ...
+# Subtest: selected texture nodes form a typed reusable function with local parameters
+ok 14 - selected texture nodes form a typed reusable function with local parameters
+  ---
+  duration_ms: 0.6735
+  type: 'test'
+  ...
+# Subtest: function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+ok 15 - function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+  ---
+  duration_ms: 0.802291
+  type: 'test'
+  ...
+# Subtest: standalone function assets link pinned snapshots and refresh compatible revisions
+ok 16 - standalone function assets link pinned snapshots and refresh compatible revisions
+  ---
+  duration_ms: 1.008416
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 151.162667
