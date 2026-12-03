@@ -1,0 +1,35 @@
+# VOLUME · scalar fields in RPAK
+
+The runtime reads a regular resource pack through `aiverse::volume::Reader`.
+The host creates it with `volume::buildPack(field)` from VolumeWriter.h.
+Link aiverse_pack for reads and aiverse_pack_writer for authoring. The data
+is a presentation asset. A scene entity can reference the pack through its
+asset identifier without serializing streaming state into the simulation.
+
+The index at volume/index.bin stores VOL1, version 1, edge 16, X/Y/Z counts,
+channels, frames, scalar type, four millimetre landmarks and scale/offset.
+Archive encodes little-endian integers, the two doubles use IEEE bit patterns.
+Landmarks are voxel centres at (0,0,0), (1,0,0), (0,1,0) and (0,0,1).
+Calibrate once with layout.coordinates(). Physical values equal raw × scale
+plus offset. Channels are interleaved, followed by X, Y, Z and frame.
+Types are signed and unsigned 8/16/32-bit integers and 32-bit float.
+
+Each block has path volume/frame/level/z_y_x.bin. Boundary blocks contain
+only valid samples. At level L each axis samples index i × 2^L from level
+zero. This nearest decimation preserves labels and the original voxel centre,
+but can miss thin structures. Use level zero for quantitative comparisons.
+Frame indices and block coordinates start at zero. A pack can contain
+1–16 channels, 1–65536 frames, axes up to 32768 and 1 TiB total logical
+source data. Host buildPack holds the dense source and derived blocks in
+memory. Size the authoring workload for available memory.
+
+For a split pack include volume/index.bin and the coarsest paths in
+SplitOptions::base. Use the normal chunk manager to verify and attach
+missing chunks. Retry the requested block after attachment. Each read
+verifies the RPAK entry hash before admission. The default 8 MiB LRU
+budget counts decoded bytes, excluding metadata and temporary decoder
+buffers. Each reader belongs to one consumer. Copy a borrowed block before
+calling read again. Full frame decoding defaults to a separate 256 MiB cap.
+
+See tests/volume_test.cpp for synthetic series, memory packs, cache eviction
+and deferred chunk attachment. Test execution is deferred through stage 3.6.
