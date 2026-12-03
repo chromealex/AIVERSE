@@ -93,3 +93,12 @@ the first tick. Persist `encode()` bytes with the host frame ID and check `resto
 before continuing. Version 1 stores tick, world ID and landmarks per record, rebuilding
 derived transforms on load. The enclosing store is responsible for integrity checks.
 Run CTest `^(physical_units|coordinate_frames)$` for the two foundation APIs.
+
+## Synchronized channels
+
+Use `engine/core/TimeSeries.h` and the [recording guide](../../../docs/time-series.md).
+Add each named source once with an explicit physical unit, microsecond offset and
+maximum interpolation gap. Check every record call. Pass nullopt for missing samples.
+Replay on the session clock and check Quality before consuming values. For Studio
+or MCP use `time_series_preview` with AITS1 text. Preserve the returned canonical
+recording for export. The preview has no filesystem or project mutations.

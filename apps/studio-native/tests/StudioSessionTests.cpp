@@ -903,6 +903,13 @@ void caveGraphCaptureWorkflow() {
         edited.set("nodes",Json::parse(R"([{"id":"input","op":"input","position":[10,20]}])"));
         Json save=Json::object();save.set("name",Json::string("guarded"));save.set("graph",edited);
         const auto projectPath=session.workspace().project.dir;
+        Json seriesRequest=Json::parse(R"({"op":"time_series_preview","params":{"recording":"AITS1\n@ path camera mm 0 10\n0 65536\n"}})");
+        seriesRequest.set("expectedProject",Json::string(projectPath));
+        const auto projection=call("studio.op",seriesRequest);
+        AIVERSE_TEST_CHECK(!projection.has("error") && !projection["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(projection["result"]["result"]["channels"].size()==1);
+        seriesRequest.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",seriesRequest).has("error"));
         Json debug=Json::parse(R"({"op":"graph_debug_session","params":{"action":"status"}})");
         AIVERSE_TEST_CHECK(call("studio.op",debug).has("error"));
         for(const char* op:{"graph_runtime_probe","graph_live_snapshot","graph_live_watch","graph_live_profile","graph_gpu_profile"}) {

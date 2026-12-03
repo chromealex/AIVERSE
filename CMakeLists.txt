@@ -297,6 +297,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_coordinate_frames_test tests/coordinate_frames_test.cpp engine/core/Fixed.cpp)
     target_include_directories(aiverse_coordinate_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME coordinate_frames COMMAND aiverse_coordinate_frames_test)
+
+    add_executable(aiverse_time_series_test tests/time_series_test.cpp)
+    target_include_directories(aiverse_time_series_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME time_series COMMAND aiverse_time_series_test)
 endif()
 
 # ECS 2.0 opt-in correctness suites imported from feature/ecs-architecture-benchmarks.
@@ -2794,6 +2798,9 @@ endif()
 # builds-branch tooling: index.json, and a packaged aiversemcp run from an unpacked tools-only Linux zip
 if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(TARGET aiversemcp)
+        add_test(NAME time_series_mcp COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/time_series_mcp.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME selection_targeting_mcp COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor/selection_targeting_mcp.py
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})

@@ -1247,3 +1247,15 @@ export interface StudioPlanetForestMarker {id:string;type:string;placement:{body
 export interface StudioPlanetForestDocument {available:boolean;mapPath:string;revision:string;moduleEnabled:boolean;physicsRequested:boolean;override:boolean;forest:unknown;catalog:unknown;markers:StudioPlanetForestMarker[];presets?:string[];bodies?:string[]}
 export interface StudioPlanetForestPlant {viewPriority?:number;species:number;key:string;body:string;cell:number;ageTicks:string;supportPermille:number;dead:boolean;fallen:boolean;harvested:boolean;spent:boolean;physical:boolean;remainingUnits:string|null;initialUnits:string|null;pending?:boolean;motionTick?:number|null;awake?:boolean;position?:number[];up?:number[];rootRadiusCm?:number;rootDepthCm?:number;east?:number[];habit?:'tree'|'shrub'|'grass';sizePermille?:number;foliagePermille?:number;exposedCm?:number;visibleRoots?:boolean;windLocal?:number[];stormWindLocal?:number[];mappedWeather?:boolean;seasonPermille?:number;climateTick?:string;capsule?:{center:number[];axis:number[];right?:number[];radius:number;halfHeight:number}}
 export interface StudioPlanetForestLive {active:boolean;focusBody?:string;focusPlantCount?:number;cameraPrioritized?:boolean;viewCandidates?:number;tick?:number;plantCount?:number;deadCount?:number;fallenCount?:number;spentCount?:number;physicalCount?:number;pendingCount?:number;rejected?:number;truncated?:boolean;windZonesCapped?:boolean;stormsCapped?:boolean;plants?:StudioPlanetForestPlant[]}
+
+/** Native time_series_preview projection. Raw Q16 integers remain exact in transit. */
+export interface StudioTimeSeries {
+  recording: string;
+  timeUs: number[];
+  channels: Array<{
+    id: string;
+    source: string;
+    unit: string;
+    readings: Array<{ raw: string; recorded: boolean } | null>;
+  }>;
+}

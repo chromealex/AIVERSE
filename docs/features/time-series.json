@@ -8,12 +8,16 @@
     "apps/editor/core/TimeSeriesPreview.h",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/panels/TimeSeriesView.tsx",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.css",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
     "apps/studio-web/src/types.ts",
     "docs/agent-handoffs/time-series-initial.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-time-series.json",
+    "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
+    "docs/devlog/media/2026-12-03-physics-time-series/series.png",
     "docs/devlog/systems.json",
     "docs/features/time-series.json",
     "docs/handoff/studio-html5/time-series.md",
@@ -124,10 +128,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-math"
+    ],
+    "mcp_tools": [
+      "time_series_preview"
+    ],
+    "studio_panels": [
+      "simulation_profiler"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
   "test_reports": []
 }

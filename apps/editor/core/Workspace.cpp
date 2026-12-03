@@ -1,3 +1,4 @@
+#include "TimeSeriesPreview.h"
 #include "ModelingOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
@@ -797,6 +798,9 @@ void Workspace::registerCoreOps() {
     auto add = [this](const char* name, const char* desc, const char* sch, OpFn fn) {
         registerOp({name, desc, schema(sch), std::move(fn)});
     };
+    add("time_series_preview", "Validate AITS1 text and replay synchronized physical channels without modifying the project.",
+        R"({"type":"object","properties":{"recording":{"type":"string","maxLength":65536}},"required":["recording"],"additionalProperties":false})",
+        timeSeriesPreview);
     // MCP registry introspection: agents can distinguish registered operations from live/GUI-only support.
     // This is a source-of-truth snapshot of the Workspace, NOT proof that GPU features are operational.
     add("mcp_registry", "Inspect registered MCP operations and GUI-only restrictions; filter by prefix. Registration does not prove runtime support.",
