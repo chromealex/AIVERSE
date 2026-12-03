@@ -20,7 +20,8 @@
     "libraries/catalog.json",
     "libraries/include/aiverselib/gameplay/Construction.h",
     "skills/gameplay/aiverse-construction/SKILL.md",
-    "tests/tests.cpp"
+    "tests/tests.cpp",
+    "docs/agent-handoffs/construction-preview-2026-12-03.md"
   ],
   "traits": {
     "editable": false,
@@ -126,14 +127,18 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "87 placement assertions, including command execution for both demo buildings.",
+      "evidence": [
+        "docs/evidence/construction-grid-20261203.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build, compatibility and pending demo review.",
+      "evidence": [
+        "docs/agent-handoffs/construction-preview-2026-12-03.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -156,5 +161,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/construction-grid-20261203.json"
+  ]
 }
