@@ -37,34 +37,29 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">simulação determinística</span><span class="chip chip-ink">MCP, agentes</span><!--RELEASE_CHIP-->
-</div>
-<h1>Jogos de qualquer gênero são <span class="mark">descritos</span>, não escritos do&nbsp;zero</h1>
-<div class="hero-row">
-<p>AIVERSE é um motor em que um jogo é uma pasta de dados e um agente de IA o constrói via MCP: regras, fases, UI, efeitos, balanceamento e builds para seis plataformas.</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium-background.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">Motor de jogos <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title">AIVERSE</h1>
+<p>Explore o museu AIVERSE, do átrio ensolarado às nervuras de uma folha de carvalho.</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">Crie seu primeiro jogo</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">Baixar motor ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">Abrir no navegador ↗</a>
 </div>
+<div class="museum-downloads"><span>Baixar demo</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
+<small>Os downloads são anteriores às mudanças na copa.</small>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="Uma cidade com estradas em splines e quarteirões construída por um agente no AIVERSE" width="1280" height="800"></figure>
-<div class="console" aria-label="Exemplo de sessão de agente">
-<div class="console-head"><span class="dot"></span>agente, aiversemcp, sessão de exemplo</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 jogadores, 128×128</i></div>
-<div><b>›</b> rules_lint <em>ok, 0 erros</em></div>
-<div><b>›</b> scenario_run <i>tutorial</i> <em>todas as verificações passaram</em></div>
-<div><b>›</b> balance_matrix <i>partidas de bots</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>Na copa do carvalho ↗</span></a>
+<button type="button" data-pause="Pausar" data-play="Reproduzir" aria-label="Reproduzir">▶</button>
 </div>
-</div>
-<p class="shot-caption">Cidade construída por um agente com as skills aiverse-roads e aiverse-city-blocks</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="Números">
 <div class="wrap">

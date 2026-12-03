@@ -37,34 +37,29 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">确定性模拟</span><span class="chip chip-ink">MCP、智能体</span><!--RELEASE_CHIP-->
-</div>
-<h1>任意类型的游戏都是<span class="mark">描述</span>出来的，而不是从零写出来的</h1>
-<div class="hero-row">
-<p>AIVERSE 是这样一个引擎：游戏是一个数据文件夹，由 AI 智能体通过 MCP 构建——规则、关卡、界面、特效、平衡以及六个平台的构建。</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium-background.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">游戏引擎 <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title">AIVERSE</h1>
+<p>探索 AIVERSE 博物馆，从阳光洒满的中庭到橡树叶的细微叶脉。</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">做出第一个游戏</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">下载引擎 ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">在浏览器中打开 ↗</a>
 </div>
+<div class="museum-downloads"><span>下载演示</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
+<small>下载版本尚未包含视频中的树冠改进。</small>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="智能体在 AIVERSE 中搭建的城市，带有样条道路和街区" width="1280" height="800"></figure>
-<div class="console" aria-label="智能体会话示例">
-<div class="console-head"><span class="dot"></span>智能体、aiversemcp、示例会话</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 名玩家，128×128</i></div>
-<div><b>›</b> rules_lint <em>ok，0 个错误</em></div>
-<div><b>›</b> scenario_run <i>教程</i> <em>全部检查通过</em></div>
-<div><b>›</b> balance_matrix <i>机器人对局</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>深入树冠 ↗</span></a>
+<button type="button" data-pause="暂停" data-play="播放" aria-label="播放">▶</button>
 </div>
-</div>
-<p class="shot-caption">智能体用 aiverse-roads 和 aiverse-city-blocks 技能搭建的城市</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="数据一览">
 <div class="wrap">

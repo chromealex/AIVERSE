@@ -37,34 +37,29 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">決定論的シミュレーション</span><span class="chip chip-ink">MCP、エージェント</span><!--RELEASE_CHIP-->
-</div>
-<h1>あらゆるジャンルのゲームを、ゼロから書かずに<span class="mark">記述する</span></h1>
-<div class="hero-row">
-<p>AIVERSE は、ゲームがデータのフォルダーであり、AI エージェントが MCP 経由でそれを組み立てるエンジンです：ルール、レベル、UI、エフェクト、バランス、そして 6 プラットフォーム向けのビルド。</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium-background.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">ゲームエンジン <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title">AIVERSE</h1>
+<p>日の差す中庭からオークの葉脈まで、AIVERSE ミュージアムを巡ろう。</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">最初のゲームを作る</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">エンジンをダウンロード ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">ブラウザで開く ↗</a>
 </div>
+<div class="museum-downloads"><span>デモをダウンロード</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
+<small>ダウンロード版には映像の樹冠の変更は含まれません。</small>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="AIVERSE でエージェントが作った、スプライン道路と街区のある都市" width="1280" height="800"></figure>
-<div class="console" aria-label="エージェントのセッション例">
-<div class="console-head"><span class="dot"></span>エージェント、aiversemcp、セッション例</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 プレイヤー、128×128</i></div>
-<div><b>›</b> rules_lint <em>ok、エラー 0</em></div>
-<div><b>›</b> scenario_run <i>チュートリアル</i> <em>すべてのチェックに合格</em></div>
-<div><b>›</b> balance_matrix <i>ボット対戦</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>樹冠の中へ ↗</span></a>
+<button type="button" data-pause="一時停止" data-play="再生" aria-label="再生">▶</button>
 </div>
-</div>
-<p class="shot-caption">aiverse-roads と aiverse-city-blocks スキルでエージェントが作った都市</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="数字で見る">
 <div class="wrap">
