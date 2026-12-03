@@ -182,6 +182,9 @@ struct Bench {
 #endif
     // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
     WalkBar walkBar; WalkTimeOfDay timeOfDay; Clock::time_point lastBar{};
+    // Preserve the current time-of-day density separately from the camera-dependent fade.
+    float enclosedCellCeiling=0, enclosedCellFade=0;
+    float volumeDensity=0, volumeFadeStart=0, volumeFadeEnd=0, volumeAboveScale=1;
     VolumetricLight baseVolume; PhysicalSkySettings baseSky; render::float3 clearColor{.1f,.15f,.23f};
     // ---- HOOK (tree growth/death timeline, branch museum/trees, apps/renderbench/WalkTree.h) ----
     // The tree owner calls registerTreeAge(setAge, stages, initialAge) once (after or before init):
@@ -342,7 +345,7 @@ struct Bench {
         l.sunDir=s.sunDirection;l.sunColor=s.sunColor;l.sunIntensity=s.sunIntensity;l.skyColor=s.skyColor;l.groundColor=s.groundColor;l.fogColor=s.fogColor;
         renderer.lights.setNightGlow(s.nightGlow);clearColor=s.clearColor;
         auto sky=baseSky;sky.sunRadiance=s.skySunRadiance;sky.coverage=s.skyCoverage;sky.haze=s.skyHaze;post.setPhysicalSky(sky);
-        auto volume=baseVolume;volume.density=s.volumeDensity;volume.tint=s.volumeTint;volume.ambient=s.volumeAmbient;screen.setVolumetricLight(volume);
+        auto volume=baseVolume;volumeDensity=volume.density=s.volumeDensity;volume.tint=s.volumeTint;volume.ambient=s.volumeAmbient;screen.setVolumetricLight(volume);
     }
     Json timeOfDayData() const {
         Json data=config["walk"]["timeOfDay"];
@@ -980,6 +983,13 @@ struct Bench {
         forwardMovingPointLights=config.getBool("forwardMovingPointLights",false);
         if(forwardMovingPointLights && (config.has("luma") || config.getBool("staticPointLightGrid",false)))
             throw std::runtime_error("forwardMovingPointLights requires the forward lighting path");
+        if(config.has("enclosedLightCells")){
+            const auto& bounds=config["enclosedLightCells"];
+            enclosedCellCeiling=float(bounds["ceiling"].toDouble());
+            enclosedCellFade=float(bounds["fade"].toDouble());
+            if(!std::isfinite(enclosedCellCeiling)||!std::isfinite(enclosedCellFade)||enclosedCellFade<=0)
+                throw std::runtime_error("enclosedLightCells requires a finite ceiling and positive fade");
+        }
         movingLights.clear();
         if(config["movingLights"].isArray()){
             std::set<uint32_t> spaces;
@@ -1219,7 +1229,7 @@ struct Bench {
                     gi.set(k,v);}
                 view.set("probeGI",gi);}
             else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize"||key=="sunShadowCascadeRefresh")view.set(key,value);
-            else if(key=="lod"||key=="culling"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
+            else if(key=="lod"||key=="culling"||key=="waterReflections"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
             else throw std::runtime_error("look: unknown key "+key);
         }
         const auto& gi=view["probeGI"];
@@ -1295,10 +1305,21 @@ struct Bench {
             if(!std::isfinite(light.density)||light.density<0||light.density>1||!std::isfinite(light.anisotropy)||std::abs(light.anisotropy)>.95f||
                !std::isfinite(light.maxDistance)||light.maxDistance<=0||light.maxDistance>1000||light.steps<4||light.steps>32||light.tint.x<0||light.tint.y<0||light.tint.z<0)
                 throw std::runtime_error("volumetricLight: density 0..1, anisotropy -.95...95, maxDistance 0..1000, steps 4..32, tint >= 0");
+            if(v.has("altitudeFade")){
+                const auto& fade=v["altitudeFade"];
+                volumeFadeStart=float(fade["start"].toDouble(0));
+                volumeFadeEnd=float(fade["end"].toDouble(0));
+                volumeAboveScale=float(fade["scale"].toDouble(1));
+                if(!std::isfinite(volumeFadeStart)||!std::isfinite(volumeFadeEnd)||volumeFadeEnd<=volumeFadeStart||
+                   !std::isfinite(volumeAboveScale)||volumeAboveScale<0||volumeAboveScale>1)
+                    throw std::runtime_error("volumetricLight.altitudeFade requires start < end and scale in [0,1]");
+            }
             screen.setVolumetricLight(light);
         }
         post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
-        baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
+        baseSky=post.physicalSky();baseVolume=screen.volumetricLight();volumeDensity=baseVolume.density;
+        if(config["look"].has("waterReflections"))
+            renderer.lights.setWaterReflections(config["look"].getBool("waterReflections",true));
         loadTourLighting();
         clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
         if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
@@ -1467,12 +1488,17 @@ struct Bench {
     void publishMovingLights(gfx::Device& d,const Camera& camera,float seconds) {
         if(!movingLightTotal())return;
         movingFrame.clear();movingHalos.clear();
+        // A resident cell can be in the frustum but hidden under an opaque roof.
+        // Keep unscoped sources (e.g. an open staircase) independent of this bound.
+        const float cellVisibility=enclosedCellFade>0 ?
+            1.f-std::clamp((camera.eye().y-enclosedCellCeiling)/enclosedCellFade,0.f,1.f):1.f;
         publishVividStudioLights(camera);
         for(const auto& ml:movingLights){
         if(!ml.count())continue;
-        float level=1;
+        float level=ml.cellId.empty()?1.f:cellVisibility;
+        if(level<=0)continue;
         if(!ml.switchId.empty())
-            for(const auto& sw:switches.items)if(sw.id==ml.switchId)level=WalkSwitches::shaped(sw.level);
+            for(const auto& sw:switches.items)if(sw.id==ml.switchId)level*=WalkSwitches::shaped(sw.level);
         if(!ml.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
             if(const auto* c=streaming.cells.find(ml.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
         if(ml.hasRegion) {
@@ -1832,6 +1858,12 @@ struct Bench {
             const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
             renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
+        }
+        if(volumeFadeEnd>volumeFadeStart){
+            const float t=std::clamp((camera.eye().y-volumeFadeStart)/(volumeFadeEnd-volumeFadeStart),0.f,1.f);
+            auto light=screen.volumetricLight();
+            light.density=volumeDensity*(1.f+(volumeAboveScale-1.f)*t*t*(3.f-2.f*t));
+            screen.setVolumetricLight(light);
         }
         water.configure(config);
         water.prepare(d,camera.eye());

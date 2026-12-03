@@ -220,3 +220,5 @@ Stage ca33a586d0324bcdbea10ed97c31fb1308f17c21. docs/agents/feature-policy.json,
 WebKit Retina regression in progress. Published WebGL 2 walk lost context in frame warmup at 4036x2472 on a 2018x1236 CSS viewport. Check cold and repeat launches, focus and loss handling.
 
 Stage 6766377337f58e8881fa14a1cdceb9e1956e5388. apps/renderbench/main.cpp, engine/platform/web/PlatformWeb.cpp, engine/render/Renderer3DModels.cpp, tests/render/museum_retina_browser.cjs. The 15s WebKit timeout persisted at 960x540 and cleared on the colour-only MACRO route, with authored geometry and PBR retained. Opt-in web buffer budget 1440000 pixels for museum. Focus check and promise handling for pointer lock. KINGSTON web-build aiverse_renderbench passed. Playwright regression on site preview 2018x1236 DPR2 reached a healthy interactive frame on cold and repeat (WebKit 52543/47048ms, Chrome 65802/64928ms). No device Safari test. Public verification next.
+
+Roof coast in progress. Compare two fixed Metal roof views and entry cost with bounded TerraWeave woodland, rocky islands and a NEREID ocean.

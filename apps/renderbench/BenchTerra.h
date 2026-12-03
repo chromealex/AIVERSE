@@ -121,7 +121,15 @@ struct BenchTerra {
         forest = world::forestSceneFromManifest(t, read);
         horizon = world::horizonSceneFromManifest(t, forest.get(), read);
         const auto height = [land](int64_t x, int64_t z) { return land->heightCm(x, z); };
-        if(forest) forest->setLandscapeSources(height, nullptr);
+        if(forest) {
+            forest->setLandscapeSources(height, nullptr);
+            // Scatter uses the biome terrain before the authored near-ground heights are applied.
+            // Reject submerged roots on the worker after the final height has been sampled.
+            if(t.has("treeLineMinCm")) {
+                const auto minimum = t.getInt("treeLineMinCm");
+                forest->setPlacementFilter([minimum](const auto& tree) { return tree.heightCm >= minimum; });
+            }
+        }
         if(horizon) {
             auto s = std::make_shared<terraweave::HorizonSurfaceSources>();
             s->heightAtCm = height;

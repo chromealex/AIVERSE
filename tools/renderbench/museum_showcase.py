@@ -583,27 +583,30 @@ def terra_ground_material():
     return {"graph": "terra-ground-graph.json"}
 
 
+SEA_LEVEL = -3.5
+
+
+def ocean_recipe():
+    return {"surfaces": [{
+        "id": 1, "kind": "ocean", "shape": "infinite", "surfaceY": SEA_LEVEL, "bottomY": -200,
+        "oceanLod": "rings", "oceanPatchRadius": 6000, "oceanInnerCell": 4, "oceanInnerCells": 16,
+        "lod": "medium", "rippleTileGrid": 4,
+        "style": {"deepColor": [0.025, 0.24, 0.34], "absorption": 0.35, "depthTint": 0.8, "opacity": 0.94}
+    }]}
+
+
 def terra_recipe():
-    """Scene "terra" (apps/renderbench/BenchTerra.h, engine TerraWeave forest + Horizon): individual Arbor trees
-    around the observer, Horizon HLOD canopy and far terrain to ~6 km, and a ring of alpine massifs 1.3-5.5 km
-    out beyond the museum meadow (owner 2026-11-30: detailed mountains with forest to the horizon)."""
-    rng = np.random.default_rng(1130)
+    """Staggered rock formations with open sea between them, all on one submerged terrain."""
     peaks = []
-    # Coherent ranges, not scattered cones (owner 2026-11-30: "the mountains are crooked"): three chains of
-    # overlapping massifs along arcs, spaced ~0.65 radius so their crests merge into continuous ridgelines, no
-    # shear, heights rising smoothly towards each chain's middle (engine limits: radius <= 1 km, height <= 1 km).
-    for (a0, a1, d, n, h0, h1, rad) in ((-0.35, 1.25, 1700, 9, 380, 760, 900), (1.9, 3.5, 2300, 9, 520, 940, 1000),
-                                        (3.9, 5.6, 3100, 10, 600, 990, 1000)):
-        for k in range(n):
-            t = k / (n - 1)
-            a = a0 + (a1 - a0) * t
-            dd = d + rng.uniform(-150, 150)
-            hh = h0 + (h1 - h0) * math.sin(math.pi * t) + rng.uniform(-40, 40)
-            peaks.append({"xCm": int(math.cos(a) * dd * 100), "zCm": int(math.sin(a) * dd * 100),
-                          "radiusXcm": int(rad * rng.uniform(0.85, 1.0) * 100), "radiusZcm": int(rad * rng.uniform(0.85, 1.0) * 100),
-                          "heightCm": int(min(hh, 990) * 100), "shearPermille": 0,
-                          "morphology": "ridged_massif" if k % 2 else "cragged_massif"})
-    # Mixed broadleaf forest with pines (owner 2026-11-30: "the forest is ugly" - spruce cones dominated).
+    for x, z, rx, rz, height in (
+        (-340, -740, 225, 160, 175), (-220, -770, 145, 118, 108), (360, -1020, 265, 175, 230),
+        (530, -960, 180, 120, 135), (495, -230, 95, 82, 78), (820, 285, 188, 250, 215),
+        (870, 445, 155, 185, 128), (250, 860, 200, 150, 135), (-475, 675, 230, 165, 170),
+        (-580, 615, 155, 120, 90), (-990, -125, 190, 280, 255), (-945, 50, 145, 170, 120)
+    ):
+        peaks.append({"xCm": x * 100, "zCm": z * 100, "radiusXcm": rx * 100, "radiusZcm": rz * 100,
+                      "heightCm": height * 100, "shearPermille": 0,
+                      "morphology": "cragged_massif" if height > 130 else "ridged_massif"})
     species = [{"id": 1, "preset": "oak", "weight": 3}, {"id": 2, "preset": "birch", "weight": 3},
                {"id": 3, "preset": "maple", "weight": 2}, {"id": 4, "preset": "pine", "weight": 2},
                {"id": 5, "preset": "spruce", "weight": 1}]
@@ -612,30 +615,22 @@ def terra_recipe():
         sp["maxSlopePermille"] = 700
     return {
         "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
-        "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
-        "peaks": peaks, "blendM": 700,
+        "terrain": {"seed": 31, "baseHeightCm": -2700, "reliefCm": 850, "basePeriodCm": 17000, "octaves": 5},
+        "peaks": peaks, "blendM": 75,
         # Inside the drum (atrium, ramp, halls' doors) the landscape is never visible: not submitted at all
         # (terra-9: +40 M triangles and ~2x GPU in indoor views). Closed halls come from interiorVolumes.
         "hiddenInside": [{"center": [0.0, 0.0], "radius": round(A.R_W, 3), "y": [-2.0, round(A.ROOF_TOP - 0.4, 3)]}],
-        "horizonCanopy": False,      # flat canopy cards read as dark blotches on the slopes (terra-7/8)
-        # Detailed ground (engine terrain patches + LOD): 8 m grid out to 3 km, then Horizon to ~6 km.
-        "terrainTiles": {"cellM": 512, "resolution": 65, "extentM": 3072},
+        "terrainTiles": {"cellM": 224, "resolution": 65, "extentM": 1344},
         "material": terra_ground_material(),
+        "treeLineMinCm": int((SEA_LEVEL + 1.5) * 100),
+        "canopyShadow": {"heightM": 0, "radiusM": 132},
         "terraweaveForest": {
-            "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
-            # A real forest up to the museum (owner 2026-11-30: "the forest is only somewhere in the background"):
-            # dense stand, 128 m chunks streamed 4 rings out (~580 m), full detail to 120 m.
-            "spacingCm": 480, "densityPermille": 900, "chunkSizeCm": 12800, "radiusChunks": 4, "maxResidentChunks": 96,
-            # Full-detail trees to 120 m (fewer trees, all of them real), impostors only at the far edge.
-            "highRangeCm": 8000, "mediumRangeCm": 20000, "lowRangeCm": 38000, "cullRangeCm": 56000,
-            "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
-            # The museum, its plaza and the dark-room / light-corridor wings stay clear.
-            # Only the museum, its plaza, halls and wings stay clear; the forest starts right behind them.
+            "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": int(SEA_LEVEL * 100),
+            "spacingCm": 780, "densityPermille": 560, "chunkSizeCm": 6400, "radiusChunks": 2, "maxResidentChunks": 32,
+            "highRangeCm": 3000, "mediumRangeCm": 14200, "lowRangeCm": 15000, "cullRangeCm": 16000,
+            "farDensityPermille": 650, "impostorBlendWidthCm": 800, "treeGeometry": "merged",
             "exclusions": [[-6400, -6400, 6400, 6400], [2100, -700, 7300, 700]],   # + the light corridor wing
             "botanicalTextures": "terra/textures", "species": species},
-        "terraweaveHorizon": {
-            "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
-            "closeForestEndCm": 56000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
     }
 
 
@@ -806,10 +801,10 @@ def build(with_strata=True):
                      "The 16 central lamps cast shadows."], (255, 120, 40)),
         "darkroom": ("Dark Room", ["Step inside and give your eyes a few seconds to adjust.", "As exposure changes, dim details emerge.",
                      "The atrium will look bright when you step back out."], (150, 150, 170)),
-        "roofexit": ("Roof Access", ["Take the stairs to the roof above the atrium.", "See the physical sky, clouds and sun,",
-                     "with hills stretching to the horizon."], (120, 190, 240)),
+        "roofexit": ("Roof Access", ["Take the stairs to the roof above the atrium.", "Look past the coastal trees to see",
+                     "rocky islands rising from the ocean."], (120, 190, 240)),
         "sky": ("Rooftop Sky", ["PRISMA renders the sky and clouds.", "Look through the oculus into the atrium below.",
-                "The plateau and hills stretch to the horizon."], (120, 190, 240)),
+                "NEREID renders the ocean around the islands."], (120, 190, 240)),
         "welcome": ("AIVERSE Museum", ["Click to capture the mouse. Use WASD to walk.", "Hold Shift to run. Press Space to jump.",
                     "F to fly, E/Q to rise or descend, Esc to release."], (240, 240, 240)),
     }
@@ -1193,7 +1188,7 @@ def build(with_strata=True):
             if e.get("model") == "detail.gltf" and e.get("node") in moved:
                 e["model"] = moved[e["node"]]
     tris_detail = detail.write(OUT / "detail.gltf")
-    # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
+    # Surroundings: paved plaza and meadow down to the water (draw-only, not collision).
     land = Scene()
     plaza, meadow = A.landscape()
     land.add("Plaza", plaza, M(land, "paving"))
@@ -1316,13 +1311,11 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
-        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 9000,     # far: the Horizon mountains (terra) reach ~6 km
+        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 2200,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
         "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
-        # Aerial perspective (exp(-d * density)): ~10 % at 400 m, ~45 % at 2.5 km, ~75 % at 6 km: the
-        # mountain ranges layer into the haze instead of vanishing behind a 400 m wall of fog.
-        "fogDensity": 0.00024, "fogColor": [0.74, 0.8, 0.88],
+        "fogDensity": 0.00010, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
@@ -1333,6 +1326,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # Streamed virtual texture (engine ModelVirtualTextureStreaming): the 2048x4096 teak leaves stream as 128 px
         # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
         "terra": terra_recipe(),
+        "nereidWater": ocean_recipe(),
+        "enclosedLightCells": {"ceiling": max(f + h for f, h in zip(A.HALL_FLOORS, A.HALL_HEIGHT)), "fade": 0.7},
         "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
                             # 136 = 128 px interior + 2 x 4 gutter: the 2048 x 4096 leaves are exactly 16 x 32 pages (an
                             # interior that does not divide the image left a padded last column: streaked bars).
@@ -1357,13 +1352,14 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
         "volumetricLight": {"enabled": True, "density": 0.05, "anisotropy": 0.65, "maxDistance": 45, "steps": 28,
-                            # ambientStart 30: the sky-lit haze is aerial perspective over the landscape; inside a
+                            # ambientStart 85: the sky-lit haze is aerial perspective over the landscape; inside a
                             # room (all under 30 m deep from the eye) it was a grey veil that eye adaptation lifted
                             # (the dark room looked foggy, not dark).
-                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
-                            "ambientStart": 30},
-        # Far sun cascade re-rendered every 4th frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
-        "look": {"shadowSoftness": 0.09, "shadowMapSize": 4096, "sunShadowCascade": 1000, "sunShadowCascadeRefresh": 4},
+                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.00012,
+                            "ambientStart": 85,
+                            "altitudeFade": {"start": A.ROOF_TOP - 1.8, "end": A.ROOF_TOP + 1.1, "scale": 0.024}},
+        # Far sun cascade re-rendered every other frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
+        "look": {"waterReflections": False, "shadowSoftness": 0.09, "shadowMapSize": 4096, "sunShadowCascade": 420, "sunShadowCascadeRefresh": 2},
         "postfx": {
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},

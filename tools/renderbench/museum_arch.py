@@ -727,18 +727,16 @@ def dark_room():
 # ----------------------------------------------------------------------------------- outside
 
 def landscape(radius=360.0, seed=3):
-    """Plaza (paving, flat) around the museum and meadow hills out to the horizon ring. The far
-    ring rises 20-45 m so the horizon is land, not void (walk zFar is 400 m). Vertex colours tint
-    the meadow (greener near, hazier far). Returns (plaza, meadow)."""
+    """Level plaza and coastal meadow descending to the submerged TerraWeave seam."""
     rng = np.random.default_rng(seed)
     waves = [(rng.uniform(0, TAU), rng.integers(2, 9), rng.uniform(0.3, 1.0)) for _ in range(6)]
     def hill(r, a):
-        t = min(max((r - 70) / 200, 0), 1)
-        t = t * t * (3 - 2 * t)
         t2 = min(max((r - 35) / 40, 0), 1)
         w = sum(amp * math.sin(k * a + ph) for ph, k, amp in waves) / 3.0
         flat = _flat_mask(r * math.cos(a), r * math.sin(a))      # level ground under the light corridor
-        return GROUND_Y + flat * (t * (22 + 14 * w) + t2 * 0.6 * math.sin(r * 0.05 + a * 3))
+        shore = min(max((r - 88 - 17 * w) / 100, 0), 1)
+        drop = 27 * shore * shore * (3 - 2 * shore)
+        return GROUND_Y + flat * (t2 * 0.6 * math.sin(r * 0.05 + a * 3) - drop)
     landscape.hill = hill          # the same ground for hosts that continue it (museum_showcase: terra near ground)
     plaza, meadow = Tris(), Tris()
     P0 = 30.0
