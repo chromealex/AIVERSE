@@ -71,3 +71,11 @@ on M3 Ultra, including the pooled indirect submission check.
 
 Next step is strict feature review, including platform, performance and
 publishing evidence. Mac quick alone does not establish release readiness.
+
+## Main sync d1f46f7b2349d80309bbd132fb26409fbae8de1d
+
+Mac quick against e9002c897 passed 622 tests, 6 skipped, no failures.
+Web job 144585838830 rejected the signed count_if result compared with an
+unsigned variant budget in engine/render/Renderer3DModels.cpp:733. Use the
+non-negative container size type for this comparison and repeat Mac quick.
+Android SDK plugin job 144585838781 reported runner shutdown.

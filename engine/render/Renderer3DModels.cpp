@@ -729,8 +729,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
 
     // Count failed variants too: no unbounded retry or graph-specialized
     // native PSO growth within the existing fenced program generation.
-    if(surfaceRay&&std::count_if(modelPipes_.begin(),modelPipes_.end(),
-       [](const auto& entry){return bool(entry.first.surfaceRay);})>=macro::maxSurfaceRayNativeVariants)return {};
+    if(surfaceRay&&static_cast<size_t>(std::count_if(modelPipes_.begin(),modelPipes_.end(),
+       [](const auto& entry){return bool(entry.first.surfaceRay);}))>=macro::maxSurfaceRayNativeVariants)return {};
     for (auto it=pendingModelPipes_.begin();it!=pendingModelPipes_.end();++it) if(it->first==pkey) {
         gfx::PipelineHandle result;
         if (!it->second(result)) { warmingPending_=true; return {}; }
