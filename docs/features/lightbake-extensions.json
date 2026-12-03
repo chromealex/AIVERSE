@@ -24,6 +24,8 @@
     "docs/LumaWeaveMobileHybridAoIntegrationGate.md",
     "docs/LumaWeaveMobileHybridAoNativeOpaque.md",
     "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-extensions-initial.md",
+    "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md",
     "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
     "docs/agent-handoffs/lightbake-public-docs-2026-12-03.md",
     "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
@@ -60,6 +62,8 @@
     "docs/es/overview.md",
     "docs/evidence/lightbake-extensions-20261203.json",
     "docs/evidence/lightbake-extensions-20261203.log.txt",
+    "docs/evidence/lightbake-footer-20261203.json",
+    "docs/evidence/lightbake-footer-20261203.log.txt",
     "docs/evidence/lightbake-integration-20261203.json",
     "docs/evidence/lightbake-integration-20261203.log.txt",
     "docs/evidence/lightbake-planets-20261203.json",
@@ -255,7 +259,8 @@
       "note": "Measured atlas storage and one-thread CPU cost with both settings. Indirect map pixel storage doubles only when direction data is requested. No frame-rate claim.",
       "evidence": [
         "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
-        "engine/bake/Baker.cpp"
+        "engine/bake/Baker.cpp",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
       ]
     },
     "platforms": {
@@ -290,10 +295,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Replayed focused tests after main sync. Four native CTests passed in the source stage.",
+      "note": "Final merged-tree Mac quick passed. 587 passed, 6 skipped, 0 failed. Focused replay includes 178 bake checks, 48 shader variants, planet geometry and nine-language footer tests.",
       "evidence": [
-        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
-        "docs/evidence/lightbake-integration-20261203.json"
+        "docs/evidence/lightbake-footer-20261203.json",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
       ]
     },
     "handoff": {
@@ -302,7 +307,8 @@
       "evidence": [
         "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
         "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
-        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md"
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
       ]
     },
     "documentation": {
@@ -343,6 +349,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/lightbake-integration-20261203.json"
+    "docs/evidence/lightbake-footer-20261203.json"
   ]
 }
