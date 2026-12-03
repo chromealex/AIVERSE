@@ -13,7 +13,9 @@
     "tests/splash/boot_steps.cpp",
     "third_party/miniaudio/miniaudio.h",
     "third_party/miniaudio/README.md",
-    "third_party/notices.json"
+    "third_party/notices.json",
+    "engine/view/game/GameView.cpp",
+    "tests/deferred_loading.cpp"
   ],
   "traits": {
     "editable": false,
@@ -23,8 +25,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Boot and splash reset on reuse. GL terrain variants require successful links before publication. Non-streaming Web maps submit model warmups while loading. Mobile Web uses a short-side limit. Handle a pending browser audio resume when GPU recovery closes the old device.",
+      "status": "not_run",
+      "note": "Reproduce and correct stale device ownership after successful GameView teardown while retaining the live-device and failed-idle guards.",
       "evidence": [
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
