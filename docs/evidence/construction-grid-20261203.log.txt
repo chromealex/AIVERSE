@@ -1,0 +1,22 @@
+[ OK ] construction_shared_grid_preview
+
+71 checks, 0 failed
+[ OK ] construction_recheck_after_preview
+
+4 checks, 0 failed
+[ OK ] construction_demo_placement
+
+10 checks, 0 failed
+[ OK ] aiverse_build_structure
+
+2 checks, 0 failed
+Gameplay configuration generation: OK
+Validated 162 catalog entries
+.s..
+----------------------------------------------------------------------
+Ran 4 tests in 19.811s
+
+OK (skipped=1)
+Validated 309 skills and isolated library mappings
+0 error(s), 0 warning(s)
+112 entries, 0 errors

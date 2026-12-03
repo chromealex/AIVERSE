@@ -1,0 +1,5 @@
+# Recovery verification, 2026-12-03
+
+Studio, codex/roadmap-integration-dec03 at 25399d138bc1ada4f02e626a55c04cec5e6e286d. Initial strict check failed on a duplicate studio-linked-asset-mcp mapping and missing integration names. Retained studio-document-history as the unique existing owner. Registered the recovery test under studio-recovery-storage-quota, including asset history and quota operations. No runtime or compatibility change.
+
+Changed docs/agents/feature-policy.json and renamed docs/features/studio-linked-asset-mcp.json to docs/features/studio-recovery-storage-quota.json. Updated that manifest and docs/features/construction-shared-preview.json to reference docs/evidence/recovery-integrated-20261203.json and its .log.txt. Repeated 87 checks, gameplay and Studio session, registry, library, skill and site checks successfully. One optional gameplay tools test skipped. Client frame target linked. Next verify strict compliance and Mac quick on this tree before integration. See roadmap-integration-2026-12-03.md for GPU and web evidence.

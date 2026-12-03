@@ -14,6 +14,21 @@
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
   "webDemos": {
+    "construction-preview": {
+      "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
+      "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
+      "favicon-32.png": "3af294b47b560ef72ab5456676e8897feb3ec03d12548384c34eba8dc30c4302",
+      "favicon.ico": "ce2410dc2b4d09ec9451b313b2ad8bc625a23751fce0f875003ac9ea44bbde68",
+      "icons/icon-192.png": "4be172452ba473a21db1455ebcf143b68690beda08c494f99f43f71f73b912fb",
+      "icons/icon-512.png": "8064f684d1cb4960fcde904cb32a094b3e51c823436dd501e932be92de3ed316",
+      "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
+      "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
+      "index.data": "4c9f15c9bc86f188db1091268d5c1a95a124f3ba79f261e271e6e799ecd3c739",
+      "index.html": "ae2c37b332772a1ba1d92f219e85b92071d31cee3c28d72ee5217e0f8f1a4791",
+      "index.js": "10e5154df1559b2757a7b9ea0e603a6d2a910f89990d3089607301bb36de60d2",
+      "index.wasm": "b1c67cc01c9264e7f3e86c79c342767ad4413ae13d61094a2c01bff6a889a5b4",
+      "manifest.webmanifest": "76c529385f295bd47cb02574734f979a2cc1703f8d71b8a5eb6c058a11002762"
+    },
     "engine-splash": {
       "index.html": "f00c93879ad8908a492dfbf99622a394dc932dab6c0cae4b63a15d2800c17c45",
       "index.js": "bc9c91007794d48318d708ca1dc9e89b20e77b84f9777044376798944b1f43e0",
