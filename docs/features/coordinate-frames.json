@@ -12,6 +12,8 @@
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
     "docs/evidence/coordinate-frames-mac.json",
     "docs/evidence/coordinate-frames-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
@@ -137,7 +139,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS.",
+      "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS.",
       "evidence": [
         "tests/coordinate_frames_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -148,7 +150,8 @@
         "docs/evidence/medical-viewer-mac.log.txt",
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
         "docs/evidence/medical-plugin-mac.log.txt",
-        "docs/evidence/studio-plugin-manager-mac.log.txt"
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -182,6 +185,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-manager-mac.json"
+    "docs/evidence/medical-motion-mac.json"
   ]
 }

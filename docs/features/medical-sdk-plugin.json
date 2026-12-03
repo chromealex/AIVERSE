@@ -35,6 +35,8 @@
     "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
     "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
     "docs/devlog/systems.json",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-plugin-host.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
@@ -206,13 +208,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits. Rechecked with Studio plugin management on macOS.",
+      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS.",
       "evidence": [
         "tests/medical_plugin.py",
         "apps/studio-web/tests/medicalPlugin.tsx",
         "docs/evidence/medical-plugin-mac.log.txt",
         "docs/evidence/medical-plugin-host.txt",
-        "docs/evidence/studio-plugin-manager-mac.log.txt"
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -258,6 +261,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-manager-mac.json"
+    "docs/evidence/medical-motion-mac.json"
   ]
 }

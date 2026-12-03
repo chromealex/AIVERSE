@@ -3,9 +3,70 @@
   "id": "kinetica",
   "owner": "vivid",
   "changed_paths": [
-    "tools/medical-sdk/Motion.h",
+    "CMakeLists.txt",
+    "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/studio-web/src/medical-sdk/MotionLab.css",
+    "apps/studio-web/src/medical-sdk/MotionLab.tsx",
+    "apps/studio-web/src/medical-sdk/entry.tsx",
+    "apps/studio-web/src/panels/AnatomySurfaces.ts",
+    "apps/studio-web/src/panels/TimeSeriesView.tsx",
+    "apps/studio-web/tests/motionLab.tsx",
+    "docs/agent-handoffs/medical-motion.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-build-medical-sdk-plugin.json",
+    "docs/devlog/entries/2026-12-03-vivid-medical-motion.json",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-mobile.png",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-site.png",
+    "docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/medical-motion-host.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/medical-motion.md",
+    "docs/medical-motion.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-plugin.md",
+    "engine/core/PhysicalUnits.h",
+    "site/manifest.json",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tests/modeling/medical_motion.cpp",
+    "tests/physical_units_test.cpp",
+    "tests/studio_plugin_site.py",
     "tools/medical-sdk/Motion.cpp",
-    "apps/studio-web/src/medical-sdk/MotionLab.tsx"
+    "tools/medical-sdk/Motion.h",
+    "tools/medical-sdk/Sensors.cpp",
+    "tools/medical-sdk/catalog.json",
+    "tools/medical-sdk/package.py",
+    "tools/site/render.py"
   ],
   "traits": {
     "editable": true,
@@ -15,94 +76,158 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "kinetica in the optional recorded-session workflow. Physical instruments unverified.",
+      "evidence": [
+        "tools/medical-sdk/Motion.h",
+        "tools/medical-sdk/Motion.cpp",
+        "tools/medical-sdk/Sensors.cpp",
+        "apps/studio-web/src/medical-sdk/MotionLab.tsx",
+        "docs/evidence/medical-motion-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "One recording, shared units and time series, MotionWeave and atlas transforms. No new simulation authority.",
+      "evidence": [
+        "tools/medical-sdk/Motion.h",
+        "tools/medical-sdk/Motion.cpp",
+        "tools/medical-sdk/Sensors.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Capture decoded input and analyze sessions.",
+      "evidence": [
+        "tools/medical-sdk/Motion.h",
+        "tools/medical-sdk/Motion.cpp",
+        "tools/medical-sdk/Sensors.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling workflow describes data and limitations.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-motion-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing preview operation accepts motion sessions.",
+      "evidence": [
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/medical-motion-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Clinical Workspace in the optional Modeling panel.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/MotionLab.tsx",
+        "apps/studio-web/tests/motionLab.tsx",
+        "docs/evidence/medical-motion-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tracking settings, kinetics, synchronization and session details.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/MotionLab.tsx",
+        "docs/evidence/medical-motion-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local JSON export, import, merge and calibration history.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/MotionLab.tsx",
+        "apps/studio-web/tests/motionLab.tsx",
+        "tools/medical-sdk/Motion.cpp",
+        "tests/modeling/medical_motion.cpp",
+        "docs/evidence/medical-motion-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
+      "status": "not_applicable",
+      "note": "Recording analysis does not edit the project graph.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded sessions, measured replay and analysis in WKWebView. No hardware latency claim.",
+      "evidence": [
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-motion-host.txt",
+        "tools/medical-sdk/Motion.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 plugin, WKWebView and Chrome. No physical device validation.",
+      "evidence": [
+        "docs/evidence/medical-motion-host.txt",
+        "docs/evidence/medical-motion-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional CMake targets with existing native and Studio owners.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/medical-sdk/Motion.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deterministic replay and MCP checks.",
+      "evidence": [
+        "tests/modeling/medical_motion.cpp",
+        "docs/evidence/medical-motion-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Virtual source and sample input.",
+      "evidence": [
+        "docs/medical-motion.md",
+        "docs/handoff/studio-html5/medical-motion.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation.",
+      "evidence": [
+        "tests/modeling/medical_motion.cpp",
+        "apps/studio-web/tests/motionLab.tsx",
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-motion-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, changed paths, results, limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/medical-motion.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Input schema, panel controls and acceptance limits.",
+      "evidence": [
+        "docs/medical-motion.md",
+        "docs/handoff/studio-html5/medical-motion.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Verification follows implementation of all five motion capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Localized plugin catalog and actual WebGL capture. Site deployment belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-medical-motion.json",
+        "docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
@@ -119,5 +244,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/medical-motion-mac.json"
+  ]
 }

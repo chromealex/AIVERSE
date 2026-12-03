@@ -35,6 +35,8 @@
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
     "docs/evidence/anatomy-atlas-mac.json",
     "docs/evidence/anatomy-atlas-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/studio-plugin-manager-mac.json",
@@ -220,7 +222,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
@@ -229,7 +231,8 @@
         "tests/modeling/anatomy_atlas_mcp.py",
         "apps/studio-web/tests/anatomyAtlas.ts",
         "docs/evidence/medical-plugin-mac.log.txt",
-        "docs/evidence/studio-plugin-manager-mac.log.txt"
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -276,6 +279,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-manager-mac.json"
+    "docs/evidence/medical-motion-mac.json"
   ]
 }
