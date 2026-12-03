@@ -19,6 +19,9 @@
     "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
     "docs/devlog/media/2026-12-03-physics-time-series/series.png",
     "docs/devlog/systems.json",
+    "docs/evidence/time-series-mac.json",
+    "docs/evidence/time-series-mac.log.txt",
+    "docs/evidence/time-series-wkwebview.txt",
     "docs/features/time-series.json",
     "docs/handoff/studio-html5/time-series.md",
     "docs/medical-sdk-plan.md",
@@ -37,94 +40,158 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Clock offsets, variable rates, recorded and interpolated values, explicit and implicit gaps, replay and lossless exchange.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Caller-owned recording, no simulation clock or hidden state. Both clients use one read-only C++ projection.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "apps/studio-web/src/panels/TimeSeriesView.tsx"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compiled Recording::add, record, replay, encode and restore, Channel::at and quality states.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The existing math skill links to a native recording recipe. Skill routing and catalogs passed.",
+      "evidence": [
+        "skills/core/aiverse-math/SKILL.md",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Built tools/list and mcp_registry matched. Stdio calls verified replay, precise strings, invalid input and repeatability.",
+      "evidence": [
+        "apps/editor/core/Workspace.cpp",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "tests/time_series_mcp.py",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Simulation Profiler calls studio.op. Native session verified projection, no mutation and stale project refusal. Browser component replay checked against native output. Native macOS WKWebView development harness passed playback, gap and rewind.",
+      "evidence": [
+        "apps/studio-web/src/panels/TimeSeriesView.tsx",
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/evidence/time-series-mac.log.txt",
+        "docs/evidence/time-series-wkwebview.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Read-only channel values belong to the profiler. No scene component or editable inspector field.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "AITS1 round trips through 65536 samples, preserves large raw integers and rejects invalid imports transactionally.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Synchronized signal plots are read-only time charts without an editable node graph.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU-only binary search per channel. Full 65536 sample import/export exercised. UI projection bounded to 8192 readings, 2048 timestamps, 64 KiB source.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 AppleClang Debug and optimized UBSan, Chrome, StudioSession and Vite passed. Other platforms untested. Native macOS WKWebView development harness passed playback, gap and rewind.",
+      "evidence": [
+        "docs/evidence/time-series-mac.log.txt",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/evidence/time-series-wkwebview.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses PhysicalUnits, FixedInterpolation and Studio UI. No new runtime dependency or unconditional engine package.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "CMakeLists.txt",
+        "apps/studio-web/src/panels/TimeSeriesView.tsx"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "C++ replay and standalone MCP both ran with no open project or render context.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "tests/time_series_mcp.py",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two-clock synthetic example in Simulation Profiler, import text and native usage in recording guide.",
+      "evidence": [
+        "apps/studio-web/src/panels/TimeSeriesView.tsx",
+        "docs/time-series.md",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "docs/evidence/time-series-mac.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA, scope, checks and integration limits recorded.",
+      "evidence": [
+        "docs/agent-handoffs/time-series-initial.md",
+        "docs/handoff/studio-html5/time-series.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide specifies clocks, units, recording limits, quality, canonical format and playback.",
+      "evidence": [
+        "docs/time-series.md",
+        "docs/medical-sdk-plan.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editor-only feature with bilingual devlog and real browser captures of the Studio component at two widths. No separate web game. Publication belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
+        "docs/devlog/entries/2026-12-03-physics-time-series.json"
+      ]
     }
   },
   "integrations": {
@@ -141,5 +208,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/time-series-mac.json"
+  ]
 }

@@ -29,7 +29,7 @@
       "evidence": [
         "engine/core/CoordinateFrames.h",
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "architecture": {
@@ -45,7 +45,7 @@
       "evidence": [
         "engine/core/CoordinateFrames.h",
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "skill": {
@@ -53,7 +53,7 @@
       "note": "Extended aiverse-math with world units, axes, history and failure handling. Catalog checks passed.",
       "evidence": [
         "skills/core/aiverse-math/SKILL.md",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "mcp": {
@@ -77,7 +77,7 @@
       "evidence": [
         "engine/core/CoordinateFrames.h",
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "graphs": {
@@ -91,14 +91,14 @@
       "evidence": [
         "engine/core/CoordinateFrames.h",
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "macOS arm64 Debug and optimized UBSan passed. Other platforms untested.",
       "evidence": [
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "dependencies": {
@@ -107,14 +107,14 @@
       "evidence": [
         "engine/core/CoordinateFrames.h",
         "CMakeLists.txt",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "Ran two native tests without a game client or GPU.",
       "evidence": [
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "examples": {
@@ -130,7 +130,7 @@
       "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials.",
       "evidence": [
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/coordinate-frames-mac.log.txt"
+        "docs/evidence/time-series-mac.log.txt"
       ]
     },
     "handoff": {
@@ -164,6 +164,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/coordinate-frames-mac.json"
+    "docs/evidence/time-series-mac.json"
   ]
 }

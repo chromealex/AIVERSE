@@ -1,0 +1,3 @@
+PASS WKWebView StudioSession discovery, load, two traces, playback gap and rewind
+2026-12-03 15:48:28.708 AiverseStudioHTML5[52983:2447049] [studio-web] top-level navigation finished: http://127.0.0.1:4173/
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
