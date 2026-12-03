@@ -1,0 +1,11 @@
+{
+  "sha": "e03f638c2deffbedad28788c5285d09258510804",
+  "argv": [
+    "python3.12",
+    "tools/site/build.py",
+    "check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/site-release-320.log.txt",
+  "sha256": "f6bc9b6b37ce59d3fdb7afb7479ef3b96dcf31bcc4a877e8c91e17343d577930"
+}
