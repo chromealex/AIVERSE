@@ -1,6 +1,9 @@
 {
   "schema": 1,
   "features": {
+    "checkpoint": {"requires": ["time-series"], "roadmap": {"system": "physics", "id": "checkpoint"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
+    "timebranch": {"requires": ["checkpoint"], "roadmap": {"system": "physics", "id": "timebranch"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
+    "debrief": {"requires": ["timebranch"], "roadmap": {"system": "physics", "id": "debrief"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
     "measure": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "measure"}, "api_paths": ["tools/modeling/Inspector.h"]},
     "section": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "section"}, "api_paths": ["tools/modeling/Inspector.h"]},
     "xray": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "xray"}, "api_paths": ["tools/modeling/Inspector.h"]},
