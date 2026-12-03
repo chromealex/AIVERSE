@@ -26,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Reproduce and correct stale device ownership after successful GameView teardown while retaining the live-device and failed-idle guards.",
+      "note": "Reproduce and correct stale device ownership after successful GameView teardown while retaining the live-device and failed-idle guards. Recovered device renders, but the old GL generation still issues invalid deletes on recovery. Retire it while the context is lost and suspend event delivery until reinitialization.",
       "evidence": [
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]

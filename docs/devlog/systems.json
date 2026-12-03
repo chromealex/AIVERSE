@@ -3936,8 +3936,8 @@
           "target": null,
           "title": "Восстановление WebGL и загрузка ландшафта",
           "titleEn": "WebGL recovery and terrain loading",
-          "text": "Повторная инициализация клиента и звука, проверка шейдеров и масштаб кадра на мобильных устройствах. Проверяем смену устройства после остановки представления.",
-          "textEn": "Restart the client and audio, verify terrain links and size the mobile framebuffer. Verify device replacement after view teardown."
+          "text": "Повторная инициализация клиента и звука, проверка шейдеров и масштаб кадра на мобильных устройствах. Проверяем смену устройства и освобождение ресурсов при потере контекста.",
+          "textEn": "Restart the client and audio, verify terrain links and size the mobile framebuffer. Verify device replacement after view teardown and loss-time retirement."
         },
         {
           "id": "web-touch-at-start",

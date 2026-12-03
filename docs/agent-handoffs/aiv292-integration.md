@@ -240,3 +240,6 @@ The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was inter
 
 ### Native MACRO opt-in
 017f08a8bf1d9ad2452c23916d5443fea9af8726 passed seven of nine opt-in Metal tests. docs/evidence/pr299-metal.json records failures of pooled CPU MDI and GPU ICB. AIVERSE_ICB_TRACE=1 and AIVERSE_ICB_PROFILE=1 identified a Metal compilation error in IcbPbrTextures. The far cascade at ID 48 precedes optional textures starting at 26. Preserve IDs and emit the far cascade last, then repeat both indirect draw paths.
+
+### Indirect shader correction
+91ef20510c67ee9df29e6d035f4c41255a17d63d moves the ID 48 declaration behind optional textures in engine/render/ModelShaders.h without changing binding IDs. tests/render/macro_appearance_shaders.cpp checks ordering against both low and high optional slots. Diff check passed. Native rebuild and MDI and ICB replays are pending.
