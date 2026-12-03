@@ -15,3 +15,18 @@ Built aiversemcp and aiverse_editor on Mac. The standalone registry audit matche
 
 ## Integration on 2026-12-03
 Stage 8485682277c0831b6503b2f1b4ddc73b3b46690e combines the museum, catalog and MCP authoring with main 41cf5f3b6. Add the standalone Metal comparison capture under tools/macro/showcase, separate from runtime rendering. Recheck merged Mac tests and shared API readiness.
+
+## 85de7ecb1bc9ae5b65598944e19885be9c1c10f5
+
+Combined code with main 41cf5f3b6961e56814f6cce23fdf9c6e32124e2a in PR #304.
+Mac quick results in docs/evidence/museum-dec03-mac-quick.json and its log.
+622 passed, 6 skipped, 0 failed. The offline tools/macro/showcase/capture.py
+smoke run with --frames 1 produced 17 frames verified by ffprobe at 1920x1080.
+The feature_api.py comparison against main for engine/render/GpuMaterialState.h
+and engine/render/graph/{TextureGraph,TextureGraphTemplates,TextureGraphGpu}.h
+reported three apparent removals in TextureGraphGpu. All three are instantiations
+of pointwiseExpression identified by absolute lambda locations. Comparing those
+signatures without locations left only the added metricHeightByte helper.
+This is a focused source check, not an ABI guarantee. The 24-manifest partial
+audit passed. Strict readiness remains blocked. Refresh dependency evidence
+and complete the outstanding platform and authoring checks before squash.
