@@ -58,7 +58,7 @@
         "max": 100
       },
       "view": {
-        "shape": "townhall"
+        "shape": "workshop"
       }
     }
   }
