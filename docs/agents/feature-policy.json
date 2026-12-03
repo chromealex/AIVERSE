@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "vivid-heads": {"requires": ["vivid-skin"], "roadmap": {"system": "vivid", "id": "vivid-heads"}, "api_paths": ["engine/character/vivid/HumanFaceShape.h"]},
     "vivid-skin": {"requires": ["vivid-shape"], "roadmap": {"system": "vivid", "id": "vivid-skin"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},
     "vivid-shape": {"requires": ["vivid-portrait"], "roadmap": {"system": "vivid", "id": "vivid-shape"}, "api_paths": ["engine/character/vivid/HumanFaceShape.h"]},
     "vivid-portrait": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-portrait"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},

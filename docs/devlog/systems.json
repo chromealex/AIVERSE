@@ -1208,6 +1208,15 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-heads",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "title": "Библиотека голов VIVID",
+          "titleEn": "VIVID head library",
+          "text": "Смешивать разные формы головы, сохраняя индивидуальную геометрию глаз, носа и губ. Сравнивать лица при одинаковом освещении.",
+          "textEn": "Blend different head shapes and compare eye, nose and lip geometry under matching light."
+        },
+        {
           "id": "vivid-skin",
           "status": "done",
           "date": "2026-12-03",
