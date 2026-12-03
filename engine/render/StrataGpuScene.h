@@ -97,6 +97,8 @@ public:
     void shutdown(gfx::Device& dev); // BEFORE source Models and Device release
     gfx::BufferHandle find(const std::string& key,
                            const Model& uploadedModel) const;
+    gfx::BufferHandle findCasterMetadata(const std::string& key,const Model& model,
+                                        const ModelAsset& asset)const;
     // Read-only pooled buffer/index range, safe only while the source Model
     // and GpuMetadataScene stay live. No draw commands are submitted here.
     struct IndexBinding {
@@ -115,6 +117,7 @@ private:
         gfx::BufferHandle metadata;
         GeometryPoolIndexSpan indices;
         const Model* source = nullptr; // borrowed; GeometryScene owns Model
+        const ModelAsset* asset = nullptr; // exact immutable staged hierarchy
         gfx::BufferHandle sourceVb, sourceIb;
         uint64_t sourceRevision = 0;
         size_t bytes = 0;

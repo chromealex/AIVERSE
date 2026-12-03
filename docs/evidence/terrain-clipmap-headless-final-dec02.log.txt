@@ -1,0 +1,6 @@
+GeometryClipmap topology and multi-camera plans PASS
+GeometryClipmap height cache and RHI descriptor PASS
+GeometryClipmap coverage routing PASS
+GeometryClipmap masked coverage and block tests PASS
+Validated 310 skills and isolated library mappings
+Feature gate: 1 manifest(s), 0 error(s)

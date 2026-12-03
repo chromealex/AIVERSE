@@ -1,4 +1,5 @@
 #include "PrismaOps.h"
+#include "PhysicalSkyAuthoring.h"
 #include "engine/render/PrismaCompositor.h"
 #include "engine/render/PrismaVolumeData.h"
 #include <filesystem>
@@ -196,10 +197,30 @@ void registerPrismaOps(Workspace& ws) {
             return r;
         });
 
+    auto reportSky=[w](bool map) {
+        return skyNightReport(w->project.manifest["postfx"],w->map.data.extra["postfx"],map);
+    };
+    add("postfx_physical_sky_get","Read resolved night-sky values, authored overrides and editable ranges.",
+        std::string(R"({"properties":{)")+kScope+"}}",
+        [reportSky](const Json& p){return reportSky(scopeOf(p)=="map");});
+    Json skySchema=Json::parse(std::string(R"({"type":"object","properties":{"settings":{"type":"object","additionalProperties":false},"inherit":{"type":"array","items":{"type":"string"}},)") +kScope+"}}");
+    skySchema.member("properties").member("settings").set("properties",skyNightProperties());
+    add("postfx_physical_sky_set","Edit named night-sky settings or inherit individual values from the parent scope.",
+        skySchema.dump(),[w,reportSky](const Json& p){
+            if(w->project.dir.empty())throw std::runtime_error("Open a project first");
+            const auto scope=scopeOf(p);
+            if(!p.has("settings")&&!p.has("inherit"))throw std::runtime_error("Provide settings or inherit");
+            const auto block=applySkyNightEdit(prismaBlock(*w,scope),p["settings"],p["inherit"]);
+            setPrismaBlock(*w,scope,block);
+            return reportSky(scope=="map");
+        });
+
     add("postfx_get", "Post-processing of the game: the 'postfx' blocks of game.json and of the open map, the resolved chain "
         "with cost per device class (ms per frame, passes, fps at 60) and warnings.",
         "{}", [w](const Json&) {
             Json r = okJson();
+            r.set("gameSky",skyNightReport(w->project.manifest["postfx"],w->map.data.extra["postfx"],false));
+            r.set("mapSky",skyNightReport(w->project.manifest["postfx"],w->map.data.extra["postfx"],true));
             r.set("gameVolumes", Json::string(w->project.manifest["prismaVolumes"].dump()));
             r.set("mapVolumes", Json::string(w->map.data.extra["prismaVolumes"].dump()));
             r.set("game", w->project.manifest["postfx"]);

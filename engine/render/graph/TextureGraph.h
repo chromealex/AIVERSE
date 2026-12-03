@@ -3,6 +3,7 @@
 #include "engine/render/TextureGen.h"
 #include "TextureGraphLiveness.h"
 #include "TextureGraphCustomCompute.h"
+#include "TextureGraphMacroSurface.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,10 @@ struct Op {const char* id;Kind output;std::vector<Kind> inputs;};
 inline const std::vector<Op>& catalog(){
     static const std::vector<Op> ops={
         {"image",Kind::Color,{}},{"imageAsset",Kind::Color,{}},{"imageAssetChannel",Kind::Scalar,{}},{"hdrAsset",Kind::Radiance,{}},{"hdrConstant",Kind::Radiance,{}},{"hdrFromColor",Kind::Radiance,{Kind::Color}},{"hdrAdd",Kind::Radiance,{Kind::Radiance,Kind::Radiance}},{"hdrMultiply",Kind::Radiance,{Kind::Radiance,Kind::Radiance}},{"hdrExposure",Kind::Radiance,{Kind::Radiance}},{"hdrBlend",Kind::Radiance,{Kind::Radiance,Kind::Radiance,Kind::Scalar}},{"hdrToneMap",Kind::Color,{Kind::Radiance}},{"hdrAlpha",Kind::Scalar,{Kind::Radiance}},{"hdrSetAlpha",Kind::Radiance,{Kind::Radiance,Kind::Scalar}},{"bufferScalar",Kind::Scalar,{}},{"bufferColor",Kind::Color,{}},{"formula",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"customScalar",Kind::Scalar,{Kind::Scalar,Kind::Scalar,Kind::Scalar}},{"customColor",Kind::Color,{Kind::Color,Kind::Color,Kind::Scalar}},{"constant",Kind::Scalar,{}},{"color",Kind::Color,{}},{"noise",Kind::Scalar,{}},{"fbm",Kind::Scalar,{}},{"voronoi",Kind::Scalar,{}},{"gradient",Kind::Scalar,{}},{"pattern",Kind::Color,{}},{"patternMask",Kind::Scalar,{}},
+        {"macroGrains",Kind::Scalar,{}},{"macroFibres",Kind::Scalar,{}},{"macroCells",Kind::Scalar,{}},
+        {"macroVeins",Kind::Scalar,{}},{"macroCracks",Kind::Scalar,{}},{"macroPores",Kind::Scalar,{}},
+        {"macroFlakes",Kind::Scalar,{}},{"macroScratches",Kind::Scalar,{}},
+        {"macroHeight",Kind::Scalar,{Kind::Scalar}},{"macroLayer",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},
         {"add",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"multiply",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"subtract",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"min",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"max",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"invert",Kind::Scalar,{Kind::Scalar}},{"threshold",Kind::Scalar,{Kind::Scalar}},{"remap",Kind::Scalar,{Kind::Scalar}},{"blend",Kind::Scalar,{Kind::Scalar,Kind::Scalar,Kind::Scalar}},{"colorize",Kind::Color,{Kind::Scalar,Kind::Color,Kind::Color}},{"blendColor",Kind::Color,{Kind::Color,Kind::Color,Kind::Scalar}},{"blur",Kind::Scalar,{Kind::Scalar}},{"erosion",Kind::Scalar,{Kind::Scalar}},{"warp",Kind::Scalar,{Kind::Scalar,Kind::Scalar,Kind::Scalar}},{"distort",Kind::Scalar,{Kind::Scalar,Kind::Scalar}},{"normal",Kind::Normal,{Kind::Scalar}},{"metallicRoughness",Kind::Packed,{Kind::Scalar,Kind::Scalar}}
     };return ops;
 }
@@ -246,7 +251,7 @@ inline Json properties(const std::string& id){
     Json result=Json::object();
     auto field=[&](const char* key,const char* type,const Json& value,double lo=0,double hi=1){
         Json p=Json::object();p.set("type",Json::string(type));p.set("default",value);
-        p.set("min",Json::number(lo));p.set("max",Json::number(hi));result.set(key,p);
+        p.set("min",Json::number(lo,lo!=0&&std::abs(lo)<.001?12:3));p.set("max",Json::number(hi,hi!=0&&std::abs(hi)<.001?12:3));result.set(key,p);
     };
     auto options=[&](const char* key,const std::string& value,const std::vector<std::string>& values){
         Json p=Json::object(),list=Json::array();p.set("type",Json::string("enum"));p.set("default",Json::string(value));
@@ -296,7 +301,23 @@ inline Json properties(const std::string& id){
     if(id=="remap"){field("low","number",Json::number(0.0));field("high","number",Json::number(1.0));}
     if(id=="blur"||id=="erosion")field("radius","integer",Json::number(int64_t(1)),1,4);
     if(id=="warp"||id=="distort")field("amount","integer",Json::number(int64_t(4)),0,16);
-    if(id=="normal")field("strength","number",Json::number(2.0),0,16);
+    if(macroMorphId(id)>=0){
+        for(const auto* k:{"tileMetresU","tileMetresV"})field(k,"number",Json::number(.01),1e-5,1e4);
+        for(const auto* k:{"featureMetresU","featureMetresV"})field(k,"number",Json::number(.001),1e-6,1e4);
+        field("width","number",Json::number(.4),.02,.49);
+        field("jitter","number",Json::number(.6),0,macroJitterLimit(id));field("density","number",Json::number(1.0));
+        field("seed","integer",Json::number(int64_t(1)),0,4294967295.0);options("axis","u",{"u","v"});
+    }
+    if(id=="macroHeight"){
+        field("amplitudeMetres","number",Json::number(.0001,12),-10,10);
+        field("reliefBoundMetres","number",Json::number(.001),1e-9,10);
+    }
+    if(id=="normal"){
+        field("strength","number",Json::number(2.0),0,16);
+        options("normalMetric","legacy",{"legacy","physical"});
+        for(const auto* k:{"tileMetresU","tileMetresV"})field(k,"number",Json::number(.01),1e-5,1e4);
+        field("reliefBoundMetres","number",Json::number(.001),1e-9,10);
+    }
     return result;
 }
 inline void validateParameters(const Node& n){
@@ -338,7 +359,9 @@ inline void validateParameters(const Node& n){
     if(id=="remap"){scalar(p["low"],0);scalar(p["high"],1);}
     if(id=="blur"||id=="erosion")integer(p["radius"],1,1,4);
     if(id=="warp"||id=="distort")integer(p["amount"],4,0,16);
-    if(id=="normal")scalar(p["strength"],2,0,16);
+    if(macroMorphId(id)>=0)(void)macroMorphSpec(id,p);
+    if(id=="macroHeight")(void)macroHeightSpec(p);
+    if(id=="normal"){scalar(p["strength"],2,0,16);(void)metricNormalSpec(p);}
 }
 inline bool neighborhoodOp(std::string_view id){return id=="blur"||id=="erosion"||id=="warp"||id=="distort";}
 inline bool requiresMaterialized(const Program& p){return std::any_of(p.nodes.begin(),p.nodes.end(),[](const Node& n){return neighborhoodOp(n.info->id)||isImageSource(n.info->id)||isCustomCompute(n.info->id)||n.info->output==Kind::Radiance||(std::string_view(n.info->id)=="hdrToneMap"||std::string_view(n.info->id)=="hdrAlpha");});}
@@ -638,6 +661,10 @@ inline std::vector<std::vector<Pixel>> evaluateFields(const Program& p,const std
         const int period=integer(q["period"],8,1,256),octaves=id=="fbm"?integer(q["octaves"],4,1,6):1;const auto randomSeed=seed(q["seed"]);
         const float strength=scalar(q["strength"],2,0,16),low=scalar(q["low"],0),high=scalar(q["high"],1),threshold=scalar(q["threshold"],.5f);
         const bool axisX=q.getStr("axis","y")=="x";
+        const auto morph=macroMorphId(id)>=0?macroMorphSpec(id,q):MacroMorphSpec{};
+        const auto macroHeight=id=="macroHeight"?macroHeightSpec(q):MacroHeightSpec{};
+        const auto metricNormal=id=="normal"?metricNormalSpec(q):MetricNormalSpec{};
+        const auto normalFactors=macroNormalFactors(metricNormal,strength,n);
         const Pixel hdrColor=id=="hdrConstant"?Pixel{scalar(q["radiance"][0],1,-65504,65504),scalar(q["radiance"][1],1,-65504,65504),scalar(q["radiance"][2],1,-65504,65504),scalar(q["alpha"],1)}:Pixel{};
         const float evGain=(id=="hdrExposure"||id=="hdrToneMap")?std::ldexp(1.f,integer(q["ev"],0,-12,12)):1.f;
         const Pixel color=id=="color"?Pixel{scalar(q["value"][0],0),scalar(q["value"][1],0),scalar(q["value"][2],0)}:Pixel{};
@@ -657,6 +684,9 @@ inline std::vector<std::vector<Pixel>> evaluateFields(const Program& p,const std
             else if(id=="hdrToneMap")for(size_t c=0;c<3;++c)r[c]=mapRadiance(input(0)[c],evGain,q.getStr("mapping","reinhard")=="reinhard");
             else if(id=="noise"||id=="fbm")r=gray(textureNoise(u,v,period,octaves,randomSeed));
             else if(id=="voronoi")r=gray(textureVoronoi(u,v,period,randomSeed));
+            else if(morph.kind>=0)r=gray(sampleMacroMorph(morph,u,v,n));
+            else if(id=="macroHeight")r=gray(macroHeightValue(a(),macroHeight));
+            else if(id=="macroLayer")r=gray(a()+b()-.5f); // signed-height zero is .5
             else if(id=="gradient")r=gray(axisX?u:v);
             else if(id=="formula")r=gray(evaluateFormula(formula,a(),b()));
             else if(custom){
@@ -706,8 +736,17 @@ inline std::vector<std::vector<Pixel>> evaluateFields(const Program& p,const std
             }
             else if(id=="normal"){
                 auto h=[&](int xx,int yy){return images[node.inputs[0]][size_t((yy+n)%n)*n+(xx+n)%n][0];};
-                const float dx=(h(x+1,y)-h(x-1,y))*strength*n/256.f,dy=(h(x,y+1)-h(x,y-1))*strength*n/256.f;
-                const float len=std::sqrt(dx*dx+dy*dy+1);r={.5f-.5f*dx/len,.5f+.5f*dy/len,.5f+.5f/len};
+                if(metricNormal.physical){
+                    // The existing height export is linear UNORM8. Take
+                    // derivatives of exactly those quantized red samples.
+                    const auto byteHeight=[&](int xx,int yy){return std::floor(clamp(h(xx,yy))*255.f+.5f)/255.f;};
+                    const float dx=(byteHeight(x+1,y)-byteHeight(x-1,y))*normalFactors[0],
+                                dy=(byteHeight(x,y+1)-byteHeight(x,y-1))*normalFactors[1];
+                    const float len=std::sqrt(dx*dx+dy*dy+1);r={.5f-.5f*dx/len,.5f-.5f*dy/len,.5f+.5f/len};
+                }else{
+                    const float dx=(h(x+1,y)-h(x-1,y))*strength*n/256.f,dy=(h(x,y+1)-h(x,y-1))*strength*n/256.f;
+                    const float len=std::sqrt(dx*dx+dy*dy+1);r={.5f-.5f*dx/len,.5f+.5f*dy/len,.5f+.5f/len};
+                }
             }
             for(size_t c=0;c<3;++c)r[c]=node.info->output==Kind::Radiance?std::clamp(r[c],-65504.f,65504.f):clamp(r[c]);
             r[3]=node.info->output==Kind::Radiance?clamp(r[3]):1.f;out[k]=r;

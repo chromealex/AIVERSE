@@ -1,0 +1,25 @@
+{
+  "bare": {
+    "triangles": 92160
+  },
+  "moss": {
+    "shoots": 1949,
+    "leaves": 23388,
+    "rootGapMm": [
+      -0.1200000000001478,
+      -0.11999999999985989
+    ],
+    "triangles": 388408
+  },
+  "vine": {
+    "nodes": 9,
+    "turns": 2.2972603187601033,
+    "innerRingTangentPlaneGapMm": [
+      -0.2951630085768701,
+      -0.0836566758289459
+    ],
+    "samples": 641,
+    "triangles": 120188
+  }
+}
+All three glTF manifests and geometry buffers reproduced byte for byte.

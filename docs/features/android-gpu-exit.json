@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "id": "android-gpu-exit",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "engine/platform/android/GpuExit.h",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "tests/android_gpu_exit.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Android checks device health and idle before final teardown. On failure NativeActivity retains the entire GPU owner graph until process exit and bypasses static destructors. Vulkan stops counting frames on device loss.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Uses the existing platform or test owner with no new subsystem.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Existing public interfaces and callers remain compatible.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring skill integration.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring mcp integration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring studio integration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring inspector integration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "No change to serialization or file formats.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring graphs integration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "One extra idle wait only at process exit. Galaxy S7 timing remains unverified.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "NDK API 26 syntax and Mac policy tests passed. Physical Galaxy S7 GLES and Vulkan exit verification is outstanding.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party libraries or packages.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring headless integration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring examples integration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "The Android GPU shutdown CTest covers healthy, absent, lost and failed-idle devices. NDK 27 arm64 API 26 syntax passed with Vulkan enabled and disabled.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff records the affected paths and verification scope.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The integration record describes the failure and platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/android-gpu-exit-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring publishing integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

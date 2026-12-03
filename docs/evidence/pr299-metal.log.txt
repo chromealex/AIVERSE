@@ -1,0 +1,204 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+    Start 365: macro_gpu_screen_metal
+1/9 Test #365: macro_gpu_screen_metal ..................   Passed    5.11 sec
+    Start 366: macro_renderer_metal
+2/9 Test #366: macro_renderer_metal ....................   Passed   13.79 sec
+    Start 367: macro_renderer_multiview_metal
+3/9 Test #367: macro_renderer_multiview_metal ..........   Passed    2.01 sec
+    Start 368: macro_renderer_materials_metal
+4/9 Test #368: macro_renderer_materials_metal ..........   Passed   85.39 sec
+    Start 369: macro_particle_material_mix_metal
+5/9 Test #369: macro_particle_material_mix_metal .......   Passed   24.25 sec
+    Start 370: macro_explicit_grain_substrate_metal
+6/9 Test #370: macro_explicit_grain_substrate_metal ....   Passed    9.56 sec
+    Start 371: macro_renderer_materials_pooled_metal
+7/9 Test #371: macro_renderer_materials_pooled_metal ...Subprocess aborted***Exception:   5.34 sec
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[render] slow frame: 1224.0 ms CPU in render/resolve: main.opaque 5.8 | main.gbufferModels 1214.1 | post 3.7
+[render] slow frame: 395.2 ms CPU in render/resolve: main.gbufferModels 393.1 | post 2.0
+[render] slow frame: 400.6 ms CPU in render/resolve: main.gbufferModels 399.9
+[render] slow frame: 433.4 ms CPU in render/resolve: main.gbufferModels 411.3 | main.afterModels 21.3
+CTEST_FULL_OUTPUT
+[macro-materials] device: Metal Apple M3 Ultra
+[macro-materials] surface_ray_base view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_baked view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_direct view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] depth surface graph direct depth nearer=1575/9216
+[macro-materials] surface_ray_local view=720 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=3 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph local changed=528 outsidePreserved=8192
+[macro-materials] surface_ray_budget_fallback view=720 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_25_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_75_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_150_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_250_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_base view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_baked view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_transition_400_graph view=728 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph footprint transition matched native endpoints
+[macro-materials] surface_ray_temporal_seed view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_pan view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_cold view=727 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_receiver_budget view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_baked_transition view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_baked_repeat view=725 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_mixed_seed view=726 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_temporal_mixed_pan view=726 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_seed view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_warm view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_cold view=735 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_independent view=736 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_integer_pan view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_subpixel view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_reseed view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_cut view=734 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS direct graph native history fullHits=1579 stored=1579 blended=1342
+[macro-materials] surface_ray_history_motion_seed view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_warm view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_cold view=738 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_motion_subpixel view=737 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS direct graph translated history blended=1385
+[macro-materials] surface_ray_history_point_wide_ortho_seed view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho_warm view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho_cold view=740 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_wide_ortho fullHits=1584 eligible=0 blended=0 changedDepth=0
+[macro-materials] surface_ray_history_point_perspective_seed view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_perspective_warm view=739 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_history_point_perspective_cold view=740 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS planar graph reintersection reference attempted=128 matched=78
+[macro-materials] surface_ray_history_point_perspective fullHits=1079 eligible=76 blended=74 changedDepth=74
+[macro-materials] surface_ray_paired_seed view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_warm view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_cold view=744 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_cut view=743 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_seed view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_0 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_1 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_2 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_3 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_cold view=748 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_4 view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_cut view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_adaptive_pair_reset view=747 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS adaptive planar graph history expandedBlended=19 (synthetic scoped pressure)
+[macro-materials] surface_ray_multi_pair_seed view=749 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_multi_pair_warm view=749 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_multi_pair_cold view=750 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS dual planar graph history sites=1844 blended=10,20
+[macro-materials] surface_ray_folded_seed view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_moved view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_paired view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_cold view=752 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_folded_cut view=751 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production triangle graph history sites=1844 blended=1,10
+[macro-materials] surface_ray_grid_seed view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_small_only view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_warm view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_cold view=754 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_grid_cut view=753 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production large triangle graph history faces=16 touched=3 sites=1024 blended=5 competitorLimit=294912
+[macro-materials] surface_ray_virtual_seed view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_small_only view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_warm view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_cold view=756 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_reuse view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_virtual_cut view=755 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production virtual triangle graph history faces=128 touched=4 sites=1024 blended=8 competitorLimit=294912
+[macro-materials] PASS folded triangle graph reference attempted=128 matched=3,38
+[macro-materials] PASS production planar graph history sites=1844 blended=13
+[macro-materials] PASS bounded graph point history blended=74
+[macro-materials] surface_ray_jitter_seed view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_disabled_seed view=742 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_warm view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_cold view=742 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_jitter_cut view=741 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_seed view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_disabled_seed view=746 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_warm view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_cold view=746 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_disabled view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macr[render] slow frame: 433.5 ms CPU in render/resolve: main.gbufferModels 432.8
+[render] slow frame: 616.2 ms CPU in render/resolve: main.gbufferModels 615.5
+[render] slow frame: 187.2 ms CPU in render/resolve: main.gbufferModels 186.6
+[macro-materials] FAIL actual homogeneous 16-command CPU MDI graph PSO
+o-materials] surface_ray_paired_jitter_reenabled view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_paired_jitter_cut view=745 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS production planar graph jitter history sites=1844 blended=6 stored=1099 prior=1067
+[macro-materials] PASS native graph jitter history stored=1099 prior=1067 blended=42
+[macro-materials] surface_ray_strata_paired_seed view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_refined view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_cold view=758 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_other_instance view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_paired_disabled view=757 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS STRATA stable cluster paired history sites=1844 blended=3
+[macro-materials] PASS current-only direct graph temporal receivers and transition veto
+[macro-materials] PASS exact STRATA selected cluster provenance and residency epoch
+[macro-materials] surface_ray_strata_parent view=721 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_leaves view=721 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_strata_leaves_local view=721 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=6 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph portable leaf replay changed=528 outsidePreserved=8192
+[macro-materials] PASS direct surface graph portable STRATA frontier
+[macro-materials] PASS direct surface graph HDR/D32 nearer=1575 replayBinds=2
+[macro-materials] surface_ray_batch_direct view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_baked view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced_local view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=6 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] surface_ray_batch_replay_budget view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_adaptive_cold view=732 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_mixed view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_budget view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_mdi_direct view=731 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_mdi_native view=731 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+
+    Start 372: macro_renderer_icb_metal
+8/9 Test #372: macro_renderer_icb_metal ................Subprocess aborted***Exception:   4.36 sec
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[render] slow frame: 652.1 ms CPU in render/resolve: main.opaque 6.1 | main.gbufferModels 637.4 | post 8.2
+[render] slow frame: 185.5 ms CPU in render/resolve: main.gbufferModels 184.8
+[render] slow frame: 603.8 ms CPU in render/resolve: main.gbufferModels 603.1
+[render] slow frame: 188.8 ms CPU in render/resolve: main.gbufferModels 188.1
+[render] slow frame: 2363.5 ms CPU in render/resolve: scene.prepare 84.2 | main.gbufferModels 2278.6
+[macro-materials] FAIL actual homogeneous graph Metal GPU ICB
+CTEST_FULL_OUTPUT
+[macro-materials] device: Metal Apple M3 Ultra
+[macro-materials] surface_ray_batch_direct view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_baked view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_instanced_local view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=1 samples=4096 pixels=1024 draws=6 failed=0 scratch=0 unsupported=0
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] surface_ray_batch_replay_budget view=730 extent=96x96 demand=9 blockers=0 planned=1 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_adaptive_cold view=732 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_mixed view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_budget view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+[macro-materials] surface_ray_batch_icb view=730 extent=96x96 demand=0 blockers=0 planned=0 encoded=0 samples=0 pixels=0 draws=0 failed=0 scratch=0 unsupported=0
+
+    Start 373: macro_renderer_gallery_metal
+9/9 Test #373: macro_renderer_gallery_metal ............   Passed  141.99 sec
+
+78% tests passed, 2 tests failed out of 9
+
+Label Time Summary:
+GPU            = 291.81 sec*proc (9 tests)
+ICB            =   4.36 sec*proc (1 test)
+MACRO          = 291.81 sec*proc (9 tests)
+Metal          = 291.81 sec*proc (9 tests)
+Performance    =   2.01 sec*proc (1 test)
+Renderer3D     = 286.70 sec*proc (8 tests)
+STRATA         =  90.73 sec*proc (2 tests)
+Visual         = 141.99 sec*proc (1 test)
+
+Total Test time (real) = 291.86 sec
+
+The following tests FAILED:
+	371 - macro_renderer_materials_pooled_metal (Subprocess aborted)
+	372 - macro_renderer_icb_metal (Subprocess aborted)
+Errors while running CTest

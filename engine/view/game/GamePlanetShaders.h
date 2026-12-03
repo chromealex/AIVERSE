@@ -43,6 +43,7 @@ out vec2 v_duv;
 out vec3 v_nrm;
 out vec3 v_wpos;
 out vec3 v_col;
+out float v_snow;
 out vec2 v_uv;
 out vec4 v_splat;
 out float v_sea;
@@ -61,6 +62,7 @@ void main() {
     v_wpos = wp;
     v_nrm = n;
     v_col = a_col.rgb;
+    v_snow = a_col.a;
     v_uv = a_uv;
     v_splat = a_splat;
 #if PLANET_DETAIL
@@ -89,6 +91,7 @@ in vec2 v_duv;
 in vec3 v_nrm;
 in vec3 v_wpos;
 in vec3 v_col;
+in float v_snow;
 in vec2 v_uv;
 in vec4 v_splat;
 in float v_sea;
@@ -150,6 +153,8 @@ void main() {
         albedoS = mix(albedoS, vec3(0.88, 0.93, 0.95), foam * 0.8);
     }
     vec3 base = rtsDecodeScene(albedoS);
+    // Fine physical leaves only; preserve ordinary terrain and ocean.
+    if (!ocean && p_rock.w > 0.5) base = mix(base, p_rock.rgb, clamp(v_snow, 0.0, 1.0));
     vec3 L = normalize(p_sun.xyz);
     vec3 V = normalize(u_camPos.xyz - v_wpos);
     float ndl = max(dot(n, L), 0.0);
@@ -211,7 +216,7 @@ struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 co
              float2 duv [[attribute(6)]];
 #endif
 };
-struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float3 col; float2 uv; float4 splat; float2 duv; float sea; };
+struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float3 col; float2 uv; float4 splat; float2 duv; float sea; float snow; };
 vertex VOut vs_main(VIn in [[stage_in]], constant PU0& u [[buffer(1)]], constant U1& f [[buffer(2)]]) {
     VOut o;
     float3 wp = (u.model * float4(in.pos, 1.0)).xyz;
@@ -228,6 +233,7 @@ vertex VOut vs_main(VIn in [[stage_in]], constant PU0& u [[buffer(1)]], constant
     o.wpos = wp;
     o.nrm = n;
     o.col = in.col.rgb;
+    o.snow = in.col.a;
     o.uv = in.uv;
     o.splat = in.splat;
 #if PLANET_DETAIL
@@ -308,6 +314,7 @@ fragment float4 fs_main(
         albedoS = mix(albedoS, float3(0.88, 0.93, 0.95), foam * 0.8);
     }
     float3 base = rtsDecodeScene(albedoS);
+    if (!ocean && u.rock.w > 0.5) base = mix(base, u.rock.rgb, clamp(in.snow, 0.0f, 1.0f));
     float3 L = normalize(u.sun.xyz);
     float3 V = normalize(f.camPos.xyz - in.wpos);
     float ndl = max(dot(n, L), 0.0);

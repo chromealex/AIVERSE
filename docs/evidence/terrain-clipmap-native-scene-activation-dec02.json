@@ -1,0 +1,11 @@
+{
+  "sha": "2cb6936b7745c0f12192b644121fe4c15cd77487",
+  "argv": [
+    "sh",
+    "-ec",
+    "a=/Volumes/KINGSTON/AIVERSE-builds/terra-clipmap-activation-dec02; cmake --build \"$a/build\" --target aiverse_terraweave_mixed_luma_scene_metal_test --parallel 8; \"$a/build/aiverse_terraweave_mixed_luma_scene_metal_test\" --require-device"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terrain-clipmap-native-scene-activation-dec02.log.txt",
+  "sha256": "ae0d8e93b0b19cf5b7206b46be0c4c3ca6cf50c716907756fc0c5da292b60dff"
+}

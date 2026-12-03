@@ -40,6 +40,24 @@ int main(){
             CHECK(boot.opacity()==0.f&&!boot.loading());
             std::printf("mode %d: %d frames, %d game frames under the fade, %d overlays\n",int(mode),n,frames,overlays);
         }
+        {   // Context restore reuses the same boot object after shutdown.
+            splash::Boot boot;
+            for (int generation = 0; generation < 2; ++generation) {
+                int steps = 0, frames = 0, loaded = 0;
+                splash::Boot::Hooks h;
+                h.steps = 2;
+                h.step = [&](gfx::Device&, int i) { CHECK(i == steps); ++steps; };
+                h.afterLoad = [&] { CHECK(steps == 2); ++loaded; };
+                h.frame = [&](gfx::Device&, double) { CHECK(loaded == 1); ++frames; };
+                boot.init(*dev,block,splash::Boot::Mode::LoadingOnly,noFiles,std::move(h));
+                CHECK(boot.loading() && boot.step() == -1 && boot.shownProgress() == 0);
+                for(int i=0; i<300 && boot.booting(); ++i){
+                    dev->beginFrame(64,64); boot.frame(*dev,1.0/60.0); dev->endFrame();
+                }
+                CHECK(loaded == 1 && frames > 0 && !boot.booting());
+                boot.shutdown();
+            }
+        }
         {   // progress: the unfinished step's share counts (weights 1, 2, 1: after step 0 and half of step 1 -> 0.5)
             splash::Boot boot;int step1=0;float seen=0;
             splash::Boot::Hooks h;h.steps=3;

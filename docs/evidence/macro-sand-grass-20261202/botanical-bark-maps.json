@@ -1,0 +1,151 @@
+{
+  "source": "8d90e84b4",
+  "base": "a4a47df6f",
+  "renderer": "Metal Apple M3 Ultra",
+  "backend": "Metal",
+  "warmup": 8,
+  "framesPerCamera": 30,
+  "viewsMetres": [
+    0.432,
+    0.036
+  ],
+  "resolution": [
+    960,
+    540
+  ],
+  "maps": {
+    "basecolor": [
+      2048,
+      2048
+    ],
+    "normal": [
+      512,
+      512
+    ],
+    "height": [
+      512,
+      512
+    ],
+    "orm": [
+      1024,
+      1024
+    ]
+  },
+  "tileMetres": [
+    0.24,
+    0.36
+  ],
+  "normalVsHeightMaxErrorByte": 1,
+  "cases": [
+    {
+      "species": "spruce",
+      "rangeMillimetres": 1.0278,
+      "maxDisplacementMetres": 0.00078,
+      "frameSha256": {
+        "before-trunk": "da2eb4cfdf88e56076967933dba5179175c259abae9143218c7c0e7572cf98c8",
+        "before-macro": "111d0f9fc2edd06af32ebb20f20d0f1d86105a214c3e615c43284faf2a4d2c65",
+        "after-trunk": "520ecb0fd04ced20c39c45aa816c11521e1e7ee0dd05079368615e62f512c4de",
+        "after-macro": "2c10c508c690be9185ea40596d0cd21aecf39666f9d0c0ad8bb467f860d0c8f2"
+      }
+    },
+    {
+      "species": "pine",
+      "rangeMillimetres": 1.4659,
+      "maxDisplacementMetres": 0.00105,
+      "frameSha256": {
+        "before-trunk": "f6fff3269277628bcafcb84ab79d9aa6f0f415823f279aea256f58e0b1231ed3",
+        "before-macro": "05bc2f8c9578bfc1c646c6859546942bad3171516e40ceaf0e77ec0eda345ecd",
+        "after-trunk": "870b49649191dea5f99df0cc7e4ab79aa131a07099a9bb6d73cea6e38d719dfb",
+        "after-macro": "f1e08fd0c5443258b24e767e92b8a057bbb211bcc9a35e8bb70b971d6774cd92"
+      }
+    },
+    {
+      "species": "fir",
+      "rangeMillimetres": 0.715,
+      "maxDisplacementMetres": 0.00053,
+      "frameSha256": {
+        "before-trunk": "ecceb1e0abf10a11825d21f2108a915900f395436dc8cbc4eb9c75b32d935418",
+        "before-macro": "39a0ed09071870028186182a415b3b38e7be96681fe0cce6d5f86065415b4c6e",
+        "after-trunk": "b2a9bc3dcab7903de099c9709fe55dfc47c4c253952a7c043eeb73b9e3e301c2",
+        "after-macro": "c17eb980eadd54cc735fa72484a312d8078a012b3743339c76efcf7d76fe5fec"
+      }
+    },
+    {
+      "species": "larch",
+      "rangeMillimetres": 1.6376,
+      "maxDisplacementMetres": 0.0012,
+      "frameSha256": {
+        "before-trunk": "d0bcf0ea99e5d09a25e98e9020a44d98096a79e8af103794e07839bab9730f1d",
+        "before-macro": "355fa1c3ac195476fe9eaf7776cb43fa5f6832911bacbd0ec234706f33451e78",
+        "after-trunk": "e52af3dbdd51211780d9fb9125acc339836e1174d999e7389115478890f144f3",
+        "after-macro": "d9d09b73595fb6efac7ae9e1c9bb95da78f13af34316d962441860b6b4b203fe"
+      }
+    },
+    {
+      "species": "oak",
+      "rangeMillimetres": 1.8886,
+      "maxDisplacementMetres": 0.0014,
+      "frameSha256": {
+        "before-trunk": "4731ffe25a565f806ec4c571f906ebe95453bc31c4fceb5631a3a6116fc77ae8",
+        "before-macro": "0b5829bb0ec187cc624b9cdd78fe57b1a2be1c3a6524e7fdd2468b432ea78262",
+        "after-trunk": "619097827bc404afc464f725212d191373488e1271a5a3ac01d3c395189ab937",
+        "after-macro": "0821860029042286db734eaffcd111e6fe6cb2c10161c9e78449d91e9f3af265"
+      }
+    },
+    {
+      "species": "birch",
+      "rangeMillimetres": 0.4083,
+      "maxDisplacementMetres": 0.00038,
+      "frameSha256": {
+        "before-trunk": "8de584b2446a503e316a09ad1e4cb5d4a2de2cf9875ecfcd72a158e6eb0ecf8c",
+        "before-macro": "dd6a087b56860905b8ee344c5dcca875eeb8747dd3a81bcb25a94deb987f1255",
+        "after-trunk": "b61f65f546c91f56ae6fc6c2e4259ed01bd4413771a0dcd7409acb75070f12e3",
+        "after-macro": "df1760dc8d2c2e65785dd6935c555e0a64e7b0fc9dd992fbaaa878d9ee015784"
+      }
+    },
+    {
+      "species": "maple",
+      "rangeMillimetres": 0.8213,
+      "maxDisplacementMetres": 0.00068,
+      "frameSha256": {
+        "before-trunk": "001645bb0e07444af36a8d9f5e8f7ed3a4aed74aed158b852295d41a62dc2832",
+        "before-macro": "de18f107d6e57814264d69cfdd8fa7c21b70296f2d925a0a2a5d3ced5ef2159c",
+        "after-trunk": "193114e77f148b779734f523aa9db386d37bb8b1d78bf82f69da6f1cad1af15c",
+        "after-macro": "6b7393db6863e5e742cde04dc38842f80ba5de24a2644269117bf211eb48644f"
+      }
+    },
+    {
+      "species": "apple",
+      "rangeMillimetres": 0.8996,
+      "maxDisplacementMetres": 0.00074,
+      "frameSha256": {
+        "before-trunk": "c3998c34cb2932726e25fc63d4512fab84be99f128905ce0f799a5f7c74efc1a",
+        "before-macro": "69df9d6b08c2c64160ad69920c40f614f4f18eb9f1d05ab3a8223303e1210323",
+        "after-trunk": "7c92fd2ba343bacec2ba60cef3b4b7c2a5cb63d24b484357104b544ba4c5d534",
+        "after-macro": "41f6abdcffcc3877411cc40f8f6e25116e30149934729956576962f5888c81ac"
+      }
+    },
+    {
+      "species": "willow",
+      "rangeMillimetres": 1.5059,
+      "maxDisplacementMetres": 0.0012,
+      "frameSha256": {
+        "before-trunk": "7e1347ce5518c65c3976572ed92af6070ffb56eb3d05516ef4425f138d78a9a9",
+        "before-macro": "ecead9a1fdc088e5ac86017872f594211cc3731dc9e9a3cd0b2b71b74355cdb2",
+        "after-trunk": "7453a01db7d21dd1a0db7690a25a764159a822bd8e0c2ed10432637b794d6a99",
+        "after-macro": "c0b66ebfc82db7d3a847eafca7aacfe761bbdd479736292023f7c3025b702f76"
+      }
+    },
+    {
+      "species": "poplar",
+      "rangeMillimetres": 0.6028,
+      "maxDisplacementMetres": 0.00063,
+      "frameSha256": {
+        "before-trunk": "5d3c625a9287c8a1b22ffdcaf953f0f0ad7cf86b3aaf881fbb4a4f953b781478",
+        "before-macro": "f9cadb4b94f8f916d713226dae9214289e97637244a8a8cd8fdcc12dc873f0c1",
+        "after-trunk": "5617cdf18854d90d4bce066d7014d3717960b2aac93f39d940ebeae95dd3c191",
+        "after-macro": "1fee38de6246370b9cc087d84d3a914806e4947bd24db52434852bc086fa040d"
+      }
+    }
+  ]
+}

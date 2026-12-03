@@ -1,0 +1,149 @@
+{
+  "backend": "Metal Apple M3 Ultra",
+  "viewport": [
+    1920,
+    1080
+  ],
+  "mode": "--macro-review --preview-seconds 1.15",
+  "tiers": [
+    "Base",
+    "M1",
+    "M2",
+    "M3"
+  ],
+  "base": "1a113f595",
+  "candidate": "31f16b95c",
+  "measurements": [
+    {
+      "heightMetres": 0.008,
+      "centreRayMetres": 0.0080004,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "afterDraws": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 0.18,
+      "centreRayMetres": 0.180009,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "afterDraws": [
+        0,
+        0,
+        0,
+        2
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 0.6,
+      "centreRayMetres": 0.60003,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "afterDraws": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 1.5,
+      "centreRayMetres": 1.500075,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        6
+      ],
+      "afterDraws": [
+        0,
+        0,
+        0,
+        6
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 4.0,
+      "centreRayMetres": 4.0001998,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        14
+      ],
+      "afterDraws": [
+        14,
+        0,
+        0,
+        0
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 10.0,
+      "centreRayMetres": 10.0004995,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        24
+      ],
+      "afterDraws": [
+        24,
+        0,
+        0,
+        0
+      ],
+      "rigNodes": 39413
+    },
+    {
+      "heightMetres": 25.0,
+      "centreRayMetres": 25.0012488,
+      "beforeDraws": [
+        0,
+        0,
+        0,
+        38
+      ],
+      "afterDraws": [
+        38,
+        0,
+        0,
+        0
+      ],
+      "rigNodes": 39413
+    }
+  ],
+  "freezeTimeControls": {
+    "8mm": {
+      "meanAbsoluteRGB": 0.0,
+      "p99AbsoluteRGB": 0.0,
+      "fractionPixelsDifferent": 0.0
+    },
+    "4m": {
+      "meanAbsoluteRGB": 0.028789705504115227,
+      "p99AbsoluteRGB": 0.0,
+      "fractionPixelsDifferent": 0.008989197530864197
+    }
+  }
+}

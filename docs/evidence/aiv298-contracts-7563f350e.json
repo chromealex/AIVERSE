@@ -1,0 +1,11 @@
+{
+  "sha": "405dceff612d5b6a31a2ed5ab22cbd7fbac0589b",
+  "argv": [
+    "bash",
+    "-ec",
+    "python3 tools/agents/check_contracts.py && python3 tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiv298-contracts-7563f350e.log.txt",
+  "sha256": "da4d57474af8f062f4dccef54405271a4b719cbe28de7be82211dd97e70212fd"
+}

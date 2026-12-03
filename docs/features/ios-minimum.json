@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "ios-minimum",
+  "owner": "build",
+  "changed_paths": [
+    "CMakePresets.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The iOS preset now matches the Xcode application target and aiversebuild at iOS 15.0.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Uses the existing platform or test owner with no new subsystem.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Existing public interfaces and callers remain compatible.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring skill integration.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring mcp integration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring studio integration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring inspector integration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "No change to serialization or file formats.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring graphs integration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring performance integration.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Xcode generation on macOS successfully selects iOS 15.0. This is a preset-only change. Device execution was not tested.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party libraries or packages.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring headless integration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring examples integration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "The ios preset generated the Xcode project at 15.0. Its IPHONEOS_DEPLOYMENT_TARGET matches the application and aiversebuild.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff records the affected paths and verification scope.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The integration record describes the failure and platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/ios-minimum-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring publishing integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

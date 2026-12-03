@@ -53,7 +53,8 @@
     "tests/render/quake3_bsp_acceptance.py",
     "tests/render/quake3_bsp_frame.cpp",
     "tools/aiversebuild/main.cpp",
-    "tools/models/ModelConvert.cpp"
+    "tools/models/ModelConvert.cpp",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "editable": false,
@@ -79,11 +80,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "loadModel and Renderer3D consume IBSP v46, diffuse images and per-face lightmap pages. Compatibility review for issues #210–224: AlphaMode remains available transitively from Model.h through MaterialBlend.h with prior Opaque/Mask/Blend values preserved. Current quake3_bsp CPU parser/geometry regression passed; quake3_bsp_frame was explicitly skipped, so prior Metal/WebGL captures are not represented as rerun.",
+      "note": "loadModel and Renderer3D consume IBSP v46, diffuse images and per-face lightmap pages. Compatibility review for issues #210–224: AlphaMode remains available transitively from Model.h through MaterialBlend.h with prior Opaque/Mask/Blend values preserved. Current quake3_bsp CPU parser/geometry regression passed; quake3_bsp_frame was explicitly skipped, so prior Metal/WebGL captures are not represented as rerun.\n2026-12-02 integration: The Model/PBR additions preserve unmarked materials. quake3_bsp passed; the separate data-dependent quake3_bsp_frame skipped on this host.",
       "evidence": [
         "engine/render/ModelBsp.cpp",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
-        "docs/agent-handoffs/issues-20261127-verification.md"
+        "docs/agent-handoffs/issues-20261127-verification.md",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {

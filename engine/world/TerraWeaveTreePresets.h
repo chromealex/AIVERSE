@@ -61,7 +61,14 @@ inline const std::array<TreePreset, 10>& botanicalTreePresets() {
         add(7,"apple",CrownShape::Broadleaf,320,650,24,180,24,800,310,65,false,"oak_bark","apple_leaves");
         add(8,"willow",CrownShape::Broadleaf,700,1400,38,220,44,750,500,120,false,"oak_bark","willow_leaves");
         add(9,"poplar",CrownShape::Columnar,1600,2800,28,180,48,320,1150,70,false,"birch_bark","shrub_leaves");
+        // Larch retains its taper while its longer whorled limbs sag.
+        out[3].profile.branchDroopPermille=150;
+        // The large ascending axes support progressively thinner hanging wood.
+        out[5].profile.branchRisePermille=480;
+        out[5].profile.branchDroopPermille=180;
+        out[5].profile.terminalDroopPermille=780;
         out[8].profile.branchDroopPermille=510;
+        out[8].profile.terminalDroopPermille=940;
         for(size_t i=4;i<out.size();++i) {
             out[i].profile.primaryBranches=i==5?24u:i==9?26u:i==7?16u:22u;
             out[i].profile.secondaryBranches=3;
@@ -72,6 +79,25 @@ inline const std::array<TreePreset, 10>& botanicalTreePresets() {
         return out;
     }();
     return values;
+}
+
+// The host calendar selects a season. Forests and authored model views
+// consume the same pigment multipliers and leaf cover in CanopyPhenology.
+enum class CanopySeason { Spring, Summer, Autumn, Winter };
+
+inline CanopyPhenology seasonalCanopy(const TreePreset& preset, CanopySeason season) {
+    const bool evergreen = treeIsEvergreen(preset.profile);
+    if (season == CanopySeason::Summer) return {};
+    if (season == CanopySeason::Winter) return {0, 1000, 820, 890, 970};
+    if (season == CanopySeason::Spring)
+        return evergreen ? CanopyPhenology{1000,1000,1100,1150,940}
+                         : CanopyPhenology{1000,1000,1220,1170,800};
+    if (evergreen) return {1000,1000,1030,950,900};
+    if (preset.name == "maple") return {1000,1000,2000,530,600};
+    if (preset.name == "oak") return {1000,1000,1580,850,740};
+    if (preset.name == "larch") return {1000,1000,1900,1150,550};
+    if (preset.name == "apple") return {1000,1000,1930,1070,650};
+    return {1000,1000,1910,1140,610};
 }
 
 inline const TreePreset* findBotanicalPreset(std::string_view name) {
@@ -85,6 +111,19 @@ inline const TreePreset* findBotanicalPreset(std::string_view name) {
 inline TreeProfile treeProfileAtAge(const TreePreset& preset,const PlantEnvironment& environment) {
     const auto appearance=plantAppearance(environment);
     TreeProfile profile=preset.profile;
+    if (environment.matureTicks && environment.ageTicks<environment.matureTicks) {
+        const uint32_t maturity=uint32_t(environment.ageTicks*1000/environment.matureTicks);
+        if (preset.name=="pine" || preset.name=="birch") {
+            // Juvenile leaders form a cone. Crown lift and widening develop
+            // progressively, with most of the change in later growth.
+            const uint32_t rounded=maturity*maturity/1000;
+            profile.crownRoundnessPermille=rounded;
+            if (preset.name=="pine") {
+                profile.crownStartPermille=(110*(1000-rounded)+profile.crownStartPermille*rounded)/1000;
+                profile.branchLengthPermille=(420*(1000-maturity)+profile.branchLengthPermille*maturity)/1000;
+            }
+        }
+    }
     profile.minHeightCm=std::max<int32_t>(100,int32_t(int64_t(profile.minHeightCm)*appearance.sizePermille/1000));
     profile.maxHeightCm=std::max(profile.minHeightCm,int32_t(int64_t(profile.maxHeightCm)*appearance.sizePermille/1000));
     profile.trunkRadiusCm=std::max<int32_t>(1,int32_t(int64_t(profile.trunkRadiusCm)*appearance.sizePermille/1000));

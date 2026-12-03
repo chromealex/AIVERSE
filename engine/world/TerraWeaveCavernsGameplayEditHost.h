@@ -494,7 +494,16 @@ public:
         return true;
     }
 
+    void configureLumaCasterGeometry(bool enabled){geometry_.configureLumaCasterGeometry(enabled);}
     void draw(render::Renderer3D& renderer){if(!rimBarrierClosed_)geometry_.draw(renderer);}
+    void drawTranslated(render::Renderer3D& renderer,render::GeometryClipmapRenderOriginCm origin){
+        if(!rimBarrierClosed_)geometry_.drawTranslated(renderer,origin);
+    }
+    bool drawWithLumaMixedCasters(render::Renderer3D& renderer,render::LumaMixedCasterRoster& roster,
+            render::GeometryClipmapRenderOriginCm origin){
+        if(rimBarrierClosed_)return roster.rejectOwner();
+        return geometry_.drawWithLumaMixedCasters(renderer,roster,origin);
+    }
     size_t collectGpuCompletedWithoutIdle(gfx::Device& device){
         return geometry_.collectCompletedWithoutIdle(device);
     }

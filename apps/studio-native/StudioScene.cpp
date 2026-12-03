@@ -50,6 +50,8 @@
 #include "apps/studio-native/StudioDocumentVisuals.h"
 #include "apps/studio-native/StudioAuthoredLights.h"
 #include "apps/studio-native/StudioPbrMaterialPreview.h"
+#include "apps/studio-native/StudioMacroMaterialPreview.h"
+#include "engine/render/MacroReliefGpu.h"
 #include "engine/view/AppearanceChoiceAuthoring.h"
 #include "engine/view/game/GameShapeModels.h"
 #include "engine/render/LightmapUv.h"
@@ -2428,8 +2430,14 @@ render::Camera StudioScene::viewCamera() const {
     if(lensCamera_)return *lensCamera_;
     render::Camera view=captureOutput_?captureOutput_->options.camera(camera_):camera_;
     const auto distance=view.distance;
-    view.zNear=std::clamp(distance*0.002f,0.05f,0.5f);
-    view.zFar=std::max(1000.0f,distance*6.0f);
+    if(materialMode_&&macroPreviewPlane_){
+        // Preview-only physical camera: no world-scale near-plane floor.
+        view.zNear=std::max(1e-7f,distance*.02f);
+        view.zFar=std::max(macroPreviewHalfExtent_*8.f,distance*8.f);
+    }else{
+        view.zNear=std::clamp(distance*0.002f,0.05f,0.5f);
+        view.zFar=std::max(1000.0f,distance*6.0f);
+    }
     if(view.ortho) {
         view.orthoHalfHeightOverride=std::max(0.01f,distance*std::tan(view.fovY*0.5f));
         view.distance=std::min(distance,400.0f);
@@ -3103,6 +3111,10 @@ void StudioScene::zoom(float wheel) {
     // Unity-like dolly: zoom toward the pivot; at the minimum distance keep
     // moving forward by pushing the pivot instead of stopping.
     const float next=camera_.distance*std::exp(-wheel*0.035f);
+    if(materialMode_&&macroPreviewPlane_){
+        camera_.distance=std::clamp(next,1e-5f,std::max(.1f,macroPreviewHalfExtent_*8.f));
+        return;
+    }
     if(caveGlobeRequested()){camera_.target={0,0,0};camera_.distance=std::clamp(next,12.f,100.f);return;}
     constexpr float kMinDistance=2.0f;
     if(next<kMinDistance && wheel>0) {
@@ -4015,6 +4027,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if (materialRevision_ != previewRevision) {
         materialRevision_ = previewRevision;
         graphPreviewError_.clear();
+        const bool wasMacroPreview=macroPreviewPlane_;
+        macroPreviewNote_.clear();
         if(graphParticles_){
             if(device_->waitForResourceIdle())graphParticles_.reset();
             else graphPreviewError_="Cannot retire previous particle preview";
@@ -4071,7 +4085,59 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 }catch(const std::exception& e){chain->shutdown();graphPreviewError_=e.what();}
             }
             const bool materialGraph=previewGraph.isObject() && previewGraph.getStr("domain","material")=="material";
-            if (!graphParticles_ && (!materialSphere_ || materialGraph || materialSphere_->materials.at(0).shaderGraph)) {
+            const auto& macroBlock=previewFactors["aiverseMacro"];
+            const bool macroRequested=!graphDraft&&previewFactors.has("aiverseMacro")&&
+                macroBlock.getStr("mode","normal")!="off";
+            if(macroRequested&&!graphParticles_){
+                std::unique_ptr<render::Model> next;
+                try {
+                    render::macro::MaterialProfile profile;std::string error;
+                    if(!render::macro::validateLibraryMacroProfile(macroBlock,profile,&error))
+                        throw std::runtime_error(error);
+                    if(materialGraph)throw std::runtime_error("MACRO preview does not support material Shader Graph");
+                    const float half=studioMacroPreviewHalfExtent(profile);
+                    render::MeshBuilder patch;patch.color(render::rgba(255,255,255));
+                    patch.quad({-half,0,-half},{-half,0,half},{half,0,half},{half,0,-half});
+                    auto base=studioPbrPreviewMaterial(previewFactors,previewName);
+                    next=render::modelFromParts("studio/macro-preview",{{"Metric chart",&patch,base,render::mat4{}}});
+                    if(!next)throw std::runtime_error("MACRO preview geometry missing");
+                    prepareStudioMacroPreview(*next,previewFactors,[&](const std::string& path){
+                        const int existing=next->findImage(path);
+                        if(existing>=0)return existing;
+                        std::string bytes;render::Image image;image.name=path;
+                        if(!readPreviewAsset(projectRoot,path,bytes)||bytes.size()>64ull*1024*1024||
+                           !render::decodeImage(bytes,image)||image.width<=0||image.height<=0||
+                           image.width>4096||image.height>4096)
+                            throw std::runtime_error("Cannot load MACRO preview texture "+path);
+                        image.repeat=true;image.nearest=false;image.preserveAlphaCoverage=false;
+                        next->images.push_back(std::move(image));return int(next->images.size()-1);
+                    },macroPreviewNote_);
+                    if(!device_->waitForResourceIdle())throw std::runtime_error("MACRO preview GPU busy");
+                    render::prepareModelUpload(*next);
+                    if(!render::uploadModel(*device_,*next))throw std::runtime_error("MACRO preview GPU upload failed");
+                    const auto& material=next->materials.front();
+                    if(render::macro::heightReliefProfileEnabled(material.macro)&&
+                       !render::macro::residentHeightReliefTexture(*device_,*next,material).valid()&&
+                       macroPreviewNote_.empty())
+                        macroPreviewNote_="Height relief unavailable on this source/backend; native fallback";
+                    // A dedicated existing preview post owner, not the map's
+                    // post-effect settings. Native analytic preview remains
+                    // available even if local HDR tile negotiation fails.
+                    auto chain=std::make_unique<render::Prisma>();
+                    chain->setGpuDeviceLease(deviceLifetime_->lease());
+                    if(chain->init(*device_)){
+                        render::PrismaSettings settings;settings.hdr=render::HdrMode::On;
+                        chain->setSettings(std::move(settings));chain->setQuality(render::PrismaQuality::High);
+                        graphPreviewPost_=std::move(chain);
+                    }else{chain->shutdown();macroPreviewNote_="Local HDR preview unavailable; native fallback";}
+                    if(materialSphere_)releasePreviewModel(*materialSphere_);
+                    materialSphere_=std::move(next);macroPreviewPlane_=true;macroPreviewHalfExtent_=half;
+                    if(!wasMacroPreview)cameraInitialized_=false;
+                }catch(const std::exception& e){
+                    if(next)releasePreviewModel(*next);
+                    graphPreviewError_=e.what();
+                }
+            }else if (!graphParticles_ && (!materialSphere_ || wasMacroPreview || materialGraph || materialSphere_->materials.at(0).shaderGraph)) {
                 render::MeshBuilder sphere;
                 sphere.color(render::rgba(255,255,255));
                 sphere.sphere({0,0,0},1.0f,32,48);
@@ -4098,7 +4164,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                         if(!device_->waitForResourceIdle())throw std::runtime_error("Material preview GPU busy");
                         releasePreviewModel(*materialSphere_);
                     }
-                    materialSphere_=std::move(next);
+                    materialSphere_=std::move(next);macroPreviewPlane_=false;
+                    if(wasMacroPreview)cameraInitialized_=false;
                 } catch(const std::exception& e){
                     if(next)releasePreviewModel(*next);
                     graphPreviewError_=e.what();
@@ -4120,8 +4187,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             : graphPreviewError_;
         if (!cameraInitialized_) {
             camera_.target={0,0,0};
-            camera_.distance=4.3f;
-            camera_.pitch=.5f;
+            camera_.distance=macroPreviewPlane_?macroPreviewHalfExtent_*2.6f:4.3f;
+            camera_.pitch=macroPreviewPlane_?1.1f:.5f;
             camera_.yaw=.25f;
             camera_.ortho=false;
             tween_.active=false;
@@ -4159,15 +4226,22 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             sample.model=materialSphere_.get();
             renderer_.drawModel(sample);
         }
-        renderer_.drawMesh(cube_,render::mat4::translate({0,-1.14f,0})*
+        if(!macroPreviewPlane_)renderer_.drawMesh(cube_,render::mat4::translate({0,-1.14f,0})*
             render::mat4::scale({4,.18f,4}),{.22f,.25f,.3f,1},render::kDrawNoCastShadow);
         gfx::PassDesc previewPass;
         previewPass.clearColor[0]=.07f;
         previewPass.clearColor[1]=.09f;
         previewPass.clearColor[2]=.135f;
         render::PostProcess* previewPost=graphPreviewPost_?static_cast<render::PostProcess*>(graphPreviewPost_.get()):&antialiasing_;
+        if(macroPreviewPlane_&&graphPreviewError_.empty()&&graphPreviewPost_&&graphPreviewPost_->active())renderer_.enableMacroLocalTiles();
         renderer_.render(previewPass,previewPost);
         renderer_.resolvePostFx();
+        if(macroPreviewPlane_&&graphPreviewError_.empty()){
+            const auto& stats=renderer_.macroLocalTileStats();
+            lightingStatus_="MACRO metric preview · local tiles encoded "+std::to_string(stats.encoded)+"/"+std::to_string(stats.planned);
+            if(!macroPreviewNote_.empty())lightingStatus_+=" · "+macroPreviewNote_;
+            if(stats.unsupportedScene||stats.failed)lightingStatus_+=" · native fallback";
+        }
         if(graphPreviewPost_&&!graphPreviewPost_->lastError().empty())lightingStatus_=graphPreviewPost_->lastError();
 
         return;

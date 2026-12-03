@@ -1,0 +1,20 @@
+CTest registration only local terraweave_vulkan_forest []
+CTest registration only local terraweave_gles3_forest []
+CTest registration only hosted terraweave_vulkan_forest []
+CTest registration only hosted terraweave_gles3_forest [['EGL_PLATFORM=surfaceless']]
+All 80 museum files on the tested local mirror match site/manifest.json
+Previous Chrome visits against this pinned asset set:
+Verified 80 pinned museum assets against origin/gh-pages
+chromium cold 117010 ms 1280 800 { bytes: 156929657, parts: 31, startupBytes: 148638891 }
+chromium repeat 62712 ms 1280 800 { bytes: 600, parts: 31, startupBytes: 0 }
+
+119 entries, 0 errors
+Metal Apple M3 Ultra Hall4-Glass 5 median ms CPU / GPU 87.728 11.592
+Metal Apple M3 Ultra DarkRoom 5 median ms CPU / GPU 40.579 2.081
+Metal Apple M3 Ultra Hall6-VIVID-Portraits 5 median ms CPU / GPU 110.386 21.965
+Metal Apple M3 Ultra Hall6-VIVID-Closeup 5 median ms CPU / GPU 83.535 14.778
+Metal Apple M3 Ultra Corridor-Lights 5 median ms CPU / GPU 71.379 6.559
+Metal Apple M3 Ultra leaf-184 5 median ms CPU / GPU 0.578 1.397
+Metal Apple M3 Ultra meadow 5 median ms CPU / GPU 0.565 2.388
+Metal Apple M3 Ultra soil 5 median ms CPU / GPU 0.939 1.756
+Metal Apple M3 Ultra oak 5 median ms CPU / GPU 35.916 2.247

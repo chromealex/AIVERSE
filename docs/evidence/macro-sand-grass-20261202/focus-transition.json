@@ -1,0 +1,46 @@
+{
+  "baseline": "1a113f595718e5060114fa81e84d617511ee5c10",
+  "backend": "Metal, Apple M3 Ultra",
+  "camera": {
+    "name": "close_trail_focus_transition",
+    "eye": [
+      0.21,
+      0.012,
+      0.16
+    ],
+    "target": [
+      0.21,
+      0,
+      0.108
+    ],
+    "fovYDegrees": 42,
+    "near": 0.0002
+  },
+  "sampling": "1920x1080 HDR, 60 warmup, 30 measured frames, frozen time 0, temporal jitterPixels 0. For each row and x=[600,1320), take the mean absolute horizontally adjacent RGB-mean difference; box average nine rows and divide by the matching pinhole profile. For y=460..530 measure the largest absolute difference from y-10.",
+  "pinholeSha256": "119aa24d80a578a15453d4d2117b8f830b7fb4b5ea52402b93b19dbeaa3191fe",
+  "captures": {
+    "before": {
+      "sha256": "7cfeac0b14c9bdbcf5ca40c6bc118dc500fee192b75221c98c64f1a850cfe0ac",
+      "maximumTenRowChange": 0.6275,
+      "lowerHalfMatchesPinhole": true,
+      "meanAbsoluteRgb8Upper250Rows": 9.572
+    },
+    "after": {
+      "sha256": "828889cea3ef2ab6923ea516b4e7135eca6ebe40830bc30e8216b0a5e8687931",
+      "maximumTenRowChange": 0.25601,
+      "lowerHalfMatchesPinhole": true,
+      "meanAbsoluteRgb8Upper250Rows": 9.5497
+    }
+  },
+  "overview": {
+    "referenceRadiusPixels": 0,
+    "meanAbsoluteRgb8": 6.494e-05,
+    "changedPixels": 22
+  },
+  "backlightVerifier": {
+    "medianLeafGainRgb8Luma": 103.5,
+    "solarDiscContrastRgb8Luma": 12.1,
+    "contactShadowP99": 16,
+    "greenLeafDarkening": 98
+  }
+}

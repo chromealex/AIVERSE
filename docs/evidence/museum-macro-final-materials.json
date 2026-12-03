@@ -1,0 +1,12 @@
+{
+  "sha": "2ad612c074c4b4ecd33dd2fcf8a3af8b0f39f980",
+  "argv": [
+    "python3.12",
+    "tools/renderbench/verify_museum_macro.py",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-desktop-web/AIVERSE Museum macOS/scene",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-desktop-web/macro-review"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-macro-final-materials.log.txt",
+  "sha256": "41bd2ac5a2086ec0fbb27216cb6db4887eb778fe857dd37df49c10d93a9388bb"
+}

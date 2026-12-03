@@ -1,0 +1,278 @@
+{
+  "spruce": {
+    "branch": {
+      "instances": 193,
+      "instancedNeedles": 37778,
+      "owner": 3,
+      "nativeStructuralAxes": 1,
+      "shoots": 66,
+      "leaves": 922,
+      "lengthMetres": 3.874,
+      "nativeNodeMultiplicity": {
+        "1": 922
+      },
+      "stationRange": [
+        0.168,
+        0.356,
+        0.553,
+        0.75,
+        0.937
+      ],
+      "leavesPerFoliatedShoot": [
+        17.0,
+        19.0,
+        22.0
+      ],
+      "downwardShootFraction": 1.0,
+      "heroShoot": 182,
+      "heroLeaves": 21,
+      "triangles": 25721
+    },
+    "overviewRender": {
+      "on": {
+        "cpuEncodeMs": [
+          84.761021,
+          85.8910333
+        ],
+        "gpuMs": [
+          9.30625,
+          31.149112799999976
+        ],
+        "drawCalls": [
+          597.0,
+          597.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          83.4845625,
+          85.14191845
+        ],
+        "gpuMs": [
+          7.793312500000001,
+          9.70731265
+        ],
+        "drawCalls": [
+          491.0,
+          491.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 88563
+    },
+    "branchRender": {
+      "on": {
+        "cpuEncodeMs": [
+          84.633958,
+          85.4593125
+        ],
+        "gpuMs": [
+          12.642541999999999,
+          14.641887499999998
+        ],
+        "drawCalls": [
+          752.0,
+          752.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          1.2625205,
+          1.31769345
+        ],
+        "gpuMs": [
+          15.392771,
+          18.55383925
+        ],
+        "drawCalls": [
+          601.0,
+          601.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 854805
+    }
+  },
+  "pine": {
+    "branch": {
+      "instances": 115,
+      "instancedNeedles": 25232,
+      "owner": 5,
+      "nativeStructuralAxes": 1,
+      "shoots": 53,
+      "leaves": 820,
+      "lengthMetres": 4.136,
+      "nativeNodeMultiplicity": {
+        "2": 410
+      },
+      "stationRange": [
+        0.173,
+        0.36,
+        0.558,
+        0.748,
+        0.93
+      ],
+      "leavesPerFoliatedShoot": [
+        18.0,
+        22.0,
+        26.0
+      ],
+      "downwardShootFraction": 0.0,
+      "heroShoot": 250,
+      "heroLeaves": 24,
+      "triangles": 27212
+    },
+    "overviewRender": {
+      "on": {
+        "cpuEncodeMs": [
+          83.949104,
+          85.8302375
+        ],
+        "gpuMs": [
+          6.3923125,
+          9.650739549999999
+        ],
+        "drawCalls": [
+          623.0,
+          623.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          83.741625,
+          85.12499565
+        ],
+        "gpuMs": [
+          5.682124999999999,
+          6.56304375
+        ],
+        "drawCalls": [
+          545.0,
+          545.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 73022
+    },
+    "branchRender": {
+      "on": {
+        "cpuEncodeMs": [
+          83.4615625,
+          85.51420625
+        ],
+        "gpuMs": [
+          9.8525,
+          11.24982485
+        ],
+        "drawCalls": [
+          514.0,
+          514.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          0.9318955,
+          0.99414795
+        ],
+        "gpuMs": [
+          7.4342500000000005,
+          22.85200624999999
+        ],
+        "drawCalls": [
+          398.0,
+          398.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 639057
+    }
+  },
+  "fir": {
+    "branch": {
+      "instances": 137,
+      "instancedNeedles": 15662,
+      "owner": 2,
+      "nativeStructuralAxes": 1,
+      "shoots": 60,
+      "leaves": 485,
+      "lengthMetres": 3.214,
+      "nativeNodeMultiplicity": {
+        "1": 485
+      },
+      "stationRange": [
+        0.173,
+        0.359,
+        0.552,
+        0.742,
+        0.931
+      ],
+      "leavesPerFoliatedShoot": [
+        9.0,
+        11.0,
+        13.0
+      ],
+      "downwardShootFraction": 0.06666666666666667,
+      "heroShoot": 117,
+      "heroLeaves": 9,
+      "triangles": 12450
+    },
+    "overviewRender": {
+      "on": {
+        "cpuEncodeMs": [
+          84.546875,
+          85.8997019
+        ],
+        "gpuMs": [
+          5.738479,
+          6.7277230999999995
+        ],
+        "drawCalls": [
+          571.0,
+          571.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          83.275229,
+          84.80943995
+        ],
+        "gpuMs": [
+          6.2089585,
+          9.325208299999998
+        ],
+        "drawCalls": [
+          476.0,
+          476.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 81228
+    },
+    "branchRender": {
+      "on": {
+        "cpuEncodeMs": [
+          83.6136465,
+          85.71742904999999
+        ],
+        "gpuMs": [
+          11.2622915,
+          17.544549999999997
+        ],
+        "drawCalls": [
+          705.0,
+          705.0
+        ]
+      },
+      "off": {
+        "cpuEncodeMs": [
+          1.2988119999999999,
+          1.4007832999999998
+        ],
+        "gpuMs": [
+          7.7058335,
+          9.4772503
+        ],
+        "drawCalls": [
+          562.0,
+          562.0
+        ]
+      },
+      "pixelsMaxChannelDifferenceAbove5": 921159
+    }
+  }
+}

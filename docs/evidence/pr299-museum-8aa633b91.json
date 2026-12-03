@@ -1,0 +1,11 @@
+{
+  "sha": "8aa633b9188525a0be8364e56fc4735734afe057",
+  "argv": [
+    "bash",
+    "-ec",
+    "\"$PY\" tools/renderbench/verify_arbor_moss.py\n\"$PY\" tools/renderbench/museum_check.py \"$S\"\n\"$PY\" tools/renderbench/verify_museum_macro.py \"$S\" \"$M/macro-review\""
+  ],
+  "exit_code": 1,
+  "log": "docs/evidence/pr299-museum-8aa633b91.log.txt",
+  "sha256": "4f1448843f2ea36be7c9c696de9b9fe24b0c614a6c205af94d9b7eab5d28a2cb"
+}

@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "web-frame-upload-gl-errors",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/gl/GfxGL.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Only legacy WebGL texture uploads skip synchronous error queries. Allocation and the checked region API retain error reporting.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API signature changes. updateTextureRegion keeps its checked result.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Chrome on M3 Ultra: three rounds of 500 4x4 RGBA texture uploads per path. Desktop profile median 58.845 ms legacy versus 163.045 ms checked during Mac testing. No mobile FPS claim.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Chrome on macOS, Release WebGL 2 with Emscripten, real renderer and simulated touch/extension conditions. Physical Android and iOS coverage of the integrated build is outstanding.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Four browser profiles returned zero getError calls for a legacy upload, four for checked upload, rejected invalid bounds and returned no buffer on injected allocation failure.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/web-frame-upload-gl-errors-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

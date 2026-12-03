@@ -1,0 +1,108 @@
+{
+  "source": "Packaged AIVERSE Museum glTFs on Apple M3 Ultra, native Metal HDR, 640x420, four warmup frames and two recorded frames per material.",
+  "surfaces": {
+    "oak": {
+      "source": "terra/tree-4.gltf",
+      "camera": {
+        "name": "oak",
+        "eye": [
+          0.35705459117889404,
+          0.14118267595767975,
+          -1.697464942932129
+        ],
+        "target": [
+          0.36027780175209045,
+          0.10791444033384323,
+          -1.6870805025100708
+        ]
+      },
+      "materialProfiles": 2,
+      "drawsByTier": [
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ]
+      ],
+      "assetWarnings": []
+    },
+    "grass": {
+      "source": "terra/grass-1.gltf",
+      "camera": {
+        "name": "grass",
+        "eye": [
+          2.7953293323516846,
+          0.4700174331665039,
+          2.7230782508850098
+        ],
+        "target": [
+          2.8032338619232178,
+          0.4778670370578766,
+          2.708939552307129
+        ]
+      },
+      "materialProfiles": 1,
+      "drawsByTier": [
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ]
+      ],
+      "assetWarnings": []
+    },
+    "soil": {
+      "source": "museum.gltf",
+      "camera": {
+        "name": "soil",
+        "eye": [
+          0.2535,
+          0.33499999999999996,
+          0.2535
+        ],
+        "target": [
+          0.25,
+          0.3,
+          0.25
+        ]
+      },
+      "materialProfiles": 1,
+      "drawsByTier": [
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "assetWarnings": []
+    }
+  },
+  "packaging": {
+    "repeatedBindingByteIdentical": true,
+    "grassPatches": 9,
+    "planterSoil": 1,
+    "outdoorMeadow": 1,
+    "oak": 1
+  }
+}

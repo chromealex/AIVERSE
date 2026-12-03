@@ -1145,6 +1145,25 @@ void authoredEntityWorkflow() {
        studio::StudioAssetCatalog assets(project);assets.rebuild();
        const auto color=assets.byPath("stone-color.png"), normal=assets.byPath("stone-normal.png");
        AIVERSE_TEST_CHECK(color && normal);
+       // MACRO reuses the material library write transaction and GUID
+       // picker. Invalid edits must preserve the exact saved document.
+       const auto macroCreated=call("studio.materialCreate",R"({"name":"macro_sand","preset":"matte"})");
+       AIVERSE_TEST_CHECK(!macroCreated.has("error"));
+       Json macroRequest=Json::parse(R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"normalHeight","aiverseMacro.tileMetres":"0.2,0.4","aiverseMacro.grain.seed":"18446744073709551615","aiverseMacro.appearance.minScaleMetres":0.000000000001}})");
+       macroRequest.member("patch").set("normalMap",Json::string(normal->guid));
+       macroRequest.member("patch").set("aiverseMacro.heightTexture",Json::string(color->guid));
+       const auto macroSaved=call("studio.materialPatch",macroRequest.dump().c_str());
+       AIVERSE_TEST_CHECK(!macroSaved.has("error"));
+       const auto macroFile=macroSaved["result"]["files"].getStr("macro_sand");
+       const auto macroDisk=Json::parseFile((project/macroFile).string());
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"]["grain"].getStr("seed")=="18446744073709551615");
+       AIVERSE_TEST_CHECK(macroSaved["result"]["library"]["macro_sand"]["aiverseMacro"]==macroDisk["aiverseMacro"]);
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.heightTexture":"../../secret.png"}})").has("error"));
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.maxDetail":4}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())==macroDisk);
+       AIVERSE_TEST_CHECK(!call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"off"}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
        Json create=Json::parse(R"({"name":"cliff","preset":"triplanar","repeatMetres":0.75})");
        create.set("colorGuid",Json::string(color->guid));
        create.set("normalGuid",Json::string(normal->guid));

@@ -1,0 +1,379 @@
+[macro-gpu] ALR2 continuous/composite native ray fixture PASS
+[macro-gpu] native ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS
+[macro-gpu] PASS 4K macro3 tail: 16 records from 33177600 logical sites
+[macro-gpu] PASS odd viewport clipped footprints: 6 records from 6 logical sites
+[macro-gpu] PASS uint32 maximum sample ID: 16 records from 4294967296 logical sites
+[macro-gpu] PASS resolve 1x1: 67 pixel groups
+[macro-gpu] PASS resolve 2x2: 67 pixel groups
+[macro-gpu] PASS resolve 4x4: 67 pixel groups
+[macro-gpu] PASS resolve 2x2: 1024 pixel groups
+[macro-gpu] PASS resolve 2x2: 3 pixel groups
+[macro-gpu] PASS resolve 4x4: 1024 pixel groups
+[macro-gpu] PASS resolve 4x4: 3 pixel groups
+[macro-gpu] PASS guarded HDR composition: 128 changed, 4227 preserved
+[macro-gpu] PASS capture 2x2 tile 4 orientation 0: 4096 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 2x2 tile 8 orientation 0: 12 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 2x2 tile 8 orientation 0: 12 records
+[macro-gpu] PASS spatial feather
+[macro-gpu] PASS guarded HDR composition: 90 changed, 4265 preserved
+[macro-gpu] PASS capture 2x2 tile 4 orientation 0: 4096 records
+[macro-gpu] PASS guarded HDR composition: 128 changed, 4227 preserved
+[macro-gpu] PASS capture 2x2 tile 4 orientation 1: 4096 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 2x2 tile 8 orientation 1: 12 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 2x2 tile 8 orientation 1: 12 records
+[macro-gpu] PASS spatial feather
+[macro-gpu] PASS guarded HDR composition: 90 changed, 4265 preserved
+[macro-gpu] PASS capture 2x2 tile 4 orientation 1: 4096 records
+[macro-gpu] PASS guarded HDR composition: 128 changed, 4227 preserved
+[macro-gpu] PASS capture 4x4 tile 4 orientation 0: 16384 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 4x4 tile 8 orientation 0: 48 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 4x4 tile 8 orientation 0: 48 records
+[macro-gpu] PASS spatial feather
+[macro-gpu] PASS guarded HDR composition: 90 changed, 4265 preserved
+[macro-gpu] PASS capture 4x4 tile 4 orientation 0: 16384 records
+[macro-gpu] PASS guarded HDR composition: 128 changed, 4227 preserved
+[macro-gpu] PASS capture 4x4 tile 4 orientation 1: 16384 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 4x4 tile 8 orientation 1: 48 records
+[macro-gpu] PASS guarded HDR composition: 1 changed, 4354 preserved
+[macro-gpu] PASS capture 4x4 tile 8 orientation 1: 48 records
+[macro-gpu] PASS spatial feather
+[macro-gpu] PASS guarded HDR composition: 90 changed, 4265 preserved
+[macro-gpu] PASS capture 4x4 tile 4 orientation 1: 16384 records
+[macro-gpu] real device screen point evaluation parity PASS
+[macro-gpu] full native fixture PASS
+[macro-scene] PASS local 2x2 changed=424 outsidePreserved=8192 blockerPreserved=64
+[macro-scene] PASS local 4x4 changed=455 outsidePreserved=8192 blockerPreserved=64
+[macro-scene] PASS 10x closer local 4x4 changed=60 outsidePreserved=8192 blockerPreserved=0
+[macro-scene] PASS repeat and blocked fallback
+[macro-scene] production Renderer3D Metal scene PASS
+[macro-multiview] PASS completed scoped GPU timings, moving views and bounded rotating admission
+[macro-multiview] native multi-view timing fixture PASS
+[macro-materials] PASS surface graph local changed=528 outsidePreserved=8192
+[macro-materials] PASS surface graph footprint transition matched native endpoints
+[macro-materials] PASS direct graph native history fullHits=1579 stored=1579 blended=1342
+[macro-materials] PASS direct graph translated history blended=1385
+[macro-materials] PASS planar graph reintersection reference attempted=128 matched=78
+[macro-materials] PASS adaptive planar graph history expandedBlended=19 (synthetic scoped pressure)
+[macro-materials] PASS dual planar graph history sites=1844 blended=10,20
+[macro-materials] PASS production triangle graph history sites=1844 blended=1,10
+[macro-materials] PASS production large triangle graph history faces=16 touched=3 sites=1024 blended=5 competitorLimit=294912
+[macro-materials] PASS production virtual triangle graph history faces=128 touched=4 sites=1024 blended=8 competitorLimit=294912
+[macro-materials] PASS folded triangle graph reference attempted=128 matched=3,38
+[macro-materials] PASS production planar graph history sites=1844 blended=13
+[macro-materials] PASS bounded graph point history blended=74
+[macro-materials] PASS production planar graph jitter history sites=1844 blended=6 stored=1099 prior=1067
+[macro-materials] PASS native graph jitter history stored=1099 prior=1067 blended=42
+[macro-materials] PASS STRATA stable cluster paired history sites=1844 blended=3
+[macro-materials] PASS current-only direct graph temporal receivers and transition veto
+[macro-materials] PASS exact STRATA selected cluster provenance and residency epoch
+[macro-materials] PASS surface graph portable leaf replay changed=528 outsidePreserved=8192
+[macro-materials] PASS direct surface graph portable STRATA frontier
+[macro-materials] PASS direct surface graph HDR/D32 nearer=1575 replayBinds=2
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] PASS homogeneous surface graph instancing and batch fallback
+[macro-materials] PASS automatic MACRO focus and explicit per-view off
+[macro-materials] PASS directional material microstructure U V brushed and native depth parity
+[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback
+[macro-materials] PASS Macro2 derived local changed=900 outsidePreserved=8192
+[macro-materials] PASS native thin sheet plus analytical height
+[macro-materials] PASS Macro3 composite local changed=899 outsidePreserved=8192
+[macro-materials] PASS microfacet composite local changed=898 outsidePreserved=8192
+[macro-materials] PASS dielectric composite local changed=899 outsidePreserved=8192
+[macro-materials] PASS coating composite local changed=844 outsidePreserved=8192
+[macro-materials] PASS odd resize local changed=898 outsidePreserved=8191
+[macro-materials] PASS automatic tier 0 native extent=8
+[macro-materials] PASS automatic tier 1 native extent=16
+[macro-materials] PASS automatic tier local changed=682 outsidePreserved=1280
+[macro-materials] PASS automatic tier 2 native extent=48
+[macro-materials] PASS automatic tier local changed=895 outsidePreserved=8192
+[macro-materials] PASS automatic tier 3 native extent=96
+[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat
+[macro-materials] PASS layout2 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout2 standalone local changed=550 outsidePreserved=8192
+[macro-materials] PASS layout3 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout3 standalone local changed=549 outsidePreserved=8192
+[macro-materials] PASS layout4 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout4 standalone local changed=534 outsidePreserved=8192
+[macro-materials] PASS fibre standalone local changed=77 outsidePreserved=8192
+[macro-materials] PASS fibre anchored local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore local replay changed=667 outsidePreserved=8192
+[macro-materials] PASS pore anchored replay changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake native/local changed=402 outsidePreserved=8192
+[macro-materials] PASS snowflake anchored/local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow local changed=900 outsidePreserved=8192
+[macro-materials] PASS microshadow standalone local changed=354 outsidePreserved=8192
+[macro-materials] PASS packed microshadow local changed=899 outsidePreserved=8192
+[macro-materials] PASS grain subpixel trajectory 9 poses and exact return
+[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight
+[macro-materials] PASS automatic native MRT base colour height composite approach and retreat
+[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground
+[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget
+[macro-materials] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation
+[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation
+[macro-materials] PASS PRISMA macro autofocus nine-probe edge support and policy reset
+[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history
+[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion
+[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime
+[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out
+[macro-materials] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation
+[macro-materials] PASS combined Macro2 local changed=900 outsidePreserved=8192
+[macro-materials] PASS combined Macro3 local changed=899 outsidePreserved=8192
+[macro-materials] PASS layout2 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout3 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout4 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS fibre STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore STRATA local changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake STRATA local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS automatic STRATA height replay changed=682 outsidePreserved=1280
+[macro-materials] PASS combined Macro2 local changed=890 outsidePreserved=8192
+[macro-materials] PASS combined Macro3 local changed=889 outsidePreserved=8192
+[macro-materials] PASS layout2 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS layout3 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS layout4 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS fibre STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore STRATA local changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake STRATA local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS automatic STRATA height replay changed=661 outsidePreserved=1280
+[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity
+[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity
+[macro-materials] PASS snow granular aggregate native depth and deterministic repeat
+[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity
+[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity
+[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity
+[macro-materials] PASS layered coating coverage thickness unresolved mean depth and STRATA parity
+[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity
+[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay
+[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance
+[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation
+[macro-materials] PASS STRATA parent replay changed=455 outsidePreserved=8192
+[macro-materials] PASS STRATA leaves replay changed=440 outsidePreserved=8192
+[macro-materials] PASS actual portable STRATA parent/leaf granular replay
+[macro-materials] native material and portable STRATA scene PASS
+[macro-materials] native material and portable STRATA scene PASS
+[macro-materials] native material and portable STRATA scene PASS
+[macro-materials] native material and portable STRATA scene PASS
+[macro-materials] PASS surface graph local changed=528 outsidePreserved=8192
+[macro-materials] PASS surface graph footprint transition matched native endpoints
+[macro-materials] PASS direct graph native history fullHits=1579 stored=1579 blended=1342
+[macro-materials] PASS direct graph translated history blended=1385
+[macro-materials] PASS planar graph reintersection reference attempted=128 matched=78
+[macro-materials] PASS adaptive planar graph history expandedBlended=19 (synthetic scoped pressure)
+[macro-materials] PASS dual planar graph history sites=1844 blended=10,20
+[macro-materials] PASS production triangle graph history sites=1844 blended=1,10
+[macro-materials] PASS production large triangle graph history faces=16 touched=3 sites=1024 blended=5 competitorLimit=294912
+[macro-materials] PASS production virtual triangle graph history faces=128 touched=4 sites=1024 blended=8 competitorLimit=294912
+[macro-materials] PASS folded triangle graph reference attempted=128 matched=3,38
+[macro-materials] PASS production planar graph history sites=1844 blended=13
+[macro-materials] PASS bounded graph point history blended=74
+[macro-materials] PASS production planar graph jitter history sites=1844 blended=6 stored=1099 prior=1067
+[macro-materials] PASS native graph jitter history stored=1099 prior=1067 blended=42
+[macro-materials] PASS STRATA stable cluster paired history sites=1844 blended=3
+[macro-materials] PASS current-only direct graph temporal receivers and transition veto
+[macro-materials] PASS exact STRATA selected cluster provenance and residency epoch
+[macro-materials] PASS surface graph portable leaf replay changed=528 outsidePreserved=8192
+[macro-materials] PASS direct surface graph portable STRATA frontier
+[macro-materials] PASS direct surface graph HDR/D32 nearer=1575 replayBinds=2
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] PASS surface graph CPU MDI local changed=293 outsidePreserved=8192
+[macro-materials] PASS homogeneous surface graph CPU MDI
+[macro-materials] PASS homogeneous surface graph instancing and batch fallback
+[macro-materials] PASS automatic MACRO focus and explicit per-view off
+[macro-materials] PASS directional material microstructure U V brushed and native depth parity
+[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback
+[macro-materials] PASS Macro2 derived local changed=900 outsidePreserved=8192
+[macro-materials] PASS native thin sheet plus analytical height
+[macro-materials] PASS Macro3 composite local changed=899 outsidePreserved=8192
+[macro-materials] PASS microfacet composite local changed=898 outsidePreserved=8192
+[macro-materials] PASS dielectric composite local changed=899 outsidePreserved=8192
+[macro-materials] PASS coating composite local changed=844 outsidePreserved=8192
+[macro-materials] PASS odd resize local changed=898 outsidePreserved=8191
+[macro-materials] PASS automatic tier 0 native extent=8
+[macro-materials] PASS automatic tier 1 native extent=16
+[macro-materials] PASS automatic tier local changed=682 outsidePreserved=1280
+[macro-materials] PASS automatic tier 2 native extent=48
+[macro-materials] PASS automatic tier local changed=895 outsidePreserved=8192
+[macro-materials] PASS automatic tier 3 native extent=96
+[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat
+[macro-materials] PASS layout2 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout2 standalone local changed=550 outsidePreserved=8192
+[macro-materials] PASS layout3 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout3 standalone local changed=549 outsidePreserved=8192
+[macro-materials] PASS layout4 local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout4 standalone local changed=534 outsidePreserved=8192
+[macro-materials] PASS fibre standalone local changed=77 outsidePreserved=8192
+[macro-materials] PASS fibre anchored local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore local replay changed=667 outsidePreserved=8192
+[macro-materials] PASS pore anchored replay changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake native/local changed=402 outsidePreserved=8192
+[macro-materials] PASS snowflake anchored/local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow local changed=900 outsidePreserved=8192
+[macro-materials] PASS microshadow standalone local changed=354 outsidePreserved=8192
+[macro-materials] PASS packed microshadow local changed=899 outsidePreserved=8192
+[macro-materials] PASS grain subpixel trajectory 9 poses and exact return
+[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight
+[macro-materials] PASS automatic native MRT base colour height composite approach and retreat
+[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground
+[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget
+[macro-materials] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation
+[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation
+[macro-materials] PASS PRISMA macro autofocus nine-probe edge support and policy reset
+[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history
+[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion
+[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity
+[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity
+[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime
+[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out
+[macro-materials] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation
+[macro-materials] PASS combined Macro2 local changed=900 outsidePreserved=8192
+[macro-materials] PASS combined Macro3 local changed=899 outsidePreserved=8192
+[macro-materials] PASS layout2 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout3 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS layout4 STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS fibre STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore STRATA local changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake STRATA local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow STRATA local changed=900 outsidePreserved=8[metal-assets] libraries=0 sourceMisses=99 pipelines=216 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[macro-materials] PASS automatic STRATA height replay changed=682 outsidePreserved=1280
+[macro-materials] PASS combined Macro2 local changed=890 outsidePreserved=8192
+[macro-materials] PASS combined Macro3 local changed=889 outsidePreserved=8192
+[macro-materials] PASS layout2 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS layout3 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS layout4 STRATA local changed=890 outsidePreserved=8192
+[macro-materials] PASS fibre STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS pore STRATA local changed=898 outsidePreserved=8192
+[macro-materials] PASS snowflake STRATA local changed=522 outsidePreserved=8192
+[macro-materials] PASS microshadow STRATA local changed=900 outsidePreserved=8192
+[macro-materials] PASS automatic STRATA height replay changed=661 outsidePreserved=1280
+[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity
+[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity
+[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity
+[macro-materials] PASS snow granular aggregate native depth and deterministic repeat
+[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity
+[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity
+[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity
+[macro-materials] PASS layered coating coverage thickness unresolved mean depth and STRATA parity
+[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity
+[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay
+[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance
+[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation
+[macro-materials] PASS STRATA parent replay changed=455 outsidePreserved=8192
+[macro-materials] PASS STRATA leaves replay changed=440 outsidePreserved=8192
+[macro-materials] PASS actual portable STRATA parent/leaf granular replay
+[macro-materials] native material and portable STRATA scene PASS
+[macro-materials] PASS surface graph instanced local changed=294 outsidePreserved=8192
+[macro-materials] PASS surface graph GPU ICB local changed=294 outsidePreserved=8192
+[macro-materials] PASS homogeneous surface graph Metal GPU ICB
+[macro-materials] PASS homogeneous surface graph instancing and batch fallback
+[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners
+[macro-materials] PASS Metal GPU ICB fused physical mode 1
+[macro-materials] PASS Metal GPU ICB fused physical mode 2
+[macro-materials] PASS Metal GPU ICB fused physical mode 3
+[macro-materials] PASS Metal GPU ICB fused physical mode 4
+[macro-materials] PASS automatic GPU ICB native MRT base colour height composite
+[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out
+[macro-materials] native GPU ICB receiver fixture PASS
+[macro-gallery] PASS sand overview extent=1920x1080 tier=3 covered=2073600 changed=2073595 nearer=842504 backUlps=0
+[macro-gallery] PASS layout2 sand overview extent=1920x1080 hdrChanged=708216 depthChanged=480340 nearer=811003 backUlps=0
+[macro-gallery] PASS layout3 sand overview extent=1920x1080 hdrChanged=481861 depthChanged=231330 nearer=775801 backUlps=0
+[macro-gallery] PASS microshadow sand overview extent=1920x1080 hdrChanged=7783 darkened=7280 depthEqual=1
+[macro-gallery] PASS layout4 sand overview extent=1920x1080 hdrChanged=730880 depthChanged=493832 nearer=839671 backUlps=0
+[macro-gallery] PASS sand oblique extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=1850390 backUlps=1
+[macro-gallery] PASS layout2 sand oblique extent=1920x1080 hdrChanged=777822 depthChanged=687237 nearer=1846561 backUlps=1
+[macro-gallery] PASS layout3 sand oblique extent=1920x1080 hdrChanged=516628 depthChanged=346088 nearer=1838330 backUlps=1
+[macro-gallery] PASS microshadow sand oblique extent=1920x1080 hdrChanged=395696 darkened=391488 depthEqual=1
+[macro-gallery] PASS layout4 sand oblique extent=1920x1080 hdrChanged=787373 depthChanged=655965 nearer=1852801 backUlps=1
+[macro-gallery] PASS sand extreme extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout2 sand extreme extent=1920x1080 hdrChanged=731953 depthChanged=686797 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout3 sand extreme extent=1920x1080 hdrChanged=471530 depthChanged=381356 nearer=2073600 backUlps=0
+[macro-gallery] PASS microshadow sand extreme extent=1920x1080 hdrChanged=504594 darkened=503314 depthEqual=1
+[macro-gallery] PASS layout4 sand extreme extent=1920x1080 hdrChanged=841091 depthChanged=750983 nearer=2073600 backUlps=0
+[macro-gallery] PASS sand grazing extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout2 sand grazing extent=1920x1080 hdrChanged=907013 depthChanged=828938 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout3 sand grazing extent=1920x1080 hdrChanged=594086 depthChanged=412785 nearer=2073600 backUlps=0
+[macro-gallery] PASS microshadow sand grazing extent=1920x1080 hdrChanged=140015 darkened=137138 depthEqual=1
+[macro-gallery] PASS layout4 sand grazing extent=1920x1080 hdrChanged=893839 depthChanged=781656 nearer=2073600 backUlps=0
+[macro-gallery] PASS sand horizon extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=0 backUlps=1
+[macro-gallery] PASS layout2 sand horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS layout3 sand horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS microshadow sand horizon extent=1920x1080 hdrChanged=0 darkened=0 depthEqual=1
+[macro-gallery] PASS layout4 sand horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS stone overview extent=1920x1080 tier=2 covered=2073600 changed=2073579 nearer=508045 backUlps=0
+[macro-gallery] PASS stone oblique extent=1920x1080 tier=2 covered=2073600 changed=2073591 nearer=1656580 backUlps=1
+[macro-gallery] PASS stone extreme extent=1920x1080 tier=2 covered=2073600 changed=2073600 nearer=2073600 backUlps=0
+[macro-gallery] PASS stone grazing extent=1920x1080 tier=2 covered=2073600 changed=2073595 nearer=2073600 backUlps=0
+[macro-gallery] PASS stone horizon extent=1920x1080 tier=2 covered=2073600 changed=2073565 nearer=0 backUlps=1
+[macro-gallery] PASS concrete overview extent=1920x1080 tier=3 covered=2073600 changed=2073597 nearer=950575 backUlps=0
+[macro-gallery] PASS layout2 concrete overview extent=1920x1080 hdrChanged=479167 depthChanged=419145 nearer=936255 backUlps=0
+[macro-gallery] PASS layout3 concrete overview extent=1920x1080 hdrChanged=312970 depthChanged=251007 nearer=907056 backUlps=0
+[macro-gallery] PASS microshadow concrete overview extent=1920x1080 hdrChanged=18531 darkened=18188 depthEqual=1
+[macro-gallery] PASS layout4 concrete overview extent=1920x1080 hdrChanged=492993 depthChanged=416356 nearer=962410 backUlps=0
+[macro-gallery] PASS concrete oblique extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=1326108 backUlps=1
+[macro-gallery] PASS layout2 concrete oblique extent=1920x1080 hdrChanged=488914 depthChanged=455471 nearer=1300587 backUlps=1
+[macro-gallery] PASS layout3 concrete oblique extent=1920x1080 hdrChanged=305041 depthChanged=261831 nearer=1278183 backUlps=1
+[macro-gallery] PASS microshadow concrete oblique extent=1920x1080 hdrChanged=245800 darkened=243661 depthEqual=1
+[macro-gallery] PASS layout4 concrete oblique extent=1920x1080 hdrChanged=466917 depthChanged=417588 nearer=1305996 backUlps=1
+[macro-gallery] PASS concrete extreme extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout2 concrete extreme extent=1920x1080 hdrChanged=658605 depthChanged=649756 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout3 concrete extreme extent=1920x1080 hdrChanged=349609 depthChanged=340507 nearer=2073600 backUlps=0
+[macro-gallery] PASS microshadow concrete extreme extent=1920x1080 hdrChanged=316556 darkened=315810 depthEqual=1
+[macro-gallery] PASS layout4 concrete extreme extent=1920x1080 hdrChanged=744630 depthChanged=726524 nearer=2073600 backUlps=0
+[macro-gallery] PASS concrete grazing extent=1920x1080 tier=3 covered=2073600 changed=2073596 nearer=1829774 backUlps=1
+[macro-gallery] PASS layout2 concrete grazing extent=1920x1080 hdrChanged=667100 depthChanged=644406 nearer=1829435 backUlps=1
+[macro-gallery] PASS layout3 concrete grazing extent=1920x1080 hdrChanged=427204 depthChanged=376950 nearer=1829160 backUlps=1
+[macro-gallery] PASS microshadow concrete grazing extent=1920x1080 hdrChanged=108187 darke[metal-assets] libraries=0 sourceMisses=19 pipelines=23 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[macro-gallery] PASS layout4 concrete grazing extent=1920x1080 hdrChanged=648586 depthChanged=615689 nearer=1833076 backUlps=1
+[macro-gallery] PASS concrete horizon extent=1920x1080 tier=3 covered=2073600 changed=2073593 nearer=0 backUlps=0
+[macro-gallery] PASS layout2 concrete horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=0
+[macro-gallery] PASS layout3 concrete horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=0
+[macro-gallery] PASS microshadow concrete horizon extent=1920x1080 hdrChanged=0 darkened=0 depthEqual=1
+[macro-gallery] PASS layout4 concrete horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=0
+[macro-gallery] PASS rust overview extent=1920x1080 tier=3 covered=2073600 changed=2073599 nearer=919228 backUlps=0
+[macro-gallery] PASS layout2 rust overview extent=1920x1080 hdrChanged=482663 depthChanged=376202 nearer=895619 backUlps=0
+[macro-gallery] PASS layout3 rust overview extent=1920x1080 hdrChanged=319518 depthChanged=208029 nearer=868108 backUlps=0
+[macro-gallery] PASS microshadow rust overview extent=1920x1080 hdrChanged=10075 darkened=9711 depthEqual=1
+[macro-gallery] PASS layout4 rust overview extent=1920x1080 hdrChanged=495907 depthChanged=373463 nearer=910008 backUlps=0
+[macro-gallery] PASS rust oblique extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=1175851 backUlps=1
+[macro-gallery] PASS layout2 rust oblique extent=1920x1080 hdrChanged=513115 depthChanged=464828 nearer=1155392 backUlps=1
+[macro-gallery] PASS layout3 rust oblique extent=1920x1080 hdrChanged=330726 depthChanged=252766 nearer=1122286 backUlps=1
+[macro-gallery] PASS microshadow rust oblique extent=1920x1080 hdrChanged=263684 darkened=260504 depthEqual=1
+[macro-gallery] PASS layout4 rust oblique extent=1920x1080 hdrChanged=505669 depthChanged=426757 nearer=1155072 backUlps=1
+[macro-gallery] PASS rust extreme extent=1920x1080 tier=3 covered=2073600 changed=2073598 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout2 rust extreme extent=1920x1080 hdrChanged=642979 depthChanged=618859 nearer=2073600 backUlps=0
+[macro-gallery] PASS layout3 rust extreme extent=1920x1080 hdrChanged=400286 depthChanged=358661 nearer=2073600 backUlps=0
+[macro-gallery] PASS microshadow rust extreme extent=1920x1080 hdrChanged=230022 darkened=229370 depthEqual=1
+[macro-gallery] PASS layout4 rust extreme extent=1920x1080 hdrChanged=771878 depthChanged=687767 nearer=2073600 backUlps=0
+[macro-gallery] PASS rust grazing extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=1963094 backUlps=1
+[macro-gallery] PASS layout2 rust grazing extent=1920x1080 hdrChanged=658450 depthChanged=618522 nearer=1954562 backUlps=1
+[macro-gallery] PASS layout3 rust grazing extent=1920x1080 hdrChanged=413443 depthChanged=326534 nearer=1945295 backUlps=1
+[macro-gallery] PASS microshadow rust grazing extent=1920x1080 hdrChanged=97582 darkened=95388 depthEqual=1
+[macro-gallery] PASS layout4 rust grazing extent=1920x1080 hdrChanged=632677 depthChanged=563760 nearer=1964071 backUlps=1
+[macro-gallery] PASS rust horizon extent=1920x1080 tier=3 covered=2073600 changed=2073600 nearer=0 backUlps=1
+[macro-gallery] PASS layout2 rust horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS layout3 rust horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS microshadow rust horizon extent=1920x1080 hdrChanged=0 darkened=0 depthEqual=1
+[macro-gallery] PASS layout4 rust horizon extent=1920x1080 hdrChanged=0 depthChanged=0 nearer=0 backUlps=1
+[macro-gallery] PASS wood overview extent=1920x1080 tier=2 covered=2073600 changed=2073450 nearer=623521 backUlps=0
+[macro-gallery] PASS wood oblique extent=1920x1080 tier=2 covered=2073600 changed=2073583 nearer=803068 backUlps=1
+[macro-gallery] PASS wood extreme extent=1920x1080 tier=2 covered=2073600 changed=2073600 nearer=2073600 backUlps=0
+[macro-gallery] PASS wood grazing extent=1920x1080 tier=2 covered=2073600 changed=2073556 nearer=2055120 backUlps=1
+[macro-gallery] PASS wood horizon extent=1920x1080 tier=2 covered=2073600 changed=2073494 nearer=0 backUlps=1
+[macro-gallery] PASS microshadow 15 matched full-HD views
+[macro-gallery] PASS layout2 15 matched full-HD views
+[macro-gallery] PASS layout3 15 matched full-HD views
+[macro-gallery] PASS layout4 15 matched full-HD views
+[macro-gallery] PASS five procedural materials, 25 matched full-HD views
+[macro-gallery] native gallery PASS

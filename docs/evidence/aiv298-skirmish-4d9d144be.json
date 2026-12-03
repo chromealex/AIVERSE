@@ -1,0 +1,11 @@
+{
+  "sha": "4d9d144beb1c2ede04f780605aaff7dee1bef961",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nset -o pipefail\nexport NODE_PATH=\"$HOME/.npm/_npx/31e32ef8478fbf80/node_modules\"\nshasum -a 256 \"$B/game298audio/web/index.wasm\" \"$B/game298audio/web/index.js\"\n: > \"$B/real-server.log\"\npython3 \"$B/serve298a.py\" >\"$B/real-server.log\" 2>&1 & server=$!\ntrap \"kill -TERM $server 2>/dev/null || true\" EXIT\nwhile [ ! -s \"$B/real-server.log\" ]; do sleep 1; done\nport=$(head -1 \"$B/real-server.log\")\ntest -n \"$port\"\nfor p in check298 desktop298; do echo \"$p\";node \"$B/$p.cjs\" \"http://127.0.0.1:$port/\" 2>&1|tee \"$B/real-$p.log\";done\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiv298-skirmish-4d9d144be.log.txt",
+  "sha256": "940752e55a053bda8954487f51f522925c668f4ed3111987df33556a21475401"
+}

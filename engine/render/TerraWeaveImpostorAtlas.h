@@ -199,6 +199,29 @@ inline ArborImpostorAtlas makeArborImpostorAtlas(
 }
 
 
+// Opt in before upload/prepare: the raster draw and checked visibility
+// must see identical castShadow flags in every actual azimuth override.
+inline void enableArborImpostorCasters(ArborImpostorAtlas& atlas) {
+    if(!atlas.model||atlas.model->uploadPrepared||atlas.model->vb.valid()||
+       atlas.model->ib.valid()||atlas.model->materials.size()!=2||
+       atlas.viewMaterials.size()!=atlas.views)
+        throw std::logic_error("TerraWeave impostor caster policy requires unuploaded atlas");
+    const auto valid=[](const auto& materials){
+        return materials.size()==2&&materials[0].alpha==render::AlphaMode::Mask&&
+               materials[1].alpha==render::AlphaMode::Mask&&materials[0].baseTex==0&&materials[1].baseTex==0;
+    };
+    if(!valid(atlas.model->materials)||atlas.model->images.size()!=1)
+        throw std::logic_error("TerraWeave impostor caster material layout");
+    for(const auto& materials:atlas.viewMaterials)
+        if(!valid(materials))throw std::logic_error("TerraWeave impostor caster variant layout");
+    for(auto& material:atlas.model->materials)material.castShadow=true;
+    for(auto& materials:atlas.viewMaterials)
+        for(auto& material:materials)material.castShadow=true;
+    atlas.model->images[0].preserveAlphaCoverage=true;
+    atlas.model->images[0].retainAlphaVisibility=true;
+    atlas.model->markMaterialChanged();
+}
+
 // Re-bake an impostor atlas from the REAL near tree: CPU rasterization of
 // `nearModel` (every node's base mesh, model space in metres, identity node
 // transforms as built by Arbor) with its base-colour textures and alpha

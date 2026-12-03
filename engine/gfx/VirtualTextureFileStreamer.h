@@ -11,7 +11,10 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,21 +28,33 @@ struct VirtualTextureFileStats {
     size_t bufferedDiskPages = 0, gpuPendingPages = 0, trackedRequests = 0;
 };
 
+// Optional per-publication validator of the exact physical page about to enter
+// the atlas. A rejection terminates that disk request and leaves the existing
+// mapping untouched. Install at initialization, before any page can be resident.
+struct VirtualTexturePageValidator {
+    virtual ~VirtualTexturePageValidator()=default;
+    virtual bool accepts(VirtualPageKey key,std::span<const uint8_t> rgba) const noexcept=0;
+};
+
 class VirtualTextureFileStreamer {
 public:
     using CompletionFn = std::function<void(VirtualDiskPageTicket, VirtualPageKey,
                                             bool, const std::string&)>;
     explicit VirtualTextureFileStreamer(Device& device,
                                         TextureStreamConfig gpuUploadBudget = {})
-        : atlas_(device, gpuUploadBudget) {}
+        : device_(&device), atlas_(device, gpuUploadBudget) {}
     ~VirtualTextureFileStreamer() { shutdown(); }
     VirtualTextureFileStreamer(const VirtualTextureFileStreamer&) = delete;
     VirtualTextureFileStreamer& operator=(const VirtualTextureFileStreamer&) = delete;
 
     bool initialize(VirtualTextureStreamConfig atlas,
                     VirtualDiskPageConfig disk,
-                    size_t maxBufferedDiskPages = 8) {
+                    size_t maxBufferedDiskPages = 8,
+                    std::shared_ptr<const VirtualTexturePageValidator> validator = {}) {
         shutdown();
+        if(resourceEpoch_==std::numeric_limits<uint64_t>::max()) {
+            error_="virtual file streamer resource generation exhausted";return false;
+        }
         if (maxBufferedDiskPages < 1 || maxBufferedDiskPages > 128 ||
             atlas.tilesX != disk.tilesX || atlas.tilesY != disk.tilesY ||
             atlas.mipLevels != disk.mipLevels ||
@@ -58,6 +73,7 @@ public:
             atlas_.shutdown();
             return false;
         }
+        pageValidator_=std::move(validator);
         maxBufferedPages_ = maxBufferedDiskPages;
         initialized_ = true;
         error_.clear();
@@ -140,8 +156,8 @@ public:
                 buffered_.pop_front(); // canceled before publication
                 continue;
             }
-            if (!next.success()) {
-                events.push_back({next.ticket,next.key,false,next.error});
+            if (!next.success() || (pageValidator_&&!pageValidator_->accepts(next.key,next.rgba))) {
+                events.push_back({next.ticket,next.key,false,next.success()?"virtual page differs from its source material":next.error});
                 active_.erase(next.key);
                 requests_.erase(record);
                 buffered_.pop_front();
@@ -197,18 +213,25 @@ public:
     }
 
     void shutdown() {
+        // Invalidate captured domain bindings even if a backend later reuses
+        // the same numeric texture handles. Saturate rather than wrap.
+        if(resourceEpoch_!=std::numeric_limits<uint64_t>::max())++resourceEpoch_;
         // Join I/O worker before freeing its result state and the GPU atlas.
         disk_.shutdown();
         buffered_.clear();
         active_.clear();
         requests_.clear();
         atlas_.shutdown();
+        pageValidator_.reset();
         initialized_ = false;
         maxBufferedPages_ = 0;
     }
 
+    const VirtualTexturePageValidator* pageValidator() const noexcept {return pageValidator_.get();}
     bool ready() const { return initialized_ && atlas_.ready(); }
     const VirtualTextureStreamer& atlasStreamer() const { return atlas_; }
+    const Device* device() const noexcept {return device_;}
+    uint64_t resourceEpoch() const noexcept {return resourceEpoch_;}
     TextureHandle indexedMipPageTableTexture() const {
         return ready() ? atlas_.indexedMipPageTableTexture() : TextureHandle{};
     }
@@ -268,6 +291,9 @@ private:
         bool ok = false;
         std::string error;
     };
+    Device* device_=nullptr;
+    uint64_t resourceEpoch_=0;
+    std::shared_ptr<const VirtualTexturePageValidator> pageValidator_;
     VirtualTextureStreamer atlas_;
     VirtualTextureDiskQueue disk_;
     std::map<VirtualPageKey,uint64_t> active_;

@@ -1,0 +1,10 @@
+{
+  "sha": "caaf9b75c5be08c9de42c9f1e216ba7c4c0f2483",
+  "argv": [
+    "/Volumes/KINGSTON/AIVERSE-builds/macro-python/bin/python",
+    "tools/renderbench/verify_arbor_moss.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-oak-moss-geometry.log.txt",
+  "sha256": "d6e03f3cb74f8b34de1695f7d94521a6b23648da0e03f6dc313e5058213a2340"
+}

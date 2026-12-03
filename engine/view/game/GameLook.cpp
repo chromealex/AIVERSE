@@ -7,6 +7,7 @@
 #include "engine/view/ModelPublicationEpoch.h"
 #include "GameModelStreaming.h"
 #include "engine/view/AppearanceAuthoringService.h"
+#include "engine/render/MacroResidentNormalBake.h"
 #include "engine/view/AppearanceChoiceAuthoring.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
 
@@ -107,15 +108,39 @@ Json GameView::resolveMaterial(const UnitType& t, const Json& ref, int depth) {
 
 void GameView::applyMaterial(gfx::Device& dev, const UnitType& t,
                             Model& model, Material& material,const Json& ref) {
-    // The host decides source reader, GPU texture insertion and warning
-    // scope; generic authoring resolves all material fields consistently
-    // for RTS/FPS/editor/native projects without their genre rules.
+    // Resolve the existing shared authoring layer once. Optional normal
+    // relief preparation is an asset operation, never a renderer draw.
+    auto resolved=view::AppearanceAuthoringService::resolveMaterial(
+        materialLib_,ref,[this,&t](const std::string& message){warn(t,message);});
+    resolved.erase("base");resolved.erase("use");
+    const auto normalPath=resolved.getStr("normalMap");
+    macro::MaterialProfile profile;
+    const bool prepareRelief=resolved.has("aiverseMacro")&&
+        macro::validMacroLibraryTexturePath(normalPath)&&
+        macro::validateLibraryMacroProfile(resolved["aiverseMacro"],profile)&&
+        (profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&
+        profile.maxDetail>=2;
     view::AppearanceAuthoringService::applyMaterial(
-        material,materialLib_,ref,
+        material,Json::object(),resolved,
         [&](const std::string& path) {
-            return loadTexture(dev,t,model,path);
+            return loadTexture(dev,t,model,path,prepareRelief&&path==normalPath);
         },
         [this,&t](const std::string& message) {warn(t,message);});
+    if(!prepareRelief||!macro::residentNormalReliefRequested(material))return;
+    std::string reason;
+    if(activeImageTransaction_){
+        if(!macro::stageResidentNormalRelief(dev,*activeImageTransaction_,model,material,normalPath,&reason))
+            warn(t,reason+"; retaining MACRO fallback");
+    }else{
+        render::ModelImageUploadTransaction images(dev,imageRollback_,gpuDeviceLease_);
+        // The material is a local choice under construction, not a live
+        // draw snapshot. Publish its derived index only after commit.
+        auto prepared=material;
+        if(macro::stageResidentNormalRelief(dev,images,model,prepared,normalPath,&reason)){
+            images.commit();
+            material.macroDerivedHeightTex=prepared.macroDerivedHeightTex;
+        }else warn(t,reason+"; retaining MACRO fallback");
+    }
 }
 
 const char* GameView::animName(int k) {
@@ -1394,17 +1419,18 @@ bool GameView::loadChoice(gfx::Device& dev, const UnitType& t, const Json& view,
     return true;
 }
 
-int GameView::loadTexture(gfx::Device& dev, const UnitType& t, Model& m, const std::string& path) {
+int GameView::loadTexture(gfx::Device& dev, const UnitType& t, Model& m, const std::string& path,
+                          bool macroNormalSource) {
     // Runtime publications are not authored file assets. Never mint a raw
     // imported binding to a procedural generation by its internal name.
-    if(path.rfind("#texture-graph/",0)==0){
+    if(path.rfind("#texture-graph/",0)==0||path.rfind("#macro-normal-relief/",0)==0){
         if(activeImageTransaction_)throw std::runtime_error("runtime procedural image is not an authored texture path");
         warn(t,"runtime procedural image is not an authored texture path");
         return -1;
     }
     for(size_t i=0;i<m.images.size();++i)
         if(!m.images[i].proceduralGraphImage&&!m.images[i].proceduralGraphRetired&&
-           m.images[i].name==path)return int(i);
+           !m.images[i].macroNormalRelief&&m.images[i].name==path)return int(i);
     Image img;
     img.name=path;
     if(activeImageTransaction_) {
@@ -1414,6 +1440,15 @@ int GameView::loadTexture(gfx::Device& dev, const UnitType& t, Model& m, const s
         if(!read_ || !resources_.textures()->read(path,read_,img))
             throw std::runtime_error("appearance texture not found/unsupported: "+path);
         return activeImageTransaction_->stage(m,std::move(img));
+    }
+    if(macroNormalSource&&read_&&resources_.textures()->read(path,read_,img)){
+        // Use the existing bounded CPU decode cache for this authored
+        // normal only. The standalone GPU allocation remains Model-owned.
+        img.textureCache.reset();img.textureKey.clear();
+        const size_t before=m.images.size();
+        const int index=addImage(dev,m,std::move(img));
+        if(index>=0&&size_t(index)>=before)m.images[size_t(index)].sharedRgba.reset();
+        return index;
     }
     std::string bytes;
     if(!read_ || !read_(path,bytes)) {

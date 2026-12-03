@@ -42267,7 +42267,13 @@ static ma_result ma_device_start__webaudio(ma_device* pDevice)
 
     EM_ASM({
         var device = window.miniaudio.get_device_by_index($0);
-        device.webaudio.resume();
+        /* AIVERSE: autoplay may defer resume until after WebGL recovery retires this device. */
+        var context = device.webaudio;
+        context.resume().catch(function(error) {
+            if (context.state !== 'closed') {
+                console.error("Failed to resume audiocontext", error);
+            }
+        });
         device.state = window.miniaudio.device_state.started;
     }, pDevice->webaudio.deviceIndex);
 

@@ -3,6 +3,7 @@
 #include "Renderer3D.h"
 #include "NativePresentationRetirement.h"
 #include "StrataDebugView.h"
+#include "LumaSceneCasters.h"
 #include <cmath>
 #include <map>
 #include <memory>
@@ -17,6 +18,7 @@ namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactB
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
 class Renderer3D;
+class LumaMixedCasterRoster;
 // Static presentation geometry, never collision or simulation objects. HLOD proxies merge
 // compatible materials and use bounded-error cluster simplification. Sources stay available.
 class GeometryScene {
@@ -177,6 +179,25 @@ public:
     // retirement queues, releasing stages only after GPU completion proof.
     bool collectRetired(gfx::Device& dev);
     void draw(Renderer3D& renderer);
+    // Translation-only placement for disjoint non-HLOD scene owners.
+    // The same transform reaches streaming, STRATA selection and raster.
+    bool translatedDrawSupported()const noexcept{
+        return !hlod_&&!geometryEnabled_&&!surfacesEnabled_&&!cacheEnabled_;
+    }
+    void drawTranslated(Renderer3D& renderer,float3 translation);
+    // Registers the normal draw EXACTLY once and optionally appends the
+    // complete ordinary rigid / portable STRATA caster roster for this view.
+    // False means roster refused (draw was still registered); never retry
+    // draw() for that reason. Caller certifies all other scene owners.
+    bool drawWithLumaRigidCasters(Renderer3D& renderer,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit);
+    // Opt-in disjoint scene owner: capture the actual retained/portable
+    // draws and the complete GPU caster frontier of accepted GPU draws.
+    // Always calls draw() once; false invalidates the roster, not the draw.
+    // The host keeps this scene and all sources alive through publication.
+    bool drawWithLumaMixedCasters(Renderer3D& renderer,LumaMixedCasterRoster& roster,
+                                  GeometryClipmapRenderOriginCm origin,
+                                  const float3* translation=nullptr);
     // Exact rigid sources with a moving parent (planet body/view frame).
     // No HLOD, STRATA, static world-cache or surface proxy substitution.
     void drawExactPlaced(Renderer3D& renderer,const mat4& parent);
@@ -447,7 +468,8 @@ private:
     struct Instance { Model* model=nullptr; mat4 world; GeometryPolicy policy; Model* surfaceProxy=nullptr; float proxyPixels=96; StaticModelCache cache,proxyCache; float3 min,max; uint32_t layers=1;
         // Instance "strata": 1 force STRATA, -1 force the LOD path, 0 auto (the
         // per-model decision). strataRoute: this instance draws through STRATA.
-        int8_t strataForce=0; bool strataRoute=true; std::string id; };
+        int8_t strataForce=0; bool strataRoute=true; std::string id;
+        uint64_t macroReceiverId=0; };
     struct Group {
         std::vector<size_t> instances;
         int left=-1,right=-1;
@@ -459,10 +481,11 @@ private:
     };
     int buildGroup(gfx::Device& dev, std::vector<size_t> ids);
     void drawGroup(Renderer3D& renderer,int group);
-    void drawInstance(Renderer3D& renderer,const Instance& instance);
+    void drawInternal(Renderer3D& renderer,const mat4* parent);
+    void drawInstance(Renderer3D& renderer,const Instance& instance,const mat4* parent=nullptr);
     bool tryStrataVulkanGpuDraw(Renderer3D& renderer,
                                 const Instance& instance,ModelDraw& draw);
-    void updateStrataStreamingBeforeDraw(Renderer3D& renderer);
+    void updateStrataStreamingBeforeDraw(Renderer3D& renderer,const mat4* parent);
     void drawStrataDebug(Renderer3D& renderer,const Instance& instance,
                          const ModelDraw& draw,bool gpuRoute);
     std::unique_ptr<Model> makeProxy(const std::vector<size_t>& ids,float& error);
@@ -512,6 +535,12 @@ private:
     bool strataGpuCullingEnabled_=false;
     bool strataRenderPreviewEnabled_=false;
     bool strataPortableRenderingEnabled_=false;
+    bool retainLumaCasterGeometry_=false;
+    struct LumaMixedCapture;
+    LumaMixedCapture* lumaMixedCapture_=nullptr; // synchronous, never a scene owner
+    std::vector<GeometryClipmapLumaSceneCaster>* lumaCasterCapture_=nullptr;
+    size_t lumaCasterLimit_=0;
+    bool lumaCasterComplete_=false;
     // Planar water reflections: true = finest frontier (safe default);
     // false = reuse the main-camera frontier (mirror sees similar distances).
     bool strataReflectionFinest_=true;

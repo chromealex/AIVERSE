@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="8"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname=""
+	time="0"
+	timestamp="2026-12-02T18:42:59"
+	>
+	<testcase name="terraweave_arbor" classname="terraweave_arbor" time="0.278815" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_mesh_test" classname="terraweave_caverns_mesh_test" time="0.469579" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns mesh OK triangles=3108
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_swap_policy_test" classname="terraweave_caverns_swap_policy_test" time="0.0089128" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns stage24 swap policy PASS
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_owner_barrier_test" classname="terraweave_caverns_owner_barrier_test" time="0.0080337" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns stage25 owner barrier PASS
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_streaming_test" classname="terraweave_caverns_streaming_test" time="0.0077421" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>streaming and shaft contracts OK
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_test" classname="terraweave_caverns_test" time="0.0408509" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns core contract OK
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_publication_test" classname="terraweave_caverns_publication_test" time="0.0080173" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns publication/lease contract OK
+</system-out>
+	</testcase>
+	<testcase name="terraweave_caverns_raycast_test" classname="terraweave_caverns_raycast_test" time="0.0076572" status="run">
+		<properties>
+			<property name="cmake_labels" value="CPU;Caverns;TerraWeave"/>
+		</properties>
+		<system-out>caverns stage20 SDF ray and dirty bounds OK
+</system-out>
+	</testcase>
+</testsuite>

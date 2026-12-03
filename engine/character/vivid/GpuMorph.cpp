@@ -1,5 +1,6 @@
 #include "GpuMorph.h"
 #include "VividComputeShaders.h"
+#include "VividComputePipeline.h"
 
 #include <algorithm>
 #include <array>
@@ -80,7 +81,7 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
     }
 
     device_ = &device;
-    compute_ = device.createCompute({kVividMorphMSL, kVividMorphGLSL, "VIVID sparse morph gather"});
+    compute_ = createVividCompute(device,kVividMorphMSL,kVividMorphGLSL,"VIVID sparse morph gather",6);
     if (!compute_.valid()) {
         error_ = "VIVID: compute pipeline creation failed: " + device.lastError();
         release();
@@ -99,7 +100,7 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
         desc.size = count ? count * elementBytes : 16;
         desc.data = count ? data : nullptr;
         desc.label = label;
-        buffers_[slot] = device.createBuffer(desc);
+        buffers_[slot] = allocateVividComputeBuffer(device,desc);
         return buffers_[slot].valid();
     };
     const bool ok =
@@ -107,7 +108,7 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
         make(1, library.gpuDeltas().data(), library.gpuDeltas().size(), sizeof(GpuMorphDelta), gfx::Usage::Immutable, "VIVID deltas") &&
         make(2, library.gpuVertexOffsets().data(), library.gpuVertexOffsets().size(), sizeof(std::uint32_t), gfx::Usage::Immutable, "VIVID offsets") &&
         make(3, library.gpuVertexLinks().data(), library.gpuVertexLinks().size(), sizeof(GpuMorphLink), gfx::Usage::Immutable, "VIVID links") &&
-        make(4, zeroWeights.data(), zeroWeights.size(), sizeof(float), gfx::Usage::Dynamic, "VIVID weights") &&
+        make(4, zeroWeights.data(), zeroWeights.size(), sizeof(float), vividWeightUsage(device), "VIVID weights") &&
         make(5, nullptr, packed.size(), sizeof(GpuMorphVertex), gfx::Usage::Immutable, "VIVID result");
     if (!ok) {
         error_ = "VIVID: GPU resource allocation failed: " + device.lastError();
@@ -141,7 +142,9 @@ bool GpuMorphDeformer::dispatch(std::span<const float> weights, bool normalizeDi
     }
     // Metal/GL/Vulkan implementations upload buffer changes in command order.
     // A zero-target asset has one dummy allocated float and no shape links.
-    if (!weights.empty()) device_->updateBuffer(buffers_[4], weights.data(), weights.size_bytes());
+    if(!uploadVividWeights(*device_,buffers_[4],weights.data(),weights.size())){
+        error_="VIVID: checked weights upload refused";return false;
+    }
     uniforms_.normalizeDirections = normalizeDirections ? 1u : 0u;
     if (!device_->beginCompute(compute_)) {
         error_ = "VIVID: beginCompute must be inside a GPU frame and outside render passes";
@@ -150,8 +153,9 @@ bool GpuMorphDeformer::dispatch(std::span<const float> weights, bool normalizeDi
     for (int slot = 0; slot < 6; ++slot)
         device_->setComputeBuffer(slot, buffers_[slot]);
     device_->setComputeUniforms(&uniforms_, sizeof(uniforms_));
-    device_->dispatch(static_cast<std::uint32_t>(vertexCount_));
+    const bool encoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount_));
     device_->endCompute();
+    if(!encoded||!device_->gpuHealthy()){error_="VIVID: morph dispatch refused";return false;}
     error_.clear();
     return true;
 }

@@ -4,6 +4,7 @@
 #include "GLApi.h"
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/html5.h>
+#include <emscripten.h>
 #endif
 
 #include <algorithm>
@@ -182,6 +183,13 @@ struct GLTextureRead {
 
 constexpr size_t kUniformRingSize = 1 << 20;
 constexpr int kMaxUniformSlots = 8;
+// Avoid synchronous WebGL round trips on legacy texture uploads only.
+// Buffer allocation and the fallible region API still report errors.
+#if defined(__EMSCRIPTEN__)
+constexpr bool kCheckFrameUploadErrors = false;
+#else
+constexpr bool kCheckFrameUploadErrors = true;
+#endif
 
 class GLDevice final : public Device {
 public:
@@ -189,6 +197,12 @@ public:
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
         const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+#if defined(__EMSCRIPTEN__)
+        // Browsers mask GL_RENDERER ("WebKit WebGL"). The name GpuTier.h matches needs this extension;
+        // without it the masked name stays.
+        if (emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "WEBGL_debug_renderer_info"))
+            if (const char* u = reinterpret_cast<const char*>(glGetString(0x9246 /* UNMASKED_RENDERER_WEBGL */))) r = u;
+#endif
         const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
         info_.name = std::string(flavor == Backend::GL33 ? "GL33 " : "GLES3 ") + (r ? r : "?") + " / " + (v ? v : "?");
         glGenVertexArrays(1, &vao_);
@@ -234,6 +248,12 @@ public:
 #endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
+#if defined(__EMSCRIPTEN__)
+        // Restoring a context disables extensions, even when still advertised.
+        const auto ctx = emscripten_webgl_get_current_context();
+        anisotropy_ = anisotropy_ && emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
+        parallelCompile_ = parallelCompile_ && emscripten_webgl_enable_extension(ctx, "KHR_parallel_shader_compile");
+#endif
         if (anisotropy_) {
             GLfloat maxAniso = 1.0f;
             glGetFloatv(kGL_MAX_ANISOTROPY, &maxAniso);
@@ -937,10 +957,13 @@ public:
         TextureUploadDesc upload;
         upload.x=x;upload.y=y;upload.width=w;upload.height=hh;
         upload.rowPitchBytes=rowPitch;upload.data=pixels;
-        if (!updateTextureRegion(h,upload) && error_.empty())
+        if (!uploadRegion(h,upload,kCheckFrameUploadErrors) && error_.empty())
             error_="GL: legacy Texture2D upload rejected";
     }
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
+        return uploadRegion(h,u,true);
+    }
+    bool uploadRegion(TextureHandle h, const TextureUploadDesc& u, bool checked) {
         invalidateTextureUnits(); // binds through the active unit
         auto* t = textures_.get(h.id);
         if (!t || !u.data || t->renderbuffer || t->compressed || t->fmt == PixelFormat::Depth ||
@@ -989,7 +1012,7 @@ public:
         GLint previousUnpackAlignment = 4, previousRowLength = 0;
         GLint previousImageHeight = 0, previousSkipPixels = 0;
         GLint previousSkipRows = 0, previousSkipImages = 0;
-        drainPendingGlErrors();
+        if (checked) drainPendingGlErrors();
         glGetIntegerv(bindingQuery, &previousBinding);
         glGetIntegerv(kUnpackBufferBinding, &previousUnpackBuffer);
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousUnpackAlignment);
@@ -998,7 +1021,7 @@ public:
         glGetIntegerv(kSkipPixels,&previousSkipPixels);
         glGetIntegerv(kSkipRows,&previousSkipRows);
         glGetIntegerv(kSkipImages,&previousSkipImages);
-        if (glGetError() != GL_NO_ERROR) {
+        if (checked && glGetError() != GL_NO_ERROR) {
             error_ = "GL texture region: unable to inspect upload state";
             return false;
         }
@@ -1049,7 +1072,7 @@ public:
             }
         }
         if (t->mips && u.mipLevel == 0) glGenerateMipmap(t->target);
-        const GLenum uploadError = glGetError();
+        const GLenum uploadError = checked ? glGetError() : GL_NO_ERROR;
         glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
         glPixelStorei(kRowLength,previousRowLength);
         glPixelStorei(kImageHeight,previousImageHeight);
@@ -1058,7 +1081,7 @@ public:
         glPixelStorei(kSkipImages,previousSkipImages);
         glBindTexture(t->target, static_cast<GLuint>(previousBinding));
         glBindBuffer(kUnpackBuffer, static_cast<GLuint>(previousUnpackBuffer));
-        const GLenum restoreError = glGetError();
+        const GLenum restoreError = checked ? glGetError() : GL_NO_ERROR;
         if (uploadError != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
             const GLenum fault = uploadError != GL_NO_ERROR ? uploadError : restoreError;
             error_ = "GL texture region upload or state restore failed (GL error " +
@@ -1251,7 +1274,9 @@ public:
 #if defined(__EMSCRIPTEN__)
         // Emscripten releases can allocate a synthetic integer ID even when
         // WebGL createShader returns null. Never pass that ID to shaderSource.
-        if (!glIsShader(sh)) {
+        // Inspect the allocation table before issuing shaderSource. isShader synchronously
+        // drains earlier GPU commands in browsers, including unrelated scene work.
+        if (!EM_ASM_INT({ return GL.shaders[$0] != null; }, sh)) {
             error_ = "WebGL: browser did not allocate a shader object";
             return 0; // the failed table entry contains no usable shader
         }
@@ -1353,7 +1378,7 @@ public:
         s.vs = d.glslVertex; s.fs = d.glslFragment; s.prelude = glslPrelude_;
         if (d.label) s.label = d.label;
         s.textures = d.textureSlots; s.uniforms = d.uniformSlots; s.linear = d.linearTarget;
-        if (!deferredBuild_ && !finishBuild(s)) return {};
+        if ((!deferredBuild_ || d.requireLinkedProgram) && !finishBuild(s)) return {};
         return {shaders_.add(std::move(s))};
     }
     void destroyShader(ShaderHandle h) override {

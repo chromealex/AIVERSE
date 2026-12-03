@@ -1,0 +1,65 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "views": 12,
+  "samplesPerView": 30,
+  "freezeTimeSeconds": 4,
+  "patches": [
+    {
+      "file": "grass-1.gltf",
+      "ribbons": 3138,
+      "triangles": 186732,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-2.gltf",
+      "ribbons": 10076,
+      "triangles": 589608,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-3.gltf",
+      "ribbons": 2878,
+      "triangles": 171156,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-4.gltf",
+      "ribbons": 10094,
+      "triangles": 595092,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-5.gltf",
+      "ribbons": 13144,
+      "triangles": 775904,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-6.gltf",
+      "ribbons": 10166,
+      "triangles": 598612,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-7.gltf",
+      "ribbons": 2924,
+      "triangles": 173192,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-8.gltf",
+      "ribbons": 10038,
+      "triangles": 589492,
+      "maxMidribErrorMetres": 0.0
+    },
+    {
+      "file": "grass-9.gltf",
+      "ribbons": 3016,
+      "triangles": 177904,
+      "maxMidribErrorMetres": 0.0
+    }
+  ],
+  "camera": "grass-descent.json",
+  "settings": "planter-corridor-v13.json",
+  "comparison": "View 7, same crop x400 y120 w480 h480, v13 vs v14. Final asset retains all three previous mesh levels byte-for-byte at and below the 2400 px threshold. The video take was rendered before restoring the extra distance tier. Verified matching near buffers in all nine patches."
+}

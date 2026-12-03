@@ -1,0 +1,41 @@
+arm64 Android API 26 -DAIVERSE_WITH_VULKAN syntax OK
+arm64 Android API 26 -UAIVERSE_WITH_VULKAN syntax OK
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+    Start  28: macro_material
+1/7 Test  #28: macro_material ...................   Passed    1.75 sec
+    Start 229: geometry_clipmap
+2/7 Test #229: geometry_clipmap .................   Passed    7.02 sec
+    Start 230: geometry_clipmap_height
+3/7 Test #230: geometry_clipmap_height ..........   Passed    0.45 sec
+    Start 231: geometry_clipmap_gpu_contract
+4/7 Test #231: geometry_clipmap_gpu_contract ....   Passed    5.01 sec
+    Start 232: geometry_clipmap_coverage
+5/7 Test #232: geometry_clipmap_coverage ........   Passed    0.46 sec
+    Start 233: geometry_clipmap_masked
+6/7 Test #233: geometry_clipmap_masked ..........   Passed    3.59 sec
+    Start 381: android_gpu_exit
+7/7 Test #381: android_gpu_exit .................   Passed    0.08 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+CPU           =  18.29 sec*proc (6 tests)
+MACRO         =   1.75 sec*proc (1 test)
+RHI           =   5.47 sec*proc (2 tests)
+Renderer3D    =  18.29 sec*proc (6 tests)
+TerraWeave    =  16.53 sec*proc (5 tests)
+
+Total Test time (real) =  18.45 sec
+  CMAKE_OSX_DEPLOYMENT_TARGET="15.0"
+-- Generating done (0.4s)
+iOS 15 Xcode deployment target verified
+    Проект: /Volumes/KINGSTON/AIVERSE-builds/aiv292/verify-3/android/Iron_and_Gold  (можно открыть в Android Studio)
+
+Сборка завершена.
+Android explicit compile pool and link limit verified
+Coast export, shoreline, island extent and forest budget OK
+Validated 310 skills and isolated library mappings
+layer edges by debt id: {}
+layers: OK
+genre registry: 49 areas, {'core': 9, 'partial': 39, 'planned': 1}

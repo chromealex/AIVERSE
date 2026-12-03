@@ -73,11 +73,12 @@ def build(hall, ctx):
     groups.append({"type": "lane", "from": r3(W(lane_len[0], 2.0, 0.0)), "to": r3(W(lane_len[1], 2.0, 0.0)),
                    "count": 16, "speed": 0.9, "fade": 3.0, "wobble": [0.6, 0.4], "wobbleHz": 0.05,
                    "radius": 6.0, "intensity": 1.1, "sourceRadius": 0.08, "shadows": True,
-                   "colors": [[1.0, 0.9, 0.75], [0.75, 0.85, 1.0]], "halo": 0.12})
+                   "colors": [[1.0, 0.9, 0.75], [0.75, 0.85, 1.0]], "halo": 0.032})
     count = sum(g["count"] for g in groups)
     assert count == 1000, count
 
-    lo, hi = A.corridor_bounds()
+    # A lamp behind the doorway can still illuminate a visible surface in the next room.
+    lo, hi = A.corridor_bounds(max(g["radius"] for g in groups))
     region = {"min": lo, "max": hi}
     shadow_lo, shadow_hi = A.corridor_bounds(0.3)
     ctx.camera("Corridor-Lights", (u0 + 1.4, 1.65, 0.55), (u0 + 26.0, 1.5, -0.35), 62)

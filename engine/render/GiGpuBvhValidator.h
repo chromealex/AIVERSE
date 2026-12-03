@@ -23,8 +23,12 @@ struct GiGpuBvhValidation {
     size_t maxDepth=0;
 };
 
-inline GiGpuBvhValidation giValidateGpuBvh(const GiGpuBvh& bvh) {
+inline GiGpuBvhValidation giValidateGpuBvh(const GiGpuBvh& bvh,
+        size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
     GiGpuBvhValidation result;
+    if(!maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles){
+        result.error="invalid GPU GI packet capacity";return result;
+    }
     if(bvh.nodes.empty() && bvh.triangles.empty()) {
         result.valid=true;return result;
     }
@@ -32,8 +36,8 @@ inline GiGpuBvhValidation giValidateGpuBvh(const GiGpuBvh& bvh) {
         result.error="nonempty GPU GI packet requires root and triangle data";
         return result;
     }
-    if(bvh.triangles.size()>GiGpuBvh::kMaxTriangles ||
-       bvh.nodes.size()>2*GiGpuBvh::kMaxTriangles+4096) {
+    if(bvh.triangles.size()>maxTriangles ||
+       bvh.nodes.size()>2*maxTriangles+4096) {
         result.error="GPU GI packet physical capacity exceeded";
         return result;
     }

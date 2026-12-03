@@ -1,0 +1,11 @@
+{
+  "sha": "3d5e12f994bae75d18669277a1d4427b3dbd5da4",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\nset -eo pipefail\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. -fsyntax-only tests/render/strata_vulkan_kernel.cpp\necho 'Clang Vulkan fixture compiled (syntax only)'\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. tests/terrain_control_map_test.cpp -o \"$B/far299\"\n\"$B/far299\"\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. -fsyntax-only tests/geometry_clipmap_gpu_test.cpp\necho 'Terrain control and GPU clipmap compile checks passed'\nctest --test-dir \"$B/all-tests\" -N|grep -E 'Test +#[0-9]+: ' >\"$B/pr299-enabled.txt\"\nset -o pipefail\nAIVERSE_COMPARE_PALM_BOUNDS=1 ctest --test-dir \"$B/all-tests\" --no-tests=error --output-on-failure --repeat until-fail:3 -R \"^(static_impostor_lod|terraweave_metal_forest|terraweave_model|surface_proxy)$\"\nctest --test-dir \"$B/all-tests\" --no-tests=error --output-on-failure -R \"^(rt_scene_contract|rt_deform_visibility_caster|lighting_lumaweave_.*|lighting_model_vt_shader_injection|virtual_texture.*|splash_boot_steps|terraweave_forest_scene|reflection_probes_unit|walk_controls|static_light_grid|physical_sky|physis_sky|physis_presentation|hdr_policy|render_cpu_device|additive_blend_frame|vivid_.*|interior_volumes|terrain_control_map|.*subsurface.*|terraweave_caverns_.*|texture_graph_.*|vfx_graph_.*|quake3_bsp|order_upgrade_mcp|geometry_clipmap.*|macro_.*|android_gpu_exit|museum_range_content)$\" \n\n\"$B/all-tests/aiverse_terraweave_mixed_luma_scene_metal_test\" --require-device\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr299-fixed-owners.log.txt",
+  "sha256": "b33dd710be97cac1eae4e0b58a5721092cf8359b0cbe8794bf21b7822302bd53"
+}

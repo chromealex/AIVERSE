@@ -1,10 +1,13 @@
 #!/bin/bash
-# Android build + GLES / Vulkan benchmark on a device connected over USB (macOS or Linux host).
-#   tools/perf/android-bench.sh [--no-build | --fast] [--project templates/skirmish] [--map 0] [--frames 1200]
+# Android build + GLES / Vulkan benchmark on a device connected over USB (macOS or Linux host; Windows with
+# Git Bash: pass --out, --fast needs rsync).
+#   tools/perf/android-bench.sh [--no-build | --fast] [--project <game dir>] [--map 0] [--frames 1200]
 #                               [--cases quick|features] [--out /Volumes/KINGSTON/AIVERSE-builds/android-bench]
 # Builds aiversebuild (host), packages the project as a Release APK, installs it and runs every case
 # twice (gles, vulkan). Settings reach the game through debug.aiverse.* properties (PlatformAndroid.cpp);
 # frame times come from its "[perf]" logcat lines. Results: <out>/results.tsv, raw logs in <out>/runs/.
+# The project defaults to the skirmish template package (tools/pkg/fetch_templates.py). With several
+# devices connected, ANDROID_SERIAL picks one (otherwise the first).
 set -u
 # bash reads a script while running it: run a private copy so edits of this file can't hit a running bench
 if [ -z "${AIVERSE_BENCH_ROOT:-}" ]; then
@@ -13,13 +16,27 @@ if [ -z "${AIVERSE_BENCH_ROOT:-}" ]; then
 fi
 ROOT="$AIVERSE_BENCH_ROOT"
 XENV=""; PROFILE=""; PSEC=12; OFFCPU=""
-PROJECT="$ROOT/templates/skirmish"; MAP=0; FRAMES=1200; CASES=features; BUILD=1
+PROJECT=""; MAP=0; FRAMES=1200; CASES=features; BUILD=1
 OUT=/Volumes/KINGSTON/AIVERSE-builds/android-bench
 while [ $# -gt 0 ]; do case "$1" in
   --no-build) BUILD=0;; --fast) BUILD=2;; --project) PROJECT="$2"; shift;; --map) MAP="$2"; shift;; --frames) FRAMES="$2"; shift;;
   --cases) CASES="$2"; shift;; --gfx) GFXLIST="$2"; shift;; --env) XENV="${XENV:-} $2"; shift;; --profile) PROFILE="$2"; shift;; --seconds) PSEC="$2"; shift;; --offcpu) OFFCPU=1;; --out) OUT="$2"; shift;; *) echo "unknown arg $1"; exit 2;; esac; shift; done
-case "$PROJECT" in /*) ;; *) PROJECT="$ROOT/$PROJECT";; esac
-NAME="$(basename "$PROJECT")"
+if [ -z "$PROJECT" ]; then
+  # sample games are template packages (b1c578d30); only a full build needs the files
+  NAME=skirmish
+  if [ $BUILD = 1 ]; then
+    PY="$(command -v python3 || command -v python)"
+    # fetch_templates.py prints only the folder on stdout (progress goes to stderr)
+    TPL="${AIVERSE_TEMPLATES_DIR:-$("$PY" "$ROOT/tools/pkg/fetch_templates.py")}"
+    PROJECT="$TPL/skirmish"
+    [ -f "$PROJECT/game.json" ] || { echo "cannot install the template packages (no $PROJECT/game.json)"; exit 1; }
+  fi
+else
+  case "$PROJECT" in /*|[A-Za-z]:*) ;; *) PROJECT="$ROOT/$PROJECT";; esac
+  NAME="$(basename "$PROJECT")"
+fi
+# Git Bash: keep device paths (/data/local/tmp/...) as they are in adb arguments
+export MSYS2_ARG_CONV_EXCL="/data/"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 case "$OUT" in /Volumes/KINGSTON/*) [ -w /Volumes/KINGSTON ] || { echo "ОШИБКА: /Volumes/KINGSTON не подключён"; exit 1; };; esac
 mkdir -p "$OUT/runs"
@@ -39,9 +56,9 @@ if [ $BUILD = 1 ]; then
   say "host: aiversebuild"
   cmake -S "$ROOT" -B "$OUT/host" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF > "$OUT/host-configure.log" 2>&1 \
     || { say "FAIL host configure (host-configure.log)"; tail -30 "$OUT/host-configure.log"; exit 1; }
-  cmake --build "$OUT/host" --target aiversebuild -j 8 > "$OUT/host-build.log" 2>&1 \
+  cmake --build "$OUT/host" --target aiversebuild --config Release -j 8 > "$OUT/host-build.log" 2>&1 \
     || { say "FAIL host build (host-build.log)"; grep -E "error" "$OUT/host-build.log" | head -30; exit 1; }
-  AB="$(find "$OUT/host" -name aiversebuild -type f -perm -u+x | head -1)"
+  AB="$(find "$OUT/host" \( -name aiversebuild -o -name aiversebuild.exe \) -type f -perm -u+x | head -1)"
   say "project copy: $NAME"
   mkdir -p "$OUT/projects"; rm -rf "$OUT/projects/$NAME"; cp -R "$PROJECT" "$OUT/projects/$NAME"
   say "android: aiversebuild --target android --config Release (долго: движок x2 ABI)"
@@ -95,11 +112,11 @@ fi
 
 # ---- device
 "$ADB" start-server >/dev/null 2>&1
-DEV="$("$ADB" devices | awk 'NR>1 && $2=="device"{print $1; exit}')"
+DEV="${ANDROID_SERIAL:-$("$ADB" devices | awk 'NR>1 && $2=="device"{print $1; exit}')}"
 [ -n "$DEV" ] || { say "FAIL: устройство не видно (adb devices: $("$ADB" devices | tail -n +2 | tr '\n' ' '))"; exit 1; }
 A() { "$ADB" -s "$DEV" "$@"; }
-AAPT="$(ls -d "$SDK"/build-tools/*/aapt2 2>/dev/null | tail -1)"
-PKG="$("$AAPT" dump packagename "$APK" 2>/dev/null | tail -1)"
+AAPT="$(ls -d "$SDK"/build-tools/*/aapt2 "$SDK"/build-tools/*/aapt2.exe 2>/dev/null | tail -1)"
+PKG="$("$AAPT" dump packagename "$APK" 2>/dev/null | tail -1 | tr -d '\r')"
 {
   echo "device=$(A shell getprop ro.product.manufacturer) $(A shell getprop ro.product.model) android=$(A shell getprop ro.build.version.release) sdk=$(A shell getprop ro.build.version.sdk)"
   echo "soc=$(A shell getprop ro.soc.model) $(A shell getprop ro.board.platform) vulkan_hw=$(A shell getprop ro.hardware.vulkan) egl=$(A shell getprop ro.hardware.egl)"
@@ -112,8 +129,9 @@ A install -r "$APK" > "$OUT/install.log" 2>&1 || { say "FAIL install"; cat "$OUT
 ACT="$(A shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')"
 
 clearprops() { A shell setprop debug.aiverse.args "''"; for i in $(seq 0 15); do A shell setprop debug.aiverse.env$i "''"; done; }
-thermal() { A shell dumpsys thermalservice 2>/dev/null | grep -m1 -i "Thermal Status" | grep -oE "[0-9]+$"; }
-battemp() { A shell dumpsys battery | grep -m1 temperature | grep -oE "[0-9]+$"; }
+# tr: adb on Windows ends lines with \r
+thermal() { A shell dumpsys thermalservice 2>/dev/null | tr -d '\r' | grep -m1 -i "Thermal Status" | grep -oE "[0-9]+$"; }
+battemp() { A shell dumpsys battery | tr -d '\r' | grep -m1 temperature | grep -oE "[0-9]+$"; }
 
 # one run: name gfx env...
 run() {

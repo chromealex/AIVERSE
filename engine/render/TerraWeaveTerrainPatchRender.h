@@ -4,8 +4,13 @@
 // The caller, never an async worker, owns Device and ECS tick barriers.
 #pragma once
 #include "engine/world/TerraWeaveTerrainPatch.h"
+#include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include "engine/render/Model.h"
+#include "engine/render/TerraWeaveSnowVisualPolicy.h"
+#include "engine/render/MacroSnowDepthCoating.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaModelDrawCasterSource.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -23,6 +28,43 @@ namespace aiverse::terraweave {
 struct TerrainPatchRenderOriginCm {
     int64_t x=0,y=0,z=0;
 };
+
+// Derive a material copy from an immutable authored base. MACRO's
+// coating route still requires an active compatible normal-mapped opaque
+// PBR profile. Unsupported shader graphs/transmission are not silently
+// reclassified. For ordinary opaque PBR without that route, use a bounded
+// untextured far appearance approximation (not an extra snow shader).
+inline std::optional<render::Material> terrainSnowMaterial(const render::Model& model,
+        const render::Material& base,uint8_t bucket){
+    if(!bucket||bucket>snowTerrainMaxBucket||
+       base.shading!=render::ShadingModel::Pbr||base.alpha!=render::AlphaMode::Opaque||
+       base.transparent||base.shaderGraph||base.proceduralGraphPins||
+       base.team!=render::TeamMode::None||base.macro.transmission.strength>0.f||
+       base.fixedLight.w!=0.f)return {};
+    auto next=base;
+    const auto* normal=render::resolveMaterialImage(model,base,&render::Material::normalTex);
+    if(normal&&normal->tex.valid()&&
+       render::macro::applySnowDepthCoating(base.macro,float(bucket)*.01f,{},next.macro)){
+        next.name=base.name+" / Snow coating";
+        return next;
+    }
+    render::macro::CoatingProfile coat;
+    if(!render::macro::snowCoatingFromDepth(float(bucket)*.01f,{},coat))return {};
+    const float w=render::macro::snowCoatingOpticalWeight(coat.coverage,coat.thicknessMetres);
+    const auto blend=[w](float a,float b){return a+(b-a)*w;};
+    next.name=base.name+" / Snow PBR";
+    next.baseColor.x=blend(base.baseColor.x,render::macro::snowOpticalTintR);
+    next.baseColor.y=blend(base.baseColor.y,render::macro::snowOpticalTintG);
+    next.baseColor.z=blend(base.baseColor.z,render::macro::snowOpticalTintB);
+    next.roughness=blend(base.roughness,.75f);
+    next.metallic=blend(base.metallic,0.f);
+    // Fallback is deliberately a uniform material-factor proxy. No claim
+    // of preserving fine texture contrast on a partially covered triangle.
+    next.baseTex=next.mrTex=next.normalTex=next.occlusionTex=next.emissiveTex=next.teamTex=-1;
+    next.macro={};next.macroDerivedHeightTex=-1;
+    next.emissive=base.emissive*(1.f-w);
+    return next;
+}
 
 // Optional existing material/texture source must remain GPU-resident
 // for the lifetime of the dynamic patch: textures are borrowed, never
@@ -71,11 +113,40 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
     const int64_t cellZ=int64_t(patch.cell.z)*patch.cellSizeMetres;
     const Vec3 chunkOrigin{Fixed::fromInt(cellX),{},Fixed::fromInt(cellZ)};
     const float uvX=float(cellX)*uvScale,uvZ=float(cellZ)*uvScale;
-    // A flat tile must ALWAYS be a single indexed quad, regardless of
-    // camera distance, previous LOD or neighboring tile resolution.
-    // Four vertices and two triangles, not six duplicated vertices
-    // or an unnecessarily subdivided heightfield.
-    const bool flatQuad=!patch.clippedSurface&&patch.resolution==2 &&
+    render::MeshDef mesh;mesh.name="TerraWeave Terrain Patch";
+    std::vector<uint8_t> buckets;
+    std::array<uint32_t,snowTerrainMaxBucket+1> materialIds{};
+    if(!patch.snowDepthCm.empty()){
+        if(patch.snowBaseResolution){
+            buckets.reserve(patch.collision.size());
+            if(!visitSnowNestedTriangles(patch.snowBaseResolution,patch.resolution,
+                                         patch.snowFineEdges,[&](SnowGridTriangle t){
+                const auto& d=patch.snowDepthCm;
+                buckets.push_back(snowTriangleBucket(d[t.a],d[t.b],d[t.c]));
+            }))throw std::invalid_argument("TerraWeave invalid nested snow appearance grid");
+        }else if(!snowTerrainBuckets(patch.snowDepthCm,patch.resolution,buckets))
+            throw std::invalid_argument("TerraWeave invalid snow appearance grid");
+        if(buckets.size()!=patch.collision.size())
+            throw std::invalid_argument("TerraWeave snow appearance/geometry mismatch");
+        const auto base=model->materials.front();
+        for(uint8_t bucket=1;bucket<=snowTerrainMaxBucket;++bucket){
+            if(std::find(buckets.begin(),buckets.end(),bucket)==buckets.end())continue;
+            if(auto variant=terrainSnowMaterial(*model,base,bucket)){
+                materialIds[bucket]=uint32_t(model->materials.size());
+                model->materials.push_back(std::move(*variant));
+            }else for(auto& value:buckets)if(value==bucket)value=0;
+        }
+    }
+    const auto appendPrimitive=[&](uint32_t material,uint32_t firstVertex,uint32_t firstIndex){
+        render::Primitive prim;prim.material=material;prim.firstVertex=firstVertex;prim.firstIndex=firstIndex;
+        prim.vertexCount=uint32_t(model->vertices.size())-firstVertex;
+        prim.indexCount=uint32_t(model->indices.size())-firstIndex;
+        if(prim.indexCount)mesh.primitives.push_back(prim);
+    };
+    // Preserve the one-quad fast path for flat, uniform-material tiles.
+    const bool uniform=buckets.empty()||std::all_of(buckets.begin(),buckets.end(),
+        [&](uint8_t b){return b==buckets.front();});
+    const bool flatQuad=uniform&&!patch.clippedSurface&&patch.resolution==2 &&
         patch.heightsCm.size()==4 &&
         std::all_of(patch.heightsCm.begin(),patch.heightsCm.end(),
                     [&](int32_t h){return h==patch.heightsCm.front();});
@@ -95,10 +166,13 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
             model->vertices.push_back(v);
         }
         model->indices={0,2,1,0,3,2};
+        appendPrimitive(buckets.empty()?0:materialIds[buckets.front()],0,0);
     } else {
         model->vertices.reserve(patch.collision.size()*3u);
         model->indices.reserve(patch.collision.size()*3u);
-        for(const auto& tri:patch.collision) {
+        // Same triangles as the physical owner, grouped into at most six
+        // material ranges. Each triangle is emitted exactly once.
+        const auto appendTriangle=[&](const world::Triangle& tri) {
             const auto a=tri.a-chunkOrigin,b=tri.b-chunkOrigin,
                        c=tri.c-chunkOrigin;
             const render::float3 v[3]={
@@ -117,17 +191,17 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
                     static_cast<uint32_t>(model->vertices.size()));
                 model->vertices.push_back(vertex);
             }
+        };
+        if(uniform){
+            for(const auto& tri:patch.collision)appendTriangle(tri);
+            appendPrimitive(buckets.empty()?0:materialIds[buckets.front()],0,0);
+        }else for(uint8_t bucket=0;bucket<=snowTerrainMaxBucket;++bucket){
+            const auto v0=uint32_t(model->vertices.size()),i0=uint32_t(model->indices.size());
+            for(size_t i=0;i<buckets.size();++i)
+                if(buckets[i]==bucket)appendTriangle(patch.collision[i]);
+            appendPrimitive(materialIds[bucket],v0,i0);
         }
     }
-    render::Primitive prim;
-    prim.material=0;
-    prim.firstIndex=0;
-    prim.indexCount=static_cast<uint32_t>(model->indices.size());
-    prim.firstVertex=0;
-    prim.vertexCount=static_cast<uint32_t>(model->vertices.size());
-    render::MeshDef mesh;
-    mesh.name="TerraWeave Terrain Patch";
-    mesh.primitives.push_back(prim);
     model->meshes.push_back(std::move(mesh));
     render::Node root;
     root.name="TerraWeave Terrain";
@@ -141,6 +215,7 @@ struct TerrainPatchDirtyRegion {
     world::Cell cell{};
     RectCm bounds{};
     uint64_t sourceRevision=0;
+    uint64_t surfaceEpoch=0;
     // Every consumer (collision, navmesh, Horizon, vegetation) sees this
     // SAME revision and X/Z rectangle after a successfully published tile.
 };
@@ -156,6 +231,8 @@ public:
     uint64_t surfaceEpoch()const{return surfaceEpoch_;}
     const std::vector<RectCm>& surfaceHoles()const{return surfaceHoles_;}
     uint32_t visualResolution() const {return visualResolution_;}
+    uint8_t snowFineEdges()const noexcept{return snowFineEdges_;}
+    const TerraWeaveClipmapTileCertificate& clipmapCertificate()const noexcept{return clipmapCertificate_;}
     const std::array<uint32_t,4>& neighborResolution() const {
         return neighborResolution_;
     }
@@ -178,7 +255,8 @@ public:
                  const render::Model* materialSource=nullptr,
                  float uvScale=0.05f,
                  const TerrainPatch* adaptiveVisual=nullptr,
-                 std::array<uint32_t,4> neighbors={}) {
+                 std::array<uint32_t,4> neighbors={},
+                 bool regularSourcePreserved=true,bool retainLumaCasterGeometry=false) {
         if(resident_ && !(patch.cell==cell_))
             throw std::invalid_argument("TerraWeave resident owns a different tile");
         if(patch.presentationOnly)
@@ -195,11 +273,12 @@ public:
         if(model_ && (adaptiveVisual||surfaceEpoch_||patch.surfaceEpoch) && !device.waitForResourceIdle())
             return false;
         const TerrainPatch& visual=adaptiveVisual?*adaptiveVisual:patch;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual,regularSourcePreserved);
         auto candidate=makeEarthworksTerrainModel(
             visual,materialSource,uvScale);
         if(candidate){
             render::prepareModelUpload(*candidate);
-            if(!render::uploadModel(device,*candidate) || !candidate->vb.valid() || !candidate->ib.valid()){
+            if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) || !candidate->vb.valid() || !candidate->ib.valid()){
                 render::releaseModel(device,*candidate);return false;
             }
         }
@@ -217,7 +296,7 @@ public:
                             patch.cellSizeMetres*100;
             const TerrainPatchDirtyRegion region{patch.cell,{
                 x,z,x+int64_t(patch.cellSizeMetres)*100,
-                z+int64_t(patch.cellSizeMetres)*100},patch.sourceRevision};
+                z+int64_t(patch.cellSizeMetres)*100},patch.sourceRevision,patch.surfaceEpoch};
             // Coalesce per tile rectangle (keep the newest revision) instead
             // of dropping the oldest records once a fixed cap is reached:
             // a listener that polls late still sees the latest republish.
@@ -230,8 +309,13 @@ public:
                            d.bounds.maxZ==region.bounds.maxZ;
                 });
             if(same==nextDirty.end())nextDirty.push_back(region);
-            else same->sourceRevision=std::max(same->sourceRevision,
-                                               region.sourceRevision);
+            else if(region.surfaceEpoch>same->surfaceEpoch){
+                // A new derived epoch may be a rollback to older soil.
+                // Keep the actual pair instead of mixing two timelines.
+                same->sourceRevision=region.sourceRevision;
+                same->surfaceEpoch=region.surfaceEpoch;
+            }else if(region.surfaceEpoch==same->surfaceEpoch)
+                same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
             collisions.publish(spatial,patch,firstColliderId);
         }catch(...){
             if(candidate)render::releaseModel(device,*candidate);
@@ -243,9 +327,11 @@ public:
         cell_=patch.cell;
         cellSizeMetres_=patch.cellSizeMetres;
         visualResolution_=visual.resolution;
+        snowFineEdges_=patch.snowFineEdges;
         neighborResolution_=adaptiveVisual?neighbors:std::array<uint32_t,4>{};
         revision_=patch.sourceRevision;
         surfaceEpoch_=patch.surfaceEpoch;surfaceHoles_.swap(nextHoles);
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
@@ -255,7 +341,7 @@ public:
     bool replaceVisual(gfx::Device& device,const TerrainPatch& visual,
                        std::array<uint32_t,4> neighbors={},
                        const render::Model* materialSource=nullptr,
-                       float uvScale=0.05f) {
+                       float uvScale=0.05f,bool retainLumaCasterGeometry=false) {
         if(!model_ || surfaceEpoch_ || !visual.presentationOnly ||
            visual.cell!=cell_ || visual.sourceRevision!=revision_ ||
            visual.cellSizeMetres!=cellSizeMetres_)
@@ -264,9 +350,10 @@ public:
            neighbors==neighborResolution_)return true;
         // This must be called at a graphics owner PRE-RENDER boundary.
         if(!device.waitForResourceIdle())return false;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual);
         auto candidate=makeEarthworksTerrainModel(visual,materialSource,uvScale);
         render::prepareModelUpload(*candidate);
-        if(!render::uploadModel(device,*candidate) ||
+        if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) ||
            !candidate->vb.valid() || !candidate->ib.valid()) {
             render::releaseModel(device,*candidate);
             return false;
@@ -275,21 +362,52 @@ public:
         model_=std::move(candidate);
         visualResolution_=visual.resolution;
         neighborResolution_=neighbors;
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
-    void submit(render::Renderer3D& renderer,
-                TerrainPatchRenderOriginCm origin={}) const {
-        if(!model_)return;
+    render::mat4 presentationTransform(TerrainPatchRenderOriginCm origin={})const {
         const int64_t x=int64_t(cell_.x)*cellSizeMetres_*100;
         const int64_t z=int64_t(cell_.z)*cellSizeMetres_*100;
-        render::ModelDraw draw;
-        draw.model=model_.get();
-        draw.world=render::mat4::translate({
+        return render::mat4::translate({
             float(x-origin.x)*0.01f,
             float(-origin.y)*0.01f,
             float(z-origin.z)*0.01f
         });
+    }
+    bool appendLumaRigidCasters(TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
+        if(!resident_)return false;
+        if(!model_)return true; // explicitly removed surface
+        return render::appendLumaRigidModelCasters(*model_,presentationTransform(origin),out,limit);
+    }
+    // Only the canonical generated, current visual patch (not collision
+    // triangles). Heightfield tags are restricted to replaceable surfaces;
+    // protected cut/flat/irregular geometry must never be filtered later.
+    bool appendMaskedLumaFallbackCasters(const render::Renderer3D& renderer,
+            TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!resident_||renderer.modelLodEnabled()||out.size()>limit)return false;
+        if(!model_)return true; // explicitly removed surface
+        if(model_->nodes.size()!=1||model_->order.size()!=1||model_->order[0]!=0||
+           model_->nodes[0].mesh!=0||model_->meshes.size()!=1||
+           model_->meshes[0].primitives.size()!=1||!model_->vb.valid()||!model_->ib.valid())return false;
+        render::ModelDraw draw;
+        draw.model=model_.get();draw.world=presentationTransform(origin);draw.flags=render::kDrawStatic;
+        const size_t first=out.size();
+        if(!render::appendLumaRigidDrawCasters(draw,false,renderer.visibilityMask(),out,limit))return false;
+        if(cell_.y==0&&surfaceHoles_.empty()&&
+           clipmapCertificate_.kind==render::GeometryClipmapSurfaceKind::Heightfield)
+            for(size_t i=first;i<out.size();++i)
+                out[i].fallbackHeightfieldTile=render::GeometryClipmapTileKey{cell_.x,cell_.z};
+        return true;
+    }
+    void submit(render::Renderer3D& renderer,
+                TerrainPatchRenderOriginCm origin={}) const {
+        if(!model_)return;
+        render::ModelDraw draw;
+        draw.model=model_.get();
+        draw.world=presentationTransform(origin);
         draw.flags=render::kDrawStatic;
         renderer.drawModel(draw);
     }
@@ -309,8 +427,9 @@ public:
         model_.reset();resident_=false;undelivered.swap(dirty_);
         revision_=0;surfaceEpoch_=0;surfaceHoles_.clear();
         cellSizeMetres_=0;
-        visualResolution_=0;
+        visualResolution_=0;snowFineEdges_=0;
         neighborResolution_={};
+        clipmapCertificate_={};
         return undelivered;
     }
 private:
@@ -320,7 +439,9 @@ private:
     int32_t cellSizeMetres_=0;
     uint64_t revision_=0,surfaceEpoch_=0;
     std::vector<RectCm> surfaceHoles_;
+    TerraWeaveClipmapTileCertificate clipmapCertificate_;
     uint32_t visualResolution_=0;
+    uint8_t snowFineEdges_=0;
     std::array<uint32_t,4> neighborResolution_{};
     std::vector<TerrainPatchDirtyRegion> dirty_;
 };

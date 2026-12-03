@@ -1,0 +1,405 @@
+{
+  "baseline": "329fbb1762806a38011b40b6847b1609a9e36377",
+  "candidate": "4b758f293e6b8da8d687a44095a14e38090e1dbe",
+  "hardware": "Apple M3 Ultra, native Metal HDR 1920x1080",
+  "parameters": {
+    "warmup": 60,
+    "samplesPerRun": 225,
+    "seconds": 7.5,
+    "framesReadBackWhileTiming": 0,
+    "path": "overview / grass edge / blade / 4 mm / blade / edge / overview",
+    "throughput": "gpuMs is whole-frame command-buffer timing. cpuFrameMs is host frame work and may include waits. Window presentation cadence is separate."
+  },
+  "runs": {
+    "repeated-base-a": {
+      "cpuFrameMs": {
+        "p50": 1.3203,
+        "p95": 1.6343,
+        "p99": 2.0134
+      },
+      "gpuMs": {
+        "p50": 21.4842,
+        "p95": 48.8978,
+        "p99": 57.0156
+      },
+      "worstGpuFrame": {
+        "sample": 6,
+        "eye": [
+          -0.23532516,
+          0.3124454,
+          1.63627911
+        ],
+        "gpuMs": 61.65475
+      }
+    },
+    "repeated-new-a": {
+      "cpuFrameMs": {
+        "p50": 0.8417,
+        "p95": 3.0084,
+        "p99": 3.523
+      },
+      "gpuMs": {
+        "p50": 18.508,
+        "p95": 33.8036,
+        "p99": 39.9704
+      },
+      "worstGpuFrame": {
+        "sample": 212,
+        "eye": [
+          -0.12732518,
+          0.2747483,
+          1.41811752
+        ],
+        "gpuMs": 44.271
+      }
+    },
+    "repeated-new-b": {
+      "cpuFrameMs": {
+        "p50": 0.8156,
+        "p95": 1.5153,
+        "p99": 1.6041
+      },
+      "gpuMs": {
+        "p50": 18.6774,
+        "p95": 32.7251,
+        "p99": 38.1074
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 45.909875
+      }
+    },
+    "repeated-base-b": {
+      "cpuFrameMs": {
+        "p50": 0.8844,
+        "p95": 3.3204,
+        "p99": 3.7185
+      },
+      "gpuMs": {
+        "p50": 20.8492,
+        "p95": 48.1145,
+        "p99": 52.9146
+      },
+      "worstGpuFrame": {
+        "sample": 223,
+        "eye": [
+          -0.25684458,
+          0.31995669,
+          1.67974877
+        ],
+        "gpuMs": 56.690083
+      }
+    }
+  },
+  "aggregate": {
+    "base": {
+      "cpuFrameMs": {
+        "p50": 1.2695,
+        "p95": 3.0474,
+        "p99": 3.6261
+      },
+      "gpuMs": {
+        "p50": 21.0482,
+        "p95": 48.3224,
+        "p99": 55.3173
+      },
+      "worstGpuFrame": {
+        "sample": 6,
+        "eye": [
+          -0.23532516,
+          0.3124454,
+          1.63627911
+        ],
+        "gpuMs": 61.65475
+      }
+    },
+    "new": {
+      "cpuFrameMs": {
+        "p50": 0.8373,
+        "p95": 2.1514,
+        "p99": 3.4668
+      },
+      "gpuMs": {
+        "p50": 18.6294,
+        "p95": 32.9569,
+        "p99": 39.7419
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 45.909875
+      }
+    }
+  },
+  "diagnostics": {
+    "base": {
+      "cpuFrameMs": {
+        "p50": 0.8276,
+        "p95": 1.5305,
+        "p99": 1.6463
+      },
+      "gpuMs": {
+        "p50": 22.945,
+        "p95": 48.558,
+        "p99": 53.6341
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 62.797125
+      }
+    },
+    "no-sky": {
+      "cpuFrameMs": {
+        "p50": 0.8416,
+        "p95": 1.5055,
+        "p99": 1.5826
+      },
+      "gpuMs": {
+        "p50": 15.0512,
+        "p95": 26.1861,
+        "p99": 27.6375
+      },
+      "worstGpuFrame": {
+        "sample": 177,
+        "eye": [
+          0.43893534,
+          0.0827284,
+          0.29567149
+        ],
+        "gpuMs": 30.684833
+      }
+    },
+    "no-macro": {
+      "cpuFrameMs": {
+        "p50": 1.2385,
+        "p95": 1.5472,
+        "p99": 1.9629
+      },
+      "gpuMs": {
+        "p50": 4.6128,
+        "p95": 48.2683,
+        "p99": 57.4438
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 62.994208
+      }
+    },
+    "no-shadow": {
+      "cpuFrameMs": {
+        "p50": 0.8495,
+        "p95": 1.5776,
+        "p99": 1.6824
+      },
+      "gpuMs": {
+        "p50": 18.8027,
+        "p95": 41.3137,
+        "p99": 45.8429
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 49.184334
+      }
+    },
+    "indep": {
+      "cpuFrameMs": {
+        "p50": 0.833,
+        "p95": 1.6081,
+        "p99": 1.7049
+      },
+      "gpuMs": {
+        "p50": 22.9362,
+        "p95": 50.9863,
+        "p99": 56.8706
+      },
+      "worstGpuFrame": {
+        "sample": 4,
+        "eye": [
+          -0.24996161,
+          0.31755424,
+          1.66584516
+        ],
+        "gpuMs": 62.842042
+      }
+    },
+    "vertex": {
+      "cpuFrameMs": {
+        "p50": 0.8495,
+        "p95": 1.5555,
+        "p99": 1.6109
+      },
+      "gpuMs": {
+        "p50": 21.1521,
+        "p95": 47.8174,
+        "p99": 54.6239
+      },
+      "worstGpuFrame": {
+        "sample": 13,
+        "eye": [
+          -0.10050046,
+          0.26538524,
+          1.36393118
+        ],
+        "gpuMs": 55.551
+      }
+    },
+    "shaft-off": {
+      "cpuFrameMs": {
+        "p50": 0.8587,
+        "p95": 1.5742,
+        "p99": 1.6682
+      },
+      "gpuMs": {
+        "p50": 17.9204,
+        "p95": 30.6337,
+        "p99": 36.1923
+      },
+      "worstGpuFrame": {
+        "sample": 219,
+        "eye": [
+          -0.24387023,
+          0.31542802,
+          1.65354037
+        ],
+        "gpuMs": 40.295125
+      }
+    },
+    "cloud-off": {
+      "cpuFrameMs": {
+        "p50": 0.8612,
+        "p95": 1.5717,
+        "p99": 1.6262
+      },
+      "gpuMs": {
+        "p50": 16.2544,
+        "p95": 26.722,
+        "p99": 29.9033
+      },
+      "worstGpuFrame": {
+        "sample": 116,
+        "eye": [
+          0.60243493,
+          0.04030204,
+          0.10084371
+        ],
+        "gpuMs": 32.504042
+      }
+    },
+    "night-off": {
+      "cpuFrameMs": {
+        "p50": 0.8114,
+        "p95": 1.5444,
+        "p99": 1.6129
+      },
+      "gpuMs": {
+        "p50": 22.1318,
+        "p95": 48.9895,
+        "p99": 54.5239
+      },
+      "worstGpuFrame": {
+        "sample": 223,
+        "eye": [
+          -0.25684458,
+          0.31995669,
+          1.67974877
+        ],
+        "gpuMs": 55.53325
+      }
+    }
+  },
+  "fixedCaptures": {
+    "overview": {
+      "meanAbsoluteRgb8": 0.00013583,
+      "p99_99AbsRgb8": 0.0,
+      "maxAbsRgb8": 52,
+      "pixelsDifferingAbove2": 6,
+      "sha256": [
+        "09f6ecdbf5d8a891fcea0bee6c5ce42061654b70cbeb3dc263b97c671f516417",
+        "7084260cd3a32904e2017ba39135e88ae3be5921e206736d7b7145b7ea3540dd"
+      ]
+    },
+    "sun": {
+      "meanAbsoluteRgb8": 5.562e-05,
+      "p99_99AbsRgb8": 0.0,
+      "maxAbsRgb8": 1,
+      "pixelsDifferingAbove2": 0,
+      "sha256": [
+        "2d7d9f7d3917e054acedb6165e142dce8cd4cb1bb4d96afae035a45c7ba272df",
+        "ddfbfb1753da364cec557a0ce1f1ff30141d05b60bbaf53b7a59f4950c71377f"
+      ]
+    },
+    "grass": {
+      "meanAbsoluteRgb8": 0.0,
+      "p99_99AbsRgb8": 0.0,
+      "maxAbsRgb8": 0,
+      "pixelsDifferingAbove2": 0,
+      "sha256": [
+        "edeceb46e2a48f95e0b782c8156dc2ec404d99617260edaaac55a41deb8a1f88",
+        "edeceb46e2a48f95e0b782c8156dc2ec404d99617260edaaac55a41deb8a1f88"
+      ]
+    },
+    "stress": {
+      "meanAbsoluteRgb8": 0.01036056,
+      "p99_99AbsRgb8": 1.0,
+      "maxAbsRgb8": 59,
+      "pixelsDifferingAbove2": 11,
+      "sha256": [
+        "d8508abd51e822baabd4a30b7e9031f348190b25db4942b4a3c30139879a41e7",
+        "ab3732487f6ada381e70c9879293d3cd2efa3afd5f6762ffcc4aeff6fd83ff2b"
+      ]
+    }
+  },
+  "integrated": {
+    "sourceCommit": "2269b6d48241685ffb0e97204ec0b07a0371ee76",
+    "measuredFrames": 225,
+    "worstGpuFrame": {
+      "sample": 223,
+      "eye": [
+        -0.25684458,
+        0.31995669,
+        1.67974877
+      ],
+      "gpuMs": 40.377625
+    },
+    "cpuFrameMs": {
+      "p50": 0.8352,
+      "p95": 1.6269,
+      "p99": 1.7127
+    },
+    "gpuMs": {
+      "p50": 20.5166,
+      "p95": 32.9108,
+      "p99": 37.7501
+    },
+    "sha256": {
+      "aiverse_renderbench": "68564941dc33a2beacd8527cf233e4fc15080d89d5e0d3143b929f7edc9913ab",
+      "scene/scene.json": "1d448035cb7f96ff6cb1be17e68c87d37c9c94cfeb66c27aabe415292d57708c",
+      "scene/scene.gltf": "85ef88e0c8847f47aad11e3d9fbde28592914b3e8f40b9a8528ee31f8464f520",
+      "scene/scene.bin": "6d4f459f9ae6cec488e7e9e14f2fe690b3efd9656ace9d4ce38b8f276abe90b7"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+Clang Vulkan fixture compiled (syntax only)
+Terrain control map, palette and atlas mock RHI PASS
+Terrain control and GPU clipmap compile checks passed

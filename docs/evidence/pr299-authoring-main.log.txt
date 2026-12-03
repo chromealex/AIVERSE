@@ -1,0 +1,284 @@
+Clang Vulkan fixture compiled (syntax only)
+Terrain control map, palette and atlas mock RHI PASS
+Terrain control and GPU clipmap compile checks passed
+TAP version 13
+# Subtest: graph policy allows animation loops but rejects dataflow cycles
+ok 1 - graph policy allows animation loops but rejects dataflow cycles
+  ---
+  duration_ms: 1.511042
+  type: 'test'
+  ...
+# Subtest: topology detects dangling ports and multiple single-port links
+ok 2 - topology detects dangling ports and multiple single-port links
+  ---
+  duration_ms: 0.098958
+  type: 'test'
+  ...
+# Subtest: typed compatibility is policy-owned
+ok 3 - typed compatibility is policy-owned
+  ---
+  duration_ms: 0.236334
+  type: 'test'
+  ...
+# Subtest: registry rejects duplicate domains and history clears redo on edit
+ok 4 - registry rejects duplicate domains and history clears redo on edit
+  ---
+  duration_ms: 0.173042
+  type: 'test'
+  ...
+# Subtest: selection rectangle and modifiers are deterministic
+ok 5 - selection rectangle and modifiers are deterministic
+  ---
+  duration_ms: 0.147084
+  type: 'test'
+  ...
+# Subtest: group movement clamps without distorting relative spacing
+ok 6 - group movement clamps without distorting relative spacing
+  ---
+  duration_ms: 0.097375
+  type: 'test'
+  ...
+# Subtest: multiple named output ports have distinct anchors and follow preview positions
+ok 7 - multiple named output ports have distinct anchors and follow preview positions
+  ---
+  duration_ms: 0.226959
+  type: 'test'
+  ...
+# Subtest: texture DAG layout orders dependencies and has bounded nonoverlapping positions
+ok 8 - texture DAG layout orders dependencies and has bounded nonoverlapping positions
+  ---
+  duration_ms: 0.42375
+  type: 'test'
+  ...
+# Subtest: texture duplicate preserves source connections but never rebinds outputs
+ok 9 - texture duplicate preserves source connections but never rebinds outputs
+  ---
+  duration_ms: 0.395583
+  type: 'test'
+  ...
+# Subtest: texture preview key ignores coordinates but includes parameters and output
+ok 10 - texture preview key ignores coordinates but includes parameters and output
+  ---
+  duration_ms: 0.721875
+  type: 'test'
+  ...
+# Subtest: thumbnail geometry reserves an extra 72 pixels without moving ports
+ok 11 - thumbnail geometry reserves an extra 72 pixels without moving ports
+  ---
+  duration_ms: 0.206792
+  type: 'test'
+  ...
+# Subtest: saved texture graphs instantiate independent IDs and parameter bindings
+ok 12 - saved texture graphs instantiate independent IDs and parameter bindings
+  ---
+  duration_ms: 0.631875
+  type: 'test'
+  ...
+# Subtest: saved texture graph insertion rejects dangling references and exceeded budgets atomically
+ok 13 - saved texture graph insertion rejects dangling references and exceeded budgets atomically
+  ---
+  duration_ms: 0.299333
+  type: 'test'
+  ...
+# Subtest: selected texture nodes form a typed reusable function with local parameters
+ok 14 - selected texture nodes form a typed reusable function with local parameters
+  ---
+  duration_ms: 0.578083
+  type: 'test'
+  ...
+# Subtest: function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+ok 15 - function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+  ---
+  duration_ms: 1.303208
+  type: 'test'
+  ...
+# Subtest: standalone function assets link pinned snapshots and refresh compatible revisions
+ok 16 - standalone function assets link pinned snapshots and refresh compatible revisions
+  ---
+  duration_ms: 1.622875
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 139.633958
+PASS: native clipmap MCP, validation, undo/redo, save, reopen, stale map and removal
+PASS typed MCP/Studio sky fields: game save, map overrides, invalid patch, reset, reopen in fresh process
+Inspector with simulated host [{"expectedMap":"maps/valley.json","mode":"preferClipmap"},{"expectedMap":"maps/valley.json","quarterCells":8},{"expectedMap":"maps/valley.json","levels":3},{"expectedMap":"maps/valley.json","baseSpacingCm":25},{"expectedMap":"maps/valley.json","clear":true}]
+Validated 310 skills and isolated library mappings
+Agent contract routing: 0 error(s)
+119 entries, 0 errors
+{
+  "starters": [
+    "macro_leaf",
+    "macro_grass",
+    "macro_bark",
+    "macro_wood",
+    "macro_sand",
+    "macro_stone",
+    "macro_brushed_metal",
+    "macro_fabric"
+  ],
+  "materialTileMetres": [
+    0.009,
+    0.012
+  ],
+  "assignment": {
+    "Turret": "qa_cone_scale"
+  },
+  "bakedMaterial": {
+    "base": "qa_cone_scale",
+    "normalMap": "content/textures/qa_bark_graph/normal.png",
+    "aiverseMacro": {
+      "version": 1,
+      "mode": "normalHeight",
+      "maxDetail": 2,
+      "tileMetres": [
+        0.03999999910593033,
+        0.03999999910593033
+      ],
+      "maxDisplacementMetres": 0.003000000026077032,
+      "heightTexture": "content/textures/qa_bark_graph/height.png"
+    },
+    "normalScale": 1
+  }
+}
+TAP version 13
+# Subtest: PBR field metadata exactly matches native allowlist
+ok 1 - PBR field metadata exactly matches native allowlist
+  ---
+  duration_ms: 2.304292
+  type: 'test'
+  ...
+# Subtest: draft values override material without mutating source
+ok 2 - draft values override material without mutating source
+  ---
+  duration_ms: 0.190958
+  type: 'test'
+  ...
+# Subtest: invalid library entries are excluded
+ok 3 - invalid library entries are excluded
+  ---
+  duration_ms: 7.445333
+  type: 'test'
+  ...
+# Subtest: color swatch clamps invalid channels
+ok 4 - color swatch clamps invalid channels
+  ---
+  duration_ms: 0.158666
+  type: 'test'
+  ...
+# Subtest: patch output strips unsupported fields
+ok 5 - patch output strips unsupported fields
+  ---
+  duration_ms: 0.179709
+  type: 'test'
+  ...
+# Subtest: creation preset registry stays within native whitelist
+ok 6 - creation preset registry stays within native whitelist
+  ---
+  duration_ms: 0.110667
+  type: 'test'
+  ...
+# Subtest: receiver shadow diffusion defaults to zero and survives authoring patches
+ok 7 - receiver shadow diffusion defaults to zero and survives authoring patches
+  ---
+  duration_ms: 0.624166
+  type: 'test'
+  ...
+# Subtest: subsurface controls default off and retain linear RGB
+ok 8 - subsurface controls default off and retain linear RGB
+  ---
+  duration_ms: 0.444333
+  type: 'test'
+  ...
+# Subtest: texture reference slots share typed asset picker and have string defaults
+ok 9 - texture reference slots share typed asset picker and have string defaults
+  ---
+  duration_ms: 0.882292
+  type: 'test'
+  ...
+# Subtest: thin transmission remains independent of the SSS draft
+ok 10 - thin transmission remains independent of the SSS draft
+  ---
+  duration_ms: 0.49625
+  type: 'test'
+  ...
+# Subtest: additive material modes can be selected and retained in a draft
+ok 11 - additive material modes can be selected and retained in a draft
+  ---
+  duration_ms: 0.316667
+  type: 'test'
+  ...
+# Subtest: universal subsurface block: preset list and nested field reads
+ok 12 - universal subsurface block: preset list and nested field reads
+  ---
+  duration_ms: 0.176667
+  type: 'test'
+  ...
+# Subtest: MACRO is off by default and has grouped conditional fields
+ok 13 - MACRO is off by default and has grouped conditional fields
+  ---
+  duration_ms: 1.613625
+  type: 'test'
+  ...
+# Subtest: MACRO preserves exact uint64 seed and nearest inherited block
+ok 14 - MACRO preserves exact uint64 seed and nearest inherited block
+  ---
+  duration_ms: 0.244542
+  type: 'test'
+  ...
+# Subtest: MACRO mode changes remove only incompatible pending height reference
+ok 15 - MACRO mode changes remove only incompatible pending height reference
+  ---
+  duration_ms: 0.067792
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 138.269916
+Coast export, shoreline, island extent and forest budget OK
+Moss geometry, grounding, determinism and tier budgets [81806, 17330, 1064]
+Oak cache and active moss groups ['creeping', 'cushion', 'turf']
+PASS: 5.7 alpha_stem coverage, face_slot lashes, unsafe stem rejected
+PASS: cloth layer stack (mask G/B, AO alpha), colour calibration ignores padding spikes, missing layer map rejected
+PASS: coverage-preserving downscale of a thin-strand atlas
+PASS: fractional red coverage, blended lashes, shared masked hair core, cloth linear-sRGB colours, unsafe path rejection, iris contrast and matte eyelid cartilage
+museum.gltf: 40725 triangles, bounds [-22.25  -0.05 -20.25] .. [70.5  17.39 53.65], degenerate 0
+detail.gltf: 8534 triangles, degenerate 80 (draw-only, informational)
+landscape.gltf: 3692 triangles, degenerate 0 (draw-only, informational)
+coplanar overlaps, floors (up): 0 cells
+coplanar overlaps, ceilings (down): 0 cells
+autopilot route: max step 0.017 m, min headroom 3.20 m, floor gaps 0, end height 2.250
+route to the roof: max step 0.173 m, min headroom 2.37 m, floor gaps 0, end height 15.400 (roof deck 15.4)
+route into the dark room: max step 0.000 m, min headroom 2.40 m, floor gaps 0
+route into the light corridor: max step 0.000 m, min headroom 3.00 m, floor gaps 0, end height 0.000
+oculus seam: 275 underside vertices on the rim circle, 0 without a matching rim vertex
+static light grid texels: 4164286 of 4194304 (grid cells, light lists, point shadows, GI probes)
+interior volumes: 9, sky visibility at open cameras min 1.000, dark room 0.000, hall 3 centre 0.020
+RESULT: OK
+Museum material bindings and texture references verified: {'Soil': 1, 'Meadow': 1, 'Terra oak bark': 1, 'Terra oak leaf lamina': 1, 'Terra oak leaf sunlit growth': 1, 'Terra oak leaf mature': 1, 'Terra oak branch bark': 1, 'Terra oak shoot bark': 1, 'TerraWeave Meadow Grass': 9}
+oak MACRO 2 Metal Apple M3 Ultra
+grass MACRO 2 Metal Apple M3 Ultra
+soil MACRO 3 Metal Apple M3 Ultra
+Inspecting M3 Ultra captures from 5e0c8f102 (before main sync), not a repeat performance run.
+Metal Apple M3 Ultra Hall4-Glass 5 median ms CPU / GPU 87.728 11.592
+Metal Apple M3 Ultra DarkRoom 5 median ms CPU / GPU 40.579 2.081
+Metal Apple M3 Ultra Hall6-VIVID-Portraits 5 median ms CPU / GPU 110.386 21.965
+Metal Apple M3 Ultra Hall6-VIVID-Closeup 5 median ms CPU / GPU 83.535 14.778
+Metal Apple M3 Ultra Corridor-Lights 5 median ms CPU / GPU 71.379 6.559
+Metal Apple M3 Ultra leaf-184 5 median ms CPU / GPU 0.578 1.397
+Metal Apple M3 Ultra meadow 5 median ms CPU / GPU 0.565 2.388
+Metal Apple M3 Ultra soil 5 median ms CPU / GPU 0.939 1.756
+Metal Apple M3 Ultra oak 5 median ms CPU / GPU 35.916 2.247

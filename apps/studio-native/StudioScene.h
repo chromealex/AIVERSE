@@ -742,6 +742,9 @@ private:
     uint64_t materialRevision_ = std::numeric_limits<uint64_t>::max();
     std::string graphPreviewError_;
     bool materialMode_ = false;
+    bool macroPreviewPlane_=false;
+    float macroPreviewHalfExtent_=1.f;
+    std::string macroPreviewNote_;
     uint64_t terrainRevision_ = std::numeric_limits<uint64_t>::max();
     float terrainLevelHeight_ = 1.5f;
     // Each model is owned by the native Scene; upload keeps CPU vertices for

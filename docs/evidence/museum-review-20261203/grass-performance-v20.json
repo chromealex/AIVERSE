@@ -1,0 +1,825 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "protocol": "1920x1080 HDR capture recipe, time fixed at 15s, yaw 0.0004 rad/frame, 25 warmup and 60 measured frames per pose without video encoding. Atrium start and shots 1,4,5,10,12 of grass-descent.json. Metal command buffer time, not presented FPS. Camera and shadow counts in millions. Single runs include streaming and machine load. fullControl, fullFast, walkBalanced and walkFast use --profile full. Walk variants use recorded poses, not interactive FPS.",
+  "variants": {
+    "base": "v18",
+    "light": "v18 with near grass primitive replaced by next mesh",
+    "noBed": "v18 without grouped soil relief",
+    "off": "v18 macroMode off",
+    "final": "v20 subject lock and cubic sheath with eight basal strips",
+    "offFinal": "v20 macroMode off",
+    "fast60": "hdr performance 60 samples per pose",
+    "control60": "hdr unmodified quality 60 samples per pose",
+    "fullFast": "full profile prototype with 193 grid, no distant cut",
+    "fullControl": "full unmodified quality 60 samples per pose",
+    "walkBalanced": "full profile, default walk, 193/65 soil, full blades",
+    "walkFast": "full profile, performance walk, 193/65 soil and performance blades"
+  },
+  "perf": {
+    "base": {
+      "atrium": {
+        "gpuMedianMs": 22.26,
+        "gpuP95Ms": 28.77,
+        "encodeMedianMs": 1.48,
+        "cpuFrameMedianMs": 1.57,
+        "cameraM": 6.22,
+        "shadowM": 8.02
+      },
+      "grass": {
+        "gpuMedianMs": 13.41,
+        "gpuP95Ms": 18.18,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 3.99,
+        "shadowM": 9.64
+      },
+      "blade": {
+        "gpuMedianMs": 90.34,
+        "gpuP95Ms": 116.72,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 4.69,
+        "shadowM": 10.95
+      },
+      "descent": {
+        "gpuMedianMs": 62.47,
+        "gpuP95Ms": 79.29,
+        "encodeMedianMs": 1.27,
+        "cpuFrameMedianMs": 1.37,
+        "cameraM": 3.73,
+        "shadowM": 10.98
+      },
+      "root": {
+        "gpuMedianMs": 76.98,
+        "gpuP95Ms": 97.44,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.4,
+        "cameraM": 10.82,
+        "shadowM": 20.19
+      },
+      "soil": {
+        "gpuMedianMs": 41.29,
+        "gpuP95Ms": 51.05,
+        "encodeMedianMs": 1.33,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 7.3,
+        "shadowM": 16.49
+      }
+    },
+    "final": {
+      "atrium": {
+        "gpuMedianMs": 43.07,
+        "gpuP95Ms": 58.39,
+        "encodeMedianMs": 1.48,
+        "cpuFrameMedianMs": 1.56,
+        "cameraM": 13.95,
+        "shadowM": 21.39
+      },
+      "grass": {
+        "gpuMedianMs": 24.83,
+        "gpuP95Ms": 33.64,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.39,
+        "cameraM": 11.35,
+        "shadowM": 21.39
+      },
+      "blade": {
+        "gpuMedianMs": 98.72,
+        "gpuP95Ms": 130.5,
+        "encodeMedianMs": 1.35,
+        "cpuFrameMedianMs": 1.44,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 71.88,
+        "gpuP95Ms": 83.73,
+        "encodeMedianMs": 1.49,
+        "cpuFrameMedianMs": 1.58,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 79.71,
+        "gpuP95Ms": 93.65,
+        "encodeMedianMs": 1.61,
+        "cpuFrameMedianMs": 1.69,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 35.69,
+        "gpuP95Ms": 47.45,
+        "encodeMedianMs": 1.3,
+        "cpuFrameMedianMs": 1.38,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "light": {
+      "atrium": {
+        "gpuMedianMs": 15.19,
+        "gpuP95Ms": 20.72,
+        "encodeMedianMs": 1.48,
+        "cpuFrameMedianMs": 1.56,
+        "cameraM": 2.7,
+        "shadowM": 3.79
+      },
+      "grass": {
+        "gpuMedianMs": 5.81,
+        "gpuP95Ms": 6.67,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.42,
+        "cameraM": 0.65,
+        "shadowM": 4.69
+      },
+      "blade": {
+        "gpuMedianMs": 81.12,
+        "gpuP95Ms": 101.87,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.42,
+        "cameraM": 1.37,
+        "shadowM": 5.86
+      },
+      "descent": {
+        "gpuMedianMs": 66.19,
+        "gpuP95Ms": 85.55,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.4,
+        "cameraM": 1.26,
+        "shadowM": 5.86
+      },
+      "root": {
+        "gpuMedianMs": 75.68,
+        "gpuP95Ms": 95.23,
+        "encodeMedianMs": 1.32,
+        "cpuFrameMedianMs": 1.41,
+        "cameraM": 10.28,
+        "shadowM": 15.04
+      },
+      "soil": {
+        "gpuMedianMs": 39.25,
+        "gpuP95Ms": 49.78,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.42,
+        "cameraM": 6.61,
+        "shadowM": 11.37
+      }
+    },
+    "noBed": {
+      "atrium": {
+        "gpuMedianMs": 20.88,
+        "gpuP95Ms": 25.51,
+        "encodeMedianMs": 1.44,
+        "cpuFrameMedianMs": 1.52,
+        "cameraM": 6.22,
+        "shadowM": 8.02
+      },
+      "grass": {
+        "gpuMedianMs": 12.62,
+        "gpuP95Ms": 19.04,
+        "encodeMedianMs": 1.29,
+        "cpuFrameMedianMs": 1.38,
+        "cameraM": 3.99,
+        "shadowM": 9.64
+      },
+      "blade": {
+        "gpuMedianMs": 92.44,
+        "gpuP95Ms": 119.03,
+        "encodeMedianMs": 1.35,
+        "cpuFrameMedianMs": 1.44,
+        "cameraM": 4.0,
+        "shadowM": 10.18
+      },
+      "descent": {
+        "gpuMedianMs": 51.72,
+        "gpuP95Ms": 65.08,
+        "encodeMedianMs": 1.26,
+        "cpuFrameMedianMs": 1.36,
+        "cameraM": 3.03,
+        "shadowM": 10.21
+      },
+      "root": {
+        "gpuMedianMs": 4.74,
+        "gpuP95Ms": 5.28,
+        "encodeMedianMs": 1.24,
+        "cpuFrameMedianMs": 1.33,
+        "cameraM": 0.91,
+        "shadowM": 10.25
+      },
+      "soil": {
+        "gpuMedianMs": 4.55,
+        "gpuP95Ms": 5.24,
+        "encodeMedianMs": 1.25,
+        "cpuFrameMedianMs": 1.34,
+        "cameraM": 1.08,
+        "shadowM": 10.21
+      }
+    },
+    "off": {
+      "atrium": {
+        "gpuMedianMs": 46.6,
+        "gpuP95Ms": 68.96,
+        "encodeMedianMs": 1.63,
+        "cpuFrameMedianMs": 1.72,
+        "cameraM": 6.22,
+        "shadowM": 8.02
+      },
+      "grass": {
+        "gpuMedianMs": 81.18,
+        "gpuP95Ms": 124.73,
+        "encodeMedianMs": 1.42,
+        "cpuFrameMedianMs": 1.52,
+        "cameraM": 3.99,
+        "shadowM": 9.64
+      },
+      "blade": {
+        "gpuMedianMs": 141.34,
+        "gpuP95Ms": 196.89,
+        "encodeMedianMs": 1.37,
+        "cpuFrameMedianMs": 1.46,
+        "cameraM": 4.69,
+        "shadowM": 10.95
+      },
+      "descent": {
+        "gpuMedianMs": 59.56,
+        "gpuP95Ms": 72.98,
+        "encodeMedianMs": 1.27,
+        "cpuFrameMedianMs": 1.36,
+        "cameraM": 3.73,
+        "shadowM": 10.98
+      },
+      "root": {
+        "gpuMedianMs": 77.7,
+        "gpuP95Ms": 91.95,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 10.82,
+        "shadowM": 20.19
+      },
+      "soil": {
+        "gpuMedianMs": 36.08,
+        "gpuP95Ms": 48.01,
+        "encodeMedianMs": 1.37,
+        "cpuFrameMedianMs": 1.46,
+        "cameraM": 7.3,
+        "shadowM": 16.49
+      }
+    },
+    "offFinal": {
+      "atrium": {
+        "gpuMedianMs": 84.59,
+        "gpuP95Ms": 116.54,
+        "encodeMedianMs": 1.72,
+        "cpuFrameMedianMs": 1.81,
+        "cameraM": 13.95,
+        "shadowM": 21.39
+      },
+      "grass": {
+        "gpuMedianMs": 109.18,
+        "gpuP95Ms": 150.82,
+        "encodeMedianMs": 1.4,
+        "cpuFrameMedianMs": 1.5,
+        "cameraM": 11.35,
+        "shadowM": 21.39
+      },
+      "blade": {
+        "gpuMedianMs": 145.24,
+        "gpuP95Ms": 204.22,
+        "encodeMedianMs": 1.42,
+        "cpuFrameMedianMs": 1.53,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 70.15,
+        "gpuP95Ms": 81.18,
+        "encodeMedianMs": 1.28,
+        "cpuFrameMedianMs": 1.36,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 80.89,
+        "gpuP95Ms": 96.13,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.4,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 39.1,
+        "gpuP95Ms": 47.43,
+        "encodeMedianMs": 1.29,
+        "cpuFrameMedianMs": 1.37,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "fast60": {
+      "atrium": {
+        "gpuMedianMs": 16.39,
+        "gpuP95Ms": 21.86,
+        "encodeMedianMs": 1.23,
+        "cpuFrameMedianMs": 1.32,
+        "cameraM": 2.07,
+        "shadowM": 2.16
+      },
+      "grass": {
+        "gpuMedianMs": 6.36,
+        "gpuP95Ms": 7.19,
+        "encodeMedianMs": 1.04,
+        "cpuFrameMedianMs": 1.12,
+        "cameraM": 0.44,
+        "shadowM": 2.16
+      },
+      "blade": {
+        "gpuMedianMs": 16.95,
+        "gpuP95Ms": 23.97,
+        "encodeMedianMs": 1.14,
+        "cpuFrameMedianMs": 1.96,
+        "cameraM": 2.87,
+        "shadowM": 3.52
+      },
+      "descent": {
+        "gpuMedianMs": 20.16,
+        "gpuP95Ms": 24.46,
+        "encodeMedianMs": 1.03,
+        "cpuFrameMedianMs": 1.11,
+        "cameraM": 2.84,
+        "shadowM": 3.52
+      },
+      "root": {
+        "gpuMedianMs": 25.3,
+        "gpuP95Ms": 30.55,
+        "encodeMedianMs": 1.03,
+        "cpuFrameMedianMs": 1.11,
+        "cameraM": 3.16,
+        "shadowM": 3.52
+      },
+      "soil": {
+        "gpuMedianMs": 12.23,
+        "gpuP95Ms": 16.81,
+        "encodeMedianMs": 1.0,
+        "cpuFrameMedianMs": 1.08,
+        "cameraM": 3.03,
+        "shadowM": 3.52
+      }
+    },
+    "control60": {
+      "atrium": {
+        "gpuMedianMs": 42.73,
+        "gpuP95Ms": 58.47,
+        "encodeMedianMs": 1.54,
+        "cpuFrameMedianMs": 1.64,
+        "cameraM": 13.95,
+        "shadowM": 21.39
+      },
+      "grass": {
+        "gpuMedianMs": 22.33,
+        "gpuP95Ms": 32.14,
+        "encodeMedianMs": 1.42,
+        "cpuFrameMedianMs": 1.54,
+        "cameraM": 11.35,
+        "shadowM": 21.43
+      },
+      "blade": {
+        "gpuMedianMs": 102.43,
+        "gpuP95Ms": 125.39,
+        "encodeMedianMs": 1.46,
+        "cpuFrameMedianMs": 1.55,
+        "cameraM": 12.05,
+        "shadowM": 22.18
+      },
+      "descent": {
+        "gpuMedianMs": 70.18,
+        "gpuP95Ms": 82.88,
+        "encodeMedianMs": 1.38,
+        "cpuFrameMedianMs": 1.47,
+        "cameraM": 9.2,
+        "shadowM": 22.21
+      },
+      "root": {
+        "gpuMedianMs": 83.25,
+        "gpuP95Ms": 97.8,
+        "encodeMedianMs": 1.41,
+        "cpuFrameMedianMs": 1.5,
+        "cameraM": 12.0,
+        "shadowM": 31.42
+      },
+      "soil": {
+        "gpuMedianMs": 37.51,
+        "gpuP95Ms": 47.98,
+        "encodeMedianMs": 1.41,
+        "cpuFrameMedianMs": 1.5,
+        "cameraM": 8.83,
+        "shadowM": 27.71
+      }
+    },
+    "fullFast": {
+      "atrium": {
+        "gpuMedianMs": 40.64,
+        "gpuP95Ms": 52.1,
+        "encodeMedianMs": 1.44,
+        "cpuFrameMedianMs": 1.53,
+        "cameraM": 2.07,
+        "shadowM": 2.16
+      },
+      "grass": {
+        "gpuMedianMs": 14.48,
+        "gpuP95Ms": 19.36,
+        "encodeMedianMs": 1.07,
+        "cpuFrameMedianMs": 1.15,
+        "cameraM": 0.44,
+        "shadowM": 2.16
+      },
+      "blade": {
+        "gpuMedianMs": 29.41,
+        "gpuP95Ms": 40.08,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.4,
+        "cameraM": 2.87,
+        "shadowM": 3.52
+      },
+      "descent": {
+        "gpuMedianMs": 41.56,
+        "gpuP95Ms": 49.35,
+        "encodeMedianMs": 1.64,
+        "cpuFrameMedianMs": 1.72,
+        "cameraM": 2.84,
+        "shadowM": 3.52
+      },
+      "root": {
+        "gpuMedianMs": 52.22,
+        "gpuP95Ms": 61.35,
+        "encodeMedianMs": 1.69,
+        "cpuFrameMedianMs": 1.78,
+        "cameraM": 3.16,
+        "shadowM": 3.52
+      },
+      "soil": {
+        "gpuMedianMs": 31.33,
+        "gpuP95Ms": 42.04,
+        "encodeMedianMs": 1.27,
+        "cpuFrameMedianMs": 1.36,
+        "cameraM": 3.03,
+        "shadowM": 3.52
+      }
+    },
+    "fullControl": {
+      "atrium": {
+        "gpuMedianMs": 82.47,
+        "gpuP95Ms": 105.13,
+        "encodeMedianMs": 1.72,
+        "cpuFrameMedianMs": 1.8,
+        "cameraM": 13.95,
+        "shadowM": 21.39
+      },
+      "grass": {
+        "gpuMedianMs": 38.6,
+        "gpuP95Ms": 47.62,
+        "encodeMedianMs": 1.38,
+        "cpuFrameMedianMs": 1.47,
+        "cameraM": 11.35,
+        "shadowM": 21.39
+      },
+      "blade": {
+        "gpuMedianMs": 232.84,
+        "gpuP95Ms": 274.68,
+        "encodeMedianMs": 1.45,
+        "cpuFrameMedianMs": 1.53,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 133.75,
+        "gpuP95Ms": 169.59,
+        "encodeMedianMs": 1.35,
+        "cpuFrameMedianMs": 1.44,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 146.34,
+        "gpuP95Ms": 174.49,
+        "encodeMedianMs": 1.43,
+        "cpuFrameMedianMs": 1.53,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 71.24,
+        "gpuP95Ms": 85.11,
+        "encodeMedianMs": 1.46,
+        "cpuFrameMedianMs": 1.55,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "walkBalanced": {
+      "atrium": {
+        "gpuMedianMs": 67.89,
+        "gpuP95Ms": 85.56,
+        "encodeMedianMs": 1.59,
+        "cpuFrameMedianMs": 1.67,
+        "cameraM": 13.95,
+        "shadowM": 21.39
+      },
+      "grass": {
+        "gpuMedianMs": 35.93,
+        "gpuP95Ms": 50.58,
+        "encodeMedianMs": 1.33,
+        "cpuFrameMedianMs": 1.41,
+        "cameraM": 11.35,
+        "shadowM": 21.39
+      },
+      "blade": {
+        "gpuMedianMs": 247.67,
+        "gpuP95Ms": 283.17,
+        "encodeMedianMs": 1.4,
+        "cpuFrameMedianMs": 1.48,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 147.98,
+        "gpuP95Ms": 178.87,
+        "encodeMedianMs": 1.33,
+        "cpuFrameMedianMs": 1.42,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 55.58,
+        "gpuP95Ms": 71.5,
+        "encodeMedianMs": 1.38,
+        "cpuFrameMedianMs": 1.47,
+        "cameraM": 3.16,
+        "shadowM": 22.53
+      },
+      "soil": {
+        "gpuMedianMs": 27.12,
+        "gpuP95Ms": 36.9,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.38,
+        "cameraM": 3.52,
+        "shadowM": 22.37
+      }
+    },
+    "walkFast": {
+      "atrium": {
+        "gpuMedianMs": 38.75,
+        "gpuP95Ms": 48.45,
+        "encodeMedianMs": 1.48,
+        "cpuFrameMedianMs": 1.56,
+        "cameraM": 2.07,
+        "shadowM": 2.16
+      },
+      "grass": {
+        "gpuMedianMs": 14.34,
+        "gpuP95Ms": 21.98,
+        "encodeMedianMs": 1.1,
+        "cpuFrameMedianMs": 1.17,
+        "cameraM": 0.44,
+        "shadowM": 2.16
+      },
+      "blade": {
+        "gpuMedianMs": 24.17,
+        "gpuP95Ms": 33.74,
+        "encodeMedianMs": 1.16,
+        "cpuFrameMedianMs": 1.25,
+        "cameraM": 2.87,
+        "shadowM": 2.93
+      },
+      "descent": {
+        "gpuMedianMs": 35.89,
+        "gpuP95Ms": 48.5,
+        "encodeMedianMs": 1.04,
+        "cpuFrameMedianMs": 1.12,
+        "cameraM": 2.84,
+        "shadowM": 2.93
+      },
+      "root": {
+        "gpuMedianMs": 47.76,
+        "gpuP95Ms": 60.18,
+        "encodeMedianMs": 1.04,
+        "cpuFrameMedianMs": 1.12,
+        "cameraM": 3.16,
+        "shadowM": 3.26
+      },
+      "soil": {
+        "gpuMedianMs": 25.72,
+        "gpuP95Ms": 32.61,
+        "encodeMedianMs": 1.05,
+        "cpuFrameMedianMs": 1.13,
+        "cameraM": 3.03,
+        "shadowM": 3.13
+      }
+    }
+  },
+  "frames": 864,
+  "trim": 48,
+  "shadowMethod": "First 144 output frames at 24 fps. Area downsample to 320x180 grayscale. Absolute change in region mean and region mean of absolute pixel deltas. Back x50:260 y32:78, floor x155:310 y118:154. Includes camera motion, changed shape and codec.",
+  "v18": {
+    "back": {
+      "maxMeanJump": 1.004,
+      "atFrame": 29,
+      "p95PixelDelta": 4.535,
+      "peakPixelDelta": 4.77
+    },
+    "floor": {
+      "maxMeanJump": 11.573,
+      "atFrame": 3,
+      "p95PixelDelta": 5.227,
+      "peakPixelDelta": 13.405
+    }
+  },
+  "v20": {
+    "back": {
+      "maxMeanJump": 0.707,
+      "atFrame": 128,
+      "p95PixelDelta": 4.537,
+      "peakPixelDelta": 4.749
+    },
+    "floor": {
+      "maxMeanJump": 0.779,
+      "atFrame": 76,
+      "p95PixelDelta": 5.106,
+      "peakPixelDelta": 5.351
+    }
+  },
+  "diagnostics": {
+    "reference": {
+      "blade": {
+        "gpuMedianMs": 114.6,
+        "gpuP95Ms": 128.97,
+        "encodeMedianMs": 1.42,
+        "cpuFrameMedianMs": 1.54,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 68.94,
+        "gpuP95Ms": 84.61,
+        "encodeMedianMs": 1.32,
+        "cpuFrameMedianMs": 1.4,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 75.39,
+        "gpuP95Ms": 99.23,
+        "encodeMedianMs": 1.35,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 37.06,
+        "gpuP95Ms": 46.35,
+        "encodeMedianMs": 1.41,
+        "cpuFrameMedianMs": 1.49,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "leaf1": {
+      "blade": {
+        "gpuMedianMs": 22.11,
+        "gpuP95Ms": 27.26,
+        "encodeMedianMs": 1.36,
+        "cpuFrameMedianMs": 1.48,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 23.75,
+        "gpuP95Ms": 29.6,
+        "encodeMedianMs": 1.27,
+        "cpuFrameMedianMs": 1.35,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 80.76,
+        "gpuP95Ms": 99.19,
+        "encodeMedianMs": 1.59,
+        "cpuFrameMedianMs": 1.68,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 36.03,
+        "gpuP95Ms": 48.85,
+        "encodeMedianMs": 1.62,
+        "cpuFrameMedianMs": 1.71,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "soil1": {
+      "blade": {
+        "gpuMedianMs": 114.36,
+        "gpuP95Ms": 128.98,
+        "encodeMedianMs": 1.43,
+        "cpuFrameMedianMs": 2.15,
+        "cameraM": 12.05,
+        "shadowM": 22.14
+      },
+      "descent": {
+        "gpuMedianMs": 63.06,
+        "gpuP95Ms": 77.04,
+        "encodeMedianMs": 1.35,
+        "cpuFrameMedianMs": 1.43,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 30.34,
+        "gpuP95Ms": 37.0,
+        "encodeMedianMs": 1.6,
+        "cpuFrameMedianMs": 1.68,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 12.77,
+        "gpuP95Ms": 16.54,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.38,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    },
+    "mesh": {
+      "blade": {
+        "gpuMedianMs": 103.58,
+        "gpuP95Ms": 119.52,
+        "encodeMedianMs": 1.39,
+        "cpuFrameMedianMs": 1.6,
+        "cameraM": 12.05,
+        "shadowM": 22.73
+      },
+      "descent": {
+        "gpuMedianMs": 59.02,
+        "gpuP95Ms": 68.15,
+        "encodeMedianMs": 1.31,
+        "cpuFrameMedianMs": 1.38,
+        "cameraM": 9.2,
+        "shadowM": 22.76
+      },
+      "root": {
+        "gpuMedianMs": 23.21,
+        "gpuP95Ms": 30.07,
+        "encodeMedianMs": 1.28,
+        "cpuFrameMedianMs": 1.37,
+        "cameraM": 3.16,
+        "shadowM": 22.79
+      },
+      "soil": {
+        "gpuMedianMs": 11.55,
+        "gpuP95Ms": 15.34,
+        "encodeMedianMs": 1.27,
+        "cpuFrameMedianMs": 1.35,
+        "cameraM": 3.52,
+        "shadowM": 22.76
+      }
+    },
+    "scaled": {
+      "blade": {
+        "gpuMedianMs": 46.66,
+        "gpuP95Ms": 65.77,
+        "encodeMedianMs": 1.34,
+        "cpuFrameMedianMs": 1.45,
+        "cameraM": 12.06,
+        "shadowM": 22.16
+      },
+      "descent": {
+        "gpuMedianMs": 46.45,
+        "gpuP95Ms": 57.64,
+        "encodeMedianMs": 1.28,
+        "cpuFrameMedianMs": 1.36,
+        "cameraM": 9.2,
+        "shadowM": 22.17
+      },
+      "root": {
+        "gpuMedianMs": 40.3,
+        "gpuP95Ms": 50.51,
+        "encodeMedianMs": 1.3,
+        "cpuFrameMedianMs": 1.39,
+        "cameraM": 12.0,
+        "shadowM": 31.38
+      },
+      "soil": {
+        "gpuMedianMs": 22.68,
+        "gpuP95Ms": 31.21,
+        "encodeMedianMs": 1.29,
+        "cpuFrameMedianMs": 1.37,
+        "cameraM": 8.83,
+        "shadowM": 27.68
+      }
+    }
+  },
+  "diagnosticProtocol": "15 warmup, 35 frames/pose HDR with GPU timeline. reference = v20, leaf1 limits blade MACRO to 1, soil1 limits relief MACRO to 1, mesh uses the 193 grid with full grain model, scaled uses 720p.",
+  "website": "Chrome 390 and 1440 CSS px, 8 states selected via buttons and keyboard stepping. No horizontal overflow."
+}

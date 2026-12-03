@@ -80,6 +80,10 @@ public:
         const auto it=bodies_.find(cell);
         return it==bodies_.end()?0:it->second.revision;
     }
+    uint64_t surfaceEpoch(world::Cell cell)const {
+        const auto it=bodies_.find(cell);
+        return it==bodies_.end()?0:it->second.surfaceEpoch;
+    }
     bool publish(physics::Scene& scene,const TerrainPatch& patch,
                  uint32_t userData=0){
         if(bodies_.size()>=256u && !bodies_.contains(patch.cell))

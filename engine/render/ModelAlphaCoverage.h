@@ -18,6 +18,7 @@ struct ModelAlphaCoverage {
  uint32_t width{},height{};
  bool nearest{},repeat{},hasMips{};
  uint8_t mipLo{},mipHi{255};
+ uint8_t baseRedMax{255}; // Conservative ceiling for signed authored relief in this exact upload.
  std::vector<uint8_t> alpha;
  ModelAlphaSpatialCoverage spatial; // optional exact-mip cell intervals
  uint64_t charged{};
@@ -44,7 +45,11 @@ inline std::shared_ptr<const ModelAlphaCoverage> retainModelAlphaCoverage(
  const uint64_t pixels=uint64_t(width)*height;
  if(!width||!height||width>4096||height>4096||pixels>kModelAlphaMaxPixels||
     rgba.size()!=pixels*4)return {};
- uint8_t lo=255,hi=0;extendModelAlphaEnvelope(rgba,lo,hi);
+ uint8_t lo=255,hi=0,baseRedMax=0;
+ for(size_t i=0;i<rgba.size();i+=4){
+  baseRedMax=std::max(baseRedMax,rgba[i]);
+  lo=std::min(lo,rgba[i+3]);hi=std::max(hi,rgba[i+3]);
+ }
  const uint8_t baseLo=lo;
  const size_t count=lo==hi?1:size_t(pixels);
  // Compute the optional bounded spatial envelope only from actual supplied
@@ -83,7 +88,7 @@ inline std::shared_ptr<const ModelAlphaCoverage> retainModelAlphaCoverage(
  }
  std::shared_ptr<ModelAlphaCoverage> p;
  try{
-  p=std::make_shared<ModelAlphaCoverage>();p->charged=charge;
+  p=std::make_shared<ModelAlphaCoverage>();p->charged=charge;p->baseRedMax=baseRedMax;
   p->width=width;p->height=height;p->nearest=nearest;p->repeat=repeat;p->hasMips=hasMips;
   p->mipLo=std::min(lo,extraLo);p->mipHi=std::max(hi,extraHi);
   p->spatial=std::move(spatial);

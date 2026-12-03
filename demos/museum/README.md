@@ -81,6 +81,44 @@ and limbs thicker than 4 cm collide (capsules along the visible wood, rebuilt pe
 Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `walktest`
 (autopilot up the ramp into hall 2, reports the final position), `diag` (16-frame temporal noise).
 
+Museum film tours use `"continuousMotion": true` in the tour JSON. The default 1.4 m dolly takes ten seconds. Keep the camera
+moving through each exhibit and macro close-up. Connected segments share velocity
+at matching poses, and each cut starts with its own camera velocity. The site loop
+uses consecutive frames from a single atrium take at its closing and opening cut.
+
+Mac walks default to balanced. The nine near tiles use 129×129 vertices each,
+falling to 33×33 at 105 projected pixels. Both interactive presets keep
+MACRO 3 grains and the curved, translucent grass mesh with mapped normals
+and MACRO 1 pigment. They skip blade height tracing and omit unused
+generation buffers. Offline video keeps full blade relief and a 129×129 bed with raised aggregates. Set
+`AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
+`AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
+In both walk presets the highest grass mesh is limited to nearby patches
+(0.4 m from patch bounds). Shadows can use a separate mesh tier. The
+12M rigid hero triangle budget also applies to other eligible models.
+Balanced preserves the scene shadow cadence. Performance refreshes the far sun cascade every eighth frame and uses PRISMA
+temporal reconstruction at half width and height. It ranks whole ribbons
+against the tilt-shift focus band with hysteresis, drawing up to three
+rolled blades across the scene. Other blades retain the sheath or a lower
+LOD. The per-frame `focusedRibbons` counter records the selection. Both
+meshes remain resident. The selection saves drawing work, not upload memory. Alternate descriptors
+share the original buffers and images. Rebuild them for an existing scene
+with `python3 tools/renderbench/museum_macro.py scene.json --performance`.
+
+For the continuous descent to one blade, run
+`python3 tools/renderbench/museum_macro.py capture.json tour.json` on the
+prepared macro capture recipe. Use the sibling `capture-descent.json` for
+this shot only. It places the grouped relief at the final focus point in
+whole 40 mm chart repeats and sets a 2.5 mm near plane. The film keeps the
+three material tiers and mesh LODs. The walk still follows the eye anywhere
+in the bed. The camera finishes 4.5 mm above the substrate.
+The grouped grid keeps its altitude fade with `fixedOrigin` enabled. At
+the outer limit the relief starts below the receiving surface so the
+whole chart cannot show through from above. The shot uses a 4096 shadow
+map locked to the final focus target with a 0.65 m radius with a 12 mm maximum penumbra. Render at
+2560×1440 with temporal resolve and SMAA, then use FFmpeg
+`scale=1280:720:flags=area` for the film.
+
 ## Shooting range (hall 6)
 
 The lane behind the firing-line counter of hall 6 (u 12..42) is a working range. Three weapons lie on
@@ -198,5 +236,97 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
   baked point-shadow geometry, so they cast no point-light shadows.
 - The planar mirror does not show the PRISMA sky, particles or terrain/custom renderers (none in hall 4);
   one mirror is rendered per frame.
-- Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
-- Windows/Vulkan builds in CI (no GPU there) but has not been run on hardware yet; Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.
+- The museum combines the baked light grid with LUMA lighting for authored fixtures.
+- Windows/Vulkan builds in CI (no GPU there) but has not been run on hardware yet; the iPhone build and touch controls are described below.
+
+### iPhone (Metal)
+
+Use a portable generated scene with a relative walk font, audio, models and a cooked STRATA gallery. The `museum-scene` artifact from the museum Windows workflow contains the portable scene before STRATA cooking. Run the host tool `aiverse_strata_cook --project <scene-directory> --scene strata.json` before bundling it.
+
+Configure the repository on a Mac with Xcode. Set `SCENE` to the prepared content directory, `BUILD` to a directory on KINGSTON and `TEAM` to the signing team for your device.
+
+```sh
+cmake -S . -B "$BUILD" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+  -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_CLIENT=OFF \
+  -DAIVERSE_CONTENT_DIR="$SCENE" -DAIVERSE_GAME_EXECUTABLE=Museum -DAIVERSE_GAME_NAME=Museum \
+  -DAIVERSE_GAME_ID=com.aiverse.museum -DAIVERSE_APPLE_TEAM_ID="$TEAM"
+xcodebuild -project "$BUILD/AIVERSE.xcodeproj" -target aiverse_renderbench -configuration Release \
+  -sdk iphoneos -allowProvisioningUpdates
+xcrun devicectl device install app --device "$DEVICE" "$BUILD/Release-iphoneos/Museum.app"
+xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
+```
+
+Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier. Tap Morning, Day, Evening or Night on the second row to change the sunlight and sky during the walk.
+
+The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one quarter of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. High also enables bloom. The daytime sun reaches the atrium tree through the roof opening. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.
+
+### Museum surface detail
+
+The scene preparation step binds native MACRO to the oak bark, the grass blades,
+the planter soil, and the outdoor meadow. The renderer selects detail by
+projected size. The authored oak has a curved, textured blade at each native
+petiole. All three oak blade variants share a tapering central rib, six
+pairs of curved laterals and smaller forks joining the fine vein network.
+The relief has a faint pigment tint. Optical thickness retains stronger contrast under backlighting.
+The silhouette stays fixed while projected texel footprint fades
+height relief into the filtered base maps. Growth animation uses the sprig atlas.
+Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
+blade maps. Each TerraWeave blade carries one central vein, uneven secondary veins and thinner translucent margins. The generator staggers 72 files of epidermal cells with varying lengths
+and pigment along the curved centreline. The 16 mm repeat uses a whole number
+of cells per file. Normals use the signed, quantized height sampled by MACRO
+(±40 µm), including the periodic boundary. The dry roughness map is used
+at full strength. Scene preparation bends neighbouring blades together, keeps
+their horizontal root positions and derives normals from the ribbon winding
+for thin transmission. Above 2400 projected pixels per patch, the MACRO mesh rounds both blade edges
+with a quadratic spline. Each cross section shares a central vertex at U=0.5,
+so the fibres follow the taper symmetrically. Eight narrow strips follow the veins across the taper. A cubic transition smooths the lower rings as the bottom 12 mm fold around
+the vein. Contact shading fades out within 8 mm of the soil. The three previous meshes stay
+in the distance chain. Across the nine patches the new highest tier contains
+11,583,624 triangles, compared with 367,632 in the next tier.
+A pair of buried vertices extends each sheath 2–5 mm
+below the bed. The blade widens above the ground at a varying height. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
+from the source root to rebuild the planter surface. Its 4.3 m radius disc
+uses a filtered 64×64 normal and height pair derived from the same 40 mm
+chart as the 512×512 transition ring. This keeps displacement visible for
+pixel footprints larger than a fine height texel. The recipe's `detailGrid` uses the
+model translation as the lattice origin. Within 20 cm of soil level, up to
+nine 40 mm tiles around the eye supply MACRO 3 grains. Their grouped model
+includes a MACRO 2 height field whose relief tapers radially into the height-mapped
+bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each film tile has a
+129×129 near grid plus 1,850 embedded crumbs, a 129×129 middle grid and a 33×33 distant mesh with
+matching boundaries. The generator places irregular chips on the same height
+field used for normal, albedo and occlusion maps. Five buried rim vertices,
+five shoulder vertices and one crown per chip keep each near tile at 36,991
+vertices. Middle and distant tiles omit the chips. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 512×512 maps hold the substrate. MACRO 3 intersects the
+procedural grain shapes in the shader and computes hit depth, surface normal,
+pigment and micro-shadows without storing one mesh per grain. On dense dark
+sediment the close shader also samples the same pigment and slope textures at
+5× and 13× frequency. Integer chart rotations preserve tile boundaries.
+The detail fades as the projected footprint grows. Specular highlights are limited
+by a dry roughness floor of 0.96 in the base map. Dense analytic grains
+span 75–218 micrometres with at most 55 micrometres of height.
+The native oak groups leaves in 55 cm cells. The 105-station mesh fades
+to 24 stations around 40 cm from the group bounds. Projected size can select
+the cheaper mesh earlier. Distant leaves share pigment, mapped normals and
+transmission but omit MACRO. For a leaf take, run
+`python3 tools/renderbench/museum_macro.py capture.json --canopy` and use
+`capture-canopy.json` to retain full atrium shadows behind the branches.
+The mature oak maps one warped bark scan across 72 × 90 cm.
+The walk's tree life stages continue to use the imported oak materials.
+
+For a browser build, stage the complete portable scene with
+`python3 demos/museum/prepare_web.py <scene> <output> --assetpipe <host-assetpipe> --chunks <player-dir>/museum-chunks`, then configure
+the Emscripten renderbench with physics and that output as AIVERSE_CONTENT_DIR.
+Serve the player with Cross-Origin-Opener-Policy set to same-origin and
+Cross-Origin-Embedder-Policy set to require-corp for the worker threads.
+
+Serve the generated museum-chunks directory beside the player. Its hash-named
+directories hold the original range models, fetched when the range cell becomes wanted.
+
+### Tree close-ups
+
+The museum staging command accepts `--tree-species` with a species from the TerraWeave catalog.
+Oak remains the default when available. Spruce, pine, fir and larch retain needle cross sections.
+Oak, maple, birch, apple, willow and poplar use the profile's blade contour.
+Near groups use relief, distant groups share the same pigment, normal and transmission maps without MACRO.
+Bark uses the corresponding wood profile. The three moss colonies belong to the museum oak.

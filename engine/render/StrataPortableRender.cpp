@@ -1,5 +1,6 @@
 #include <cstdint>
 #include "StrataPortableRender.h"
+#include "MacroSurfaceRayStrataProof.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,7 +44,7 @@ bool safeSource(const Model& source){
     // metadata. The portable alias deliberately does NOT borrow that data,
     // so its cluster LOD cannot be applied twice. Many GeometryScene sources
     // have prepareGeometry() enabled before portable Strata staging.
-    if(!source.vb.valid()||!source.ib.valid()||
+    if(source.hasPortableImageAlias()||!source.vb.valid()||!source.ib.valid()||
        !source.skins.empty()||!source.clips.empty()||
        !source.variants.empty()||source.morphTex.valid()||
        source.nodes.empty()||source.meshes.empty()||
@@ -54,10 +55,49 @@ bool safeSource(const Model& source){
         if(node.skin>=0 || node.runtimeMutable) return false;
     return true;
 }
+// Build optional immutable node certificates from the very same asset
+// index words passed to sidecar upload. Do not retain an asset/Model pin.
+// Disk pages are deliberately excluded until exact uploaded bytes (not
+// their checksum alone) can authorize a matching node.
+macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,const ModelAsset& asset)noexcept{
+    macro::SurfaceRayStrataPatches out;
+    const auto& c=source.macroSurfaceRayPlanarCatalog;
+    if(!macro::surfaceRayStrataReplayOptIn()||!c||!macro::liveSurfaceRayStrataSource(source,*c))return out;
+    try{
+        uint32_t visits=0,faces=0;
+        for(uint32_t i=0;i<asset.primitives.size()&&visits<macro::maxSurfaceRayClusterNodeVisits;++i){
+            const auto& entry=asset.primitives[i];
+            // Bound even the traversal of unmatched source primitives.
+            ++visits;
+            const auto found=std::find_if(c->strataSources.begin(),c->strataSources.end(),[&](const auto& p){
+                return p.mesh==entry.mesh&&p.primitive==entry.primitive;
+            });
+            if(found==c->strataSources.end())continue;
+            const auto& primitive=source.meshes[entry.mesh].primitives[entry.primitive];
+            if(found->firstIndex!=primitive.firstIndex||found->indexCount!=primitive.indexCount)continue;
+            macro::SurfaceRayClusterIndexLookup lookup;
+            if(!macro::buildSurfaceRayStrataLookup(*found,lookup))continue;
+            const auto& g=entry.geometry;
+            for(uint32_t n=0;n<g.nodes.size()&&visits<macro::maxSurfaceRayClusterNodeVisits;++n){
+                ++visits;
+                const auto& node=g.nodes[n];
+                if(!node.indexCount||node.indexCount%3u||node.indexCount/3u>macro::maxSurfaceRayClusterFaces||
+                   node.indexCount/3u>macro::maxSurfaceRayClusterCertifiedFaces-faces||
+                   node.firstIndex>g.indices.size()||node.indexCount>g.indices.size()-node.firstIndex)continue;
+                auto patch=macro::buildSurfaceRayStrataPatch(*found,lookup,
+                    std::span<const uint32_t>(g.indices.data()+node.firstIndex,node.indexCount),node.firstIndex);
+                if(!patch)continue;
+                faces+=uint32_t(patch->faces.size());out.emplace(std::pair{i,n},std::move(patch));
+            }
+        }
+        return out;
+    }catch(...){return {};}
+}
 } // namespace
 
 bool PortableSource::validFor(const Model& source) const {
-    return source_==&source && device_ && device_->gpuHealthy() &&
+    return source_==&source && imageAliasProof_ &&
+           imageAliasProof_->source(device_)==&source && device_ && device_->gpuHealthy() &&
            asset_ && (indexBuffer_.valid() || sidecarSkipped_) &&
            (!streaming_ ||
             (streaming_->valid() && streaming_->buffer()==indexBuffer_)) &&
@@ -71,6 +111,66 @@ bool PortableSource::validFor(const Model& source) const {
             (pooledIndices_.valid()
                 ? auxiliaryGeometryIndicesValidFor(pooledIndices_,source)
                 : dedicated_));
+}
+
+std::span<const ModelVertex> PortableSource::capturedCpuVertices(const Model& alias,
+        const mat4& world,const PortableCpuIndexCapture& c)const {
+    if(c.owner_!=this||c.alias_!=&alias||c.epoch_!=captureEpoch_||
+       !source_||!validFor(*source_)||partial()||
+       alias.vb!=c.vb_||alias.ib!=c.ib_||alias.gpuBaseVertex!=c.baseVertex_||
+       alias.gpuFirstIndex!=c.firstIndex_||alias.geometry||
+       alias.geometryRevision!=sourceGeometryRevision_||
+       alias.materialRevision!=sourceMaterialRevision_||
+       alias.meshes.size()!=c.ranges_.size()||alias.nodes.size()!=source_->nodes.size()||
+       !std::equal(world.m,world.m+16,c.world_.m))return {};
+    return source_->vertices;
+}
+std::span<const uint32_t> PortableSource::capturedCpuIndices(const Model& alias,const mat4& world,
+        const PortableCpuIndexCapture& c,size_t mesh,size_t primitive)const {
+    if(capturedCpuVertices(alias,world,c).empty()||mesh>=c.ranges_.size()||
+       primitive>=c.ranges_[mesh].size()||primitive>=alias.meshes[mesh].primitives.size()||
+       c.ranges_[mesh].size()!=alias.meshes[mesh].primitives.size())return {};
+    const auto& p=alias.meshes[mesh].primitives[primitive];
+    const auto& r=c.ranges_[mesh][primitive];
+    if(p.firstIndex!=r.first||p.indexCount!=r.count||p.material!=r.material||
+       r.indices.size()!=p.indexCount)return {};
+    return r.indices;
+}
+
+std::span<const ModelVertex> PortableSource::preparedCpuVertices(const Model& alias)const {
+    if(!source_||!validFor(*source_)||partial()||streaming_||sidecarSkipped_||
+       alias.vb!=source_->vb||alias.ib!=indexBuffer_||
+       alias.gpuBaseVertex!=baseVertex_||alias.gpuFirstIndex!=firstIndex_||
+       alias.geometryRevision!=sourceGeometryRevision_||
+       alias.materialRevision!=sourceMaterialRevision_||alias.geometry||
+       alias.nodes.size()!=source_->nodes.size()||alias.meshes.size()!=source_->meshes.size())
+        return {};
+    return source_->vertices;
+}
+std::span<const uint32_t> PortableSource::preparedCpuIndices(
+        const Model& alias,size_t mesh,size_t primitive)const {
+    if(preparedCpuVertices(alias).empty()||mesh>=alias.meshes.size()||
+       primitive>=alias.meshes[mesh].primitives.size()||
+       primitiveOffsets_.size()!=asset_->primitives.size())return {};
+    const auto& definition=alias.meshes[mesh];
+    if(!definition.lods.empty()||definition.shadowBatch.indexCount||!definition.materialBatches.empty())
+        return {};
+    const auto& p=definition.primitives[primitive];
+    if(!p.indexCount||p.indexCount%3||p.material<0||
+       uint64_t(p.firstIndex)+p.indexCount>indexCount_)return {};
+    // The alias offsets are relative to the exact combined auxiliary
+    // stream. Adjacent clusters can be merged, but never across source
+    // primitive entries. No GPU base offset is added to CPU array indices.
+    const auto it=std::upper_bound(primitiveOffsets_.begin(),primitiveOffsets_.end(),p.firstIndex);
+    if(it==primitiveOffsets_.begin())return {};
+    const size_t ordinal=size_t(it-primitiveOffsets_.begin()-1);
+    const auto& entry=asset_->primitives[ordinal];
+    if(entry.mesh!=mesh||entry.material!=uint32_t(p.material)||
+       !safePrimitive(*source_,entry.mesh,entry.primitive,entry.material))return {};
+    const size_t first=size_t(p.firstIndex)-primitiveOffsets_[ordinal];
+    const auto& indices=entry.geometry.indices;
+    if(first>indices.size()||p.indexCount>indices.size()-first)return {};
+    return std::span<const uint32_t>(indices).subspan(first,p.indexCount);
 }
 
 void CompressedIndexStore::build(const std::vector<uint32_t>& indices) {
@@ -232,6 +332,15 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
                 return fail(error,"Strata stage misses a live source primitive");
     }
     if(combined.empty())return fail(error,"no portable Strata indices");
+    // Allocate the CPU-only proof before any native sidecar allocation.
+    auto proof=std::shared_ptr<const PortableImageAliasProof>(
+        new PortableImageAliasProof(source,dev,source.imageAliasEpoch.pin()));
+
+    // Optional provenance is assembled before uploading the validated
+    // sidecar. A failure only declines MACRO; ordinary STRATA stays intact.
+    auto macroPatches=diskPages?macro::SurfaceRayStrataPatches{}:buildMacroClusterPatches(source,asset);
+    std::shared_ptr<const uint8_t> macroEpoch;
+    if(!macroPatches.empty())try{macroEpoch=std::make_shared<const uint8_t>(0);}catch(...){macroPatches.clear();}
 
     GeometryPoolIndexSpan pooled;
     gfx::BufferHandle buffer;
@@ -276,6 +385,7 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
 
     device_=&dev;
     source_=&source;
+    imageAliasProof_=std::move(proof);
     asset_=&asset;
     sourceVertexBuffer_=source.vb;
     sourceIndexBuffer_=source.ib;
@@ -299,6 +409,9 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     stats_.pooledIndices=pooledIndices_.valid();
     stats_.dedicatedIndices=dedicated || bool(streaming_);
     stats_.streamingIndices=bool(streaming_);
+    macroClusterPatches_=std::move(macroPatches);macroClusterEpoch_=std::move(macroEpoch);
+    stats_.macroClusterCertificates=uint32_t(macroClusterPatches_.size());
+    for(const auto& [key,patch]:macroClusterPatches_){(void)key;stats_.macroClusterFaces+=uint32_t(patch->faces.size());}
     stats_.residentIndexBytes=streaming_ ? streaming_->stats().activeBytes
                                        : uint64_t(indexCount_)*sizeof(uint32_t);
     return true;
@@ -311,7 +424,7 @@ bool PortableSource::collectResidencyDemands(
         std::vector<IndexDemand>& output,
         const PortableLodHistory* temporalHistory,
         float hysteresisFraction) const {
-    if (!streaming_ || !source_ || !validFor(*source_) ||
+    if (!streaming_ || !source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ || !validFor(*source_) ||
         (!forceFinestForUnspecifiedPass && passes.empty()) ||
         passes.size()>8 || !std::isfinite(hysteresisFraction) ||
         hysteresisFraction<0.f || hysteresisFraction>.45f ||
@@ -368,12 +481,18 @@ bool PortableSource::collectResidencyDemands(
 bool PortableSource::updateResidency(
         const std::vector<IndexDemand>& demands,std::string* error,
         size_t uploadAllowanceBytes) {
-    if(!streaming_ || !source_ || !validFor(*source_))
+    if(!streaming_ || !source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ || !validFor(*source_))
         return fail(error,"portable Strata index streaming is unavailable");
     // All instances of this source are preflighted before ANY drawModel()
     // submission in this epoch. Never repack a buffer mid-Renderer3D render.
-    if(!streaming_->update(demands,error,uploadAllowanceBytes))
-        return false;
+    invalidateCpuCapture();
+    // In-place arenas may recycle the same handle/offset. Revoke every
+    // old alias even on a failed or unchanged update; issue a new token
+    // only for subsequently prepared draws. Immutable face patches survive.
+    macroClusterEpoch_.reset();
+    const bool updated=streaming_->update(demands,error,uploadAllowanceBytes);
+    if(!macroClusterPatches_.empty())try{macroClusterEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
+    if(!updated)return false;
     indexBuffer_=streaming_->buffer();
     stats_.residentIndexBytes=streaming_->stats().activeBytes;
     return true;
@@ -385,13 +504,16 @@ bool PortableSource::prepareModel(
         bool forceFinestForUnspecifiedPass,
         Model& output,std::string* error,
         PortableLodHistory* temporalHistory,float hysteresisFraction,
-        PortableCompactBuffer* compact){
+        PortableCompactBuffer* compact,PortableCpuIndexCapture* capture){
+    invalidateCpuCapture();
+    if(capture)capture->reset();
     if(error)error->clear();
     const auto reject=[&](const char* reason){
         ++stats_.fallbackPreparations;
         return fail(error,reason);
     };
-    if(!source_ || !validFor(*source_) || !safeSource(*source_) ||
+    if(!source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ ||
+       !validFor(*source_) || !safeSource(*source_) ||
        (!forceFinestForUnspecifiedPass && passes.empty()) ||
        passes.size()>8 ||
        !std::isfinite(hysteresisFraction) || hysteresisFraction<0.f ||
@@ -423,6 +545,7 @@ bool PortableSource::prepareModel(
     alias.meshes=source_->meshes;
     alias.materials=source_->materials;
     alias.images=source_->images;
+    alias.portableImageAliasProof=imageAliasProof_;
     for(auto& img:alias.images)img.borrowedTexture=true;
     alias.boundsMin=source_->boundsMin;
     alias.boundsMax=source_->boundsMax;
@@ -448,7 +571,26 @@ bool PortableSource::prepareModel(
     uint64_t selected=0;
     size_t mergeEntry=SIZE_MAX;
     std::vector<SelectedCluster> debugPicks; // published only on success
+    std::vector<SelectedCluster> capturePicks;
+    size_t captureCount=0;
+    bool captureOk=capture&&!partial()&&!source_->vertices.empty()&&
+                   capture->limit_&&capture->limit_<=PortableCpuIndexCapture::kMaxIndices;
+    if(captureOk){
+        try{capturePicks.reserve(std::min<size_t>(capture->limit_/3,kMaxSelectedPrimitives));}
+        catch(const std::exception&){captureOk=false;}
+    }
     const bool compacting=compact && compactSelection() && !streaming_;
+    std::shared_ptr<macro::SurfaceRayStrataAliasCatalog> macroAlias;
+    if(!compacting&&!mergeAdjacent_&&macro::surfaceRayStrataReplayOptIn()&&
+       macroClusterEpoch_&&!macroClusterPatches_.empty()){
+        try{
+            macroAlias=std::shared_ptr<macro::SurfaceRayStrataAliasCatalog>(new macro::SurfaceRayStrataAliasCatalog());
+            macroAlias->sourceProof_=imageAliasProof_;macroAlias->residencyEpoch_=macroClusterEpoch_;
+            macroAlias->geometryRevision_=sourceGeometryRevision_;macroAlias->materialRevision_=sourceMaterialRevision_;
+            macroAlias->vertex_=alias.vb;macroAlias->index_=alias.ib;
+            macroAlias->gpuFirstIndex_=alias.gpuFirstIndex;macroAlias->gpuBaseVertex_=alias.gpuBaseVertex;
+        }catch(...){macroAlias.reset();}
+    }
     if(!compacting && sidecarSkipped_)
         return reject("compacted-only Strata source needs a compact buffer");
     struct CompactRange { uint32_t first=0, count=0; };
@@ -561,6 +703,13 @@ bool PortableSource::prepareModel(
                uint64_t(primitiveOffsets_[i])+node.firstIndex+node.indexCount>
                    uint64_t(indexCount_))
                 return reject("invalid portable Strata selected index frontier");
+            if(captureOk){
+                if(node.indexCount>capture->limit_-captureCount)captureOk=false;
+                else{
+                    captureCount+=node.indexCount;
+                    capturePicks.push_back({uint32_t(i),n});
+                }
+            }
             if(compacting){
                 const uint32_t first=primitiveOffsets_[i]+node.firstIndex;
                 auto& list=compactRanges[i];
@@ -600,6 +749,17 @@ bool PortableSource::prepareModel(
                 last.boundsMin={std::min(last.boundsMin.x,prim.boundsMin.x),std::min(last.boundsMin.y,prim.boundsMin.y),std::min(last.boundsMin.z,prim.boundsMin.z)};
                 last.boundsMax={std::max(last.boundsMax.x,prim.boundsMax.x),std::max(last.boundsMax.y,prim.boundsMax.y),std::max(last.boundsMax.z,prim.boundsMax.z)};
             }else{
+                if(macroAlias){
+                    const auto found=macroClusterPatches_.find({uint32_t(i),n});
+                    const auto patch=found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount?
+                        found->second:std::shared_ptr<const macro::SurfaceRayTrianglePatch>{};
+                    // Exact current selected span, even for an uncertified
+                    // simplified neighbour. Only the optional patch can
+                    // authorize a later paired history candidate.
+                    if(macroAlias->records_.size()>=128)macroAlias.reset();
+                    else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
+                        prim.indexCount,entry.material,uint32_t(i),n,patch});}catch(...){macroAlias.reset();}
+                }
                 out.push_back(std::move(prim));
                 mergeEntry=i;
             }
@@ -620,10 +780,25 @@ bool PortableSource::prepareModel(
         // frame: ~10 MB/frame for 20 dense objects, the main cost on phones.)
         ++compact->prepares;
         compact->collect(*device_);
-        const bool sameSelection=compact->signature==compactSignature && compact->buffer.valid();
+        // In the explicit capture route compare actual gathered bytes, not
+        // just the existing selection signature. Otherwise a hash collision
+        // could certify a different GPU stream. Keep this copy bounded.
+        const bool exactCapture=captureOk;
+        bool sameSelection=compact->signature==compactSignature && compact->buffer.valid();
+        if(exactCapture){
+            out.clear();
+            for(const auto& ranges:compactRanges)
+                for(const auto& r:ranges)cpuIndices_.gather(r.first,r.count,out);
+            if(out.size()!=captureCount)captureOk=false;
+            sameSelection=compact->buffer.valid()&&compact->verifiedBuffer==compact->buffer&&
+                          compact->verifiedCpuIndices==out;
+        }else if(!sameSelection)out.clear();
         const bool reuse=sameSelection;
         if(reuse)++compact->reuses;
-        if(!sameSelection)out.clear();
+        if(!exactCapture){
+            std::vector<uint32_t>().swap(compact->verifiedCpuIndices);
+            compact->verifiedBuffer={};
+        }
         uint32_t cursor=0;
         for(size_t i=0;i<compactRanges.size();++i){
             if(compactRanges[i].empty())continue;
@@ -631,7 +806,7 @@ bool PortableSource::prepareModel(
             Primitive prim=source_->meshes[entry.mesh].primitives[entry.primitive];
             uint32_t count=0;
             for(const auto& r:compactRanges[i]){
-                if(!sameSelection)cpuIndices_.gather(r.first,r.count,out);
+                if(!sameSelection&&!exactCapture)cpuIndices_.gather(r.first,r.count,out);
                 count+=r.count;
             }
             prim.firstIndex=cursor;
@@ -657,8 +832,16 @@ bool PortableSource::prepareModel(
             if(!compact->buffer.valid()){compact->capacityBytes=0;compact->signature=0;return reject("compacted Strata index buffer allocation failed");}
             compact->signature=compactSignature;
             ++compact->uploads;
-            std::vector<uint32_t>().swap(out); // the GPU buffer is the only copy kept
+            if(exactCapture&&captureOk){
+                compact->verifiedCpuIndices=std::move(out);
+                compact->verifiedBuffer=compact->buffer;
+            }else{
+                std::vector<uint32_t>().swap(compact->verifiedCpuIndices);
+                compact->verifiedBuffer={};
+            }
         }
+        if(exactCapture)std::vector<uint32_t>().swap(out);
+        else if(!reuse)std::vector<uint32_t>().swap(out);
         alias.ib=compact->buffer;
         alias.gpuFirstIndex=0;
         alias.geometryPoolPage=nullptr;
@@ -687,7 +870,67 @@ bool PortableSource::prepareModel(
             }
         }
     }
+    // Resolve only the selected source ranges into the actual alias layout.
+    // Diagnostic failure must not change the already prepared raster route.
+    // For compacted submission use exactly the bytes accepted by createBuffer
+    // (or a byte-identical verified reuse), including nonadjacent clusters.
+    if(captureOk){
+        try{
+            capture->ranges_.resize(alias.meshes.size());
+            std::vector<size_t> cursor(alias.meshes.size(),0);
+            for(size_t m=0;m<alias.meshes.size();++m){
+                for(const auto& p:alias.meshes[m].primitives)
+                    capture->ranges_[m].push_back({p.firstIndex,p.indexCount,p.material,{}});
+            }
+            if(compacting){
+                if(compact->verifiedBuffer!=alias.ib||
+                   compact->verifiedCpuIndices.size()!=captureCount)captureOk=false;
+                else for(auto& ranges:capture->ranges_)for(auto& r:ranges){
+                    const auto& indices=compact->verifiedCpuIndices;
+                    if(size_t(r.first)>indices.size()||size_t(r.count)>indices.size()-r.first){
+                        captureOk=false;break;
+                    }
+                    r.indices.assign(indices.begin()+r.first,indices.begin()+r.first+r.count);
+                }
+            }else{
+                for(const auto& selected:capturePicks){
+                    const auto& entry=asset_->primitives[selected.primitive];
+                    const auto& node=entry.geometry.nodes[selected.node];
+                    const auto& indices=entry.geometry.indices;
+                    const auto actual=streaming_?streaming_->span(selected.primitive,selected.node):
+                        IndexSpan{primitiveOffsets_[selected.primitive]+node.firstIndex,node.indexCount};
+                    auto& m=capture->ranges_[entry.mesh];
+                    auto& at=cursor[entry.mesh];
+                    if(at>=m.size()||!actual.valid()||actual.indexCount!=node.indexCount||
+                       size_t(node.firstIndex)>indices.size()||
+                       size_t(node.indexCount)>indices.size()-node.firstIndex){captureOk=false;break;}
+                    auto& r=m[at];
+                    if(r.material!=int(entry.material)||r.indices.size()>r.count||
+                       uint64_t(r.first)+r.indices.size()!=actual.firstIndex||
+                       node.indexCount>r.count-r.indices.size()){captureOk=false;break;}
+                    r.indices.insert(r.indices.end(),indices.begin()+node.firstIndex,
+                                     indices.begin()+node.firstIndex+node.indexCount);
+                    if(r.indices.size()==r.count)++at;
+                }
+            }
+            size_t total=0;
+            for(const auto& ranges:capture->ranges_)for(const auto& r:ranges){
+                if(r.indices.size()!=r.count)captureOk=false;
+                total+=r.indices.size();
+            }
+            if(total!=captureCount)captureOk=false;
+        }catch(const std::exception&){captureOk=false;}
+    }
+    if(macroAlias&&!macroAlias->records_.empty())alias.macroSurfaceRayStrataAliasCatalog=std::move(macroAlias);
     output=std::move(alias); // transaction: original output untouched on error
+    if(capture){
+        if(captureOk){
+            capture->owner_=this;capture->alias_=&output;capture->epoch_=captureEpoch_;
+            capture->vb_=output.vb;capture->ib_=output.ib;
+            capture->baseVertex_=output.gpuBaseVertex;capture->firstIndex_=output.gpuFirstIndex;
+            capture->world_=instanceWorld;capture->count_=captureCount;
+        }else capture->reset();
+    }
     if(debugCapture_)debugSelection_=std::move(debugPicks);
     ++stats_.drawPreparations;
     stats_.selectedClusters+=selected;
@@ -699,6 +942,11 @@ void PortableSource::shutdown(gfx::Device& dev){
     // A buffer handle is scoped to its creating RHI device. Never destroy
     // that numeric handle on another device (which may own unrelated data).
     if(device_ && device_!=&dev)return;
+    // Revoke even if a diagnostic reader temporarily holds a strong proof.
+    if(imageAliasProof_)imageAliasProof_->revoke();
+    imageAliasProof_.reset();
+    invalidateCpuCapture();
+    macroClusterEpoch_.reset();macroClusterPatches_.clear();
     if(streaming_){
         streaming_->shutdown(dev);
         streaming_.reset();

@@ -1,6 +1,7 @@
 #pragma once
 #include "WorldAssets.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/LumaSceneCasters.h"
 #include "engine/render/GpuOwnedMemory.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
 #include "engine/world/NereidWaterScene.h"
@@ -23,10 +24,13 @@
 #include "engine/world/TerraWeaveWindUploadPolicy.h"
 #include "engine/world/TerraWeaveWindShadowCachePolicy.h"
 #include "engine/world/TerraWeaveHorizonPresentationQuality.h"
+#include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 
+namespace aiverse::render { class LumaMixedCasterRoster; }
 namespace aiverse::building { class BuildingRenderer3DScene; }
 namespace aiverse::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
+    struct NativeTerrainSceneFrame; struct TerraWeaveMixedLumaSceneResult;
     class AuthoredWorldHeightSnapshot; class FoliageExclusionMask; }
 namespace aiverse::world {
 // Opt-in read-only visual copy of an authoritative ECS water obstruction.
@@ -36,12 +40,24 @@ struct NereidSceneFlowObstruction {
     lib::nereid::WaterFlowObstructionComponent effect{};
 };
 // CPU model decode/terrain tessellation in the worker; GPU publication on update's thread.
+struct GeometryClipmapFrameStatus {
+    uint64_t sceneToken=0;
+    bool submitted=false, rosterBound=false, clipmapSelected=false;
+    bool terrainReliefBound=false, modelDisplacedReceiversBound=false;
+};
 class WorldScene {
 public:
     WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures = {});
     ~WorldScene();
+    const std::optional<GeometryClipmapManifest>& geometryClipmapManifest() const { return clipmapManifest_; }
+    const std::optional<GeometryClipmapFrameStatus>& geometryClipmapLastFrame() const noexcept {
+        return clipmapLastFrame_;
+    }
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
+    // Native hosts submit all scene owners once at the committed terrain barrier.
+    terraweave::TerraWeaveMixedLumaSceneResult draw(render::Renderer3D&,Cell,int,
+        const terraweave::NativeTerrainSceneFrame&);
     // Owner-thread proof for the complete finite authored world, not a
     // certificate for a partially streamed neighbourhood. No GPU work,
     // residency requests, collision proxy substitution or camera culling.
@@ -49,12 +65,33 @@ public:
     bool completeHybridAoCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region={},
         Cell origin={},int originCellSize=1,uint32_t* primitiveCount=nullptr) const;
+    // Captures authored chunk ModelDraws and optionally actual embedded
+    // building shell/aperture/lift ModelDraws. Other providers still need
+    // separate host certification. Do not collect an opted-in owner twice.
+    // Always submits the normal world draw once, even on caster refusal.
+    bool drawWithLumaMixedCasters(render::Renderer3D&,Cell renderOrigin,int originCellSize,
+        std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster&,
+        bool otherOwnersComplete,bool captureEmbeddedBuildings=false,bool captureEmbeddedForest=false,
+        bool captureEmbeddedHorizon=false);
+    uint64_t lumaEmbeddedForestRevision()const noexcept;
+    uint64_t lumaEmbeddedHorizonRevision()const noexcept;
+    const terraweave::TerraWeaveHorizonScene* horizonScene()const noexcept{return terraHorizon_.get();}
+    uint64_t lumaEmbeddedBuildingRevision()const noexcept{return lumaEmbeddedBuildingRevision_;}
+    bool lumaOwnsEmbeddedBuilding(const void* owner)const noexcept;
+    uint64_t lumaAuthoredGeometryRevision()const noexcept{return lumaAuthoredGeometryRevision_;}
+    bool lumaReplacementCellsMatch(std::span<const Cell>)const noexcept;
+    // Explicit retained-CPU rigid model source only. The caller supplies
+    // the actual runtime replacement roster, and must certify all other
+    // scene owners separately. Same transforms and skip rule as draw().
+    bool appendLumaRigidCasters(const render::Renderer3D&,Cell renderOrigin,int originCellSize,
+        std::span<const Cell> runtimeReplacementCells,
+        std::vector<render::GeometryClipmapLumaSceneCaster>&,size_t limit)const;
     // Optional universal procedural-building draw owner. Weak ownership
     // ensures WorldScene does not control the authoritative ECS, session
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.
     void setBuildingRenderOwner(
         const std::shared_ptr<building::BuildingRenderer3DScene>& owner){
-        buildingRenderOwner_=owner;
+        buildingRenderOwner_=owner;++lumaEmbeddedBuildingRevision_;
     }
     // Independent generated scene instances use the same WorldScene draw.
     void setBuildingRenderOwner(uint64_t sceneId,
@@ -62,9 +99,11 @@ public:
         if(!sceneId)return;
         if(owner)buildingRenderOwners_[sceneId]=owner;
         else buildingRenderOwners_.erase(sceneId);
+        ++lumaEmbeddedBuildingRevision_;
     }
     void setBuildingRenderElapsedMs(uint32_t elapsedMs){
         buildingRenderElapsedMs_=std::min<uint32_t>(elapsedMs,350u);
+        ++lumaEmbeddedBuildingRevision_;
     }
     const std::string& buildingDrawError() const noexcept{
         return buildingDrawError_;
@@ -287,11 +326,14 @@ public:
         return terraForest_.get();
     }
 private:
+    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false,
+                  bool captureEmbeddedForest=false,bool captureEmbeddedHorizon=false);
     struct Instance { size_t model=0;render::mat4 transform; };
     struct Prepared final:AsyncChunkStream::Resource {
         std::vector<std::shared_ptr<render::Model>> models;
         std::vector<std::string> sharedKeys;                  // cache key per model, empty: owned by this chunk
         std::vector<Instance> instances;
+        bool hasTerrainModel=false;
         // Optional render-only authored landscape snapshot, populated only
         // when this WorldScene opts into TerraWeaveForest. Fixed metre data
         // is converted to signed cm before workers publish it.
@@ -305,9 +347,14 @@ private:
     std::shared_ptr<ModelCache> cache_;                       // "shareModels": one decoded / uploaded model per file
     bool shareModels_=false;
     bool regionalAoBoundsCertified_=false; // explicit manifest declaration for unloaded authored assets
+    bool retainLumaCasterGeometry_=false; // opt-in before worker/upload publication
+    uint64_t lumaAuthoredGeometryRevision_=1; // owner-thread resident/suppression identity
+    uint64_t lumaEmbeddedBuildingRevision_=1; // attachment/elapsed policy, not authoritative simulation
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;
+    std::optional<GeometryClipmapManifest> clipmapManifest_;
+    std::optional<GeometryClipmapFrameStatus> clipmapLastFrame_;
     bool terraForestReady_=false;
     std::vector<terraweave::RectCm> vegetationClearings_;
     std::vector<terraweave::RectCm> previousVegetationClearings_;

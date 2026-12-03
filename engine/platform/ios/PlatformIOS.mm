@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 
 using namespace aiverse;
@@ -122,6 +123,11 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
     [super layoutSubviews];
     auto& S = state();
     CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
+    if(const char* setting=std::getenv("AIVERSE_RENDER_SCALE")) {
+        char* end=nullptr;
+        const double requested=std::strtod(setting,&end);
+        if(end!=setting&&*end=='\0'&&requested>0)scale*=std::clamp(requested,0.25,1.0);
+    }
     self.contentScaleFactor = scale;
     ((CAMetalLayer*)self.layer).contentsScale = scale;
     S.winW = float(self.bounds.size.width); S.winH = float(self.bounds.size.height);

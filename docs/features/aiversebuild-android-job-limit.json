@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "id": "aiversebuild-android-job-limit",
+  "owner": "build",
+  "changed_paths": [
+    "tools/aiversebuild/main.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "aiversebuild adds CMAKE_JOB_POOLS (compile=N, link=1) to the Android Gradle CMake arguments.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing aiversebuild Android export in place.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "This build tool change does not add a simulation or rendering API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "The build tool keeps no state.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This build tool change does not change runtime performance.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Windows 11 host, 32 cores, 32 GB: the APK builds with 6 compile jobs; before, ninja ran about 32 and clang failed with LLVM ERROR: out of memory. macOS and Linux memory queries are not run.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The source diff introduces no new external dependency.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "aiversebuild generated skirmish Gradle arguments with compile=3 and link=1 for --jobs 3. The automatic macOS run selected 19.",
+      "evidence": [
+        "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The delivery record describes the job limit and the --jobs override.",
+      "evidence": [
+        "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

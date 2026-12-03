@@ -1,0 +1,11 @@
+{
+  "sha": "8c928f94a52e55e11879c72de2789e3d6a3f1543",
+  "argv": [
+    "bash",
+    "-ec",
+    "ctest --test-dir \"$B/tests298\" -N|grep -E 'Test +#[0-9]+: ' >\"$B/pr299-enabled.txt\"\nset -o pipefail\nAIVERSE_COMPARE_PALM_BOUNDS=1 ctest --test-dir \"$B/tests298\" --no-tests=error --output-on-failure --repeat until-fail:3 -R \"^(static_impostor_lod|terraweave_metal_forest|terraweave_model|surface_proxy)$\"\nctest --test-dir \"$B/tests298\" --no-tests=error --output-on-failure -R \"^(rt_scene_contract|rt_deform_visibility_caster|lighting_lumaweave_.*|lighting_model_vt_shader_injection|virtual_texture.*|splash_boot_steps|terraweave_forest_scene|reflection_probes_unit|walk_controls|static_light_grid|physical_sky|physis_sky|physis_presentation|hdr_policy|render_cpu_device|additive_blend_frame|vivid_human_.*|terraweave_caverns_.*|texture_graph_.*|vfx_graph_.*|quake3_bsp|order_upgrade_mcp|geometry_clipmap.*|macro_.*|android_gpu_exit|museum_range_content)$\" \nnode --test apps/studio-web/tests/graphFramework.test.mjs"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr299-owner-tests.log.txt",
+  "sha256": "dbeb75be0bc0534f47ae2d9d98fdef5a179e580ca5722d34b29d0f7e459edcc9"
+}

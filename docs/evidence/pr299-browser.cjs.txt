@@ -1,0 +1,13 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({channel:'chrome'});try{
+const p=await browser.newPage({viewport:{width:800,height:460}});
+await p.setContent('<div id="panel"></div>');await p.addScriptTag({path:process.env.U+'/bundle.js'});
+const inputs=p.locator('input'),selects=p.locator('select');
+await selects.nth(0).selectOption('preferClipmap');await selects.nth(1).selectOption('8');
+for(const [i,x] of [[0,'3'],[1,'25']]){await inputs.nth(i).fill(x);await inputs.nth(i).press('Tab')}
+await p.waitForFunction(()=>window.events.length===4&&!document.querySelector("fieldset").disabled);
+await p.screenshot({path:process.env.U+'/inspector.png'});await p.getByRole('button',{name:'Clear map override'}).click();
+const events=await p.evaluate(()=>window.events);
+for(const e of events){assert.equal(e.method,'studio.op');assert.equal(e.params.op,'terraweave_clipmap_set');assert.equal(e.params.params.expectedMap,'maps/valley.json')}
+assert.deepEqual(events.map(e=>{let {expectedMap,...v}=e.params.params;return v}),[{mode:'preferClipmap'},{quarterCells:8},{levels:3},{baseSpacingCm:25},{clear:true}]);console.log('Inspector with simulated host',JSON.stringify(events.map(e=>e.params.params)))
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -13,14 +13,19 @@
 #include <memory>
 #include <map>
 #include <string>
+#include <thread>
+#include <utility>
+#include <atomic>
 #include <vector>
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 #include "MaterialTechnique.h"
 #include "MaterialBlend.h"
 #include "SubsurfaceBlock.h"
+#include "MacroMaterialBlock.h"
 #include "TextureCodec.h"
 #include "GpuOwnedMemory.h"
+#include "GiCpuAlphaImage.h"
 #include "graph/ShaderGraph.h"
 #include "graph/TextureGraphImagePins.h"
 #include "ModelAlphaCoverage.h"
@@ -31,6 +36,51 @@ class MeshBuilder;
 class ModelTextureCache;
 struct GeometryData;
 struct GeometryPoolPage;
+struct Model;
+namespace strata { class PortableSource; }
+namespace macro { struct SurfaceRayBinding; struct SurfaceRayPlanarCatalog; struct SurfaceRayTrianglePatch; class SurfaceRayStrataAliasCatalog; }
+
+// A source-only, lazily allocated identity. Model value copies/moves must
+// not keep an old Model address certified. Mutation invalidates all aliases
+// of the previous revision without retaining CPU pixels or GPU handles.
+class ModelImageAliasEpoch final {
+    friend class strata::PortableSource;
+    std::shared_ptr<const uint8_t> token_;
+    std::weak_ptr<const uint8_t> pin() {
+        if(!token_)token_=std::make_shared<const uint8_t>(0);
+        return token_;
+    }
+public:
+    ModelImageAliasEpoch()=default;
+    ModelImageAliasEpoch(const ModelImageAliasEpoch&) noexcept {}
+    ModelImageAliasEpoch(ModelImageAliasEpoch&& other) noexcept {other.invalidate();}
+    ModelImageAliasEpoch& operator=(const ModelImageAliasEpoch& other) noexcept {
+        if(this!=&other)invalidate();
+        return *this;
+    }
+    ModelImageAliasEpoch& operator=(ModelImageAliasEpoch&& other) noexcept {
+        invalidate();other.invalidate();return *this;
+    }
+    void invalidate() noexcept {token_.reset();}
+};
+
+// Only the staged PortableSource can issue this proof. It is not ownership
+// of RHI resources or a GPU fence. The source and its device remain under
+// the existing render-owner-thread and GPU retirement contracts.
+class PortableImageAliasProof final {
+    friend class strata::PortableSource;
+    const Model* source_;
+    const gfx::Device* device_;
+    std::weak_ptr<const uint8_t> epoch_;
+    std::thread::id thread_;
+    uint64_t geometryRevision_,materialRevision_;
+    mutable std::atomic<bool> active_{true};
+    void revoke() const noexcept {active_.store(false,std::memory_order_release);}
+    PortableImageAliasProof(const Model& source,const gfx::Device& device,
+        std::weak_ptr<const uint8_t> epoch) noexcept;
+public:
+    const Model* source(const gfx::Device* device=nullptr) const noexcept;
+};
 
 enum class ShadingModel : uint8_t { Pbr, Unlit, Skin, Eye, Hair, Cloth };   // VIVID: 2..5 (U2 uv1.y)
 // Where the team (player) colour goes:
@@ -92,8 +142,48 @@ struct Material {
     // Immutable copy-on-write CPU pin set for published procedural bindings.
     // Material copies (snapshots, camera packets, static caches) retain it.
     GraphMaterialPins proceduralGraphPins;
+    // Opt-in normal-driven virtual detail; no extra geometry stored in Model.
+    macro::MaterialProfile macro;
+    macro::ParticleMix macroParticleMix;
+    int macroDerivedHeightTex = -1; // runtime-only Model image, never serialized as authored heightTex
+    std::shared_ptr<const macro::SurfaceRayBinding> macroSurfaceRay; // immutable runtime-only closure + chart generations
 };
 
+// A derived height chart is valid only for the immutable decoded normal
+// generation and physical parameters that produced it. Weak ownership keeps
+// the identity after CPU pixels are evicted without retaining their bytes.
+struct MacroNormalReliefSource {
+    std::weak_ptr<const std::vector<uint8_t>> pixels;
+    float normalScale=1.f,tileMetresU=1.f,tileMetresV=1.f,maxDisplacementMetres=.002f;
+};
+inline bool sameImagePixelGeneration(const std::weak_ptr<const std::vector<uint8_t>>& a,
+                                    const std::weak_ptr<const std::vector<uint8_t>>& b) noexcept {
+    const std::weak_ptr<const std::vector<uint8_t>> empty;
+    return (a.owner_before(empty)||empty.owner_before(a))&&
+           !a.owner_before(b)&&!b.owner_before(a);
+}
+
+// Exact alpha bytes from a successful explicit upload. The handle is bound
+// to the same generation, not reconstructed from an asset/cache key.
+struct UploadedModelAlphaGeneration {
+    gfx::TextureHandle texture{};
+    GiCpuAlphaImage image;
+};
+// Compact exact level-zero height channels from a successful ordinary
+// RGBA8 upload. A receipt does not own or extend the GPU texture lifetime.
+enum class UploadedMacroHeightEncoding : uint8_t { RedUNorm8, SignedRG16 };
+struct UploadedMacroHeightGeneration {
+    const gfx::Device* device=nullptr;
+    gfx::TextureHandle texture{};
+    uint32_t width=0,height=0;
+    UploadedMacroHeightEncoding encoding=UploadedMacroHeightEncoding::RedUNorm8;
+    bool repeat=false,nearest=false;
+    std::vector<uint8_t> channels; // R, or interleaved high/low RG
+    std::shared_ptr<const MacroNormalReliefSource> derivation;
+};
+inline constexpr uint32_t kUploadedMacroHeightMaxSide=512;
+inline constexpr size_t kUploadedMacroHeightAutoBudget=8u*1024u*1024u;
+inline constexpr size_t kUploadedMacroHeightAutoImages=32;
 struct Image {
     std::shared_ptr<ModelTextureCache> textureCache;
     std::string textureKey;
@@ -140,6 +230,10 @@ struct Image {
     // provenance on ALL aliases before changing its content/sampler.
     // Prefer a new immutable texture lease for streaming and hot reload.
     void invalidateRayAlphaCoverage() noexcept {rayAlphaCoverage.reset();rayAlphaTexture={};}
+    bool retainAlphaVisibility = false; // opt-in before first upload; runtime only
+    std::shared_ptr<const UploadedModelAlphaGeneration> uploadedAlphaVisibility;
+    bool retainMacroHeightVisibility=false; // opt-in before actual upload, runtime only
+    std::shared_ptr<const UploadedMacroHeightGeneration> uploadedMacroHeightVisibility;
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
     bool proceduralGraphImage = false;
@@ -147,7 +241,16 @@ struct Image {
     bool proceduralGraphRetired = false;
     GraphImagePin proceduralGraphPin;
     GraphImageSlotRetirement proceduralSlotRetirement;
+    std::weak_ptr<const std::vector<uint8_t>> sourcePixelGeneration; // actual uploaded pixels, not a cache key
+    std::shared_ptr<const MacroNormalReliefSource> macroNormalRelief; // model-owned derived RG16 height, if present
 };
+inline bool derivedMacroReliefMatches(const Image& height,const Image& normal,const Material& m) noexcept {
+    const auto& source=height.macroNormalRelief;
+    return source&&sameImagePixelGeneration(source->pixels,normal.sourcePixelGeneration)&&
+        source->normalScale==m.normalScale&&source->tileMetresU==m.macro.tileMetresU&&
+        source->tileMetresV==m.macro.tileMetresV&&source->maxDisplacementMetres==m.macro.maxDisplacementMetres&&
+        height.width==normal.width&&height.height==normal.height;
+}
 
 // 60 bytes, one interleaved stream for every model (unskinned meshes leave joints/weights zero).
 // Lightmap UVs (second UV set, Primitive::lightmapUv): unskinned primitives keep them in `joints` as two
@@ -315,8 +418,23 @@ struct Model {
     // Monotonic content revision used by opt-in CPU caches. In-place changes to
     // bind transforms, nodes or geometry must call markGeometryChanged().
     // Material factors alone do not alter cached geometric transforms.
+    // Only actual source Models own an epoch; borrowed STRATA aliases hold
+    // a weak proof from their sidecar, never a texture-cache ownership lease.
+    mutable ModelImageAliasEpoch imageAliasEpoch;
+    std::weak_ptr<const PortableImageAliasProof> portableImageAliasProof;
+    bool hasPortableImageAlias() const noexcept {
+        const std::weak_ptr<const PortableImageAliasProof> empty;
+        return portableImageAliasProof.owner_before(empty)||empty.owner_before(portableImageAliasProof);
+    }
     uint64_t geometryRevision = 1;
+    // Optional bounded, CPU-only chart certificate for the exact uploaded
+    // graph geometry; never retains source vertices/indices or RHI ownership.
+    std::shared_ptr<const macro::SurfaceRayPlanarCatalog> macroSurfaceRayPlanarCatalog;
+    std::shared_ptr<const macro::SurfaceRayStrataAliasCatalog> macroSurfaceRayStrataAliasCatalog; // selected sidecar proof, CPU only
     void markGeometryChanged() noexcept {
+        macroSurfaceRayPlanarCatalog.reset();
+        macroSurfaceRayStrataAliasCatalog.reset();
+        imageAliasEpoch.invalidate();
         if (++geometryRevision == 0) ++geometryRevision;
     }
     // Explicit identity revision for the materials, texture bindings, and
@@ -326,6 +444,7 @@ struct Model {
     // validates live GPU state each draw.
     uint64_t materialRevision = 1;
     void markMaterialChanged() noexcept {
+        imageAliasEpoch.invalidate();
         if (++materialRevision == 0) ++materialRevision;
     }
     std::shared_ptr<GeometryData> geometry;
@@ -377,6 +496,20 @@ struct Model {
     void finalize();
 };
 
+inline PortableImageAliasProof::PortableImageAliasProof(const Model& source,
+        const gfx::Device& device,std::weak_ptr<const uint8_t> epoch) noexcept
+    :source_(&source),device_(&device),epoch_(std::move(epoch)),
+     thread_(std::this_thread::get_id()),geometryRevision_(source.geometryRevision),
+     materialRevision_(source.materialRevision) {}
+inline const Model* PortableImageAliasProof::source(const gfx::Device* device) const noexcept {
+    // Never dereference a source after its address identity expired, or on
+    // a foreign thread/device. Mutations and destruction are owner-thread only.
+    if(!active_.load(std::memory_order_acquire)||thread_!=std::this_thread::get_id()||
+       (device&&device!=device_)||epoch_.expired())return nullptr;
+    return source_->geometryRevision==geometryRevision_&&source_->materialRevision==materialRevision_
+        ?source_:nullptr;
+}
+
 // Shared render-time resolution under the existing joined Model reader
 // contract. Ordinary imported images and legacy untracked graph images retain
 // their index semantics; tracked procedural images require the original pin.
@@ -397,6 +530,10 @@ inline void setImportedMaterialImage(Material& material,int Material::* slot,int
         bool any=false;
         for(const auto& pin:*pins)if(pin){any=true;break;}
         material.proceduralGraphPins=any?std::move(pins):GraphMaterialPins{};
+    }
+    if(slot==&Material::normalTex){
+        material.macroSurfaceRay.reset(); // an explicit assignment is not graph publication
+        if(material.normalTex!=index)material.macroDerivedHeightTex=-1;
     }
     material.*slot=index;
 }
@@ -422,7 +559,7 @@ inline const Image* resolveMaterialImage(const Model& model,const Material& mate
     if(channel>=6)return nullptr;
     const auto* pin=material.proceduralGraphPins?&(*material.proceduralGraphPins)[channel]:nullptr;
     const auto* image=resolveMaterialImageIndex(model,material.*slot,pin);
-    return image&&image->gpuNormalXY&&slot!=&Material::normalTex?nullptr:image;
+    return image&&(image->macroNormalRelief||(image->gpuNormalXY&&slot!=&Material::normalTex))?nullptr:image;
 }
 inline bool resolvedLinearColor(const Model& model,const Material& material,int Material::* slot) noexcept {
     const auto* image=resolveMaterialImage(model,material,slot);
@@ -448,7 +585,7 @@ inline gfx::TextureHandle resolvedMaterialTexture(const Model& model,const Mater
 inline gfx::TextureHandle resolvedGraphSourceTexture(const Model& model,const Material& material,
         size_t slot,gfx::TextureHandle fallback={}) noexcept {
     const auto* image=slot<4?resolveMaterialImageIndex(model,material.graphTextures[slot],&material.graphSourcePins[slot]):nullptr;
-    if(image&&image->gpuNormalXY)return fallback;
+    if(image&&(image->gpuNormalXY||image->macroNormalRelief))return fallback;
     if(image&&material.shaderGraph&&(material.shaderGraph->linearRadianceSlots&(1u<<slot))&&
        !(image->proceduralLinearRadiance||image->importedLinearRadiance))return fallback;
     return image&&image->tex.valid()?image->tex:fallback;

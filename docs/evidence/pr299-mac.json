@@ -1,0 +1,11 @@
+{
+  "sha": "5e0c8f102b8f0e344dc3f8d697959751a680efe3",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -o pipefail\n./run-tests.sh --quick --build-dir \"$B/all-tests\" --jobs 8 --ctest-jobs 4 >\"$B/gate299.log\" 2>&1 || { grep -E 'error:|Failed|FAILED|Exception:' \"$B/gate299.log\" | tail -20; tail -20 \"$B/gate299.log\"; exit 1; }\nhead -1 \"$B/gate299.log\"\ngrep -E 'Test +#[0-9]+: |tests passed|Test time|\\(Skipped\\)|^PASS ' \"$B/gate299.log\""
+  ],
+  "exit_code": 1,
+  "log": "docs/evidence/pr299-mac.log.txt",
+  "sha256": "6f8703df0d6139186e038a516df3d391ecf0f83bc58f6a60650748c8e8234dd8"
+}

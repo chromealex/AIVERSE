@@ -1456,7 +1456,7 @@ int TerrainRenderer::tierFor(const Renderer3D& r) const {
     // the renderer's model material tier, capped by the device default (weak Mali / Adreno / PowerVR
     // get vertex colours, other phones splat without normal maps) - one quality switch for both
     auto tier = [](MaterialQuality q) { return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2; };
-    static const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 2;
+    const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 2;
     return std::min(tier(r.materialQuality()), deviceTier);
 }
 
@@ -1481,6 +1481,7 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
         sd.uniformSlots = dynamicGi ? 7 : 4;
         sd.textureSlots = compactGi ? 16 : dynamicGi ? 22 : 21;
         sd.label = dynamicGi ? "terrain + dynamic GI" : "terrain";   // tex18: height field (traced shadows); U3 + tex19/20: baked lightmap
+        sd.requireLinkedProgram = true;
         shaders_[slot] = dev.createShader(sd);
         if (!shaders_[slot].valid()) {
             std::fprintf(stderr, "[terrain] tier %d%s shader: %s\n", tier, dbase ? " detail" : "", dev.lastError().c_str());
@@ -1719,8 +1720,16 @@ TerrainRenderer::prepareFrameVisible(
             sd.uniformSlots=dynamicGi?7:4;
             sd.textureSlots=compactGi?16:dynamicGi?22:21;
             sd.label="terrain staged pipeline";
+            sd.requireLinkedProgram=true;
             pending->shader_=dev_->createShader(sd);
-            if(!pending->shader_.valid())continue;
+            if(!pending->shader_.valid()) {
+                // A link rejection is deterministic for this device and variant.
+                // Leave allocation/context failures retryable.
+                if(dev_->info().backend==gfx::Backend::GLES3 &&
+                   dev_->lastError().rfind("link: ",0)==0)
+                    shaderFailed_[slot]=true;
+                continue;
+            }
         }
         gfx::PipelineDesc p;
         p.shader=borrowedShader?shaders_[slot]:pending->shader_;

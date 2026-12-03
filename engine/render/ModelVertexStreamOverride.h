@@ -52,4 +52,32 @@ inline ModelVertexOverrideStatus modelVertexOverrideStatus(
     return ModelVertexOverrideStatus::Ready;
 }
 
+// The same backend/type/extent contract is used by actual raster submission
+// and by all checked caster captures. The existing Metal path retains its
+// established buffer-type compatibility; Vulkan must prove immutable
+// storage+vertex usage and a live indexed source in this GPU submission.
+inline bool modelVertexOverrideBackendSupported(const gfx::Device& dev){
+    const auto b=dev.info().backend;
+    return b==gfx::Backend::Metal||
+           (b==gfx::Backend::Vulkan&&dev.supportsComputeGeometryRead());
+}
+inline bool modelVertexOverrideGpuReady(const gfx::Device& dev,const Model& model,
+        gfx::BufferHandle stream,uint32_t count){
+    if(!modelVertexOverrideBackendSupported(dev)||stream==model.ib||
+       modelVertexOverrideStatus(model,stream,count)!=ModelVertexOverrideStatus::Ready)return false;
+    if(dev.info().backend==gfx::Backend::Metal)return true;
+    if(!dev.gpuHealthy()||!dev.frameSerial()||!dev.gpuSubmissionFence()||
+       !dev.computeVertexStreamReadable(stream)||!dev.computeIndexStreamReadable(model.ib))return false;
+    gfx::BufferInfo vb{},ib{};
+    if(!dev.bufferInfo(stream,vb)||!dev.bufferInfo(model.ib,ib)||
+       uint64_t(count)*sizeof(ModelVertex)>vb.logicalBytes)return false;
+    for(const auto& mesh:model.meshes)for(const auto& p:mesh.primitives){
+        if(!p.indexCount)continue;
+        const uint64_t end=uint64_t(p.firstIndex)+p.indexCount;
+        if(!p.vertexCount||uint64_t(p.firstVertex)+p.vertexCount>count||
+           end>std::numeric_limits<uint32_t>::max()||end*sizeof(uint32_t)>ib.logicalBytes)return false;
+    }
+    return true;
+}
+
 } // namespace aiverse::render

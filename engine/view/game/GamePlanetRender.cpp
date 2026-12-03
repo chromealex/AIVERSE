@@ -1,5 +1,7 @@
 // Planet renderer (see GamePlanetRender.h).
 #include "GamePlanetRender.h"
+#include "engine/world/PlanetSnowFineMeshSet.h"
+#include "engine/render/MacroSnowDepthCoating.h"
 #include "engine/view/Frustum.h"
 #include "engine/view/Horizon.h"
 #include "engine/view/GridGeometry.h"
@@ -65,6 +67,8 @@ void PlanetRenderer::init(gfx::Device& dev, const TerrainLook& look, const FileR
 
 void PlanetRenderer::shutdown(gfx::Device& dev) {
     for(const auto& b:bodies_)if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before renderer shutdown");
+    if(snowFine_&&!dev.waitForResourceIdle())throw std::logic_error("Planet snow buffers still in use");
+    clearSnowFineBuffers(dev);
     for (auto& b : bodies_) {
         for (auto& c : b.chunks) freeChunk(dev, c);
         if (b.vision.valid()) dev.destroyTexture(b.vision);
@@ -107,6 +111,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::selec
        footprint.minX< -cap||footprint.minZ< -cap||footprint.maxX>cap||footprint.maxZ>cap)
         throw std::invalid_argument("Planet cave leaf selection bounds");
     const auto& b=bodies_[size_t(body)];const auto& s=*b.surf;const int G=s.gridSize();
+    if(!b.snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave selection");
     std::vector<cave::CavePlanetSurfaceSlotKey> out;
     size_t samples=0;
     const auto f=[](float x){
@@ -149,6 +154,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::selec
 std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> PlanetRenderer::caveSurfaceLeafKeys(int body,size_t maxKeys)const{
     if(body<0||size_t(body)>=bodies_.size()||!bodies_[size_t(body)].surf||!maxKeys||maxKeys>65536)
         throw std::invalid_argument("Planet physical leaf enumeration");
+    if(!bodies_[size_t(body)].snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave enumeration");
     std::vector<terraweave::caverns::CavePlanetSurfaceSlotKey> result;
     for(const auto& c:bodies_[size_t(body)].chunks){
         if(c.child>=0)continue;
@@ -163,6 +169,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlot> PlanetRenderer::captureC
     if(body<0||size_t(body)>=bodies_.size()||!bodies_[size_t(body)].surf||keys.empty()||keys.size()>64)
         throw std::invalid_argument("Planet cave surface capture");
     const auto& b=bodies_[size_t(body)];const auto& s=*b.surf;
+    if(!b.snowLeaves.empty())throw std::logic_error("Retire planetary snow mesh before cave capture");
     const auto fixed=[](float x){if(!std::isfinite(x)||std::abs(x)>100000.f)throw std::invalid_argument("Planet cave vertex");return Fixed::fromRaw(int64_t(std::llround(double(x)*Fixed::kOne)));};
     std::vector<cave::CavePlanetSurfaceSlot> out;
     std::set<cave::CavePlanetSurfaceSlotKey> seen;
@@ -223,7 +230,7 @@ bool PlanetRenderer::installCaveBodyCut(int body,const terraweave::caverns::Cave
        !nativeOwnersReady||plan.bodyId!=world_.bodies[size_t(body)].id||
        plan.surfaceRevision!=caveSurfaceRevision_||!plan.surfaceEpoch)return false;
     auto& b=bodies_[size_t(body)];const auto& pb=world_.bodies[size_t(body)];
-    if(!b.surf||b.caveCutEpoch!=expectedEpoch||plan.surfaceEpoch<=b.caveCutWatermark)return false;
+    if(!b.surf||!b.snowLeaves.empty()||b.caveCutEpoch!=expectedEpoch||plan.surfaceEpoch<=b.caveCutWatermark)return false;
     const auto slots=cave::collectPlanetBodyCutSlots(plan);
     // A full native replacement cannot silently restore an old cut leaf:
     // its collision owner would still hold that leaf. Explicit coordinated
@@ -323,6 +330,162 @@ bool PlanetRenderer::installCaveBodyCut(int body,const terraweave::caverns::Cave
     b.caveCutEpoch=plan.surfaceEpoch;b.caveCutWatermark=plan.surfaceEpoch;b.caveCutAggregate=true;return true;
 }
 
+void PlanetRenderer::clearSnowFineBuffers(gfx::Device& dev){
+    for(auto& b:bodies_){
+        for(auto& leaf:b.snowLeaves){
+            if(leaf.vb.valid())dev.destroyBuffer(leaf.vb);
+            if(leaf.ib.valid())dev.destroyBuffer(leaf.ib);
+        }
+        b.snowLeaves.clear();
+    }
+    snowFine_.reset();snowSubstrate_.reset();snowFineDirty_=false;
+}
+
+bool PlanetRenderer::bindFineSnowMesh(std::shared_ptr<const terraweave::PlanetSnowFineMeshSet> fine,
+        std::shared_ptr<const Surface> substrate,const std::function<bool()>& exclusive){
+    namespace tw=terraweave;
+    if(!dev_||!exclusive||!exclusive())return false;
+    if(fine&&(!substrate||!world_.sim||fine->geometry!=world_.sim||substrate->tab!=world_.sim->tab))return false;
+    if(!snowFineDirty_&&fine==snowFine_&&(!fine||substrate==snowSubstrate_))return true;
+    if((fine&&!fine->valid())||caveSurfaceRevision_==UINT64_MAX)return false;
+    if(!dev_->waitForResourceIdle()||!exclusive())return false;
+    if(!fine){clearSnowFineBuffers(*dev_);++caveSurfaceRevision_;return true;}
+    // No parent fallback on affected bodies: stage their entire complete
+    // physical leaf cover. Reject unsupported trees and heavy requests.
+    std::vector<std::vector<SnowLeaf>> staged(bodies_.size());
+    const auto discard=[&]{
+        for(auto& body:staged)for(auto& leaf:body){
+            if(leaf.vb.valid())dev_->destroyBuffer(leaf.vb);
+            if(leaf.ib.valid())dev_->destroyBuffer(leaf.ib);
+        }
+    };
+    const auto fail=[&]{discard();return false;};
+    size_t totalLeaves=0,totalTriangles=0,totalBytes=0;
+    try{
+        for(const auto& [body,cells]:fine->bodies){
+            (void)cells;
+            if(body<0||size_t(body)>=bodies_.size()||size_t(body)>=world_.bodies.size())return fail();
+            const auto& b=bodies_[size_t(body)];const auto& pb=world_.bodies[size_t(body)];
+            if(!b.surf||b.surf->detailScale()||b.caveCutEpoch||!pb.detail.empty())return fail();
+            const auto& s=*b.surf;const int n=s.faceSize();
+            if(n!=fine->geometry->bodies[size_t(body)].faceSize||pb.id!=fine->geometry->bodies[size_t(body)].id)return fail();
+            std::vector<tw::PlanetSnowRegionRect> regions;
+            for(const auto& c:b.chunks)if(c.child<0)
+                regions.push_back({c.face,c.x0,c.y0,std::min(c.size,n-c.x0),std::min(c.size,n-c.y0)});
+            if(regions.size()>tw::planetSnowRenderMaxLeaves-totalLeaves||!tw::validPlanetSnowRegionCover(n,regions))return fail();
+            totalLeaves+=regions.size();auto& leaves=staged[size_t(body)];leaves.reserve(regions.size());
+            // Compare actual boundary segments, including rotated cube
+            // aliases. Pending unmatched edges are bounded independently.
+            using Edge=std::pair<tw::PlanetSnowPoint,tw::PlanetSnowPoint>;
+            using Endpoints=std::pair<tw::PlanetSnowRegionSample,tw::PlanetSnowRegionSample>;
+            std::map<Edge,Endpoints> pending;
+            const auto chartKey=[&](int face,const tw::PlanetSnowRegionVertex& v){
+                const int64_t extent=int64_t(n)*tw::planetSnowMeshOne;
+                const int64_t a=2*int64_t(v.aRaw)-extent,bb=2*int64_t(v.bRaw)-extent;
+                const auto& f=kSphereFaces[face];
+                return tw::PlanetSnowPoint{f.n.x*extent+f.u.x*a+f.v.x*bb,
+                    f.n.y*extent+f.u.y*a+f.v.y*bb,f.n.z*extent+f.u.z*a+f.v.z*bb};
+            };
+            for(const auto region:regions){
+                auto mesh=tw::buildPlanetSnowSurfaceRegion(*fine,*substrate,body,region);
+                if(!mesh||mesh->vertices.empty()||mesh->indices.empty())return fail();
+                const size_t count=mesh->indices.size()/3;
+                const size_t bytes=mesh->vertices.size()*sizeof(PV)+mesh->indices.size()*sizeof(uint32_t);
+                if(count>tw::planetSnowMeshMaxTriangles-totalTriangles||
+                   bytes>tw::planetSnowRenderMaxBytes-totalBytes)return fail();
+                totalTriangles+=count;totalBytes+=bytes;
+                std::vector<PV> vertices(mesh->vertices.size());
+                struct Attr{float3 color;uint32_t splat=0;};
+                const int width=region.width+1,height=region.height+1;
+                std::vector<Attr> attrs(size_t(width)*height);
+                for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+                    auto& a=attrs[size_t(y)*width+x];
+                    a.color=cornerColor(pb,s,region.face,region.x+x,region.y+y,a.splat);
+                }
+                const auto attr=[&](int x,int y)->const Attr&{return attrs[size_t(y-region.y)*width+(x-region.x)];};
+                float3 lo{1e9f,1e9f,1e9f},hi{-1e9f,-1e9f,-1e9f};
+                for(size_t i=0;i<vertices.size();++i){
+                    const auto& v=mesh->vertices[i];auto& pv=vertices[i];
+                    const auto p=tw::planetSnowVec3(v.sample.position);
+                    // Exact same Q16 -> float conversion as Box3D; use
+                    // body-local positions (no per-leaf origin rounding).
+                    pv.pos={float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())};
+                    pv.morph=pv.pos;pv.nrm={};
+                    const int x=std::min(int(v.aRaw/tw::planetSnowMeshOne),region.x+region.width-1),
+                              y=std::min(int(v.bRaw/tw::planetSnowMeshOne),region.y+region.height-1);
+                    const float u=float(v.aRaw-uint32_t(x)*tw::planetSnowMeshOne)/tw::planetSnowMeshOne,
+                                w=float(v.bRaw-uint32_t(y)*tw::planetSnowMeshOne)/tw::planetSnowMeshOne;
+                    const float weight[4]={1.f-std::max(u,w),std::max(0.f,u-w),std::max(0.f,w-u),std::min(u,w)};
+                    const Attr* a[4]={&attr(x,y),&attr(x+1,y),&attr(x,y+1),&attr(x+1,y+1)};
+                    float3 col{};for(size_t k=0;k<4;++k)col+=a[k]->color*weight[k];
+                    uint8_t snow=0;
+                    if(!render::macro::snowOpticalByteFromDepth(float(v.sample.depthRaw)/tw::planetSnowMeshOne,{},snow))return fail();
+                    // Alpha is unused by ordinary terrain shading. Fine
+                    // bodies interpret it as the shared coating opacity.
+                    pv.rgba=(rgbaf({col.x,col.y,col.z,1})&0x00ffffffu)|(uint32_t(snow)<<24);
+                    pv.splat=0;
+                    for(unsigned shift=0;shift<32;shift+=8){
+                        float value=0;for(size_t k=0;k<4;++k)value+=float((a[k]->splat>>shift)&255)*weight[k];
+                        pv.splat|=uint32_t(std::clamp(value,0.f,255.f)+.5f)<<shift;
+                    }
+                    const float fa=float(v.aRaw)/tw::planetSnowMeshOne,fb=float(v.bRaw)/tw::planetSnowMeshOne;
+                    pv.uv[0]=(float(region.face%3)*n+fa)/float(3*n);
+                    pv.uv[1]=(float(region.face/3)*n+fb)/float(2*n);
+                    pv.duv[0]=pv.duv[1]=0;
+                    lo={std::min(lo.x,pv.pos.x),std::min(lo.y,pv.pos.y),std::min(lo.z,pv.pos.z)};
+                    hi={std::max(hi.x,pv.pos.x),std::max(hi.y,pv.pos.y),std::max(hi.z,pv.pos.z)};
+                }
+                const uint32_t ax=uint32_t(region.x)*tw::planetSnowMeshOne,bx=uint32_t(region.x+region.width)*tw::planetSnowMeshOne;
+                const uint32_t ay=uint32_t(region.y)*tw::planetSnowMeshOne,by=uint32_t(region.y+region.height)*tw::planetSnowMeshOne;
+                const auto boundary=[&](const tw::PlanetSnowRegionVertex& a,const tw::PlanetSnowRegionVertex& b){
+                    if(!((a.aRaw==b.aRaw&&(a.aRaw==ax||a.aRaw==bx))||
+                         (a.bRaw==b.bRaw&&(a.bRaw==ay||a.bRaw==by))))return true;
+                    auto p=chartKey(region.face,a),q=chartKey(region.face,b);
+                    Endpoints endpoints{a.sample,b.sample};
+                    if(q<p){std::swap(p,q);std::swap(endpoints.first,endpoints.second);}
+                    const Edge key{p,q};
+                    const auto it=pending.find(key);
+                    if(it!=pending.end()){
+                        if(it->second!=endpoints)return false;
+                        pending.erase(it);return true;
+                    }
+                    if(pending.size()>=262144)return false;
+                    pending.emplace(key,endpoints);return true;
+                };
+                for(size_t i=0;i<mesh->indices.size();i+=3){
+                    const auto a=mesh->indices[i],bb=mesh->indices[i+1],cc=mesh->indices[i+2];
+                    const auto normal=cross(vertices[bb].pos-vertices[a].pos,vertices[cc].pos-vertices[a].pos);
+                    const float outward=dot(normal,vertices[a].pos);
+                    if(!std::isfinite(outward)||outward<=0.f)return fail();
+                    for(auto index:{a,bb,cc})vertices[index].nrm+=normal;
+                    if(!boundary(mesh->vertices[a],mesh->vertices[bb])||
+                       !boundary(mesh->vertices[bb],mesh->vertices[cc])||
+                       !boundary(mesh->vertices[cc],mesh->vertices[a]))return fail();
+                }
+                for(auto& v:vertices){
+                    const float l=length(v.nrm);if(!std::isfinite(l)||l<=0.f)return fail();
+                    v.nrm=v.nrm*(1.f/l);
+                }
+                SnowLeaf leaf;leaf.center=(lo+hi)*.5f;leaf.boundR=length(hi-leaf.center)+.01f;
+                const float radial=length(leaf.center);
+                leaf.minR=std::max(0.f,radial-leaf.boundR);leaf.maxR=radial+leaf.boundR;
+                leaf.indexCount=uint32_t(mesh->indices.size());
+                leaves.push_back(leaf);auto& st=leaves.back();
+                gfx::BufferDesc vb;vb.type=gfx::BufferType::Vertex;vb.size=vertices.size()*sizeof(PV);vb.data=vertices.data();vb.label="planet physical snow";
+                gfx::BufferDesc ib;ib.type=gfx::BufferType::Index;ib.size=mesh->indices.size()*sizeof(uint32_t);ib.data=mesh->indices.data();ib.label="planet physical snow";
+                st.vb=dev_->createBuffer(vb);if(!st.vb.valid())return fail();
+                st.ib=dev_->createBuffer(ib);if(!st.ib.valid())return fail();
+            }
+            if(!pending.empty())return fail();
+        }
+        if(!exclusive())return fail();
+    }catch(...){discard();throw;}
+    clearSnowFineBuffers(*dev_);
+    for(size_t i=0;i<bodies_.size();++i)bodies_[i].snowLeaves=std::move(staged[i]);
+    snowFine_=std::move(fine);snowSubstrate_=std::move(substrate);snowFineDirty_=false;
+    ++caveSurfaceRevision_;return true;
+}
+
 void PlanetRenderer::freeChunk(gfx::Device& dev, Chunk& c) {
     dev.destroyBuffer(c.vb); dev.destroyBuffer(c.ib);
     c.vb = {}; c.ib = {}; c.indexCount = 0; c.built = false;
@@ -330,6 +493,10 @@ void PlanetRenderer::freeChunk(gfx::Device& dev, Chunk& c) {
 
 void PlanetRenderer::setWorld(const PlanetWorld& w) {
     for(const auto& b:bodies_)if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before replacing world");
+    if(dev_){
+        if(snowFine_&&!dev_->waitForResourceIdle())throw std::logic_error("Planet snow buffers still in use");
+        clearSnowFineBuffers(*dev_);
+    }
     if(caveSurfaceRevision_==UINT64_MAX)throw std::overflow_error("Planet surface revision");
     ++caveSurfaceRevision_;
     if (dev_) for (auto& b : bodies_) {
@@ -549,6 +716,7 @@ void PlanetRenderer::updateHeights(int body, const std::vector<int16_t>& corners
             }
     if (!any) return;
     if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before height edit");
+    if(!b.snowLeaves.empty())snowFineDirty_=true;
     ++caveSurfaceRevision_;
     b.editedSinceLoad=true;
     pb.corners = corners;
@@ -615,7 +783,7 @@ bool PlanetRenderer::updateDetail(int body, const std::vector<int16_t>& detail) 
     const int K = b.surf->detailScale();
     if (!K || pb.detailK != K || detail.size() != size_t(6) * size_t(b.surf->gridSize() + 1) * size_t(b.surf->gridSize() + 1)) return false;
     if(pb.detail==detail)return true;
-    if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before detail edit");
+    if(b.caveCutEpoch||!b.snowLeaves.empty())throw std::logic_error("Retire planetary physical surface before detail edit");
     ++caveSurfaceRevision_;
     b.editedSinceLoad=true;
     pb.detail = detail;
@@ -722,6 +890,7 @@ void PlanetRenderer::updateFlags(int body, const std::vector<uint8_t>& flags) {
     if (flags == pb.flags) return;
     Body& b = bodies_[size_t(body)];
     if(b.caveCutEpoch)throw std::logic_error("Retire planetary cave cut before flag edit");
+    if(!b.snowLeaves.empty())snowFineDirty_=true;
     ++caveSurfaceRevision_;
     b.editedSinceLoad=true;
     const int K = b.surf->detailScale(), N = pb.faceSize;
@@ -923,7 +1092,7 @@ void PlanetRenderer::initSpace(gfx::Device& dev) {
 }
 
 void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, double seconds, int lightBody, float planetBlend) {
-    if (!dev_ || world_.empty()) return;
+    if (!dev_ || world_.empty() || snowFineDirty_) return;
     gfx::Device& dev = *dev_;
     const auto t0 = std::chrono::steady_clock::now();
     if (!texturesLoaded_) {
@@ -954,7 +1123,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     const mat4 rot = [&] { mat4 m = fr.matrix(); m.at(0, 3) = m.at(1, 3) = m.at(2, 3) = 0; return m; }();
     const float pxScale = float(std::max(r.sceneHeight(), 1)) / (2.0f * std::tan(r.camera().fovY * 0.5f));
 
-    struct Item { const Chunk* c; float morphStart, morphEnd; int body; };
+    struct Item { const Chunk* c; float morphStart, morphEnd; int body; const SnowLeaf* snow=nullptr; };
     auto items = std::make_shared<std::vector<Item>>();
     struct BodyDraw { int body; float3 center; float sea; bool fog; };
     auto bodyDraws = std::make_shared<std::vector<BodyDraw>>();
@@ -971,9 +1140,26 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         const float3 C = centers[bi];
         const float camD = length(eye - C);
         const float projR = pb.radius / std::max(camD, 1.0f) * pxScale;   // body radius in pixels
-        if (!exactAo&&!frustum.visibleSphere(C, pb.radius * 1.2f + 2)) continue;
-        if (pb.star()) { spheres.push_back({C, pb.radius, {pb.color.x * 1.6f, pb.color.y * 1.6f, pb.color.z * 1.5f, 1}, true}); continue; }
         Body& b = bodies_[bi];
+        if (!exactAo&&b.snowLeaves.empty()&&!frustum.visibleSphere(C, pb.radius * 1.2f + 2)) continue;
+        if (pb.star()) { spheres.push_back({C, pb.radius, {pb.color.x * 1.6f, pb.color.y * 1.6f, pb.color.z * 1.5f, 1}, true}); continue; }
+        if(!b.snowLeaves.empty()){
+            bodyDraws->push_back({int(bi),C,pb.radius+pb.seaLevel,b.fog});
+            stats_.chunks+=int(b.snowLeaves.size());
+            const float sea=pb.seaLevel>-1e8f?pb.radius+pb.seaLevel:0.f;
+            for(const auto& leaf:b.snowLeaves){
+                // No coarse parent/sphere/horizon fallback. Exact leaf
+                // frustum bounds also enclose the projected ocean mesh.
+                const bool water=sea>0.f&&leaf.minR<sea+1.2f;
+                const float extra=water?std::max(std::abs(sea-leaf.minR),std::abs(sea-leaf.maxR)):0.f;
+                if(!exactAo&&!frustum.visibleSphere(C+rot.transformDir(leaf.center),leaf.boundR+extra)){
+                    ++stats_.culledFrustum;continue;
+                }
+                items->push_back({nullptr,1e9f,2e9f,int(bi),&leaf});
+                ++stats_.drawn;stats_.triangles+=leaf.indexCount/3;
+            }
+            continue;
+        }
         if (!b.surf || (!exactAo&&projR < 3.0f&&!b.caveCutEpoch)) { // a few pixels: a plain sphere is enough
             spheres.push_back({C, pb.radius, {0.5f, 0.55f, 0.5f, 1}, false});
             continue;
@@ -1051,7 +1237,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     // detail: cavity, and rock colour on steep slopes where no cliff texture is drawn (Low tier, no cliff texture)
     const bool cliffDrawn = tier >= 1 && look_.materials() && cliffTex_.valid();
     put(base.detail, {0.8f, cliffDrawn ? 0.0f : 1.0f, look_.slopeStart}, look_.slopeEnd);
-    put(base.rock, look_.rockColor, 1);
+    put(base.rock, look_.rockColor, 0);
     base.water[0] = look_.waterColor.x; base.water[1] = look_.waterColor.y; base.water[2] = look_.waterColor.z; base.water[3] = look_.waterColor.w;
     const bool shadows = r.shadowQuality() != ShadowQuality::Off && planetBlend < 0.5f;
     struct BodyU { PU0 u; int body; BakedLighting::Page page; };
@@ -1060,6 +1246,10 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         const PlanetBody& pb = world_.bodies[size_t(bd.body)];
         const Body& b = bodies_[size_t(bd.body)];
         PU0 u = base;
+        // The rock.xyz detail tint is unused on this explicitly no-detail
+        // physical path. Its w enables the optical proxy; no uniform ABI change.
+        if(!b.snowLeaves.empty())put(u.rock,{render::macro::snowOpticalTintR,
+            render::macro::snowOpticalTintG,render::macro::snowOpticalTintB},1);
         std::memcpy(u.model, rot.m, sizeof u.model);
         put(u.body, bd.center, pb.radius);
         u.morph[2] = bd.sea;
@@ -1128,12 +1318,14 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
                 const float3 cc = float3{u.body[0], u.body[1], u.body[2]};
                 mat4 m;
                 std::memcpy(m.m, u.model, sizeof m.m);
-                const float3 off = cc + m.transformDir(it.c->center);
+                const float3 off = it.snow?cc:cc + m.transformDir(it.c->center);
                 m.at(0, 3) = off.x; m.at(1, 3) = off.y; m.at(2, 3) = off.z;
                 std::memcpy(uu.model, m.m, sizeof uu.model);
                 uu.morph[0] = it.morphStart; uu.morph[1] = it.morphEnd; uu.morph[3] = 0;
                 d.setUniforms(0, &uu, sizeof uu);
-                if(it.c->caveCut){
+                if(it.snow){
+                    d.setVertexBuffer(it.snow->vb);d.setIndexBuffer(it.snow->ib);d.drawIndexed(it.snow->indexCount);
+                }else if(it.c->caveCut){
                     if(it.c->caveIndices){d.setVertexBuffer(it.c->caveVb);d.setIndexBuffer(it.c->caveIb);d.drawIndexed(it.c->caveIndices);}
                 }else{
                     d.setVertexBuffer(it.c->vb);d.setIndexBuffer(it.c->ib);d.drawIndexed(it.c->indexCount);
@@ -1197,12 +1389,13 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     }
     for (auto& s : spheres) r.drawMesh(sphere_, mat4::translate(s.center) * mat4::scale({s.radius, s.radius, s.radius}), s.color, s.emissive ? kDrawUnlit | kDrawNoCastShadow : kDrawNoCastShadow, 0.1f, s.emissive ? 1.5f : 0.0f);
     // ocean + atmosphere after the opaque scene (custom draws run after translucent meshes)
-    struct OceanItem { const Chunk* c; float s, e; int body; };
+    struct OceanItem { const Chunk* c; float s, e; int body; const SnowLeaf* snow; };
     auto oceanItems = std::make_shared<std::vector<OceanItem>>();
     for (auto& it : *items) {
         const auto& pb=world_.bodies[size_t(it.body)];
-        if(pb.seaLevel>-1e8f&&it.c->minR<pb.radius+pb.seaLevel+1.2f)
-            oceanItems->push_back({it.c,it.morphStart,it.morphEnd,it.body});
+        const float minimum=it.snow?it.snow->minR:it.c->minR;
+        if(pb.seaLevel>-1e8f&&minimum<pb.radius+pb.seaLevel+1.2f)
+            oceanItems->push_back({it.c,it.morphStart,it.morphEnd,it.body,it.snow});
     }
     if (ocean.valid() && !oceanItems->empty()) {
         r.drawCustom([this, &r, oceanItems, bodyU, ocean](gfx::Device& d) {
@@ -1223,14 +1416,16 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
                 const float3 cc{u.body[0], u.body[1], u.body[2]};
                 mat4 m;
                 std::memcpy(m.m, u.model, sizeof m.m);
-                const float3 off = cc + m.transformDir(it.c->center);
+                const float3 off = it.snow?cc:cc + m.transformDir(it.c->center);
                 m.at(0, 3) = off.x; m.at(1, 3) = off.y; m.at(2, 3) = off.z;
                 std::memcpy(uu.model, m.m, sizeof uu.model);
                 uu.morph[0] = it.s; uu.morph[1] = it.e; uu.morph[3] = 1;
                 d.setUniforms(0, &uu, sizeof uu);
-                d.setVertexBuffer(it.c->vb);
-                d.setIndexBuffer(it.c->ib);
-                d.drawIndexed(it.c->indexCount);
+                if(it.snow){
+                    d.setVertexBuffer(it.snow->vb);d.setIndexBuffer(it.snow->ib);d.drawIndexed(it.snow->indexCount);
+                }else{
+                    d.setVertexBuffer(it.c->vb);d.setIndexBuffer(it.c->ib);d.drawIndexed(it.c->indexCount);
+                }
             }
         });
     }

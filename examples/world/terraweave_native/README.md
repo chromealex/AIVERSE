@@ -86,7 +86,9 @@ if (!outcome.groundReady || !outcome.navigationReady) {
     // the new GPU/collider material has been published.
 }
 // WorldScene::update(...) + draw(...) occur in the regular app frame.
-// After worldScene.draw(...), terrain.draw(renderer,originCm).
+// Hosts with a committed native terrain frame submit world, terrain and all
+// other named draws together. The world manifest supplies the route and topology.
+auto result=worldScene.draw(renderer,renderOrigin,originCellSize,nativeTerrainFrame);
 ```
 
 On `Simulation` rollback or restoring a saved game, invoke `publishFrame` with `afterRollback=true` even when the ECS state revision equals the previous one. This invalidates cached terrain and grass meshes and restores the fallen-tree visibility set without interfering with separate harvested-tree removals. The host must keep native Box3D and other physics ownership synchronized on its own owner thread.

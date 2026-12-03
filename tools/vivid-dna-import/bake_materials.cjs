@@ -16,6 +16,50 @@ function sample(map,u,v,c=0,decode=false,repeat=true) {
   const n=map.data[(y*map.width+x)*4+c]/255;
   return decode?linear(n):n;
 }
+function bakeEyePixels(atlas,p,w,h) {
+ const output=Buffer.alloc(w*h*4);
+   const radiusOuter=(p.iris_radius_in+p.iris_radius_out)*.5;
+   // Normalize the usable iris annulus. The companion may supply a packed
+   // colour mask or a low-contrast grayscale height chart with a bright pedestal.
+   const histogram=new Uint32Array(256);
+   let count=0;
+   for(let ay=0;ay<atlas.height;ay+=2)for(let ax=0;ax<atlas.width;ax+=2) {
+    const radius=Math.hypot((ax+.5)/atlas.width-.5,(ay+.5)/atlas.height-.5);
+    if(radius>.16&&radius<.42){histogram[atlas.data[(ay*atlas.width+ax)*4]]++;count++;}
+   }
+   function percentile(fraction) {
+    let n=0;
+    for(let i=0;i<255;i++){n+=histogram[i];if(n>=count*fraction)return i/255;}
+    return 1;
+   }
+   const lo=percentile(.04),hi=percentile(.96);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++) {
+    const u=(x+.5)/w,v=(y+.5)/h,k=(y*w+x)*4;
+    const du=u-p.eye_pole_uv[0],dv=v-p.eye_pole_uv[1],radius=Math.hypot(du,dv);
+    // Fit the authored atlas' entire iris inside the limbus. Its B channel
+    // is a radial mask, not an all-over darkening amount for the iris.
+    const au=.5+du*.46/radiusOuter,av=.5+dv*.46/radiusOuter;
+    const fibers=sample(atlas,au,av,0,false,false),crypt=sample(atlas,au,av,1,false,false);
+    const relief=hi-lo>.08?clamp((fibers-lo)/(hi-lo)):fibers;
+    const fibril=.13+1.25*relief;
+    const limbus=smooth(radiusOuter*.83,radiusOuter,radius)*.8;
+    const iris=smooth(p.iris_radius_in,p.iris_radius_out,radius);
+    const pupilRadius=(p.pupil_radius_in+p.pupil_radius_out)*.5;
+    const pupil=1-smooth(pupilRadius-.003,pupilRadius+.003,radius);
+    const collar=Math.exp(-Math.pow((radius/radiusOuter-.34)/.12,2));
+    const angle=Math.atan2(dv,du);
+    // Restrained branching vascularity away from the limbus; never a white disc.
+    const vein=Math.pow(Math.max(0,Math.sin(angle*37+Math.sin(radius*160)*.65)),24)*smooth(radiusOuter*1.1,radiusOuter*2.3,radius)*.11;
+    for(let c=0;c<3;c++) {
+     const detail=p.iris_color[c]*fibril*(.76+.32*crypt+collar*(crypt-.4)*.7);
+     const edge=smooth(radiusOuter*1.04,radiusOuter*2.7,radius);
+     const sclera=p.sclera_color[c]*mix(.41,.34,edge)*(1-vein)+p.vein_color[c]*vein;
+     const base=mix(mix(detail,p.iris_dark[c]*.35,limbus),sclera,iris);
+     output[k+c]=Math.round(clamp(srgb(mix(base,.0015,pupil)))*255);
+    } output[k+3]=255;
+   }
+ return output;
+}
 // Largest coverage image the renderer still builds alpha-test coverage mips for (AlphaCoverageMips.h: 4 Mpx).
 const MAX_COVERAGE_SIZE=2048;
 // Box-downscale an RGBA8 coverage image to fit `limit`, then scale alpha so the fraction of texels at or above
@@ -235,31 +279,8 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    }
   } else if(p.eye_pole_uv) {
    const atlas=await read(t.basecolor);if(!atlas)throw Error('Missing iris atlas');
-   w=h=2048;output=Buffer.alloc(w*h*4);
+   w=h=2048;output=bakeEyePixels(atlas,p,w,h);
    const radiusOuter=(p.iris_radius_in+p.iris_radius_out)*.5;
-   for(let y=0;y<h;y++)for(let x=0;x<w;x++) {
-    const u=(x+.5)/w,v=(y+.5)/h,k=(y*w+x)*4;
-    const du=u-p.eye_pole_uv[0],dv=v-p.eye_pole_uv[1],radius=Math.hypot(du,dv);
-    // Fit the authored atlas' entire iris inside the limbus. Its B channel
-    // is a radial mask, not an all-over darkening amount for the iris.
-    const au=.5+du*.46/radiusOuter,av=.5+dv*.46/radiusOuter;
-    const fibers=sample(atlas,au,av,0,false,false),crypt=sample(atlas,au,av,1,false,false);
-    const fibril=.30+1.15*Math.pow(clamp(fibers),.8);
-    const limbus=smooth(radiusOuter*.83,radiusOuter,radius)*.8;
-    const iris=smooth(p.iris_radius_in,p.iris_radius_out,radius);
-    const pupilRadius=(p.pupil_radius_in+p.pupil_radius_out)*.5;
-    const pupil=1-smooth(pupilRadius-.003,pupilRadius+.003,radius);
-    const collar=Math.exp(-Math.pow((radius/radiusOuter-.34)/.12,2));
-    const angle=Math.atan2(dv,du);
-    // Restrained branching vascularity away from the limbus; never a white disc.
-    const vein=Math.pow(Math.max(0,Math.sin(angle*37+Math.sin(radius*160)*.65)),24)*smooth(radiusOuter*1.1,radiusOuter*2.3,radius)*.11;
-    for(let c=0;c<3;c++) {
-     const detail=p.iris_color[c]*fibril*(1+collar*(crypt-.3)*.7);
-     const sclera=p.sclera_color[c]*.43*(1-vein)+p.vein_color[c]*vein;
-     const base=mix(mix(detail,p.iris_dark[c]*.35,limbus),sclera,iris);
-     output[k+c]=Math.round(clamp(srgb(mix(base,.0015,pupil)))*255);
-    } output[k+3]=255;
-   }
    material.setBaseColorFactor([1,1,1,1]).setRoughnessFactor(.6).setMetallicFactor(0);
    material.setExtras({...material.getExtras(),aiverseEye:{version:1,optics:[...p.eye_pole_uv,radiusOuter,.012],ior:1.376,tearFilm:.7}});
    mode='authored iris fibers/crypts, radial limbus, sclera vascularity; layered native cornea with portable PBR fallback';
@@ -312,4 +333,4 @@ function appearanceRole(spec) {
  if(spec.kind==='skin'||spec.kind==='cloth')return spec.kind;
  return spec.params?.eye_pole_uv?'eyes':null;
 }
-module.exports={appearanceRole,bakeMaterials,linear,srgb,sample,coverageDownscale,MAX_COVERAGE_SIZE};
+module.exports={appearanceRole,bakeEyePixels,bakeMaterials,linear,srgb,sample,coverageDownscale,MAX_COVERAGE_SIZE};

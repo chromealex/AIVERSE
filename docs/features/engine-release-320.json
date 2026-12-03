@@ -17,6 +17,7 @@
     "AGENTS.md",
     "README.md",
     "docs/agents/contracts/release-site.md",
+    "docs/agents/contracts/index.json",
     "docs/devlog/releases.json",
     "docs/evidence/site-release-320.json",
     "docs/evidence/site-release-320.log.txt"
@@ -106,9 +107,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Release site validation passed after adding the build roadmap date. Package verification recorded separately in handoff.",
+      "note": "Release site validation passed for 117 entries. Contract routing verified the 3.2.0 release heading. The original package verification remains in the release handoff. No release binaries were republished.",
       "evidence": [
-        "docs/evidence/site-release-320.json"
+        "docs/evidence/site-release-320.json",
+        "docs/evidence/aiv298-contracts-7563f350e.json",
+        "docs/agents/contracts/index.json"
       ]
     },
     "handoff": {
@@ -139,6 +142,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-release-320.json"
+    "docs/evidence/aiv298-contracts-7563f350e.json"
   ]
 }

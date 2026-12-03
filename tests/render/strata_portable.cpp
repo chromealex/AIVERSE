@@ -1,13 +1,12 @@
 // Portable Strata raster contract regression: no GPU compute requirements.
 // Recording RHI verifies GLES3 index-only fallback and Vulkan shared pool;
 // the native Mac build will compile this target but execution is deferred.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/StrataPortableRender.h"
+#include "engine/render/LumaStrataCasterSource.h"
 #include "engine/render/Geometry.h"
+#include "engine/render/MacroReliefGpu.h"
 
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -49,7 +48,7 @@ public:
     }
     void updateBuffer(gfx::BufferHandle h,const void* bytes,size_t length,
                       size_t offset=0) override {
-        assert(data_.count(h.id)&&offset<=data_[h.id].size()&&
+        AIVERSE_TEST_CHECK(data_.count(h.id)&&offset<=data_[h.id].size()&&
                length<=data_[h.id].size()-offset);
         std::memcpy(data_[h.id].data()+offset,bytes,length);
     }
@@ -135,7 +134,7 @@ static void testBackend(gfx::Backend backend,bool mdi){
     Recorder dev(backend,mdi);
     Model original=makeModel();
     const auto asset=makeAsset();
-    if(mdi)assert(uploadModelToGeometryPool(dev,original));
+    if(mdi)AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,original));
     else {
         gfx::BufferDesc v{};v.type=gfx::BufferType::Vertex;
         v.size=original.vertices.size()*sizeof(ModelVertex);
@@ -145,7 +144,7 @@ static void testBackend(gfx::Backend backend,bool mdi){
         i.size=original.indices.size()*sizeof(uint32_t);
         i.data=original.indices.data();
         original.ib=dev.createBuffer(i);
-        assert(original.vb.valid()&&original.ib.valid());
+        AIVERSE_TEST_CHECK(original.vb.valid()&&original.ib.valid());
     }
     const auto vb=original.vb;
     const auto ib=original.ib;
@@ -156,89 +155,112 @@ static void testBackend(gfx::Backend backend,bool mdi){
     auto incomplete=makeAsset();
     incomplete.primitives[0].geometry.nodes[1].indexCount=6;
     PortableSource rejected;
-    assert(!rejected.stage(dev,original,incomplete,&error));
-    assert(dev.allocs==initialAllocations);
+    AIVERSE_TEST_CHECK(!rejected.stage(dev,original,incomplete,&error));
+    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations);
     auto badBounds=makeAsset();
     badBounds.primitives[0].geometry.bounds[0].min[0]=0.f;
-    assert(!rejected.stage(dev,original,badBounds,&error));
-    assert(dev.allocs==initialAllocations);
+    AIVERSE_TEST_CHECK(!rejected.stage(dev,original,badBounds,&error));
+    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations);
     PortableSource staged;
-    assert(staged.stage(dev,original,asset,&error));
-    assert(error.empty());
-    assert(staged.validFor(original));
-    assert(staged.stats().pooledIndices == mdi);
-    assert(staged.stats().dedicatedIndices == !mdi);
-    assert(dev.allocs==initialAllocations+(!mdi?1u:0u));
-    assert(staged.indexBuffer().valid());
-    if(mdi)assert(staged.indexBuffer()==ib);
-    else assert(staged.indexBuffer()!=ib);
+    AIVERSE_TEST_CHECK(staged.stage(dev,original,asset,&error));
+    AIVERSE_TEST_CHECK(error.empty());
+    AIVERSE_TEST_CHECK(staged.validFor(original));
+    AIVERSE_TEST_CHECK(staged.stats().pooledIndices == mdi);
+    AIVERSE_TEST_CHECK(staged.stats().dedicatedIndices == !mdi);
+    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations+(!mdi?1u:0u));
+    AIVERSE_TEST_CHECK(staged.indexBuffer().valid());
+    if(mdi)AIVERSE_TEST_CHECK(staged.indexBuffer()==ib);
+    else AIVERSE_TEST_CHECK(staged.indexBuffer()!=ib);
     PortablePassView fine{mat4::identity(),800,600,true,.01f};
     PortablePassView coarse{mat4::identity(),800,600,true,10000.f};
     Model renderModel;
-    assert(staged.prepareModel(mat4::identity(),{coarse,fine},false,
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse,fine},false,
                                renderModel,&error));
-    assert(renderModel.vb==vb);
-    assert(renderModel.ib==staged.indexBuffer());
-    assert(renderModel.gpuFirstIndex==staged.firstIndex());
-    assert(renderModel.meshes.size()==1);
-    assert(renderModel.meshes[0].primitives.size()==2);
-    assert(renderModel.materials.size()==original.materials.size());
-    assert(staged.prepareModel(mat4::identity(),{coarse},false,
+    AIVERSE_TEST_CHECK(renderModel.vb==vb);
+    AIVERSE_TEST_CHECK(renderModel.ib==staged.indexBuffer());
+    AIVERSE_TEST_CHECK(renderModel.gpuFirstIndex==staged.firstIndex());
+    AIVERSE_TEST_CHECK(renderModel.meshes.size()==1);
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(renderModel.materials.size()==original.materials.size());
+    {
+        const auto fineIndices=staged.preparedCpuIndices(renderModel,0,0);
+        AIVERSE_TEST_CHECK(fineIndices.size()==3&&fineIndices.data()==asset.primitives[0].geometry.indices.data()+6);
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        const auto placement=mat4::translate({10,20,30});
+        AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,placement,casters,2));
+        AIVERSE_TEST_CHECK(casters.size()==2&&casters[0].triangle.a.x==9.5f&&casters[0].triangle.a.y==19.5f);
+        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,3)&&casters.size()==2);
+        // No second selection and no borrowing from an unrelated GPU buffer.
+        auto saved=renderModel.ib;renderModel.ib={saved.id+999};
+        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,4)&&casters.size()==2);
+        renderModel.ib=saved;
+    }
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse},false,
                                renderModel,&error));
-    assert(renderModel.meshes[0].primitives.size()==1);
-    assert(renderModel.meshes[0].primitives[0].indexCount==6);
-    assert(staged.prepareModel(mat4::identity(),{},true,
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives[0].indexCount==6);
+    {
+        const auto coarseIndices=staged.preparedCpuIndices(renderModel,0,0);
+        AIVERSE_TEST_CHECK(coarseIndices.size()==6&&coarseIndices.data()==asset.primitives[0].geometry.indices.data());
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,2)&&casters.size()==2);
+        auto& p=renderModel.meshes[0].primitives[0];const auto saved=p.firstIndex;
+        p.firstIndex=uint32_t(asset.primitives[0].geometry.indices.size()-3);
+        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,4)&&casters.size()==2);
+        p.firstIndex=saved;
+    }
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,
                                renderModel,&error));
-    assert(renderModel.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     // A source Model can be reuploaded without an explicit revision bump.
     // Dedicated and pooled sidecars must refuse old VB/IB identities and
     // old page offsets, leaving the current output alias unchanged.
     const auto savedVB=original.vb;
     original.vb=gfx::BufferHandle{savedVB.id+1000};
-    assert(!staged.validFor(original));
-    assert(!staged.prepareModel(mat4::identity(),{fine},false,
+    AIVERSE_TEST_CHECK(!staged.validFor(original));
+    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    assert(renderModel.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     original.vb=savedVB;
     const uint32_t savedFirstIndex=original.gpuFirstIndex;
     original.gpuFirstIndex=savedFirstIndex+1;
-    assert(!staged.validFor(original));
+    AIVERSE_TEST_CHECK(!staged.validFor(original));
     original.gpuFirstIndex=savedFirstIndex;
-    assert(staged.validFor(original));
+    AIVERSE_TEST_CHECK(staged.validFor(original));
     // Ownership is device-local: a foreign device's matching numeric handles
     // must not release this staged source. On device loss, fail closed and
     // leave the caller's last prepared alias unchanged for Legacy fallback.
     Recorder foreign(backend,mdi);
     staged.shutdown(foreign);
-    assert(staged.validFor(original));
-    assert(foreign.releases==0);
+    AIVERSE_TEST_CHECK(staged.validFor(original));
+    AIVERSE_TEST_CHECK(foreign.releases==0);
     dev.healthy_=false;
-    assert(!staged.validFor(original));
-    assert(!staged.prepareModel(mat4::identity(),{fine},false,
+    AIVERSE_TEST_CHECK(!staged.validFor(original));
+    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    assert(renderModel.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     dev.healthy_=true;
-    assert(staged.validFor(original));
+    AIVERSE_TEST_CHECK(staged.validFor(original));
     // A material swap that disables the opaque source is a strict fallback:
     // rejected prepare does not clobber the last valid alias.
     original.materials[0].alpha=AlphaMode::Blend;
-    assert(!staged.prepareModel(mat4::identity(),{fine},false,
+    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    assert(!error.empty());
-    assert(renderModel.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(!error.empty());
+    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     original.materials[0].alpha=AlphaMode::Opaque;
     original.markMaterialChanged();
-    assert(!staged.validFor(original));
-    assert(!staged.prepareModel(mat4::identity(),{fine},false,
+    AIVERSE_TEST_CHECK(!staged.validFor(original));
+    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
     // Renderer consumes the alias and never submits original alongside it.
     dev.drawIndexed(renderModel.meshes[0].primitives[0].indexCount);
-    assert(dev.draws==1);
+    AIVERSE_TEST_CHECK(dev.draws==1);
     renderModel=Model{}; // borrow released before source/page shutdown
     staged.shutdown(dev);
     if(mdi)releaseModelGeometryPool(dev,original);
     else {dev.destroyBuffer(vb);dev.destroyBuffer(ib);}
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 // GeometryScene may already have legacy cluster/occluder metadata before
 // staging Strata. It is NOT a second geometry source in the prepared alias:
@@ -247,7 +269,7 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     Recorder dev(backend,false);
     Model source=makeModel();
     prepareGeometry(source);
-    assert(source.geometry);
+    AIVERSE_TEST_CHECK(source.geometry);
     const ModelAsset asset=makeAsset();
     gfx::BufferDesc vb{};
     vb.type=gfx::BufferType::Vertex;
@@ -261,15 +283,15 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     source.ib=dev.createBuffer(ib);
     PortableSource staged;
     std::string error;
-    assert(staged.stage(dev,source,asset,&error));
-    assert(staged.stats().dedicatedIndices);
+    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+    AIVERSE_TEST_CHECK(staged.stats().dedicatedIndices);
     Model alias;
     PortablePassView fine{mat4::identity(),640,480,true,.01f};
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(!alias.geometry);
-    assert(source.geometry);
-    assert(alias.vb==source.vb);
-    assert(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(!alias.geometry);
+    AIVERSE_TEST_CHECK(source.geometry);
+    AIVERSE_TEST_CHECK(alias.vb==source.vb);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     {   // Opt-in merge: the two adjacent leaves become ONE primitive that
         // covers exactly the same indices (fewer draws, same geometry).
         const uint32_t first=alias.meshes[0].primitives[0].firstIndex;
@@ -279,13 +301,17 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
             alias.meshes[0].primitives[0].indexCount==alias.meshes[0].primitives[1].firstIndex;
         staged.setMergeAdjacentClusters(true);
         Model merged;
-        assert(staged.prepareModel(mat4::identity(),{fine},false,merged,&error));
+        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,merged,&error));
         if(adjacent){
-            assert(merged.meshes[0].primitives.size()==1);
-            assert(merged.meshes[0].primitives[0].firstIndex==first);
-            assert(merged.meshes[0].primitives[0].indexCount==total);
+            AIVERSE_TEST_CHECK(merged.meshes[0].primitives.size()==1);
+            AIVERSE_TEST_CHECK(merged.meshes[0].primitives[0].firstIndex==first);
+            AIVERSE_TEST_CHECK(merged.meshes[0].primitives[0].indexCount==total);
+            const auto indices=staged.preparedCpuIndices(merged,0,0);
+            AIVERSE_TEST_CHECK(indices.size()==total);
+            std::vector<GeometryClipmapLumaSceneCaster> casters;
+            AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,merged,mat4::identity(),casters,total/3)&&casters.size()==total/3);
         }else{
-            assert(merged.meshes[0].primitives.size()==2);
+            AIVERSE_TEST_CHECK(merged.meshes[0].primitives.size()==2);
         }
         staged.setMergeAdjacentClusters(false);
     }
@@ -293,7 +319,7 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamedPortable(gfx::Backend backend) {
@@ -314,41 +340,50 @@ static void testStreamedPortable(gfx::Backend backend) {
     PortableSource staged;
     // Root requires six uint32 indices = 24 bytes. Insufficient budgets
     // refuse staged Strata, retaining source Legacy geometry unchanged.
-    assert(!staged.stage(dev,source,asset,&error,23));
-    assert(staged.stage(dev,source,asset,&error,48));
-    assert(staged.streamingEnabled());
-    assert(staged.stats().residentIndexBytes==24);
+    AIVERSE_TEST_CHECK(!staged.stage(dev,source,asset,&error,23));
+    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,48));
+    AIVERSE_TEST_CHECK(staged.streamingEnabled());
+    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==24);
     const auto rootBuffer=staged.indexBuffer();
     Model alias;
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.meshes[0].primitives.size()==1);
-    assert(alias.meshes[0].primitives[0].indexCount==6);
+    PortableCpuIndexCapture capture;
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    AIVERSE_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
+    std::vector<GeometryClipmapLumaSceneCaster> casters;
+    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2));
+    AIVERSE_TEST_CHECK(casters.size()==2);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].indexCount==6);
     std::vector<IndexDemand> demands;
-    assert(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
-    assert(demands.size()==2);
+    AIVERSE_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
+    AIVERSE_TEST_CHECK(demands.size()==2);
     // Failure must NOT publish half-loaded children, or destroy root VB/IB.
     dev.failNextIndex_=true;
-    assert(!staged.updateResidency(demands,&error));
-    assert(staged.indexBuffer()==rootBuffer);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.meshes[0].primitives.size()==1);
-    assert(staged.updateResidency(demands,&error));
-    assert(staged.indexBuffer()!=rootBuffer);
-    assert(staged.stats().residentIndexBytes==48);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.meshes[0].primitives.size()==2);
-    assert(alias.ib==staged.indexBuffer());
-    assert(alias.vb==source.vb);
-    assert(staged.updateResidency({},&error));
-    assert(staged.stats().residentIndexBytes==24);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.meshes[0].primitives.size()==1);
-    assert(dev.data_.size()==3); // source VB+IB and exactly one active sidecar
+    AIVERSE_TEST_CHECK(!staged.updateResidency(demands,&error));
+    AIVERSE_TEST_CHECK(staged.indexBuffer()==rootBuffer);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(staged.updateResidency(demands,&error));
+    AIVERSE_TEST_CHECK(staged.indexBuffer()!=rootBuffer);
+    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==48);
+    casters.clear();
+    AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.empty());
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    AIVERSE_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
+    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.size()==2);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(alias.ib==staged.indexBuffer());
+    AIVERSE_TEST_CHECK(alias.vb==source.vb);
+    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
+    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==24);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(dev.data_.size()==3); // source VB+IB and exactly one active sidecar
     alias=Model{}; // renderer must finish before source/sidecar destruction
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 
 // End-to-end CPU LOD model alias + stable Metal/Vulkan Storage/INDEX
@@ -369,45 +404,50 @@ static void testIncrementalPortable(gfx::Backend backend) {
     source.ib=dev.createBuffer(desc);
     PortableSource staged;
     std::string error;
-    assert(staged.stage(dev,source,asset,&error,48,true,24));
-    assert(staged.streamingEnabled());
-    assert(staged.residencyStats() && staged.residencyStats()->incremental);
+    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,48,true,24));
+    AIVERSE_TEST_CHECK(staged.streamingEnabled());
+    AIVERSE_TEST_CHECK(staged.residencyStats() && staged.residencyStats()->incremental);
     const auto indexBuffer=staged.indexBuffer();
-    assert(staged.residencyStats()->arenaBytes==48);
-    assert(staged.residencyStats()->activeBytes==24);
+    AIVERSE_TEST_CHECK(staged.residencyStats()->arenaBytes==48);
+    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==24);
     PortablePassView fine{mat4::identity(),800,600,true,.01f};
     Model alias;
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.ib==indexBuffer);
-    assert(alias.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(alias.ib==indexBuffer);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
     std::vector<IndexDemand> demands;
-    assert(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
-    assert(staged.updateResidency(demands,&error));
-    assert(staged.indexBuffer()==indexBuffer);
-    assert(staged.residencyStats()->activeBytes==48);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.ib==indexBuffer && alias.vb==source.vb);
-    assert(alias.meshes[0].primitives.size()==2);
-    assert(alias.meshes[0].primitives[0].firstIndex==6);
-    assert(alias.meshes[0].primitives[1].firstIndex==9);
+    AIVERSE_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
+    AIVERSE_TEST_CHECK(staged.updateResidency(demands,&error));
+    AIVERSE_TEST_CHECK(staged.indexBuffer()==indexBuffer);
+    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==48);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(alias.ib==indexBuffer && alias.vb==source.vb);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==6);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[1].firstIndex==9);
+    PortableCpuIndexCapture captured;
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
+    AIVERSE_TEST_CHECK(captured.valid());
+    const auto leaf=staged.capturedCpuIndices(alias,mat4::identity(),captured,0,1);
+    AIVERSE_TEST_CHECK(leaf.size()==3&&leaf[0]==1&&leaf[1]==3&&leaf[2]==2);
     // Unknown frame serial: keep GPU-visible children resident.
-    assert(staged.updateResidency({},&error));
-    assert(staged.residencyStats()->activeBytes==48);
-    assert(staged.residencyStats()->fenceReuseDeferrals>0);
+    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
+    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==48);
+    AIVERSE_TEST_CHECK(staged.residencyStats()->fenceReuseDeferrals>0);
     // Valid serial: retire children without reusing in-flight slots.
     dev.testFrameSerial_=1;
-    assert(staged.updateResidency({},&error));
-    assert(staged.residencyStats()->activeBytes==24);
-    assert(staged.indexBuffer()==indexBuffer);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    assert(alias.meshes[0].primitives.size()==1);
-    assert(alias.meshes[0].primitives[0].firstIndex==0);
-    assert(dev.allocs==3); // source VB, source IB, one stable index arena
+    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
+    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==24);
+    AIVERSE_TEST_CHECK(staged.indexBuffer()==indexBuffer);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==0);
+    AIVERSE_TEST_CHECK(dev.allocs==3); // source VB, source IB, one stable index arena
     alias=Model{};
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamedTemporalDemands() {
@@ -425,46 +465,46 @@ static void testStreamedTemporalDemands() {
     model.ib=dev.createBuffer(desc);
     PortableSource source;
     std::string error;
-    assert(source.stage(dev,model,asset,&error,48));
-    assert(source.streamingEnabled());
+    AIVERSE_TEST_CHECK(source.stage(dev,model,asset,&error,48));
+    AIVERSE_TEST_CHECK(source.streamingEnabled());
     const auto& b=asset.primitives[0].geometry.bounds[0];
     const float projected=geometryErrorPixels(mat4::identity(),
         {b.min[0],b.min[1],b.min[2]},
         {b.max[0],b.max[1],b.max[2]},
         asset.primitives[0].geometry.nodes[0].geometricError,
         800,600,true);
-    assert(std::isfinite(projected) && projected>0);
+    AIVERSE_TEST_CHECK(std::isfinite(projected) && projected>0);
     PortablePassView pass{mat4::identity(),800,600,true,projected*.95f};
     PortableLodHistory history;
     std::vector<IndexDemand> demands;
-    assert(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           demands,&history,.2f));
-    assert(demands.size()==2);
-    assert(source.updateResidency(demands,&error));
+    AIVERSE_TEST_CHECK(demands.size()==2);
+    AIVERSE_TEST_CHECK(source.updateResidency(demands,&error));
     Model alias;
-    assert(source.prepareModel(mat4::identity(),{pass},false,alias,
+    AIVERSE_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
                                &error,&history,.2f));
-    assert(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     pass.errorThresholdPixels=projected*1.08f;
     std::vector<IndexDemand> retained,unstable;
-    assert(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           retained,&history,.2f));
-    assert(retained.size()==2);
-    assert(retained[0].node!=0 && retained[1].node!=0);
+    AIVERSE_TEST_CHECK(retained.size()==2);
+    AIVERSE_TEST_CHECK(retained[0].node!=0 && retained[1].node!=0);
     // Unmodified CPU selection would have requested only the parent,
     // potentially evicting the children this frame still uses.
-    assert(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           unstable));
-    assert(unstable.size()==1 && unstable[0].node==0);
-    assert(source.updateResidency(retained,&error));
-    assert(source.prepareModel(mat4::identity(),{pass},false,alias,
+    AIVERSE_TEST_CHECK(unstable.size()==1 && unstable[0].node==0);
+    AIVERSE_TEST_CHECK(source.updateResidency(retained,&error));
+    AIVERSE_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
                                &error,&history,.2f));
-    assert(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     alias=Model{};
     source.shutdown(dev);
     dev.destroyBuffer(model.vb);
     dev.destroyBuffer(model.ib);
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 
 static void testPortableTemporalHysteresis(gfx::Backend backend) {
@@ -482,7 +522,7 @@ static void testPortableTemporalHysteresis(gfx::Backend backend) {
     original.ib=dev.createBuffer(desc);
     std::string error;
     PortableSource staged;
-    assert(staged.stage(dev,original,asset,&error));
+    AIVERSE_TEST_CHECK(staged.stage(dev,original,asset,&error));
     PortableLodHistory cameraA,cameraB;
     PortablePassView pass{mat4::identity(),800,600,true,1.f};
     const auto& bounds=asset.primitives[0].geometry.bounds[0];
@@ -492,63 +532,63 @@ static void testPortableTemporalHysteresis(gfx::Backend backend) {
         {bounds.max[0],bounds.max[1],bounds.max[2]},
         asset.primitives[0].geometry.nodes[0].geometricError,
         pass.width,pass.height,pass.clipDepthZeroToOne);
-    assert(std::isfinite(errorPixels) && errorPixels>0.f);
+    AIVERSE_TEST_CHECK(std::isfinite(errorPixels) && errorPixels>0.f);
     Model alias;
     auto drawAt=[&](PortableLodHistory& state,float threshold) {
         pass.errorThresholdPixels=errorPixels*threshold;
-        assert(staged.prepareModel(mat4::identity(),{pass},false,
+        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
             alias,&error,&state,.2f));
         return alias.meshes[0].primitives.size();
     };
     // Camera A remembers fine frontier when the noisy error crosses
     // the ordinary threshold but NOT the wider coarsening threshold.
-    assert(drawAt(cameraA,.95f)==2);
-    assert(cameraA.states.size()==1);
-    assert(drawAt(cameraA,1.08f)==2);
-    assert(drawAt(cameraA,.99f)==2);
-    assert(drawAt(cameraA,1.30f)==1); // true coarsening threshold
-    assert(drawAt(cameraA,.94f)==1); // true refinement threshold
-    assert(drawAt(cameraA,.70f)==2);
-    assert(staged.stats().hysteresisTransitions>=2);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,.95f)==2);
+    AIVERSE_TEST_CHECK(cameraA.states.size()==1);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==2);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,.99f)==2);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,1.30f)==1); // true coarsening threshold
+    AIVERSE_TEST_CHECK(drawAt(cameraA,.94f)==1); // true refinement threshold
+    AIVERSE_TEST_CHECK(drawAt(cameraA,.70f)==2);
+    AIVERSE_TEST_CHECK(staged.stats().hysteresisTransitions>=2);
 
     // Independent scene instance with same source and pass: cold-start
     // selects coarse despite camera A remaining fine.
-    assert(drawAt(cameraB,1.08f)==1);
-    assert(drawAt(cameraA,1.08f)==2);
+    AIVERSE_TEST_CHECK(drawAt(cameraB,1.08f)==1);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==2);
     const auto snapshot=cameraA.states;
     const auto previousAlias=alias.meshes[0].primitives.size();
 
     // Mid-epoch RHI/source loss is transactional: last alias and history
     // are unchanged, so no spurious next-frame LOD oscillation.
     dev.healthy_=false;
-    assert(!staged.prepareModel(mat4::identity(),{pass},false,
+    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{pass},false,
         alias,&error,&cameraA,.2f));
-    assert(alias.meshes[0].primitives.size()==previousAlias);
-    assert(cameraA.states==snapshot);
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==previousAlias);
+    AIVERSE_TEST_CHECK(cameraA.states==snapshot);
     dev.healthy_=true;
 
     // A different pass count (main+sun) creates independent camera slots;
     // force-finest reflection resets all retained view histories.
-    assert(staged.prepareModel(mat4::identity(),{pass,pass},false,
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass,pass},false,
         alias,&error,&cameraA,.2f));
-    assert(cameraA.passCount==2 && cameraA.states.size()==2);
-    assert(staged.prepareModel(mat4::identity(),{},true,alias,
+    AIVERSE_TEST_CHECK(cameraA.passCount==2 && cameraA.states.size()==2);
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,alias,
         &error,&cameraA,.2f));
-    assert(cameraA.states.empty() && cameraA.source==nullptr);
-    assert(drawAt(cameraA,1.08f)==1); // reset -> true cold start
+    AIVERSE_TEST_CHECK(cameraA.states.empty() && cameraA.source==nullptr);
+    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==1); // reset -> true cold start
 
     // Old direct API remains zero-hysteresis even with a history supplied;
     // disabling the feature invalidates temporal state.
     pass.errorThresholdPixels=errorPixels*.99f;
-    assert(staged.prepareModel(mat4::identity(),{pass},false,
+    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
         alias,&error,&cameraA,0.f));
-    assert(alias.meshes[0].primitives.size()==2);
-    assert(cameraA.states.empty());
+    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    AIVERSE_TEST_CHECK(cameraA.states.empty());
     alias=Model{};
     staged.shutdown(dev);
     dev.destroyBuffer(original.vb);
     dev.destroyBuffer(original.ib);
-    assert(dev.data_.empty());
+    AIVERSE_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamingFrameTelemetryDelta() {
@@ -567,24 +607,112 @@ static void testStreamingFrameTelemetryDelta() {
     after.deferredDemands=6;
     after.failedUploads=3;
     auto delta=indexResidencyFrameDelta(before,after);
-    assert(delta.gpuTransferBytes==32 && delta.uploadedBytes==0);
-    assert(delta.promotions==0 && delta.evictions==0);
-    assert(delta.deferredDemands==2 && delta.failedUploads==1);
+    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==32 && delta.uploadedBytes==0);
+    AIVERSE_TEST_CHECK(delta.promotions==0 && delta.evictions==0);
+    AIVERSE_TEST_CHECK(delta.deferredDemands==2 && delta.failedUploads==1);
     const auto unchanged=indexResidencyFrameDelta(after,after);
-    assert(unchanged.gpuTransferBytes==0 && unchanged.failedUploads==0);
+    AIVERSE_TEST_CHECK(unchanged.gpuTransferBytes==0 && unchanged.failedUploads==0);
     IndexResidencyStats reset{};
     delta=indexResidencyFrameDelta(after,reset);
-    assert(delta.gpuTransferBytes==0 && delta.evictions==0);
+    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==0 && delta.evictions==0);
     reset.gpuTransferBytes=300;
     reset.uploadedBytes=100;
     reset.uploads=5;
     reset.evictions=2;
     delta=indexResidencyFrameDelta(after,reset);
-    assert(delta.gpuTransferBytes==148 && delta.uploadedBytes==20);
-    assert(delta.promotions==2 && delta.evictions==1);
+    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==148 && delta.uploadedBytes==20);
+    AIVERSE_TEST_CHECK(delta.promotions==2 && delta.evictions==1);
 }
 
+static void testPortableReliefProvenance(){
+    Recorder dev(gfx::Backend::Metal,false),foreign(gfx::Backend::Metal,false);
+    auto source=std::make_unique<Model>(makeModel());
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=source->vertices.size()*sizeof(ModelVertex);bd.data=source->vertices.data();
+    source->vb=dev.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=source->indices.size()*sizeof(uint32_t);bd.data=source->indices.data();
+    source->ib=dev.createBuffer(bd);
+    auto& mat=source->materials[0];mat.normalTex=0;mat.macroDerivedHeightTex=1;
+    mat.macro.mode=macro::MaterialMode::Normal;mat.macro.maxDetail=2;
+    auto pixels=std::make_shared<const std::vector<uint8_t>>(16,128);
+    source->images.resize(2);auto& normal=source->images[0];auto& height=source->images[1];
+    normal.width=normal.height=height.width=height.height=2;
+    normal.tex={101};height.tex={102};normal.sourcePixelGeneration=pixels;height.nearest=true;
+    height.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        normal.sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,mat.macro.tileMetresV,mat.macro.maxDisplacementMetres});
+    const auto asset=makeAsset();PortableSource portable;std::string error;
+    const PortablePassView pass{mat4::identity(),128,128,true,1000.f};Model alias;
+    AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,alias,&error));
+    AIVERSE_TEST_CHECK(macro::resolvedHeightReliefTexture(alias,mat,&dev).id==102);
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,mat,&foreign).valid());
+    Model fake;fake.images=alias.images;
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(fake,mat,&dev).valid());
+    Model changed=alias;changed.images[1].width=3;
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(changed,mat,&dev).valid());
+    // Source copies cannot keep the original address epoch alive.
+    Model copy=*source;const auto savedMat=mat;
+    AIVERSE_TEST_CHECK(!copy.hasPortableImageAlias());
+    const auto retainedProof=alias.portableImageAliasProof.lock();
+    AIVERSE_TEST_CHECK(retainedProof&&retainedProof->source(&dev)==source.get());
+    portable.shutdown(dev);
+    AIVERSE_TEST_CHECK(!retainedProof->source(&dev));
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,savedMat,&dev).valid());
+    AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    Model current;AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    AIVERSE_TEST_CHECK(macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    source->markMaterialChanged();AIVERSE_TEST_CHECK(!portable.validFor(*source));
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    portable.shutdown(dev);AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    // Diagnostic CPU-only source destruction: manually retire the fake RHI
+    // buffers after sidecar shutdown; do not draw from an invalid source.
+    const auto vb=source->vb,ib=source->ib;source.reset();
+    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    AIVERSE_TEST_CHECK(!portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    portable.shutdown(dev);dev.destroyBuffer(vb);dev.destroyBuffer(ib);
+    AIVERSE_TEST_CHECK(dev.data_.empty());
+}
+
+static void testCompactedCasterCapture(){
+    Recorder dev(gfx::Backend::Metal,false);
+    Model source=makeModel();auto asset=makeAsset();
+    gfx::BufferDesc desc{};desc.type=gfx::BufferType::Vertex;
+    desc.size=source.vertices.size()*sizeof(ModelVertex);desc.data=source.vertices.data();
+    source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
+    desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
+    source.ib=dev.createBuffer(desc);
+    PortableSource staged;staged.setCompactSelection(true);
+    std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+    AIVERSE_TEST_CHECK(staged.compactSelection());
+    // The compressed immutable store is the actual compact upload source.
+    asset.primitives[0].geometry.indices.clear();
+    PortableCompactBuffer compact;
+    PortableCpuIndexCapture captured;
+    Model alias;
+    const PortablePassView fine{mat4::identity(),800,600,true,.01f};
+    const auto world=mat4::translate({1,0,0});
+    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    AIVERSE_TEST_CHECK(captured.valid()&&captured.indexCount()==6&&compact.uploads==1);
+    const auto idx=staged.capturedCpuIndices(alias,world,captured,0,0);
+    AIVERSE_TEST_CHECK(idx.size()==6&&idx[0]==0&&idx[4]==3);
+    std::vector<GeometryClipmapLumaSceneCaster> casters;
+    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,world,captured,casters,2)&&casters.size()==2);
+    AIVERSE_TEST_CHECK(staged.capturedCpuVertices(alias,mat4::identity(),captured).empty());
+    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    AIVERSE_TEST_CHECK(captured.valid()&&compact.uploads==1&&compact.reuses==1);
+    // Deliberately invalidate the exact comparison despite same signature.
+    compact.verifiedCpuIndices[0]=3;
+    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    AIVERSE_TEST_CHECK(captured.valid()&&compact.uploads==2);
+    PortableCpuIndexCapture tooSmall(3);
+    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&tooSmall));
+    AIVERSE_TEST_CHECK(!tooSmall.valid()&&staged.capturedCpuVertices(alias,world,captured).empty());
+    alias=Model{};compact.release(dev);staged.shutdown(dev);
+    dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
+    AIVERSE_TEST_CHECK(dev.data_.empty());
+}
 int main(){
+    testCompactedCasterCapture();
+    testPortableReliefProvenance();
     testStreamingFrameTelemetryDelta();
     testStreamedTemporalDemands();
     testPortableTemporalHysteresis(gfx::Backend::Metal);

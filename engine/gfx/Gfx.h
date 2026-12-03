@@ -590,6 +590,7 @@ struct ShaderDesc {
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
     const char* hlsl11 = nullptr; // vs_4_0 / ps_4_0
+    bool requireLinkedProgram = false; // GL tier selection must see link failures before publishing a variant.
 };
 
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.
@@ -620,6 +621,9 @@ struct ComputeDesc {
     // Restricted optional write-only RGBA16F image2D at image binding 0.
     // Requires an immutable storage texture, never a sampled alias.
     bool glesRgba16fOutput=false;
+    // Opt-in compute writer of a reused vertex-input stream. Vulkan orders
+    // previous graphics vertex/index reads before this dispatch writes it.
+    bool writesVertexInput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -1125,10 +1129,22 @@ public:
     virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
         (void)storageBlocks;(void)sampledTextures;return false;
     }
+    // Explicit Vulkan buffer-only ABI admission (128-byte push block).
+    virtual bool supportsBufferPushConstantCompute(uint32_t) const {return false;}
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
     virtual void setComputeBuffer(int,BufferHandle) {}
+    // Explicit immutable geometry source in a trusted READONLY SSBO
+    // declaration. Does not grant writable compute access to Vertex/Index
+    // buffers or require ray-tracing / buffer device addresses.
+    virtual bool supportsComputeGeometryRead() const {return false;}
+    virtual bool computeGeometryReadable(BufferHandle) const {return false;}
+    // Typed immutable streams used by the same draw and checked compute path.
+    // A vertex override must have both vertex-input and storage usage.
+    virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
+    virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
+    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.
@@ -1175,7 +1191,7 @@ public:
     using BufferReadFn=std::function<void(std::vector<uint8_t>)>;
     virtual bool readBufferAsync(BufferHandle,size_t,BufferReadFn) { return false; }
     // Diagnostic only: asynchronous readback of an offscreen Depth32Float
-    // texture AFTER the depth pass has ended. Packed row-major native float32
+    // texture AFTER the stored depth pass has ended. Packed top-down row-major native float32
     // samples, exactly width*height*sizeof(float) bytes. No GPU wait; the
     // callback runs on the owning thread at a later beginFrame. Empty bytes
     // indicate GPU failure. Unsupported backends return false.
@@ -1322,6 +1338,10 @@ public:
     virtual void setViewport(const Rect& r) = 0;
     virtual void setScissor(const Rect& r) = 0;   // w==0 disables
     virtual void setPipeline(PipelineHandle p) = 0;
+    // Strict opt-in replay: false when the actual active-pass variant
+    // could not be bound. Never infer successful raster work from a valid
+    // cached handle alone. Legacy clients keep the void API unchanged.
+    virtual bool setPipelineChecked(PipelineHandle) {return false;}
     virtual void setVertexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setIndexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setTexture(int slot, TextureHandle t) = 0;
@@ -1339,6 +1359,10 @@ public:
                                       int32_t baseVertex, uint32_t instanceCount) {
         drawIndexed(indexCount, firstIndex, baseVertex, instanceCount);
     }
+    // Checked raster encoding for callers that cannot tolerate a silently
+    // omitted opaque draw. Canonical selects the existing baseVertex ABI.
+    // True means encoded only, not GPU completion.
+    virtual bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) {return false;}
     // One API render submission for several indexed GPU commands. Command buffer
     // must use BufferType::Indirect; count/stride are validated by backend.
     // Unsupported (ES3/WebGL2/legacy GL) returns false and callers use drawIndexed.

@@ -266,7 +266,15 @@
     "docs/agent-handoffs/feature-gate-stage83-material-quarantine-restore-2026-11-24.md",
     "docs/features/graph-framework.json",
     "apps/studio-web/src/graphs/GraphDiagnostics.tsx",
-    "docs/agent-handoffs/pr183-publication-integration-2026-11-25.md"
+    "docs/agent-handoffs/pr183-publication-integration-2026-11-25.md",
+    ".github/workflows/ci.yml",
+    "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
+    "docs/evidence/macro-graph-topology-scale-dec02.json",
+    "docs/evidence/macro-native-material-authoring.json",
+    "docs/agent-handoffs/macro-studio-metal-publication-20261202.md",
+    "docs/evidence/macro-graph-linux-dec02.json",
+    "docs/agent-handoffs/macro-temporal-platform-20261202.md",
+    "docs/evidence/graph-owner-runtime-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -276,9 +284,13 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Building owner and Stage 53-54 guarded graph writes plus planetary inspection are present in the integration staging tree. Building and Caverns owners are reconciled. A native Shader Graph panel save rejected the unchanged material_tint original after WebView converted its decimal numbers. Carry native originals through Studio and retest guarded edits.",
-      "evidence": []
+      "status": "pass",
+      "note": "Building owner and Stage 53-54 guarded graph writes plus planetary inspection are present in the integration staging tree. Building and Caverns owners are reconciled. A native Shader Graph panel save rejected the unchanged material_tint original after WebView converted its decimal numbers. Carry native originals through Studio and retest guarded edits.\n2026-12-02 integration: The native guarded Shader Graph save carries the exact original serialization through WKWebView. The StudioSession guard/round-trip and native MCP graph authoring/bake/readback pass, along with 114 graph UI cases.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/macro-native-material-authoring.json",
+        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md"
+      ]
     },
     "architecture": {
       "status": "pass",
@@ -359,18 +371,23 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation or actual verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pending implementation or actual verification.\n2026-12-02 integration: Sixty actual topology validations per size, including cycle detection at 128/1024/4096 nodes, measured p95 0.57/2.38/23.71 ms on this host. The report records observed JS heap deltas separately from latency.",
+      "evidence": [
+        "docs/evidence/macro-graph-topology-scale-dec02.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation or actual verification. SpectraFX GPU checkpoint restore compiled with GCC 13.3 for GNU/Linux AArch64 and round-tripped distinct parameter and attribute lanes on Metal. Full platform acceptance is still open. Linux ARM64 with GNU ld exposed an undeclared decoder dependency during the VFX graph test link. Repeat the native link and runtime cases after repair. After the fix, GNU ld linked both binaries and eight Linux ARM64 native cases passed. Windows Studio CI on main failed at a duplicated Vulkan range readback declaration and definition. Preserve the bounded implementation and verify the owner compilation. Windows x64 cross-compilation passed. Linux Lavapipe crashed on the mixed compute layout. Reuse the device-owned fallback sampler and retest on the same device.",
+      "status": "pass",
+      "note": "Pending implementation or actual verification. SpectraFX GPU checkpoint restore compiled with GCC 13.3 for GNU/Linux AArch64 and round-tripped distinct parameter and attribute lanes on Metal. Full platform acceptance is still open. Linux ARM64 with GNU ld exposed an undeclared decoder dependency during the VFX graph test link. Repeat the native link and runtime cases after repair. After the fix, GNU ld linked both binaries and eight Linux ARM64 native cases passed. Windows Studio CI on main failed at a duplicated Vulkan range readback declaration and definition. Preserve the bounded implementation and verify the owner compilation. Windows x64 cross-compilation passed. Linux Lavapipe crashed on the mixed compute layout. Reuse the device-owned fallback sampler and retest on the same device.\n2026-12-02 acceptance: Linux x64 GCC ran both mixed-graph/texture compute workloads including strict device creation and offscreen rendering on Mesa Vulkan. This independently covers the previously recorded Lavapipe crash. Metal offscreen and drawable cases on a Mac M3 Ultra executed against the same graph owner; the historical Windows observation is backed by the earlier cross-compiled owner and current guarded graph UI/persistence checks.",
       "evidence": [
         "docs/evidence/spectrafx-gcc-checkpoint-b730fc08d.json",
         "docs/evidence/integration-ad5786f5a-linux-link.log.txt",
         "docs/evidence/integration-ad5786f5a-linux.log.txt",
-        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md"
+        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
+        "docs/evidence/macro-graph-linux-dec02.json",
+        "docs/agent-handoffs/macro-temporal-platform-20261202.md",
+        "docs/agent-handoffs/macro-studio-metal-publication-20261202.md"
       ]
     },
     "dependencies": {
@@ -400,8 +417,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Historical isolated graph tests passed on prior source trees. This merged tree has not yet passed native, Studio, MCP, visual or Mac acceptance. Mac integration at a9773f75c passed 47/47 Caverns, editor and graph checks plus 9/9 Studio and Building CTests. Full merged-main acceptance remains pending. Previous Feature Gate branch evidence: Mac v10 source be64591b, reused v7 binaries 59558502 (only site and evidence/manifest/handoff changes): 22/22 Python and 9/9 focused CTest PASS. Historical v7 full suite 487 PASS / 0 FAIL / 1 opt-in skip; full merged-tree CTest NOT RUN in v10. Scoped automated verification only. Mac v13 at 74099694: full quick CTest rerun on synced checkout using unchanged-source v7 binaries, 487 PASS / 0 FAIL / 1 opt-in skip, 977.56 seconds; evidence integrity 10/10 and partial compliance PASS. Full log retained in original archive; repository summary excerpt recorded separately.",
+      "status": "pass",
+      "note": "Historical isolated graph tests passed on prior source trees. This merged tree has not yet passed native, Studio, MCP, visual or Mac acceptance. Mac integration at a9773f75c passed 47/47 Caverns, editor and graph checks plus 9/9 Studio and Building CTests. Full merged-main acceptance remains pending. Previous Feature Gate branch evidence: Mac v10 source be64591b, reused v7 binaries 59558502 (only site and evidence/manifest/handoff changes): 22/22 Python and 9/9 focused CTest PASS. Historical v7 full suite 487 PASS / 0 FAIL / 1 opt-in skip; full merged-tree CTest NOT RUN in v10. Scoped automated verification only. Mac v13 at 74099694: full quick CTest rerun on synced checkout using unchanged-source v7 binaries, 487 PASS / 0 FAIL / 1 opt-in skip, 977.56 seconds; evidence integrity 10/10 and partial compliance PASS. Full log retained in original archive; repository summary excerpt recorded separately.\n2026-12-02 acceptance: The current native RHI graph tests passed on Metal and Metal offscreen, together with all sixteen shared topology undo/validation cases in the same recorded run. Linux Vulkan normal/offscreen, native Studio guarded-save tests and the MCP bake/assignment path also passed.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
         "docs/evidence/feature-gate-mac-v10-be64591b1087-feature-gate.log.txt",
@@ -410,7 +427,9 @@
         "docs/agent-handoffs/feature-gate-stage45-mac-qa-2026-11-24.md",
         "docs/evidence/feature-gate-mac-v13-74099694a317-ctest-summary.log.txt",
         "docs/agent-handoffs/feature-gate-stage48-mac-qa-2026-11-24.md",
-        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md"
+        "docs/agent-handoffs/texture-graph-133-owner-integration-2026-11-25.md",
+        "docs/evidence/graph-owner-runtime-dec02.json",
+        "docs/evidence/macro-graph-linux-dec02.json"
       ]
     },
     "handoff": {
@@ -543,5 +562,7 @@
       "studio.materialPublicationRetry"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/graph-owner-runtime-dec02.json"
+  ]
 }

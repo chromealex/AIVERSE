@@ -55,6 +55,7 @@ struct CaveBatchSpec {
     size_t maxVertices=2000000;
     bool enableStrata=false;
     CaveStrataPaging paging{};
+    bool retainLumaCasterGeometry=false; // opt-in before actual source upload
 };
 struct CaveBatchPrepared {
     Json manifest;
@@ -116,6 +117,8 @@ inline CaveBatchPrepared prepareCaveBatch(
     hlod.set("enabled",Json::fromBool(false));
     out.manifest=Json::object();
     out.manifest.set("version",Json::number(int64_t(1)));
+    if(options.retainLumaCasterGeometry)
+        out.manifest.set("retainLumaCasterGeometry",Json::fromBool(true));
     out.manifest.set("instances",std::move(instances));
     out.manifest.set("strata",std::move(strata));
     out.manifest.set("hlod",std::move(hlod));

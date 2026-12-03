@@ -1,0 +1,149 @@
+{
+  "starters": [
+    "macro_leaf",
+    "macro_grass",
+    "macro_bark",
+    "macro_wood",
+    "macro_sand",
+    "macro_stone",
+    "macro_brushed_metal",
+    "macro_fabric"
+  ],
+  "materialTileMetres": [
+    0.009,
+    0.012
+  ],
+  "assignment": {
+    "Turret": "qa_cone_scale"
+  },
+  "bakedMaterial": {
+    "base": "qa_cone_scale",
+    "normalMap": "content/textures/qa_bark_graph/normal.png",
+    "aiverseMacro": {
+      "version": 1,
+      "mode": "normalHeight",
+      "maxDetail": 2,
+      "tileMetres": [
+        0.03999999910593033,
+        0.03999999910593033
+      ],
+      "maxDisplacementMetres": 0.003000000026077032,
+      "heightTexture": "content/textures/qa_bark_graph/height.png"
+    },
+    "normalScale": 1
+  }
+}
+TAP version 13
+# Subtest: PBR field metadata exactly matches native allowlist
+ok 1 - PBR field metadata exactly matches native allowlist
+  ---
+  duration_ms: 6.055417
+  type: 'test'
+  ...
+# Subtest: draft values override material without mutating source
+ok 2 - draft values override material without mutating source
+  ---
+  duration_ms: 0.344459
+  type: 'test'
+  ...
+# Subtest: invalid library entries are excluded
+ok 3 - invalid library entries are excluded
+  ---
+  duration_ms: 9.853667
+  type: 'test'
+  ...
+# Subtest: color swatch clamps invalid channels
+ok 4 - color swatch clamps invalid channels
+  ---
+  duration_ms: 0.174
+  type: 'test'
+  ...
+# Subtest: patch output strips unsupported fields
+ok 5 - patch output strips unsupported fields
+  ---
+  duration_ms: 0.196125
+  type: 'test'
+  ...
+# Subtest: creation preset registry stays within native whitelist
+ok 6 - creation preset registry stays within native whitelist
+  ---
+  duration_ms: 0.049541
+  type: 'test'
+  ...
+# Subtest: receiver shadow diffusion defaults to zero and survives authoring patches
+ok 7 - receiver shadow diffusion defaults to zero and survives authoring patches
+  ---
+  duration_ms: 0.235625
+  type: 'test'
+  ...
+# Subtest: subsurface controls default off and retain linear RGB
+ok 8 - subsurface controls default off and retain linear RGB
+  ---
+  duration_ms: 0.643625
+  type: 'test'
+  ...
+# Subtest: texture reference slots share typed asset picker and have string defaults
+ok 9 - texture reference slots share typed asset picker and have string defaults
+  ---
+  duration_ms: 0.855416
+  type: 'test'
+  ...
+# Subtest: thin transmission remains independent of the SSS draft
+ok 10 - thin transmission remains independent of the SSS draft
+  ---
+  duration_ms: 0.494167
+  type: 'test'
+  ...
+# Subtest: additive material modes can be selected and retained in a draft
+ok 11 - additive material modes can be selected and retained in a draft
+  ---
+  duration_ms: 0.283167
+  type: 'test'
+  ...
+# Subtest: universal subsurface block: preset list and nested field reads
+ok 12 - universal subsurface block: preset list and nested field reads
+  ---
+  duration_ms: 0.874
+  type: 'test'
+  ...
+# Subtest: MACRO is off by default and has grouped conditional fields
+ok 13 - MACRO is off by default and has grouped conditional fields
+  ---
+  duration_ms: 3.125833
+  type: 'test'
+  ...
+# Subtest: MACRO preserves exact uint64 seed and nearest inherited block
+ok 14 - MACRO preserves exact uint64 seed and nearest inherited block
+  ---
+  duration_ms: 0.358958
+  type: 'test'
+  ...
+# Subtest: MACRO mode changes remove only incompatible pending height reference
+ok 15 - MACRO mode changes remove only incompatible pending height reference
+  ---
+  duration_ms: 0.088709
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 215.202958
+Coast export, shoreline, island extent and forest budget OK
+Moss geometry, grounding, determinism and tier budgets [81806, 17330, 1064]
+Traceback (most recent call last):
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/verify_arbor_moss.py", line 85, in <module>
+    check_cook(args.oak)
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/verify_arbor_moss.py", line 57, in check_cook
+    report = export_oak(folder)
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/museum_oak.py", line 50, in export_oak
+    return export_tree(directory, "oak")
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/museum_oak.py", line 62, in export_tree
+    directory.mkdir(parents=True, exist_ok=True)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py", line 1175, in mkdir
+    self._accessor.mkdir(self, mode)
+FileExistsError: [Errno 17] File exists: '/Volumes/KINGSTON/AIVERSE-builds/aiv292/scene299/oak/oak.gltf'

@@ -1,0 +1,23 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/pr274-crystals-20261202-make
+Test project /Volumes/KINGSTON/AIVERSE-builds/pr274-crystals-20261202-make
+    Start  33: macro_appearance_shaders
+1/4 Test  #33: macro_appearance_shaders .........   Passed    0.74 sec
+    Start  34: macro_analytic
+2/4 Test  #34: macro_analytic ...................   Passed    0.37 sec
+    Start 357: spectrafx_contract
+3/4 Test #357: spectrafx_contract ...............   Passed    0.04 sec
+    Start 362: spectrafx_metal_rhi
+4/4 Test #362: spectrafx_metal_rhi ..............   Passed    0.79 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+CPU           =   1.11 sec*proc (2 tests)
+MACRO         =   1.11 sec*proc (2 tests)
+MetalGPU      =   0.79 sec*proc (1 test)
+RHI           =   0.79 sec*proc (1 test)
+Renderer3D    =   1.11 sec*proc (2 tests)
+SHADERS       =   1.11 sec*proc (2 tests)
+SpectraFX     =   0.83 sec*proc (2 tests)
+
+Total Test time (real) =   1.98 sec

@@ -1,0 +1,51 @@
+{
+  "protocol": "Metal M3 Ultra, Mac renderbench full profile, Performance, day frozen 15s, 25 warmup. Continuous 36 s camera track at 60 samples/s including endpoint. PRISMA 960x540 to 1920x1080. GPU command buffer timings, not display FPS.",
+  "focusedRibbonCountHistogram": {
+    "0": 337,
+    "1": 2,
+    "2": 745,
+    "3": 1077
+  },
+  "gpuMs": {
+    "p50_p95_p99_ms": [
+      5.768,
+      15.028,
+      18.09
+    ],
+    "over16_67ms": 57
+  },
+  "cpuFrameMs": {
+    "p50_p95_p99_ms": [
+      1.332,
+      1.776,
+      3.038
+    ],
+    "over16_67ms": 1
+  },
+  "captures": {
+    "control": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "height": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "protocol": "1440x810 HDR, static day, 8 warmup 30 samples, eye (-3.78,.532,.694) target (-3.451,.323,.731), 28 degrees. Top control uses residual normals and a level 1 cap, bottom uses 64px full slopes, height tracing and local cavity occlusion."
+  },
+  "soilBytes": {
+    "soil-relief.bin": 9129208,
+    "soil-relief.gltf": 6893,
+    "soil_albedo.png": 401149,
+    "soil_base_height.png": 7523,
+    "soil_base_normal.png": 8194,
+    "soil_height.png": 212471,
+    "soil_normal.png": 502459,
+    "soil_orm.png": 436803,
+    "soil_transition_normal.png": 614763
+  }
+}
