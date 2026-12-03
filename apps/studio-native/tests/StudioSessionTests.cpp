@@ -644,6 +644,25 @@ void agentScopedHistoryContract(){
     deletion.set("confirmed",Json::fromBool(true));
     const auto deleted=agent("studio_asset_delete",deletion);
     AIVERSE_TEST_CHECK(!deleted.has("error")&&deleted.getBool("historyRecorded")&&!fs::exists(root/"content"/"AgentFolder"));
+    // Navigate the same deletion through the shared owner history and verify both sides on disk.
+    const auto deletedOwner=agent("studio_owner_history",recovery);
+    Json assetStep=recovery;
+    assetStep.set("scope",Json::string("assets"));
+    assetStep.set("expectedVersion",deletedOwner["assets"]["version"]);
+    assetStep.set("direction",Json::string("undo"));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).has("error"));
+    AIVERSE_TEST_CHECK(!fs::exists(root/"content"/"AgentFolder"));
+    assetStep.set("confirmed",Json::fromBool(true));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).getBool("ok"));
+    AIVERSE_TEST_CHECK(fs::exists(root/"content"/"AgentFolder"));
+    const auto undoneOwner=agent("studio_owner_history",recovery);
+    AIVERSE_TEST_CHECK(undoneOwner.getStr("ownerVersion")!=deletedOwner.getStr("ownerVersion"));
+    assetStep.set("direction",Json::string("redo"));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).has("error"));
+    AIVERSE_TEST_CHECK(fs::exists(root/"content"/"AgentFolder"));
+    assetStep.set("expectedVersion",undoneOwner["assets"]["version"]);
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).getBool("ok"));
+    AIVERSE_TEST_CHECK(!fs::exists(root/"content"/"AgentFolder"));
     Json restore=recovery;restore.set("id",Json::string(fs::path(deleted.getStr("backup")).parent_path().filename().string()));
     const auto restoreReview=agent("studio_asset_trash_restore_review",restore);
     AIVERSE_TEST_CHECK(!restoreReview.has("error")&&!restoreReview.getStr("token").empty());

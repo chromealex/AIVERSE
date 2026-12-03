@@ -1,0 +1,52 @@
+{
+  "id": "2026-12-03-gameplay-construction-preview",
+  "date": "2026-12-03",
+  "system": "gameplay",
+  "status": "done",
+  "branch": "main",
+  "commit": "d39fc52e2612e0f8339c2740674e94061415a63a",
+  "author": null,
+  "title": "Как проверить место для постройки",
+  "titleEn": "Checking a building site",
+  "summary": "Силуэт здания и команда строительства используют одни и те же клетки. Даже у дома шириной в две клетки фундамент останется там, где вы его видели.",
+  "summaryEn": "The preview and the build command use the same cells. Even a two-cell-wide house stays where you saw its footprint.",
+  "body": [
+    "В демо выберите строителя и нажмите Cottage или Workshop. У дома основание занимает четыре клетки, у мастерской шесть. Проведите курсором от пруда к свободной площадке и щёлкните, когда подсветка станет зелёной.",
+    "Если до начала строительства кто-то успеет занять площадку, игра отклонит команду. Постройка не сместится на соседние клетки."
+  ],
+  "bodyEn": [
+    "In the demo, select the builder and choose Cottage or Workshop. The cottage covers four cells and the workshop covers six. Move from the pond to open ground and click when the highlight turns green.",
+    "The game checks the site again when construction starts. If it is already occupied, the order fails and the building will not move to a nearby spot."
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg",
+      "caption": "Свободное место слева от ратуши подсвечено зелёным. Сцена Valley на Mac.",
+      "captionEn": "Green cells mark an available site to the left of the town hall in Valley on Mac."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-gameplay-construction-preview/cold-water.jpg",
+      "caption": "Красные клетки над прудом показывают, где дом построить нельзя.",
+      "captionEn": "Red cells show where the pond prevents construction."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-gameplay-construction-preview/repeat-built.jpg",
+      "caption": "Строитель возводит мастерскую на выбранных шести клетках.",
+      "captionEn": "The builder starts a workshop on the six selected cells."
+    }
+  ],
+  "links": [
+    {
+      "title": "Play Web",
+      "href": "https://chromealex.github.io/AIVERSE/demos/construction-preview/?map=0"
+    },
+    {
+      "title": "Source",
+      "href": "demos/construction-preview/README.md"
+    }
+  ],
+  "verified": "Проверены оба размера фундамента, вода и занятые клетки.",
+  "verifiedEn": "Both footprint sizes, water and occupied cells were checked.",
+  "limits": "Звук в демо отключён.",
+  "limitsEn": "Audio is disabled in the demo."
+}
