@@ -276,3 +276,6 @@ Windows MinGW job 144503122319 found the same GCC 13 optional copy warning in en
 ### Atlas change and route verification
 0c80231ec744e4de05c929b491bb7eb77b753d67 changes engine/render/TerrainControlMapRhi.h. Cross-compiled tests/terrain_control_map_test.cpp and tests/geometry_clipmap_gpu_test.cpp as optimized MinGW GCC 16.2 objects with CI warnings as errors. Clang CPU terrain/atlas test passed, as did strict syntax checks for clipmap and STRATA Vulkan. GCC 13 on GitHub is still pending.
 b597d28f999a6788b3ab9794ffff8fb2372331f3 records docs/evidence/pr299-route-platform.json on 2849e6cad before the Linux entry and atlas fixes. Browser restoration and repeat, site, authoring and platform probes passed. Revalidate the new source including the two fixes, physical Metal, Mac quick and the hosted builds.
+
+### Opt-in Metal validation
+21910a1fd0f7eebcfebabb0eb9c030e1eeeb5668 records docs/evidence/pr299-fixed-metal.json and its log. The nine opt-in tests, including pooled CPU commands, GPU ICB and gallery, passed. Return to the default configuration for the complete Mac quick suite.
