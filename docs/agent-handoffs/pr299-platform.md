@@ -6,3 +6,5 @@ At b4d265329 the unchanged browser run again restored a context before first loa
 
 ### View lifetime fix
 81586c3c07436bb9039fd3e1a1fe6aaa4b7cdb6f changes engine/view/game/GameView.cpp, engine/platform/web/PlatformWeb.cpp and tests/deferred_loading.cpp. The diagnostic exception was GameView rejecting a new device after successful teardown. Keep both the live-owner and idle-failure refusal, then release the view lease and pointer at the end of shutdown. Storage completing during context loss now defers initialization. git diff --check passed. Next run the two-device native test and WebGL loss and restoration.
+
+The 1210abb5b build again observed an unsolicited loss before the first map frame (docs/evidence/pr299-web-lifetime.json). Recording the initial generation separately showed successful recovery after a second, deliberate loss and a reload. The console still contained 228 invalid deletes, so this attempt is not accepted. Next require balanced loss and restore events, exactly one additional forced restoration and renewed terrain draws, with INVALID_OPERATION included as a hard failure.
