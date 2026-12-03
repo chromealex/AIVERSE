@@ -34,7 +34,7 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 
 int main(){
     // Every optional graph/VT texture has a lower ID than the far cascade.
-    const std::string modelSource=shaders::kLitMSL;
+    const std::string modelSource=shaders::kModelMSL;
     const auto argsBegin=modelSource.find("struct IcbPbrTextures {");
     const auto argsEnd=modelSource.find("};",argsBegin);
     AIVERSE_TEST_CHECK(argsBegin!=std::string::npos&&argsEnd!=std::string::npos);
