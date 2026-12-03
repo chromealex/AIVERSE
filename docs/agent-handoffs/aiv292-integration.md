@@ -282,3 +282,6 @@ b597d28f999a6788b3ab9794ffff8fb2372331f3 records docs/evidence/pr299-route-platf
 
 ### Standard Mac suite
 7df451b9bf7c6ce407509fe3dfb7100e4ad1ee00 records docs/evidence/pr299-fixed-mac.json and .log.txt. Command ./run-tests.sh --quick --build-dir "$B/all-tests" --jobs 8 --ctest-jobs 4 on the integrated source. See recorded skip list. Next recheck the owner cases and merged manifests.
+
+### Repeated owner tests before sync
+478067d54703f54c3be00478dcdde71c29103c2e records docs/evidence/pr299-fixed-owners.json and log. Repeated forest and vegetation tests, focused owner suite and native receiver passed. Repeat with upstream changes.
