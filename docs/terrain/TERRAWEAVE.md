@@ -1,8 +1,7 @@
 # TerraWeave — procedural terrain, biomes and vegetation (AIVERSE)
 
-Status (2026-11-19): **Core + Arbor/Flora, Horizon HLOD, async forest/terrain scene adapters, authored near/far Q16 stitching and Stage 22 diagnostics implemented in source**. GPU, editor, integration and performance verification remain pending; see the Draft PR and handoff for exact test status.
+Status (2026-11-19): **Core + Arbor/Flora, Horizon HLOD, async forest/terrain scene adapters, authored near/far Q16 stitching and Stage 22 diagnostics implemented in source**. <!-- internal:start -->GPU, editor, integration and performance verification remain pending; see the Draft PR and handoff for exact test status.<!-- internal:end -->
 Implementation: `engine/world/TerraWeave.h`. Test: `tests/terraweave_test.cpp`.
-Handoff: `docs/terrain/AGENT_HANDOFF.md`.
 
 ## Relationship to existing terrain
 
@@ -116,8 +115,8 @@ The test covers adjacent tile edges, negative tile coordinates, stable seed,
 partition-independent foliage, prototype input reordering, world exclusions,
 invalid configs and worker-thread purity.
 
-When terrain is mapped into the sim, also run the existing full determinism,
-headless, replay and editor view suites per `AGENTS.md`.
+<!-- internal:start -->When terrain is mapped into the sim, also run the existing full determinism,
+headless, replay and editor view suites per `AGENTS.md`.<!-- internal:end -->
 
 ## Future subsystem names
 
@@ -130,7 +129,7 @@ headless, replay and editor view suites per `AGENTS.md`.
 - **TerraWeave Eco**: growth, wind, seasons, harvesting and gameplay systems.
 - **TerraWeave Stream**: bounded streaming residency, chunk jobs and persistence.
 
-See the handoff file for exact priorities and integration hazards.
+<!-- internal:start -->See the handoff file for exact priorities and integration hazards.<!-- internal:end -->
 
 ## Stage 2a: Arbor procedural tree geometry
 
@@ -176,8 +175,8 @@ renderer adapter and not in lockstep ECS simulation.
 Test source: `tests/terraweave_arbor_test.cpp`. CTest name:
 `terraweave_arbor`. Check seeded determinism, all crown archetypes, branch
 parent validity, LOD topology, independent parallel evaluation, render geometry
-index validity, and invalid profiles. Compilation/CTest results are tracked
-in `docs/terrain/AGENT_HANDOFF.md`.
+index validity, and invalid profiles. <!-- internal:start -->Compilation/CTest results are tracked
+in `docs/terrain/AGENT_HANDOFF.md`.<!-- internal:end -->
 
 
 ## Stage 2b: Flora CPU visibility and instancing prep
@@ -354,8 +353,8 @@ The adapter **does not register with WorldScene or the editor** yet. It
 does not provide per-tree geometry variation, guaranteed indirect draw
 counts, actual impostors, material cutout textures, scene screenshots,
 GPU validation, or an opt-in manifest format. Existing projects remain
-untouched. Validation is added to `tests/terraweave_model_test.cpp`;
-see `AGENT_HANDOFF.md` for observed test results and next task.
+untouched. <!-- internal:start -->Validation is added to `tests/terraweave_model_test.cpp`;
+see `AGENT_HANDOFF.md` for observed test results and next task.<!-- internal:end -->
 
 
 ## Hierarchical BranchLOD — independent tree parts (Stage 2g)
@@ -485,8 +484,8 @@ visual quality on actual GPUs before claiming production readiness.
 graph, three independent geometry tiers, index bounds, deterministic
 mesh and silhouette image, material cutout, transparent/bark/leaf pixels,
 model switching, camera orientation and stable identity. Isolated CI
-contains this target. See `docs/terrain/AGENT_HANDOFF.md` for commands
-and exact verification status.
+contains this target. <!-- internal:start -->See `docs/terrain/AGENT_HANDOFF.md` for commands
+and exact verification status.<!-- internal:end -->
 
 ## Stage 3a — editor and MCP integration (opt-in heightfield baking)
 
@@ -750,8 +749,8 @@ production world streaming are not part of this editor-only feature.
 **Testing:** `tests/terraweave_preview_test.cpp` smoke-compiles the
 preview header, checks opt-in toggle and authored placement masks.
 The isolated GCC/Clang workflow also builds `terraweave_preview`.
-No evidence of a passing editor build, renderer screenshot or measured
-GPU performance exists at this stage; maintain PR #24 as Draft.
+<!-- internal:start -->No evidence of a passing editor build, renderer screenshot or measured
+GPU performance exists at this stage; maintain PR #24 as Draft.<!-- internal:end -->
 
 ## Stage 5 — authored terrain and placement providers for generic forests
 
@@ -980,7 +979,7 @@ Tests added: `tests/terraweave_horizon_test.cpp`
 Tests cover deterministic baking, atlas contents, card/terrain mesh
 bounds, topology and budget, invalid settings, and constructing the
 async host without an initialized GPU. **Tests are authored but not
-confirmed passing**. See `docs/terrain/AGENT_HANDOFF.md`.
+confirmed passing**.
 
 ## Stage 8 — layered cluster crowns, stable transition bands and atlas quality tiers
 
@@ -1648,7 +1647,7 @@ The skirt hides small outer-edge cracks, not abrupt skyline
 changes or inner near-terrain cutout mismatches. GPU
 screenshots, builds, CTest and platform performance have
 **not been run by this agent**; testing belongs to the
-dedicated validation agent. See Stage 16 handoff.
+dedicated validation agent. <!-- internal:start -->See Stage 16 handoff.<!-- internal:end -->
 
 ### Public world-lattice helper
 
@@ -1750,7 +1749,7 @@ near-terrain masks.
 seamless mountain skyline, TWH4 decode
 or GPU performance. Real builds/CTest
 and captures are assigned to the separate
-test agent. See Stage 17 of the handoff.
+test agent. <!-- internal:start -->See Stage 17 of the handoff.<!-- internal:end -->
 
 ## Stage 18 — precise partial near-ground tile clipping (TWH5)
 
@@ -1958,8 +1957,8 @@ true normal-field matching. Captured GPU images and geometry
 regression tests are REQUIRED before claiming the terrain
 is visually seamless.
 
-Implementation stages and exact commit hashes are in
-`docs/terrain/AGENT_HANDOFF.md` Stage 20a/b. No CMake,
+<!-- internal:start -->Implementation stages and exact commit hashes are in
+`docs/terrain/AGENT_HANDOFF.md` Stage 20a/b.<!-- internal:end --> No CMake,
 CTest, platform screenshots or CPU/GPU performance tests
 were executed by the feature agent; a separate agent owns
 those validations.
@@ -2040,9 +2039,9 @@ has been committed but testing is **NOT RUN**.
 
 ## Stage 22 — neighbor-aware seam normals and live Horizon diagnostics
 
-This section describes the **current** source contract for
+<!-- internal:start -->This section describes the **current** source contract for
 `feature/terraweave` (PR #24); earlier TWH6/TWH7 descriptions in this
-file are historical. The current `.twh` archive version is **TWH8**.
+file are historical.<!-- internal:end --> The current `.twh` archive version is **TWH8**.
 All Stage 22 fields below are CPU/runtime metadata; no new RHI buffers,
 draw submissions, shader variants, ECS components or archive fields were
 added. Builds/CTest and Metal/GL/Vulkan screenshots have **NOT RUN**
@@ -2512,7 +2511,7 @@ worldScene.setVegetationWindField({});
 - The GPU update checks `canUpdateSharedBuffers()`, requires an unpooled independent model VB/IB, and preserves old colours when updates cannot safely be issued. An incomplete refresh does not switch to an exact-field shader: it uses the existing safe macro wind presentation until a full consistent region update completes. Per-region `appliedRevision` survives LRU/crossfade ownership changes, and stale cached regions refresh on their next render-owner update after adoption. Disabling exact mode or clearing the spatial field **restores Stage 33 procedural RGB** through the same bounded GPU patch path.
 - `HorizonRuntimeStats` appends cumulative `windOverlayPatchWrites`, `windOverlayPatchBytes`, and live `windOverlayPending` / `exactWindFieldActive` indicators. A skipped update is not reported as successful.
 
-The vertex shader's existing local displacement limit is still `kCanopyGpuWindMaxOffsetMetres=0.65f`, conservative for validated field wind, 30% distant-forest strength and <=1.25 sine/gust multiplier. The *near* Flora continues sampling the immutable field at every local tree and smoothly blends toward the observer macro wind before the HLOD handoff, while *far* Horizon can now sample at each statistical distant cluster centre. That near-to-far blend is approximate rather than mathematically identical at the LOD boundary, because Horizon card centroids are not actual near tree identities. Region transitions may briefly render one region with the old macro graph until its deferred patch is safe.
+The vertex shader's existing local displacement limit is still `kCanopyGpuWindMaxOffsetMetres=0.65f`, conservative for validated field wind, 30% distant-forest strength and <=1.25 sine/gust multiplier. <!-- internal:start -->The *near* Flora continues sampling the immutable field at every local tree and smoothly blends toward the observer macro wind before the HLOD handoff, while *far* Horizon can now sample at each statistical distant cluster centre.<!-- internal:end --> That near-to-far blend is approximate rather than mathematically identical at the LOD boundary, because Horizon card centroids are not actual near tree identities. Region transitions may briefly render one region with the old macro graph until its deferred patch is safe.
 
 **Limitations:** 8-bit packing introduces quantization, and field values are sampled at cluster centres (one sample for the two crossing cards), not at every leaf. Shader phase still uses presentation float math and is not bitwise cross-backend deterministic. The CPU shadow adds up to 2 MiB per resident GPU model and requires an RHI-compatible dynamic VB update; mobile backends that cannot update shared buffers stay in safe fallback. Cached models are only patched after activation, not while dormant. `gfx::Device::updateBuffer` has a void return and cannot report device loss at the callsite. Changing PHYSIS field *data* requires publishing a fresh immutable `shared_ptr<const ForestWindField>`; mutating a published shared field is unsupported. No built-in seasonal weather inference, game-network replication or exact turbulence is included.
 
@@ -2599,7 +2598,7 @@ thresholds and actual RHI cost must be tuned after GPU measurement;
 writes have no device-loss atomicity guarantee. Static source inspection
 and GitHub writes only — CMake, GCC/Clang, CTest, shader compilation and
 Metal/Vulkan/GL device validation are **NOT RUN** at the owner's request.
-PR #24 stays Draft. The tester must exercise default parity,
+<!-- internal:start -->PR #24 stays Draft.<!-- internal:end --> The tester must exercise default parity,
 invalid policies, zero budget, pause/retry, sparse-vs-dense switching,
 and the shared budget with both crossfade models.
 
@@ -2874,13 +2873,13 @@ For tools/inspectors, `HorizonRuntimeStats` reports effective
 traffic counters and `exactWindFieldActive`. These are settings and
 bookkeeping, not measured frame times or certified memory savings.
 
-**Feature-first status:** source + docs committed, but native C++ build,
+<!-- internal:start -->**Feature-first status:** source + docs committed, but native C++ build,
 CTest, GLSL/MSL compilation, Metal/Vulkan/GL rendering, visual LOD
-handoff and device-memory profiling **NOT RUN**. Independent QA
+handoff and device-memory profiling **NOT RUN**.<!-- internal:end --> Independent QA
 must verify manifest parsing and no-field defaults, each preset's
 values, malformed enum/policies, switching during an exact field
 revision, manual override/getter coherence, low-budget fallback and
-GPU cache/crossfade preservation. Do not merge PR #24 until verified.
+GPU cache/crossfade preservation. <!-- internal:start -->Do not merge PR #24 until verified.<!-- internal:end -->
 
 ## Stage 40 — opt-in host-fed adaptive Horizon presentation quality
 
@@ -3023,14 +3022,14 @@ and safely show the macro field until later; automatic quality selection
 does not bypass Stage36 safety checks. Configure appropriate frame
 sampling and GPU completion handling for each native platform.
 
-**Feature-first verification:** code committed and source re-read via
-GitHub only. Native C++ compilation, CMake/CTest, frame time instrumentation,
+<!-- internal:start -->**Feature-first verification:** code committed and source re-read via
+GitHub only.<!-- internal:end --> Native C++ compilation, CMake/CTest, frame time instrumentation,
 Metal/Vulkan/OpenGL visual parity and actual FPS gains **NOT RUN**.
-The separate QA agent must test reset-on-gap, duplicates and malformed
+<!-- internal:start -->The separate QA agent must test reset-on-gap, duplicates and malformed
 samples, exact threshold boundaries, 30/240 sample streaks, cooldown,
 min/max clamp, manifest precedence, enable/disable/manual override,
 missing GPU data, stale field revisions, crossfade GPU residency, and
-renderer safety before PR #24 may merge.
+renderer safety before PR #24 may merge.<!-- internal:end -->
 
 ## Stage 41 — automatic native RTS/FPS frame timing bridge for Horizon adaptive quality
 
@@ -3068,7 +3067,7 @@ Once the relevant native client loads such a streamed world, it supplies actual 
 
 **Limitations/QA:** The bridge measures CPU **callback** duration, which may exclude platform event pump, swap/present wait, vsync and unrelated work outside the callback; GPU query timing covers backend-defined intervals and can be delayed, invalid or unsupported. For GL a timer started at the streamed world phase is not necessarily a whole-frame GPU cost. A consistently overloaded non-TerraWeave subsystem can still cause a global-quality downgrade. There is no proof that altering Horizon presentation quality improves that bottleneck until native profiling. The bridge intentionally falls back to CPU-only after eight frames rather than blocking the render thread. Device timing tags still belong to the device, not this world, so avoid competing consumers.
 
-**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request). Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. Keep PR #24 Draft.
+**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request). Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. <!-- internal:start -->Keep PR #24 Draft.<!-- internal:end -->
 
 ## Stage 42 — generic per-device GPU timing fan-out
 
@@ -3126,7 +3125,7 @@ concurrency and GPU timings **NOT RUN**. The independent testing agent
 must verify interleaved same-device subscribers, tag ownership,
 cancel/unsubscribe, queue overflow/rejection, GL busy fallback,
 Metal completion ordering, device recreation, and teardown.
-Keep PR #24 Draft. See Stage42 handoff.
+<!-- internal:start -->Keep PR #24 Draft.<!-- internal:end --> <!-- internal:start -->See Stage42 handoff.<!-- internal:end -->
 
 
 ## Stage 45–46 — bank erosion, excavation, visible roots, plant health and grass patches

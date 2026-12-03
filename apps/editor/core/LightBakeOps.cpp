@@ -159,12 +159,12 @@ void registerLightBakeOps(Workspace& ws) {
     ws.registerOp({"lightbake_set",
         "Change the open map's bake settings (stored in the map's 'bake' block; save the map to keep them). Keys: quality "
         "(preview | medium | high preset), mode (indirect | shadowmask | subtractive), texelsPerUnit, pageSize, samples, bounces, "
-        "aoDistance, aoStrength, denoise, indirectIntensity, maskSamples, probeSpacing, probeHeight, probeSamples, padding. "
+        "aoDistance, aoStrength, denoise, directional, followDaylight, indirectIntensity, maskSamples, probeSpacing, probeHeight, probeSamples, padding. "
         "Then lightbake_bake (needs the editor).",
         Json::parse(R"({"properties": {"quality": {"type": "string", "enum": ["preview", "medium", "high"]},
             "mode": {"type": "string", "enum": ["indirect", "shadowmask", "subtractive"]}, "texelsPerUnit": {"type": "number"},
             "pageSize": {"type": "integer"}, "samples": {"type": "integer"}, "bounces": {"type": "integer"}, "aoDistance": {"type": "number"},
-            "aoStrength": {"type": "number"}, "denoise": {"type": "boolean"}, "indirectIntensity": {"type": "number"}, "maskSamples": {"type": "integer"},
+            "aoStrength": {"type": "number"}, "denoise": {"type": "boolean"}, "directional": {"type": "boolean"}, "followDaylight": {"type": "boolean"}, "indirectIntensity": {"type": "number"}, "maskSamples": {"type": "integer"},
             "probeSpacing": {"type": "number"}, "probeHeight": {"type": "number"}, "probeSamples": {"type": "integer"}, "padding": {"type": "integer"}}})"),
         [w](const Json& p) {
             bake::BakeSettings s = lightBakeSettings(*w);

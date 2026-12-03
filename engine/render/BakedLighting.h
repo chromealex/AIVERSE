@@ -15,6 +15,7 @@
 
 namespace aiverse::render {
 
+struct Lighting;
 class BakedLighting {
 public:
     ~BakedLighting();
@@ -31,6 +32,7 @@ public:
     gfx::TextureHandle probeTexture() const { return probeTex_; }
     int probeTextureWidth() const { return probeWidth_; }
     // Shader GI block (BakedShaders.h): 16 floats.
+    float daylightScale(const Lighting&) const;
     void giBlock(float out[16]) const;
     // Terrain block (3 x vec4) for bindBakedTerrain; false without a terrain lightmap.
     bool terrainBlock(float out[12]) const;

@@ -2,6 +2,7 @@
   "schema": 1,
   "features": {
     "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
+    "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},
     "engine-release-320": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-320"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},

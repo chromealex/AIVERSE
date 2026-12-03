@@ -139,7 +139,7 @@ Native Box3D host adapter consumes only admitted region-scoped steering against 
 
 ### Stage55a — IN PROGRESS
 
-Restore CTest coverage of the existing Caverns fixtures, explicitly enable optional Box3D in the acceptance build, and run the existing unified runner plus native Studio/MCP and frontend checks. Record exact commit, configuration, inventory and logs. CPU/contract tests do not certify live GPU/GI publication or playable traversal; those need separate native evidence. Mac local outputs remain on KINGSTON. No merge until acceptance.
+Restore CTest coverage of the existing Caverns fixtures, explicitly enable optional Box3D in the acceptance build, and run the existing unified runner plus native Studio/MCP and frontend checks. Record exact commit, configuration, inventory and logs. CPU/contract tests do not certify live GPU/GI publication or playable traversal; those need separate native evidence. No merge until acceptance.
 
 ### Stage56a — IN PROGRESS
 
@@ -199,7 +199,7 @@ Bounded native demo checkpoint joins Simulation serialization with exact airborn
 
 ### Stage59a — IN PROGRESS (native acceptance wiring)
 
-Register optional desktop native demo smoke tests in CTest; exercise chamber, portal, swim, orbit and restore, require explicit scenario and teardown markers and a nonzero failure for premature exit. Enable the demo and smoke matrix in existing Caverns CI with software GL/Xvfb; keep native and Studio artifacts. Add KINGSTON-only Mac launcher and source fixes identified during review. No success until actual CI/merged-tree Mac evidence; main untouched.
+Register optional desktop native demo smoke tests in CTest; exercise chamber, portal, swim, orbit and restore, require explicit scenario and teardown markers and a nonzero failure for premature exit. Enable the demo and smoke matrix in existing Caverns CI with software GL/Xvfb; keep native and Studio artifacts. Add Mac launcher and source fixes identified during review. No success until actual CI/merged-tree Mac evidence; main untouched.
 Resource HUD (#131), in progress: allow a project to set each resource label format.
 
 Selection outlines (#174), in progress: let projects disable selection and hover silhouettes independently of authored overlays.

@@ -1,6 +1,6 @@
 # Kingston Streets adapters in the engine
 
-The city game (`/Volumes/KINGSTON/GTA2`) used to build against a private copy of the engine that its
+The city game used to build against a private copy of the engine that its
 `prepare_*.py` scripts patched at configure time. On 2026-11-14 the result of those patches (taken from the
 project's `Builds/.temp/city-ed9ab5e2900e/engine`, engine `ed9ab5e2`) was committed here, so the game builds
 against plain `main`. This file is the marker the project's CMake looks for: when it exists the engine patchers

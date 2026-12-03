@@ -1,7 +1,7 @@
 // Shader snippets of baked lighting (agent-lightbake), GLSL ES 3.00 + MSL.
 //
-// GI block (16 floats, std140):  gi[0] probe grid origin xyz, w 1 = probes present
-//                                gi[1] 1 / probe cell xyz, w = lightmap scale (RGBM range * intensity)
+// GI block (16 floats, std140):  gi[0] probe grid origin xyz, w = probes present (probes) or directional data (lightmaps)
+//                                gi[1] 1 / probe cell xyz, w = lightmap scale or probe daylight multiplier
 //                                gi[2] probe dims xyz, w = mode (1 indirect, 2 shadowmask, 3 subtractive)
 //                                gi[3] subtractive shadow colour rgb (linear), w = probe texture width (texels)
 // Probe texture (RGBA32F, nearest): 3 texels per probe i = x + nx * (y + ny * z), at 3 i .. 3 i + 2:

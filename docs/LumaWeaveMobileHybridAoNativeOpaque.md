@@ -349,7 +349,7 @@ non-hardware-RT Mac. A portable-only run is not native GPU acceptance.
 Run from the feature checkout on the Mac Studio:
 
 ```bash
-bash tools/lumaweave-scene-host-verify.sh /Volumes/KINGSTON/AIVERSE-builds/lumaweave-native-acceptance
+bash tools/lumaweave-scene-host-verify.sh "$BUILD_DIR"
 ```
 
 No local full checkout, compile, Metal execution, Vulkan device execution or

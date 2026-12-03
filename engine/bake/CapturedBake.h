@@ -1,5 +1,6 @@
 #pragma once
 #include "BakeScene.h"
+#include <map>
 
 namespace aiverse::bake {
 // Everything a bake needs, copied on the main thread (the job never touches the editor).
@@ -11,6 +12,14 @@ struct CapturedBake {
         std::vector<uint8_t> still;
     };
     std::vector<Draw> draws;
+    // Pure CPU factory. Do not capture a live editor, device or model pointers.
+    using Generated = std::vector<std::pair<std::string,std::unique_ptr<render::Model>>>;
+    std::function<Generated()> buildShapes;
+    std::map<std::string,std::shared_ptr<const struct StaticSurface>> surfaces;
+    struct Layer { std::string texture; float scale; float3 tint; };
+    std::vector<Layer> layers;
+    std::vector<uint8_t> weights; // RGBA8 at each captured terrain sample
+    float splatStrength = 1;
     std::vector<float> heights;   // terrain samples, (nx x nz) at `step`
     int nx = 0, nz = 0;
     float step = 0.5f, ex = 0, ez = 0;
@@ -23,7 +32,7 @@ struct CapturedBake {
     bool force = false;
 };
 
-// Drop procedural draws and mask animated nodes using the preceding frame.
+// Mask animated nodes using the preceding frame. Omit shapes only if no CPU provider exists.
 void markStaticNodes(CapturedBake& input, std::vector<CapturedBake::Draw>& previous);
 
 struct CapturedBakeResult {

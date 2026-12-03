@@ -8,6 +8,15 @@
 
 namespace aiverse::bake {
 
+float LightmapData::daylight(float3 sky, float3 ground, float3 sun, float elevation) {
+    const auto energy = (sky + ground)*0.5f + sun*std::max(0.f,elevation);
+    return std::max(0.f,0.2126f*energy.x + 0.7152f*energy.y + 0.0722f*energy.z);
+}
+float LightmapData::daylightScale(float current) const {
+    if (!(referenceDaylight > 1e-5f) || mode == BakedMode::Subtractive) return 1.f;
+    return std::clamp(current/referenceDaylight,0.f,8.f);
+}
+
 const char* bakedModeName(BakedMode m) {
     return m == BakedMode::Indirect ? "indirect" : m == BakedMode::Subtractive ? "subtractive" : "shadowmask";
 }
@@ -101,6 +110,8 @@ bool parseHeader(const std::string& folder, const ReadFn& read, LightmapData& ou
     if (!read(folder + "/lightmap.json", text)) { error = folder + "/lightmap.json: not found"; return false; }
     try { j = Json::parse(text); } catch (const std::exception& e) { error = folder + "/lightmap.json: " + e.what(); return false; }
     out = LightmapData{};
+    out.referenceDaylight = num(j["referenceDaylight"],0);
+    out.directional = j.getBool("directional");
     out.version = int(j.getInt("version", 0));
     if (out.version != 1) { error = folder + "/lightmap.json: unsupported version " + std::to_string(out.version); return false; }
     if (!parseHex64(j.getStr("hash"), out.hash)) { error = folder + "/lightmap.json: bad 'hash'"; return false; }
@@ -137,6 +148,7 @@ bool loadLightmapData(const std::string& folder, const ReadFn& read, LightmapDat
         if (pg.width <= 0 || pg.height <= 0 || pg.width > 8192 || pg.height > 8192) { error = where + ": bad page size"; return false; }
         if (!image(pj.getStr("lightmap"), pg.rgbm)) return false;
         if (pj.has("mask") && !image(pj.getStr("mask"), pg.mask)) return false;
+        if (out.directional && pg.mask.empty()) { error = where + ": missing direction page"; return false; }
         out.pages.push_back(std::move(pg));
     }
     for (const auto& [k, v] : j["regions"].members()) {
@@ -147,6 +159,42 @@ bool loadLightmapData(const std::string& folder, const ReadFn& read, LightmapDat
         if (r.page >= out.pages.size()) { error = where + ": region '" + k + "' on a missing page"; return false; }
         for (int i = 0; i < 4; ++i) r.st[i] = num(v[size_t(i) + 1], 0);
         out.regions[key] = r;
+    }
+    // Unity and Bakery share Renderer.lightmapIndex and lightmapScaleOffset.
+    // The target transform is the AIVERSE node matrix, in column-major order.
+    if (j.has("unityRenderers")) {
+        const auto& receivers = j["unityRenderers"];
+        if (!receivers.isArray() || !receivers.size()) { error = where + ": no Unity receivers"; return false; }
+        for (const auto& row : receivers.items()) {
+            const auto model = row.getStr("model");
+            const auto& st = row["scaleOffset"];
+            const auto& matrix = row["world"];
+            const auto node = row.getInt("node",-1), page = row.getInt("page",-1);
+            error = where + ": invalid Unity binding for " + row.getStr("source");
+            if (model.empty() || node < 0 || node > INT32_MAX || page < 0 || page > INT16_MAX ||
+                size_t(page) >= out.pages.size() || !matrix.isArray() || matrix.size()!=16 ||
+                !st.isArray() || st.size()!=4) return false;
+            mat4 world;
+            for (size_t i=0; i<16; ++i) {
+                if (!matrix[i].isNumber()) return false;
+                world.m[i] = float(matrix[i].toDouble());
+                if (!std::isfinite(world.m[i]) || std::abs(world.m[i]) >= 8388608.f) return false;
+            }
+            if (world.m[3]!=0 || world.m[7]!=0 || world.m[11]!=0 || world.m[15]!=1) return false;
+            LightmapRegion region;
+            region.page = uint16_t(page);
+            for (size_t i=0; i<4; ++i) {
+                if (!st[i].isNumber()) return false;
+                region.st[i] = float(st[i].toDouble());
+                if (!std::isfinite(region.st[i])) return false;
+            }
+            for (int i=0; i<2; ++i)
+                if (region.st[i]<=0 || region.st[i+2]<-0.001f || region.st[i]+region.st[i+2]>1.001f) return false;
+            // Unity UVs are bottom-up. PNG rows and the target glTF UV2 are top-down.
+            region.st[3] = 1.f - region.st[1] - region.st[3];
+            if (!out.regions.emplace(lightmapRegionKey(model,int(node),world),region).second) return false;
+            error.clear();
+        }
     }
     if (const Json& t = j["terrain"]; t.isObject()) {
         out.terrain.page = int(t.getInt("page", -1));

@@ -33,11 +33,6 @@
       "captionEn": "Turbidity 0.25: the bed fades into teal depth"
     }
   ],
-  "links": [
-    {
-      "title": "NEREID handoff",
-      "href": "docs/nereid/HANDOFF.md"
-    }
-  ],
+  "links": [],
   "author": "agent-wind-masks"
 }

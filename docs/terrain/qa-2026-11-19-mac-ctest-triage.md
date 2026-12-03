@@ -1,8 +1,7 @@
 # TerraWeave — Mac Studio CTest triage, 2026-11-19
 
-**Context:** The user supplied a CTest output fragment from
-`/Users/aleksandrfeer/Projects/AIVERSE-static-scene/build/terraweave-final-qa`.
-This absolute path DOES NOT establish the current checkout Git branch or
+**Context:** The user supplied a CTest output fragment.
+This fragment does not establish the current checkout Git branch or
 commit. Its errors must not be attributed to current
 `origin/feature/terraweave` without checking `git rev-parse HEAD`.
 The log begins partway through the test stream and ends in the full

@@ -1157,10 +1157,10 @@
         },
         {
           "status": "done",
-          "title": "Слияние в main",
-          "text": "Цифровые люди и мимика в Studio теперь в основной ветке.",
-          "titleEn": "Merge into main",
-          "textEn": "Digital humans and Studio facial editing are now in the main branch.",
+          "title": "Мимика персонажей в Studio",
+          "text": "В Studio можно редактировать мимику цифровых персонажей.",
+          "titleEn": "Facial editing in Studio",
+          "textEn": "Studio supports editing facial expressions on digital humans.",
           "date": "2026-11-21"
         },
         {
@@ -1248,6 +1248,13 @@
         "Двигать источники и геометрию и сразу видеть непрямой свет."
       ],
       "roadmap": [
+        {
+          "id": "lightbake-extensions",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "title": "LightBake учитывает материалы, геометрию и смену освещения",
+          "titleEn": "LightBake material, geometry and lighting changes"
+        },
         {
           "status": "done",
           "date": "2026-11-12",
@@ -1806,7 +1813,6 @@
       "essenceEn": "Material microrelief is generated procedurally as the camera approaches: individual sand grains, soil details and thin-surface features receive geometric representation where they can be resolved. The system is in development.",
       "coverBrief": "Крупный план песчаной дорожки и травы с видимыми отдельными зёрнами.",
       "coverBriefEn": "A close view of a sandy trail and grass with individually resolved grains.",
-      "article": "https://github.com/chromealex/AIVERSE/blob/316f252cf9322bca48d82c6ba9ed270b111b71e5/docs/agent-handoffs/macro-microgeometry-initial.md",
       "includes": [
         {
           "name": "Адаптивная детализация",

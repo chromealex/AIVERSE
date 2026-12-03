@@ -581,6 +581,11 @@ document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea
 </script>"""
 
 
+def public_doc_text(text):
+    """Exclude editorial notes before rendering headings, links and search results."""
+    return re.sub(r'<!-- internal:start -->.*?<!-- internal:end -->', '', text, flags=re.S)
+
+
 def doc_page(page, manifest, ctx, root, repo, doc_pages):
     src = page['source']
     translated = False
@@ -593,7 +598,7 @@ def doc_page(page, manifest, ctx, root, repo, doc_pages):
         if (root / alt).is_file():
             text_path = alt
             translated = True
-    text = (root / text_path).read_text(encoding='utf-8')
+    text = public_doc_text((root / text_path).read_text(encoding='utf-8'))
     base_dir = posixpath.dirname(src)
     raw = repo.replace('https://github.com/', 'https://raw.githubusercontent.com/') + '/main/'
 

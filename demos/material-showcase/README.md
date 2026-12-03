@@ -21,10 +21,10 @@ Engine features in the frame:
 ## Run (macOS, Metal)
 
 Double-click `run.command`. On first run it makes a full checkout of the worktree, builds
-`aiverse_renderbench` into `/Volumes/KINGSTON/AIVERSE-builds/material-showcase/renderbench-release`
+`aiverse_renderbench`
 (Release, arm64), generates `scene/` if missing (python3 with numpy and Pillow), renders the five
 cameras to `captures/camera-N.png` and then plays the camera tour in a window.
-`./run.command stills` or `./run.command tour` runs one part. Logs: `run.log` and the KINGSTON folder.
+`./run.command stills` or `./run.command tour` runs one part. Logs: `run.log`.
 
 Manual run:
 

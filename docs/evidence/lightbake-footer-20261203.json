@@ -1,0 +1,11 @@
+{
+  "sha": "27fc4ccdcb6a9057c3706a01abd2de46853e84ca",
+  "argv": [
+    "sh",
+    "-ec",
+    "\"$BAKE_BUILD/main-quick/aiverse_bake_tests\" && \"$BAKE_BUILD/main-quick/aiverse_bake_metal_variants\" && \"$BAKE_BUILD/apps/studio-native/aiverse_studio_terrain_tests\" && python3.12 -B tests/site_brandbook.py \"$BAKE_BUILD/site\" && python3.12 -B tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lightbake-footer-20261203.log.txt",
+  "sha256": "b70dccab1d598529cfa00007e9e765182e1aed74393461d54880e51fd416962d"
+}

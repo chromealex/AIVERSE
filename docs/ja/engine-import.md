@@ -1,9 +1,5 @@
 # 他のエンジンのプロジェクトをインポートする
 
-実装は `agent-engine-import` にあります。元の仕様は [engine-import-spec.md](../engine-import-spec.md) です。シミュレーションとテンプレートの
-チェックサムは変わっていません。これは動作するインポートの基盤であり、**仕様のすべての段階を完了したものではありません**。以下の対応範囲と
-残作業は MAIN への引き継ぎの一部です。
-
 ## CLI と中間データ
 
 Python 3.8+。Python パッケージは不要です。実行用ランチャーは `tools/importers/port/aiverse_port`（または下記の Python を明示する形）です：
@@ -49,9 +45,6 @@ python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM
 出力先/スケール/2D/3D を選んでインポートします。UI はインポーターをレンダースレッドの外で実行し、結果を開くこともできます。
 **AI への引き継ぎをコピー** は明示的なタスクをコピーして Agent ウィンドウを開きますが、エージェントを起動したとは主張しません。
 
-現在のベースブランチには「ゲームを作る」ウィザードがありません。別ブランチ `agent-gamewizard` との統合は MAIN に委ねられ、無関係なブランチは
-マージしていません。
-
 登録されている操作（インポート設定は `options` の中に入れ子にすることもできます）：
 
 - `port_scan {path}`：ソースの判別、シリアライズ方式の確認、アセット/シーン/スクリプトの一覧。
@@ -91,6 +84,7 @@ Unreal 用のヘルパーは `tools/importers/unreal_export/export.py` です。
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6)。
 現在読み込まれているレベルと `/Game` のアセットを書き出し、読み込まれていないレベルはたどりません。
 
+<!-- internal:start -->
 ## 検証、2026-11-03
 
 `tests/data/port` の合成プロジェクトはオリジナルのテストデータです。Unreal の FBX は既存の手書きの CC0 ファイル
@@ -132,3 +126,4 @@ master のマージと互換性修正の後の最終確認：
 - `aiversemcp --no-editor` によるエンドツーエンドのインポートは、入れ子の `options` を受け付け、scale=2 を適用し、空白とアポストロフィを
   含む出力パスを扱えます。
 - `skirmish --seed 3`：青が 470 ゲーム秒で勝利。`mushrooms --seed 3`：赤が 92 秒で勝利。
+<!-- internal:end -->

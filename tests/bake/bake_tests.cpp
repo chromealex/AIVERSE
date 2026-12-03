@@ -6,6 +6,8 @@
 #include <map>
 #include <string>
 #include "engine/bake/BakeScene.h"
+#include "engine/bake/BakerInternal.h"
+#include "engine/bake/StaticSurface.h"
 #include "engine/bake/CapturedBake.h"
 #include "engine/bake/Half.h"
 #include "engine/bake/LightmapUnwrap.h"
@@ -114,7 +116,17 @@ static void testSunSubtractiveAndShadow() {
     std::printf("subtractive: lit %.3f, shadow %.3f\n", lit.x, shadow.x);
     CHECK(near(lit.x, 1.0f, 0.03f));
     CHECK(shadow.x < 0.03f);
-    CHECK(d.pages[0].mask.empty());   // no mask outside shadowmask mode
+    CHECK(d.pages[0].mask.empty());
+    st.directional = true;
+    LightmapData directed;
+    CHECK(bakeLighting(s,st,directed,err));
+    CHECK(directed.hash != d.hash && directed.pages[0].rgbm == d.pages[0].rgbm);
+    const auto& mask = directed.pages[0].mask;
+    bool found = false;
+    for (size_t i=0; i<mask.size(); i+=4)
+        if (mask[i]==255 && mask[i+1]==128 && mask[i+2]==255 && mask[i+3]==128) found=true;
+    CHECK(found);
+    st.directional = false;
     st.mode = BakedMode::Shadowmask;
     CHECK(bakeLighting(s, st, d, err));
     const auto& r2 = d.regions.at(1);
@@ -164,6 +176,7 @@ static void testDeterminismHashAndFiles() {
     s.meshes.push_back(box({1, 1, 1}, {0.5f, 1, 0.5f}));
     BakeInstance b; b.mesh = 1; b.receive = false; s.instances.push_back(b);
     BakeSettings st = fast();
+    st.directional = true; st.followDaylight = true;
     st.denoise = true; st.probeSpacing = 2; st.samples = 32; st.bounces = 2;
     LightmapData a, c; std::string err;
     st.threads = 1; CHECK(bakeLighting(s, st, a, err));
@@ -184,6 +197,10 @@ static void testDeterminismHashAndFiles() {
         auto it = files.find(p); if (it == files.end()) return false; o = it->second; return true; }, back, err);
     if (!ok) std::printf("load: %s\n", err.c_str());
     CHECK(ok);
+    CHECK(back.referenceDaylight > 0 && near(back.referenceDaylight,a.referenceDaylight,1e-5f));
+    CHECK(back.daylightScale(0) == 0 && near(back.daylightScale(back.referenceDaylight*.5f),.5f,1e-5f));
+    CHECK(LightmapData{}.daylightScale(0)==1);
+    CHECK(back.directional && back.pages.at(0).mask == a.pages.at(0).mask);
     CHECK(back.hash == a.hash && back.mode == a.mode && back.pages.size() == a.pages.size());
     CHECK(back.pages[0].rgbm == a.pages[0].rgbm && back.pages[0].mask == a.pages[0].mask);
     CHECK(back.regions.size() == a.regions.size() && std::fabs(back.regions.at(1).st[2] - a.regions.at(1).st[2]) < 1e-6f);
@@ -193,6 +210,23 @@ static void testDeterminismHashAndFiles() {
     CHECK(maxErr < 1e-3f);
     LightmapData hdr;
     CHECK(readLightmapHeader("maps/test.bake", [&](const std::string& p, std::string& o) { auto it = files.find(p); if (it == files.end()) return false; o = it->second; return true; }, hdr, err) && hdr.hash == a.hash);
+    auto import = [&](std::string rows,LightmapData& result) {
+        const std::string index = R"({"version":1,"hash":"0","mode":"indirect","pages":[{"width":)" +
+            std::to_string(a.pages[0].width) + ",\"height\":" + std::to_string(a.pages[0].height) +
+            R"(,"lightmap":"lm0.png"}],"unityRenderers":[)" + rows + "]}";
+        return loadLightmapData("maps/test.bake",[&](const std::string& path,std::string& bytes) {
+            if (path.ends_with("lightmap.json")) { bytes=index; return true; }
+            if (!files.count(path)) return false;
+            bytes=files.at(path); return true;
+        },result,err);
+    };
+    const std::string receiver = R"({"model":"house.glb","node":2,"page":0,"world":[1,0,0,0,0,1,0,0,0,0,1,0,2,0,0,1],"scaleOffset":[0.5,0.25,0,0.125]})";
+    LightmapData unity;
+    CHECK(import(receiver,unity));
+    const auto key = lightmapRegionKey("house.glb",2,mat4::translate({2,0,0}));
+    CHECK(unity.regions.count(key) && near(unity.regions.at(key).st[3],0.625f,1e-6f));
+    CHECK(!import(receiver+","+receiver,unity));
+    CHECK(!import("{}",unity));
     CHECK(bakeFolderFor("maps/level1.json") == "maps/level1.bake");
 }
 
@@ -261,9 +295,47 @@ static void testUnwrapAndSidecar() {
     // loading again picks the sidecar up (same geometry the baker used)
     auto again = render::loadModel("models/box.obj", [&](const std::string& p, std::string& o) { if (p == "models/box.obj") { o = obj; return true; } auto it = written.find(p); if (it == written.end()) return false; o = it->second; return true; });
     CHECK(render::meshHasLightmapUv(*again, 0));
+    CHECK(render::lightmapSidecar("shape:../bad").empty());
+    BakeScene shapes;
+    SceneBuilder generated(shapes,{},[&](const auto& path,const auto& bytes){written[path]=bytes;return true;},4);
+    generated.generatedModel = [&](const std::string& path) {
+        auto model = render::loadModel("cube.obj",[&](const std::string& file,std::string& bytes){
+            if (file!="cube.obj") return false;
+            bytes=obj;return true;
+        });
+        model->path=path;
+        return model;
+    };
+    std::string shapeError;
+    CHECK(generated.addModel("shape:cube",nodes,nullptr,true,1,shapeError));
+    CHECK(written.count("content/lightmap-uv/cube.lmuv")==1);
+    CHECK(!shapes.instances.empty() && shapes.instances.front().receive && shapes.instances.front().cast);
+    CHECK(shapes.instances.front().key==lightmapRegionKey("shape:cube",meshNode,nodes[size_t(meshNode)]));
+}
+
+static void testVertexBounce() {
+    auto s = openPlane();
+    const auto settings = fast();
+    s.materials[0].albedo = {0.8f,0.6f,0.4f};
+    const auto original = hashBakeInput(s,settings);
+    auto& colors = s.meshes[0].colors;
+    colors = {0xff0000ff,0xffff0000,0xff00ff00,0xffffffff};
+    CHECK(hashBakeInput(s,settings) != original);
+    bake::detail::SceneRT rt;
+    std::string error;
+    CHECK(bake::detail::buildSceneRT(s,settings,rt,error));
+    const auto a = rt.albedoAt(rt.tris.at(0),0.25f,0.5f);
+    CHECK(near(a.x,0.2f,1e-6f) && near(a.y,0.15f,1e-6f) && near(a.z,0.2f,1e-6f));
+    s.materials[0].vertexColors=false;
+    const auto plain=rt.albedoAt(rt.tris.at(0),0.25f,0.5f);
+    CHECK(near(plain.x,0.8f,1e-6f) && near(plain.y,0.6f,1e-6f) && near(plain.z,0.4f,1e-6f));
+    colors.pop_back();
+    bake::detail::SceneRT invalid;
+    CHECK(!bake::detail::buildSceneRT(s,settings,invalid,error));
 }
 
 static void testCapturedBake() {
+    testVertexBounce();
     CapturedBake input;
     CapturedBake::Draw draw;
     draw.path="prop.obj";
@@ -301,6 +373,47 @@ static void testCapturedBake() {
     input.force=true;
     CHECK(!runCapturedBake(input,read,write,[](const auto&,float){return false;}).error.empty() && writes==0);
     CHECK(runCapturedBake(input,read,write,{}).error.empty() && writes>0);
+    const float3 card[4]={{0,1,0},{1,1,0},{1,1,1},{0,1,1}};
+    auto sprite=StaticSurface::sprite("card",card,1,1,{255,0,0,255});
+    auto blocksLight = [&] {
+        BakeScene scene;
+        SceneBuilder builder(scene,read,write,1);
+        builder.generatedModel=[&](const std::string&){return sprite.model();};
+        CHECK(builder.addModel(sprite.path(),{mat4{},mat4{}},nullptr,true,1,error));
+        bake::detail::SceneRT rt;
+        CHECK(bake::detail::buildSceneRT(scene,input.settings,rt,error));
+        return rt.bvh.occluded({0.25f,0,0.5f},{0,1,0},2.f);
+    };
+    CHECK(blocksLight());
+    auto runtime=sprite.model();
+    CHECK(render::meshHasLightmapUv(*runtime,0) && runtime->images[0].rgba[3]==255);
+    sprite.capture(input);
+    const auto opaque=runCapturedBake(input,read,write,{});
+    CHECK(opaque.error.empty() && opaque.warnings.empty() && !opaque.generatedUvs);
+    CHECK(loadLightmapData(input.folder,read,loaded,error));
+    CHECK(loaded.regions.count(lightmapRegionKey(runtime->path,1,mat4{}))==1);
+    input.surfaces.clear(); input.draws.clear();
+    sprite.rgba[3]=0;
+    CHECK(!blocksLight());
+    sprite.capture(input);
+    const auto transparent=runCapturedBake(input,read,write,{});
+    CHECK(transparent.error.empty() && transparent.hash != opaque.hash);
+    input.surfaces.clear(); input.draws.clear();
+    input.layers = {{"",1,{1,0,0}},{"",1,{0,0,1}}};
+    input.weights = {255,0,0,0, 255,0,0,0, 255,0,0,0, 255,0,0,0};
+    const auto red = runCapturedBake(input,read,write,{});
+    CHECK(red.error.empty() && red.hash != first.hash);
+    input.force=false;
+    input.oldHash=red.hash;
+    CHECK(runCapturedBake(input,read,write,{}).unchanged);
+    input.weights[1]=255;
+    const auto blended = runCapturedBake(input,read,write,{});
+    CHECK(blended.error.empty() && !blended.unchanged && blended.hash != red.hash);
+    input.weights.pop_back();
+    writes=0;
+    CHECK(!runCapturedBake(input,read,write,{}).error.empty() && writes==0);
+    input.weights.clear();
+    input.layers.clear();
     input.heights.pop_back();
     CHECK(!runCapturedBake(input,read,write,{}).error.empty());
 }

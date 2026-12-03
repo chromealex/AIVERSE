@@ -2,7 +2,6 @@
 
 Справочник по всем частям движка: состав, сборка, форматы, подсистемы, платформы и статус проверки.
 Короткое введение — зачем движок и какие задачи он решает — в [README](../../README.ru.md) ([English](../../README.md)).
-Правила для агентов, которые меняют движок, — в [AGENTS.md](../../AGENTS.md).
 
 ## Состав
 
@@ -157,7 +156,7 @@ assetpipe diff old.rpak new.rpak  # что изменилось между ве�
   "fillBase": false,             // true: добить базу до baseSize (меньше докачки)
   "base": ["maps/intro.json"],   // что обязательно в базе (кроме стандартного: game.json, rules, lang, ui, атласы, первая карта)
   "order": ["maps/scena00*"],    // порядок докачки
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // зеркала по порядку
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // зеркала по порядку
   "autoDownload": true,          // докачивать всё в фоне сразу после старта
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -548,7 +547,6 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
 - **`rules_schema`** — `part: "keys"`: все ключи, которые загрузчик спрашивает в каждом блоке (`types.*.weapons[]`),
   собранные по всем играм, и ключи, которых нет в `docs/game-format.md`; `part: "doc"` — сам документ.
 - Событие симуляции `kEvTriggerFired` (только для инструментов и представления, не входит в контрольную сумму).
-- Ветка `agent-mech-tools`.
 
 ## Постэффекты
 
@@ -656,7 +654,7 @@ HTML; для Google Play и RuStore собирайте отдельно: `--plug
 arm64; `linux` x86_64 — когда интегратор опубликует). Внутри — папка `AIVERSE/` с исходниками движка на
 этом коммите (шаблоны `templates/`, `engine/assets`, `docs/` — их читает MCP-сервер) и `AIVERSE/bin/` с
 программами. Собирает `tools/release/package_engine.py`, публикует `tools/release/publish_builds.py`
-(AGENTS.md §8); Linux-пакет может быть без редактора — только `aiversemcp` и `aiverse_headless`.
+; Linux-пакет может быть без редактора — только `aiversemcp` и `aiverse_headless`.
 
 MCP-сервер из распакованной папки (матчи ботов и `balance_*` идут внутри aiversemcp, отдельный
 `aiverse_headless` ему не нужен; редактор — по желанию, без него `--no-editor`):

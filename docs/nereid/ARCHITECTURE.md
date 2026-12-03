@@ -83,8 +83,8 @@ impulses, waterfalls), deterministic CPU game state + GPU visual layering.
 Stage 5: editor UX, auto-shores, weather coupling, serialization upgrades,
 native and existing FPS/RTS adoption, platform performance/CI.
 
-Do not claim stage 3/4 features exist because corresponding `WaterKind`
-values are present in the enum.
+<!-- internal:start -->Do not claim stage 3/4 features exist because corresponding `WaterKind`
+values are present in the enum.<!-- internal:end -->
 
 ## Stage 2 — cross-genre buoyancy output
 
@@ -343,7 +343,7 @@ The new CPU-only `ecs_nereid_confluence_contract_test` covers JSON scene authori
 
 ## Stage 45.1 — CPU presentation manifest link contract
 
-NEREID renderer and confluence contract tests both require `worldInteger` / `worldVector`, defined in `engine/world/WorldAssets.cpp`, not `aiverse_engine`. CMake now links `aiverse_world` for these targets; standalone ECS experiment runner compiles `WorldAssets.cpp` and `Sha256.cpp`. Correct linkage has been source-reviewed but not natively built, due unavailable Git checkout and queued CI. See Stage 45 handoff.
+NEREID renderer and confluence contract tests both require `worldInteger` / `worldVector`, defined in `engine/world/WorldAssets.cpp`, not `aiverse_engine`. CMake now links `aiverse_world` for these targets; standalone ECS experiment runner compiles `WorldAssets.cpp` and `Sha256.cpp`. Correct linkage has been source-reviewed but not natively built, due unavailable Git checkout and queued CI. <!-- internal:start -->See Stage 45 handoff.<!-- internal:end -->
 
 
 ## Stage 46 — native CTest fixture corrections
@@ -394,10 +394,10 @@ connectors still use their authored reference levels; complex graded joins need
 separate validation and must not be called production parity.
 
 Typed `editNereidFlow` validates a candidate before the editor commits Undo/save.
-Legacy editor agent ops: `nereid_water_state`, `nereid_flow_set`. HTML5 Studio
+Legacy editor agent ops: `nereid_water_state`, `nereid_flow_set`. <!-- internal:start -->HTML5 Studio
 controls are implemented on feature/studio-html5 with native bridge methods
 studio.nereidFlow / studio.nereidFlowSet; actual frontend/native QA is recorded in
-that branch's stage handoff. Changing water grade does not rebuild an already
+that branch's stage handoff.<!-- internal:end --> Changing water grade does not rebuild an already
 exported terrain: rebuild from the Terra recipe using alignRiverGrade=true.
 Water animation uses render seconds; its velocity/direction come from NEREID
 configuration, independently of clouds/wind and foam intensity.
@@ -447,7 +447,7 @@ WorldScene supplies its existing confluence/cascade/obstruction resolver when
 needed. A trusted nonzero resolver revision permits reuse; zero revalidates a
 bounded number of grids each update, exact-deduplicating GPU payloads. Dynamic
 many-body refresh latency and CPU cost need host-specific measurement. This is a
-presentation snapshot, not a new fluid solver. Metal/desktop GL bend fixtures
+presentation snapshot, not a new fluid solver. <!-- internal:start -->Metal/desktop GL bend fixtures
 verify camera/time-invariant velocity and actual animated shading; editor and
-other-platform coverage must be recorded separately in HANDOFF.md. No component,
+other-platform coverage must be recorded separately in HANDOFF.md.<!-- internal:end --> No component,
 persistence/checksum, simulation-clock or river-grade save format changes.

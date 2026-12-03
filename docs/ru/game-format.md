@@ -1213,7 +1213,7 @@ game.json (game.json имеет приоритет поблочно; ключи 
 конвертируется из данных клиента скриптом `tools/importers/bunkerwars/skills/convert.py`; таблица соответствия
 модификаторов примитивам с точностью каждого соответствия — в [Навыки Bunker Wars](bunkerwars-skills.md).
 
-Летающие башни, перемещающиеся между точками (мобильные гарнизоны), относятся к agent-bw-routes; конвертер
+Летающие башни, перемещающиеся между точками (мобильные гарнизоны) конвертер
 создаёт их как `bw_flying_tower`.
 
 ## Режимы матча (доминирование, царь горы, лимит времени, внезапная смерть, зоны)
@@ -1302,7 +1302,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 оружия (по умолчанию 1) делает дальность оружия эллипсом с радиусом по z `range x rangeAspect` для поиска целей и
 стрельбы (изометрические карты).
 
-## Управление армией (agent-mech): стойки, отступление, транспорт
+## Управление армией: стойки, отступление, транспорт
 
 Необязательные блоки; игра без них играется в точности как прежде (стойки и команды отступления работают в любой
 игре).
@@ -1338,7 +1338,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
   b = транспорт). ИИ заполняет стреляющие постройки (`fireFrom`: бойцы; `damagePerCargo`: рабочие), когда враги
   ближе 10 клеток, и выпускает рабочих, когда безопасно.
 
-### Обнаружение, переключатели, ветеранство, охрана / следование, точки маршрута (agent-mech)
+### Обнаружение, переключатели, ветеранство, охрана / следование, точки маршрута
 
 ```json
 "veterancy": {"xp": [100, 300, 700], "perLevel": [{"stat": "damage", "add": 0.1}, {"stat": "armor", "add": 1}], "healOnLevel": true, "fromCost": 1},
@@ -1368,9 +1368,9 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 - **Маршруты волн**: волны карты принимают `"route": ["gate", [30, 8]]` (имена областей или точки), проходимый
   перед целью.
 
-### Модели боя и экономики (ключи agent-mech = псевдонимы блоков точности)
+### Модели боя и экономики (псевдонимы блоков точности)
 
-Эти ключи пришли от agent-mech; они разбираются в единственную реализацию каждой механики, описанную в
+Эти ключи разбираются в единственную реализацию каждой механики, описанную в
 [Механиках точности](#fidelity-mechanics-play-like-the-original), и означают там то же самое.
 
 ```json
@@ -1398,7 +1398,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
   написаний.
 - `resourceNode.maxWorkers` = `resourceNode.maxGatherers`: следующие рабочие ждут рядом с узлом или берут свободный
   узел того же ресурса поблизости.
-### Жанровые механики (agent-mech, этап 2)
+### Жанровые механики
 
 ```json
 "market": {"currency": "gold", "prices": {"wood": 100, "food": 100, "stone": 130}, "fee": 0.3, "step": 3, "lot": 100},
@@ -1437,7 +1437,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 параметра: `{"cmd": "trade", "units": [market], "resource": "wood", "sell": true}`,
 `{"cmd": "tribute", "resource": "gold", "amount": 100, "to": 2}`, `{"cmd": "bounty", "target": id, "resource": "gold", "amount": 50}`.
 
-## Тактика и общество (agent-mech, этап 3)
+## Тактика и общество
 
 Необязательные блоки; игра без них загружается, играется и хешируется как раньше. Проверяются в `tests/tests_mech.inc`
 (`mech_tactics`, `mech_society`, `mech_rounds`, `mech_ai_staffing`, `mech_designs`).
@@ -1502,7 +1502,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 улучшение стоит столько юнитов гарнизона здания сверх своей стоимости в ресурсах (отказ, если гарнизон
 меньше; юниты забираются только когда улучшение ставится в очередь).
 
-## Конструкции юнитов (agent-mech, UD)
+## Конструкции юнитов
 
 Типы можно собирать из шасси и деталей (Master of Orion, Galactic Civilizations, наборы Supreme Commander).
 `loadRules` разворачивает их в обычные блоки типов до разбора (`expandDesigns`), поэтому все остальные ключи работают как обычно;
@@ -1524,7 +1524,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 - `slots`: число или число для каждого вида `slot` детали; слишком много деталей — ошибка загрузки.
 - Собственные ключи типа (кроме `design`) применяются последними.
 
-## Полевые сражения, большие армии, логистика (agent-mech, этап 4)
+## Полевые сражения, большие армии, логистика
 
 Проверяются в `tests/tests_mech.inc` (`mech_battle`, `mech_flow_fields`, `mech_logistics`; `AIVERSE_BENCH_ARMY=1500` запускает
 бенчмарк на 3000 юнитов).
@@ -1585,7 +1585,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 - Ленты — обычные строения (блокирующие, разрушаемые); пакет на разрушенной ленте теряется. ИИ пока не прокладывает
   ленты. Состояние MCP: `dir` и `carries` ленты, `input` / `output` крафтера.
 
-## Ходы, стратегическая карта, полёт в 3D (agent-mech, этап 5)
+## Ходы, стратегическая карта, полёт в 3D
 
 Проверяются в `tests/tests_mech.inc` (`mech_turns`, `mech_strategic`, `mech_space_flight`).
 
@@ -1696,7 +1696,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 - События `kEvFieldOp`: `value & 0xFF` = `kFieldOpArmed` (data = оставшиеся тики) / `Disarmed` / `Stockpiled` (data = заряды) /
   `Intercepted` / `Wind` (data = сила). Нативный код: `RtsModule::fieldOps()` (`stockpile`, `selfDestructAt`, `wind`).
 
-## Сохранения состояния (agent-mech)
+## Сохранения состояния
 
 `Simulation::serialize()` возвращает всё динамическое состояние в виде байтов (с версией, little-endian, одинаково на всех
 платформах: `engine/core/Archive.h`); `deserialize(bytes)` загружает его в симуляцию, настроенную по тем же правилам, карте и
@@ -1711,7 +1711,7 @@ seed, и проверяет контрольную сумму состояния
 компьютерные игроки останавливались, а окна `--verify-restore-at`, пересекающие конец матча, расходились на сериализованном проходе);
 старые сохранения загружаются без исхода, который снова фиксируется на следующем тике.
 
-## Кампании (agent-mech)
+## Кампании
 
 `campaign.json` в папке игры связывает миссии в цепочку; см. `modules/rts/RtsCampaign.h`:
 
@@ -1731,7 +1731,7 @@ seed, и проверяет контрольную сумму состояния
 здоровьем, званием, уровнем героя; ресурсы) -> `applyCarry` (в следующую карту, players[0] = игрок кампании) -> `restoreCarry`
 после настройки. MCP: `campaign_get`, `campaign_set` (с проверкой), `campaign_run` (боты, цепочка миссий, исходы, перенос).
 
-## Рейды с эвакуацией (`raid`, agent-extraction)
+## Рейды с эвакуацией (`raid`)
 
 Необязательный блок правил `raid` (+ переопределения `raid` в карте): цикл матча extraction-шутеров — рейдеры (типы из
 `raiders`, переносящие добычу в мешках предметов `inventory`), объекты с удержанием для использования (`interact` на тип, таблицы `loot`),
@@ -1778,7 +1778,7 @@ seed, и проверяет контрольную сумму состояния
 `duration`), `message` (`text`), `setVariable` / `addVariable` (`name`, `value`), `research` (`tech`),
 `enableType` / `disableType` (`unit`), `victory` / `defeat`, `enableTrigger` / `disableTrigger`
 (`trigger`), `addScore` (`amount`), `setRegionOwner` (имя `region`), `attackMove` / `move` (юниты,
-подходящие под фильтр, к `at` / `area`), `setTickets` (`amount`); триггеры ботов Bunker Wars (agent-bw-ai):
+подходящие под фильтр, к `at` / `area`), `setTickets` (`amount`); триггеры ботов Bunker Wars:
 `setResource` (`resource`, `amount`: запас становится равным amount, например мораль), `resetCooldowns` (способности
 игроков готовы), `setProduction` (`amount`: коэффициент скорости производства подходящих строений,
 заменяющий предыдущий), `timeScale` (`amount`: скорость игры, требует режимов матча / `matchStats`).
@@ -2341,12 +2341,12 @@ useTemplate, keepSize}`.
 
 Необязательные блоки, с которыми примеры игр играются как их оригиналы (`modules/rts/RtsOriginals*.cpp`). Игра, которая
 не использует ни одного из них, сохраняет точно те же контрольные суммы. Эти блоки — единственная реализация своих механик:
-написания тех же механик из agent-mech (`armorModel`, `shields` типа, `upkeepResources`, `resourceNode.maxWorkers`,
-`"crew": {"accepts"}`, `upgradeGarrison`) — это псевдонимы, которые разбираются в них (см. разделы agent-mech выше).
+написания тех же механик (`armorModel`, `shields` типа, `upkeepResources`, `resourceNode.maxWorkers`,
+`"crew": {"accepts"}`, `upgradeGarrison`) — это псевдонимы, которые разбираются в них (см. разделы выше).
 
 | блок | где | смысл |
 |---|---|---|
-| `armor` (псевдоним `armorModel`) | rules | `{"model": "subtract" \| "percent" \| "classes", "perPoint": 0.06, "minDamage": 1, "minShare": 0.2, "negative": "linear" \| "exponential", "base": ["melee", "pierce"]}` — единый конвейер урона для любой игры: `bonus` оружия, щиты, затем модель. `subtract`: StarCraft / AoE с нижней границей (без полного блока: урон - броня, но не меньше урон / 5); `percent`: Warcraft III (снижение = a·k / (1 + a·k)); `classes`: атаки / броня по классам из AoE II (`armors` типа, `attacks` оружия, см. псевдонимы agent-mech выше) |
+| `armor` (псевдоним `armorModel`) | rules | `{"model": "subtract" \| "percent" \| "classes", "perPoint": 0.06, "minDamage": 1, "minShare": 0.2, "negative": "linear" \| "exponential", "base": ["melee", "pierce"]}` — единый конвейер урона для любой игры: `bonus` оружия, щиты, затем модель. `subtract`: StarCraft / AoE с нижней границей (без полного блока: урон - броня, но не меньше урон / 5); `percent`: Warcraft III (снижение = a·k / (1 + a·k)); `classes`: атаки / броня по классам из AoE II (`armors` типа, `attacks` оружия, см. псевдонимы выше) |
 | объект `health.armor` | type | `{"melee": 1, "pierce": 2}` (или `health.pierceArmor`): два вида брони; оружие выбирает один через `"armorClass": "pierce"`; характеристика `pierceArmor` / `armor2` для технологий |
 | `bonus` оружия | type | `{"cavalry": 15, "armored": 10}` дополнительный урон по типам с этим тегом, добавляется до брони (бонусы AoE / SC2) |
 | `health.shields` (псевдоним `shields: {max, regen, delay, armor}` типа) | type | щиты поглощают урон первыми (после таблицы урона и бонусов оружия; за вычетом `shieldArmor`, но не меньше нижней границы брони), пробившая их доля идёт дальше в броню и hp; они восстанавливаются на `shieldRegen` в секунду (по умолчанию 2) через `shieldDelay` секунд (по умолчанию 10) без попаданий по щиту (StarCraft) |
@@ -2360,7 +2360,7 @@ useTemplate, keepSize}`.
 | `clash` | type | юниты в пути сражаются со встреченными враждебными юнитами |
 | `playerMods` | type | `{"max": 4, "mods": [{"tags": [...], "stat": "damage", "mul": 1.08}]}` — каждый завершённый изменяет типы владельца (кузницы); мод с `"byCount": [1.5, 1.75, 1.9, 2]` умножает на элемент, соответствующий числу имеющихся (ограничено длиной списка), вместо `mul`^n (оружейные Bunker Wars) |
 | `gain`, `perUnit`, `min` ресурса | rules | `"gain": {"kill": 1, "capture": 0.3, "captured": -0.4, "upgrade": 0.2, "lost": 0.45, "defended": 0.01}`; `"perUnit": [{"tags": [...], "stat": "damage", "mul": 1.06}]` за каждую целую единицу запаса (солнца морали) |
-| `crew` / `crews` / `killsCrew` оружия | type | `"crew": "grunt"` (или `{"unit": "grunt"}`): машины и орудия с водителем; `killsCrew` (шанс на каждое несмертельное попадание) оставляет их без экипажа (владелец 0); юниты с `crews` занимают любую пустую (Z). `"crew": {"accepts": [tags]}` / `true` (псевдоним agent-mech): юниты с одним из тегов (любой подвижный юнит) тоже могут её занять |
+| `crew` / `crews` / `killsCrew` оружия | type | `"crew": "grunt"` (или `{"unit": "grunt"}`): машины и орудия с водителем; `killsCrew` (шанс на каждое несмертельное попадание) оставляет их без экипажа (владелец 0); юниты с `crews` занимают любую пустую (Z). `"crew": {"accepts": [tags]}` / `true` (псевдоним): юниты с одним из тегов (любой подвижный юнит) тоже могут её занять |
 | `infect` | type | `{"by": ["infected"], "spawn": "walker", "count": 3}` — убитый юнитом с тегом восстаёт как тип spawn для убийцы (They Are Billions) |
 | `neutral.eats`, `neutral.resurface` | type | пожиратель погружается после стольких убийств и позже возвращается где-нибудь на своём слое (песчаный червь Dune) |
 | `crush` | type | `{"tags": ["infantry"]}` — проезд по таким юнитам убивает их (танки по пехоте, юниты по цветкам пряности) |
@@ -2887,7 +2887,7 @@ LUT, виньетка, tilt-shift, солнечные лучи, FXAA, зерно
 ### Начальные переменные скриптов (локальная настройка матча)
 
 Необязательный объект карты `initialVars` содержит целочисленные переменные триггеров, которые загружаются до пользовательских скриптов. Пример: `"initialVars": {"loadout_support_1": 2}`. Не более 128 ключей из ASCII-букв, цифр, подчёркивания, точки и дефиса, длиной 1–128; целые числа в диапазоне −1000000..1000000. Значения попадают в обычное хеширование `trig.vars`. Клиентский UI может передать переопределения через `game.start(..., {initialVars=...})`; см. docs/ui-scripting.md. Сохранённая настройка карты или реплея хранит эти параметры, а без них сохраняется прежнее поведение.
-## Компьютерный игрок (`RtsAI`, agent-ai-terrain)
+## Компьютерный игрок (`RtsAI`)
 
 Бот читает состояние и отправляет команды как игрок (реплеи его не перезапускают). Он общий для всех шаблонов;
 настройки — в блоке правил `ai` (выше). Что он делает с рельефом:
@@ -2935,7 +2935,7 @@ LUT, виньетка, tilt-shift, солнечные лучи, FXAA, зерно
 стик прицела, кнопки способностей, клавиатура / мышь / геймпад, следящая камера). Ключи, значения по умолчанию и поведение:
 [docs/topdown.md](topdown.md). Пример: `templates/topdown_arena`.
 
-## Прогрессия в матче (`progression`, agent-df-progression-glue)
+## Прогрессия в матче (`progression`)
 
 Необязательный блок правил `progression`: формат библиотеки `match-progression` (`stats`, `perks`, `units`, `deck`, `xp`
 с `toNext` / `curve` / `kill`, `offers` с `default` / `levels` / `variants` / `preferNewRecruitAtLevel` /

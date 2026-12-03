@@ -52,6 +52,7 @@
 #include "apps/studio-native/StudioPbrMaterialPreview.h"
 #include "engine/view/AppearanceChoiceAuthoring.h"
 #include "engine/view/game/GameShapeModels.h"
+#include "engine/render/LightmapUv.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -498,7 +499,12 @@ bake::CapturedBake StudioScene::captureLightBake(const editor::MapDoc& doc, cons
 
 std::optional<bake::CapturedBake> StudioScene::prepareLightBake(const editor::MapDoc& doc,const std::string& project,
         const game::Rules& rules,const Json& rulesJson,float levelHeight) {
-    if(doc.data.planet())throw std::runtime_error("Lightmap capture requires a planar map");
+    if(doc.data.planet()) {
+        if(planetSceneBody(project,doc.path,doc.revision).empty() || planetLiveTerrainVisible_)
+            throw std::runtime_error("Open the authored planet surface in Scene before baking");
+        if(modelsPending_)return {};
+        return collectLightBake(doc,rules,renderer_.lighting,levelHeight,true);
+    }
     if(sceneCacheValid_ && !modelsPending_ && sceneKey_.doc==&doc && sceneKey_.project==project &&
        sceneKey_.revision==doc.revision && sceneKey_.levelHeight==levelHeight && sceneKey_.rules==&rulesJson)
         return captureLightBake(doc,project,rules);
@@ -513,13 +519,15 @@ std::optional<bake::CapturedBake> StudioScene::prepareLightBake(const editor::Ma
 
 bake::CapturedBake StudioScene::collectLightBake(const editor::MapDoc& doc,const game::Rules& rules,
         const render::Lighting& environment,float levelHeight,bool terrain) {
-    if(doc.data.planet())throw std::runtime_error("Lightmap capture requires a planar map");
+    if(doc.data.planet() && !planetPreview_)throw std::runtime_error("Planet preview unavailable");
     bake::CapturedBake capture;
+    capture.buildShapes = game::buildRtsShapeModels;
     editor::captureBakeEnvironment(capture,environment,doc.data.extra["lights"],doc.data.w,doc.data.h,
-        [&](float x,float z){return doc.data.worldSpace ? 0.f : terrainPreviewHeight(doc.data,x,z,levelHeight);},
-        terrain && !doc.data.worldSpace);
+        [&](float x,float z){return (doc.data.worldSpace || doc.data.planet()) ? 0.f : terrainPreviewHeight(doc.data,x,z,levelHeight);},
+        terrain && !doc.data.worldSpace && !doc.data.planet());
+    if(doc.data.planet()) planetPreview_->bakeSurface().capture(capture);
     for (const auto& instance : modelInstances_) {
-        if (!instance.model || !instance.model->path.starts_with("content/")) continue;
+        if (!instance.model || (!instance.model->path.starts_with("content/") && !instance.model->path.starts_with("shape:"))) continue;
         const int index = studioMapEntityIndex(instance.id,doc);
         if (index < 0) continue;
         const int type = rules.findType(doc.data.entities[size_t(index)].type);
@@ -650,11 +658,14 @@ void StudioScene::releasePreviewModel(render::Model& model) {
     windRigs_.erase(&model);
     render::releaseModel(*device_,model);
 }
-const render::Model* StudioScene::rtsShapeModel(const Json& type) {
+static bool readPreviewAsset(const std::filesystem::path&,const std::string&,std::string&);
+const render::Model* StudioScene::rtsShapeModel(const Json& type,const std::string& project) {
     if (!shapesBuilt_ && device_) {
         shapesBuilt_=true;
         for (auto& [name,model]:game::buildRtsShapeModels()) {
             if (!model) continue;
+            std::string bytes;
+            if (readPreviewAsset(project,render::lightmapSidecar(model->path),bytes)) render::applyLightmapUvs(*model,bytes);
             render::prepareModelUpload(*model);
             if (render::uploadModel(*device_,*model,true)) shapeModels_.emplace(name,std::move(model));
         }
@@ -1074,7 +1085,7 @@ void StudioScene::syncDocumentModels(
         if (path.empty() && !raw.isString() && !raw.isArray() && rules["types"].has(entity.type) &&
             !entity.extra["components"].has("StaticModel")) {
             const Json& type=rules["types"][entity.type];
-            const render::Model* shape=rtsShapeModel(type);
+            const render::Model* shape=rtsShapeModel(type,projectPath);
             if (!shape) continue;
             if (modelInstances_.size()>=2000) break;
             const float k=float(std::clamp(view["scale"].isNumber() ? view["scale"].toDouble() : 1.0,.05,50.0));
@@ -2243,6 +2254,7 @@ StudioScene::~StudioScene() {
         }
         for (auto* primitive:{&builtinCube_,&builtinSphere_})
             if (*primitive) { releasePreviewModel(**primitive); primitive->reset(); }
+        if(bakedPlanet_){releasePreviewModel(*bakedPlanet_);bakedPlanet_.reset();}
         terrainRetirement_.retireBuffer(*device_,planetTerrain_.vb);
         terrainRetirement_.retireBuffer(*device_,planetTerrain_.ib);
         terrainRetirement_.retireBuffer(*device_,terrain_.vb);
@@ -4160,7 +4172,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
 
         return;
     }
-    if(sceneBake_)syncSceneBake(sceneBake_->enabled && !doc.data.planet()?projectPath:"",sceneBake_->enabled && !doc.data.planet()?doc.path:"");
+    if(sceneBake_)syncSceneBake(sceneBake_->enabled?projectPath:"",sceneBake_->enabled?doc.path:"");
     const bool bakedScene=sceneBake_ && !sceneBake_->gpu.empty();
     if(doc.data.planet()){
         framePlanet(framebufferWidth,framebufferHeight,doc,selectedId,projectPath,rules);return;
@@ -4169,6 +4181,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         if(!device_->waitForResourceIdle())return;
         clearLivePlanetTerrain();
         clearPlanetForestModels();
+        if(bakedPlanet_){releasePreviewModel(*bakedPlanet_);bakedPlanet_.reset();}
         planetMode_=false;planetPreview_.reset();planetMapPath_.clear();cameraInitialized_=false;sceneCacheValid_=false;
         lightingRevision_=std::numeric_limits<uint64_t>::max();clearTransformPreview();
     }
@@ -5213,6 +5226,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
         if(!changedBody && planetRevision_!=doc.revision)clearTransformPreview();
         if(planetTerrain_.vb.valid())device_->destroyBuffer(planetTerrain_.vb);
         if(planetTerrain_.ib.valid())device_->destroyBuffer(planetTerrain_.ib);
+        if(bakedPlanet_){releasePreviewModel(*bakedPlanet_);bakedPlanet_.reset();}
         planetTerrain_=replacement;planetPreview_=std::move(next);planetMapPath_=doc.path;planetRevision_=doc.revision;
         planetAuthoredOccluderRadius_=planetPreview_?studioPlanetInnerRadius(planetPreview_->mesh):0.f;
         planetProcessOverlays_=planetPreview_?buildPlanetProcessOverlays(doc,body,*planetPreview_):PlanetProcessOverlays{};
@@ -5277,6 +5291,14 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
     }
     beginMapOutput(width,height);StudioFrameScope scope{*device_};
     renderThumbnail();
+    const bool bakedBody = !useLiveTerrain && planetPreview_ && sceneBake_ &&
+        sceneBake_->gpu.find("surface:planet/"+planetPreview_->bodyId,1,mat4{});
+    if(bakedBody && !bakedPlanet_){
+        auto model=planetPreview_->bakeSurface().model();
+        prepareModelUpload(*model);
+        if(uploadModel(*device_,*model,true)) bakedPlanet_=std::move(model);
+    }
+    renderer_.setBakedLighting(bakedBody && bakedPlanet_ ? &sceneBake_->gpu : nullptr);
     const auto view=viewCamera();renderer_.beginScene(view,width,height);
     renderer_.setSceneSelectionOutline(!cleanMapOutput());renderer_.lighting=Lighting{};renderer_.lighting.fogDensity=0;
     lightingStatus_="Planet authoring preview · rigid models and coarse surface";
@@ -5366,6 +5388,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
     }
     if(planetPreview_&&planetTerrain_.vb.valid()&&planetTerrain_.ib.valid()){
         if(useLiveTerrain){for(const auto& face:planetLiveTerrainFaces_)renderer_.drawMesh(face,mat4{},{1,1,1,1},kDrawNoCastShadow);}
+        else if(bakedBody && bakedPlanet_){ModelDraw draw;draw.model=bakedPlanet_.get();draw.flags=kDrawNoCastShadow;renderer_.drawModel(draw);}
         else renderer_.drawMesh(planetTerrain_,mat4{},{1,1,1,1},kDrawNoCastShadow);
         if(liveForest)drawLivePlanetForestMeshes(doc,projectPath,width,height);
         if(!liveForest&&planetForestModelProject_==projectPath&&planetForestModelCatalog_==doc.data.worldExtra["terraweaveForest"]){
