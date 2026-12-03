@@ -4021,7 +4021,10 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
         extras[n].world=mat4::translate({.012f,n==0?-.010f:.010f,0});
     }
     const auto capture=[&](const char* label,uint64_t id){
-        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,96,96,id,false,0,label,folder,
+        // A 12 mm chart covers one quarter of the frame. At 96 px even
+        // the largest 0.95 mm grain falls below the 2 px visibility cutoff.
+        constexpr int extent=384;
+        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,extent,extent,id,false,0,label,folder,
             false,false,left,true,false,nullptr,nullptr,extras,0);
     };
     constexpr uint64_t referenceView=940,nativeView=941,coldView=942;
