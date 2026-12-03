@@ -56,6 +56,30 @@ def verify(scene, captures):
     for channel in ("albedo", "normal"):
         with Image.open(scene / f"specimens/soil_{channel}.png") as image:
             assert image.size == (4096, 4096)
+    layer, = [m for m in recipe["models"] if m.get("id") == "macro-soil-relief"]
+    grid = layer["detailGrid"]
+    assert grid["radius"] == 4.3 and grid["center"] == [0., 0.]
+    assert profile["tileMetres"] == [grid["step"]]*2
+    primary = json.loads(models[0].read_bytes())
+    bed, = [m for m in primary["materials"] if m["name"] == "Soil"]
+    base = bed["pbrMetallicRoughness"]["baseColorTexture"]
+    transform = base["extensions"]["KHR_texture_transform"]
+    from macro_vegetation_profiles import SAND_TILE
+    for i, x in enumerate(layer["translation"][::2]):
+        scale = transform["scale"][i] / SAND_TILE[i]
+        assert abs(scale*grid["step"] - 1) < 1e-6
+        assert abs((x*scale + transform["offset"][i]) % 1 - .5) < 1e-6
+    def image_path(doc, ref):
+        return doc["images"][doc["textures"][ref["index"]]["source"]]["uri"]
+    for model in (primary, soil):
+        material = bed if model is primary else soil["materials"][0]
+        maps = material["pbrMetallicRoughness"]
+        macro = material["extras"]["aiverseMacro"]
+        assert macro["grain"] == profile["grain"]
+        for ref, suffix in ((maps["baseColorTexture"], "albedo"), (maps["metallicRoughnessTexture"], "orm"),
+                            (material["normalTexture"], "normal"), (macro["heightTexture"], "height")):
+            prefix = "specimens/" if model is primary else ""
+            assert image_path(model, ref) == prefix + "soil_" + suffix + ".png"
     grain = profile["grain"]
     assert profile["mode"] == "granular" and grain["layoutVersion"] == 10
     assert 0 < grain["minDiameter"] < grain["maxDiameter"] <= 2*grain["cellMetres"]

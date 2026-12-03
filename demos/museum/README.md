@@ -235,8 +235,11 @@ projected size. The authored oak has a curved, textured blade at each native
 petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Grass uses the MACRO sand/grass maps. Run `python3 tools/renderbench/museum_soil.py`
-from the source root to rebuild the planter insert. The 40 mm patch has a
-dense centre and a 65×65 distant mesh. The 4096² base colour and normal maps sample a
+from the source root to rebuild the planter surface. Its 4.3 m radius disc
+shares all four maps with the relief. The recipe's `detailGrid` uses the
+model translation as the lattice origin. Within 12 cm of soil level, up to
+nine 40 mm tiles around the eye supply geometry. Each tile has a
+961×961 near grid and a 65×65 distant mesh with matching boundaries. The 4096² base colour and normal maps sample a
 3D grain field along the surface to preserve detail on steep clods. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
 span 75–218 micrometres with at most 39 micrometres of height.

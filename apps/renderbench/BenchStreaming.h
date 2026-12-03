@@ -73,6 +73,7 @@ struct BenchStreaming {
         std::string key, cell, id, path;
         render::mat4 transform;
         std::vector<render::mat4> nodeWorld;    // per-node override set by onModelPublished (switch rockers), empty: bind pose
+        DetailGrid detailGrid;
         std::vector<ModelInstance> instances;   // entry "instances" (ModelInstances.h)
         bool geometry = false;
         uint64_t estimate = 0, bytes = 0, triangles = 0;
@@ -252,6 +253,7 @@ struct BenchStreaming {
                     : render::float3{float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1))};
                 item.transform = render::mat4::translate(e.has("translation") ? v3(e["translation"], "translation") : render::float3{}) * render::mat4::scale(scale);
                 item.instances = parseModelInstances(e, scale);
+                item.detailGrid.read(e);
                 item.estimate = estimateGltf(root, e.getStr("path"));
                 (*table)[item.key] = Source{e.getStr("path"), e.getStr("textureRoot"), false, {}};
                 d.resources.push_back(item.key);
@@ -806,7 +808,8 @@ struct BenchStreaming {
         for(const auto& c : cells.cells()) complete[c.desc.id] = cellComplete(c);
         for(auto& [key, item] : content) {
             if(!complete[item.cell]) continue;
-            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances, &item.nodeWorld);
+            if(item.model && item.detailGrid.step) item.detailGrid.draw(r,*item.model);
+            else if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances, &item.nodeWorld);
             if(item.scene) item.scene->draw(r);
         }
         if(!overlay || !device) return;

@@ -189,19 +189,29 @@ def bake(out):
                                 occlusionTexture=pbr["metallicRoughnessTexture"],
                                 normalTexture=texture("normal", normals),
                                 extras={"aiverseMacro": profile}))
+    # Both LODs meet on the same piecewise linear boundary. Preserve the
+    # height of the bed there instead of sinking each tile into the disc.
+    coarse = resample(h, 65).copy()
+    coarse[:, 0] = coarse[:, -1] = .5*(coarse[:, 0] + coarse[:, -1])
+    coarse[0] = coarse[-1] = .5*(coarse[0] + coarse[-1])
     def surface(coords, elevation, name):
         n = len(coords)
         u,v = np.meshgrid(coords,coords)
         x,z = (u-.5)*tile, (v-.5)*tile
-        fade = np.clip((tile/2 - np.maximum(abs(x),abs(z))) / .003, 0, 1)
-        # Bilinear sampling avoids nearest-neighbour steps at the dense centre.
-        cells = np.clip(coords * len(elevation) - .5, 0, len(elevation)-1.001)
-        i = cells.astype(int)
-        f = cells-i
-        rows = elevation[:,i]*(1-f) + elevation[:,i+1]*f
-        base = rows[i]*(1-f[:,None]) + rows[i+1]*f[:,None]
-        y = (.00056 + 1.17*base)*fade - .00008
+        base = elevation.astype(float)
+        # Approach the shared edge over a narrow band without flattening it.
+        for plane, field in ((base, coarse), (base.T, coarse.T)):
+            edge = np.interp(coords, np.linspace(0, 1, len(field)), field[0])
+            for side in (plane, plane[::-1]):
+                width = max(1, (n-1)//128)
+                w = np.linspace(1.,0.,width+1)[:,None]
+                side[:width+1] += w*w*(3-2*w)*(edge-side[0])
+        y = .00048 + 1.17*base
         dz,dx = np.gradient(y, coords*tile, coords*tile)
+        dz[0] = dz[-1] = (y[1]-y[-2])/(2*tile*coords[1])
+        dx[:,0] = dx[:,-1] = (y[:,1]-y[:,-2])/(2*tile*coords[1])
+        for field in (y,dz,dx):
+            assert np.allclose(field[0],field[-1]) and np.allclose(field[:,0],field[:,-1])
         normals = np.stack((-dx,np.ones_like(y),-dz), -1)
         a = np.arange(n*n).reshape(n,n)[:-1,:-1]
         indices = np.stack((a,a+n,a+n+1,a,a+n+1,a+1), -1)
@@ -209,9 +219,8 @@ def bake(out):
                   n=normals.reshape(-1,3), uv=np.stack((u,v),-1).reshape(-1,2),
                   i=indices.ravel().tolist()), 0)
 
-    coords = np.r_[np.linspace(0,.22,97)[:-1], np.linspace(.22,.78,769), np.linspace(.78,1,97)[1:]]
-    surface(coords, resample(h,2048)+detail, "soil-relief")
-    surface(np.linspace(0,1,65), resample(h,65), "soil-distance")
+    surface(np.linspace(0,1,961), resample(resample(h,2048)+detail,961), "soil-relief")
+    surface(np.linspace(0,1,65), coarse, "soil-distance")
     path = out / "soil-relief.gltf"
     scene.write(path)
     doc = json.loads(path.read_bytes())

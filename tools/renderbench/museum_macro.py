@@ -1,10 +1,13 @@
 """Bind the native MACRO profiles to the museum's existing glTF materials."""
+import copy
 import filecmp
 import json
 from pathlib import Path
 import shutil
 
-from macro_vegetation_profiles import grass_profile, soil_profile
+from macro_vegetation_profiles import SAND_TILE, grass_profile, soil_profile
+
+PLANTER_CENTER = (-3.382, .30, .620)
 
 
 def texture(doc, directory, source):
@@ -12,11 +15,11 @@ def texture(doc, directory, source):
     dest.parent.mkdir(exist_ok=True)
     if not dest.exists() or not filecmp.cmp(source, dest, shallow=False):
         shutil.copyfile(source, dest)
-    return texture_reference(doc, dest.name)
+    return texture_reference(doc, "textures/" + dest.name)
 
 
 def texture_reference(doc, filename):
-    image = {"uri": "textures/" + filename}
+    image = {"uri": filename}
     images = doc.setdefault("images", [])
     if image not in images:
         images.append(image)
@@ -27,13 +30,52 @@ def texture_reference(doc, filename):
     return {"index": textures.index(item)}
 
 
+def bind_soil(doc, directory, assets, mat):
+    """Share the insert's material and align its centre to the planter fan UVs."""
+    src = assets / "specimens"
+    bed = json.loads((src / "soil-relief.gltf").read_bytes())
+    source = bed["materials"][0]
+    profile = copy.deepcopy(source["extras"]["aiverseMacro"])
+    tile = profile["tileMetres"]
+    transform = dict(scale=[a/b for a, b in zip(SAND_TILE, tile)],
+                     offset=[round((.5-x/b) % 1, 9) for x, b in zip(PLANTER_CENTER[::2], tile)])
+    dest = directory / "specimens"
+    dest.mkdir(exist_ok=True)
+
+    def shared(info, transform_uv=True):
+        image = bed["textures"][info["index"]]["source"]
+        name = bed["images"][image]["uri"]
+        target = dest / name
+        if not target.exists() or not filecmp.cmp(src / name, target, shallow=False):
+            shutil.copy2(src / name, target)
+        ref = texture_reference(doc, "specimens/" + name)
+        if transform_uv:
+            ref["extensions"] = {"KHR_texture_transform": transform}
+        return ref
+
+    used = doc.setdefault("extensionsUsed", [])
+    if "KHR_texture_transform" not in used:
+        used.append("KHR_texture_transform")
+    profile["heightTexture"] = shared(profile["heightTexture"], False)
+    pbr = dict(source["pbrMetallicRoughness"])
+    for key in ("baseColorTexture", "metallicRoughnessTexture"):
+        pbr[key] = shared(pbr[key])
+    mat.update(pbrMetallicRoughness=pbr, normalTexture=shared(source["normalTexture"]),
+               occlusionTexture=shared(source["occlusionTexture"]))
+    return profile
+
+
 def bind_model(path, assets):
     doc = json.loads(path.read_bytes())
     changed = False
     count = 0
     for mat in doc.get("materials", []):
         name = mat.get("name")
-        if name in ("Soil", "Meadow", "TerraWeave Meadow Grass"):
+        if name == "Soil":
+            before = copy.deepcopy(mat)
+            profile = bind_soil(doc, path.parent, assets, mat)
+            changed |= mat != before
+        elif name in ("Meadow", "TerraWeave Meadow Grass"):
             grass = name == "TerraWeave Meadow Grass"
             prefix = "grass" if grass else "soil"
             maps = assets / "specimens" if grass else assets
@@ -57,15 +99,6 @@ def bind_model(path, assets):
                     if transmission.get(key) != value:
                         transmission[key] = value
                         changed = True
-            if name == "Soil":
-                # The canonical pigment and roughness follow the same grains as the height field.
-                pbr = mat["pbrMetallicRoughness"]
-                maps = dict(baseColorTexture=texture(doc, path.parent, assets / "soil_albedo.png"),
-                            metallicRoughnessTexture=texture(doc, path.parent, assets / "soil_orm.png"),
-                            baseColorFactor=[1, 1, 1, 1], roughnessFactor=1)
-                if any(pbr.get(key) != value for key, value in maps.items()):
-                    pbr.update(maps)
-                    changed = True
             if name == "Meadow":
                 profile["tileMetres"] = [6., 6.]  # Existing outdoor albedo repeats every six metres.
             if mat.get("normalTexture") != normal:
@@ -138,7 +171,7 @@ def bind_scene(scene, recipe, assets):
 
 
 def bind_planter_details(scene, recipe, assets):
-    """Keep one contiguous patch of relief inside the sunlit edge of the planter."""
+    """Repeat the relief over the bed, using the same UV origin as the base."""
     dest = scene / "specimens"
     dest.mkdir(exist_ok=True)
     for source in (assets / "specimens").glob("soil*"):
@@ -149,4 +182,5 @@ def bind_planter_details(scene, recipe, assets):
     models[:] = [model for model in models if model.get("id") not in
                  ("macro-meadow-blade", "macro-soil-relief")]
     models.append({"id": "macro-soil-relief", "path": "specimens/soil-relief.gltf",
-                   "translation": [-3.382, .30, .620], "bake": False})
+                   "translation": list(PLANTER_CENTER), "bake": False,
+                   "detailGrid": {"step": .04, "center": [0., 0.], "radius": 4.3}})

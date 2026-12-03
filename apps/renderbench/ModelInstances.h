@@ -8,11 +8,53 @@
 #include "engine/render/Math3D.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/data/Json.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
 
 namespace aiverse::bench {
+// An opt-in horizontal detail layer. Only the local neighbourhood of a
+// fixed world lattice is drawn. Moving the eye never translates a tile.
+struct DetailGrid {
+    render::float3 origin{}, center{};
+    float step = 0, radius = 0;
+    void read(const Json& entry) {
+        if (!entry.has("detailGrid")) return;
+        const auto& grid = entry["detailGrid"];
+        const auto& t = entry["translation"];
+        const auto& c = grid["center"];
+        step = float(grid["step"].toDouble());
+        radius = float(grid["radius"].toDouble());
+        if (!(step > 0 && radius >= step && radius/step < 100000) ||
+            !std::isfinite(radius) || t.size()!=3 || c.size()!=2 || entry.has("instances") ||
+            entry.has("scale") || entry.has("animation"))
+            throw std::runtime_error("detailGrid requires a static unit tile, xyz origin, xz center, step and radius");
+        origin = {float(t[0].toDouble()),float(t[1].toDouble()),float(t[2].toDouble())};
+        center = {float(c[0].toDouble()),origin.y,float(c[1].toDouble())};
+        if (!std::isfinite(origin.x+origin.y+origin.z+center.x+center.z) ||
+            std::abs(origin.x-center.x)>radius || std::abs(origin.z-center.z)>radius)
+            throw std::runtime_error("invalid detailGrid origin");
+    }
+    template<class Emit> void visit(render::float3 eye, Emit emit) const {
+        if (!step || !(std::abs(eye.y-origin.y)<3*step &&
+            std::abs(eye.x-center.x)<radius+step && std::abs(eye.z-center.z)<radius+step)) return;
+        int ix=int(std::round((eye.x-origin.x)/step)), iz=int(std::round((eye.z-origin.z)/step));
+        for(int z=iz-1;z<=iz+1;++z) for(int x=ix-1;x<=ix+1;++x) {
+            render::float3 p{origin.x+x*step,origin.y,origin.z+z*step};
+            float dx=std::abs(p.x-center.x)-.5f*step, dz=std::abs(p.z-center.z)-.5f*step;
+            if(std::hypot(std::max(0.f,dx),std::max(0.f,dz))>radius) continue;
+            emit(p);
+        }
+    }
+    void draw(render::Renderer3D& r, const render::Model& model) const {
+        visit(r.camera().eye(), [&](render::float3 p){
+            render::ModelDraw md; md.model=&model; md.world=render::mat4::translate(p);
+            r.drawModel(md);
+        });
+    }
+};
+
 struct ModelInstance { render::mat4 world; uint64_t persistentId = 0; };
 
 inline std::vector<ModelInstance> parseModelInstances(const Json& entry, render::float3 scale) {

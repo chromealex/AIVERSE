@@ -11,6 +11,9 @@
     "tools/renderbench/museum_rooms/range__vivid.py",
     "tools/renderbench/museum_rooms/lod_gallery.py",
     "apps/renderbench/Bench.h",
+    "apps/renderbench/ModelInstances.h",
+    "tests/render/macro_review_ground.cpp",
+    "apps/renderbench/SceneAssets.h",
     "tools/renderbench/terra_bark_material.py",
     "tools/renderbench/terra_tree_materials.py",
     "tools/renderbench/museum_oak.py",
@@ -68,7 +71,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement. Soil uses slope-aware grain maps with a soft highlight roll-off. The walk retains building-wide shadows and filtered LOD hall markings.",
+      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement and coarse plate crevices. A camera-local grid of fixed tiles covers the whole planter with UV-aligned loam. Soil uses slope-aware grain maps with a soft highlight roll-off. The walk retains building-wide shadows and filtered LOD hall markings.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json",
         "docs/evidence/museum-review-20261203/review.json",
@@ -77,7 +80,8 @@
         "docs/evidence/museum-review-20261203/atrium-macro-tour.json",
         "docs/evidence/museum-review-20261203/atrium-macro-tour.jpg",
         "docs/evidence/museum-review-20261203/gallery-camera-motion.json",
-        "docs/evidence/museum-review-20261203/planter-retake.json"
+        "docs/evidence/museum-review-20261203/planter-retake.json",
+        "docs/evidence/museum-review-20261203/planter-grid.json"
       ]
     },
     "architecture": {

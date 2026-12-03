@@ -1,3 +1,4 @@
+#include "apps/renderbench/ModelInstances.h"
 #include "apps/renderbench/MacroFlyCamera.h"
 #include "apps/renderbench/ShadowGeometry.h"
 #include <cmath>
@@ -81,5 +82,25 @@ int main() {
     flight.setTerrain(std::move(pureShoulder),.00025f);
     flight.eye={.2f,-1,.2f};flight.constrainToTerrain();
     if(std::abs(flight.eye.y-(bounds[0]+1.6f*flight.camera().zNear))>1.e-6f)return 9;
+    bench::DetailGrid grid;
+    grid.origin={-3.382f,.3f,.62f};
+    grid.center={0,.3f,0};
+    grid.step=.04f;
+    grid.radius=4.3f;
+    for(int x=-430;x<=430;x+=3) for(int z=-430;z<=430;z+=3) {
+        if(x*x+z*z>430*430) continue;
+        render::float3 eye{x*.01f,.31f,z*.01f};
+        int count=0;
+        float nearest=grid.radius;
+        grid.visit(eye,[&](auto p){
+            ++count;
+            nearest=std::min(nearest,std::max(std::abs(p.x-eye.x),std::abs(p.z-eye.z)));
+        });
+        if(count==0 || count>9 || nearest>.02001f) return 10;
+    }
+    int distant=0;
+    for(auto eye:{render::float3{0,1,0},render::float3{6,.3f,0}})
+        grid.visit(eye,[&](auto){++distant;});
+    if(distant) return 11;
     std::puts("Macro review terrain: descent, seam, uphill flight and ascent passed");
 }

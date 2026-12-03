@@ -114,6 +114,14 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
                       v*profile.repeats[1]+.025*lateral)
         return s,t,broad-broad_mean
 
+    def plate_seam(s, t, broad):
+        # A second, wider band of the scan breaks up the straight fibres.
+        # Intermittent transverse fractures connect its deepest furrows.
+        band = sample(broad_scan, 2*s + .036*np.sin(two_pi*t), t) - broad_mean
+        cross = sample(broad_scan, 2*t, 3*s) - broad_mean
+        gaps = np.clip(-6.5*band - .12, 0., 1.)
+        return np.maximum(gaps, np.clip(-8*cross - .48, 0., 1.) * np.clip(.5-4*broad, 0., 1.))
+
     def strip_grid(size,first,last):
         u=(np.arange(size,dtype=np.float32)[None,:]+.5)/size
         v=(np.arange(first,last,dtype=np.float32)[:,None]+.5)/size
@@ -127,7 +135,9 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
         colour=sample(color_scan,s,t)*np.float32(profile.tint)
         if plate_tile:
             fibre = sample(color_scan, 4*s, 4*t)
-            colour = colour * (.96 + .91*broad[...,None]) + .28*(fibre - pigment_mean)
+            seam = plate_seam(s, t, broad)
+            contrast = np.clip(1.01 + 1.35*broad - .51*seam, .32, 1.30)
+            colour = colour * contrast[...,None] + .32*(fibre - pigment_mean)
         else:
             colour*=1+.31*broad[...,None]
         pigment[first:first+128]=np.uint8(np.rint(np.clip(colour,0,1)*255))
@@ -150,7 +160,7 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
             # distance. Widen the recesses without inflating the ridges.
             groove = np.maximum(-broad - .025, 0.)
             metres = .0055*(sample(height_scan,s,t)-broad_mean) + .011*broad
-            metres -= .011*groove
+            metres -= .011*groove + .0048*plate_seam(s, t, broad)
             metres += .00068*(sample(height_scan,4*s,4*t)-broad_mean)
         else:
             metres+=broad*profile.displacement*.54
@@ -163,7 +173,7 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
     s,t,broad=strip_grid(1024,0,1024)
     orm=sample(orm_scan,s,t)
     if plate_tile:
-        cavity = np.clip(-3.5*broad, 0., 1.)
+        cavity = np.clip(-3.5*broad + .65*plate_seam(s, t, broad), 0., 1.)
         orm[...,0] *= 1 - .55*cavity
         orm[...,1] = np.clip(orm[...,1] - .056 + .11*cavity, .76, .99)
         # The analytic height pass accepts up to 512 texels per dimension.
