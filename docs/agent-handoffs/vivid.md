@@ -3530,3 +3530,128 @@ Evidence and manifest paths
 - docs/features/volume-renderer.json
 - docs/features/volume.json
 - docs/features/xray.json
+
+## 2026-12-04 · VIVID Heads · feature/medical_sdk
+
+Registered 4767c91fa. Tested implementation e4423fb9e040c48741562ccf322916185d46fa8f. Shared human character
+owner, optional generated content. No change to default plugin installation.
+
+| Scope | Status | Remaining work |
+| --- | --- | --- |
+| Head shape and controls | implemented in source | More authored identities and artist review |
+| Studio save, load and blends | implemented in source | Test Windows and Linux |
+| Hair and skin | partial | Higher detail at the hairline, groom shading and extreme combinations |
+| Body and expression binding for this library | not implemented | Fit to compatible body and facial rig |
+
+The first native load failed on shared LOD deltas. Regression covers aliases
+and manual edits. The eye atlas needs a transparent cornea and the neck rim
+needs a common cut plane. Corrected both and reduced the portrait hair length.
+Two seven-target groups, within-group blending. Each portrait file supplies
+its own texture set. Look weights select shape. No production scan claim.
+
+Mac host, archive SHA, initial failures and site evidence in docs/evidence/vivid-heads-host.txt.
+docs/evidence/vivid-heads-mac.json and docs/evidence/vivid-heads-mac.log.txt cover branch regressions. The neutral comparison uses
+one material and light setup. 21 captures include both group selections,
+five hair variants, bare scalp, and the Ama/Iris slider at one half.
+Repeated after React callback correction on the committed sources. HeadQA_1796333118604 passed all 21 exercises with zero Metal pipeline failures.
+Passed 50 CTests, 328 web tests, 55 Studio Python tests, MCP, archive and nine locales.
+No main merge, website publication or SDK release. Before integration sync
+main again and run the merged-tree Mac quick gate. Next art pass should
+address the hairline and attach these portraits to a rigged body.
+
+Paths
+- apps/studio-web/src/panels/HumanFaceBlend.tsx
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/HumanPortraitLibrary.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/src/panels/humanCreatorSchema.ts
+- apps/studio-web/src/types.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-heads-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-heads.json
+- docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png
+- docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png
+- docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png
+- docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png
+- docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png
+- docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-heads-host.txt
+- docs/evidence/vivid-heads-mac.json
+- docs/evidence/vivid-heads-mac.log.txt
+- docs/evidence/vivid-heads/ama_curls.png
+- docs/evidence/vivid-heads/arjun_clay.png
+- docs/evidence/vivid-heads/dawit_clay.png
+- docs/evidence/vivid-heads/iris_bob.png
+- docs/evidence/vivid-heads/kofi_bare.png
+- docs/evidence/vivid-heads/leila_clay.png
+- docs/evidence/vivid-heads/leila_waves.png
+- docs/evidence/vivid-heads/luca_short.png
+- docs/evidence/vivid-heads/mateo_clay.png
+- docs/evidence/vivid-heads/mira_clay.png
+- docs/evidence/vivid-heads/omar_clay.png
+- docs/evidence/vivid-heads/sol_clay.png
+- docs/evidence/vivid-heads/yuna_clay.png
+- docs/evidence/vivid-heads/yuna_long.png
+- docs/evidence/vivid-heads/zuri_clay.png
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/handoff/studio-html5/vivid-heads.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanFaceShape.cpp
+- engine/character/vivid/HumanFaceShape.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/head_library.py
+- tests/vivid/human_face_shape.cpp
+- tests/vivid/portrait_mcp.py
+- tools/vivid-dna-import/HEADS-LICENSE.txt
+- tools/vivid-dna-import/build_head_library.py

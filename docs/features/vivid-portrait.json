@@ -32,6 +32,8 @@
     "docs/devlog/media/2026-12-03-vivid-portrait/side.png",
     "docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-portrait-host.txt",
     "docs/evidence/vivid-portrait-mac.json",
     "docs/evidence/vivid-portrait-mac.log.txt",
@@ -235,14 +237,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native, studio, web, packaging, persistence and MCP. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update.",
+      "note": "Native, studio, web, packaging, persistence and MCP. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividPortrait.tsx",
         "docs/evidence/vivid-portrait-mac.log.txt",
         "docs/evidence/vivid-portrait-host.txt",
         "docs/evidence/vivid-shape-mac.log.txt",
-        "docs/evidence/vivid-skin-mac.log.txt"
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt"
       ]
     },
     "handoff": {
@@ -291,6 +294,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-mac.json"
+    "docs/evidence/vivid-heads-mac.json"
   ]
 }

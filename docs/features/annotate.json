@@ -72,6 +72,8 @@
     "docs/evidence/studio-plugin-manager-mac.log.txt",
     "docs/evidence/timeline-mac.json",
     "docs/evidence/timeline-mac.log.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-portrait-mac.json",
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
@@ -231,7 +233,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update.",
+      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library.",
       "evidence": [
         "tests/modeling/inspector.cpp",
         "tests/modeling/inspector_mcp.py",
@@ -253,7 +255,8 @@
         "docs/evidence/medical-hospital-mac.log.txt",
         "docs/evidence/vivid-portrait-mac.log.txt",
         "docs/evidence/vivid-shape-mac.log.txt",
-        "docs/evidence/vivid-skin-mac.log.txt"
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt"
       ]
     },
     "handoff": {
@@ -301,6 +304,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-mac.json"
+    "docs/evidence/vivid-heads-mac.json"
   ]
 }

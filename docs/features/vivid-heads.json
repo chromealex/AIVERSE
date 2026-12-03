@@ -3,7 +3,101 @@
   "id": "vivid-heads",
   "owner": "vivid",
   "changed_paths": [
-    "engine/character/vivid/HumanFaceShape.h"
+    "apps/studio-web/src/panels/HumanFaceBlend.tsx",
+    "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+    "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+    "apps/studio-web/src/panels/headLibrary.ts",
+    "apps/studio-web/src/panels/humanCreatorSchema.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/humanCreatorSchema.test.mjs",
+    "apps/studio-web/tests/vividHeads.tsx",
+    "docs/agent-handoffs/vivid-heads-initial.md",
+    "docs/agent-handoffs/vivid.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-vivid-heads.json",
+    "docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png",
+    "docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
+    "docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png",
+    "docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png",
+    "docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
+    "docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/vivid-heads-host.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-heads/ama_curls.png",
+    "docs/evidence/vivid-heads/arjun_clay.png",
+    "docs/evidence/vivid-heads/dawit_clay.png",
+    "docs/evidence/vivid-heads/iris_bob.png",
+    "docs/evidence/vivid-heads/kofi_bare.png",
+    "docs/evidence/vivid-heads/leila_clay.png",
+    "docs/evidence/vivid-heads/leila_waves.png",
+    "docs/evidence/vivid-heads/luca_short.png",
+    "docs/evidence/vivid-heads/mateo_clay.png",
+    "docs/evidence/vivid-heads/mira_clay.png",
+    "docs/evidence/vivid-heads/omar_clay.png",
+    "docs/evidence/vivid-heads/sol_clay.png",
+    "docs/evidence/vivid-heads/yuna_clay.png",
+    "docs/evidence/vivid-heads/yuna_long.png",
+    "docs/evidence/vivid-heads/zuri_clay.png",
+    "docs/features/adaptive-exercises.json",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/clinical-scenarios.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/haptic.json",
+    "docs/features/hospital-flow.json",
+    "docs/features/hospital.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/medical-synthetic.json",
+    "docs/features/motion-compare.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/neuron.json",
+    "docs/features/physical-units.json",
+    "docs/features/progress-replay.json",
+    "docs/features/pulse.json",
+    "docs/features/range-balance.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/simulation-lab.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/tissue-materials.json",
+    "docs/features/tissue.json",
+    "docs/features/virtual-patient.json",
+    "docs/features/vital.json",
+    "docs/features/vivid-heads.json",
+    "docs/features/vivid-portrait.json",
+    "docs/features/vivid-shape.json",
+    "docs/features/vivid-skin.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/vivid-heads.md",
+    "docs/vivid-creator.md",
+    "docs/vivid.md",
+    "engine/character/vivid/HumanFaceShape.cpp",
+    "engine/character/vivid/HumanFaceShape.h",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/head_library.py",
+    "tests/vivid/human_face_shape.cpp",
+    "tests/vivid/portrait_mcp.py",
+    "tools/vivid-dna-import/HEADS-LICENSE.txt",
+    "tools/vivid-dna-import/build_head_library.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +107,190 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Fourteen portrait shapes, authorable blend and five hairstyles.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.h",
+        "engine/character/vivid/HumanFaceShape.cpp",
+        "tools/vivid-dna-import/build_head_library.py",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+        "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
+        "apps/studio-web/src/panels/headLibrary.ts"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing appearance graph and CPU bake, preset storage and native bridge.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.cpp",
+        "tools/vivid-dna-import/build_head_library.py",
+        "engine/character/vivid/HumanFaceShape.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional HumanFaceShape identities and local controls.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.h",
+        "engine/character/vivid/HumanFaceShape.cpp",
+        "tools/vivid-dna-import/build_head_library.py"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Creator workflow and two-head example.",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md",
+        "docs/evidence/vivid-heads-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Schema, model-bound recipe, invalid edit, reopen and inheritance.",
+      "evidence": [
+        "apps/editor/core/HumanCreatorOps.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-heads-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Creator and Appearance panels, actual native viewport.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-heads-host.txt",
+        "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
+        "tests/vivid/head_library.py"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Family, two shapes, weight and style controls.",
+      "evidence": [
+        "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "docs/evidence/vivid-heads-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Identity map readback and legacy optional fields.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.h",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+        "docs/evidence/vivid-heads-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Imported materials use existing appearance shader roles.",
+      "evidence": [
+        "engine/character/vivid/HumanMaterials.cpp",
+        "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+        "docs/evidence/vivid-heads-host.txt"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Timed appearance checks and native frames. Slow frames observed during switches. No sustained FPS claim.",
+      "evidence": [
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-heads-host.txt",
+        "tests/vivid/human_face_shape.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Studio and Metal. Other systems unverified.",
+      "evidence": [
+        "docs/evidence/vivid-heads-host.txt",
+        "docs/evidence/vivid-heads-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing VIVID human, Studio and editor targets.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.h",
+        "engine/character/vivid/CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native geometry and MCP readback.",
+      "evidence": [
+        "tests/vivid/human_face_shape.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-heads-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional project library and 50/50 recipe.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "apps/studio-web/tests/vividHeads.tsx"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native materials, Studio, web and persistence checks.",
+      "evidence": [
+        "tests/vivid/human_face_shape.cpp",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-heads-host.txt",
+        "tests/vivid/head_library.py"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, remaining limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md",
+        "docs/handoff/studio-html5/vivid-heads.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Preset format and workflow.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "docs/handoff/studio-html5/vivid-heads.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real native captures. A project model is required. MAIN owns deployment.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-vivid-heads.json",
+        "docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_look_schema",
+      "human_look_save",
+      "human_look_get"
+    ],
+    "studio_panels": [
+      "human_creator"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/vivid-heads-mac.json"
+  ]
 }

@@ -25,6 +25,8 @@
     "docs/devlog/media/2026-12-03-vivid-skin/radiant.png",
     "docs/devlog/media/2026-12-03-vivid-skin/source.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-skin-host.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
@@ -227,13 +229,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID head library.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividSkin.tsx",
         "docs/evidence/vivid-skin-mac.log.txt",
         "docs/evidence/vivid-skin-host.txt",
-        "apps/studio-web/tests/vividLibrary.tsx"
+        "apps/studio-web/tests/vividLibrary.tsx",
+        "docs/evidence/vivid-heads-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-mac.json"
+    "docs/evidence/vivid-heads-mac.json"
   ]
 }
