@@ -59,7 +59,15 @@
         "Запрашивать деревья рядом из геймплея и запекать рельеф в карту редактора через MCP."
       ],
       "roadmap": [
-        {"id":"museum-tree-profiles","status":"in-progress","target":null,"title":"Крона и кора вблизи в музее","titleEn":"Museum foliage and bark up close","text":"Приближение к листьям и коре с переключением детализации по расстоянию.","textEn":"Leaves and bark gain detail as the camera moves closer."},
+        {
+          "id": "museum-tree-profiles",
+          "status": "in-progress",
+          "target": null,
+          "title": "Крона и кора вблизи в музее",
+          "titleEn": "Museum foliage and bark up close",
+          "text": "На Mac с Metal вблизи видны прожилки листьев и трещины коры. В WebGL 2 такой микрорельеф пока недоступен.",
+          "textEn": "Metal on Mac shows leaf veins and bark fissures up close. WebGL 2 does not yet support this detail."
+        },
         {"id": "renderbench-terra-landscape", "status": "done", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum", "date": "2026-12-02"},
         {
           "id": "terraweave-impostor-contour",
@@ -127,25 +135,25 @@
           "status": "in-progress",
           "target": null,
           "title": "Проверка на GPU, в редакторе и по производительности",
-          "text": "Проверка на GPU, интеграций и производительности ещё не закончена.",
+          "text": "На Metal проверены лес и луговая трава. Остаётся измерить время кадра в больших сценах редактора.",
           "titleEn": "GPU, editor and performance verification",
-          "textEn": "Per the system's docs, GPU, integration and performance verification is not complete yet."
+          "textEn": "Forest and meadow scenes have been tested on Metal. Large editor scenes still need frame-time measurements."
         },
         {
           "status": "planned",
           "target": null,
           "title": "Стриминг и коллизии деревьев в сценах из генератора Studio",
           "titleEn": "Tree streaming and collisions in scenes from the Studio generator",
-          "text": "Панель генератора уже есть в Studio. Осталось проверить совместную работу стриминга и коллизий на больших сценах.",
-          "textEn": "The generator panel is available in Studio. Large scenes still need combined streaming and collision checks."
+          "text": "Деревья можно создавать в Studio. Предстоит проверить, как при перемещении по большой сцене подгружаются деревья и их коллизии.",
+          "textEn": "Studio can generate trees. Large generated scenes still need a joint check of tree streaming and collision as the camera moves."
         },
         {
           "id": "terraweave-caverns",
           "status": "in-progress",
           "title": "Подземные полости TerraWeave",
           "titleEn": "TerraWeave Caverns",
-          "text": "Проверка подземной геометрии, навигации, входов, восстановления и предпросмотра в Studio на объединённой ветке.",
-          "textEn": "Verify underground geometry, navigation, entrances, restore and Studio preview consumers on the integrated branch."
+          "text": "В Studio можно вырезать полости, заполнять их и открывать сохранённый рельеф. Геометрия входов и навигация проверены. Остаётся оценить производительность на больших картах и проверить Windows.",
+          "textEn": "Studio can carve, fill and reopen saved terrain. Entrance geometry and navigation have been tested. Large-map performance and Windows remain to be checked."
         },
         {
           "status": "done",
@@ -167,40 +175,40 @@
           "status": "done",
           "title": "Планетарный лес: пространственная выборка камеры",
           "titleEn": "Planetary forest: camera-prioritized live sampling",
-          "text": "Stage 161D5b: приоритет видимой области, ближайшие растения и реальные позиции упавших стволов, общий лимит.",
-          "textEn": "Stage 161D5b: viewport priority, nearby plants and actual fallen log positions within shared bounds.",
+          "text": "Приоритет видимой области, ближайшие растения и реальные позиции упавших стволов, общий лимит.",
+          "textEn": "Viewport priority, nearby plants and actual fallen log positions within shared bounds.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: выбор тела и перетаскивание",
           "titleEn": "Planetary forest: body selector and drag relocation",
-          "text": "Stage 161D5a: независимый выбор тела, предварительная геометрия перемещения и одна транзакция на отпускании мыши.",
-          "textEn": "Stage 161D5a: independent body selection, relocation preview and one transaction on pointer release.",
+          "text": "Независимый выбор тела, предварительная геометрия перемещения и одна транзакция на отпускании мыши.",
+          "textEn": "Independent body selection, relocation preview and one transaction on pointer release.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: живой рельеф и выборка активного тела",
           "titleEn": "Planetary forest: live terrain and active body sampling",
-          "text": "Stage 161D4c3: ограниченный снимок высот Surface, отдельный GPU-меш, приоритет активного тела.",
-          "textEn": "Stage 161D4c3: bounded Surface height snapshot, separate GPU mesh, active body priority.",
+          "text": "Ограниченный снимок высот Surface, отдельный GPU-меш, приоритет активного тела.",
+          "textEn": "Bounded Surface height snapshot, separate GPU mesh, active body priority.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: обновление материалов и штормовой ветер",
           "titleEn": "Planetary forest: texture refresh and storm presentation",
-          "text": "Stage 161D4c2: отслеживание PBR-файлов, видовые материалы брёвен, PHYSIS штормы в касательной системе, частичная сезонная прозрачность.",
-          "textEn": "Stage 161D4c2: PBR file tracking, species log materials, tangent-space PHYSIS storms, partial seasonal opacity.",
+          "text": "Отслеживание PBR-файлов, видовые материалы брёвен, PHYSIS штормы в касательной системе, частичная сезонная прозрачность.",
+          "textEn": "PBR file tracking, species log materials, tangent-space PHYSIS storms, partial seasonal opacity.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: ветер и сезонная листва PHYSIS",
           "titleEn": "Planetary forest: PHYSIS wind and seasonal canopy",
-          "text": "Stage 161D4c1: явные климатические привязки, локальный ветер в касательной системе, GPU-риг ARBOR, сезонный оттенок и сброс листвы.",
-          "textEn": "Stage 161D4c1: explicit climate anchors, tangent-space local wind, ARBOR GPU rig, seasonal tint and leaf suppression.",
+          "text": "Явные климатические привязки, локальный ветер в касательной системе, GPU-риг ARBOR, сезонный оттенок и сброс листвы.",
+          "textEn": "Explicit climate anchors, tangent-space local wind, ARBOR GPU rig, seasonal tint and leaf suppression.",
           "date": "2026-11-25"
         },
         {
@@ -208,64 +216,64 @@
           "target": null,
           "title": "Планетарный лес: объёмная Live-визуализация",
           "titleEn": "Planetary forest: live mesh visualization",
-          "text": "Рост и отмирание из ECS, обнажённые корни и ветви упавших деревьев ARBOR в положении физического ствола.",
-          "textEn": "ECS growth and mortality, exposed roots and fallen ARBOR branches aligned with the physical trunk pose.",
+          "text": "В режиме Live видны возраст и состояние дерева. Для всей сцены ещё нужно проверить, как выглядят обнажённые корни и ветви при падении.",
+          "textEn": "Live mode reports tree age and condition. Exposed roots and the alignment of branches during falls still need a full-scene review.",
           "id": "planet-forest-authoring"
         },
         {
           "status": "done",
           "title": "Планетарный лес: объёмный ARBOR в Scene",
           "titleEn": "Planetary forest: rendered ARBOR trees in Scene",
-          "text": "Stage 161D4a: общие прототипы ARBOR с тремя LOD, PBR-пакетами и сферическим размещением; ограниченный кеш GPU.",
-          "textEn": "Stage 161D4a: shared three-tier ARBOR prototypes, PBR texture sets and spherical placement; bounded GPU cache.",
+          "text": "Общие прототипы ARBOR с тремя LOD, PBR-пакетами и сферическим размещением; ограниченный кеш GPU.",
+          "textEn": "Shared three-tier ARBOR prototypes, PBR texture sets and spherical placement; bounded GPU cache.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: выбор и перемещение в Scene",
           "titleEn": "Planetary forest: Scene selection and relocation",
-          "text": "Stage 161D3: выбор стабильного species/key, подсветка, перемещение одним кликом через MapDoc, отмена и Undo.",
-          "textEn": "Stage 161D3: stable species/key picking, highlighting, one-click relocation via MapDoc, cancellation and Undo.",
+          "text": "Выбор стабильного species/key, подсветка, перемещение одним кликом через MapDoc, отмена и Undo.",
+          "textEn": "Stable species/key picking, highlighting, one-click relocation via MapDoc, cancellation and Undo.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: live-диагностика ECS",
           "titleEn": "Planetary forest: completed-tick ECS diagnostics",
-          "text": "Stage 161D2b: положения корней и физических капсул из авторитетного снимка, переключатель Live, общие лимиты.",
-          "textEn": "Stage 161D2b: root positions and physical capsules from authoritative snapshot, Live toggle and shared budgets.",
+          "text": "Положения корней и физических капсул из авторитетного снимка, переключатель Live, общие лимиты.",
+          "textEn": "Root positions and physical capsules from authoritative snapshot, Live toggle and shared budgets.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: нативная диагностика геометрии",
           "titleEn": "Planetary forest: native geometry diagnostics",
-          "text": "Stage 161D2a: линии реального прототипа ARBOR, корневая опора и контур проектной капсулы на активном теле; отдельный лимит геометрии.",
-          "textEn": "Stage 161D2a: actual ARBOR prototype branches, root footprint and authored capsule outline on active body; independent geometry budget.",
+          "text": "Линии реального прототипа ARBOR, корневая опора и контур проектной капсулы на активном теле; отдельный лимит геометрии.",
+          "textEn": "Actual ARBOR prototype branches, root footprint and authored capsule outline on active body; independent geometry budget.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: редактирование размещения и выбор текстур",
           "titleEn": "Planetary forest: placement editing and texture folder picker",
-          "text": "Stage 161D1: редактируемые body/face/x/y, переключение marker/direct, выбор папки content через Assets; сохранение и Undo через существующий валидатор. Геометрические оверлеи отдельно.",
-          "textEn": "Stage 161D1: editable body/face/x/y, marker/direct conversion, content folder choice from Assets; existing validator and Undo. Geometry overlays separately.",
+          "text": "Редактируемые body/face/x/y, переключение marker/direct, выбор папки content через Assets; сохранение и Undo через существующий валидатор. Геометрические оверлеи отдельно.",
+          "textEn": "Editable body/face/x/y, marker/direct conversion, content folder choice from Assets; existing validator and Undo. Geometry overlays separately.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: посадка на поверхности Scene",
           "titleEn": "Planetary forest: direct Scene planting",
-          "text": "Stage 161C: канонические body/face/x/y без служебных ECS-объектов, one-shot Scene pick, Undo.",
-          "textEn": "Stage 161C: canonical body/face/x/y without artificial ECS markers, one-shot Scene pick, Undo.",
+          "text": "Канонические body/face/x/y без служебных ECS-объектов, one-shot Scene pick, Undo.",
+          "textEn": "Canonical body/face/x/y without artificial ECS markers, one-shot Scene pick, Undo.",
           "date": "2026-11-25"
         },
         {
           "status": "done",
           "title": "Планетарный лес: Studio и Inspector",
           "titleEn": "Planetary forest: Studio and Inspector",
-          "text": "Stage 161A: редактирование карты, общий валидатор профилей и экологии, выбор существующих маркеров, диагностика живого ECS.",
-          "textEn": "Stage 161A: map authoring, shared profile/ecology validation, existing marker selection, live ECS diagnostics.",
+          "text": "Редактирование карты, общий валидатор профилей и экологии, выбор существующих маркеров, диагностика живого ECS.",
+          "textEn": "Map authoring, shared profile/ecology validation, existing marker selection, live ECS diagnostics.",
           "date": "2026-11-25"
         },
         {
@@ -488,12 +496,12 @@
           "date": "2026-11-22"
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
           "title": "Реалистичный огонь",
-          "text": "Сейчас пожар и огненный вихрь рисуются анимированными текстурами пламени. Дальше: ядро вихря без видимых краёв частиц, чёткость вблизи, искры и угли, огонь мельче клеток PHYSIS.",
+          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Вблизи ещё заметны края частиц. В работе искры, угли и детали пламени мельче ячейки PHYSIS.",
           "titleEn": "Realistic fire",
-          "textEn": "Ground fire and fire whirls now use animated flame textures. Next: a whirl core without visible particle edges, sharp close-ups, sparks and embers, fire finer than PHYSIS cells."
+          "textEn": "Ground fires and fire whirls use animated flames. Particle edges remain visible up close. Sparks, embers and flame detail finer than a PHYSIS cell are in progress."
         }
       ],
       "taglineEn": "A living environment: wind, fire, earth",
@@ -649,7 +657,9 @@
           "status": "in-progress",
           "target": null,
           "title": "Приёмка LOD океана для больших миров",
-          "titleEn": "Ocean LOD acceptance for large worlds"
+          "titleEn": "Ocean LOD acceptance for large worlds",
+          "text": "Детализация океана меняется кольцами вокруг камеры. Осталось проверить вид из-под воды, стыки с рельефом в редакторе и изображение на мобильных GPU.",
+          "textEn": "Ocean detail changes in rings around the camera. Underwater views, terrain boundaries in the editor and mobile rendering still need review."
         },
         {
           "status": "done",
@@ -813,18 +823,18 @@
         {
           "status": "done",
           "date": "2026-11-22",
-          "title": "60 fps на Galaxy A05s",
-          "text": "20 сфер по миллиону треугольников, GLES, бюджет 60 тыс. треугольников, PSS 437 МБ; Vulkan — 48 fps.",
-          "titleEn": "60 fps on a Galaxy A05s",
-          "textEn": "20 million-triangle spheres, GLES, 60 k triangle budget, PSS 437 MB; Vulkan 48 fps."
+          "title": "Производительность STRATA на Galaxy A05s",
+          "text": "На сцене из 20 млн треугольников при бюджете 60 тысяч и разрешении 1200 × 540 в GLES получили 59,9 кадра/с на месте и 58,4 в движении. В Vulkan — 48 кадров/с.",
+          "titleEn": "STRATA performance on Galaxy A05s",
+          "textEn": "With 20 million source triangles, a 60k budget and 1200 × 540 output, GLES reached 59.9 fps stationary and 58.4 fps in motion. Vulkan reached 48 fps."
         },
         {
           "status": "in-progress",
           "target": null,
           "title": "Проверка WebGL и сравнение с Vulkan и GLES",
           "titleEn": "WebGL validation and comparison with Vulkan and GLES",
-          "text": "На Galaxy A05s сцена с 20 млн треугольников при бюджете 60 тыс. показала 58,4 кадра/с в пролёте камеры на GLES. На Vulkan с поворотом изображения в движке измерено 48 кадров/с. Осталась проверка WebGL на устройстве.",
-          "textEn": "On a Galaxy A05s, the 20-million-triangle scene with a 60k budget reached 58.4 fps in a GLES camera fly-through. Vulkan reached 48 fps with in-engine image rotation. WebGL device validation remains open."
+          "text": "Для сравнения с GLES и Vulkan осталось повторить тот же пролёт камеры в браузере на Galaxy A05s.",
+          "textEn": "The same camera flight still needs to run in a browser on the Galaxy A05s for comparison with GLES and Vulkan."
         },
         {
           "status": "done",
@@ -1025,16 +1035,16 @@
           "target": null,
           "title": "Камера от третьего лица для персонажей",
           "titleEn": "Third-person camera for characters",
-          "text": "Камера-штанга с плечом, обходом препятствий и стеком профилей становится телом LENS и включается в FPS-клиенте; прицел из камеры сводится к лучу персонажа.",
-          "textEn": "The boom camera with a shoulder, obstacle avoidance and a profile stack becomes a LENS body and runs in the FPS client; the camera crosshair converges on the character's ray."
+          "text": "Для камеры за плечом готовы расчёт расстояния и обход препятствий. Осталось связать её с управлением персонажем в клиенте FPS и проверить прицел.",
+          "textEn": "The shoulder camera supports distance control and obstacle avoidance. Integration with FPS character controls and crosshair alignment remain open."
         },
         {
           "status": "in-progress",
           "target": null,
           "title": "Камеры в HTML5 Studio",
           "titleEn": "Cameras in HTML5 Studio",
-          "text": "Редактирование cameras.json, отдельное превью камеры и захват кадров в окне Actors & Cameras.",
-          "textEn": "Edit cameras.json, preview the selected camera and capture its output in Actors & Cameras."
+          "text": "В Studio на Mac можно редактировать камеры, просматривать выбранный ракурс и сохранять кадр в PNG. Предстоит проверить тот же сценарий на Windows с Vulkan.",
+          "textEn": "On Mac, Studio supports camera editing, a live preview and PNG capture. The same workflow still needs verification on Windows with Vulkan."
         }
       ],
       "taglineEn": "Cameras and cinematic frames",
@@ -1250,10 +1260,12 @@
       "roadmap": [
         {
           "id": "lightbake-extensions",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
           "title": "LightBake учитывает материалы, геометрию и смену освещения",
-          "titleEn": "LightBake material, geometry and lighting changes"
+          "titleEn": "LightBake material, geometry and lighting changes",
+          "text": "Запекание учитывает свойства материалов и изменения геометрии. Освещение можно обновлять вслед за временем суток и экспортировать карты света в HDR.",
+          "textEn": "Baking accounts for material properties and geometry changes. Lighting can follow the time of day, and lightmaps can be exported in HDR."
         },
         {
           "status": "done",
@@ -1282,8 +1294,10 @@
         {
           "status": "done",
           "date": "2026-11-20",
-          "title": "Свет, компоненты сущностей и MCP слиты в main",
-          "titleEn": "Lighting, entity components and MCP merged into main"
+          "title": "Настройка источников света",
+          "titleEn": "Light configuration",
+          "text": "Компоненты источников света доступны в сцене и через MCP.",
+          "textEn": "Scene lights can be configured through their components and MCP."
         },
         {
           "status": "done",
@@ -1306,8 +1320,10 @@
         {
           "status": "in-progress",
           "date": "2026-11-29",
-          "title": "Честные плоские зеркала на любой плоскости (стены, потолки): отдельный проход с косой ближней плоскостью, данные planarMirrors",
-          "titleEn": "Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data"
+          "title": "Плоские зеркала на стенах и потолках",
+          "titleEn": "Planar mirrors on walls and ceilings",
+          "text": "Отдельный проход отражает сцену относительно заданной плоскости и отсекает объекты за зеркалом. Предстоит проверить результат на разных GPU.",
+          "textEn": "A dedicated pass reflects the scene across the mirror plane and clips objects behind it. Output still needs review across GPUs."
         },
         {
           "status": "done",
@@ -1319,9 +1335,11 @@
         {
           "status": "in-progress",
           "date": "2026-11-29",
-          "title": "Локальные пробы отражений с box-проекцией: при промахе SSR пол отражает свой зал, а не небо; данные reflectionProbes, перезапекание после смены времени суток",
-          "titleEn": "Local box-projected reflection probes: on an SSR miss a floor reflects its own room instead of the sky; reflectionProbes data, rebake after a time-of-day change",
-          "id": "reflection-probes"
+          "title": "Локальные пробы отражений",
+          "titleEn": "Local reflection probes",
+          "id": "reflection-probes",
+          "text": "Когда объект вне экрана, отражение может использовать снимок комнаты. После смены освещения снимок можно обновить. Изображение проверено в Linux с программным рендерингом.",
+          "textEn": "Off-screen objects can appear in reflections using a room capture. The capture can be refreshed after lighting changes. Image checks so far used software rendering on Linux."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -1489,7 +1507,9 @@
           "status": "in-progress",
           "date": "2026-11-30",
           "title": "Ночное небо: звёзды, Млечный Путь и луна с фазами",
-          "titleEn": "Night sky: stars, Milky Way and a phased moon"
+          "titleEn": "Night sky: stars, Milky Way and a phased moon",
+          "text": "На Linux проверены звёзды, полоса Млечного Пути и фазы Луны. Остаются проверка на других GPU и настройка в Studio.",
+          "textEn": "Stars, the Milky Way and lunar phases have been checked on Linux. Other GPUs and Studio controls remain open."
         }
       ],
       "taglineEn": "Post-processing and atmosphere",
@@ -1640,14 +1660,18 @@
         {
           "status": "in-progress",
           "target": null,
-          "title": "Полная связка GPU и CPU в продакшене",
-          "titleEn": "Full GPU and CPU integration in production"
+          "title": "Одинаковое воспроизведение эффектов на CPU и GPU",
+          "titleEn": "Consistent CPU and GPU effect playback",
+          "text": "На Metal при переключении между CPU и GPU совпало число живых частиц на каждом из 90 кадров. Остаются другие графические платформы и эффекты за пределами базового набора эмиттеров.",
+          "textEn": "CPU and GPU playback on Metal matched live particle counts across 90 frames. Other graphics backends and effects beyond the basic emitter set remain open."
         },
         {
-          "status": "planned",
-          "target": null,
+          "status": "done",
           "title": "Автоматическое подключение к RTS и FPS",
-          "titleEn": "Automatic hookup to RTS and FPS"
+          "titleEn": "Automatic hookup to RTS and FPS",
+          "text": "Клиенты RTS и FPS автоматически подключают эффекты по правилам проекта и карты. Проверено на плоских картах с GPU и в режиме CPU на Mac. Планетарные карты в этот сценарий не входят.",
+          "textEn": "RTS and FPS clients automatically attach effects from project and map rules. Both GPU and CPU modes were exercised on Mac for flat maps. This workflow excludes planetary maps.",
+          "date": "2026-12-03"
         },
         {
           "id": "fx-model-shadow-option",
@@ -1770,14 +1794,16 @@
           "status": "in-progress",
           "target": null,
           "title": "Тесты и визуальная проверка",
-          "titleEn": "Tests and visual verification"
+          "titleEn": "Tests and visual verification",
+          "text": "Проверены воспроизведение, перенос движений между скелетами и распределение нагрузки. Остаётся визуально сравнить движения на разных персонажах.",
+          "textEn": "Playback, retargeting and work distribution have been tested. Visual comparisons across different characters remain open."
         },
         {
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",
-          "text": "Зацикленный клип ходьбы из размеченного скелета и перенос BVH-походки на VIVID-персонажа.",
-          "textEn": "A looping walk clip from a mapped rig and BVH gait retargeting onto a VIVID character."
+          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Для этого клипа остаётся убрать скачок на стыке цикла и уточнить контакт стоп с землёй.",
+          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. That clip still needs a seamless loop and more accurate foot contact."
         },
         {
           "status": "done",
@@ -1853,8 +1879,8 @@
           "status": "in-progress",
           "title": "Песок: адаптивная детализация и стабильность зёрен",
           "titleEn": "Sand: adaptive detail and grain stability",
-          "text": "Нативная сцена Metal проверяет переход между базовым материалом и MACRO 3 на семи расстояниях; интеграция в main ещё не завершена.",
-          "textEn": "A native Metal scene exercises the base-to-MACRO 3 transition at seven distances; main integration is pending.",
+          "text": "В экспериментальной сцене на Metal проверили переход от обычного материала к отдельным песчинкам на семи расстояниях. Браузерная версия ещё не проверена.",
+          "textEn": "An experimental Metal scene shows the transition from the base surface to individual grains at seven distances. Browser rendering remains unverified.",
           "target": null
         },
         {
@@ -1862,8 +1888,8 @@
           "status": "in-progress",
           "title": "Грунт, трава и контактные тени",
           "titleEn": "Soil, grass and contact shadows",
-          "text": "Проверены близкие ракурсы, посадка корней, микрорельеф грунта и просвет травы. Общая приёмка продолжается.",
-          "textEn": "Close views, root placement, soil microrelief and grass transmission have been exercised; full acceptance continues.",
+          "text": "В экспериментальной сцене проверили посадку травы, просвет листьев и тени у корней. Остаётся проверить глубину волокон вблизи.",
+          "textEn": "An experimental scene covers root placement, light through grass blades and contact shadows. Fibre depth still needs close-up verification.",
           "target": null
         },
         {
@@ -1878,10 +1904,10 @@
         {
           "id": "macro-final",
           "status": "planned",
-          "title": "Приёмка рендера, Studio и Web",
-          "titleEn": "Renderer, Studio and Web acceptance",
-          "text": "Проверка оставшихся GPU-сценариев и интеграция после завершения разработок.",
-          "textEn": "Validate remaining GPU cases and integrate after development.",
+          "title": "Микрорельеф в Studio и браузере",
+          "titleEn": "Microgeometry in Studio and the browser",
+          "text": "Предстоит сравнить микрорельеф в сцене, окне редактора и браузере.",
+          "textEn": "Microgeometry still needs comparison across the scene renderer, editor and browser.",
           "target": null
         }
       ],
@@ -2514,8 +2540,8 @@
           "status": "in-progress",
           "title": "Building StructureGraph: точные координаты проёмов, опоры и стабильные сокеты",
           "titleEn": "Building StructureGraph: explicit opening positions and stable sockets",
-          "text": "Единый граф для меша и коллизий с фиксированными и автоматическими элементами. Координаты проёмов редактируются и сохраняются в Studio. Подготавливается автономное демо генератора и редактирования пещер для браузера. Проверяется замена компонента при сборке Linux ARM64 с GCC 13.",
-          "textEn": "A shared graph generates meshes and collision from exact and automatic positions. Studio edits and persists placement data. An offline browser demo of building generation and cave editing is in preparation. Component replacement is under verification on the Linux ARM64 GCC 13 build.",
+          "text": "В Studio можно задать положение проёмов и сохранить здание. В браузере проверены 13 стилей и редактирование пещер. Остаётся проверить замену компонентов на Windows.",
+          "textEn": "Studio supports opening placement and saving buildings. Browser checks covered 13 styles and cave editing. Component replacement still needs verification on Windows.",
           "id": "building-graph-integration"
         },
         {
@@ -2536,31 +2562,32 @@
         },
         {
           "status": "in-progress",
-          "title": "Runtime BuildingCirculation: переходы NavMesh, управление лифтом и динамические коллизии",
-          "titleEn": "Runtime BuildingCirculation: NavMesh links, lift control and dynamic collision",
-          "text": "Комнатный маршрут, off-mesh точки, физические ступени, лифтовый контроллер с integer state, переносимое GPU представление и публикация платформы в существующий SpatialWorld.",
-          "textEn": "Room routes, off-mesh anchors, physical stair waypoints, integer-state lift control, reusable GPU visual and dynamic platform publishing to existing SpatialWorld."
+          "title": "Маршруты между этажами здания",
+          "titleEn": "Routes between storeys",
+          "text": "Лифт сохраняет этаж, движение и положение дверей при загрузке. Предстоит пройти непрерывный маршрут по комнатам через лестницы и лифт.",
+          "textEn": "The lift restores its floor, motion and door state on load. A continuous route through rooms, stairs and the lift still needs testing."
         },
         {
           "status": "in-progress",
-          "title": "Building circulation: native NavMesh переходы, лифтовые коллизии и перенос акторов",
-          "titleEn": "Building circulation: native NavMesh links, elevator collision and actor carry",
-          "text": "Путь по комнатам через существующий nav::Mesh; лестницы и лифты как off-mesh действия; scene-owner управление движущимися платформами и пассажирами.",
-          "textEn": "Room routing on existing nav mesh with explicit stair/lift actions, native collider publishing and rider delta commands."
+          "title": "Навигация и коллизии движущегося лифта",
+          "titleEn": "Moving lift navigation and collision",
+          "text": "Проверены построение навигационной сетки и поездка пассажира между этажами. Остаётся проверить проход персонажа по всем переходам с учётом движущихся коллизий.",
+          "textEn": "Navigation mesh generation and a passenger ride between floors were tested. Traversal across all links with moving colliders remains open."
         },
         {
           "status": "in-progress",
-          "title": "Building Stage 17: Renderer3D визуализация подвижных лифтов и створок",
-          "titleEn": "Building Stage 17: Renderer3D movable lift/door model presentation",
-          "text": "CPU модели кабины и створок создаются один раз; renderer получает ревизионные world transforms только после commit physics/ECS. Тесты отложены.",
-          "textEn": "Create reusable CPU cabin/door meshes once and publish world transforms only after physics/ECS commit; tests deferred."
+          "title": "Отображение кабины и дверей лифта",
+          "titleEn": "Lift cabin and door rendering",
+          "text": "Клиент получает модель кабины и четыре створки по состоянию здания. Предстоит проверить их движение в отрисованной сцене.",
+          "textEn": "The client receives a cabin and four door panels from the building state. Their motion still needs review in a rendered scene."
         },
         {
-          "status": "in-progress",
-          "title": "Building runtime: аутентифицированные команды лифта и контроль доступа ECS",
-          "titleEn": "Building runtime: authenticated elevator commands and ECS access control",
-          "text": "Командный wire protocol с проверкой длины, версии, scene/actor/sequence, проверка владельца ECS актора и физической зоны посадки; без новой сетевой системы.",
-          "textEn": "Bounded command codec, server-owned ECS actor authentication and landing checks, reusing existing network/physics owners."
+          "status": "done",
+          "title": "Права на управление лифтом",
+          "titleEn": "Lift access controls",
+          "text": "Сервер проверяет, кому принадлежит персонаж и может ли он войти в лифт. Проверены отказ для чужого персонажа, посадка и выбор этажа.",
+          "textEn": "The server checks who controls the character and whether boarding is allowed. Tests cover rejection for another player’s character, boarding and floor selection.",
+          "date": "2026-12-03"
         },
         {
           "id": "open-world-mixed-residency",
@@ -2575,32 +2602,32 @@
           "id": "world-recurring-simulation-budget",
           "title": "Бюджет фоновой симуляции",
           "titleEn": "Recurring simulation budget",
-          "text": "Детерминированные порции обновлений и настройка бюджета дискретных решений населения. Общий планировщик доступен движку и библиотеке без обратной зависимости.",
-          "textEn": "Deterministic recurring work slices and configurable population decision budget. Share the scheduler between engine and library without an upward dependency.",
+          "text": "Для фонового движения можно ограничить число решений за такт. Расчёт доступен и через MCP. Осталось проверить работу на других платформах.",
+          "textEn": "Background traffic decisions can be capped per tick. The planner is also available through MCP. Cross-platform checks remain open.",
           "status": "in-progress"
         },
         {
           "id": "world-cold-component-advancement",
-          "title": "Продвижение холодного ECS-состояния",
-          "titleEn": "Cold ECS state advancement",
-          "text": "Явное продвижение сохранённых компонентов по тикам без потери стабильных ID; атомарная проверка группы и допуска при пробуждении.",
-          "textEn": "Explicit tick-based advancement of parked components with stable identities, atomic group validation and guarded wake admission.",
+          "title": "Симуляция временно выгруженных объектов",
+          "titleEn": "Simulation of parked objects",
+          "text": "Для временно выгруженных компонентов можно рассчитать изменения за пропущенные такты. Остаётся проверить совместное восстановление персонажей и транспорта.",
+          "textEn": "Parked components can advance over elapsed ticks. Joint recovery of characters and vehicles still needs verification.",
           "status": "in-progress"
         },
         {
           "id": "world-authoritative-simulation-lod",
           "title": "LOD авторитетной симуляции",
           "titleEn": "Authoritative simulation LOD",
-          "text": "Детерминированная частота принятия решений по регионам и постоянным ID с приоритетом активных взаимодействий.",
-          "textEn": "Deterministic region and stable-ID decision cadence, prioritizing active interactions.",
+          "text": "Частота обновления зависит от активности региона. Для фоновых объектов проверены разные интервалы. Полная интеграция с серверной симуляцией продолжается.",
+          "textEn": "Update frequency follows region activity. Different intervals have been tested for background objects. Integration with the full server simulation is ongoing.",
           "status": "in-progress"
         },
         {
           "id": "world-integrated-acceptance",
           "title": "Интеграционная проверка сохранения мира",
           "titleEn": "Integrated world persistence acceptance",
-          "text": "Объединение с актуальным main, нативные тесты, MCP stdio и Studio; окончательная проверка на Mac.",
-          "textEn": "Integrate with current main, run native tests, MCP stdio and Studio; final Mac acceptance.",
+          "text": "Проверены перезапуск сервера, восстановление регионов и резервные копии. Осталось пройти полный сценарий сохранения и восстановления через Studio.",
+          "textEn": "Server restart, region recovery and backups have been tested. A complete save and restore through Studio remains open.",
           "status": "in-progress"
         },
         {
@@ -2616,8 +2643,8 @@
           "id": "world-persistence-tools",
           "title": "Инструменты сохранения мира",
           "titleEn": "World persistence tools",
-          "text": "Диагностика, проверка резервных копий и управление сохранениями через общие операции Studio/MCP.",
-          "textEn": "Diagnostics, backup verification and save maintenance through shared Studio/MCP operations.",
+          "text": "Через MCP можно проверить резервную копию и просмотреть изменения перед очисткой. Полный сценарий обслуживания из Studio ещё проверяется.",
+          "textEn": "MCP can verify a backup and preview cleanup. The complete Studio maintenance workflow is still under review.",
           "status": "in-progress"
         },
         {
@@ -2857,16 +2884,16 @@
           "target": null,
           "title": "Дрейф по течению",
           "titleEn": "Drift with the current",
-          "text": "Корабли и обломки сносит течением моря.",
-          "textEn": "The sea's current carries ships and wrecks."
+          "text": "На сфере уже рассчитываются направление и скорость течения. Ещё нужно связать поток с движением кораблей и обломков.",
+          "textEn": "Spherical seas already provide current direction and speed. Ships and debris still need to respond to that flow."
         },
         {
           "status": "planned",
           "target": null,
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Корабль качается на тех же волнах, что видны.",
-          "textEn": "A ship rides the same waves that are drawn."
+          "text": "Плавучесть учитывает высоту волн. Чтобы корабль качался в такт видимым волнам, симуляции и рендеру нужна общая модель.",
+          "textEn": "Buoyancy uses wave height. Simulation and rendering still need a shared wave model so vessels follow visible crests."
         }
       ],
       "includes": [
@@ -3254,7 +3281,9 @@
           "status": "planned",
           "target": null,
           "title": "Режим без Vulkan на Windows",
-          "titleEn": "A mode without Vulkan on Windows"
+          "titleEn": "A mode without Vulkan on Windows",
+          "text": "Окна сцены и игры в Windows пока требуют Vulkan.",
+          "textEn": "Scene and Game views on Windows currently require Vulkan."
         },
         {
           "status": "done",
@@ -3269,31 +3298,31 @@
           "title": "Общий редактор графов",
           "id": "graph-framework",
           "titleEn": "Shared graph editor framework",
-          "text": "В Studio графы используют общий редактор. Для Texture Graph проверены предпросмотр на Metal, применение карт к модели и восстановление после отмены расчёта. В нативной Studio на Mac проверено восстановление публикации графа. Для строительных и пещерных графов продолжается проверка связи редактора с данными сцены.",
-          "textEn": "Studio graphs share an editor. Texture Graph preview on Metal, applying maps to a model and recovery after cancellation were verified. Graph publication recovery was also tested in native Studio on Mac. Work continues on the connection between the Building and Caverns editors and scene data."
+          "text": "В Studio проверены сохранение и восстановление графов. Редакторы зданий и пещер показывают данные сцены. Остаётся проверить редактирование этих данных на разных платформах.",
+          "textEn": "Graph saving and recovery have been exercised in Studio. Building and cave editors show scene data. Cross-platform editing of that data remains to be verified."
         },
         {
           "id": "studio-play-review",
           "title": "Безопасный перенос изменений из Play",
           "titleEn": "Play Mode change review",
-          "text": "Изолированная игровая сессия, проверка исходной карты и выборочный предварительный просмотр переноса изменений. Добавляются локальные MCP-команды предпросмотра и однократного применения к той же сохранённой карте. При массовом удалении проверить перенос индексов дорог за один проход.",
-          "textEn": "Isolated local session, source map revision guard and selective preview of play-to-scene changes. Add typed local MCP preview and one-shot apply for the same saved map. Verify single-pass road index remapping for bulk removals.",
+          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для сессий Actor пока доступен просмотр реестра.",
+          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Actor sessions currently support ledger inspection.",
           "status": "in-progress"
         },
         {
           "id": "studio-runtime-debugger",
           "title": "Редактирование состояния локальной игры",
           "titleEn": "Runtime Debugger",
-          "text": "Явное редактирование разрешённых полей ECS при остановленном тике локальной игры с проверкой сессии и исходного значения. Добавляются типизированные локальные MCP-команды с теми же проверками.",
-          "textEn": "Explicit owner-validated ECS field edits at a paused local tick with session and expected-value checks. Add typed local MCP inspection and edits using the same guards.",
+          "text": "На паузе можно менять разрешённые поля через Studio и MCP. Если такт или значение изменились, правка отклоняется. Остаётся проверка на других платформах.",
+          "textEn": "Studio and MCP can edit allowed fields while paused. A changed tick or value invalidates the edit. Other platforms still need verification.",
           "status": "in-progress"
         },
         {
           "id": "studio-entity-debugger",
           "title": "Отладчик ECS-сущностей",
           "titleEn": "Entity Debugger",
-          "text": "Расширение Runtime: точные ссылки, стабильные идентификаторы, принадлежность регионам и навигация по компонентам.",
-          "textEn": "Runtime inspection with exact references, stable identities, region ownership and component navigation.",
+          "text": "На паузе можно найти сущность, её регион и компоненты. В локальной сессии проверено совпадение данных с инспектором. Остаётся проверка на других платформах.",
+          "textEn": "While paused, users can inspect an entity, its region and components. Local results matched the inspector. Other platforms still need verification.",
           "status": "in-progress"
         },
         {
@@ -3317,8 +3346,8 @@
           "id": "studio-world-persistence-panel",
           "title": "Управление сохранениями мира",
           "titleEn": "World persistence panel",
-          "text": "Офлайн-диагностика регионов, контрольные точки, резервные копии и подтверждаемая очистка.",
-          "textEn": "Offline region diagnostics, checkpoints, backups and confirmed retention.",
+          "text": "Панель показывает регионы, контрольные точки и резервные копии. Очистка требует подтверждения. Осталось проверить весь сценарий на открытом проекте.",
+          "textEn": "The panel lists regions, checkpoints and backups. Cleanup requires confirmation. The complete workflow still needs testing in an open project.",
           "status": "in-progress"
         },
         {
@@ -3332,9 +3361,11 @@
           "id": "studio-only-editor",
           "status": "in-progress",
           "target": null,
-          "title": "HTML Studio — единственный редактор",
-          "titleEn": "HTML Studio as the sole editor",
-          "detail": "Для постэффекта карты Shader Graph показывает имя карты и учитывает смену назначения. Shader Graph сохраняет и применяет черновик к выбранной цели. Shader Graph показывает выходные каналы на узлах. В узком окне холст сохраняет место для редактирования. Rules показывает эффективный радиус и автоматическую массу подвижных объектов. В Project можно добавить один из 36 готовых блоков свойств к типу объекта. Rules открывает правила проекта персонажей и ведёт к настройкам движения. В Multiplayer можно запустить отдельный игровой хост и подключить клиент к сохранённой карте. При виде сверху в Scene центр ручки меняет масштаб коллайдера по трём осям. В Inspector для повёрнутых коллайдеров доступны угол в градусах и размеры по трём осям. В Inspector редактируются минимальные и максимальные координаты прямоугольного коллайдера без поворота. В Loadout доступны урон и вместимость магазина для каждого слота снаряжения. Во вкладке Movement можно задать скорость ходьбы и спринта. В Actors & Cameras можно настроить частоту симуляции, частоту сетевых снимков и лимит игроков. В Inspector можно переименовать сцену с мировыми координатами и увидеть число коллайдеров и точек появления. Рисование зон также доступно при вводе через HTML-слой Scene. В Areas можно нарисовать прямоугольную зону мышью на поверхности Scene и проверить координаты перед сохранением. В Scene видны границы регионов плоской карты. Inspector позволяет включить их отдельно от кисти. В Inspector видны имя, число клеток и схема выбранного региона. Здесь можно переименовать регион и включить его кисть. В окне Tiles можно выбрать регион или ластик и настроить радиус кисти для рисования в Scene. В Inspector можно нарисовать границы зоны и переименовать её вместе со ссылками в триггерах и маршрутах волн карты. Старт игрока можно выбрать по поверхности карты или планеты в Scene. В Inspector → Players можно добавлять и удалять игроков, выбирать команду и фракцию, задавать ресурсы и точку старта. В Inspector можно изменить название и размер карты, движение по дорогам и условия победы. Проверка карты показывает ошибки и предупреждения. Объекты, созданные скриптами при предпросмотре карты, видны в Hierarchy до Play. У них можно раскрыть параметры и компоненты. В режиме Nesting видно, кому принадлежит призванная сущность. В Hierarchy доступны встроенные группы по категории, происхождению и всем компонентам объекта. В режиме Play можно открыть вложенные группы проекта и выбрать живую сущность. В Hierarchy можно выбрать группировку из game.json и выделить объекты группы с учётом фильтра. Отдельный Inspector показывает выбранную в Live Hierarchy сущность, включая выбор до открытия окна. В режиме Play можно листать живые сущности Hierarchy и искать их по ссылке ref. Hierarchy группирует объекты по типу или владельцу и типу. Можно выбрать группу целиком с учётом фильтра. В Montage можно связать секции клипов и расставить события по времени. Выпадающие списки и слайдеры используют общие стили HTML5 Studio. В Root Motion можно запечь движение корневой кости и проверить его по кадрам. В Ragdoll можно создать физический риг Box3D, посмотреть формы спереди и сбоку и сохранить файл. В Animation Assets можно сопоставить кости модели, проверить аватар и сохранить его в файл проекта. В отдельном окне Branding можно редактировать и проигрывать заставку проекта по таймлайну. В Branding доступны мастер-иконка, варианты для шести платформ и их предпросмотр внутри окна. На macOS проверена самостоятельная сборка HTML5 Studio с MCP внутри приложения и отключённым старым редактором. Окно Project в HTML5 Studio объединяет карты, типы, ресурсы, технологии и фракции проекта. Мастер может отправить задание выбранному клиенту после создания игры. Отчёт WIZARD.md доступен в Agent. Окно Agent запускает Claude Code или Codex CLI и позволяет остановить выбранный процесс. Черновики Agent сохраняются отдельно для каждой игры при переносе окна. Assets и Materials открывают выбранный файл в обе стороны, в том числе в отдельных окнах. Девять sg-пресетов устанавливаются отдельными файлами и видны в Assets → content/materials. Задание игры можно скопировать со своими правками для внешнего клиента. После создания игры можно открыть окно Agent и загрузить задание из WIZARD_TASK.md для редактирования. В мастере на macOS есть диктовка для описания игры и метаигры. Мастер загружает арт по ссылке, включая ZIP и TAR.GZ. В мастере доступны языки, платформы, настройки обучения, уровней, экономики, рекламы и покупок. Мастер HTML5 Studio подбирает шаблон и создаёт игру с обучением и уровнями. Импортированный арт виден в Assets. Из списка недавних можно убрать проект с сохранением его файлов. Project Hub поддерживает поиск по пути и создание проекта из шаблона в выбранной папке."
+          "title": "Перенос инструментов в HTML5 Studio",
+          "titleEn": "Moving tools into HTML5 Studio",
+          "detail": "Для постэффекта карты Shader Graph показывает имя карты и учитывает смену назначения. Shader Graph сохраняет и применяет черновик к выбранной цели. Shader Graph показывает выходные каналы на узлах. В узком окне холст сохраняет место для редактирования. Rules показывает эффективный радиус и автоматическую массу подвижных объектов. В Project можно добавить один из 36 готовых блоков свойств к типу объекта. Rules открывает правила проекта персонажей и ведёт к настройкам движения. В Multiplayer можно запустить отдельный игровой хост и подключить клиент к сохранённой карте. При виде сверху в Scene центр ручки меняет масштаб коллайдера по трём осям. В Inspector для повёрнутых коллайдеров доступны угол в градусах и размеры по трём осям. В Inspector редактируются минимальные и максимальные координаты прямоугольного коллайдера без поворота. В Loadout доступны урон и вместимость магазина для каждого слота снаряжения. Во вкладке Movement можно задать скорость ходьбы и спринта. В Actors & Cameras можно настроить частоту симуляции, частоту сетевых снимков и лимит игроков. В Inspector можно переименовать сцену с мировыми координатами и увидеть число коллайдеров и точек появления. Рисование зон также доступно при вводе через HTML-слой Scene. В Areas можно нарисовать прямоугольную зону мышью на поверхности Scene и проверить координаты перед сохранением. В Scene видны границы регионов плоской карты. Inspector позволяет включить их отдельно от кисти. В Inspector видны имя, число клеток и схема выбранного региона. Здесь можно переименовать регион и включить его кисть. В окне Tiles можно выбрать регион или ластик и настроить радиус кисти для рисования в Scene. В Inspector можно нарисовать границы зоны и переименовать её вместе со ссылками в триггерах и маршрутах волн карты. Старт игрока можно выбрать по поверхности карты или планеты в Scene. В Inspector → Players можно добавлять и удалять игроков, выбирать команду и фракцию, задавать ресурсы и точку старта. В Inspector можно изменить название и размер карты, движение по дорогам и условия победы. Проверка карты показывает ошибки и предупреждения. Объекты, созданные скриптами при предпросмотре карты, видны в Hierarchy до Play. У них можно раскрыть параметры и компоненты. В режиме Nesting видно, кому принадлежит призванная сущность. В Hierarchy доступны встроенные группы по категории, происхождению и всем компонентам объекта. В режиме Play можно открыть вложенные группы проекта и выбрать живую сущность. В Hierarchy можно выбрать группировку из game.json и выделить объекты группы с учётом фильтра. Отдельный Inspector показывает выбранную в Live Hierarchy сущность, включая выбор до открытия окна. В режиме Play можно листать живые сущности Hierarchy и искать их по ссылке ref. Hierarchy группирует объекты по типу или владельцу и типу. Можно выбрать группу целиком с учётом фильтра. В Montage можно связать секции клипов и расставить события по времени. Выпадающие списки и слайдеры используют общие стили HTML5 Studio. В Root Motion можно запечь движение корневой кости и проверить его по кадрам. В Ragdoll можно создать физический риг Box3D, посмотреть формы спереди и сбоку и сохранить файл. В Animation Assets можно сопоставить кости модели, проверить аватар и сохранить его в файл проекта. В отдельном окне Branding можно редактировать и проигрывать заставку проекта по таймлайну. В Branding доступны мастер-иконка, варианты для шести платформ и их предпросмотр внутри окна. На macOS проверена самостоятельная сборка HTML5 Studio с MCP внутри приложения и отключённым старым редактором. Окно Project в HTML5 Studio объединяет карты, типы, ресурсы, технологии и фракции проекта. Мастер может отправить задание выбранному клиенту после создания игры. Отчёт WIZARD.md доступен в Agent. Окно Agent запускает Claude Code или Codex CLI и позволяет остановить выбранный процесс. Черновики Agent сохраняются отдельно для каждой игры при переносе окна. Assets и Materials открывают выбранный файл в обе стороны, в том числе в отдельных окнах. Девять sg-пресетов устанавливаются отдельными файлами и видны в Assets → content/materials. Задание игры можно скопировать со своими правками для внешнего клиента. После создания игры можно открыть окно Agent и загрузить задание из WIZARD_TASK.md для редактирования. В мастере на macOS есть диктовка для описания игры и метаигры. Мастер загружает арт по ссылке, включая ZIP и TAR.GZ. В мастере доступны языки, платформы, настройки обучения, уровней, экономики, рекламы и покупок. Мастер HTML5 Studio подбирает шаблон и создаёт игру с обучением и уровнями. Импортированный арт виден в Assets. Из списка недавних можно убрать проект с сохранением его файлов. Project Hub поддерживает поиск по пути и создание проекта из шаблона в выбранной папке.",
+          "text": "В Studio доступны создание проекта, работа со сценой, редакторы графов и запуск игры. Перенос оставшихся инструментов продолжается.",
+          "textEn": "Studio supports project creation, scene editing, graph editors and play sessions. The remaining tools are still being migrated."
         },
         {
           "id": "studio-graph-legibility",
@@ -3348,32 +3379,32 @@
           "id": "studio-linked-asset-mcp",
           "title": "MCP для ассетов и восстановления",
           "titleEn": "Linked asset and recovery MCP",
-          "text": "S6i: чтение графа, корзины и квот; обратимое удаление по GUID, подтверждённое восстановление, явные границы необратимых операций.",
-          "textEn": "S6i: graph, trash and quota readback; GUID-based reversible deletion, confirmed restore, linked agent-owned history navigation and explicit availability metadata.",
+          "text": "Через MCP можно посмотреть зависимости и корзину, удалить ресурс с возможностью восстановления и подтвердить возврат файла. Проверка общей истории изменений продолжается.",
+          "textEn": "MCP can inspect dependencies and trash, move an asset to trash and confirm its restoration. Shared history checks continue.",
           "status": "in-progress"
         },
         {
           "id": "studio-recovery-storage-quota",
           "title": "Квоты восстановления Studio",
           "titleEn": "Studio recovery storage quotas",
-          "text": "S6h: учёт сохранённых данных и журналов, проектный лимит, защита восстановления и явная очистка без автоудаления.",
-          "textEn": "S6h: account retained data and journals, project budget, history-protected reviewed batch purge and staging-space preflight without automatic deletion.",
+          "text": "Studio учитывает место, занятое файлами и журналами. Перед очисткой можно просмотреть список. Данные, нужные для отмены, защищены от удаления.",
+          "textEn": "Studio tracks space used by files and journals. Users can review cleanup candidates. Files required for undo are protected.",
           "status": "in-progress"
         },
         {
           "id": "studio-asset-dependency-graph",
           "title": "Граф зависимостей ассетов",
           "titleEn": "Asset dependency graph",
-          "text": "S6g: точные ссылки в картах и ресурсы glTF, прямые и обратные зависимости, безопасный предварительный просмотр; без автоматической перезаписи неизвестных зависимостей.",
-          "textEn": "S6g.6.5: streaming large GLB repair, compact JSON-prefix history, tail identity and durable staged publication.",
+          "text": "Граф показывает, какие карты и модели ссылаются на ресурс. Продолжается проверка восстановления ссылок в больших файлах GLB.",
+          "textEn": "The graph identifies maps and models that reference an asset. Repair of references in large GLB files is still being checked.",
           "status": "in-progress"
         },
         {
           "id": "studio-map-history-transactions",
           "title": "Транзакции и история редактора",
           "titleEn": "Editor history and transactions",
-          "text": "Атомарные составные изменения карты, устойчивые метки истории и защита от устаревших переходов.",
-          "textEn": "S6f.3.4a: mixed exact-endpoint directory chains, nested GUID checks and self-contained glTF/GLB version transitions; external-resource topology fenced.",
+          "text": "Связанные правки можно отменять вместе. Остаются ограничения при изменении состава внешних файлов модели glTF.",
+          "textEn": "Related edits can be undone together. Changing the set of external files referenced by a glTF model is still limited.",
           "status": "in-progress"
         },
         {
@@ -3451,10 +3482,10 @@
         },
         {
           "id": "feature-gate",
-          "title": "Единый контракт готовности фич",
-          "titleEn": "Unified feature readiness contract",
-          "text": "В Studio можно открыть результаты проверки фичи, через MCP — запросить их для выбранной ревизии. На Linux ARM64 инструменты графов собраны и проверены. Готовность каждой фичи по-прежнему подтверждается её собственными проверками.",
-          "textEn": "Studio displays feature checks, and MCP can query the report for a revision. Graph tools were built and tested on Linux ARM64. Each feature still needs its own verification.",
+          "title": "Отчёты о готовности функций в Studio",
+          "titleEn": "Feature readiness reports in Studio",
+          "text": "В Studio можно просмотреть результаты проверок выбранной функции. Тот же отчёт доступен через MCP. Поддержка платформ проверяется отдельно.",
+          "textEn": "Studio displays check results for a selected feature. The same report is available through MCP. Platform coverage is still being verified.",
           "status": "in-progress"
         },
         {
@@ -3672,8 +3703,8 @@
           "date": "2026-11-25",
           "title": "Публикация сайта с Git 2.33",
           "titleEn": "Site publication with Git 2.33",
-          "text": "Проверен полный сухой прогон публикации на Git 2.33: 152 страницы на двух языках, без ошибок и без отправки в gh-pages.",
-          "textEn": "A full publication dry run passed on Git 2.33: 152 pages in two languages, with no errors and no push to gh-pages."
+          "text": "Сайт можно публиковать из Git 2.33.",
+          "textEn": "The site supports publication with Git 2.33."
         },
         {
           "id": "mac-build-test-runner",
@@ -3700,8 +3731,8 @@
           "target": null,
           "title": "Ограничить очередь проверок GitHub Actions",
           "titleEn": "Bound the GitHub Actions check queue",
-          "text": "Новые коммиты PR отменяют устаревшие проверки той же ветки; публикация сайта сохраняется.",
-          "textEn": "New PR commits cancel stale checks for the same branch while site publication remains unaffected."
+          "text": "При повторном запуске проверки обновлённого кода предыдущая проверка отменяется. Публикация сайта продолжается независимо.",
+          "textEn": "A new check for updated code cancels its superseded run. Site publishing proceeds independently."
         },
         {
           "id": "engine-layer-ownership",
@@ -3719,8 +3750,8 @@
           "target": null,
           "title": "Восстановить сборку инструментов и Studio в Windows MSVC",
           "titleEn": "Restore tools and Studio builds with Windows MSVC",
-          "text": "Исправлены несовместимые с MSVC литералы шейдеров и макросы Windows без изменения поведения; исходная ветка собрала инструменты и Studio на Windows, интеграционное дерево прошло Mac quick gate (551/551).",
-          "textEn": "Fixed MSVC shader literal limits and Windows macro collisions without behavior changes; the source branch built tools and Studio on Windows, and the integration tree passed the Mac quick gate (551/551)."
+          "text": "Инструменты и Studio собираются в Windows с MSVC. Запуск сцены с Vulkan проверяется отдельно.",
+          "textEn": "The tools and Studio build on Windows with MSVC. Vulkan scene playback is tracked separately."
         },
         {
           "id": "studio-session-windows-fixtures",
@@ -3827,8 +3858,8 @@
           "id": "rt-denoise",
           "title": "RT-отражения: несколько отскоков и шумодав",
           "titleEn": "RT reflections: multi-bounce paths and denoiser",
-          "text": "Параметр bounces 1..4 (отражения в отражениях, коридор зеркал; энергия не растёт, ограничение по уровню качества) и шумодав rayTracedReflections: временное накопление с репроекцией по виртуальной точке, отклонение истории, variance clipping в YCoCg, à-trous по глубине, нормали, шероховатости и яркости с радиусом лепестка GGX, апсемпл с учётом глубины и нормали. Compute на Vulkan и Metal.",
-          "textEn": "bounces 1..4 (reflections of reflections, mirror corridors; energy never grows, quality-tier cap) and the rayTracedReflections denoiser: temporal accumulation with virtual-point reprojection, history rejection, YCoCg variance clipping, à-trous over depth, normal, roughness and luminance with a GGX-lobe radius, depth- and normal-aware upsample. Compute on Vulkan and Metal."
+          "text": "Поддерживаются до четырёх отскоков и фильтрация шума с учётом предыдущих кадров. Осталось сравнить качество и время кадра на разных GPU.",
+          "textEn": "Reflections support up to four bounces and temporal denoising. Image quality and frame time still need comparison across GPUs."
         },
         {
           "status": "done",
@@ -3842,10 +3873,10 @@
         {
           "status": "in-progress",
           "id": "rt-shading-complete",
-          "title": "RT-отражения: стекло, свет в попадании, уровни качества",
-          "titleEn": "RT reflections: glass, hit lighting, quality tiers",
-          "text": "Стекло и прозрачные объекты в отражениях (до 4 слоёв: цвет, альфа, френель, затем непрозрачная поверхность), альфа-тест листвы; в точке попадания свет LumaWeave, теневые лучи ламп на Metal и AO по TLAS (согласовано с SSAO); ступени Off/Hybrid/Full по GPU, авто-ограничение по времени GPU с гистерезисом и пресеты quality low/medium/high/ultra.",
-          "textEn": "Glass and transparent objects in reflections (up to 4 layers: colour, alpha, Fresnel, then the opaque surface), foliage alpha test; at hits LumaWeave lights, Metal lamp shadow rays and TLAS AO (matched to SSAO); Off/Hybrid/Full tiers per GPU, GPU-time governor with hysteresis and quality presets low/medium/high/ultra."
+          "title": "Стекло и освещение в трассируемых отражениях",
+          "titleEn": "Glass and lighting in ray-traced reflections",
+          "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. Предстоит проверить автоматический выбор качества на разных GPU и настройки в Studio.",
+          "textEn": "Reflections account for transparent layers, foliage and local lighting. Automatic quality selection across GPUs and Studio controls still need verification."
         },
         {
           "status": "done",
@@ -3866,9 +3897,9 @@
         {
           "status": "in-progress",
           "title": "3D-объекты в интерфейсе",
-          "text": "Вывод объектов сцены и отдельно анимированных моделей в элементы UI через внеэкранную текстуру.",
+          "text": "Модель можно отрисовать в текстуру интерфейса с позой из сцены или собственной анимацией. Осталось проверить живую анимацию и ориентацию изображения в игровом окне.",
           "titleEn": "3D objects in UI",
-          "textEn": "Render scene objects and independently animated models into UI elements through an offscreen texture."
+          "textEn": "A UI texture can render a scene pose or a separately animated model. Live animation and image orientation still need verification in a game window."
         },
         {
           "id": "projectile-impact-height",
@@ -3959,8 +3990,8 @@
           "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
           "titleEn": "Universal subsurface scattering and translucency for any material",
           "target": null,
-          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
-          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
+          "text": "Есть режимы для тонких и объёмных материалов, включая листья, кожу, воск и снег. Остаются настройка в инспекторе и проверка на разных GPU.",
+          "textEn": "Thin and solid materials include presets for leaves, skin, wax and snow. Inspector controls and checks across GPUs remain open.",
           "date": "2026-11-29"
         },
         {
@@ -4058,8 +4089,10 @@
         },
         {
           "status": "planned",
-          "title": "Предпросмотр и размещение постройки в игре",
-          "titleEn": "Construction placement preview and command in the game"
+          "title": "Общая сетка для предпросмотра и размещения построек",
+          "titleEn": "Shared grid for building previews and placement",
+          "text": "В клиенте уже есть силуэт будущего здания и команда строительства. Предстоит связать оба действия с общей сеткой и едиными правилами проверки места.",
+          "textEn": "The client already displays a building preview and issues build commands. Both still need to use the shared grid and placement checks."
         },
         {
           "status": "done",
@@ -4092,7 +4125,9 @@
           "status": "planned",
           "target": null,
           "title": "Анимации и камера новых движений",
-          "titleEn": "Animation and camera for the new moves"
+          "titleEn": "Animation and camera for the new moves",
+          "text": "Персонаж уже может бежать по стене и использовать крюк. Для этих движений нужны согласованные анимации и поведение камеры.",
+          "textEn": "Characters can already run along walls and use a grappling hook. Matching animations and camera behaviour are still needed."
         },
         {
           "status": "done",
@@ -4108,8 +4143,8 @@
           "target": null,
           "title": "Уступы и вода на картах FPS",
           "titleEn": "Ledges and water in FPS maps",
-          "text": "Добавить метки уступов и воды в формат карты FPS, чтобы хост определял режим движения.",
-          "textEn": "Add ledge and water tags to FPS maps so the host can select the movement mode."
+          "text": "Система движения поддерживает плавание и уступы. Осталось читать их разметку из карт FPS, как для лестниц.",
+          "textEn": "The movement system supports swimming and ledges. FPS maps still need to supply these tags as they do for ladders."
         },
         {
           "id": "encounter-phase-determinism",
