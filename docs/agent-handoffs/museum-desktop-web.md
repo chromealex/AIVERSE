@@ -202,3 +202,7 @@ Follow-up — split oak leaf LOD materials and isolate canopy capture shadows fr
 Stage 3318a8329718d2ca93584fda8a535954770d9b82. tools/renderbench/{museum_oak,museum_macro,terra_tree_materials,verify_museum_macro}.py, tests/vegetation/terra_tree_materials_test.py, demos/museum/README.md, docs/{features/museum-macro.json,devlog/systems.json,evidence/museum-review-20261203/oak-distance.{json,jpg}}. Mac tree suite 10 species, two-pass verification, 624 Metal HDR frames passed. Isolated group first tried 10 samples then lacked scene lighting vectors. Valid 30-sample run per distance shows no macro at 60 cm or farther. Neither near-plane nor screen bounce changed wall variation. Full shadow bounds stabilized both patches. Next resolve intersecting foliage. No main gate, Windows or Web run.
 
 Follow-up — resolve intersections before both oak leaf LODs are created. Verify native anchors and clearance.
+
+### 2026-12-03 — Separate oak blades before building both canopy levels
+
+Stage 5d514b803809dac8cfa35125743b078678acde48. tools/renderbench/museum_oak.py and terra_apple_geometry.py share poses. Native seed 2718 preserved 13125 anchors and removed 5139 potential lamina contacts in check86.py. verify86.py passed twice-staged materials and Metal oak86 completed on KINGSTON. Retest tests/vegetation/terra_tree_materials_test.py with other species.
