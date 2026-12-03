@@ -452,7 +452,6 @@ audio.json 一节；简要示例：
 - **`rules_schema`** —— `part: "keys"`：加载器在每个块中读取的所有键（`types.*.weapons[]`），从所有游戏汇总，以及 `docs/game-format.md`
   中缺失的键；`part: "doc"` —— 文档本身。
 - 模拟事件 `kEvTriggerFired`（仅用于工具和表现层，不计入校验和）。
-- 分支 `agent-mech-tools`。
 
 ## 后处理效果
 

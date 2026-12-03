@@ -532,7 +532,6 @@ Un agent qui construit un jeu sans code vérifie les mécaniques de façon cibl�
 - **`rules_schema`** — `part: "keys"` : chaque clé que le chargeur demande dans chaque bloc (`types.*.weapons[]`), collectée
   sur tous les jeux, et les clés absentes de `docs/game-format.md` ; `part: "doc"` — le document lui-même.
 - L’événement de simulation `kEvTriggerFired` (pour les outils et la présentation seulement, hors somme de contrôle).
-- Branche `agent-mech-tools`.
 
 ## Post-effets
 

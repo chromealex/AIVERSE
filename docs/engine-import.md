@@ -53,9 +53,6 @@ Scan the source, choose destination/scale/2D/3D, then import. The UI runs the im
 render thread and can open the result. **Copy AI handoff** copies an explicit task and opens the
 Agent window; it does not claim that an agent has been launched.
 
-The current base branch has no “Make a game” wizard. Integration with the separate
-`agent-gamewizard` branch remains for MAIN; no unrelated branch was merged.
-
 Registered operations (import settings can also be nested in `options`):
 
 - `port_scan {path}`: source discovery, serialization checks, asset/scene/script lists.
@@ -98,7 +95,7 @@ inside Unreal Editor with the Python plugin enabled and a fresh output folder. I
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 It exports the currently loaded level and `/Game` assets; it does not traverse unloaded levels.
 
-## World: terrain, roads, meshes and map markers (agent-unity-terrain)
+## World: terrain, roads, meshes and map markers
 
 Unity keeps native assets binary even with Force Text. Editor-saved files carry a **type tree**, so
 `lib/unity/serialized.py` (SerializedFile formats 9–22, little/big endian, Unity's built-in string table)
@@ -164,6 +161,7 @@ Drone Fall terrains are nearly flat (heights within ±0.1 m). Whole-project emis
 components produces a ~360 MB intermediate model and needs more than 3 GB of RAM: import world scenes
 per scene (or per group) with `--include`.
 
+<!-- internal:start -->
 ## Verification, 2026-11-03
 
 Synthetic fixtures under `tests/data/port` are original test data. The Unreal FBX is the existing
@@ -203,3 +201,4 @@ Verification results on macOS
 - End-to-end `aiversemcp --no-editor` import accepts nested `options`, applies scale=2 and handles an
   output path containing spaces and an apostrophe.
 - `skirmish --seed 3`: Blue wins at 470 game seconds; `mushrooms --seed 3`: Red wins at 92 seconds.
+<!-- internal:end -->

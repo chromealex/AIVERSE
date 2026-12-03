@@ -23,6 +23,15 @@ inline float2 lightmapUv(const ModelVertex& v) {
     return {float(v.joints[0] | (v.joints[1] << 8)) / 65535.0f, float(v.joints[2] | (v.joints[3] << 8)) / 65535.0f};
 }
 
+// Generated models have a virtual identity, not a filesystem path.
+inline std::string lightmapSidecar(const std::string& path) {
+    if (!path.starts_with("shape:")) return path + ".lmuv";
+    const auto name = path.substr(6);
+    if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+        return {};
+    return "content/lightmap-uv/" + name + ".lmuv";
+}
+
 // Vertex range of a primitive: firstVertex / vertexCount, or the range its indices span when a loader left
 // them unset (procedural models).
 void primitiveVertexRange(const Model& m, const Primitive& p, uint32_t& first, uint32_t& count);

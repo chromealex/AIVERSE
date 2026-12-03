@@ -525,7 +525,7 @@ void main() {
     int giMode = 0;
 #if defined(PROBES)
     if (u_gi[0].w > 0.5) {
-        vec3 pa = max(v_gia + v_gibx * n.x + v_giby * n.y + v_gibz * n.z, vec3(0.0));
+        vec3 pa = u_gi[1].w * max(v_gia + v_gibx * n.x + v_giby * n.y + v_gibz * n.z, vec3(0.0));
         giOcc = clamp(luma(pa) / max(luma(amb), 1e-4), 0.0, 1.0);
         amb = pa;
     }
@@ -534,7 +534,19 @@ void main() {
     vec4 lmS = texture(tex7, v_uv2);
     vec3 lm = lmS.rgb * lmS.a * u_gi[1].w;
     giMode = int(u_gi[2].w + 0.5);
-    if (giMode == 2) sh = min(sh, texture(tex8, v_uv2).r);
+    vec3 bakedDir = vec3(0.0);
+    float bakedWeight = 0.0;
+    if (giMode == 2 || u_gi[0].w > 0.5) {
+        vec4 aux = texture(tex8, v_uv2);
+        if (giMode == 2) sh = min(sh, aux.r);
+        if (u_gi[0].w > 0.5) {
+            vec3 moment = (aux.gba * 255.0 - 128.0) / 127.0;
+            bakedWeight = min(length(moment), 1.0);
+            bakedDir = moment / max(length(moment), 0.0001);
+            float ratio = (1.0 + dot(n,bakedDir)) / max(1.0 + dot(shadowNormal,bakedDir), 0.25);
+            lm *= mix(1.0, clamp(ratio,0.0,2.0), bakedWeight);
+        }
+    }
     giOcc = clamp(luma(lm) / max(luma(amb), 1e-4), 0.0, 1.0);
     amb = lm;
 #endif
@@ -596,6 +608,15 @@ void main() {
     }
 #endif
     vec3 ambSpec = env * (F0 * AB.x + AB.y);
+#endif
+#if defined(LIGHTMAP)
+    if (bakedWeight > 0.01) {
+        vec3 hBaked = bakedDir + V;
+        float nh = max(dot(n,hBaked) / max(length(hBaked),0.0001),0.0);
+        float gloss = 1.0 - rough;
+        ambSpec += F0 * lm * (bakedWeight * gloss * max(dot(n,bakedDir),0.0)
+            * pow(min(nh,1.0), 2.0 + 126.0*gloss*gloss));
+    }
 #endif
     vec3 direct = sun * ndl * sh;
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;
@@ -1386,7 +1407,7 @@ inline const char* kModelMSLPart2 =
     int giMode = 0;
 #if defined(PROBES)
     if (gi.gi[0].w > 0.5) {
-        float3 pa = max(in.gia + in.gibx * n.x + in.giby * n.y + in.gibz * n.z, float3(0.0));
+        float3 pa = gi.gi[1].w * max(in.gia + in.gibx * n.x + in.giby * n.y + in.gibz * n.z, float3(0.0));
         giOcc = clamp(luma(pa) / max(luma(amb), 1e-4), 0.0, 1.0);
         amb = pa;
     }
@@ -1395,7 +1416,19 @@ inline const char* kModelMSLPart2 =
     float4 lmS = tex7.sample(s7, in.uv2);
     float3 lm = lmS.rgb * lmS.a * gi.gi[1].w;
     giMode = int(gi.gi[2].w + 0.5);
-    if (giMode == 2) sh = min(sh, tex8.sample(s8, in.uv2).r);
+    float3 bakedDir = float3(0.0);
+    float bakedWeight = 0.0;
+    if (giMode == 2 || gi.gi[0].w > 0.5) {
+        float4 aux = tex8.sample(s8, in.uv2);
+        if (giMode == 2) sh = min(sh, aux.r);
+        if (gi.gi[0].w > 0.5) {
+            float3 moment = (aux.gba * 255.0 - 128.0) / 127.0;
+            bakedWeight = min(length(moment), 1.0);
+            bakedDir = moment / max(length(moment), 0.0001);
+            float ratio = (1.0 + dot(n,bakedDir)) / max(1.0 + dot(shadowNormal,bakedDir), 0.25);
+            lm *= mix(1.0, clamp(ratio,0.0,2.0), bakedWeight);
+        }
+    }
     giOcc = clamp(luma(lm) / max(luma(amb), 1e-4), 0.0, 1.0);
     amb = lm;
 #endif
@@ -1449,6 +1482,15 @@ inline const char* kModelMSLPart2 =
     }
 #endif
     float3 ambSpec = env * (F0 * AB.x + AB.y);
+#endif
+#if defined(LIGHTMAP)
+    if (bakedWeight > 0.01) {
+        float3 hBaked = bakedDir + V;
+        float nh = max(dot(n,hBaked) / max(length(hBaked),0.0001),0.0);
+        float gloss = 1.0 - rough;
+        ambSpec += F0 * lm * (bakedWeight * gloss * max(dot(n,bakedDir),0.0)
+            * pow(min(nh,1.0), 2.0 + 126.0*gloss*gloss));
+    }
 #endif
     float3 direct = sun * ndl * sh;
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;

@@ -519,7 +519,6 @@ Um agente que faz um jogo sem código verifica as mecânicas de forma pontual, n
 - **`rules_schema`** — `part: "keys"`: cada chave que o carregador pede em cada bloco (`types.*.weapons[]`), reunidas de todos os
   jogos, e as chaves ausentes de `docs/game-format.md`; `part: "doc"` — o próprio documento.
 - O evento de simulação `kEvTriggerFired` (só para ferramentas e apresentação, fora do checksum).
-- Branch `agent-mech-tools`.
 
 ## Pós-efeitos
 

@@ -1,9 +1,5 @@
 # 다른 엔진의 프로젝트 가져오기
 
-구현은 `agent-engine-import`에 있으며, 원래 명세는 [engine-import-spec.md](../engine-import-spec.md)에 있습니다. 시뮬레이션과 템플릿의
-체크섬은 바뀌지 않았습니다. 이것은 동작하는 가져오기 기반이며, **명세의 모든 단계를 완료한 것은 아닙니다**. 아래의 지원 범위와 남은 작업은
-MAIN에 넘기는 인수인계의 일부입니다.
-
 ## CLI와 중간 데이터
 
 Python 3.8+, Python 패키지는 필요 없습니다. 실행 가능한 런처는 `tools/importers/port/aiverse_port`입니다(또는 아래의 명시적인 Python 형식):
@@ -48,9 +44,6 @@ python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM
 대상/스케일/2D/3D를 고른 뒤 가져옵니다. UI는 렌더링 스레드 밖에서 가져오기 도구를 실행하며 결과를 열 수 있습니다. **AI 인수인계 작업
 복사**는 명시적인 작업을 복사하고 Agent 창을 엽니다. 이것이 에이전트를 실행했다는 뜻은 아닙니다.
 
-현재 기반 브랜치에는 "게임 만들기" 마법사가 없습니다. 별도 브랜치 `agent-gamewizard`와의 통합은 MAIN에 맡깁니다. 관련 없는 다른 브랜치는
-병합하지 않았습니다.
-
 등록된 작업(가져오기 설정은 `options` 안에 중첩해도 됩니다):
 
 - `port_scan {path}`: 원본 프로젝트를 식별하고, 직렬화 방식을 확인하고, 에셋/장면/스크립트를 나열합니다.
@@ -89,6 +82,7 @@ Unreal 도우미 스크립트는 `tools/importers/unreal_export/export.py`입니
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 현재 로드된 레벨과 `/Game` 에셋을 내보내며, 로드되지 않은 레벨은 순회하지 않습니다.
 
+<!-- internal:start -->
 ## 검증, 2026-11-03
 
 `tests/data/port`의 합성 프로젝트는 직접 만든 테스트 데이터입니다. Unreal FBX는 기존의 손으로 쓴 CC0 파일 `tests/data/models/cube.fbx`입니다.
@@ -130,3 +124,4 @@ master 병합과 호환성 수정 후의 최종 검증:
 - `aiversemcp --no-editor`를 통한 종단 간 가져오기가 중첩된 `options`를 받아들이고, scale=2를 적용하며, 공백과 아포스트로피가 포함된 출력
   경로를 처리합니다.
 - `skirmish --seed 3`: 파랑이 게임 시간 470초에 승리, `mushrooms --seed 3`: 빨강이 92초에 승리.
+<!-- internal:end -->

@@ -495,7 +495,7 @@ _LOCAL_PATH = re.compile(r'\bKINGSTON\b|/Volumes/[^/\s]+/|/Users/[\w.-]+/|/priva
 
 
 _INTERNAL_NOTE = re.compile(
-    r'AGENTS\.md|agent[-_]handoffs?|docs/handoffs?/|handoff\.md|handoff protocol|протокол handoff|'
+    r'AGENTS\.md|`agent-(?!link\b)[a-z0-9_-]+`|(?:owner|владелец):\s*agent-|agent[-_]handoffs?|docs/handoffs?/|handoff\.md|handoff protocol|протокол handoff|'
     r'каждый ограниченный этап|every bounded implementation stage|do not merge (?:to|into) .?main',
     re.I)
 
@@ -609,7 +609,9 @@ def cmd_build(args):
                    'next': (rel_data.get('next') or {}).get('version', '')}
         d = out if lang == ROOT_LANG else out / lang
         d.mkdir(parents=True, exist_ok=True)
-        loc_entries = localized_entries(entries, ctx)
+        # Keep contributor workflow metadata in the source log only.
+        loc_entries = [{k: v for k, v in entry.items() if k not in ('author', 'branch')}
+                       for entry in localized_entries(entries, ctx)]
         # static pages per language: site/<page>.html (English, the root) and site/<lang>/<page>.html
         for name in ('index.html', 'devlog.html'):
             f = d / name
@@ -736,6 +738,11 @@ def cmd_build(args):
         data = {'generated': generated, 'lang': lang, 'repo': manifest['repo'], 'systems': public,
                 'entries': loc_entries}
         (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+        # Check the final output too. Templates and localized data bypass Markdown.
+        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json']:
+            content = page.read_text(encoding='utf-8')
+            if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
+                sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
         pages += 6
     (out / '.nojekyll').write_text('', encoding='utf-8')
     # English moved from en/ to the site root: old en/<page> links redirect to the same page.

@@ -3,7 +3,17 @@
   "id": "lightbake-extensions",
   "owner": "lighting",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/LightBakeCapture.h",
+    "apps/editor/core/LightBakeOps.cpp",
+    "apps/editor/windows/LightBakeWindow.cpp",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioPlanetPreview.h",
+    "apps/studio-native/StudioScene.cpp",
+    "apps/studio-native/StudioScene.h",
+    "apps/studio-native/tests/StudioTerrainGeometryTests.cpp",
     "apps/studio-web/README.md",
+    "apps/studio-web/src/panels/LightBakePanel.tsx",
     "demos/material-showcase/README.md",
     "demos/museum/README.md",
     "demos/museum/packages/museum-range-weapons/README.md",
@@ -12,7 +22,10 @@
     "docs/LumaWeaveMobileHybridAoGameClientAcceptance.md",
     "docs/LumaWeaveMobileHybridAoIntegrationGate.md",
     "docs/LumaWeaveMobileHybridAoNativeOpaque.md",
+    "docs/agent-handoffs/lightbake-public-docs-2026-12-03.md",
+    "docs/agents/feature-policy.json",
     "docs/camera-system.md",
+    "docs/de/engine-import.md",
     "docs/de/overview.md",
     "docs/devlog/README.md",
     "docs/devlog/entries/2026-11-21-nereid-turbidity.json",
@@ -36,13 +49,20 @@
     "docs/editor-windows.md",
     "docs/en/prisma.md",
     "docs/engine-import.md",
+    "docs/es/engine-import.md",
     "docs/es/overview.md",
+    "docs/features/lightbake-extensions.json",
+    "docs/fr/engine-import.md",
     "docs/fr/overview.md",
+    "docs/game-format.md",
     "docs/genre-mechanics-roadmap.md",
+    "docs/ja/engine-import.md",
     "docs/ja/overview.md",
     "docs/kingston-integrated.md",
+    "docs/ko/engine-import.md",
     "docs/ko/overview.md",
     "docs/large-worlds.md",
+    "docs/lightbake.md",
     "docs/lighting-acceptance-2026-11-20.md",
     "docs/luma-native-lighting.md",
     "docs/motionweave.md",
@@ -54,11 +74,15 @@
     "docs/physis.md",
     "docs/prisma.md",
     "docs/progression.md",
+    "docs/pt-BR/engine-import.md",
     "docs/pt-BR/overview.md",
     "docs/region-entity-ledger.md",
     "docs/ru/camera-system.md",
     "docs/ru/dynamic-gi.md",
     "docs/ru/editor-windows.md",
+    "docs/ru/engine-import.md",
+    "docs/ru/game-format.md",
+    "docs/ru/lightbake.md",
     "docs/ru/motionweave.md",
     "docs/ru/nereid/ARCHITECTURE.md",
     "docs/ru/overview.md",
@@ -82,9 +106,24 @@
     "docs/texture-rhi.md",
     "docs/unity-animation.md",
     "docs/vivid.md",
+    "docs/zh-CN/engine-import.md",
     "docs/zh-CN/overview.md",
+    "engine/bake/BakeScene.cpp",
     "engine/bake/BakeScene.h",
+    "engine/bake/Baker.cpp",
+    "engine/bake/BakerInternal.h",
+    "engine/bake/CapturedBake.cpp",
     "engine/bake/CapturedBake.h",
+    "engine/bake/LightmapData.cpp",
+    "engine/bake/LightmapData.h",
+    "engine/bake/LightmapWrite.cpp",
+    "engine/bake/SceneBuilder.h",
+    "engine/bake/StaticSurface.h",
+    "engine/render/BakedShaders.h",
+    "engine/render/LightmapUv.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3DBaked.cpp",
+    "engine/view/game/GameShapes.cpp",
     "examples/world/building-caverns-web/README.md",
     "examples/world/terraweave_native/README.md",
     "site/de/index.html",
@@ -96,13 +135,17 @@
     "site/pt-BR/index.html",
     "site/ru/index.html",
     "site/zh-CN/index.html",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/bake/bake_tests.cpp",
+    "tests/bake/metal_variants.mm",
+    "tools/importers/unity_project/editor/AiverseLightmapExport.cs",
     "tools/site/build.py",
     "tools/site/render.py",
     "tools/substance/README.md",
     "tools/vivid-dna-import/README.md"
   ],
   "traits": {
-    "editable": false,
+    "editable": true,
     "simulation": false,
     "visible": true,
     "runtime": true
@@ -110,73 +153,103 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Static CPU geometry and Studio globe preview implemented. Streaming planet parity and end-to-end authoring checks remain open.",
+      "evidence": [
+        "engine/bake/CapturedBake.cpp",
+        "apps/studio-native/StudioPlanetPreview.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing offline scene, BVH, model draw, atlas and probe bindings remain the only lighting path.",
+      "evidence": [
+        "engine/bake/Baker.cpp",
+        "engine/render/Renderer3DBaked.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compiled and exercised optional static surfaces, directional storage and daylight controls.",
+      "evidence": [
+        "engine/bake/StaticSurface.h",
+        "engine/bake/BakeScene.h",
+        "tests/bake/bake_tests.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated the existing lighting skill with the bake and external export workflow.",
+      "evidence": [
+        "skills/visuals/aiverse-lighting/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Settings registered on lightbake_set. Live editor command round trip pending.",
+      "evidence": [
+        "apps/editor/core/LightBakeOps.cpp"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Web tests and build passed. Native interactive bake and display validation pending.",
+      "evidence": [
+        "apps/studio-web/src/panels/LightBakePanel.tsx",
+        "apps/studio-native/StudioScene.cpp"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Verify both controls in a running editor.",
+      "evidence": [
+        "apps/editor/windows/LightBakeWindow.cpp"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Loader tests cover new direction data, daylight references, Unity bindings and missing optional settings.",
+      "evidence": [
+        "engine/bake/LightmapData.cpp",
+        "engine/bake/LightmapWrite.cpp",
+        "tests/bake/bake_tests.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph nodes, ports or graph asset changes.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No controlled before/after frame or bake cost measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Metal variants compiled on macOS. Gameplay captures and non-Mac targets not verified.",
+      "evidence": [
+        "tests/bake/metal_variants.mm"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new runtime dependency. Optional exporter uses Unity editor APIs. Metal compiler test is Apple host only.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/importers/unity_project/editor/AiverseLightmapExport.cs"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline renderer feature with no simulation state or headless authority.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Synthetic fixtures tested. A real Unity/Bakery scene and updated visual example remain pending.",
+      "evidence": [
+        "tests/bake/bake_tests.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -189,9 +262,13 @@
       "evidence": []
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guides and public output verified in the generated site.",
+      "evidence": [
+        "docs/ru/lightbake.md",
+        "docs/lightbake.md",
+        "tools/site/build.py"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -203,10 +280,22 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [
+      "lightbake_get",
+      "lightbake_set",
+      "lightbake_bake",
+      "lightbake_status"
+    ],
+    "studio_panels": [
+      "lightbake"
+    ],
+    "studio_methods": [
+      "studio.lightBakeJob",
+      "studio.lightBakeDisplay"
+    ]
   },
   "test_reports": []
 }

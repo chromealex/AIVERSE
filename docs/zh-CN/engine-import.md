@@ -1,8 +1,5 @@
 # 导入其他引擎的项目
 
-实现位于 `agent-engine-import`；原始规格见 [engine-import-spec.md](../engine-import-spec.md)。模拟和模板的校验和没有变化。
-这是一个可用的导入基础，**并非完成了规格的全部阶段**。下面的覆盖范围和剩余工作是交接给 MAIN 的一部分。
-
 ## CLI 与中间数据
 
 Python 3.8+；不需要任何 Python 包。可执行启动器是 `tools/importers/port/aiverse_port`（或使用下面显式的 Python 形式）：
@@ -43,8 +40,6 @@ Vector2 映射到 XZ。原点会平移，使地图坐标保持为正。不会凭
 打开 **项目 → 导入引擎项目**，或调用 `editor_window {id:"project_import", open:true}`。扫描源项目，选择目标/比例/2D/3D，然后导入。
 界面在渲染线程之外运行导入器，并可以打开结果。**复制 AI 交接任务**会复制一份明确的任务并打开 Agent 窗口；这并不表示已经启动了智能体。
 
-当前的基础分支没有“制作游戏”向导。与独立分支 `agent-gamewizard` 的集成留给 MAIN；没有合并其他无关分支。
-
 已注册的操作（导入设置也可以嵌套在 `options` 中）：
 
 - `port_scan {path}`：识别源项目、检查序列化方式、列出资源/场景/脚本。
@@ -83,6 +78,7 @@ Unreal 辅助脚本是 `tools/importers/unreal_export/export.py`；请在启用 
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6)。
 它导出当前已加载的关卡和 `/Game` 资源；不会遍历未加载的关卡。
 
+<!-- internal:start -->
 ## 验证，2026-11-03
 
 `tests/data/port` 下的合成项目是原创测试数据。Unreal 的 FBX 是现有的手写 CC0 文件 `tests/data/models/cube.fbx`。没有提交任何下载的游戏资源。
@@ -118,3 +114,4 @@ Web 上的运行仍未验证。
 - 定向 MCP 桥接：5 项检查；原生编辑器构建辅助：42 项检查，全部通过。
 - 通过 `aiversemcp --no-editor` 的端到端导入接受嵌套的 `options`，应用 scale=2，并能处理包含空格和撇号的输出路径。
 - `skirmish --seed 3`：蓝方在 470 游戏秒时获胜；`mushrooms --seed 3`：红方在 92 秒时获胜。
+<!-- internal:end -->

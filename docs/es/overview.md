@@ -524,7 +524,6 @@ Un agente que crea un juego sin código comprueba las mecánicas de forma puntua
 - **`rules_schema`** — `part: "keys"`: cada clave que el cargador pide en cada bloque (`types.*.weapons[]`), reunidas de todos
   los juegos, y las claves que faltan en `docs/game-format.md`; `part: "doc"` — el propio documento.
 - El evento de simulación `kEvTriggerFired` (solo para herramientas y presentación, no entra en la suma de verificación).
-- Rama `agent-mech-tools`.
 
 ## Posefectos
 

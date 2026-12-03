@@ -1,10 +1,5 @@
 # Importar un proyecto de otro motor
 
-La implementación está en `agent-engine-import`; la especificación de origen es
-[engine-import-spec.md](../engine-import-spec.md). Las sumas de verificación de la simulación y de las plantillas no cambian.
-Es una base de importación funcional, **no el cumplimiento de todas las etapas de la especificación**. La cobertura y el
-trabajo pendiente de abajo forman parte del traspaso a MAIN.
-
 ## CLI y datos intermedios
 
 Python 3.8+; no hacen falta paquetes de Python. El lanzador ejecutable es `tools/importers/port/aiverse_port` (o la forma
@@ -55,9 +50,6 @@ Abre **Proyecto → Importar proyecto de motor** o `editor_window {id:"project_i
 destino/escala/2D/3D e importa. La interfaz ejecuta el importador fuera del hilo de renderizado y puede abrir el resultado.
 **Copiar traspaso para IA** copia una tarea explícita y abre la ventana Agent; no afirma que se haya lanzado un agente.
 
-La rama base actual no tiene el asistente «Crear un juego». La integración con la rama separada `agent-gamewizard` queda para
-MAIN; no se fusionaron ramas ajenas.
-
 Operaciones registradas (los ajustes de importación también pueden anidarse en `options`):
 
 - `port_scan {path}`: detección del origen, comprobación de la serialización, listas de recursos/escenas/scripts.
@@ -99,6 +91,7 @@ Editor con el plugin de Python activado y una carpeta de salida nueva. Referenci
 [EditorActorSubsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6).
 Exporta el nivel cargado en ese momento y los recursos de `/Game`; no recorre niveles no cargados.
 
+<!-- internal:start -->
 ## Verificación, 2026-11-03
 
 Los proyectos sintéticos de `tests/data/port` son datos de prueba originales. El FBX de Unreal es el
@@ -141,3 +134,4 @@ Verificación final tras la fusión del master y el arreglo de compatibilidad:
 - La importación de extremo a extremo con `aiversemcp --no-editor` acepta `options` anidadas, aplica scale=2 y maneja una ruta
   de salida con espacios y un apóstrofo.
 - `skirmish --seed 3`: gana el azul a los 470 segundos de juego; `mushrooms --seed 3`: gana el rojo a los 92 segundos.
+<!-- internal:end -->

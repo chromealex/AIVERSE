@@ -491,7 +491,6 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 - **`rules_schema`** — `part: "keys"`：各ブロック（`types.*.weapons[]`）でローダーが読むすべてのキーをすべてのゲームから集めたものと、
   `docs/game-format.md` にないキー。`part: "doc"`：ドキュメントそのもの。
 - シミュレーションイベント `kEvTriggerFired`（ツールと表示用のみ、チェックサムには含まれない）。
-- ブランチ `agent-mech-tools`。
 
 ## ポストエフェクト
 

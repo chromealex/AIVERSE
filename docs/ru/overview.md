@@ -547,7 +547,6 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
 - **`rules_schema`** — `part: "keys"`: все ключи, которые загрузчик спрашивает в каждом блоке (`types.*.weapons[]`),
   собранные по всем играм, и ключи, которых нет в `docs/game-format.md`; `part: "doc"` — сам документ.
 - Событие симуляции `kEvTriggerFired` (только для инструментов и представления, не входит в контрольную сумму).
-- Ветка `agent-mech-tools`.
 
 ## Постэффекты
 

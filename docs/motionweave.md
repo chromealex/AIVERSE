@@ -842,7 +842,7 @@ No native CMake/CTest/Metal/Vulkan/GLES validation has been run.
 
 ## Verification, locomotion review and CPU cost (2026-11-22)
 
-Branch `agent-motionweave-next`. Everything below was **run**; the review is
+The review is
 a CPU stick-figure render of the evaluated MotionWeave pose, **not** a Metal
 render of a skinned character (no humanoid with locomotion clips ships in the
 repo, so the test character is procedural).

@@ -70,10 +70,7 @@ rebuild takes; format 1 files still load when the signature matches.
 ## Hardware acceptance and default-on decision (2026-11-22)
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path
-(`AIVERSE_STRATA=off`) on the same scenes, branch `agent-strata-accept`
-(includes the compacted submission and multi-million staging of
-`agent-wind-masks` 8f63db5c0). Drivers: `tools/strata/accept-mac.sh`, `accept-android.sh`, `stage-bench.sh`.
-Other agents shared the Mac (load average 4–23): treat Mac frame times as
+(`AIVERSE_STRATA=off`) on the same scenes. The Mac was under concurrent load (load average 4–23). Treat Mac frame times as
 ±15 %; every mode ran twice, alternating.
 
 ### What could run where

@@ -57,6 +57,12 @@ bool parallelFor(int n, int threads, const std::function<void(int)>& fn, const s
 float3 SceneRT::albedoAt(const Tri& t, float u, float v) const {
     const BakeMaterial& m = scene->materials[t.material];
     float3 a = m.albedo;
+    if (m.vertexColors && (t.colors[0] & t.colors[1] & t.colors[2] & 0xffffffu) != 0xffffffu) {
+        auto rgb = [](uint32_t c) {
+            return float3{float(c & 255), float((c >> 8) & 255), float((c >> 16) & 255)} * (1.f / 255.f);
+        };
+        a = mulv(a, rgb(t.colors[0]) * (1 - u - v) + rgb(t.colors[1]) * u + rgb(t.colors[2]) * v);
+    }
     if (m.texture && m.texture->width > 0 && m.texture->rgba.size() >= size_t(m.texture->width) * size_t(m.texture->height) * 4) {
         const float w = 1 - u - v;
         float tu = t.t0.x * w + t.t1.x * u + t.t2.x * v, tv = t.t0.y * w + t.t1.y * u + t.t2.y * v;
@@ -85,7 +91,7 @@ Surface SceneRT::surface(const BvhHit& h, float3 org, float3 dir) const {
     return s;
 }
 
-float3 SceneRT::direct(float3 pos, float3 n, Rng& rng, bool withSun, int lightsFilter) const {
+float3 SceneRT::direct(float3 pos, float3 n, Rng& rng, bool withSun, int lightsFilter, float3* moment) const {
     float3 sum{0, 0, 0};
     if (withSun && scene->sun.on) {
         const float3 d = coneDir(sunDir, sunCos, rng.uniform(), rng.uniform());
@@ -110,7 +116,11 @@ float3 SceneRT::direct(float3 pos, float3 n, Rng& rng, bool withSun, int lightsF
             }
             const float ndl = dot(n, d);
             if (ndl <= 0 || a <= 0) continue;
-            if (!bvh.occluded(pos + n * eps, d, dist - eps * 2)) sum += l.color * (a * ndl);
+            if (!bvh.occluded(pos + n * eps, d, dist - eps * 2)) {
+                const float3 energy = l.color * (a * ndl);
+                sum += energy;
+                if (moment) *moment += d * luma(energy);
+            }
         }
     return sum;
 }
@@ -149,6 +159,10 @@ bool buildSceneRT(const BakeScene& scene, const BakeSettings& settings, SceneRT&
         if (!in.cast) continue;
         if (in.mesh < 0 || size_t(in.mesh) >= scene.meshes.size()) { error = "instance '" + in.name + "': bad mesh"; return false; }
         const BakeMesh& m = scene.meshes[size_t(in.mesh)];
+        if (!m.colors.empty() && m.colors.size() != m.pos.size()) {
+            error = "instance '" + in.name + "': vertex color count mismatch";
+            return false;
+        }
         const mat4 nm = in.world.inverse();   // normals: inverse transpose
         auto nrmW = [&](float3 n) {
             return normalize(float3{nm.at(0, 0) * n.x + nm.at(1, 0) * n.y + nm.at(2, 0) * n.z,
@@ -164,6 +178,9 @@ bool buildSceneRT(const BakeScene& scene, const BakeSettings& settings, SceneRT&
             const float3 fn = cross(p1 - p0, p2 - p0);
             if (dot(fn, fn) < 1e-20f) continue;
             Tri tr;
+            if (!m.colors.empty()) {
+                tr.colors[0] = m.colors[a]; tr.colors[1] = m.colors[b]; tr.colors[2] = m.colors[c];
+            }
             tr.fn = normalize(fn);
             auto vn = [&](uint32_t i) { return i < m.nrm.size() ? nrmW(m.nrm[i]) : tr.fn; };
             tr.n0 = vn(a); tr.n1 = vn(b); tr.n2 = vn(c);
@@ -290,6 +307,10 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
     // ---- rasterize into texel G-buffers
     out = LightmapData{};
     out.mode = st.mode;
+    out.directional = st.directional;
+    if (st.followDaylight && st.mode != BakedMode::Subtractive)
+        out.referenceDaylight = LightmapData::daylight(scene.sky.sky*scene.sky.intensity,
+            scene.sky.ground*scene.sky.intensity, scene.sun.on ? scene.sun.color : float3{}, rt.sunDir.y);
     out.rgbmRange = st.rgbmRange;
     std::vector<std::vector<Texel>> gbuf(pageDims.size());
     for (size_t p = 0; p < pageDims.size(); ++p) gbuf[p].resize(size_t(pageDims[p].first) * size_t(pageDims[p].second));
@@ -357,12 +378,13 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
     for (auto& g : gbuf) for (auto& t : g) texels += t.region >= 0;
     const bool subtractive = st.mode == BakedMode::Subtractive;
     const float texelWorld = 1.0f / std::max(st.texelsPerUnit, 0.01f);
-    struct Result { std::vector<float> indirect, direct; std::vector<float> mask; std::vector<uint8_t> valid; };
+    struct Result { std::vector<float3> moments; std::vector<float> indirect, direct; std::vector<float> mask; std::vector<uint8_t> valid; };
     std::vector<Result> res(pageDims.size());
     for (size_t p = 0; p < pageDims.size(); ++p) {
         const int W = pageDims[p].first, H = pageDims[p].second;
         auto& R = res[p];
         R.indirect.assign(size_t(W) * size_t(H) * 3, 0.0f); R.direct.assign(R.indirect.size(), 0.0f);
+        if (st.directional) R.moments.resize(size_t(W)*H);
         R.mask.assign(size_t(W) * size_t(H), 1.0f); R.valid.assign(size_t(W) * size_t(H), 0);
         const auto& g = gbuf[p];
         const std::string stage = "lightmap " + std::to_string(p + 1) + "/" + std::to_string(pageDims.size());
@@ -375,6 +397,7 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
                 const float3 org = tx.pos + tx.fn * rt.eps;
                 const float r1 = rng.uniform(), r2 = rng.uniform();
                 float3 sum{0, 0, 0};
+                float3 moment{};
                 int back = 0, aoHits = 0;
                 for (int s = 0; s < st.samples; ++s) {
                     // R2 low-discrepancy sequence, rotated per texel
@@ -383,7 +406,9 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
                     const float3 d = cosineDir(tx.nrm, u1, u2);
                     if (dot(d, tx.fn) <= 0) continue;
                     bool bf = false; float t = 0;
-                    sum += rt.radiance(org, d, rng, st.bounces, &bf, &t);
+                    const float3 incoming = rt.radiance(org, d, rng, st.bounces, &bf, &t);
+                    sum += incoming;
+                    if (st.directional) moment += d * luma(incoming);
                     if (bf && t < texelWorld * 2.0f) ++back;
                     if (st.aoDistance > 0 && t < st.aoDistance) ++aoHits;
                 }
@@ -398,8 +423,20 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
                     }
                     vis /= float(st.maskSamples);
                 }
-                float3 dir = rt.direct(org, tx.nrm, rng, false, 1);
-                if (subtractive && scene.sun.on) dir += rt.sunColor * (std::max(0.0f, dot(tx.nrm, rt.sunDir)) * vis);
+                // A uniform hemisphere has cosine-weighted mean 2N/3. Suppress its
+                // isotropic part so a flat ambient sky cannot produce a sharp highlight.
+                if (st.directional) {
+                    moment = moment * (1.f / std::max(luma(sum), 1e-6f));
+                    const float len = std::sqrt(dot(moment,moment));
+                    moment = moment * (std::clamp(3.f*len-2.f,0.f,1.f)*luma(ind) / std::max(len,1e-6f));
+                }
+                float3 dir = rt.direct(org, tx.nrm, rng, false, 1, st.directional ? &moment : nullptr);
+                if (subtractive && scene.sun.on) {
+                    const auto sun = rt.sunColor * (std::max(0.0f, dot(tx.nrm, rt.sunDir)) * vis);
+                    dir += sun;
+                    moment += rt.sunDir * luma(sun);
+                }
+                if (st.directional) R.moments[at] = moment * (1.f / std::max(luma(ind+dir),1e-6f));
                 R.indirect[at * 3] = ind.x; R.indirect[at * 3 + 1] = ind.y; R.indirect[at * 3 + 2] = ind.z;
                 R.direct[at * 3] = dir.x; R.direct[at * 3 + 1] = dir.y; R.direct[at * 3 + 2] = dir.z;
                 R.mask[at] = vis;
@@ -433,6 +470,7 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
                 for (int x = 0; x < W; ++x) {
                     const size_t at = size_t(y) * size_t(W) + size_t(x);
                     if (R.valid[at] || owner[at] < 0) continue;
+                    float3 moment{};
                     float acc[7] = {}; int n = 0;
                     for (int dy = -1; dy <= 1; ++dy)
                         for (int dx = -1; dx <= 1; ++dx) {
@@ -441,10 +479,12 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
                             const size_t b = size_t(yy) * size_t(W) + size_t(xx);
                             if (!R.valid[b] || owner[b] != owner[at]) continue;
                             for (int k = 0; k < 3; ++k) { acc[k] += R.indirect[b * 3 + size_t(k)]; acc[3 + k] += R.direct[b * 3 + size_t(k)]; }
+                            if (st.directional) moment += R.moments[b];
                             acc[6] += R.mask[b]; ++n;
                         }
                     if (!n) continue;
                     for (int k = 0; k < 3; ++k) { R.indirect[at * 3 + size_t(k)] = acc[k] / float(n); R.direct[at * 3 + size_t(k)] = acc[3 + k] / float(n); }
+                    if (st.directional) R.moments[at] = moment * (1.f/n);
                     R.mask[at] = acc[6] / float(n);
                     nv[at] = 1; changed = true;
                 }
@@ -460,8 +500,13 @@ bool bakeLighting(const BakeScene& scene, const BakeSettings& settingsIn, Lightm
             encodeRgbm(c, st.rgbmRange, &pg.rgbm[i * 4]);
             const uint8_t mv = uint8_t(std::clamp(R.mask[i], 0.0f, 1.0f) * 255.0f + 0.5f);
             pg.mask[i * 4] = pg.mask[i * 4 + 1] = pg.mask[i * 4 + 2] = mv;
+            if (st.directional) {
+                const auto d = R.moments[i];
+                auto pack = [](float v) { return uint8_t(128 + std::round(127*std::clamp(v,-1.f,1.f))); };
+                pg.mask[i*4+1] = pack(d.x); pg.mask[i*4+2] = pack(d.y); pg.mask[i*4+3] = pack(d.z);
+            }
         }
-        if (st.mode != BakedMode::Shadowmask) pg.mask.clear();
+        if (!st.directional && st.mode != BakedMode::Shadowmask) pg.mask.clear();
         out.pages.push_back(std::move(pg));
     }
     for (size_t ri = 0; ri < regs.size(); ++ri) {

@@ -592,6 +592,7 @@ private:
     render::Mesh studioCyclorama_;
     render::Mesh terrain_;
     render::Mesh planetTerrain_;
+    std::unique_ptr<render::Model> bakedPlanet_;
     std::array<render::Mesh,6> planetLiveTerrainFaces_{};
     std::array<Json,6> planetLiveTerrainFaceSignatures_{};
     Json planetLiveTerrainGrid_;
@@ -774,7 +775,7 @@ private:
     std::map<std::string,std::unique_ptr<render::Model>> shapeModels_;
     bool shapesBuilt_ = false;
     std::map<std::string,render::float3> instanceTeams_;
-    const render::Model* rtsShapeModel(const Json& type);
+    const render::Model* rtsShapeModel(const Json& type,const std::string& project);
     // Per-entity StaticModel.materials overrides resolved against materials.json.
     struct InstanceMaterials { std::string signature; std::vector<render::Material> materials; };
     std::map<std::string,InstanceMaterials> instanceMaterials_;

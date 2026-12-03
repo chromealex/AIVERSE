@@ -476,7 +476,6 @@ audio.json 절에 있습니다. 개요:
 - **`rules_schema`** — `part: "keys"`: 각 블록(`types.*.weapons[]`)에서 로더가 읽는 모든 키를 모든 게임에서 모은 것과, `docs/game-format.md`에
   없는 키. `part: "doc"`: 문서 자체.
 - 시뮬레이션 이벤트 `kEvTriggerFired`(도구와 표시 전용, 체크섬에 포함되지 않음).
-- 브랜치 `agent-mech-tools`.
 
 ## 포스트 이펙트
 

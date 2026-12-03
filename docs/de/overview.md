@@ -523,7 +523,6 @@ Ein Agent, der ein Spiel ohne Code baut, prüft Mechaniken gezielt, nicht nur mi
 - **`rules_schema`** — `part: "keys"`: jeder Schlüssel, den der Loader in jedem Block abfragt (`types.*.weapons[]`), über alle
   Spiele gesammelt, und Schlüssel, die in `docs/game-format.md` fehlen; `part: "doc"` — das Dokument selbst.
 - Das Simulationsereignis `kEvTriggerFired` (nur für Werkzeuge und Darstellung, nicht Teil der Prüfsumme).
-- Branch `agent-mech-tools`.
 
 ## Post-Effekte
 

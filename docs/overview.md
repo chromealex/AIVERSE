@@ -638,7 +638,6 @@ An agent building a game without code checks mechanics precisely, not only with 
 - **`rules_schema`** — `part: "keys"`: every key the loader asks for in each block (`types.*.weapons[]`), collected
   across all games, and keys missing from `docs/game-format.md`; `part: "doc"` — the document itself.
 - The simulation event `kEvTriggerFired` (for tools and presentation only, not part of the checksum).
-- Branch `agent-mech-tools`.
 
 ## Post effects
 
