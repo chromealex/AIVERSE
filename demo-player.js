@@ -78,7 +78,7 @@
   }
 
   function demoUrl(a) {
-    if (!a || !a.href || a.closest('.demo-modal')) return null;
+    if (!a || !a.href || a.hasAttribute('data-standalone') || a.closest('.demo-modal')) return null;
     var u = safeUrl(a.href);
     if (!u || !DEMO.test(u.pathname)) return null;
     if (u.origin !== location.origin && u.origin !== 'https://chromealex.github.io') return null;

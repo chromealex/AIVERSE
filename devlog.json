@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T20:04:20+00:00",
+ "generated": "2026-12-03T12:24:58+00:00",
  "lang": "en",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,48 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-03-terraweave-museum-oak",
+   "date": "2026-12-03",
+   "system": "terraweave",
+   "status": "in-progress",
+   "branch": "codex/museum-desktop-web",
+   "commit": "5d514b803",
+   "title": "From the oak canopy to a single vein",
+   "summary": "The camera moves into the oak canopy in the AIVERSE Museum. A shaded leaf looks matte until backlight reveals the side veins and the fine network between them.",
+   "body": [
+    "Approach the tree in the atrium. At a distance you can see the shape of the crown and the grain of the bark. Move closer to see the edges of the bark plates and deep vertical fissures.",
+    "The canopy is split into small groups. Nearby leaves gain smoother contours and fine relief as the camera approaches. Distant leaves keep the same textures and light transmission. During export the generator rotates neighbouring leaves around their stems to reduce intersections."
+   ],
+   "verified": "Captured in the museum on an Apple M3 Ultra Mac using Metal.",
+   "limits": "This preview shows the experimental macOS version. This microgeometry path is not available in WebGL 2 yet.",
+   "links": [
+    {
+     "label": "MACRO, 1080p",
+     "labelEn": "MACRO, 1080p",
+     "href": "https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-MACRO.mp4",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg",
+     "caption": "Side veins of a backlit oak leaf."
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-03-terraweave-museum-oak/macro.mp4",
+     "caption": "Backlit oak, grass and soil. The grass and soil shots show the base mesh on the left and material maps on the right."
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-03-terraweave-museum-oak/bark.jpg",
+     "caption": "A close view of the oak bark in the atrium."
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg",
+     "caption": "The tree at the centre of the spiral ramp."
+    }
+   ]
+  },
   {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T20:04:20+00:00",
+ "generated": "2026-12-03T12:24:58+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,48 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-03-terraweave-museum-oak",
+   "date": "2026-12-03",
+   "system": "terraweave",
+   "status": "in-progress",
+   "branch": "codex/museum-desktop-web",
+   "commit": "5d514b803",
+   "title": "От кроны до прожилок дубового листа",
+   "summary": "В музее AIVERSE камера подлетает к дубу. В тени лист остаётся матовым, а на просвет видны боковые жилки и тонкая сетка между ними.",
+   "body": [
+    "Подойдите к дереву в центре атриума. Издали видны силуэт кроны и рисунок коры. Вблизи на стволе проступают края пластин и глубокие продольные трещины.",
+    "Крона разделена на небольшие группы. Когда камера приближается, ближайшие листья получают более плавный контур и микрорельеф. Дальние сохраняют те же текстуры и пропускают свет. При подготовке дерева генератор поворачивает соседние листья вокруг черешков, чтобы они реже пересекались."
+   ],
+   "verified": "Кадры и видео сняты в музее на Mac с Apple M3 Ultra в Metal.",
+   "limits": "Показана экспериментальная версия для macOS. Этот режим микрорельефа пока недоступен в WebGL 2.",
+   "links": [
+    {
+     "label": "MACRO, 1080p",
+     "labelEn": "MACRO, 1080p",
+     "href": "https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-MACRO.mp4",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg",
+     "caption": "Боковые жилки дубового листа на просвет."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/macro.mp4",
+     "caption": "Дуб на просвет, травинка и грунт. Слева исходная сетка травы и земли, справа карты материалов."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/bark.jpg",
+     "caption": "Крупный план коры дуба в атриуме."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg",
+     "caption": "Дерево в центре спирального пандуса."
+    }
+   ]
+  },
   {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",
