@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIVERSE · Model view</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#141210;color:#f3efe8;display:grid;place-items:center;min-height:100svh;font:16px/1.4 system-ui,sans-serif}
+main{width:min(92vw,512px);padding:24px 0}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{font:600 12px monospace;letter-spacing:.12em;color:#e9c3a4}
+h1{font-size:clamp(22px,5vw,32px);letter-spacing:-.04em;margin:12px 0 20px}
+section{width:100%;aspect-ratio:4/3;overflow:hidden;position:relative;border-radius:14px;background:#1c1d22}
+canvas{display:block;width:100%;height:100%}
+nav{margin:16px 0}
+button{flex:1;background:transparent;color:inherit;border:1px solid #6c6359;border-radius:30px;min-height:46px;font:600 15px system-ui;cursor:pointer}
+button:first-child,button:hover{background:#e9c3a4;color:#141210;border-color:#e9c3a4}
+button:disabled{opacity:.45;cursor:wait}
+button:focus-visible{outline:3px solid white;outline-offset:3px}
+p{color:#c6bdb3;font-size:14px;margin:0}
+</style>
+<main>
+<header><span>◆ AIVERSE</span><span id="status" role="status">Loading…</span></header>
+<h1 id="heading">3D model in a UI panel</h1>
+<section><canvas id="canvas" width="512" height="384" tabindex="0"></canvas></section>
+<nav><button disabled id="toggle">Pause</button><button disabled id="step">+1 frame</button><button disabled id="reset">Reset</button></nav>
+<p id="hint">Pause the animation or move ahead by 1/60 second. Reset returns to the first pose.</p>
+</main>
+<script>
+const byId=id=>document.getElementById(id), canvas=byId("canvas");
+const ru=navigator.language.startsWith("ru"), t=(en,ruText)=>ru?ruText:en;
+document.documentElement.lang=ru?"ru":"en";
+byId("heading").textContent=t("3D model in a UI panel","3D-модель в интерфейсе");
+byId("hint").textContent=t(byId("hint").textContent,"Остановите анимацию или продвиньте её на 1/60 секунды. Сброс вернёт модель в исходную позу.");
+byId("step").textContent=t("+1 frame","+1 кадр");
+byId("reset").textContent=t("Reset","Сброс");
+const statusLine=byId("status");
+statusLine.textContent=t("Loading…","Загрузка…");
+let running=true;
+function display(play){
+  running=play;
+  byId("toggle").textContent=play?t("Pause","Пауза"):t("Play","Пуск");
+  statusLine.textContent=play?t("Playing","Идёт анимация"):t("Paused","Пауза");
+}
+window.previewReady=()=>{
+  display(running);
+  for(const button of document.querySelectorAll("button"))button.disabled=false;
+};
+function setMode(mode){Module._control(mode);display(mode===1)}
+byId("toggle").onclick=()=>setMode(running?0:1);
+byId("step").onclick=()=>setMode(2);
+byId("reset").onclick=()=>setMode(3);
+var Module={canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
+canvas.addEventListener("webglcontextlost",()=>{statusLine.textContent=t("WebGL unavailable","WebGL недоступен")});
+</script>
+<script src="index.js"></script>
+</html>

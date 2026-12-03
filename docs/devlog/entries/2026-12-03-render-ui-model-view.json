@@ -1,0 +1,51 @@
+{
+  "id": "2026-12-03-render-ui-model-view",
+  "date": "2026-12-03",
+  "status": "done",
+  "branch": "main",
+  "system": "render",
+  "author": null,
+  "title": "Анимированная модель в интерфейсе",
+  "titleEn": "An animated model in the interface",
+  "summary": "В окне инвентаря можно показать предмет в движении, а в карточке персонажа воспроизвести отдельную анимацию портрета.",
+  "summaryEn": "Show an item in motion in the inventory or play a separate portrait animation on a character card.",
+  "body": [
+    "Откройте демо и поставьте кристалл на паузу. Кнопка «+1 кадр» сдвигает анимацию на 1/60 секунды. «Сброс» возвращает кристалл в исходное положение.",
+    "Виджет рисует модель в текстуру и показывает её в панели RmlUi. Для портрета можно взять текущую позу персонажа из сцены или управлять анимацией отдельно."
+  ],
+  "bodyEn": [
+    "Open the demo and pause the crystal. Each step advances the animation by 1/60 second. Reset returns the crystal to its initial pose.",
+    "The widget renders a model to a texture in an RmlUi panel. A portrait can use the current character pose from the scene or its own animation."
+  ],
+  "verified": "На Mac и в браузере сверили ориентацию кристалла в двух положениях. В Chrome проверили управление на широком и узком экранах.",
+  "verifiedEn": "Compared the orientation of two poses on Mac and in the browser. Tested the controls in Chrome at wide and narrow viewport sizes.",
+  "limits": "Демо требует WebGL 2. На телефоне с сенсорным управлением его ещё не проверяли.",
+  "limitsEn": "The demo requires WebGL 2. Touch controls on a physical phone have not been tested.",
+  "links": [
+    {
+      "title": "Play Web",
+      "href": "https://chromealex.github.io/AIVERSE/demos/ui-model-view/"
+    },
+    {
+      "title": "Source",
+      "href": "demos/ui-model-view/README.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
+      "caption": "Панель с управлением анимацией в узком окне браузера.",
+      "captionEn": "Animation controls in a narrow browser window."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
+      "caption": "Кристалл в игровом интерфейсе на Metal.",
+      "captionEn": "Crystal in the game interface on Metal."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-render-ui-model-view/web.png",
+      "caption": "Та же модель в следующей фазе анимации на WebGL 2.",
+      "captionEn": "The same model later in the animation on WebGL 2."
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "id": "ui-model-view",
+  "owner": "Animated UI portrait example",
+  "changed_paths": [
+    "docs/agent-handoffs/ui-portrait-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "demos/ui-model-view/main.cpp",
+    "demos/ui-model-view/index.html",
+    "demos/ui-model-view/build.sh",
+    "demos/ui-model-view/README.md",
+    "site/manifest.json",
+    "demos/ui-model-view/check.cjs",
+    "docs/devlog/entries/2026-12-03-render-ui-model-view.json",
+    "docs/agent-handoffs/ui-portrait-2026-12-03.md",
+    "docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
+    "docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
+    "docs/devlog/media/2026-12-03-render-ui-model-view/web.png"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "An RmlUi image displays an independently animated glTF through UiModelView.",
+      "evidence": [
+        "demos/ui-model-view/main.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The example reuses the existing Animator, Renderer3D and UI layer.",
+      "evidence": [
+        "demos/ui-model-view/main.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses the web client libraries and existing demo asset.",
+      "evidence": [
+        "demos/ui-model-view/build.sh"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Example and verification of the existing view only. No engine, simulation, content format or editor changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Pause, single step, reset and resume.",
+      "evidence": [
+        "demos/ui-model-view/index.html"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Cold and repeat visits checked from Chrome plus four bundle tests.",
+      "evidence": [
+        "docs/evidence/ui-demo-20261203.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "WebGL 2 and Metal frame comparison.",
+      "evidence": [
+        "docs/agent-handoffs/ui-portrait-2026-12-03.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Build and playback instructions.",
+      "evidence": [
+        "demos/ui-model-view/README.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Browser bundle and real captures in the development entry.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-render-ui-model-view.json",
+        "docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
+        "docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
+        "docs/devlog/media/2026-12-03-render-ui-model-view/web.png",
+        "site/manifest.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/ui-demo-20261203.json"
+  ]
+}

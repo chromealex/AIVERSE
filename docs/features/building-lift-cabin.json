@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "id": "building-lift-cabin",
+  "owner": "Building lift presentation",
+  "changed_paths": [
+    "docs/agent-handoffs/lift-cabin-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "engine/buildings/BuildingLiftPlatformModel.h",
+    "engine/buildings/BuildingLiftPresentation.h",
+    "examples/world/runtime-building/main.cpp",
+    "docs/building-runtime-circulation.md",
+    "skills/world/aiverse-building-gen/SKILL.md",
+    "site/manifest.json",
+    "docs/agent-handoffs/lift-cabin-2026-12-03.md",
+    "docs/devlog/entries/2026-12-03-world-lift-cabin.json",
+    "docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
+    "docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
+    "docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
+    "demos/lift-cabin/README.md",
+    "demos/lift-cabin/build.sh",
+    "demos/lift-cabin/check.cjs",
+    "demos/lift-cabin/index.html",
+    "demos/lift-cabin/main.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Moving deck, posts, rail, roof and landing panels.",
+      "evidence": [
+        "engine/buildings/BuildingLiftPlatformModel.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The presentation owner derives every transform from the existing lift controller.",
+      "evidence": [
+        "engine/buildings/BuildingLiftPresentation.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Preserves the platform-only builder and adds a cabin mesh builder.",
+      "evidence": [
+        "engine/buildings/BuildingLiftPlatformModel.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Documents height and collision limitations.",
+      "evidence": [
+        "skills/world/aiverse-building-gen/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The frame shares the existing mesh, batch and material. Replica test checks five submitted instances.",
+      "evidence": [
+        "examples/world/runtime-building/main.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac Metal and WebGL 2 SwiftShader captured. Windows and physical mobile devices not checked.",
+      "evidence": [
+        "docs/agent-handoffs/lift-cabin-2026-12-03.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Existing mesher, style, model and controller only.",
+      "evidence": [
+        "engine/buildings/BuildingLiftPlatformModel.h"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Visual geometry uses existing lift data and controller. No new editable field, operation, document or state format.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Interactive two-floor layout and native capture mode.",
+      "evidence": [
+        "demos/lift-cabin/main.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Round trip, geometry, door motion, rollback, replica, Chrome and site checks passed.",
+      "evidence": [
+        "docs/evidence/lift-cabin-20261203.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Capture and verification scope.",
+      "evidence": [
+        "docs/agent-handoffs/lift-cabin-2026-12-03.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Explains compatibility with open platforms.",
+      "evidence": [
+        "docs/building-runtime-circulation.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Three genuine Metal captures and playable WebGL 2 demo.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-world-lift-cabin.json",
+        "docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
+        "docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
+        "docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
+        "site/manifest.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-building-gen"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/lift-cabin-20261203.json"
+  ]
+}
