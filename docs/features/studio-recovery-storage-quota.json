@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "studio-linked-asset-mcp",
+  "id": "studio-recovery-storage-quota",
   "owner": "Studio asset recovery tests",
   "changed_paths": [
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -124,9 +124,19 @@
   },
   "integrations": {
     "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "studio_owner_history",
+      "studio_owner_history_step",
+      "studio_asset_recovery_quota_set"
+    ],
+    "studio_panels": [
+      "assets",
+      "history"
+    ],
+    "studio_methods": [
+      "studio.assetHistoryStep",
+      "studio.assetHistory"
+    ]
   },
   "test_reports": [
     "docs/evidence/construction-integrated-20261203.json"

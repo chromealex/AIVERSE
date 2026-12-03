@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "studio-linked-asset-mcp": {"requires": [], "roadmap": {"system": "studio", "id": "studio-linked-asset-mcp"}, "api_paths": []},
+    "studio-recovery-storage-quota": {"requires": [], "roadmap": {"system": "studio", "id": "studio-recovery-storage-quota"}, "api_paths": []},
     "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},
     "world-authoritative-simulation-lod": {"requires": [], "roadmap": {"system": "world", "id": "world-authoritative-simulation-lod"}, "api_paths": ["engine/world/SimulationLod.h"]},
     "world-cold-component-advancement": {"requires": [], "roadmap": {"system": "world", "id": "world-cold-component-advancement"}, "api_paths": ["engine/world/RegionColdStore.h"]},
