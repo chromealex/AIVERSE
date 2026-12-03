@@ -1,0 +1,11 @@
+{
+  "sha": "2e04078541b39ec194226cd2410e55fdfe4d22f0",
+  "argv": [
+    "bash",
+    "-ec",
+    "B=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk\ncmake --build \"$B/debug\" --target aiverse_physical_units_test --parallel 2\n./run-tests.sh --no-build --build-dir \"$B/debug\" --filter \"^physical_units$\"\nclang++ -std=c++20 -Wall -Wextra -Werror -DNDEBUG -O2 -fsanitize=undefined -fno-sanitize-recover=undefined -I. tests/physical_units_test.cpp -o \"$B/units-ubsan\"\n\"$B/units-ubsan\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/libraries/catalog.py check\npython3.12 -B tests/skills/catalog_test.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/physical-units-mac.log.txt",
+  "sha256": "82a813d16957908d991f55c97ac9b8b22aba382032f6e6faa6a1b950f643fffa"
+}

@@ -1,0 +1,24 @@
+Built target aiverse_physical_units_test
+AIVERSE tests | commit=2e0407854 | build=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug | report=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-122144-33859
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug --build-config Debug --no-tests=error --output-on-failure --parallel 2 --output-junit /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-122144-33859/ctest.xml -R \^physical_units\$
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+Test project /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+    Start 1: physical_units
+1/1 Test #1: physical_units ...................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.03 sec
+PASS ctest
+
+========== SUMMARY ==========
+Passed stages: 1 | Failed stages: 0
+Logs: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-122144-33859
+PASS: all selected test stages
+Physical units: 12 dimensions, 30 symbols, reference conversions and bounds passed
+Validated 309 skills and isolated library mappings
+Validated 162 catalog entries
+Skill routing, ownership and dependency validation passed
+Skill audit multiline registration regression passed

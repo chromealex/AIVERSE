@@ -3,16 +3,18 @@
   "id": "physical-units",
   "owner": "physics",
   "changed_paths": [
+    ".gitattributes",
     "CMakeLists.txt",
     "docs/agent-handoffs/physical-units-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/physical-units-mac.json",
+    "docs/evidence/physical-units-mac.log.txt",
     "docs/features/physical-units.json",
     "docs/medical-sdk-plan.md",
     "engine/core/PhysicalUnits.h",
-    "tests/physical_units_test.cpp",
     "skills/gameplay/aiverse-physics/SKILL.md",
-    ".gitattributes"
+    "tests/physical_units_test.cpp"
   ],
   "traits": {
     "editable": false,
@@ -22,93 +24,133 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Checked scaling and affine temperature conversion with signed rounding and overflow rejection.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stateless shared Q47.16 conversion uses Fixed without a second authority or solver.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compiled Quantity, convert, symbol and parseUnit in C++20.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Extended the existing physics recipe with a compiled conversion example and precision limits. Catalog and routing passed.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No document operation or remotely editable object exists for this arithmetic primitive.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No authored resource or panel in the arithmetic layer. MEASURE owns the later UI.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No component or inspectable scene state.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Case-sensitive symbols round-trip alongside signed raw bounds for every unit. Existing saves unchanged.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Pure scalar operation with no graph authoring or graph format.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Constant-time indexed conversion without allocations or GPU work. Symbol parsing scans at most 30 definitions. Identity tested at both signed limits for all 30 units.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 Debug and optimized UBSan passed. Other platforms untested.",
+      "evidence": [
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing Fixed and standard C++ headers only. Test target builds without linking a renderer, physics backend or game.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "CMakeLists.txt",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Ran standalone CTest with the game client disabled.",
+      "evidence": [
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compile-time 1250 mm to 1.25 m recipe matches a compiled static assertion.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "tests/physical_units_test.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS.",
+      "evidence": [
+        "tests/physical_units_test.cpp",
+        "docs/evidence/physical-units-mac.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Branch, exact SHA, build, results, limits and next module recorded.",
+      "evidence": [
+        "docs/agent-handoffs/physical-units-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Roadmap, precision, rounding, unit tags and persistence documented.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "docs/medical-sdk-plan.md",
+        "engine/core/PhysicalUnits.h"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Invisible arithmetic API. Include with the first visible measurement demo.",
       "evidence": []
     }
   },
@@ -120,5 +162,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/physical-units-mac.json"
+  ]
 }
