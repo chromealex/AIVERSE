@@ -208,3 +208,7 @@ Follow-up — resolve intersections before both oak leaf LODs are created. Verif
 Stage 5d514b803809dac8cfa35125743b078678acde48. tools/renderbench/museum_oak.py and terra_apple_geometry.py share poses. Native seed 2718 preserved 13125 anchors and removed 5139 potential lamina contacts in check86.py. verify86.py passed twice-staged materials and Metal oak86 completed on KINGSTON. Retest tests/vegetation/terra_tree_materials_test.py with other species.
 
 Extend the mature canopy exporter to the ten registered profiles. Check cached and uncached assets and both levels.
+
+### 2026-12-03 — Stage all ten TerraWeave species with near canopy relief and bark
+
+Stage 56124475f144953c6ac7d4a5f86d86b78c06ba6e. tools/renderbench/museum_terra.py, museum_macro.py, museum_oak.py and terra_apple_geometry.py. Existing native catalog and demos/museum/README.md. KINGSTON tests/vegetation/terra_tree_materials_test.py passed for 40 charts. Exported all ten glTF files and checked cached re-entry, near-only relief and common normal maps with recheck87.py after excluding non-leaf moss from the leaf assertion. species87.py staged each preset. Initial default selected spruce, restored oak priority and verify87.py passed twice. Only oak verified visually. Main integration still needs shared API evidence.
