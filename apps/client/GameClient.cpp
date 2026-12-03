@@ -154,7 +154,14 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
         if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
             const char* e = std::getenv("AIVERSE_HW_SHADOW");
-            if (!(e && *e == '0')) { dev.setGlslPrelude("#define AIVERSE_HW_SHADOW 1\n"); r3d_.setHardwareShadowCompare(true); }
+#if defined(__EMSCRIPTEN__)
+            // WebGL: only with AIVERSE_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
+            // Chrome on Mali-G77 gets slower (8.2 against 11.2 fps in skirmish).
+            const bool hw = e && *e == '1';
+#else
+            const bool hw = !(e && *e == '0');
+#endif
+            if (hw) { dev.setGlslPrelude("#define AIVERSE_HW_SHADOW 1\n"); r3d_.setHardwareShadowCompare(true); }
         }
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
         // pipeline twice at a battle start (base + HDR variant) and waited on each link. AIVERSE_EAGER_SHADERS=1

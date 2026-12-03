@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "web-touch-at-start",
+  "owner": "render",
+  "changed_paths": [
+    "engine/platform/web/PlatformWeb.cpp",
+    "apps/client/GameClient.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The web host sets the touch state before init from navigator.maxTouchPoints and the coarse primary pointer. Hardware shadow compare stays off on WebGL unless AIVERSE_HW_SHADOW=1.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API signature changes; platform::isTouchDevice() keeps its meaning and is true earlier on web.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "iPad A16 in Safari: 21.6 fps against 17.5 fps on main (3 runs each). OnePlus Nord 2 in Chrome: 11.2 fps against 12.3, inside the spread of the main runs (10.1-12.9).",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Web Release build on Windows; Chrome on a OnePlus Nord 2 and a Galaxy S7, Safari on an iPad, headless Chromium smoke. Linux gcc with all non-GPU tests passed in the fork CI. macOS and Windows native were not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No automated test: the change needs a browser with a touch screen.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

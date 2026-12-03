@@ -475,6 +475,10 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     S.cfg = cfg; S.cb = std::move(cb);
     S.contentRoot = "/content";
     S.userDir = "/user";
+    // Phones and tablets are known before init, so the first quality defaults already use the mobile
+    // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
+    if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0; }))
+        S.touch = true;
     updateSize();
     aiverse_web_clipboard_init();
     aiverse_web_plugins_init();

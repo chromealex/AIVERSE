@@ -40,6 +40,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>   // SetFileAttributesW: hide Builds/.temp
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>   // hw.memsize: Android compile job limit
+#else
+#include <unistd.h>       // sysconf: Android compile job limit
 #endif
 #include "UiSpriteSheets.h"
 #include "engine/data/JsonCompose.h"
@@ -118,9 +122,36 @@ struct Options {
     std::string chunkSize, baseSize, totalSize;
     std::string plugins;      // --plugins a,b: native plugins instead of game.json "plugins" (tools/aiversebuild/Plugins.h)
     unsigned jobs = std::max(2u, std::thread::hardware_concurrency());
+    bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android
     bool installMissing = false;   // --install-missing: install what the target needs, then build
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
 };
+
+// Physical memory in GiB, 0 when unknown.
+double physicalMemoryGiB() {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof(m);
+    return GlobalMemoryStatusEx(&m) ? double(m.ullTotalPhys) / (1024.0 * 1024 * 1024) : 0.0;
+#elif defined(__APPLE__)
+    uint64_t bytes = 0;
+    size_t len = sizeof(bytes);
+    return sysctlbyname("hw.memsize", &bytes, &len, nullptr, 0) == 0 ? double(bytes) / (1024.0 * 1024 * 1024) : 0.0;
+#else
+    const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && page > 0 ? double(pages) * double(page) / (1024.0 * 1024 * 1024) : 0.0;
+#endif
+}
+
+// Parallel compile jobs for the Android NDK build. Gradle's CMake/ninja otherwise runs one job per
+// core, and an engine translation unit can take several GB in clang: 32 jobs on a 32 GB machine run
+// out of memory ("LLVM ERROR: out of memory"). Without --jobs: about 5 GB per job, at most one per core.
+unsigned androidCompileJobs(const Options& o) {
+    if (o.jobsGiven) return std::max(1u, o.jobs);
+    const double gib = physicalMemoryGiB();
+    if (gib <= 0) return o.jobs;
+    return std::clamp(unsigned(gib / 5.0), 1u, o.jobs);
+}
 
 // game.json "module": "scene": the project has no game module. It ships the minimal scene client
 // (apps/client/SceneMain.cpp, CMake AIVERSE_SCENE_CLIENT) and only its own files, no engine/assets.
@@ -1108,6 +1139,10 @@ void buildAndroid(const Game& g, Options& o) {
         gradleModules += ", '" + moduleArgs.substr(start, end - start) + "'";
         start = end;
     }
+    const unsigned androidJobs = androidCompileJobs(o);
+    gradleModules += ", '-DCMAKE_JOB_POOLS=compile=" + std::to_string(androidJobs) + ";link=1'"
+                     ", '-DCMAKE_JOB_POOL_COMPILE=compile', '-DCMAKE_JOB_POOL_LINK=link'";
+    info("Android: заданий компиляции " + std::to_string(androidJobs) + " (без --jobs: по объёму памяти)");
     for (auto& e : fs::recursive_directory_iterator(tpl)) {
         if (!e.is_regular_file()) continue;
         fs::path rel = fs::relative(e.path(), tpl);
@@ -1350,7 +1385,7 @@ int main(int argc, char** argv) {
         else if (a == "--target") o.target = next();
         else if (a == "--config") o.config = next();
         else if (a == "--team") o.team = next();
-        else if (a == "--jobs") o.jobs = unsigned(std::atoi(next().c_str()));
+        else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
         else if (a == "--generate-only") o.generateOnly = true;
         else if (a == "--estimate") o.estimate = true;
         else if (a == "--check-engine-modules") o.checkEngineModules = true;

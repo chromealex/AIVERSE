@@ -3613,6 +3613,46 @@
       ],
       "roadmap": [
         {
+          "id": "linux-egl-forest",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Запускать тест леса GLES без оконного сервера в Linux CI",
+          "titleEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test",
+          "text": "Запускать тест леса GLES без оконного сервера в Linux CI.",
+          "textEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test."
+        },
+        {
+          "id": "ios-minimum",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Установить единый минимум iOS 15 для приложения и библиотек",
+          "titleEn": "Align iOS preset and app deployment targets at 15.0",
+          "text": "Установить единый минимум iOS 15 для приложения и библиотек.",
+          "textEn": "Align iOS preset and app deployment targets at 15.0."
+        },
+        {
+          "id": "android-bench-windows",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Запускать android-bench на Windows и с шаблоном skirmish",
+          "titleEn": "Run android-bench on Windows and with the skirmish template",
+          "text": "Запускать android-bench на Windows и с шаблоном skirmish.",
+          "textEn": "Run android-bench on Windows and with the skirmish template."
+        },
+        {
+          "id": "aiversebuild-android-job-limit",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Ограничить параллельную сборку Android по памяти",
+          "titleEn": "Limit parallel Android compile jobs by memory",
+          "text": "Ограничить параллельную сборку Android по памяти.",
+          "textEn": "Limit parallel Android compile jobs by memory."
+        },
+        {
           "id": "voxel-headless-grid-options",
           "status": "done",
           "date": "2026-12-02",
@@ -3784,6 +3824,46 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {
+          "id": "android-gpu-exit",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Завершать процесс Android без удаления занятых GPU-ресурсов",
+          "titleEn": "Keep GPU owners alive on failed Android exit barriers",
+          "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
+          "textEn": "Keep GPU owners alive on failed Android exit barriers."
+        },
+        {
+          "id": "web-frame-upload-gl-errors",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Не вызывать glGetError на покадровых загрузках в WebGL",
+          "titleEn": "Skip glGetError on per-frame GL uploads on WebGL",
+          "text": "Не вызывать glGetError на покадровых загрузках в WebGL.",
+          "textEn": "Skip glGetError on per-frame GL uploads on WebGL."
+        },
+        {
+          "id": "web-gpu-name",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Читать настоящее имя GPU в WebGL",
+          "titleEn": "Read the real GPU name on WebGL",
+          "text": "Читать настоящее имя GPU в WebGL.",
+          "textEn": "Read the real GPU name on WebGL."
+        },
+        {
+          "id": "web-touch-at-start",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Определять телефон и планшет при старте веб-сборки",
+          "titleEn": "Detect phones and tablets at web start",
+          "text": "Определять телефон и планшет при старте веб-сборки.",
+          "textEn": "Detect phones and tablets at web start."
+        },
         {
           "id": "modelview-key-routing",
           "status": "done",

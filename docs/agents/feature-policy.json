@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "linux-egl-forest": {"requires": [], "roadmap": {"system": "build", "id": "linux-egl-forest"}, "api_paths": []},
+    "android-gpu-exit": {"requires": [], "roadmap": {"system": "render", "id": "android-gpu-exit"}, "api_paths": []},
+    "ios-minimum": {"requires": [], "roadmap": {"system": "build", "id": "ios-minimum"}, "api_paths": []},
+    "web-frame-upload-gl-errors": {"requires": [], "roadmap": {"system": "render", "id": "web-frame-upload-gl-errors"}, "api_paths": []},
+    "web-gpu-name": {"requires": [], "roadmap": {"system": "render", "id": "web-gpu-name"}, "api_paths": []},
+    "web-touch-at-start": {"requires": [], "roadmap": {"system": "render", "id": "web-touch-at-start"}, "api_paths": []},
+    "android-bench-windows": {"requires": [], "roadmap": {"system": "build", "id": "android-bench-windows"}, "api_paths": []},
+    "aiversebuild-android-job-limit": {"requires": [], "roadmap": {"system": "build", "id": "aiversebuild-android-job-limit"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},
     "web-idbfs-flush": {"requires": [], "roadmap": {"system": "build", "id": "web-idbfs-flush"}, "api_paths": []},

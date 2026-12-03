@@ -4912,8 +4912,18 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
         COMMAND aiverse_terraweave_linux_forest_backends vulkan)
     add_test(NAME terraweave_gles3_forest
         COMMAND aiverse_terraweave_linux_forest_backends gles3)
+    if(DEFINED ENV{GITHUB_ACTIONS})
+        # Mesa pbuffer does not need X11 or DRI3 on hosted Linux runners.
+        set_tests_properties(terraweave_gles3_forest PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    endif()
     set_tests_properties(terraweave_vulkan_forest terraweave_gles3_forest
         PROPERTIES LABELS "TERRAWEAVE;Renderer3D;RHI;LinuxGPU")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_android_gpu_exit tests/android_gpu_exit.cpp)
+    target_include_directories(aiverse_android_gpu_exit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME android_gpu_exit COMMAND aiverse_android_gpu_exit)
 endif()
 
 # Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
