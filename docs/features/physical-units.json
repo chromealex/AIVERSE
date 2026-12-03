@@ -10,6 +10,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/anatomy-atlas-mac-serial.json",
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-patient-mac.json",
@@ -146,7 +148,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS.",
       "evidence": [
         "tests/physical_units_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -162,7 +164,8 @@
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
         "docs/evidence/medical-patient-mac.log.txt",
-        "docs/evidence/medical-patient-vivid-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt"
       ]
     },
     "handoff": {
@@ -196,6 +199,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/medical-patient-vivid-mac.json"
+    "docs/evidence/medical-hospital-mac.json"
   ]
 }

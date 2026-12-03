@@ -20,6 +20,8 @@
     "docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
     "docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
     "docs/devlog/systems.json",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
     "docs/evidence/medical-patient-host.txt",
     "docs/evidence/medical-patient-mac.json",
     "docs/evidence/medical-patient-mac.log.txt",
@@ -219,12 +221,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment.",
+      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS.",
       "evidence": [
         "tests/modeling/patient.cpp",
         "apps/studio-web/tests/patientLab.tsx",
         "docs/evidence/medical-patient-vivid-mac.log.txt",
-        "docs/evidence/medical-patient-vivid-host.txt"
+        "docs/evidence/medical-patient-vivid-host.txt",
+        "docs/evidence/medical-hospital-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-vivid-mac.json"
+    "docs/evidence/medical-hospital-mac.json"
   ]
 }

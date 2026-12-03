@@ -28,6 +28,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/anatomy-atlas-mac-serial.json",
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-patient-mac.json",
@@ -218,7 +220,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/medical-viewer-mac.log.txt",
@@ -233,7 +235,8 @@
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
         "docs/evidence/medical-patient-mac.log.txt",
-        "docs/evidence/medical-patient-vivid-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-vivid-mac.json"
+    "docs/evidence/medical-hospital-mac.json"
   ]
 }

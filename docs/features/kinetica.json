@@ -20,6 +20,8 @@
     "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-site.png",
     "docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
     "docs/devlog/systems.json",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
     "docs/evidence/medical-motion-host.txt",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
@@ -205,7 +207,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration.",
+      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/motionLab.tsx",
@@ -214,7 +216,8 @@
         "docs/evidence/medical-rehab-mac.log.txt",
         "docs/evidence/medical-soft-body-mac.log.txt",
         "docs/evidence/medical-patient-mac.log.txt",
-        "docs/evidence/medical-patient-vivid-mac.log.txt"
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt"
       ]
     },
     "handoff": {
@@ -257,6 +260,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-patient-vivid-mac.json"
+    "docs/evidence/medical-hospital-mac.json"
   ]
 }
