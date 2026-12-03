@@ -328,6 +328,7 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_construction",
       "dependencies": [
+        "engine/gameplay/ConstructionGrid.h",
         "libraries/spec/gameplay.json",
         "engine/gameplay/Configuration.h"
       ],

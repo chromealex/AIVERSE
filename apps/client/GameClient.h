@@ -341,7 +341,8 @@ private:
     void cleanSelection();
     bool selectionHasGarrison() const;
     bool selectionBuilds() const;
-    Vec3 placeCentre(float sx, float sy, bool& ok);
+    struct BuildPreview { Vec3 centre{}; bool hit = false, allowed = false; };
+    BuildPreview buildPreview(float sx, float sy);
     void setScreen(Screen s);
     void toMenu();
 

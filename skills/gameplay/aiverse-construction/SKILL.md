@@ -25,6 +25,7 @@ Read `docs/gameplay-settings.md` for supported settings; do not invent JSON keys
 - Commands must check ownership/targets/resources at execution time. UI previews are advisory.
 - Never call low-level mutation from presentation, bypass Command replication, or fork an existing engine mechanic.
 - This package exposes host integration points; it does not silently install a new editor window or replace game UI.
+- For the built-in host, snap a pick with `GameCore::snapToFootprint`, then use `GameCore::canPlace` for the preview. The client uses the same snapped centre for the command. A queued command checks current occupancy at execution. Picking ground does not guarantee a legal placement. On planets the Surface owner handles face bounds.
 - Grid positions use signed integer world units and positive cell size. Keep occupancy in the host's ECS/world query; the grid helpers do not create an independent building store.
 
 ## Validation

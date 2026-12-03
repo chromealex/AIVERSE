@@ -1,4 +1,5 @@
 #include "MapGrid.h"
+#include "engine/gameplay/ConstructionGrid.h"
 #include "../../engine/sim/CommonComponents.h"
 #include <algorithm>
 #include <climits>
@@ -271,15 +272,20 @@ void MapGrid::updateClearanceRect(int x0, int y0, int x1, int y1) {
 }
 
 bool MapGrid::areaBuildable(int x0, int y0, int fw, int fh) const {
-    if (!inside(x0, y0)) return false;
+    if (!inside(x0, y0) || fw < 1 || fh < 1 || fw > w - x0 || fh > h - y0) return false;
     const int lv = level[size_t(index(x0, y0))];
-    for (int y = y0; y < y0 + fh; ++y)
-        for (int x = x0; x < x0 + fw; ++x) {
-            if (!inside(x, y)) return false;
-            size_t i = size_t(index(x, y));
-            if (blocked[i] || !(flags[i] & kCellGround) || (flags[i] & kCellNoBuild)) return false;
-            if (hf ? slope[i] > buildLimit : level[i] != lv) return false;
-            if (fieldRes[i] >= 0 && fieldAmt[i].raw > 0) return false;
+    const auto inspect = [&](lib::gameplay::Cell cell) {
+        const size_t i = size_t(index(int(cell.x), int(cell.z)));
+        const bool open = !blocked[i] && (flags[i] & kCellGround) && !(flags[i] & kCellNoBuild)
+            && (hf || level[i] == lv) && !(fieldRes[i] >= 0 && fieldAmt[i].raw > 0);
+        return lib::gameplay::CellInfo{open, 0, hf ? slope[i] : 0};
+    };
+    // Padded searches can be larger than one placement. Keep a common base level.
+    for (int64_t y = 0; y < fh; y += 256)
+        for (int64_t x = 0; x < fw; x += 256) {
+            const lib::gameplay::Placement area{x0 + x, y0 + y, std::min<int64_t>(256, fw - x),
+                std::min<int64_t>(256, fh - y), 0, 0, buildLimit};
+            if (!lib::gameplay::checkPlacement(area, inspect)) return false;
         }
     return true;
 }
