@@ -23,3 +23,6 @@ b332278b5f48f3de65479a8abef8922e04b1e5e0 records docs/evidence/pr299-site-main.j
 
 ### Authoring and package recheck
 e5c1c588740b9151a805522338dbc0d2e19fd607 records docs/evidence/pr299-authoring-main.json and its log. Ran strict Clang checks, graph and material schema tests, terrain/sky stdio persistence, mocked-host browser inspector with source comparison, material bake/assignment, site and catalog, VIVID bake, moss, coast and packaged museum verification. M3 Ultra capture timings reuse the explicitly identified earlier frames. Next run the owner CTest subset and strict audit.
+
+### Route synchronization
+af91779aa95c6ad23f514a20c7a045855f838cb1 incorporates 46aa2a080. Resolved docs/agents/feature-policy.json with both building-room-route and all integration registrations. JSON parse passed. Repeat platform, site, authoring, browser and Mac checks on the new base.
