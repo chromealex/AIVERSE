@@ -1,0 +1,51 @@
+{
+  "id": "2026-12-03-world-lift-cabin",
+  "date": "2026-12-03",
+  "status": "done",
+  "branch": "main",
+  "system": "world",
+  "author": null,
+  "title": "Поездка на лифте между этажами",
+  "titleEn": "A lift ride between floors",
+  "summary": "В демо убраны стены шахты, чтобы были видны кабина и обе пары дверей. Отправьте кабину на другой этаж и остановите анимацию в пути.",
+  "summaryEn": "The demo removes the shaft walls to reveal the cabin and both sets of doors. Send the cabin to the other floor and pause the ride halfway.",
+  "body": [
+    "На первом этаже створки раздвинуты. Если выбрать второй этаж, они закроются до начала подъёма. Наверху двери откроются только после остановки кабины.",
+    "Пол, стойки и крыша образуют одну модель. Для низкого служебного подъёмника, в котором нет места для каркаса, остаётся открытая платформа."
+  ],
+  "bodyEn": [
+    "The first floor starts with open doors. Choose the second floor to close them before the cabin rises. The upper doors open once the cabin stops.",
+    "The deck, posts and roof form one model. A low service lift without enough clearance retains the open platform."
+  ],
+  "verified": "Положение кабины и дверей проверено на Metal и WebGL 2. В нативной сцене пассажир прошёл в кабину и обратно на обоих этажах.",
+  "verifiedEn": "Checked the cabin and door positions on Metal and WebGL 2. In a native scene a passenger boarded and exited on both floors.",
+  "limits": "В демо два этажа. Каркас кабины служит для отображения. За столкновения отвечают платформа, шахта и двери.",
+  "limitsEn": "The demo has two floors. The cabin frame is visual. The platform, shaft and doors handle collisions.",
+  "links": [
+    {
+      "title": "Play Web",
+      "href": "https://chromealex.github.io/AIVERSE/demos/lift-cabin/"
+    },
+    {
+      "title": "Source",
+      "href": "demos/lift-cabin/README.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
+      "caption": "Кабина на первом этаже. Нижние створки открыты.",
+      "captionEn": "The cabin waits on the first floor with the lower doors open."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
+      "caption": "Во время подъёма обе пары дверей закрыты.",
+      "captionEn": "Both sets of doors are closed while the cabin moves."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
+      "caption": "На втором этаже верхние створки раздвинулись.",
+      "captionEn": "The upper doors open on the second floor."
+    }
+  ]
+}

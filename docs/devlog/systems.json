@@ -2580,11 +2580,12 @@
         },
         {
           "id": "building-lift-cabin",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Отображение кабины и дверей лифта",
           "titleEn": "Lift cabin and door rendering",
-          "text": "Клиент получает модель кабины и четыре створки по состоянию здания. Предстоит проверить их движение в отрисованной сцене.",
-          "textEn": "The client receives a cabin and four door panels from the building state. Their motion still needs review in a rendered scene."
+          "text": "Пол, каркас и крыша кабины движутся вместе. Створки закрываются до начала движения и открываются только на этаже остановки.",
+          "textEn": "The deck, frame and roof move together. The doors close before departure and open only at the landing where the cabin stops."
         },
         {
           "status": "done",

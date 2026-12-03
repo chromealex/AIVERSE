@@ -57,6 +57,44 @@ public:
         CHECK(layout.lifts().size()==1);
         feature=layout.lifts().begin()->first;
         liftPose=layout.lifts().begin()->second.platformPose();
+        // The moving instance contains the deck and the cabin frame. Its
+        // physical extent remains the authoritative platform, not the trim.
+        const auto* style=generator.style("scifi");
+        CHECK(style);
+        const auto deck=runtimeLiftPlatformModel(liftPose,*style);
+        const auto visuals=makeBuildingLiftVisualAssets(layout,*style);
+        const auto& cabin=*visuals.platforms.at(feature);
+        CHECK(cabin.vertices.size()>deck->vertices.size());
+        CHECK(cabin.materials.size()==1&&!cabin.batching.mergeRigid);
+        float highest=0.f;
+        for(const auto& vertex:cabin.vertices){
+            CHECK(vertex.pos.x>=0.f&&vertex.pos.x<=liftPose.x1-liftPose.x0+0.001f);
+            CHECK(vertex.pos.z>=0.f&&vertex.pos.z<=liftPose.z1-liftPose.z0+0.001f);
+            highest=std::max(highest,vertex.pos.y);
+        }
+        CHECK(highest>liftPose.thickness+2.f&&highest<recipe.height/recipe.floors);
+        for(const auto& vertex:deck->vertices)CHECK(vertex.pos.y<=liftPose.thickness+0.001f);
+        auto animation=layout;
+        CHECK(animation.callLift(feature,1));
+        bool closing=false,moving=false,opening=false;
+        for(int i=0;i<150;++i){
+            animation.advance(50);
+            const auto frame=buildingLiftVisualFrame(animation,buildingLiftVisualDoorLayout(animation),
+                                                      recipe.width,recipe.depth,{},0);
+            CHECK(frame.valid&&frame.platforms.size()==1&&frame.doorLeaves.size()==4);
+            const auto& state=animation.lifts().at(feature).snapshot();
+            for(const auto& leaf:frame.doorLeaves){
+                CHECK(leaf.openFraction>=0.f&&leaf.openFraction<=1.f);
+                if(leaf.key.floor!=state.currentFloor||state.phase==BuildingLiftPhase::Traveling)
+                    CHECK(leaf.openFraction==0.f);
+                if(leaf.openFraction>0.f&&leaf.openFraction<1.f){
+                    closing|=state.phase==BuildingLiftPhase::Closing;
+                    opening|=state.phase==BuildingLiftPhase::Opening;
+                }
+            }
+            moving|=state.phase==BuildingLiftPhase::Traveling;
+        }
+        CHECK(closing&&moving&&opening&&animation.lifts().at(feature).readyAt(1));
         for(uint32_t floor=0;floor<layout.lifts().begin()->second.floorCount();++floor)
             floorHeights.push_back(*layout.lifts().begin()->second.floorHeightMm(floor));
         width=recipe.width;depth=recipe.depth;

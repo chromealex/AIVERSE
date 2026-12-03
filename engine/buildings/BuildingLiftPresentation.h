@@ -103,7 +103,7 @@ inline BuildingLiftVisualAssets makeBuildingLiftVisualAssets(
     BuildingLiftVisualAssets assets;
     for(const auto& [feature,controller]:host.lifts()){
         assets.platforms.emplace(feature,
-            runtimeLiftPlatformModel(controller.platformPose(),style,
+            runtimeLiftCabinModel(controller,style,
                 "procedural-lift-platform-"+std::to_string(feature)));
         const auto& pose=controller.platformPose();
         assets.leaves.emplace(feature,

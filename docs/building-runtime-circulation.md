@@ -146,3 +146,13 @@ ladder cannot substitute for a passage. While aboard, finish the ride and
 confirm exit or cancel at an open landing before submitting a replacement
 route. The example in `tests/libraries/building_structure_graph_tests.cpp`
 forces a transfer on the middle floor and checks both directions.
+
+## Lift visuals
+
+Use `makeBuildingLiftVisualAssets` once for each generated layout and
+`buildingLiftVisualFrame` for the moving transforms. The cabin frame and
+deck share one model and one material. The entry stays open. Only the
+current landing animates and both doors stay closed in transit. A service
+lift with under 2.15 m of available cabin height keeps its bare platform.
+Use `runtimeLiftPlatformModel` directly for a standalone deck. The frame is
+visual trim and does not enlarge the platform collider.
