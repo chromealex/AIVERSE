@@ -3,8 +3,33 @@
   "id": "engine-brand-splash",
   "owner": "build",
   "changed_paths": [
+    "demos/engine-splash/README.md",
+    "demos/engine-splash/build.sh",
+    "demos/engine-splash/index.html",
+    "demos/engine-splash/main.cpp",
+    "docs/agent-handoffs/engine-brand-splash-initial.md",
+    "docs/agent-handoffs/engine-brand-splash-stage.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-build-engine-splash.json",
+    "docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
+    "docs/devlog/media/2026-12-03-build-engine-splash/title.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/engine-brand-splash-20261203.json",
+    "docs/evidence/engine-brand-splash-20261203.log.txt",
+    "docs/features/engine-brand-splash.json",
+    "docs/game-format.md",
+    "docs/ru/game-format.md",
+    "engine/assets/branding/splash_engine.png",
+    "engine/splash/EngineIntro.h",
     "engine/splash/SplashData.cpp",
-    "engine/splash/SplashScreen.cpp"
+    "engine/splash/SplashData.h",
+    "engine/splash/SplashScreen.cpp",
+    "platform/web/shell.html",
+    "site/manifest.json",
+    "tests/splash/choice.cpp",
+    "tools/branding/Splash.cpp",
+    "tools/branding/logo/engine_intro.py",
+    "tools/branding/logo/loader.py"
   ],
   "traits": {
     "editable": false,
@@ -14,94 +39,122 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared splash timeline and single atlas.",
+      "evidence": [
+        "engine/splash/EngineIntro.h",
+        "engine/assets/branding/splash_engine.png"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing evaluate() drives runtime and preview.",
+      "evidence": [
+        "engine/splash/SplashData.cpp",
+        "tools/branding/Splash.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "projectSpec, defaultBlock and evaluate remain the entry points. DrawItem carries normalized UVs.",
+      "evidence": [
+        "engine/splash/SplashData.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Default art needs no new authoring workflow.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Existing splash preview operation consumes the same evaluator. No new operation.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Existing preview inherits the default, no editor controls added.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new editable property.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new fields in saved projects.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph changes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Single 1536×512 texture (3 MiB RGBA), bounded quads and one batch.",
+      "evidence": [
+        "engine/splash/SplashScreen.cpp",
+        "engine/splash/EngineIntro.h"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Metal frames and Chrome WebAssembly demo tested. Other native backends untested.",
+      "evidence": [
+        "docs/agent-handoffs/engine-brand-splash-stage.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared RHI and PNG support, sharp offline only.",
+      "evidence": [
+        "tools/branding/logo/engine_intro.py"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No simulation or server changes.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Seekable Wasm timeline.",
+      "evidence": [
+        "demos/engine-splash/main.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused CTest and web verification.",
+      "evidence": [
+        "docs/evidence/engine-brand-splash-20261203.json",
+        "tests/splash/choice.cpp"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage SHA, paths and verification.",
+      "evidence": [
+        "docs/agent-handoffs/engine-brand-splash-stage.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Default loading and skip documented.",
+      "evidence": [
+        "docs/game-format.md",
+        "docs/ru/game-format.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Metal captures and pinned web demo built with 729 pages in nine languages.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-build-engine-splash.json",
+        "site/manifest.json"
+      ]
     }
   },
   "integrations": {
@@ -110,5 +163,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/engine-brand-splash-20261203.json"
+  ]
 }
