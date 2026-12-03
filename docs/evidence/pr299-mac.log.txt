@@ -1,0 +1,22 @@
+Passed stages: 2 | Failed stages: 1
+Failed: ctest
+[100%] Linking CXX executable aiverse_client_hybrid_ao_frame
+[100%] Linking CXX executable aiverse_client_controls_frame
+[100%] Built target aiverse_client_hybrid_ao_frame
+[100%] Built target aiverse_client_controls_frame
+PASS build
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests --build-config Debug --no-tests=error --output-on-failure --parallel 4 --output-junit /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests/test-reports/20261203-180518-85169/ctest.xml
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+        Start 142: aiverse_tests
+        Start 139: aiverse_net_tests
+        Start 331: skill_library_isolation
+        Start 625: voxel_game
+FAIL ctest (exit 130)
+
+========== SUMMARY ==========
+Passed stages: 2 | Failed stages: 1
+Logs: /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests/test-reports/20261203-180518-85169
+Failed: ctest

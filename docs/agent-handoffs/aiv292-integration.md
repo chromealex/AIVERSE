@@ -231,3 +231,6 @@ At 8aa633b9188525a0be8364e56fc4735734afe057, Actions run 47166304849 failed in G
 
 ### Main synchronization
 74282736dca89caff226729d221dfb03123c618f integrates 41cf5f3b6. The only conflict was in docs/agents/feature-policy.json. Retained all keys from both parents, rejected duplicate keys and passed tools/agents/check_contracts.py. Repeat the Mac gate and platform checks on the joined sources.
+
+### Superseded Mac run
+The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was interrupted intentionally after the Linux changes and upstream 41cf5f3b6 made that tree obsolete. docs/evidence/pr299-mac.json records the interruption. Repeat the complete gate on fbe4c81e1 sources.
