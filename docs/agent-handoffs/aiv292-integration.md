@@ -216,3 +216,6 @@ PR 300 (496a9d1b0) and draft 303 (f554d6dd7) appeared during testing. They indep
 
 ### Metal terrain and authoring, Dec 3
 Tested df06a1c7eec3714c2fb8807591bbba44316c2648 after the owner suite. See docs/evidence/pr299-clipmap.json and its log. M3 Ultra hardware terrain readbacks, clipmap and sky stdio save/reopen, catalog, routing and site checks passed. The real Studio inspector sent all five expected patches to a simulated host in Chromium (docs/evidence/pr299-inspector.png, pr299-inspect.tsx.txt and pr299-browser.cjs.txt). Native persistence was tested separately through MCP. Next validate museum material bindings and device shutdown.
+
+### Museum rebind plan and material check
+On 9eb3242c1dfc019f97cd320573cba6170e90e95c the fresh botanical export includes three distant prototypes and nine planter patches. A second bind_scene rewrote coast/field.gltf, then the verifier treated the distant meshes as close-up ribbons. Preserve the independently batched coast field and verify it remains unchanged alongside all planter assertions. docs/evidence/pr299-material.json records a failed combined run. Material authoring, Studio schema and the coast test completed before an incorrect file argument to verify_arbor_moss.py. Retry using an output directory.
