@@ -1,0 +1,11 @@
+{
+  "sha": "76832dd424945bdbfb20b5ca434ba213f1eb6673",
+  "argv": [
+    "python3",
+    "tests/site_brandbook.py",
+    "/Volumes/KINGSTON/AIVERSE-builds/aiv20261203-brandbook/site"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/site-brandbook-museum-20261203.log.txt",
+  "sha256": "b559e098e74038c151acb06a25a9ac4495cf38c08cd8ca4230c8d0f08b318aff"
+}

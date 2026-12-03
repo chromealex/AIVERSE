@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "id": "site-brandbook",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agent-handoffs/site-brandbook-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/site-brandbook-20261203.json",
+    "docs/evidence/site-brandbook-20261203.log.txt",
+    "docs/evidence/site-brandbook-film-20261203.json",
+    "docs/evidence/site-brandbook-film-20261203.log.txt",
+    "docs/evidence/site-brandbook-museum-20261203.json",
+    "docs/evidence/site-brandbook-museum-20261203.log.txt",
+    "docs/evidence/site-brandbook/en1440home.png",
+    "docs/evidence/site-brandbook/ru1440brand.png",
+    "docs/evidence/site-brandbook/ru390brand.png",
+    "docs/features/site-brandbook.json",
+    "site/_brand.html",
+    "site/_layout.html",
+    "site/brand/AIVERSE-EN.pdf",
+    "site/brand/AIVERSE-RU.pdf",
+    "site/brand/AIVERSE.zip",
+    "site/brand/wordmark-light.svg",
+    "site/brand/wordmark.svg",
+    "site/de/devlog.html",
+    "site/de/index.html",
+    "site/devlog.html",
+    "site/es/devlog.html",
+    "site/es/index.html",
+    "site/fr/devlog.html",
+    "site/fr/index.html",
+    "site/i18n/de.json",
+    "site/i18n/en.json",
+    "site/i18n/es.json",
+    "site/i18n/fr.json",
+    "site/i18n/ja.json",
+    "site/i18n/ko.json",
+    "site/i18n/pt-BR.json",
+    "site/i18n/ru.json",
+    "site/i18n/zh-CN.json",
+    "site/index.html",
+    "site/ja/devlog.html",
+    "site/ja/index.html",
+    "site/ko/devlog.html",
+    "site/ko/index.html",
+    "site/pt-BR/devlog.html",
+    "site/pt-BR/index.html",
+    "site/ru/devlog.html",
+    "site/ru/index.html",
+    "site/style.css",
+    "site/zh-CN/devlog.html",
+    "site/zh-CN/index.html",
+    "tests/site_brandbook.py",
+    "tools/site/build.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Shared wordmark, localized downloads and original mark on every site layout.",
+      "evidence": [
+        "site/_brand.html",
+        "site/_layout.html"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One shared template rendered through the existing localization and publishing pipeline.",
+      "evidence": [
+        "tools/site/build.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Static web content has no native calls.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "No new agent workflow.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No engine operation to register.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public site only, no editor view.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable objects.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Static asset links require no stored state.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Each SVG is under 1 KB. The ZIP and guides load only on request.",
+      "evidence": [
+        "site/brand/wordmark.svg",
+        "site/_brand.html"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Chrome on macOS at 320–1440 CSS px. No native targets changed.",
+      "evidence": [
+        "docs/evidence/site-brandbook/ru390brand.png"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing static site renderer and browser downloads, no new runtime packages.",
+      "evidence": [
+        "tools/site/build.py"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No simulation or server changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Rendered examples show both logo and symbol.",
+      "evidence": [
+        "docs/evidence/site-brandbook/ru1440brand.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Verified downloads, navigation and archive across nine locales.",
+      "evidence": [
+        "docs/evidence/site-brandbook-film-20261203.json",
+        "tests/site_brandbook.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Build and browser evidence and integration steps.",
+      "evidence": [
+        "docs/agent-handoffs/site-brandbook-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "English and Russian guides include spacing, palette, type and file formats.",
+      "evidence": [
+        "site/brand/AIVERSE-RU.pdf",
+        "site/brand/AIVERSE-EN.pdf"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Built and verified localized static pages with pinned museum. Screenshots show actual local pages before deployment.",
+      "evidence": [
+        "docs/evidence/site-brandbook/en1440home.png",
+        "docs/evidence/site-brandbook/ru1440brand.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/site-brandbook-film-20261203.json"
+  ]
+}
