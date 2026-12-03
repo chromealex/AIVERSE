@@ -5,6 +5,8 @@ description: Reuse AIVERSE native texture dimensions, offscreen MRT/MSAA, DDS/KT
 
 # AIVERSE Texture RHI — native agent recipe
 
+For custom physical relief in Texture Graph, use `skills/visuals/aiverse-macro/SKILL.md`. Check `macro_surface_validate` before baking. Persist editable sources with `macro_surface_save` and read back through `texture_graph_get`.
+
 Read `docs/texture-rhi.md` for actual backend capability differences,
 `engine/gfx/Gfx.h` for the typed contract, and
 `docs/agent-handoffs/texture-rhi-2026-11-18.md` for the most recent code SHA,

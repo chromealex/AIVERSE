@@ -1,6 +1,6 @@
 ---
 name: aiverse-macro
-description: Author and integrate MACRO virtual material microgeometry for sand, snow, soil and other granular surfaces; verify bounded deterministic render detail.
+description: Create, validate, save and apply custom AIVERSE MACRO surfaces through Texture Graph and MCP. Check physical relief, direct SurfaceRay eligibility and baked fallback.
 ---
 
 # MACRO
@@ -14,12 +14,21 @@ displacement bound. Inspect those values before choosing a starter.
 
 For masonry use "macro_concrete", "macro_brick", "macro_asphalt" or "macro_plaster". For objects use "macro_leather", "macro_cork", "macro_paper" or "macro_rubber". Keep the returned metric tile when binding the graph. For brick, author mortar separately at the wall scale. See the metric table in `docs/macro.md`.
 
-For example, to make a material for woody scales:
+For a new surface start from any editable template or compose supported nodes
+from `texture_graph_catalog`. For example, vary the first bark structure's
+`properties.seed` and `featureMetresU` for woody scales. Keep one scalar
+height output feeding both the height role and the physical normal node.
+Match tileMetresU/V across morphology and normal, and reliefBoundMetres
+across signed layers and normal. Units are metres.
 
-1. Select the "macro_bark" entry. Edit its graph if the fibre size or relief
-   depth should differ. Pass the edited document to `texture_graph_validate`
-   as `graph`. To keep the source editable, save it with `texture_graph_set`
-   using a new name such as `cone_scale_source`.
+1. Call `macro_surface_validate` with `graph`. Check the returned profile.
+   "surfaceRay" means the graph can compile directly, subject to renderer support.
+   "bakedOnly" includes a reason. If live evaluation is required, revise the
+   graph before saving. Call `macro_surface_save` with a fresh `name` and
+   `graph`. For edits, read `texture_graph_get` first and pass its untouched
+   graph as `expected` alongside the edited copy. On conflict reload and
+   reconcile. Verify the returned source on reopen with `texture_graph_get`.
+   The saved graph is a project asset. Baking and assignment are separate.
 2. Call `texture_graph_bake_set` with that same graph and a fresh
    `textureName`, for example `cone_scale_maps`. This writes the maps and
    their manifest. Use an existing library material as the base, or create

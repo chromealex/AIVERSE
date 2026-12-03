@@ -1,5 +1,9 @@
 # MACRO — Virtual Microgeometry
 
+## Custom project surfaces
+
+Use `macro_surface_validate {graph}` to inspect the metric profile and direct graph eligibility before writing. An evaluation of `bakedOnly` includes the reason. A `surfaceRay` result describes compiler support, without guaranteeing the active renderer uses that path. Save with `macro_surface_save {name, graph}`. On update include the unmodified `expected` graph from `texture_graph_get`. Reopen through Texture Graph or MCP. This publishes an editable project asset without changing the built-in template catalog or the active material. Bake the saved graph with `texture_graph_bake_set` and create a material via `texture_graph_material_variant` with `macroSurface: true`. See the MACRO skill for the complete sequence.
+
 ## Metric surface starters
 
 Choose a graph from `macro_material_templates` and keep its physical tile dimensions when assigning UVs. Each graph provides a procedural signed height field and a matching physical normal. The base material still supplies colour, roughness and optical properties. The 256 px bake is a fallback. The native SurfaceRay program evaluates the graph directly.

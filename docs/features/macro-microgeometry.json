@@ -518,7 +518,9 @@
     "tests/render/macro_virtual_bvh_standalone.cpp",
     "tests/render/subsurface_tests.cpp",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
-    "tools/genre/check_registry.py"
+    "tools/genre/check_registry.py",
+    "tools/mcp/audit_registry.py",
+    "skills/visuals/aiverse-texture-rhi/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -555,7 +557,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification; MACRO is presentation-only and consumes existing ECS surface owners. Stage 16A existing material_set/material_apply accept aiverseMacro block; no additional tool required. Native MCP invocation NOT RUN. Stage 16A/B existing material_set/material_apply accept versioned aiverseMacro; material_get returns resolved block. No new MCP tool; live native operation NOT RUN. User-reported Stage 19A targeted Metal gallery PASS 1/1 at requested 9d44939a (7.52 s wall, 7.49 s test time, not measured GPU scope). All 20 matched Full-HD views completed; wood grazing covered 2073600, changed 2073577, nearer 0, backUlps 1. Evidence parser 8/8 OK (0.034 s), catalog 310 skills validated. The Full-HD archive has not been supplied; no visual-quality acceptance or Vulkan run claimed. Stage 19B1: opt-in grain.layoutVersion=2 in existing v1 MACRO material, default 1 preserves legacy authored algorithm. Wider bounded jitter [.08,.92], independent height multiplier [.55,1], deterministic in-plane orientation from canonical cell hash; keep ellipsoid and material metric, stable IDs, positive depth bound, existing 64-candidate cap. Native U6 reserved keys.w, exact batch hash/equality, JSON/glTF/library and Studio inspector integration. CPU/source tests, native repeat/local/exact portable STRATA parity, additional Full-HD layout1/2 A/B captures for granular materials. Not blue noise, nonellipsoidal grains, anisotropic fibre BRDF, measured performance or visual quality signoff. New build/run NOT RUN. Stage 19B2: opt-in grain.layoutVersion=3 extends varied layout 2 with a convex rounded-facet grain, the intersection of the unit ellipsoid and five deterministic per-cell half-spaces. In normalized ellipsoid coordinates four oblique upper planes have offsets .68–.92 and one top plane .72–.96. Clip the complete ray interval; active exit gradient produces the actual surface normal, transformed by inverse radii and in-plane orientation. Entire grain stays within original ellipsoid, preserving max radius, displacement envelope and 64-cell candidate cap. Five extra bounded plane tests per intersecting layout3 candidate; no mesh, textures, new GPU ABI bytes, or per-grain persistent allocation. Layout1/2 remain authored options; version3 uses the same canonical sites as version2. CPU geometry and shader-source assertions, native standalone/anchored repeat/local/STRATA parity, additional layout3 Full-HD A/B captures. Stage19B1 and 19B2 compile/native results not supplied or executed in this authoring turn. Stage 19B3: opt-in grain.microShadowStrength [0,1], default zero, real short-range direct directional sunlight visibility over the same analytical upper-half ellipsoid/facet solids as layouts 1–3. Uses canonical hashed sites, actual receiver from the primary ray (base/substrate/grain), same height anchors and footprint fade; excludes winning grain ID, traces bounded positive interval with .002-cell bias, max 3-cell reach and 32 candidates, fades horizon cos .12–.25 and terminal range 2.5–3 cells, returns fully lit on incomplete candidate/anchor query. GLSL/MSL multiply existing direct sun shadow factor, not albedo, AO, depth, or ordinary ambient; subtractive lightmaps skipped. Existing U6 pigment.z, exact batch hash/equality, JSON/glTF/library/Studio inspector. CPU reference and native standalone/anchored depth and colour oracles, no-sun identity, repeat/local/STRATA parity, additional Full-HD shadow on/off pairs and evidence markers. No new mesh, texture, ABI size, persistent objects, or claim of global AO, point-light microshadows, substrate occlusion, area-light penumbra, measured performance, or physical GPU PASS. 19B1–3 native compile/run pending.\nStage 20C planned: reuse existing Texture Graph typed DAG/catalog/CPU-GPU execution and bake pipeline; add metric periodic morphology nodes, reusable surface recipes and explicit CPU preparation of an actual Model material. No new graph runtime; runtime analytical arbitrary graph/SDF and thin alpha/transmission depth parity are pending. No new verification.\nStage 20C: existing Texture Graph metric microstructure nodes, signed layer composition, physical normal, 8 templates, native Model adapter and baked library variant/Studio action authored. Analytic arbitrary graph, mask depth, full build/CTest/Studio/MCP/GPU/catalog NOT RUN.",
+      "note": "Custom surface validation, direct SurfaceRay support diagnostics and guarded project source save. Standalone registry, guarded save/reopen, stale and invalid write rejection, direct and baked-only graph fixture passed locally. Linked Studio verification pending.",
       "evidence": []
     },
     "studio": {
@@ -628,7 +630,12 @@
     "publishing": {
       "status": "pass",
       "note": "Nine real Metal captures and an interactive WebGL material microscope are included in the hash-pinned site package. Verified the generated site and cold/repeat browser draws; production deployment follows the main squash.",
-      "evidence": ["docs/devlog/entries/2026-12-02-render-macro-field.json", "site/manifest.json", "docs/evidence/macro-material-browser-20261202.json", "docs/evidence/macro-site-rendered-20261202.json"]
+      "evidence": [
+        "docs/devlog/entries/2026-12-02-render-macro-field.json",
+        "site/manifest.json",
+        "docs/evidence/macro-material-browser-20261202.json",
+        "docs/evidence/macro-site-rendered-20261202.json"
+      ]
     }
   },
   "integrations": {

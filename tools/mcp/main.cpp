@@ -302,7 +302,7 @@ const char* kInstructions =
     "custom materials: texture_generate (bricks, metal panels, wood, camo, scales, ... + normal maps, team masks) -> material_set "
     "(shared library materials.json) -> material_apply {type, material, target | node} -> material_preview + view_screenshot; "
     "MACRO material authoring: macro_material_templates returns editable graph and metric profile per starter. "
-    "Pass its graph to texture_graph_validate and texture_graph_bake_set with a fresh textureName. "
+    "Edit or compose a graph, check macro_surface_validate for surfaceRay or bakedOnly, then macro_surface_save with a new name or original expected document. Bake via texture_graph_bake_set with a fresh textureName. "
     "Create a texture_graph_material_variant with macroSurface=true and an existing base, then material_apply and material_get. "
     "See skills/visuals/aiverse-macro/SKILL.md for the full workflow. "
     "lighting: lighting_set (sun, sky, day/night, presets), light_add / light_update (point lights on the map); "

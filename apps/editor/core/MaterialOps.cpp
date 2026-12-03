@@ -1021,16 +1021,45 @@ void registerMaterialOps(Workspace& ws) {
     add("texture_graph_validate","Validate types, topology, parameters and work budget without evaluating or writing.",graphSchema,[w](const Json& p){
         auto program=render::texture_graph::compile(p["graph"],p.has("overrides")?p["overrides"]:Json::object(),textureGraphImageResolver(*w));Json r=okJson();r.set("nodes",Json::number(int64_t(program.nodes.size())));r.set("size",Json::number(int64_t(program.size)));return r;
     });
-    add("texture_graph_set","Save validated graph; existing source requires matching expected document. No texture bake.",graphSchema,[w,graphPath,readGraph,publish](const Json& p){
-        needProject(*w);ProjectAssetWriteLock projectLock(w->project.dir);
-        render::texture_graph::compile(p["graph"],Json::object(),textureGraphImageResolver(*w));auto file=graphPath(p.getStr("name"));
+    // Both paths publish the same editable Texture Graph document under its project lock.
+    auto graphResult = [w](const Json& p, bool macroSurface) {
+        auto program = render::texture_graph::compile(p["graph"], Json::object(), textureGraphImageResolver(*w));
+        Json result = okJson();
+        if (macroSurface) {
+            Json profile;
+            std::string reason;
+            if (!render::macro::surfaceGraphProfile(program, profile, &reason))
+                throw std::invalid_argument(reason);
+            const bool direct = render::macro::SurfaceRayProgram::compile(program, &reason).has_value();
+            result.set("profile", std::move(profile));
+            result.set("evaluation", Json::string(direct ? "surfaceRay" : "bakedOnly"));
+            if (!direct) result.set("reason", Json::string(reason));
+        }
+        return result;
+    };
+    auto saveGraph = [w,graphPath,readGraph,publish,graphResult](const Json& p, bool macroSurface) {
+        needProject(*w);
+        ProjectAssetWriteLock projectLock(w->project.dir);
+        Json r = graphResult(p, macroSurface);
+        auto file = graphPath(p.getStr("name"));
+        if (macroSurface && p.has("expected") && !fs::exists(file))
+            throw std::runtime_error("texture graph removed; reload before save");
         bool exists=fs::exists(file);
         if(exists&&(!p["expected"].isObject()||!(readGraph(file)==p["expected"])))throw std::runtime_error("texture graph changed; reload before save");
         const auto bytes=p["graph"].dump(2)+"\n";
         if(bytes.size()>256*1024)throw std::invalid_argument("saved texture graph exceeds 256 KiB file limit");
         publish(file,bytes,exists,&p["expected"]);
-        Json r=okJson();r.set("graph",p["graph"]);return r;
-    });
+        r.set("graph", p["graph"]);
+        return r;
+    };
+    add("texture_graph_set","Save validated graph; existing source requires matching expected document. No texture bake.",graphSchema,
+        [saveGraph](const Json& p){ return saveGraph(p, false); });
+    add("macro_surface_validate", "Check physical height and normal outputs and report SurfaceRay eligibility without writing.",
+        R"({"type":"object","properties":{"graph":{"type":"object"}},"required":["graph"],"additionalProperties":false})",
+        [graphResult](const Json& p){ return graphResult(p, true); });
+    add("macro_surface_save", "Save an editable metric MACRO graph. Updates require the original expected document. No bake or material change.",
+        R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"},"expected":{"type":"object"}},"required":["name","graph"],"additionalProperties":false})",
+        [saveGraph](const Json& p){ return saveGraph(p, true); });
     add("texture_graph_preview","Evaluate one node or output at up to 32x32, return actual RGBA8 hex without disk writes.",graphSchema,[w,textureCache](const Json& p){
         auto program=render::texture_graph::compile(p["graph"],p.has("overrides")?p["overrides"]:Json::object(),textureGraphImageResolver(*w));size_t target=program.nodes.size();
         if(p.has("node")){for(size_t i=0;i<program.nodes.size();++i)if(program.nodes[i].id==p.getStr("node"))target=i;}

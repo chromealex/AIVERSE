@@ -12,6 +12,7 @@ from pathlib import Path
 
 # Stable, already-implemented families; expand this as new universal authoring areas land.
 REQUIRED = {
+    "macro": ("macro_material_templates", "macro_surface_validate", "macro_surface_save", "texture_graph_get", "texture_graph_bake_set", "texture_graph_material_variant", "material_apply"),
     "core": ("open_game", "map_validate"),
     "scene": ("scene_entity_list", "scene_component_set"),
     "camera": ("lens_scene_get", "lens_camera_set"),
