@@ -60,3 +60,19 @@ studio.op, playback reached Missing, Pause held that state and Rewind restored
 Recorded. See docs/evidence/time-series-wkwebview.txt. The packaged shell and
 other platforms were not interactively tested. CI and merged-tree Mac quick NOT RUN.
 Next step outside stage 0 is registration of 1.1 MEASURE. No stage 1 code here.
+
+## Evidence refresh · 2026-12-03
+
+Strict verification correctly rejected cda05e181 after the required additional Studio
+handoff in docs/handoff/studio-html5. Re-ran all checks against clean commit
+4b494bf1c3f70dd8ab39fef0bc1df1a734ffa846. The first repeat hit the existing
+studio_session local agent fixture timeout ("Local agent did not finish" in
+StudioSessionTests.cpp). Evidence retained at $B/failed-124908 and
+$B/debug/test-reports/20261203-124908-53348. No code or timeout changes.
+Repeat PASS 5/5 including studio_session in 35.17 s, summary at
+$B/debug/test-reports/20261203-124932-54142/summary.txt. The report ID contains
+"serial" for the single build job requested. The no-build CTest runner retained
+its default two workers. The timeout cause is not proven.
+Final reports docs/evidence/time-series-stage-zero-serial.json and .log.txt cover
+all three manifests, native and web checks and replay the previously saved WKWebView
+status. The live WKWebView check was performed separately as described above.

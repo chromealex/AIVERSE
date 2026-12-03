@@ -1,0 +1,11 @@
+{
+  "sha": "4b494bf1c3f70dd8ab39fef0bc1df1a734ffa846",
+  "argv": [
+    "bash",
+    "-ec",
+    "B=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk\nexport TMPDIR=\"$B/tmp/\" CLANG_MODULE_CACHE_PATH=\"$B/modules\" PYTHONDONTWRITEBYTECODE=1 npm_config_cache=\"$B/npm\"\ntest -x \"$B/debug/apps/studio-native/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5\"\ncat docs/evidence/time-series-wkwebview.txt\npython3.12 -B tools/mcp/audit_registry.py \"$B/debug/aiversemcp\" --engine . --feature-manifest docs/features/time-series.json\n./run-tests.sh --jobs 1 --no-build --build-dir \"$B/debug\" --filter \"^(physical_units|coordinate_frames|time_series|time_series_mcp|studio_session)$\"\nfor module in time_series physical_units coordinate_frames; do\nclang++ -std=c++20 -Wall -Wextra -Werror -DNDEBUG -O2 -fsanitize=undefined -fno-sanitize-recover=undefined -I. \"tests/${module}_test.cpp\" engine/core/Fixed.cpp -o \"$B/$module-ubsan\"\n\"$B/$module-ubsan\"\ndone\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/libraries/catalog.py check\npython3.12 -B tests/skills/catalog_test.py\npython3.12 -B tools/site/build.py check\npython3.12 -B -m unittest discover -s tools/studio -p \"test_*.py\"\nW=\"$B/ui/apps/studio-web\"\ndiff -qr apps/studio-web/src \"$W/src\"\ndiff -qr apps/studio-web/tests \"$W/tests\"\ncd \"$W\"\nnpm run typecheck\nnpm run build -- --outDir \"$B/final-dist\" --emptyOutDir\nnpm run test:web > \"$B/final-web-tests.log\" 2>&1\ngrep -E \"^# (tests|pass|fail|skipped) \" \"$B/final-web-tests.log\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/time-series-stage-zero-serial.log.txt",
+  "sha256": "ecae90653a3b0e02e7e82726e26786c22b6449770ab21f7662b6739dd686708d"
+}
