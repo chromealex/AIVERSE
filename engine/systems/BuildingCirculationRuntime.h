@@ -399,6 +399,8 @@ inline BuildingRoomRoute planBuildingRoomRoute(
     std::vector<std::vector<std::pair<size_t,size_t>>> adj(rooms.size());
     for(size_t i=0;i<graph.connections.size();++i){
         const auto& edge=graph.connections[i];
+        // Exterior ladders have no room-route movement acknowledgement yet.
+        if(edge.kind==BuildingConnectionKind::Ladder)continue;
         if(edge.kind==BuildingConnectionKind::Stair&&!policy.allowStairs)continue;
         if(edge.kind==BuildingConnectionKind::Elevator){
             if(!policy.allowElevators)continue;

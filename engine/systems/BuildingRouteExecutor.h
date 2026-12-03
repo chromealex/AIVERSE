@@ -38,8 +38,10 @@ public:
     bool begin(const BuildingRoomRoute& route,
                const BuildingStructureGraph& graph,
                const std::string& currentRoom){
+        // A new plan must not discard a passenger reservation in flight.
+        if(boarded_)return false;
         reset();
-        if(!route.reachable||currentRoom.empty()||!graph){
+        if(!route.reachable||currentRoom.empty()||!graph||!room(graph,currentRoom)){
             block("Route is not reachable or building graph is invalid");
             return false;
         }
@@ -49,22 +51,21 @@ public:
                 block("Route edge is not continuous: "+step.edgeId);
                 return false;
             }
+            const auto* edge=findEdge(graph,step.edgeId);
+            if(!edge||!room(graph,step.toRoom)||
+               !((edge->from==step.fromRoom&&edge->to==step.toRoom)||
+                 (edge->to==step.fromRoom&&edge->from==step.toRoom)))
+                return block("Route connection does not join the requested rooms");
             if(step.action==BuildingRouteAction::RequestLift){
-                const auto edge=findEdge(graph,step.edgeId);
-                if(!edge||edge->kind!=BuildingConnectionKind::Elevator||
-                   !parseLiftFeature(edge->id,graph,liftFeature_)){
-                    block("Route references an invalid lift connection");
-                    return false;
-                }
-            }else {
-                const auto edge=findEdge(graph,step.edgeId);
-                if(!edge)return block("Route references a missing connection");
-                if(step.action==BuildingRouteAction::ClimbStairs&&
-                   edge->kind!=BuildingConnectionKind::Stair)
+                if(edge->kind!=BuildingConnectionKind::Elevator||
+                   !parseLiftFeature(edge->id,graph,liftFeature_))
+                    return block("Route references an invalid lift connection");
+            }else if(step.action==BuildingRouteAction::ClimbStairs){
+                if(edge->kind!=BuildingConnectionKind::Stair)
                     return block("Route has a non-stair stair action");
-                if(step.action==BuildingRouteAction::WalkThrough&&
-                   edge->kind!=BuildingConnectionKind::Passage)
-                    return block("Route has a non-passage walk action");
+            }else if(step.action!=BuildingRouteAction::WalkThrough||
+                     edge->kind!=BuildingConnectionKind::Passage){
+                return block("Route has an unsupported movement action");
             }
             expected=step.toRoom;
         }
