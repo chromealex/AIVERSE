@@ -16,3 +16,17 @@ registers tests/modeling/volume_renderer.cpp with aiverse_volume_renderer_test.
 Build, volume_renderer and CI NOT RUN pending 3.6 as requested. Sampling
 can miss thin structures. GPU preview, MCP and UI still pending. Next 3.3
 import into volume::Field, preserving calibrated world coordinates.
+
+## 2026-12-03 · Shared viewer integration
+
+feature/medical_sdk at ee1afc4221b13ce20cc1e6c3782923df3cb8bb90.
+See changed_paths in this feature manifest and docs/medical-viewer.md.
+MedicalViewerOps.cpp and ModelingOps.cpp register medical_viewer_preview
+for Studio and MCP. MedicalViewer.tsx in ModelGraphPanel consumes four
+native CPU projections. JSON v1 stores references, settings, edits and
+content fingerprint. No existing project files are modified.
+Build, CI, CTest, TypeScript and visual checks NOT RUN. Tests deferred
+until development finishes. GPU volume path still pending. Then run
+all six native cases, medical_viewer_mcp and the Studio exerciseViewer
+helper on the isolated Mac fixture, record images and update manifests.
+No unverified platform claims. Main integration is excluded.

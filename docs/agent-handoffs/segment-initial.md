@@ -15,3 +15,17 @@ Masks shares the calibrated Field layout. Review binds layer, geometry and
 before/after bytes by SHA-256. A history delta allows up to 16M changes.
 Surface is an exact exposed voxel boundary, capped at one million triangles.
 After 3.6 run volume_segmentation. Next 3.5 adds landmark registration.
+
+## 2026-12-03 · Shared viewer integration
+
+feature/medical_sdk at ee1afc4221b13ce20cc1e6c3782923df3cb8bb90.
+See changed_paths in this feature manifest and docs/medical-viewer.md.
+MedicalViewerOps.cpp and ModelingOps.cpp register medical_viewer_preview
+for Studio and MCP. MedicalViewer.tsx in ModelGraphPanel consumes four
+native CPU projections. JSON v1 stores references, settings, edits and
+content fingerprint. No existing project files are modified.
+Build, CI, CTest, TypeScript and visual checks NOT RUN. Tests deferred
+until development finishes. GPU volume path still pending. Then run
+all six native cases, medical_viewer_mcp and the Studio exerciseViewer
+helper on the isolated Mac fixture, record images and update manifests.
+No unverified platform claims. Main integration is excluded.

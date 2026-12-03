@@ -5,8 +5,20 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/MedicalViewerOps.cpp",
+    "apps/editor/core/MedicalViewerOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/panels/MedicalViewer.css",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
+    "apps/studio-web/tests/medicalViewer.ts",
+    "docs/handoff/studio-html5/medical-viewer.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-viewer.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/medical_viewer_mcp.py",
     "tests/modeling/volume_segmentation.cpp",
+    "tools/mcp/audit_registry.py",
     "tools/modeling/Segmentation.cpp",
     "tools/modeling/Segmentation.h"
   ],
@@ -19,7 +31,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Add physical mask editing, review, surface extraction and NIfTI export. Shared UI and MCP pending.",
+      "note": "Native and shared Studio integration committed. Pending graphics work and full stage validation.",
       "evidence": []
     },
     "architecture": {
@@ -39,12 +51,12 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "medical_viewer_preview and real stdio fixture registered. NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "ClinicalWorkspace integration in Modeling. NOT RUN pending stage-wide checks.",
       "evidence": []
     },
     "inspector": {
@@ -109,10 +121,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ],
+    "mcp_tools": [
+      "medical_viewer_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ]
   },
   "test_reports": []
 }

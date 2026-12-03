@@ -16,3 +16,17 @@ Known limits and pixel review requirements in docs/medical-import.md. Run
 aiverse_medical_import_test via medical_import after 3.6. Next 3.4 SEGMENT
 uses the same Field geometry. Wire the adapters to Studio and MCP with
 explicit pixel review and local-only storage.
+
+## 2026-12-03 · Shared viewer integration
+
+feature/medical_sdk at ee1afc4221b13ce20cc1e6c3782923df3cb8bb90.
+See changed_paths in this feature manifest and docs/medical-viewer.md.
+MedicalViewerOps.cpp and ModelingOps.cpp register medical_viewer_preview
+for Studio and MCP. MedicalViewer.tsx in ModelGraphPanel consumes four
+native CPU projections. JSON v1 stores references, settings, edits and
+content fingerprint. No existing project files are modified.
+Build, CI, CTest, TypeScript and visual checks NOT RUN. Tests deferred
+until development finishes. GPU volume path still pending. Then run
+all six native cases, medical_viewer_mcp and the Studio exerciseViewer
+helper on the isolated Mac fixture, record images and update manifests.
+No unverified platform claims. Main integration is excluded.
