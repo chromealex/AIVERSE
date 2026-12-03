@@ -115,12 +115,13 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
         return s,t,broad-broad_mean
 
     def plate_seam(s, t, broad):
-        # A second, wider band of the scan breaks up the straight fibres.
-        # Intermittent transverse fractures connect its deepest furrows.
-        band = sample(broad_scan, 2*s + .036*np.sin(two_pi*t), t) - broad_mean
-        cross = sample(broad_scan, 2*t, 3*s) - broad_mean
-        gaps = np.clip(-6.5*band - .12, 0., 1.)
-        return np.maximum(gaps, np.clip(-8*cross - .48, 0., 1.) * np.clip(.5-4*broad, 0., 1.))
+        # Keep long channels aligned with the scan. A rotated fine band
+        # fractures individual plates, interrupted by the raised shoulders.
+        fine = sample(height_scan, s, t) - broad_mean
+        split = sample(height_scan, 2*t + .13*fine, 3*s + .22*broad) - broad_mean
+        valley = np.clip(-5.8*broad - 2.2*fine - .20, 0., 1.)
+        cross = np.clip(-9.*split - .88, 0., 1.) * np.clip(.72-4.*broad, 0., 1.)
+        return np.maximum(valley, .86*cross)
 
     def strip_grid(size,first,last):
         u=(np.arange(size,dtype=np.float32)[None,:]+.5)/size
@@ -136,8 +137,12 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
         if plate_tile:
             fibre = sample(color_scan, 4*s, 4*t)
             seam = plate_seam(s, t, broad)
-            contrast = np.clip(1.01 + 1.35*broad - .51*seam, .32, 1.30)
-            colour = colour * contrast[...,None] + .32*(fibre - pigment_mean)
+            # Weathered crests stay grey. The exposed sides carry warm
+            # inner bark, with a dark, occluded floor between them.
+            shoulder = np.clip(.38 - 3.6*broad + .50*seam, 0., 1.)
+            tint = np.float32([1.04, .99, .94]) + shoulder[...,None]*np.float32([.23,-.05,-.19])
+            contrast = np.clip(1.02 + .55*broad - .46*seam, .39, 1.20)
+            colour = colour * tint * contrast[...,None] + .25*(fibre - pigment_mean)
         else:
             colour*=1+.31*broad[...,None]
         pigment[first:first+128]=np.uint8(np.rint(np.clip(colour,0,1)*255))
@@ -160,7 +165,7 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
             # distance. Widen the recesses without inflating the ridges.
             groove = np.maximum(-broad - .025, 0.)
             metres = .0055*(sample(height_scan,s,t)-broad_mean) + .011*broad
-            metres -= .011*groove + .0048*plate_seam(s, t, broad)
+            metres -= .008*groove + .0052*plate_seam(s, t, broad)
             metres += .00068*(sample(height_scan,4*s,4*t)-broad_mean)
         else:
             metres+=broad*profile.displacement*.54

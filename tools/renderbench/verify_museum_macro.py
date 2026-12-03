@@ -233,6 +233,20 @@ def verify(scene, captures):
         assert abs((x*scale + transform["offset"][i]) % 1 - .5) < 1e-6
     def image_path(doc, ref):
         return doc["images"][doc["textures"][ref["index"]]["source"]]["uri"]
+    # Compare registered channels at the physical height map resolution.
+    import numpy as np
+    def bark_map(ref, size):
+        with Image.open(scene / "oak" / image_path(oak, ref)) as image:
+            assert image.size == (size, size)
+            return np.asarray(image.resize((512, 512), Image.Resampling.BOX), dtype=float)
+    heights = bark_map(wood["heightTexture"], 512)
+    pigment = bark_map(bark["pbrMetallicRoughness"]["baseColorTexture"], 4096)
+    occlusion = bark_map(bark["occlusionTexture"], 1024)[..., 0]
+    low, high = np.percentile(heights, [10, 90])
+    grooves, crests = heights < low, heights > high
+    assert occlusion[grooves].mean() < .65 * occlusion[crests].mean()
+    dark, light = (pigment[mask].mean(axis=0) for mask in (grooves, crests))
+    assert dark[0] / dark[1] > 1.15 * light[0] / light[1]
     transition = soil["materials"][1]
     for ref in (transition["normalTexture"], transition["extras"]["aiverseMacro"]["heightTexture"]):
         with Image.open(scene / "specimens" / image_path(soil, ref)) as image:
