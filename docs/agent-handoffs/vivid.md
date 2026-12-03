@@ -3247,3 +3247,69 @@ idle performance, `buildPreview` and the shared `applyHumanCreatorEdit`; consume
 vivid_human_rig/appearance/figure/creator) and the Mac checklist are in
 [docs/handoffs/museum-vivid-2026-11-29.md](../handoffs/museum-vivid-2026-11-29.md). Not run: Metal
 GPU, `tools/vivid-validate.sh` (macOS only, and it switches the checkout), Creator GUI captures.
+
+## Portrait controls · 2026-12-03
+
+feature/medical_sdk synced at 165a33ae99cc3c7963cb004c86e8238e7f7f5155. Registration 993a0f6fa. Tested source f8286376fbc0c388b941decbdeb17159a2a6d166.
+
+HumanAppearance v1 keeps age and manual gray lock independent of the generated pigmentation. The host resolves old hair mappings for named brows and beards. Studio records a hairstyle GUID and restores the wardrobe slot. Pigment, strand edges, imported skin normal strength, sclera texture, enamel and wet oral surfaces use the existing material graph. No MotionWeave channel, ECS authority or GPU material layout changes.
+
+The first small preview was visibly undersampled. Enlarged it and repeated the seven Metal captures with Studio page layout. A large portrait gallery pushed Virtual Patient out of view. Vertical scrolling then failed the 300 px gap assertion. A single horizontal strip and scrolling the active model into view passed with an 8 px minimum at 1180/300/240. See docs/evidence/vivid-portrait-host.txt for the two portrait checks, numeric differences, performance and limits.
+
+Mac evidence at docs/evidence/vivid-portrait-mac.json and docs/evidence/vivid-portrait-mac.log.txt contains full commands. 49/49 CTest with three jobs, 321/321 web, 55/55 Python Studio tests, independent package role check, UBSan probes, standalone MCP and plugin lifecycle. Human appearance/groom took 1.92 s elapsed and 53395456 bytes peak RSS in the timed run. The separate tools/mcp/audit_registry.py --feature-manifest docs/features/vivid-portrait.json audit also passed. The site initially lacked construction-preview on origin/gh-pages. Used the staged route-site bundle with the existing unversioned_index function and verified all file digests against site/manifest.json before building 747 pages in nine languages. The plugin catalog check passed in every locale.
+
+Published https://github.com/chromealex/AIVERSE/releases/tag/plugin-medical-sdk-v1.5.1 at the tested SHA. ZIP 8328584 bytes, SHA-256 d6b1dc57e976cdb180e61f78a9f49b28aa82f5f2a4812facc8c82d040001724f. Verified the manager from a647e1c03 installed 1.5.0, refreshed and downloaded 1.5.1 from GitHub and removed it in an isolated profile. Engine latest stayed v3.2.0. The new fields need this Studio revision. Build is Mac arm64, ad hoc signed and not notarized.
+
+Next review a second licensed hairstyle, oral close-up and animated LOD changes. Age modifies surface appearance, not facial morphology. Studio backdrop edge is visible in profile. Full renderbench, other OS/backends, sustained FPS, merged-tree Mac quick gate and site deployment remain outside this scoped verification. MAIN owns squash integration and publication of Studio.
+
+### Source paths
+
+- apps/editor/core/HumanCreatorOps.cpp
+- apps/renderbench/VividHumans.h
+- apps/studio-native/StudioHumanLookDocument.h
+- apps/studio-native/tests/StudioHumanLookSessionTests.cpp
+- apps/studio-web/src/medical-sdk/PatientCharacter.tsx
+- apps/studio-web/src/medical-sdk/PatientLab.css
+- apps/studio-web/src/panels/HumanHairstyleControls.tsx
+- apps/studio-web/src/panels/generated/HumanAppearancePanel.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.css
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/humanCreatorSchema.ts
+- apps/studio-web/src/panels/humanLookSchema.ts
+- apps/studio-web/src/panels/useOutfit.ts
+- apps/studio-web/src/types.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/patientLab.tsx
+- apps/studio-web/tests/vividPortrait.tsx
+- docs/agent-handoffs/vivid-portrait-initial.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-03-vivid-portrait.json
+- docs/devlog/media/2026-12-03-vivid-portrait/age34.png
+- docs/devlog/media/2026-12-03-vivid-portrait/age70.png
+- docs/devlog/media/2026-12-03-vivid-portrait/locked.png
+- docs/devlog/media/2026-12-03-vivid-portrait/manual.png
+- docs/devlog/media/2026-12-03-vivid-portrait/profile.png
+- docs/devlog/media/2026-12-03-vivid-portrait/side.png
+- docs/devlog/media/2026-12-03-vivid-portrait/smile.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-portrait-host.txt
+- docs/features/vivid-portrait.json
+- docs/handoff/studio-html5/vivid-portrait.md
+- docs/medical-sdk-plugin.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearance.h
+- engine/character/vivid/HumanAppearanceBake.h
+- engine/character/vivid/HumanMaterials.cpp
+- engine/character/vivid/MetaHumanAdapter.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/human_appearance.cpp
+- tests/vivid/metahuman_adapter.cpp
+- tests/vivid/portrait_mcp.py
+- tools/mcp/audit_registry.py
+- tools/medical-sdk/catalog.json
+- tools/medical-sdk/package.py
+- tools/vivid-dna-import/bake_materials.cjs
+- tools/vivid-dna-import/package_metahuman.cjs
+- tools/vivid-dna-import/prepare_full_character.cjs
+- tools/vivid-dna-import/test_appearance_roles.cjs

@@ -29,6 +29,8 @@
     "docs/evidence/medical-patient-vivid-mac.json",
     "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-patient-vivid.png",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -220,13 +222,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS.",
+      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update.",
       "evidence": [
         "tests/modeling/patient.cpp",
         "apps/studio-web/tests/patientLab.tsx",
         "docs/evidence/medical-patient-vivid-mac.log.txt",
         "docs/evidence/medical-patient-vivid-host.txt",
-        "docs/evidence/medical-hospital-mac.log.txt"
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt"
       ]
     },
     "handoff": {
@@ -269,6 +272,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-hospital-mac.json"
+    "docs/evidence/vivid-portrait-mac.json"
   ]
 }

@@ -20,6 +20,8 @@
     "docs/evidence/medical-hospital-host.txt",
     "docs/evidence/medical-hospital-mac.json",
     "docs/evidence/medical-hospital-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -224,13 +226,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Detours, conservation, shared arrivals and pixel alignment.",
+      "note": "Detours, conservation, shared arrivals and pixel alignment. Rechecked with the VIVID portrait update.",
       "evidence": [
         "tests/modeling/hospital.cpp",
         "tests/modeling/hospital_capture.py",
         "apps/studio-web/tests/hospitalLab.tsx",
         "docs/evidence/medical-hospital-mac.log.txt",
-        "docs/evidence/medical-hospital-host.txt"
+        "docs/evidence/medical-hospital-host.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt"
       ]
     },
     "handoff": {
@@ -273,6 +276,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-hospital-mac.json"
+    "docs/evidence/vivid-portrait-mac.json"
   ]
 }

@@ -23,6 +23,8 @@
     "docs/evidence/medical-soft-body-host.txt",
     "docs/evidence/medical-soft-body-mac.json",
     "docs/evidence/medical-soft-body-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -211,7 +213,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS.",
+      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update.",
       "evidence": [
         "tests/modeling/soft_body.cpp",
         "apps/studio-web/tests/softBodyLab.tsx",
@@ -219,7 +221,8 @@
         "docs/evidence/medical-soft-body-host.txt",
         "docs/evidence/medical-patient-mac.log.txt",
         "docs/evidence/medical-patient-vivid-mac.log.txt",
-        "docs/evidence/medical-hospital-mac.log.txt"
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt"
       ]
     },
     "handoff": {
@@ -262,6 +265,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-hospital-mac.json"
+    "docs/evidence/vivid-portrait-mac.json"
   ]
 }

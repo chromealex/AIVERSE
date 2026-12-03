@@ -3,7 +3,100 @@
   "id": "vivid-portrait",
   "owner": "vivid",
   "changed_paths": [
-    "engine/character/vivid/HumanAppearance.h"
+    "apps/editor/core/HumanCreatorOps.cpp",
+    "apps/renderbench/VividHumans.h",
+    "apps/studio-native/StudioHumanLookDocument.h",
+    "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+    "apps/studio-web/src/medical-sdk/PatientCharacter.tsx",
+    "apps/studio-web/src/medical-sdk/PatientLab.css",
+    "apps/studio-web/src/panels/HumanHairstyleControls.tsx",
+    "apps/studio-web/src/panels/generated/HumanAppearancePanel.tsx",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.css",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+    "apps/studio-web/src/panels/humanCreatorSchema.ts",
+    "apps/studio-web/src/panels/humanLookSchema.ts",
+    "apps/studio-web/src/panels/useOutfit.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/humanCreatorSchema.test.mjs",
+    "apps/studio-web/tests/patientLab.tsx",
+    "apps/studio-web/tests/vividPortrait.tsx",
+    "docs/agent-handoffs/vivid-portrait-initial.md",
+    "docs/agent-handoffs/vivid.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-vivid-portrait.json",
+    "docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/age70.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/locked.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/manual.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/profile.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/side.png",
+    "docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/vivid-portrait-host.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/features/adaptive-exercises.json",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/clinical-scenarios.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/haptic.json",
+    "docs/features/hospital-flow.json",
+    "docs/features/hospital.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/medical-synthetic.json",
+    "docs/features/motion-compare.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/neuron.json",
+    "docs/features/physical-units.json",
+    "docs/features/progress-replay.json",
+    "docs/features/pulse.json",
+    "docs/features/range-balance.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/simulation-lab.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/tissue-materials.json",
+    "docs/features/tissue.json",
+    "docs/features/virtual-patient.json",
+    "docs/features/vital.json",
+    "docs/features/vivid-portrait.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/vivid-portrait.md",
+    "docs/medical-sdk-plugin.md",
+    "docs/vivid-creator.md",
+    "docs/vivid.md",
+    "engine/character/vivid/HumanAppearance.h",
+    "engine/character/vivid/HumanAppearanceBake.h",
+    "engine/character/vivid/HumanMaterials.cpp",
+    "engine/character/vivid/MetaHumanAdapter.cpp",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/human_appearance.cpp",
+    "tests/vivid/metahuman_adapter.cpp",
+    "tests/vivid/portrait_mcp.py",
+    "tools/mcp/audit_registry.py",
+    "tools/medical-sdk/catalog.json",
+    "tools/medical-sdk/package.py",
+    "tools/vivid-dna-import/bake_materials.cjs",
+    "tools/vivid-dna-import/package_metahuman.cjs",
+    "tools/vivid-dna-import/prepare_full_character.cjs",
+    "tools/vivid-dna-import/test_appearance_roles.cjs"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +106,185 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Imported portrait controls and age-aware generation.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanMaterials.cpp",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/humanCreatorSchema.ts"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Presentation-only look recipe, existing material graph and wardrobe.",
+      "evidence": [
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearance.h",
+        "apps/studio-web/src/panels/useOutfit.ts"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Version-one appearance schema, role migration and shared material evaluation.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/MetaHumanAdapter.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing authoring workflow covers optional asset references and controls.",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md",
+        "docs/evidence/vivid-portrait-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real standalone schema, draft, invalid overwrite, readback.",
+      "evidence": [
+        "apps/editor/core/HumanCreatorOps.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-portrait-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Character Creator and optional Virtual Patient.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/tests/vividPortrait.tsx",
+        "docs/evidence/vivid-portrait-host.txt",
+        "apps/studio-web/src/medical-sdk/PatientCharacter.tsx"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Independent controls for each role, age and lock.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "docs/evidence/vivid-portrait-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Save and reload look, GUID and legacy material migration.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "apps/studio-web/tests/vividPortrait.tsx",
+        "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+        "docs/evidence/vivid-portrait-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Same bounded shader graph used for live appearance and offline bake.",
+      "evidence": [
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "tests/vivid/human_appearance.cpp"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Timed material test, graph size assertions and preset captures. No sustained FPS claim.",
+      "evidence": [
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-portrait-host.txt",
+        "tests/vivid/human_appearance.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Apple Silicon Studio and Metal. Other systems unverified.",
+      "evidence": [
+        "docs/evidence/vivid-portrait-host.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing VIVID, studio bridge, shader and wardrobe targets.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native appearance and MCP validation.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-portrait-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local Ada workflow and role examples.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "apps/studio-web/tests/vividPortrait.tsx"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native, studio, web, packaging, persistence and MCP.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "apps/studio-web/tests/vividPortrait.tsx",
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-portrait-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, constraints and outstanding visual checks.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md",
+        "docs/handoff/studio-html5/vivid-portrait.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Profile format, workflow and limitations.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "docs/handoff/studio-html5/vivid-portrait.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real native captures and localized catalog. Native viewport needs local licensed models. MAIN deploys the site.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-portrait.json",
+        "docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_look_schema",
+      "human_look_save",
+      "human_look_get"
+    ],
+    "studio_panels": [
+      "human_creator",
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/vivid-portrait-mac.json"
+  ]
 }
