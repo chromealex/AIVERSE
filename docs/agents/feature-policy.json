@@ -1,6 +1,12 @@
 {
   "schema": 1,
   "features": {
+    "volume": {"requires": ["coordinate-frames"], "roadmap": {"system": "physics", "id": "volume"}, "api_paths": ["engine/pack/Volume.h"]},
+    "volume-renderer": {"requires": ["volume"], "roadmap": {"system": "physics", "id": "volume-renderer"}, "api_paths": ["tools/modeling/VolumeRenderer.h"]},
+    "medical-import": {"requires": ["volume"], "roadmap": {"system": "physics", "id": "medical-import"}, "api_paths": ["tools/modeling/MedicalImport.h"]},
+    "segment": {"requires": ["volume"], "roadmap": {"system": "physics", "id": "segment"}, "api_paths": ["tools/modeling/Segmentation.h"]},
+    "fusion": {"requires": ["volume", "coordinate-frames"], "roadmap": {"system": "physics", "id": "fusion"}, "api_paths": ["tools/modeling/VolumeRegistration.h"]},
+    "chronos": {"requires": ["fusion", "segment", "time-series"], "roadmap": {"system": "physics", "id": "chronos"}, "api_paths": ["tools/modeling/VolumeComparison.h"]},
     "checkpoint": {"requires": ["time-series"], "roadmap": {"system": "physics", "id": "checkpoint"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
     "timebranch": {"requires": ["checkpoint"], "roadmap": {"system": "physics", "id": "timebranch"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
     "debrief": {"requires": ["timebranch"], "roadmap": {"system": "physics", "id": "debrief"}, "api_paths": ["engine/sim/ScenarioTimeline.h"]},
