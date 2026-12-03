@@ -12,7 +12,7 @@ import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioEmptyState,
   StudioButton, StudioField, StudioInput, StudioSelect } from '../../ui';
 import './HumanAppearancePanel.css';
 import { validateHumanLook } from '../humanLookSchema';
-const groups:Record<string,string>={skin:'Skin · tone & texture',hair:'Hair · colour & finish',
+const groups:Record<string,string>={skinGen:'Procedural skin',skin:'Skin · tone & texture',hair:'Hair · colour & finish',
   portrait:'Age and gray lock',brows:'Eyebrows',beard:'Beard',mouth:'Teeth and mouth',lashes:'Eyelashes',eyes:'Eyes · iris & sclera',cloth:'Clothing · fabric',body:'Body proportions'};
 export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot|null}) {
  const project=snapshot?.project.path ?? '';
@@ -59,8 +59,8 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
        <div className="human-look-value">
         <StudioInput id={id} type="range" min={f.min} max={f.max} step={(f.max-f.min)>10?1:.001} value={value} disabled={busy}
           onChange={e=>edit({...draft,values:{...draft.values,[f.key]:Number(e.target.value)}})}/>
-        <StudioInput aria-label={f.label+' value'} type="number" min={f.min} max={f.max} step={.01} value={Number(value.toFixed(3))} disabled={busy}
-          onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=f.min&&n<=f.max)edit({...draft,values:{...draft.values,[f.key]:n}});}}/>
+        <StudioInput aria-label={f.label+' value'} type="number" min={f.min} max={f.max} step={f.key==='skinGen.seed'?1:.01} value={Number(value.toFixed(3))} disabled={busy}
+          onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=f.min&&n<=f.max&&(f.key!=='skinGen.seed'||Number.isInteger(n)))edit({...draft,values:{...draft.values,[f.key]:n}});}}/>
        </div>
       </StudioField>;
      })}

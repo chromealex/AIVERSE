@@ -71,7 +71,7 @@ export function blendLooks(a: HumanLook, b: HumanLook, t: number, schema: HumanL
   const values: Record<string, number> = {};
   for (const f of schema) {
     const va = a.values[f.key] ?? f.initial, vb = b.values[f.key] ?? f.initial;
-    const v = f.key === 'portrait.lockGray' ? (w < .5 ? va : vb) : va + (vb - va) * w;
+    const v = (f.key === 'portrait.lockGray' || f.key === 'skinGen.seed') ? (w < .5 ? va : vb) : va + (vb - va) * w;
     if (Math.abs(v - f.initial) > 1e-6) values[f.key] = Math.min(f.max, Math.max(f.min, v));
   }
   return { ...(w < .5 ? a : b), values, materials: { ...(w < .5 ? a.materials : b.materials) } };
@@ -161,6 +161,24 @@ export function faceRegionAt(p: [number, number, number]): string | null {
 }
 
 // ---- Random character (with locked parts) and text description drafts ----
+// Walk all 65536 patterns without changing the chosen complexion or the rest of the character.
+export function nextSkinPattern(values: Record<string, number>) {
+  const seed = values['skinGen.seed'] ?? 1;
+  return { 'skinGen.seed': (seed * 25173 + 13849) & 65535, 'skinGen.amount': values['skinGen.amount'] || .65 };
+}
+
+const finishes = {
+  'Естественная': [.4, .25, .15, .45, .4],
+  'Матовая': [.32, .16, .06, .6, .12],
+  'С веснушками': [.62, .34, .95, .38, .32],
+  'Сияющая': [.3, .42, .08, .28, .78],
+} as const;
+export function skinFinish(name: keyof typeof finishes, amount: number) {
+  const [variation, flush, freckles, pores, sheen] = finishes[name];
+  return { 'skinGen.amount': amount || .65, 'skinGen.variation': variation, 'skinGen.flush': flush,
+    'skinGen.freckles': freckles, 'skinGen.pores': pores, 'skinGen.sheen': sheen };
+}
+
 export type LookPart = 'face' | 'skin' | 'eyes' | 'hair' | 'body';
 export const LOOK_PARTS: { id: LookPart; label: string }[] = [
   { id: 'face', label: 'Лицо' }, { id: 'skin', label: 'Кожа' }, { id: 'eyes', label: 'Глаза' }, { id: 'hair', label: 'Волосы' }, { id: 'body', label: 'Тело' }];
@@ -169,6 +187,7 @@ const EYE_COLOURS: [number, number, number][] = [[.176, .077, .045], [.3, .15, .
  *  ranges; locked parts keep the current values. rnd returns [0,1). */
 export function randomLook(current: Record<string, number>, locked: LookPart[], rnd: () => number = Math.random): Record<string, number> {
   const out = { ...current }; const r = (a: number, b: number) => +(a + (b - a) * rnd()).toFixed(4);
+  if (!locked.includes('skin') && current['skinGen.amount']) Object.assign(out, nextSkinPattern(current));
   if (!locked.includes('skin')) Object.assign(out, { 'skin.exposure': r(-.6, .6), 'skin.saturation': r(.85, 1.15), 'skin.redness': r(0, .35), 'skin.freckles': rnd() < .3 ? r(.2, .8) : 0 });
   if (!locked.includes('eyes')) { const c = EYE_COLOURS[Math.floor(rnd() * EYE_COLOURS.length)]; Object.assign(out, { 'eyes.irisR': c[0], 'eyes.irisG': c[1], 'eyes.irisB': c[2], 'eyes.redness': r(0, .15) }); }
   if (!locked.includes('hair')) Object.assign(out, { 'hair.melanin': r(.1, .98), 'hair.redness': rnd() < .2 ? r(.6, .95) : r(0, .25), 'hair.gray': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.gray'] ?? 0 :

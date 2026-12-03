@@ -17,6 +17,8 @@ import HumanPreviewAnimationControls from '../HumanPreviewAnimationControls';
 import HumanStudioLightingControls from '../HumanStudioLightingControls';
 import HumanSculptControls from '../HumanSculptControls';
 import HumanMakeupControls from '../HumanMakeupControls';
+import HumanPortraitPresets from '../HumanPortraitLibrary';
+import HumanSkinGenerator from '../HumanSkinGenerator';
 import HumanHairstyleControls from '../HumanHairstyleControls';
 import HumanCrowdControls from '../HumanCrowdControls';
 import HumanReferenceControls from '../HumanReferenceControls';
@@ -160,6 +162,8 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             format={v => Math.round(v) + ' лет'} onChange={v => { setAge(v); const look = { ...h.draft, values: { ...h.draft.values, ...ageLook(v, h.draft.values) } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}
             onCommit={() => { setAge(null); commit(); }}/>
         </HcCard>
+        <HumanPortraitPresets h={h} locked={locked} live={autoApply && bound}
+          toggle={part => setLocked(previous => previous.includes(part) ? previous.filter(x => x !== part) : [...previous, part])}/>
         <HcCard title="Случайный персонаж" hint="Закреплённые части не меняются">
           <div className="hc-chips">{LOOK_PARTS.map(p => <button key={p.id} type="button" className="hc-chip" aria-pressed={locked.includes(p.id)}
             title={locked.includes(p.id) ? 'Закреплено' : 'Будет меняться'}
@@ -241,6 +245,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             h.setFace(f); await h.apply(f, h.draft);
           }}/>;
       case 'skin': return <><HcHeader title="Кожа" hint="Тон, текстура и блеск кожи. Изменения применяются, когда вы отпускаете ползунок."/>
+        <HumanSkinGenerator h={h} live={autoApply && bound}/>
         <HcCard title="Тон и поверхность"><LookSliders groups={['skin']} h={h} live={autoApply && bound}/></HcCard>
         <HcCard title="Зубы и слизистая" hint="Для материалов teeth и oral"><LookSliders groups={['mouth']} h={h} live={autoApply && bound}/></HcCard></>;
       case 'eyes': return <><HcHeader title="Глаза" hint="Цвет радужки, склера и блеск. Камера приближена к лицу."/>

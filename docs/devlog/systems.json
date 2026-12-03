@@ -1209,12 +1209,12 @@
         },
         {
           "id": "vivid-skin",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
           "title": "Генератор кожи VIVID",
           "titleEn": "VIVID skin generator",
-          "text": "Создавать варианты кожи с разными оттенками, порами, веснушками и локальной пигментацией. Сохранять рисунок в пресете.",
-          "textEn": "Generate skin with adjustable tone, pores, freckles and local pigmentation. Retain the pattern in a preset."
+          "text": "Создавать варианты кожи и образы персонажей с настраиваемыми чертами лица, волосами и глазами.",
+          "textEn": "Generate skin and blend character presets with editable faces, hair and eyes."
         },
         {
           "id": "vivid-shape",

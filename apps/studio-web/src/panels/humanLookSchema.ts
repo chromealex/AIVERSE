@@ -8,6 +8,7 @@ export function validateHumanLook(value:unknown,schema:HumanLookField[]):value i
     !doc.materials||typeof doc.materials!=='object'||Array.isArray(doc.materials))return false;
  const fields=new Map(schema.map(f=>[f.key,f]));
  if(Object.entries(doc.values).some(([key,v])=>{
+  if(key==='skinGen.seed'&&!Number.isInteger(v))return true;
   const f=fields.get(key);return !f||typeof v!=='number'||!Number.isFinite(v)||v<f.min||v>f.max;
  }))return false;
  return Object.keys(doc.materials).length<=128&&Object.entries(doc.materials).every(([key,v])=>

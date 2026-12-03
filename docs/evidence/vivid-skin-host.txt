@@ -1,0 +1,17 @@
+2026-12-03/04 · feature/medical_sdk · Mac Apple M3 Ultra · WKWebView and Metal
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_human_appearance_tests aiverse_vivid_face_shape_tests aiverse_vivid_human_wardrobe_tests aiverse_studio_session_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+Build on KINGSTON. Native appearance CTest 1/1 in 1.59 seconds, including repeat CPU bake, full makeup, alpha and invalid seeds.
+Standalone aiversemcp portrait_mcp.py passed, including seed 173 and fractional seed rollback.
+UI build initially failed on macOS because TS and TSX module names differed only by case.
+Renamed the panel to HumanPortraitLibrary, rebuilt and passed 327/327 web tests.
+Local project-supplied Ada model. Original v1 profile PatientQA_1796323114558. No source GLB distributed.
+Native tests/vividSkin.tsx save/read/apply, tab layout, live New pattern, six captures.
+PASS SkinQA_1796331286503_0..5. Repeated with ten swatches and spacing checks.
+PASS SkinQA_1796331677298_0..5, 65 Metal pipelines with zero failures.
+Native tests/vividLibrary.tsx selected seven regions and clicked all fourteen portraits, checked applied face, skin, iris, hair, saved and captured.
+PASS LibraryQA_1796331445543_0..13, 181 Metal pipelines with zero failures.
+Visible shoulder clipping in Ren (11) was removed by changing the global height edit to a local chin adjustment.
+PASS LibraryQA_1796331644857_11, separately inspected corrected portrait.
+Observed slow frames during library switching in debug, including 5111.4 ms (main.gbufferModels 3333.6 ms) and 4403.5 ms. No real-time claim.
+Site initially rejected the published lift-cabin HTML digest. Used exact HEAD HTML blobs for lift-cabin and ui-model-view and published binaries, all validated against site manifest. 9 locales, 747 pages, 132 entries, 294 media. Localized plugin pages passed.
+One source model, fixed haircut and lighting. No calibration, hardware parity or other platform acceptance.

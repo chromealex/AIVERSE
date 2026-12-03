@@ -2141,3 +2141,7 @@ See [Character Creator](vivid-creator.md). HumanAppearance v1 adds independent s
 ## Creator 10.4 · imported identity
 
 HumanFaceShape applies 22 bind-frame controls and sculpt landmarks to the selected meshes and their LODs. HumanMaterials::applyHumanBody adds three independent depth bands to the pose copy. HumanLookPreset reads legacy appearance v1 and version 2 model-bound documents. Studio and human_look_* share validation. See [Creator](vivid-creator.md) for orientation and limits.
+
+## VIVID skin generator
+
+HumanAppearance.skinGen fields opt in to seeded pigment, flush, pore and freckle layers on imported skin materials. All look state lives in the existing appearance recipe. The material graph and CPU bake share UV operations and a bounded 192-node layered budget. Seed is an integer from 0 to 65535. Disabled recipes retain the original skin path. The shader and CPU noise implementations may differ numerically across hardware. See [Creator](vivid-creator.md).

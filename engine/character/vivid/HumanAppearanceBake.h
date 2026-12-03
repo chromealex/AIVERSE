@@ -19,12 +19,12 @@ struct BakeGraph {
    if(i.op==Constant)for(int k=0;k<4;++k)i.value[k]=float(n["value"].isNumber()?n["value"].toDouble():n["value"][size_t(k)].toDouble());
    ids.emplace(n.getStr("id"),int(code.size()));code.push_back(i);
   }
-  if(code.empty()||code.size()>128)throw std::runtime_error("Appearance bake DAG budget");
+  if(code.empty()||code.size()>192)throw std::runtime_error("Appearance bake DAG budget");
   output=ids.at(graph["outputs"].getStr("color"));
  }
  static float fract(float x){return x-std::floor(x);}
  Pixel evaluate(Pixel input,float u,float v) const {
-  std::array<Pixel,128> values{};
+  std::array<Pixel,192> values{};
   for(size_t idx=0;idx<code.size();++idx) {
    const auto& i=code[idx];const auto a=values[i.a],b=values[i.b],c=values[i.c];Pixel r{};
    float scalar=0;

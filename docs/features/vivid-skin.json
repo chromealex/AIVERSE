@@ -3,7 +3,9 @@
   "id": "vivid-skin",
   "owner": "vivid",
   "changed_paths": [
-    "engine/character/vivid/HumanAppearance.h"
+    "engine/character/vivid/HumanAppearance.h",
+    "apps/studio-web/src/panels/humanPortraitPresets.ts",
+    "apps/studio-web/src/panels/HumanPortraitLibrary.tsx"
   ],
   "traits": {
     "editable": true,

@@ -24,6 +24,44 @@ namespace {
 void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
+    {
+        HumanAppearance skin;
+        skin.materials["Face"]="skin";
+        auto pixels=[](const HumanAppearance& recipe) {
+            render::Model model;model.materials.resize(1);
+            auto& m=model.materials[0];m.name="Face";m.baseColor={1,1,1,.5f};
+            bakeHumanAppearance(model,recipe,64);
+            return model.images.back().rgba;
+        };
+        const auto original=pixels(skin);
+        skin.values["skinGen.seed"]=65535;
+        expect(original==pixels(skin),"inactive skin generator changed legacy pixels");
+        skin.values["skinGen.amount"]=1;skin.values["skinGen.freckles"]=.9f;
+        const auto a=pixels(skin);
+        expect(a!=original && a==pixels(HumanAppearance::fromJson(skin.toJson())),"skin bake round trip");
+        skin.values["skinGen.seed"]=0;
+        const auto b=pixels(skin);
+        int changed=0;
+        for(size_t i=0;i<a.size();i+=4) {
+            expect(a[i+3]==128 && b[i+3]==128,"generated skin changed alpha");
+            changed+=a[i]!=b[i];
+        }
+        expect(changed>2000,"seed does not change pigmentation");
+        skin.values["skinGen.tone"]=1;
+        const auto dark=pixels(skin);
+        expect(dark[0]<b[0],"pigment depth has no effect");
+        for(auto k:{"makeup.lips","makeup.shadow","makeup.blush","makeup.stubble"})skin.values[k]=.7f;
+        expect(pixels(skin)!=dark,"makeup missing from generated skin");
+        render::Model m;m.materials.resize(1);m.materials[0].name="Face";m.materials[0].baseTex=0;
+        applyHumanAppearance(m,skin);
+        expect(m.materials[0].shaderGraph->nodes<=192 && m.materials[0].baseTex==0,"layered skin graph");
+        for(float seed:{-.1f,.5f,65536.f}) {
+            skin.values["skinGen.seed"]=seed;
+            bool invalid=false;
+            try{(void)HumanAppearance::fromJson(skin.toJson());}catch(const std::invalid_argument&){invalid=true;}
+            expect(invalid,"invalid seed accepted");
+        }
+    }
     // The offline appearance baker must not consume a live procedural
     // binding even when its CPU pixels and current generation are valid.
     {

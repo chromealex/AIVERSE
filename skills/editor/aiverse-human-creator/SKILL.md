@@ -126,3 +126,18 @@ Example face for an asset whose head mesh is named Head
 human_look_get returns look and, for bound presets, modelGuid and face. Use base to keep the
 sculpt when editing materials. Preserve the source GUID and avoid applying a sculpt to a baked
 copy. Legacy looks leave the face unchanged. Studio saves a neutral bound face as null.
+
+## Generated skin on an imported model
+
+Read human_look_schema and check skinGen.amount exists. Start with a saved base that already
+maps each skin material to skin. Use human_look_save with a new name and values such as
+```json
+{"name":"AdaFreckles","base":"Ada","values":{"skinGen.amount":0.72,"skinGen.seed":173,"skinGen.tone":0.59,"skinGen.warmth":0.16,"skinGen.variation":0.62,"skinGen.flush":0.34,"skinGen.freckles":0.95,"skinGen.pores":0.38,"skinGen.sheen":0.32}}
+```
+Read back with human_look_get. Keep seed integral in 0..65535. Set amount to zero to bypass the
+layer. Source UVs determine the layout. The brush, model binding and hairstyle remain intact.
+
+For complete fictional portraits use the named entries in apps/studio-web/src/panels/humanPortraitPresets.ts.
+Use the data for the requested character, preserve locks and the source meshes and landmarks.
+Save the combined face and values with human_look_save and modelGuid. Region labels only organize
+the library. Do not infer an individual's appearance from a region.

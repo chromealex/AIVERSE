@@ -15,6 +15,12 @@ inline constexpr AppearanceField appearanceFields[]={
  {"portrait.age","Appearance age",18,85,34},{"portrait.lockGray","Keep manual gray",0,1,0},
  {"brows.melanin","Brow pigment",0,1,.65f},{"brows.gray","Gray brows",0,1,0},{"brows.coverage","Brow density",0,1.5f,1},
  {"beard.melanin","Beard pigment",0,1,.72f},{"beard.gray","Gray beard",0,1,0},{"beard.coverage","Beard density",0,1.5f,1},
+ // Optional procedural layer. A zero amount keeps legacy graphs identical.
+ {"skinGen.amount","Generated skin mix",0,1,0},{"skinGen.seed","Skin pattern",0,65535,1},
+ {"skinGen.tone","Pigment depth",0,1,.52f},{"skinGen.warmth","Undertone",-1,1,0},
+ {"skinGen.variation","Pigment variation",0,1,.4f},{"skinGen.flush","Local flush",0,1,.25f},
+ {"skinGen.freckles","Generated freckles",0,1,.15f},{"skinGen.pores","Generated pores",0,1,.45f},
+ {"skinGen.sheen","Surface sheen",0,1,.4f},
  {"skin.wrinkles","Fine crease contrast",0,1,0},
  {"mouth.enamel","Enamel brightness",.35f,1.2f,.9f},{"mouth.wetness","Tongue and gum moisture",0,1,.5f},
  {"eyes.scleraDetail","Sclera texture detail",0,1,.35f},
@@ -119,6 +125,8 @@ struct HumanAppearance {
    // Compared in float: the bounds are float literals (JSON 0.2 is 0.2f, not below it).
    if(f==std::end(appearanceFields)||!v.isNumber()||!std::isfinite(v.toDouble())||float(v.toDouble())<f->min||float(v.toDouble())>f->max)
     throw std::invalid_argument("Invalid appearance control: "+k);
+   if(k=="skinGen.seed" && std::floor(v.toDouble())!=v.toDouble())
+    throw std::invalid_argument("Skin pattern must be an integer");
    a.values.emplace(k,float(v.toDouble()));
   }
   for(const auto& [k,v]:j["materials"].members()) {

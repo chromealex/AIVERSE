@@ -149,3 +149,19 @@
     height: clamp(350px, 64vh, 720px);
   }
 }
+
+.studio-panel-human_creator .hc-skin-tones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26px, 1fr));
+  gap: 8px;
+}
+.studio-panel-human_creator .hc-skin-tones button {
+  min-height: 28px;
+  border-radius: var(--au-radius-sm);
+  border: 1px solid var(--au-line);
+  cursor: pointer;
+}
+.studio-panel-human_creator .hc-skin-tones button[aria-pressed=true] {
+  outline: 2px solid var(--au-accent);
+  outline-offset: 2px;
+}

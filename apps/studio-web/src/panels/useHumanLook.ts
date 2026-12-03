@@ -63,11 +63,14 @@ export function useHumanLook(project: string) {
     try { await action(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
   }, []);
   // Presets are discrete history steps even immediately after a slider drag.
+  const editPreset = (next: Snapshot) => {
+    lastRecord.current = 0; record(); lastRecord.current = 0;
+    setDraft(next.look); setFace(next.face);
+  };
   const loadPreset = async (name: string) => {
     const saved = await invoke('studio.humanAppearanceLoad', { name });
     const next = { look: saved.look, face: presetFace(saved, guid, face) };
-    lastRecord.current = 0; record(); lastRecord.current = 0;
-    setDraft(next.look); setFace(next.face); setStatus('Загружен пресет ' + name);
+    editPreset(next); setStatus('Загружен пресет ' + name);
     return next;
   };
   const savePreset = (name: string) => invoke('studio.humanAppearanceSave',
@@ -129,7 +132,7 @@ export function useHumanLook(project: string) {
     if (event === 'human.sculpt' && (payload as { hit?: boolean } | null)?.hit) { record(); void refresh().catch(() => {}); }
   }), [refresh, record]);
 
-  return { info, setInfo, face, setFace, draft, setDraft, edit, guid, setGuid: selectModel, savePreset, loadPreset, saved, setSaved, busy, error, setError,
+  return { info, setInfo, face, setFace, draft, setDraft, edit, guid, setGuid: selectModel, savePreset, loadPreset, editPreset, saved, setSaved, busy, error, setError,
     status, setStatus, undo, redo, undoLook, redoLook, run, loadAsset, apply, live, refresh, editFace };
 }
 export type HumanLookState = ReturnType<typeof useHumanLook>;

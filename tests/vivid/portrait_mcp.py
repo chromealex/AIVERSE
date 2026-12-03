@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     guid = "abcdef0123456789abcdef0123456789"
     look = dict(name="Portrait", hairstyle=guid, materials={"Eyebrows__coverage_core": "hair",
                 "Top": "hair", "Beard": "hair", "Incisors": "teeth", "Tongue": "oral"},
-                values={"portrait.age": 34, "portrait.lockGray": 1, "hair.gray": .7518,
+                values={"skinGen.seed": 173, "skinGen.amount": .75, "skinGen.tone": .54, "portrait.age": 34, "portrait.lockGray": 1, "hair.gray": .7518,
                         "brows.gray": .05, "beard.gray": .1, "skin.wrinkles": .4,
                         "eyes.scleraDetail": .3, "mouth.wetness": .6})
     face = dict(version=1, meshes=["Head"], values={"noseTip": .02, "chinWidth": -.08},
@@ -23,7 +23,9 @@ with tempfile.TemporaryDirectory() as tmp:
              ("human_look_save", dict(look, overwrite=True, hairstyle="../bad")),
              ("human_look_get", {"name": "Portrait"}), ("human_look_save", shaped),
              ("human_look_save", dict(shaped, overwrite=True, face=dict(face, values={"noseTip": .2}))),
-             ("human_look_get", {"name":"Sculpt"}), ("human_look_save", dict(name="Copy", base="Sculpt"))]
+             ("human_look_get", {"name":"Sculpt"}), ("human_look_save", dict(name="Copy", base="Sculpt")),
+             ("human_look_save", dict(look, overwrite=True, values={"skinGen.seed": 3.5})),
+             ("human_look_get", {"name":"Portrait"})]
     messages = [("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
                                 "clientInfo": {"name": "portrait", "version": "1"}}), ("tools/list", {})]
     messages += [("tools/call", {"name": name, "arguments": args}) for name, args in calls]
@@ -42,7 +44,9 @@ with tempfile.TemporaryDirectory() as tmp:
     for i in [6,8,9]:
         assert payload(i)["face"] == face and payload(i)["modelGuid"] == guid
         assert abs(payload(i)["look"]["values"]["body.hipDepth"]-1.1)<.00001
+    assert "error" in replies[10] or replies[10]["result"]["isError"]
     saved = payload(5)["look"]
+    assert payload(11)["look"] == saved
     assert saved == payload(3)["look"] and saved["hairstyle"] == guid
     assert saved["materials"]["Eyebrows__coverage_core"] == "brows" and saved["materials"]["Beard"] == "beard"
     for key, value in look["values"].items():

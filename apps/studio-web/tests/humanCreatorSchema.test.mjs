@@ -125,3 +125,57 @@ test('local blending applies only the chosen zone, including neutral weights',()
    {chinWidth:.12,browHeight:.04,noseBridge:.03});
  assert.equal(before.noseTip,.02);
 });
+
+import * as skin from '../src/panels/humanCreatorSchema.ts';
+test('skin variants retain complexion and do not repeat before wrapping',()=>{
+ const values={'skinGen.seed':0,'skinGen.amount':.37,'skinGen.tone':.6};
+ const seen=new Set();
+ for(let i=0;i<65536;i++){
+   const patch=skin.nextSkinPattern(values);
+   assert.equal(patch['skinGen.amount'],.37);
+   assert.equal(patch['skinGen.tone'],undefined);
+   values['skinGen.seed']=patch['skinGen.seed'];
+   seen.add(values['skinGen.seed']);
+ }
+ assert.equal(seen.size,65536);
+ assert.equal(values['skinGen.seed'],0);
+ assert.equal(skin.skinFinish('Матовая',0)['skinGen.amount'],.65);
+ assert.equal(skin.skinFinish('С веснушками',.9)['skinGen.seed'],undefined);
+ assert.equal(skin.randomLook(values,['skin'])['skinGen.seed'],0);
+});
+test('blending two skin patterns chooses a discrete seed',()=>{
+ const a={values:{'skinGen.seed':7},materials:{}},b={values:{'skinGen.seed':18},materials:{}};
+ const fields=[{key:'skinGen.seed',initial:1,min:0,max:65535}];
+ assert.equal(skin.blendLooks(a,b,.49,fields).values['skinGen.seed'],7);
+ assert.equal(skin.blendLooks(a,b,.51,fields).values['skinGen.seed'],18);
+});
+
+import {portraits,blendPortrait} from '../src/panels/humanPortraitPresets.ts';
+test('portrait library keeps sculpt, age, body and model links and respects independent locks',()=>{
+ const look={version:1,materials:{Face:'skin'},hairstyle:'abc',values:{'portrait.age':61,'body.height':1.1,'skinGen.seed':77,'hair.gray':.5}};
+ const face={version:1,meshes:['Head'],landmarks:[{}],values:{jawWidth:.02}};
+ assert.equal(new Set(portraits.map(p=>p.name)).size,14);
+ assert.equal(new Set(portraits.map(p=>p.region)).size,7);
+ for(const p of portraits){
+   const schema=Object.keys({...p.skin,...p.hair,...p.iris}).map(key=>({key,initial:0}));
+   const faceSchema=Object.keys({...face.values,...p.face}).map(key=>({key,min:-1,max:1}));
+   const info={schema,faceSchema};
+   const full=blendPortrait(p,look,face,info,[],1);
+   assert.deepEqual(full.face.values,p.face);
+   assert.equal(full.face.landmarks,face.landmarks);
+   assert.equal(full.look.hairstyle,look.hairstyle);
+   assert.equal(full.look.values['body.height'],1.1);
+   assert.equal(full.look.values['portrait.age'],61);
+   assert.equal(full.look.values['hair.gray'],.5);
+   assert.equal(full.look.values['eyes.irisB'],p.iris['eyes.irisB']);
+   assert.equal(full.look.values['hair.melanin'],p.hair['hair.melanin']);
+   assert.equal(blendPortrait(p,look,face,info,[],.4).look.values['skinGen.seed'],77);
+   for(const [part,patch] of [['skin',p.skin],['eyes',p.iris],['hair',p.hair]]){
+     const locked=blendPortrait(p,look,face,info,[part],1);
+     for(const k of Object.keys(patch))assert.equal(locked.look.values[k],look.values[k]);
+   }
+   assert.equal(blendPortrait(p,look,null,info,['face'],1).face,null);
+   assert.throws(()=>blendPortrait(p,look,null,info,[],1));
+   assert.throws(()=>blendPortrait(p,look,face,info,[],NaN));
+ }
+});

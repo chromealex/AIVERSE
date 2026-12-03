@@ -39,7 +39,7 @@ struct Nodes {
         list.push(std::move(item));
         return name;
     }
-    // Identical constants share one node (graphs are capped at 128 nodes).
+    // Identical constants share one node. Layered makeup may use the material extension.
     std::map<std::string,std::string> constants;
     std::string cached(Json value) {
         const auto key=value.dump();
@@ -63,6 +63,7 @@ struct Nodes {
         bool high=false) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
+        if(list.size()>128)graph.set("nodeBudget",Json::number(int64_t(192)));
         graph.set("nodes",std::move(list));
         if(high)graph.set("minQuality",Json::string("high"));
         auto outs=Json::object();
@@ -450,11 +451,42 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 color=add(mul(sub(color,c(.18f)),c(value("skin.contrast")+.08f*value("skin.wrinkles"))),c(.18f));
                 color=mul(color,rgb("skin.tintR","skin.tintG","skin.tintB"));
                 color=mul(color,g.color({1.f+value("skin.redness")*.4f,1.f-value("skin.redness")*.18f,1.f-value("skin.redness")*.2f}));
-                const auto noise=g.scalarOp("gradientNoise",mul(uv,c(value("skin.freckleScale"))));
-                const auto freckles=smooth(1.f-value("skin.freckleDensity")*.45f,1.f,noise);
-                color=mul(color,sub(c(1),mul(freckles,c(value("skin.freckles")*value("skin.freckleTone")))));
-                const auto pores=g.scalarOp("gradientNoise",mul(uv,c(value("skin.poreScale"))));
-                color=mul(color,add(c(1),mul(sub(pores,c(.5f)),c(.12f*value("skin.pores")))));
+                const float amount=value("skinGen.amount");
+                auto skinDetail=[&](std::string base,const std::string& coords,float gain,float density,float poreGain) {
+                    const auto noise=g.scalarOp("gradientNoise",mul(coords,c(value("skin.freckleScale"))));
+                    const auto freckles=smooth(1.f-density*.45f,1.f,noise);
+                    base=mul(base,sub(c(1),mul(freckles,c(gain))));
+                    const auto pores=g.scalarOp("gradientNoise",mul(coords,c(value("skin.poreScale"))));
+                    return mul(base,add(c(1),mul(sub(pores,c(.5f)),c(poreGain))));
+                };
+                const auto original=skinDetail(color,uv,value("skin.freckles")*value("skin.freckleTone"),
+                                               value("skin.freckleDensity"),.12f*value("skin.pores"));
+                if(amount>0) {
+                    // Integer mixing happens once per recipe. Only the resulting UV offset
+                    // enters the material graph, shared between live shading and the baker.
+                    uint32_t bits=uint32_t(value("skinGen.seed"))+0x9e3779b9u;
+                    bits^=bits>>16;bits*=0x7feb352du;bits^=bits>>15;bits*=0x846ca68bu;bits^=bits>>16;
+                    const auto shifted=add(uv,g.vec(float(bits&65535u)/65536.f,float(bits>>16)/65536.f,0,0));
+                    const float depth=value("skinGen.tone"),warm=value("skinGen.warmth");
+                    const auto pigment=g.color({.74f*std::exp(-2.38f*depth)*(1+.09f*warm),
+                                                .47f*std::exp(-2.82f*depth)*(1+.025f*warm),
+                                                .36f*std::exp(-2.93f*depth)*(1-.16f*warm)});
+                    // Preserve painted shading and features, including lips and brows.
+                    // Flat materials can generate a base without an authored colour map.
+                    auto generated=pigment;
+                    if(m.baseTex>=0)generated=mul(pigment,add(c(.58f),mul(color,c(2.f))));
+                    auto pattern=[&](float scale){
+                        return sub(g.scalarOp("gradientNoise",mul(shifted,c(scale))),c(.5f));
+                    };
+                    const auto broad=add(pattern(7.f),mul(pattern(29.f),c(.45f)));
+                    generated=mul(generated,add(c(1),mul(broad,c(.75f*value("skinGen.variation")))));
+                    const float flush=value("skinGen.flush");
+                    generated=mul(generated,add(c(1),mul(pattern(14.f),g.color({.48f*flush,-.35f*flush,-.32f*flush}))));
+                    const float spots=value("skinGen.freckles");
+                    generated=skinDetail(generated,shifted,.83f*spots,.48f+.47f*spots,.32f*value("skinGen.pores"));
+                    color=mix(original,generated,c(amount));
+                    rough=std::lerp(rough,.78f-.41f*value("skinGen.sheen"),amount);
+                } else color=original;
                 // Makeup layers: soft UV ellipses (mask 1 inside, 0 outside).
                 auto ellipse=[&](float u,float v,float w,float h){
                     const auto d=g.scalarOp("length3",mul(sub(uv,g.vec(u,v,0,1)),g.vec(1.f/w,1.f/h,0,0)));
