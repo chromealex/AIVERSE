@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 216" width="1100" height="216" fill="#141210">
+  <title>AIVERSE ENGINE</title>
+  <g transform="translate(95 119) scale(.392)">
+    <polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(0)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/>
+    <polygon fill="#E9C3A4" points="0,-78 78,0 0,78 -78,0"/>
+  </g>
+  <g transform="translate(248 18) scale(1.15)">
+    <path transform="translate(0 0)" d="M0 100 48 0H80L128 100H97L87.4 80H49L59.56 58H76.84L64 31.25 31 100Z"/>
+    <path transform="translate(134 0)" d="M0 0H27V100H0Z"/>
+    <path transform="translate(167 0)" d="M0 0H31L64 68.75 97 0H128L80 100H48Z"/>
+    <path transform="translate(301 0)" d="M0 0H102L91.44 22H10.56ZM18.72 39H84L73.44 61H18.72L24 50ZM10.56 78H102L91.44 100H0Z"/>
+    <path transform="translate(410 0)" d="M0 100V0H62C87 0 100 12 100 32Q100 57 75 63L106 100H72L34 44H59Q73 44 73 33Q73 22 59 22H27V100Z"/>
+    <path transform="translate(520 0)" d="M105 31H76Q74 17 51 17C37 17 30 21 30 27C30 43 107 23 107 68C107 92 87 104 54 104Q3 104 0 68H30Q32 83 55 83C70 83 78 79 78 72C78 55 1 76 1 31C1 9 21 -4 52 -4Q101 -4 105 31Z"/>
+    <path transform="translate(632 0)" d="M0 0H102L91.44 22H10.56ZM18.72 39H84L73.44 61H18.72L24 50ZM10.56 78H102L91.44 100H0Z"/>
+  </g>
+  <g transform="translate(251 162)"><g fill="none" stroke="#91532f" stroke-width="5.4" stroke-linecap="square"><path d="M29 0H0V36H29M0 18H24" transform="translate(0 0)"/><path d="M0 36V0H1L30 36H31V0" transform="translate(52 0)"/><path d="M34 7C30 1 25 -1 18 -1C7 -1 0 7 0 18C0 29 7 37 18 37C25 37 31 34 34 31V19H19" transform="translate(106 0)"/><path d="M0 0V36" transform="translate(166 0)"/><path d="M0 36V0H1L30 36H31V0" transform="translate(192 0)"/><path d="M29 0H0V36H29M0 18H24" transform="translate(246 0)"/></g></g>
+</svg>
