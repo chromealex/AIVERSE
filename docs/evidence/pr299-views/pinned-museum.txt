@@ -1,0 +1,3 @@
+Verified 80 pinned museum assets against origin/gh-pages
+chromium cold 117010 ms 1280 800 { bytes: 156929657, parts: 31, startupBytes: 148638891 }
+chromium repeat 62712 ms 1280 800 { bytes: 600, parts: 31, startupBytes: 0 }
