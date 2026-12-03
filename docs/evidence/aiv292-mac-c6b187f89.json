@@ -1,0 +1,11 @@
+{
+  "sha": "c6b187f8945b6bdb2fe73ca20b5375c8bbc068aa",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nexport B=/Volumes/KINGSTON/AIVERSE-builds/aiv292\n./run-tests.sh --quick --build-dir \"$B/all-tests\" --jobs 20 --ctest-jobs 4 >\"$B/final-quick.log\" 2>&1 || { tail -40 \"$B/final-quick.log\"; exit 1; }\nhead -1 \"$B/final-quick.log\"\ngrep -E \"Test +#[0-9]+: (macro_|android_gpu_exit|geometry_clipmap|terraweave_arbor|museum_|physis_snow|aiverse_tests |strata_portable)|tests passed|Test time|\\(Skipped\\)|^PASS \" \"$B/final-quick.log\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiv292-mac-c6b187f89.log.txt",
+  "sha256": "78f8f8048084faef4132e385754f12f26a3e797904cec2a73ce911d16cf8aaff"
+}

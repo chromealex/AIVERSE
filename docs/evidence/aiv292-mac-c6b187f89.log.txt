@@ -1,0 +1,39 @@
+AIVERSE tests | commit=c6b187f89 | build=/Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests | report=/Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests/test-reports/20261203-155948-18315
+PASS configure
+PASS build
+ 83/629 Test #230: geometry_clipmap ................................   Passed    7.31 sec
+126/629 Test #402: physis_snow_contact_model .......................   Passed    5.88 sec
+128/629 Test  #36: macro_analytic ..................................   Passed    4.88 sec
+131/629 Test #234: geometry_clipmap_masked .........................   Passed    6.01 sec
+134/629 Test #404: physis_snow_native_policy .......................   Passed    3.45 sec
+138/629 Test #456: terraweave_arbor ................................   Passed    2.63 sec
+178/629 Test #312: strata_portable .................................   Passed    2.04 sec
+217/629 Test  #35: macro_appearance_shaders ........................   Passed    3.84 sec
+235/629 Test #398: physis_snowpack_model ...........................   Passed    1.95 sec
+250/629 Test  #32: macro_virtual_points ............................   Passed    0.30 sec
+256/629 Test #397: physis_snowpack .................................   Passed    1.05 sec
+276/629 Test  #31: macro_scene .....................................   Passed    0.27 sec
+277/629 Test #403: physis_snow_contacts ............................   Passed    0.83 sec
+336/629 Test  #33: macro_screen ....................................   Passed    0.50 sec
+339/629 Test #106: museum_range_content ............................   Passed    0.74 sec
+345/629 Test  #34: macro_appearance ................................   Passed    0.28 sec
+387/629 Test #232: geometry_clipmap_gpu_contract ...................   Passed    8.12 sec
+395/629 Test  #37: macro_gpu_screen ................................   Passed    0.97 sec
+411/629 Test  #29: macro_review_ground .............................   Passed    1.01 sec
+415/629 Test  #27: macro_reference .................................   Passed    0.68 sec
+580/629 Test #233: geometry_clipmap_coverage .......................   Passed    1.24 sec
+592/629 Test #231: geometry_clipmap_height .........................   Passed    1.65 sec
+595/629 Test  #28: macro_material ..................................   Passed    8.76 sec
+617/629 Test  #30: macro_frustum_estimate ..........................   Passed    0.24 sec
+618/629 Test #382: android_gpu_exit ................................   Passed    0.27 sec
+619/629 Test #104: museum_range_assets .............................***Skipped   1.94 sec
+626/629 Test #142: aiverse_tests ...................................   Passed  1668.80 sec
+100% tests passed, 0 tests failed out of 629
+Total Test time (real) = 1894.67 sec
+	104 - museum_range_assets (Skipped)
+	386 - material_technique_frame (Skipped)
+	387 - model_triplanar_frame (Skipped)
+	388 - prisma_compositor_metal (Skipped)
+	389 - quake3_bsp_frame (Skipped)
+	390 - lens_metal_frame (Skipped)
+PASS ctest
