@@ -2002,6 +2002,9 @@
     },
     {
       "id": "physics",
+      "roadmap": [
+        {"id": "physical-units", "status": "in-progress", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "target": null}
+      ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",
       "doc": "docs/physics.md",
