@@ -24,6 +24,7 @@
     "docs/LumaWeaveMobileHybridAoIntegrationGate.md",
     "docs/LumaWeaveMobileHybridAoNativeOpaque.md",
     "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
     "docs/agent-handoffs/lightbake-public-docs-2026-12-03.md",
     "docs/agents/feature-policy.json",
     "docs/camera-system.md",
@@ -55,6 +56,8 @@
     "docs/es/overview.md",
     "docs/evidence/lightbake-extensions-20261203.json",
     "docs/evidence/lightbake-extensions-20261203.log.txt",
+    "docs/evidence/lightbake-planets-20261203.json",
+    "docs/evidence/lightbake-planets-20261203.log.txt",
     "docs/features/lightbake-extensions.json",
     "docs/fr/engine-import.md",
     "docs/fr/overview.md",
@@ -201,10 +204,10 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Web tests and build passed. Native interactive bake and display validation pending.",
+      "note": "Native Metal bake, directional mask reload, receiver selection and frame comparison passed. Interactive panel and streamed globe validation remain open.",
       "evidence": [
-        "apps/studio-web/src/panels/LightBakePanel.tsx",
-        "apps/studio-native/StudioScene.cpp"
+        "apps/studio-native/tests/StudioMetalLightingTests.mm",
+        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
       ]
     },
     "inspector": {
@@ -261,17 +264,19 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Previous stage results recorded in its handoff. Recording updated target results after compilation.",
+      "status": "pass",
+      "note": "Four focused CTests passed including native Studio Metal and planet geometry. Evidence replay covers CPU, shader compilation and geometry.",
       "evidence": [
-        "docs/evidence/lightbake-extensions-20261203.json"
+        "docs/evidence/lightbake-planets-20261203.json",
+        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Recorded implementation head, results, compatibility and follow-up.",
       "evidence": [
-        "docs/agent-handoffs/lightbake-extensions-2026-12-03.md"
+        "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md"
       ]
     },
     "documentation": {
@@ -310,5 +315,7 @@
       "studio.lightBakeDisplay"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/lightbake-planets-20261203.json"
+  ]
 }
