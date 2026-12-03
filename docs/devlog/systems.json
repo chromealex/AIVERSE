@@ -3654,6 +3654,9 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
+          "id": "studio-plugin-manager", "status": "planned", "title": "Менеджер плагинов Studio", "titleEn": "Studio Plugin Manager", "target": null
+        },
+        {
           "id": "medical-sdk-plugin", "status": "done", "title": "Отдельная установка Medical SDK", "titleEn": "Optional Medical SDK installation", "date": "2026-12-03"
         },
         {
