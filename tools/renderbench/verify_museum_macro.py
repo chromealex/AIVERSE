@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from museum_macro import bind_scene, vertex_array
+from museum_macro import bind_scene, planter_descent_scene, vertex_array
 
 
 def verify_ribbons(doc, path, primitive):
@@ -25,7 +25,12 @@ def verify_ribbons(doc, path, primitive):
     if fine:
         rows = np.flatnonzero(uv[:, 0] == 0)
         assert np.all(uv[rows+1, 0] == .5) and np.all(uv[rows+2, 0] == 1)
-        assert np.allclose(points[rows+1], .5*(points[rows]+points[rows+2]), atol=1e-6)
+        assert primitive["extras"]["rolledSheath"]
+        upper = rows[points[rows+1, 1] >= .312]
+        assert np.allclose(points[upper+1], .5*(points[upper]+points[upper+2]), atol=1e-6)
+        curl = .5*(points[roots]+points[roots+2])-points[roots+1]
+        assert np.all(np.sum(curl*normals[roots+1], axis=1) > 0)
+        assert np.max(np.linalg.norm(points[roots]-points[roots+2],axis=1)) < .00185
         assert np.all(uv[rows+3, 1] > uv[rows, 1])
     assert np.all(points[roots, 1] < points[roots+stride, 1])
     assert np.max(np.linalg.norm(points[roots]-points[roots+stride-1], axis=1)) < .0041
@@ -63,6 +68,20 @@ def verify(scene, captures):
     assets = Path(__file__).resolve().parents[2] / "demos/museum/macro"
     bind_scene(scene, recipe, assets)
     assert before == digest(), "packaged material binding was incomplete"
+    # Both sides of the repeating blade chart carry a thin, pale margin.
+    # Check the actual shipped channels instead of just their filenames.
+    from PIL import ImageStat
+    for channel, component in (("albedo", 1), ("thickness", 0)):
+        with Image.open(assets / f"specimens/grass_{channel}.png") as chart:
+            assert chart.size == (512, 512)
+            def mean(left, right):
+                return ImageStat.Stat(chart.crop((left, 0, right, 512))).mean[component]
+            interior = mean(30, 230)
+            for rim in (mean(0, 3), mean(509, 512)):
+                if channel == "albedo":
+                    assert rim > interior + 30
+                else:
+                    assert 0 < rim < .65 * interior
     counts = Counter()
     for path in models:
         doc = json.loads(path.read_bytes())
@@ -124,6 +143,33 @@ def verify(scene, captures):
     layer, = [m for m in recipe["models"] if m.get("id") == "macro-soil-relief"]
     grid = layer["detailGrid"]
     assert grid["grouped"] and len(soil["nodes"]) == 10
+    # The camera crosses a 4 cm grid boundary at 17 s. The capture must
+    # retain the same chart origin and leave the interactive scene intact.
+    landing = {"eye": [-3.455, .3045, .731], "target": [-3.448, .301, .730]}
+    tour = {"shots": [{"to": landing}]}
+    original = json.dumps(recipe)
+    take = planter_descent_scene(recipe, tour)
+    assert original == json.dumps(recipe)
+    fixed, = [m for m in take["models"] if m.get("id") == "macro-soil-relief"]
+    assert fixed["detailGrid"]["fixedOrigin"] and not grid.get("fixedOrigin")
+    assert (take["width"], take["height"]) == (2560, 1440)
+    assert take["macroShadowRadius"] == take["macroShadowMinRadius"] == .65
+    assert take["look"]["shadowSoftness"] == .012
+    types = [e["type"] for e in take["postfx"]["effects"]]
+    assert types.count("temporalResolve") == types.count("smaa") == 1 and types[-1] == "smaa"
+    assert planter_descent_scene(take, tour) == take
+    assert fixed["detailGrid"]["grouped"] and fixed["path"] == layer["path"]
+    assert take["near"] == .0025 and fixed["translation"] == [-3.462, .3, .74]
+    for i in (0, 2):
+        repeats = (fixed["translation"][i]-layer["translation"][i])/grid["step"]
+        assert abs(repeats-round(repeats)) < 1e-6
+    landing["eye"][1] = .301
+    try:
+        planter_descent_scene(recipe, tour)
+    except ValueError as error:
+        assert "clearance" in str(error)
+    else:
+        raise AssertionError("descent with a clipped landing was accepted")
     assert [m["extras"]["aiverseMacro"]["maxDetail"] for m in soil["materials"]] == [3, 2]
     assert grid["radius"] == 4.3 and grid["center"] == [0., 0.]
     assert profile["tileMetres"] == [grid["step"]]*2

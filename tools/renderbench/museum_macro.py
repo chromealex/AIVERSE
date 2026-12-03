@@ -269,6 +269,26 @@ def refine_blade_fibres(doc, path, primitive):
 
         xyz, n, color = map(sample, (points, normals, pigment))
         n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-8)
+        # Roll the margins around the midrib over the last centimetre.
+        # Use height above the planter, not stretched UV distance. The
+        # centreline, buried seed, arc length and all upper rows stay put.
+        blades = xyz[:, :-1].reshape(count, rows, 3, 3)
+        facing = n[:, :-1].reshape(count, rows, 3, 3)
+        rgb = color[:, :-1].reshape(count, rows, 3, 4)
+        h = blades[:, :, 1, 1] - PLANTER_CENTER[1]
+        t = np.clip(h/.012, 0., 1.)
+        fold = (1.-t*t*(3.-2.*t))[..., None]
+        side = .5*(blades[:, :, 2]-blades[:, :, 0])
+        extent = np.linalg.norm(side, axis=-1, keepdims=True)
+        unit = side/np.maximum(extent, 1e-8)
+        for j, sign in ((0, -1.), (2, 1.)):
+            blades[:, :, j] += fold*(.26*extent*facing[:, :, 1] - sign*.55*side)
+            facing[:, :, j] -= sign*.57*fold*unit
+            facing[:, :, j] /= np.maximum(np.linalg.norm(facing[:, :, j], axis=-1, keepdims=True), 1e-8)
+        # Occlusion and warm soil staining fall away before the sheath opens.
+        contact = np.clip(1.-h/.008, 0., 1.)
+        contact = contact*contact*(3.-2.*contact)
+        rgb[:, :, :, :3] *= 1.-contact[..., None, None]*np.array([.40,.87,.76], dtype="f")
         spine = np.concatenate((xyz[:, 1::3], xyz[:, -1:]), axis=1)
         arc = np.linalg.norm(np.diff(spine, axis=1), axis=2).cumsum(axis=1)
         st = np.zeros((count, rows*3+1, 2), dtype="<f4")
@@ -286,7 +306,8 @@ def refine_blade_fibres(doc, path, primitive):
         indices.append((first + (end+1)*np.arange(count)[:, None] + strip).astype("<u4").ravel())
         first += count*(end+1)
     arrays = [np.concatenate(group) for group in zip(*batches)]
-    write_blades(doc, path, primitive, arrays, np.concatenate(indices), "fibres", "Museum fibre UV")
+    write_blades(doc, path, primitive, arrays, np.concatenate(indices), "rolled", "Museum fibre UV")
+    primitive.setdefault("extras", {})["rolledSheath"] = True
     return True
 
 
@@ -348,6 +369,17 @@ def bind_model(path, assets, offset=None):
                             changed |= primitive["attributes"].pop("TANGENT", None) is not None
                             levels = meta.get("aiverseLods", meta.get("rtsLods"))
                             if levels and len(mesh["primitives"]) == 1:
+                                # Upgrade an already staged fibre tier from the unchanged
+                                # sheath mesh without introducing another LOD.
+                                if (doc["accessors"][primitive["attributes"]["TEXCOORD_0"]].get("name") == "Museum fibre UV"
+                                        and not primitive.get("extras", {}).get("rolledSheath")):
+                                    source = doc["meshes"][levels[0]["mesh"]]["primitives"][0]
+                                    replacement = copy.deepcopy(source)
+                                    if not refine_blade_fibres(doc, path, replacement):
+                                        raise ValueError(f"Missing sheath source in {path}")
+                                    primitive.update(replacement)
+                                    changed = True
+                                    continue
                                 simple = copy.deepcopy(primitive)
                                 if refine_blade_fibres(doc, path, primitive):
                                     # Keep the original mesh between the new macro tier and
@@ -463,3 +495,51 @@ def bind_planter_details(scene, recipe, assets):
     models.append({"id": "macro-soil-relief", "path": "specimens/soil-relief.gltf",
                    "translation": list(PLANTER_CENTER), "bake": False,
                    "detailGrid": {"step": .04, "center": [0., 0.], "radius": 4.3, "grouped": True}})
+
+
+def planter_descent_scene(recipe, tour):
+    """Stabilize a single landing shot without pinning the interactive planter."""
+    import math
+    scene = copy.deepcopy(recipe)
+    layer, = [m for m in scene["models"] if m.get("id") == "macro-soil-relief"]
+    grid = layer["detailGrid"]
+    grid["fixedOrigin"] = True
+    if not grid.get("grouped"):
+        raise ValueError("The descent needs the grouped relief and its transition skirt")
+    end = tour["shots"][-1]["to"]
+    origin = layer["translation"]
+    step = grid["step"]
+    # Lock all three tiers to the landing point. Integer chart repeats preserve
+    # the bed UV phase even when the eye crosses a cell boundary above it.
+    for axis in (0, 2):
+        origin[axis] += round((end["target"][axis]-origin[axis])/step)*step
+    if math.dist(origin[::2], grid["center"]) > grid["radius"]:
+        raise ValueError("Descent lands outside the planter")
+    # The main shot finishes 4.5 mm above the bed. Reserve room for the
+    # raised substrate while keeping depth precision at the start of the push.
+    scene["near"] = .0025
+    # Resolve subpixel edges before the film is downsampled to 1280x720.
+    # Keep temporal accumulation for the detailed bed beneath the blade.
+    scene.update(width=2560, height=1440, macroShadowRadius=.65, macroShadowMinRadius=.65)
+    scene.setdefault("look", {}).update(shadowSoftness=.012, shadowMapSize=4096)
+    effects = scene.setdefault("postfx", {}).setdefault("effects", [])
+    effects[:] = [e for e in effects if e["type"] != "smaa"]
+    if not any(e["type"] == "temporalResolve" for e in effects):
+        effects.append(dict(type="temporalResolve", historyWeight=.68))
+    effects.append(dict(type="smaa", threshold=.055, searchSteps=32, cornerRounding=.25))
+    if end["eye"][1]-origin[1] <= scene["near"] + .001:
+        raise ValueError("Insufficient clearance for the descent near plane")
+    return scene
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Prepare the museum grass descent beside its source scene.")
+    parser.add_argument("scene", type=Path, help="Prepared macro capture scene JSON")
+    parser.add_argument("tour", type=Path, help="Single descent tour JSON or its evidence record")
+    args = parser.parse_args()
+    camera = json.loads(args.tour.read_bytes())
+    take = planter_descent_scene(json.loads(args.scene.read_bytes()), camera.get("tour", camera))
+    output = args.scene.with_name(args.scene.stem + "-descent.json")
+    output.write_text(json.dumps(take, indent=2) + "\n")
+    print(output)

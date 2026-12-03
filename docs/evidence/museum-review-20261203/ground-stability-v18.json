@@ -1,0 +1,179 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "camera": "grass-descent.json",
+  "settings": "planter-corridor-v13.json",
+  "capture": {
+    "trimFrames": 48,
+    "frames": 816,
+    "fps": 24,
+    "nearMetres": 0.0025,
+    "translation": [
+      -3.462,
+      0.3,
+      0.74
+    ],
+    "grid": "fixedOrigin with altitude fade",
+    "inputSize": [
+      2560,
+      1440
+    ],
+    "outputSize": [
+      1280,
+      720
+    ],
+    "downsample": "area",
+    "shadowRadius": 0.65,
+    "shadowSoftness": 0.012,
+    "shadowMapSize": 4096,
+    "effects": [
+      {
+        "type": "autoExposure",
+        "keyValue": 0.18,
+        "minEV": -2.0,
+        "maxEV": 3.5,
+        "speedUp": 0.9,
+        "speedDown": 2.2,
+        "compensation": -0.3,
+        "centerWeight": 0.4,
+        "centerRadius": 0.45,
+        "highlightRejection": 0.3,
+        "darkAdaptation": 0.6,
+        "darkEV": 3.0,
+        "meterInterval": 2,
+        "manualExposure": true,
+        "manualEV": 1.27
+      },
+      {
+        "type": "colorGrade",
+        "contrast": 1.14,
+        "saturation": 1.02,
+        "temperature": 0.02
+      },
+      {
+        "type": "tiltShift",
+        "focus": 0.47,
+        "width": 0.37,
+        "falloff": 0.27,
+        "blur": 0.48
+      },
+      {
+        "type": "temporalResolve",
+        "historyWeight": 0.68
+      },
+      {
+        "type": "smaa",
+        "threshold": 0.055,
+        "searchSteps": 32,
+        "cornerRounding": 0.25
+      }
+    ],
+    "deviceFrames": 864,
+    "staging": "museum_macro.py on capture scene with grass-descent.json, same moving light as planter-corridor-v13.json"
+  },
+  "method": "FFmpeg grayscale crop 360x200 at x24 y408, 60 frames from 15.75s. Compare 17x9 nonoverlapping 20px squares inside a 10px margin to next frame, keeping lowest mean absolute error over integer XY translations within +/-8 pixels. Report median and 95th percentile across 9027 block pairs. Includes actual motion and compression, not an isolated z-fighting detector.",
+  "controls": {
+    "eye035mm": {
+      "p50": 1.74,
+      "p95": 4.881,
+      "lumaStd": 13.8818
+    },
+    "flatOnly": {
+      "p50": 1.1275,
+      "p95": 2.1935,
+      "lumaStd": 13.4968
+    },
+    "fixed035mm": {
+      "p50": 1.27,
+      "p95": 2.7543,
+      "lumaStd": 13.4521
+    },
+    "eye7mm": {
+      "p50": 1.465,
+      "p95": 2.9625,
+      "lumaStd": 13.9011
+    },
+    "eye25mm": {
+      "p50": 1.495,
+      "p95": 3.0325,
+      "lumaStd": 13.903
+    },
+    "fixed25mm": {
+      "p50": 1.275,
+      "p95": 2.5825,
+      "lumaStd": 13.7684
+    }
+  },
+  "v14": {
+    "p50": 1.7325,
+    "p95": 4.8325,
+    "lumaStd": 13.9083
+  },
+  "v15": {
+    "p50": 1.29,
+    "p95": 2.5875,
+    "lumaStd": 13.7916
+  },
+  "v16": {
+    "p50": 1.02,
+    "p95": 3.5325,
+    "lumaStd": 29.9259
+  },
+  "v17": {
+    "p50": 1.245,
+    "p95": 3.4543,
+    "lumaStd": 25.5775
+  },
+  "edgeCheck": {
+    "method": "Matched Metal stills at shot 4 endpoint, 2560x1440. RMS and absolute p95 second difference of right edge x across rows 100..709 at interpolated green=100 crossing, starting x1390. Only SMAA toggled.",
+    "off": {
+      "postPasses": [
+        7
+      ],
+      "temporalFrames": 30,
+      "edgePixels": {
+        "rms": 0.51876,
+        "p95": 1.0072
+      }
+    },
+    "on": {
+      "postPasses": [
+        10
+      ],
+      "temporalFrames": 30,
+      "edgePixels": {
+        "rms": 0.498,
+        "p95": 0.41667
+      }
+    },
+    "version": "v17 before root fold"
+  },
+  "poseChecks": {
+    "base": 150,
+    "flat": 150,
+    "final": 150,
+    "ref": 180,
+    "beforeRoot": 150,
+    "root": 150
+  },
+  "poseDescription": {
+    "base": "Unconditional static patch, before restoring altitude gate",
+    "flat": "No relief control",
+    "final": "Altitude gate with 1.5mm shadow cap, prior material",
+    "ref": "v17, 12mm shadow cap and thin grass margins, additional backlit pose",
+    "beforeRoot": "Unrolled v17, shots 8 through 12 at 15s fixed time",
+    "root": "Rolled v18, same shot endpoints and frozen light"
+  },
+  "roots": {
+    "ribbons": 65474,
+    "patches": 9,
+    "foldHeightMetres": 0.012,
+    "contactHeightMetres": 0.008,
+    "basalWidthRatio": 0.45,
+    "verification": "Compared staged positions, normals, UVs and pigments of all four levels to the filmed buffers after migration. Rebinding did not modify the recipe."
+  },
+  "v18": {
+    "p50": 1.23,
+    "p95": 3.4718,
+    "lumaStd": 25.5423
+  }
+}

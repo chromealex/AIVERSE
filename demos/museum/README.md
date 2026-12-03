@@ -86,6 +86,20 @@ moving through each exhibit and macro close-up. Connected segments share velocit
 at matching poses, and each cut starts with its own camera velocity. The site loop
 uses consecutive frames from a single atrium take at its closing and opening cut.
 
+For the continuous descent to one blade, run
+`python3 tools/renderbench/museum_macro.py capture.json tour.json` on the
+prepared macro capture recipe. Use the sibling `capture-descent.json` for
+this shot only. It places the grouped relief at the final focus point in
+whole 40 mm chart repeats and sets a 2.5 mm near plane. The film keeps the
+three material tiers and mesh LODs. The walk still follows the eye anywhere
+in the bed. The camera finishes 4.5 mm above the substrate.
+The grouped grid keeps its altitude fade with `fixedOrigin` enabled. At
+the outer limit the relief starts below the receiving surface so the
+whole chart cannot show through from above. The shot uses a 4096 shadow
+map over a 0.65 m radius with a 12 mm maximum penumbra. Render at
+2560×1440 with temporal resolve and SMAA, then use FFmpeg
+`scale=1280:720:flags=area` for the film.
+
 ## Shooting range (hall 6)
 
 The lane behind the firing-line counter of hall 6 (u 12..42) is a working range. Three weapons lie on
@@ -235,13 +249,14 @@ projected size. The authored oak has a curved, textured blade at each native
 petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
-blade maps. Each TerraWeave blade carries one central vein. Its epidermal cells
+blade maps. Each TerraWeave blade carries one central vein, uneven secondary veins and thinner translucent margins. Its epidermal cells
 repeat every 16 mm along the curved centreline. The dry roughness map is used
 at full strength. Scene preparation bends neighbouring blades together, keeps
 their horizontal root positions and derives normals from the ribbon winding
 for thin transmission. Above 2400 projected pixels per patch, the MACRO mesh rounds both blade edges
 with a quadratic spline. Each cross section shares a central vertex at U=0.5,
-so the fibres follow the taper symmetrically. The three previous meshes stay
+so the fibres follow the taper symmetrically. The bottom 12 mm fold around
+the vein. Contact shading fades out within 8 mm of the soil. The three previous meshes stay
 in the distance chain. Across the nine patches the new highest tier contains
 3,857,692 triangles, compared with 367,632 in the next tier.
 A pair of buried vertices extends each sheath 2–5 mm

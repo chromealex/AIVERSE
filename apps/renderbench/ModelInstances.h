@@ -19,13 +19,16 @@ namespace aiverse::bench {
 struct DetailGrid {
     render::float3 origin{}, center{};
     float step = 0, radius = 0;
-    bool grouped = false;
+    bool grouped = false, fixedOrigin = false;
     void read(const Json& entry) {
         if (!entry.has("detailGrid")) return;
         const auto& grid = entry["detailGrid"];
         const auto& t = entry["translation"];
         const auto& c = grid["center"];
         grouped = grid.getBool("grouped", false);
+        fixedOrigin = grid.getBool("fixedOrigin", false);
+        if (fixedOrigin && !grouped)
+            throw std::runtime_error("fixedOrigin requires a grouped detailGrid");
         step = float(grid["step"].toDouble());
         radius = float(grid["radius"].toDouble());
         if (!(step > 0 && radius >= step && radius/step < 100000) ||
@@ -44,7 +47,9 @@ struct DetailGrid {
         int ix=int(std::round((eye.x-origin.x)/step)), iz=int(std::round((eye.z-origin.z)/step));
         // Grouped assets already include their neighbours and outer LOD skirt.
         if (grouped) {
-            emit(render::float3{origin.x+ix*step,origin.y,origin.z+iz*step});
+            // A planned landing can lock the chart without bypassing the
+            // altitude gate or repeatedly snapping the skirt during the push.
+            emit(fixedOrigin ? origin : render::float3{origin.x+ix*step,origin.y,origin.z+iz*step});
             return;
         }
         for(int z=iz-1;z<=iz+1;++z) for(int x=ix-1;x<=ix+1;++x) {
@@ -63,8 +68,12 @@ struct DetailGrid {
     }
     void draw(render::Renderer3D& r, const render::Model& model) const {
         visit(r.camera().eye(), [&](render::float3 p){
+            const float scale=reliefScale(r.camera().eye().y);
+            // Start below the receiver. Scaling alone leaves a positive
+            // sliver over the entire chart, visible even at minimum scale.
+            if(grouped) p.y-=std::max(0.f,model.boundsMax.y)*(1.f-scale)*(1.f-scale);
             render::ModelDraw md; md.model=&model; md.world=render::mat4::translate(p);
-            if(grouped) md.world=md.world*render::mat4::scale({1.f,reliefScale(r.camera().eye().y),1.f});
+            if(grouped) md.world=md.world*render::mat4::scale({1.f,scale,1.f});
             r.drawModel(md);
         });
     }

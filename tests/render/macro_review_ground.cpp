@@ -107,6 +107,13 @@ int main() {
         if(std::abs(p.x+3.462f)>.00001f || std::abs(p.z-.74f)>.00001f) grouped+=100;
     });
     if(grouped!=1) return 12;
+    grid.fixedOrigin=true;
+    int locked=0;
+    for(float x:{-3.483f,-3.481f}) grid.visit({x,.413f,.721f},[&](auto p){
+        if(p.x==grid.origin.x && p.z==grid.origin.z) ++locked;
+    });
+    grid.visit({-3.382f,.705f,.62f},[&](auto){locked+=100;});
+    if(locked!=2) return 14;
     int distant=0;
     for(auto eye:{render::float3{0,1,0},render::float3{6,.3f,0}})
         grid.visit(eye,[&](auto){++distant;});
