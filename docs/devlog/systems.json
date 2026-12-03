@@ -4089,7 +4089,8 @@
           "date": "2026-11-23"
         },
         {
-          "status": "planned",
+          "id": "construction-shared-preview",
+          "status": "in-progress",
           "title": "Общая сетка для предпросмотра и размещения построек",
           "titleEn": "Shared grid for building previews and placement",
           "text": "В клиенте уже есть силуэт будущего здания и команда строительства. Предстоит связать оба действия с общей сеткой и едиными правилами проверки места.",
