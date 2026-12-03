@@ -231,9 +231,18 @@ The mobile scene uses the authored procedural figures, a smaller terrain and GI 
 
 The scene preparation step binds native MACRO to the oak bark, the grass blades,
 the planter soil, and the outdoor meadow. The renderer selects detail by
-projected size. Oak foliage keeps its cutout and thin-transmission material.
-Grass and soil use the canonical maps from the MACRO sand/grass scene.
-The oak relief pair is derived from the oak height scan in vegetation-pbr 1.0.0.
+projected size. The authored oak has a curved, textured blade at each native
+petiole. The silhouette stays fixed while projected texel footprint fades
+height relief into the filtered base maps. Growth animation uses the sprig atlas.
+Grass uses the MACRO sand/grass maps. Run `python3 tools/renderbench/museum_soil.py`
+from the source root to rebuild the planter insert. The 40 mm patch has a
+dense centre and a 65×65 distant mesh. Its 2048² normal map only adds
+frequencies beyond the primary shape. Specular highlights are limited
+by a dry roughness floor of 0.96 in the base map. Dense analytic grains
+span 75–218 micrometres with at most 56 micrometres of height.
+The native oak groups leaves spatially and switches between 105 and 24 blade
+stations using the renderer’s projected-size LOD transition.
+The mature oak maps one warped bark scan across 72 × 90 cm.
 The walk's tree life stages continue to use the imported oak materials.
 
 For a browser build, stage the complete portable scene with

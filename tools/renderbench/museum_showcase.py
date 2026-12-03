@@ -823,7 +823,7 @@ def build(with_strata=True):
         w, h = 2.4, 1.35
         panel.quad([-w / 2, -h / 2, 0], [w / 2, -h / 2, 0], [w / 2, h / 2, 0], [-w / 2, h / 2, 0], [0, 0, 1],
                    ((0, 1), (1, 1), (1, 0), (0, 0)))
-        frame = box(w + 0.12, h + 0.12, 0.05)
+        frame = A.sign_frame(w, h, .06, .05)
         scene.add(f"Sign_{name}", panel, mi, pos, facing_deg)
         back = [pos[0] - 0.03 * math.sin(math.radians(facing_deg)), pos[1], pos[2] - 0.03 * math.cos(math.radians(facing_deg))]
         scene.add(f"SignFrame_{name}", frame, M(scene, "dark"), back, facing_deg)
@@ -1248,8 +1248,15 @@ def ground_snapshot():
         for pz in range(3):
             x0, z0 = origin + 25 + px * 283, origin + 25 + pz * 283
             patches.append({"minX": x0, "minZ": z0, "maxX": x0 + 283, "maxZ": z0 + 283, "blades": 8192})
+    # Keep the native thinning and width compensation at both distant LODs.
+    # Narrow flowering stems disappear before their heads at gallery distances.
+    meadow = {"preset": "meadow", "species": [
+        {"preset": "broadBlade", "weightPermille": 620, "halfWidthMm": 15, "basalLeaves": 1},
+        {"preset": "meadowFine", "weightPermille": 300, "halfWidthMm": 9, "basalLeaves": 1},
+        {"preset": "sedge", "weightPermille": 80, "halfWidthMm": 12, "basalLeaves": 1},
+    ]}
     return {"originXcm": origin, "originZcm": origin, "stepCm": step, "columns": cols, "rows": cols,
-            "heightCm": heights, "coverPermille": cover, "patches": patches, "meadow": "lushMeadow"}
+            "heightCm": heights, "coverPermille": cover, "patches": patches, "meadow": meadow}
 
 
 def autopilot_route():

@@ -183,7 +183,7 @@ def _blade(species, variant):
     return color, rough, height, thickness, bound
 
 
-def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
+def build_terra_tree_materials(out, tex, species, *, vegetation_root=None, bark_tile=None):
     """Register bark and three opaque botanical foliage charts in native group order."""
     p = TREE_PROFILES[species]
     if species == "apple":
@@ -218,7 +218,7 @@ def build_terra_tree_materials(out, tex, species, *, vegetation_root=None):
             result["occlusionTexture"] = result["pbrMetallicRoughness"]["metallicRoughnessTexture"]
         return result
 
-    bark = build_bark(species,p.bark,source,_read,save)
+    bark = build_bark(species,p.bark,source,_read,save,plate_tile=bark_tile)
     tile = (p.width,p.length+p.petiole)
     leaves = []
     for i,label in enumerate(("leaf_lamina","leaf_sunlit_growth","leaf_mature")):

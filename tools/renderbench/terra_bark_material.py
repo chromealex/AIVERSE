@@ -71,8 +71,10 @@ def apple_scan(color,height):
     return color.astype(np.float32), elevation.astype(np.float32)
 
 
-def build_bark(species, source_name, source, read, save):
+def build_bark(species, source_name, source, read, save, *, plate_tile=None):
     profile = BARK[species]
+    tile = plate_tile or BARK_TILE
+    bound = .006 if plate_tile else profile.displacement
     # Four native photograph periods over the larger chart give exactly the old
     # source densities: 4096 colour and 2048 physical height texels per chart.
     # One coarse pattern sets the plate spacing. Fine cracks come directly from
@@ -100,6 +102,12 @@ def build_bark(species, source_name, source, read, save):
         # lenticel grid, cell hash, or cross-hatched second source on smooth bark.
         longitudinal=np.sin(two_pi*(u+v)+phase)+.45*np.cos(two_pi*(2*u-v)+2*phase)
         lateral=np.cos(two_pi*(u-2*v)+phase)+.32*np.sin(two_pi*(2*u+v)-phase)
+        if plate_tile:
+            # Mature wood needs a full scan period for the large plates. Keep
+            # their pigment, cavities and slopes registered at every mip.
+            s = u + .028*longitudinal
+            t = v + .024*lateral
+            return s, t, sample(broad_scan, s, t) - broad_mean
         s=4*u+.11*longitudinal
         t=4*v+(.022 if source_name=="birch_bark" else .095)*lateral
         broad=sample(broad_scan,u*profile.repeats[0]+.10*longitudinal,
@@ -111,11 +119,17 @@ def build_bark(species, source_name, source, read, save):
         v=(np.arange(first,last,dtype=np.float32)[:,None]+.5)/size
         return coordinates(u,v)
 
+    if plate_tile:
+        pigment_mean = color_scan.mean(axis=(0, 1))
     pigment = np.empty((4096,4096,3),dtype=np.uint8)
     for first in range(0,4096,128):
         s,t,broad=strip_grid(4096,first,first+128)
         colour=sample(color_scan,s,t)*np.float32(profile.tint)
-        colour*=1+.31*broad[...,None]
+        if plate_tile:
+            fibre = sample(color_scan, 4*s, 4*t)
+            colour = colour * (.96 + .91*broad[...,None]) + .28*(fibre - pigment_mean)
+        else:
+            colour*=1+.31*broad[...,None]
         pigment[first:first+128]=np.uint8(np.rint(np.clip(colour,0,1)*255))
 
     height_side=2048
@@ -129,19 +143,32 @@ def build_bark(species, source_name, source, read, save):
         metres=(sample(height_scan,s,t)-.38)*(1.5*source_depth)
         if apple_height is not None:
             metres=sample(apple_height,s,t)
-        metres+=broad*profile.displacement*.54
-        encoded[first:first+128]=np.rint(255*np.clip(.5+.5*metres/profile.displacement,0,1))/255
-    metres=(2*encoded-1)*profile.displacement
+        if plate_tile:
+            # Keep longitudinal fissures visible after minification. Use the
+            # faster band only for fine fibres, avoiding noisy grazing normals.
+            metres = .004*(sample(height_scan,s,t)-broad_mean) + .006*broad
+            metres += .00052*(sample(height_scan,4*s,4*t)-broad_mean)
+        else:
+            metres+=broad*profile.displacement*.54
+        encoded[first:first+128]=np.rint(255*np.clip(.5+.5*metres/bound,0,1))/255
+    metres=(2*encoded-1)*bound
     slopes=[(np.roll(metres,1,axis)-np.roll(metres,-1,axis))*height_side/(2*period)
-            for axis,period in ((1,BARK_TILE[0]),(0,BARK_TILE[1]))]
+            for axis,period in ((1,tile[0]),(0,tile[1]))]
     normal=np.stack((*slopes,np.ones_like(metres)),axis=-1)
     normal/=np.linalg.norm(normal,axis=-1,keepdims=True)
-    s,t,_=strip_grid(1024,0,1024)
+    s,t,broad=strip_grid(1024,0,1024)
     orm=sample(orm_scan,s,t)
+    if plate_tile:
+        cavity = np.clip(-3.5*broad, 0., 1.)
+        orm[...,0] *= 1 - .36*cavity
+        orm[...,1] = np.clip(orm[...,1] - .056 + .11*cavity, .76, .99)
+        # The analytic height pass accepts up to 512 texels per dimension.
+        # Preserve full-resolution slopes for ordinary PBR shading.
+        encoded = encoded.reshape(512,4,512,4).mean(axis=(1,3))
     orm[...,2]=0
     packed = save("bark_orm",orm)
-    macro = dict(version=1, mode="normalHeight", maxDetail=3, tileMetres=list(BARK_TILE),
-                 maxDisplacementMetres=profile.displacement, heightTexture=save("bark_height",encoded))
+    macro = dict(version=1, mode="normalHeight", maxDetail=3, tileMetres=list(tile),
+                 maxDisplacementMetres=bound, heightTexture=save("bark_height",encoded))
     if species == "apple":
         macro.update(grain=dict(seed=17829),
                      fineRelief=dict(subdivisionsU=4, subdivisionsV=2, amplitudeMetres=.000004))

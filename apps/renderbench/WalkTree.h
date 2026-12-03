@@ -50,6 +50,13 @@ struct WalkTree {
     terraweave::ArborLifeResident resident;
     std::unique_ptr<render::Model> original;           // exported asset: owns the borrowed textures
     render::Material barkBase,leafBase;
+    float authoredAge=-1;
+    bool showingAuthored=false;
+    void selectAuthoredTree(bool show) {
+        if(show==showingAuthored || !slot || !original)return;
+        slot->model.swap(original);
+        showingAuthored=show;
+    }
     SceneAsset* slot=nullptr;
     gfx::Device* device=nullptr;
     const terraweave::TreePreset* preset=nullptr;
@@ -109,12 +116,20 @@ struct WalkTree {
         }
         minTicks=ages.front();maxTicks=ages.back();
         keys=terraweave::makeArborLifeKeys(plan,mesh,ages,states);
+        authoredAge=float(settings["authoredAgeTicks"].toDouble(-1));
         original=std::move(slot->model);
         // Same PBR materials and GPU textures as the exported tree (borrowed, never released here);
         // the base colour carries the tint headroom, the per-vertex tint does the rest.
         auto& model=*keys.model;
         if(original&&original->materials.size()>=2&&model.materials.size()==2) {
             model.materials.assign(original->materials.begin(),original->materials.begin()+2);
+            const auto growthLeaf=settings.getStr("growthFoliageMaterial");
+            if(!growthLeaf.empty()) {
+                const auto it=std::find_if(original->materials.begin(),original->materials.end(),
+                    [&](const auto& material){return material.name==growthLeaf;});
+                if(it==original->materials.end())throw std::runtime_error("walk.tree: missing "+growthLeaf);
+                model.materials[1]=*it;
+            }
             model.images=original->images;
             for(auto& image:model.images){if(image.tex.valid())image.borrowedTexture=true;image.rgba.clear();}
         }
@@ -144,6 +159,7 @@ struct WalkTree {
         enabled=true;
         playing=std::getenv("AIVERSE_WALK_TREE_PLAY")!=nullptr;
         applyMaterial();
+        selectAuthoredTree(!playing && age==authoredAge);
         rebuildColliders();
     }
     void applyMaterial() {
@@ -205,6 +221,9 @@ struct WalkTree {
         if(playing){age+=float(dt)*speed;if(age>=maxAge()){age=maxAge();playing=false;}}
         if(device)resident.update(*device,keys,age);
         applyMaterial();
+        // The life model keeps its GPU buffers and its borrowed texture references
+        // while the static, fully modelled tree is visible at the authored age.
+        selectAuthoredTree(!playing && !sliding && age==authoredAge);
         // Colliders follow the pose: at most 5 rebuilds/s while it moves, exact once it rests.
         colliderClock+=dt;
         const bool moving=playing||sliding;
@@ -240,6 +259,7 @@ struct WalkTree {
         return r;
     }
     void release(gfx::Device& d) {
+        selectAuthoredTree(false);
         // The life model stays in the scene slot (SceneAssets::release frees it).
         if(original){render::releaseModel(d,*original);original.reset();}
         enabled=false;

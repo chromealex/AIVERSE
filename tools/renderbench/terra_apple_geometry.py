@@ -530,10 +530,50 @@ def compact_blades(part, rows, species, profile, envelope, dense):
     return start,nv
 
 
+def textured_oak_blades(part, rows, profile, envelope, *, close=False):
+    """One curved textured surface per native leaf. MACRO fades relief by pixel footprint."""
+    from terra_tree_materials import leaf_edge_station
+    # Sample each sinus and both shoulders. Keep the opaque silhouette for
+    # depth and shadows, including when the fragment uses only the base maps.
+    t = np.array([0., .06, .11, .14, .17, .21, .26, .30, .34, .39, .44,
+                  .49, .54, .59, .64, .69, .74, .78, .81, .85, .88, .92, .96, .99])
+    if close:
+        # Cosine spacing closes the tip smoothly. Extra samples around the
+        # five sinuses follow the same envelope as the distant texture chart.
+        t = .5 - .5*np.cos(np.linspace(0., np.pi, 105))
+        t[-1] = .99999
+    span = np.r_[.032, np.maximum(.032*(1.-t)**2, envelope("oak", t))]
+    station = t + .62 * (leaf_edge_station("oak", t) - t)
+    axis = unit(rows["forward"].astype(float))
+    side = unit(rows["side"].astype(float))
+    normal = unit(np.cross(side, axis))
+    length = rows["length"][:, None]
+    along = np.column_stack((np.zeros(len(rows)), rows["petiole"][:, None] + length * station))
+    lift = length * (.018 * np.sin(np.pi * np.r_[0., t]))
+    centre = rows["base"][:, None] + along[..., None]*axis[:, None] + lift[..., None]*normal[:, None]
+    lateral = (rows["width"][:, None]*span)[..., None]*side[:, None]
+    points = np.stack((centre-lateral, centre+lateral), axis=2)
+    normals = unit(normal[:, None] - (.018*np.pi*np.cos(np.pi*np.r_[0., t]))[None,:,None]*axis[:,None])
+    v = np.r_[0., profile.collar_v + (1-profile.collar_v)*t]
+    uv = np.stack((.5 + span[:,None]*np.array([-1.,1.]), np.broadcast_to(v[:,None], (len(v),2))), axis=2)
+    nv = len(v)*2
+    faces = np.arange(0, nv-2, 2)[:, None] + np.array([0,1,2,2,1,3])
+    if close:
+        return group(points.reshape(-1,3), np.repeat(normals, 2, axis=1).reshape(-1,3),
+                     np.tile(uv.reshape(-1,2), (len(rows),1)),
+                     faces[None] + (np.arange(len(rows))*nv)[:,None,None])
+    part.p.extend(points.reshape(-1,3))
+    part.n.extend(np.repeat(normals, 2, axis=1).reshape(-1,3))
+    part.uv.extend(np.tile(uv.reshape(-1,2), (len(rows),1)))
+    part.i.extend((faces[None] + (np.arange(len(rows))*nv)[:,None,None]).reshape(-1,3))
+    return 0, nv
+
+
 def load_terra_tree(species="apple", *, detail="hero"):
     from terra_tree_materials import TREE_PROFILES, leaf_half_width as envelope
     profile=TREE_PROFILES[species]
-    if detail not in ("hero","canopy"):raise ValueError("tree detail must be hero or canopy")
+    textured = detail == "textured" and species == "oak"
+    if not textured and detail not in ("hero","canopy"):raise ValueError("unsupported tree detail")
     v,wood,parents,shoots,rows,spray,cards,placements=native_tree(species,with_sprigs=True)
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
@@ -598,7 +638,9 @@ def load_terra_tree(species="apple", *, detail="hero"):
         part=Geometry();records=[]
         coarse=np.flatnonzero((variants==variant)&~fine)
         if len(coarse):
-            if species in ("spruce","pine","fir"):
+            if textured:
+                start,nv=textured_oak_blades(part,rows[coarse],profile,envelope)
+            elif species in ("spruce","pine","fir"):
                 start,nv=compact_conifer_needles(part,rows[coarse],species)
             else:
                 start,nv=compact_blades(part,rows[coarse],species,profile,envelope,dense)
@@ -638,7 +680,7 @@ def load_terra_tree(species="apple", *, detail="hero"):
               cluster=camera(cluster,outward,max(.065,span*1.65),48.),
               branch=camera(fork,facing,max(.22,np.linalg.norm(leader["tip"]-leader["base"])*2.1),54.))
     triangles=sum(len(p["indices"]) for p in (bark,*parts.values()))
-    if triangles>TREE_TRIANGLE_LIMIT:raise ValueError(f"{species} exceeds triangle budget: {triangles}")
+    if triangles>(850000 if textured else TREE_TRIANGLE_LIMIT):raise ValueError(f"{species} exceeds triangle budget: {triangles}")
     sprigs={}
     source_owners=spray[:,8].view("<i4")
     for idx,role in enumerate(ROLES):

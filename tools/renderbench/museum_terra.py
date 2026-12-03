@@ -33,7 +33,7 @@ def main():
     with open(path, encoding="utf-8") as f:
         s = json.load(f)
     root = os.path.join(scene, "terra")
-    models = [m for m in s["models"] if not m.get("id", "").startswith("terra")]
+    models = [m for m in s["models"] if not m.get("id", "").startswith("terra") and m.get("id") != "macro-meadow-blade"]
     if os.path.isdir(root):
         files = sorted(f for f in os.listdir(root) if f.endswith((".gltf", ".glb")))
         cat = {}
@@ -60,6 +60,14 @@ def main():
                 "seed": str(entry.get("seed", "2718")), "scale": 0.58, "translation": [0, 0.3, 0],
                 "matureTicks": 100, "lifespanTicks": 400, "maxAgeTicks": 500, "ageTicks": 100, "keys": 44,
                 "ticksPerSecond": 25, "collider": {"minRadiusCm": 4, "maxLowestPointCm": 1200}}
+            if entry.get("kind") == "oak":
+                from museum_oak import export_oak
+                export_oak(Path(scene) / "oak")
+                models[-1].update(path="oak/oak.gltf", scale=1.0)
+                # The native TAR3 oak is baked at age 55, with seed 2718.
+                s["walk"]["tree"].update(asset="oak/oak.gltf", scale=1.0, seed="2718",
+                                         ageTicks=55, authoredAgeTicks=55,
+                                         growthFoliageMaterial="Terra_oak_Sprays")
         offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
         for g in grass:
             models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})

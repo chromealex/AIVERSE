@@ -11,6 +11,8 @@ from museum_macro import bind_scene
 def verify(scene, captures):
     recipe = json.loads((scene / "scene.json").read_bytes())
     assert recipe["macroMode"] == "auto"
+    assert all(m.get("id") != "macro-meadow-blade" for m in recipe["models"])
+    assert sum(m.get("id") == "macro-soil-relief" for m in recipe["models"]) == 1
     models = [scene / recipe["model"], scene / "landscape.gltf"]
     models.extend(scene / m["path"] for m in recipe["models"] if m.get("id", "").startswith("terra-"))
 
@@ -26,14 +28,48 @@ def verify(scene, captures):
         doc = json.loads(path.read_bytes())
         for mat in doc["materials"]:
             profile = mat.get("extras", {}).get("aiverseMacro")
+            if mat.get("name") == "TerraWeave Meadow Grass":
+                assert profile and profile["mode"] == "normalHeight"
+                transmission = mat["extras"]["aiverseSubsurface"]
+                assert transmission["strength"] > 0 and transmission["backlight"] > 0
+                assert all(doc["materials"][primitive["material"]] == mat
+                           for mesh in doc["meshes"] for primitive in mesh["primitives"])
             if profile:
                 counts[mat["name"]] += 1
                 for binding in (mat["normalTexture"], profile.get("heightTexture")):
                     if binding:
                         image = doc["textures"][binding["index"]]["source"]
                         assert (path.parent / doc["images"][image]["uri"]).is_file()
-    assert counts == {"Soil": 1, "Meadow": 1, "TerraWeave Bark": 1,
-                      "TerraWeave Foliage": 1, "TerraWeave Meadow Grass": 9}, counts
+    expected = {"Soil": 1, "Meadow": 1, "TerraWeave Meadow Grass": 9}
+    for name in ("bark", "branch bark", "shoot bark", "leaf lamina", "leaf sunlit growth", "leaf mature"):
+        expected["Terra oak " + name] = 1
+    assert counts == expected, counts
+    oak = json.loads((scene / "oak/oak.gltf").read_bytes())
+    soil = json.loads((scene / "specimens/soil-relief.gltf").read_bytes())
+    profile = soil["materials"][0]["extras"]["aiverseMacro"]
+    grain = profile["grain"]
+    assert profile["mode"] == "granular" and grain["layoutVersion"] == 10
+    assert 0 < grain["minDiameter"] < grain["maxDiameter"] <= 2*grain["cellMetres"]
+    assert 0 < grain["maxHeight"] <= profile["maxDisplacementMetres"]
+    for model in (oak, soil):
+        active = {node["mesh"] for node in model["nodes"] if "mesh" in node}
+        assert active
+        for index in active:
+            mesh = model["meshes"][index]
+            if mesh["name"].startswith("Oak wood"):
+                continue
+            level, = mesh["extras"]["aiverseLods"]
+            assert level["mesh"] not in active and level["maxPixels"] > 0
+            near = mesh["primitives"][0]
+            far = model["meshes"][level["mesh"]]["primitives"][0]
+            assert near["material"] == far["material"]
+            assert model["accessors"][near["indices"]]["count"] > model["accessors"][far["indices"]]["count"]
+    for mesh in oak["meshes"]:
+        if mesh["name"].startswith("leaf"):
+            mat = oak["materials"][mesh["primitives"][0]["material"]]
+            assert mat["doubleSided"] and mat["alphaMode"] == "OPAQUE"
+            assert mat["extras"]["aiverseSubsurface"]["localLights"]
+            assert mat["extras"]["aiverseMacro"]["mode"] == "normalHeight"
     print("Museum material bindings and texture references verified:", dict(counts))
     for name, tier in (("oak", 2), ("grass", 2), ("soil", 3)):
         report = json.loads((captures / (name + "-report.json")).read_bytes())

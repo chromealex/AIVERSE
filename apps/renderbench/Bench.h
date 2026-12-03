@@ -352,6 +352,39 @@ struct Bench {
         }
         return data;
     }
+    struct TourLightKey { double seconds; TimeOfDayState state; };
+    std::vector<TourLightKey> tourLightKeys;
+    void loadTourLighting() {
+        if(tour.shots.empty() || options.walk) return;
+        const auto& track=report["cameraTour"];
+        if(!track.has("timeOfDayKeys")) return;
+        const auto& keys=track["timeOfDayKeys"];
+        if(!keys.isArray() || !keys.size()) throw std::runtime_error("tour: expected timeOfDayKeys array");
+        WalkTimeOfDay lighting;
+        lighting.load(timeOfDayData(),sceneTimeOfDay());
+        tourLightKeys.clear();
+        for(const auto& key:keys.items()) {
+            const double seconds=key["seconds"].toDouble(-1);
+            const auto id=key.getStr("preset");
+            if(!key["seconds"].isNumber() || !std::isfinite(seconds) || seconds<0 || seconds>tour.duration ||
+               (!tourLightKeys.empty() && seconds<=tourLightKeys.back().seconds))
+                throw std::runtime_error("tour: expected increasing light key times within the tour");
+            auto preset=std::find_if(lighting.presets.begin(),lighting.presets.end(),
+                                     [&](const auto& p){return p.id==id;});
+            if(preset==lighting.presets.end()) throw std::runtime_error("tour: unknown lighting preset "+id);
+            tourLightKeys.push_back({seconds,preset->state});
+        }
+    }
+    void sampleTourLighting(double seconds) {
+        if(tourLightKeys.empty()) return;
+        auto next=std::upper_bound(tourLightKeys.begin(),tourLightKeys.end(),seconds,
+                                   [](double at,const TourLightKey& key){return at<key.seconds;});
+        if(next==tourLightKeys.begin()) return applyTimeOfDay(next->state);
+        const auto& previous=*(next-1);
+        if(next==tourLightKeys.end()) return applyTimeOfDay(previous.state);
+        const float t=float((seconds-previous.seconds)/(next->seconds-previous.seconds));
+        applyTimeOfDay(TimeOfDayState::mix(previous.state,next->state,t*t*(3-2*t)));
+    }
     void startTimeOfDay(gfx::Device& d,const std::string& id) {
         timeOfDay.load(timeOfDayData(),sceneTimeOfDay());
         int index=-1;for(size_t i=0;i<timeOfDay.presets.size();++i)if(timeOfDay.presets[i].id==id)index=int(i);
@@ -1257,6 +1290,7 @@ struct Bench {
         }
         post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
         baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
+        loadTourLighting();
         clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
         if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
         // AIVERSE_BENCH_TIME_OF_DAY=<preset id> (stills, autopilot): start in that walk.timeOfDay preset at once,
@@ -1720,6 +1754,7 @@ struct Bench {
             lastReview=now;reviewCamera=reviewFly.camera();camera=reviewCamera;
         }
         if(!tour.shots.empty()){
+            sampleTourLighting(options.tourStart+previewTime);
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
             if(shot!=tourShot && !(tourShot==shot-1 && tour.joinsPrevious(shot))){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(camera.eye());}

@@ -342,7 +342,7 @@ def add_sign(ctx, name, png, u, y, v, extra_yaw, w, h):
     # Dark frame just behind the panel (local -Z of the panel after the same yaw).
     e = math.radians(extra_yaw)
     du, dv = -0.03 * math.sin(e), -0.03 * math.cos(e)
-    ctx.add(f"SignFrame_{name}", ctx.box(w + 0.1, h + 0.1, 0.04), "dark", u + du, y, v + dv, extra_yaw, collide=False)
+    ctx.add(f"SignFrame_{name}", ctx.arch.sign_frame(w, h, .05, .04), "dark", u + du, y, v + dv, extra_yaw, collide=False)
 
 
 # ----------------------------------------------------------------------------------- hall content

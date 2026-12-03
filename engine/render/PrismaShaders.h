@@ -50,6 +50,21 @@ inline const char* kUp = R"(
 inline const char* kBlur = R"(
     vec2 uv = TUV(s);
     vec2 d = px.xy * p0.xy;
+    if (p0.z > 0.0) {
+        float scale = -0.5 / (p0.z * p0.z);
+        vec3 sum = TEX0(uv).rgb;
+        float total = 1.0;
+        for (int i = 1; i <= 25; i += 2) {
+            float x = float(i);
+            if (x > 3.0 * p0.z) break;
+            float a = exp(scale * x * x);
+            float b = exp(scale * (x + 1.0) * (x + 1.0));
+            vec2 delta = d * (x + b / (a + b));
+            sum += (TEX0(uv + delta).rgb + TEX0(uv - delta).rgb) * (a + b);
+            total += 2.0 * (a + b);
+        }
+        RETURN(vec4(sum / total, 1.0));
+    }
     vec3 c = TEX0(uv).rgb * 0.2270270 +
              (TEX0(uv + d * 1.3846154).rgb + TEX0(uv - d * 1.3846154).rgb) * 0.3162162 +
              (TEX0(uv + d * 3.2307692).rgb + TEX0(uv - d * 3.2307692).rgb) * 0.0702703;

@@ -278,6 +278,22 @@ def box(sx, sy, sz, uv=0.5):
     return m
 
 
+def sign_frame(width, height, border, depth, along_v=False):
+    """Four solid rails, with no depth-writing face underneath the lettering."""
+    result = Tris()
+    for sign in (-1, 1):
+        for x, y, w, h in ((sign*(width+border)/2, 0, border, height),
+                           (0, sign*(height+border)/2, width+2*border, border)):
+            rail = box(depth, h, w) if along_v else box(w, h, depth)
+            offset = [0, y, x] if along_v else [x, y, 0]
+            start = len(result.p)
+            result.p.extend((np.asarray(rail.p) + offset).tolist())
+            result.n.extend(rail.n)
+            result.uv.extend(rail.uv)
+            result.i.extend(start+i for i in rail.i)
+    return result
+
+
 def local_quad(mesh, theta, pts, n_local, uv=None, tile=None):
     """Quad given in hall-local (u, y, v) coordinates; n_local = (nu, ny, nv)."""
     w = [to_world(u, y, v, theta) for u, y, v in pts]

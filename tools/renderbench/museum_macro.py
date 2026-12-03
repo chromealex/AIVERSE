@@ -12,7 +12,11 @@ def texture(doc, directory, source):
     dest.parent.mkdir(exist_ok=True)
     if not dest.exists() or not filecmp.cmp(source, dest, shallow=False):
         shutil.copyfile(source, dest)
-    image = {"uri": "textures/" + dest.name}
+    return texture_reference(doc, dest.name)
+
+
+def texture_reference(doc, filename):
+    image = {"uri": "textures/" + filename}
     images = doc.setdefault("images", [])
     if image not in images:
         images.append(image)
@@ -32,11 +36,11 @@ def bind_model(path, assets):
         if name in ("Soil", "Meadow", "TerraWeave Meadow Grass"):
             grass = name == "TerraWeave Meadow Grass"
             prefix = "grass" if grass else "soil"
-            normal = texture(doc, path.parent, assets / (prefix + "_normal.png"))
-            height = texture(doc, path.parent, assets / (prefix + "_height.png"))
+            maps = assets / "specimens" if grass else assets
+            normal = texture(doc, path.parent, maps / (prefix + "_normal.png"))
+            height = texture(doc, path.parent, maps / (prefix + "_height.png"))
             profile = grass_profile(height) if grass else soil_profile(height)
             if grass:
-                maps = assets / "specimens"
                 pbr = mat["pbrMetallicRoughness"]
                 for key, file in (("baseColorTexture", "grass_albedo.png"), ("metallicRoughnessTexture", "grass_orm.png")):
                     info = texture(doc, path.parent, maps / file)
@@ -45,6 +49,9 @@ def bind_model(path, assets):
                         changed = True
                 transmission = mat.setdefault("extras", {}).setdefault("aiverseSubsurface", {})
                 for key, value in {"preset": "grass", "mode": "thin", "thinTransmission": .50,
+                                   "strength": .12, "wrap": .22, "backlight": .50,
+                                   "color": [.56, .84, .30], "mfp": [.00012, .00028, .00010],
+                                   "transmissionTint": [1, 1, .76], "localLights": True,
                                    "thickness": .00016, "thicknessChannel": "r",
                                    "thicknessTexture": texture(doc, path.parent, maps / "grass_thickness.png")}.items():
                     if transmission.get(key) != value:
@@ -127,12 +134,15 @@ def bind_scene(scene, recipe, assets):
 
 
 def bind_planter_details(scene, recipe, assets):
-    """Metric static soil and blade samples at the base of the living central tree."""
+    """Keep one contiguous patch of relief inside the sunlit edge of the planter."""
     dest = scene / "specimens"
-    shutil.copytree(assets / "specimens", dest, dirs_exist_ok=True)
-    offsets = {"soil-relief": [.25, .30, .25], "meadow-blade": [.32, .30, .29]}
+    dest.mkdir(exist_ok=True)
+    for source in (assets / "specimens").glob("soil*"):
+        target = dest / source.name
+        if not target.exists() or not filecmp.cmp(source, target, shallow=False):
+            shutil.copy2(source, target)
     models = recipe["models"]
-    for name, position in offsets.items():
-        key = "macro-" + name
-        if not any(model.get("id") == key for model in models):
-            models.append({"id": key, "path": f"specimens/{name}.gltf", "translation": position, "bake": False})
+    models[:] = [model for model in models if model.get("id") not in
+                 ("macro-meadow-blade", "macro-soil-relief")]
+    models.append({"id": "macro-soil-relief", "path": "specimens/soil-relief.gltf",
+                   "translation": [-3.382, .30, .620], "bake": False})

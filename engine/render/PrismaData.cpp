@@ -859,7 +859,8 @@ PrismaWork prismaEffectWork(const PrismaEffect& e, PrismaQuality tier, bool igno
     case T::TiltShift: {
         const BlurPlan b = tiltBlurPlan(tier);
         const float a = 1.0f / float(b.div * b.div);
-        return {a * (1 + 5.0f * float(b.passes)) + 1.1f, 1 + b.passes};
+        const float taps = b.div == 2 ? 27.f : 15.f; // maximum blur, paired texels
+        return {a * (1 + taps * float(b.passes)) + 1.1f, 1 + b.passes};
     }
     case T::SunShafts: {
         const ShaftsPlan s = shaftsPlan(tier);

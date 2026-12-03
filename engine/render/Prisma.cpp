@@ -4479,9 +4479,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const SimpleU downU = u;
         const float spread = (0.5f + 2.0f * tilt->get("blur")) * (plan.div == 2 ? 2.0f : 1.0f);   // same radius on screen
         put(u.px, 1.0f / float(a.w), 1.0f / float(a.h), flip, 0);
-        put(u.p0, spread, 0, 0, 0);
+        // A stretched five-tap kernel duplicates thin HDR highlights. Sample
+        // contiguous texel pairs in both axes at the requested standard deviation.
+        const float sigma = 1.7f * spread;
+        put(u.p0, 1, 0, sigma, 0);
         const SimpleU horizontalU = u;
-        put(u.p0, 0, spread, 0, 0);
+        put(u.p0, 0, 1, sigma, 0);
         const SimpleU verticalU = u;
 
         bool graphHandled = false;

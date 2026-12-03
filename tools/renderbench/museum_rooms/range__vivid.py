@@ -111,7 +111,7 @@ def _panel(ctx, name, title, lines, accent, w, h, u, y, v, yaw):
     ctx.add(f"Sign_{name}", panel, mat, u, y, v, yaw, collide=False, emissive=True)
     # dark frame 3 cm behind the panel (local -Z of the panel)
     a = math.radians(yaw)
-    ctx.add(f"SignFrame_{name}", ctx.box(w + 0.06, h + 0.06, 0.03), "dark", u - 0.02 * math.sin(a), y, v - 0.02 * math.cos(a),
+    ctx.add(f"SignFrame_{name}", ctx.arch.sign_frame(w, h, .03, .03), "dark", u - 0.02 * math.sin(a), y, v - 0.02 * math.cos(a),
             yaw, collide=False)
 
 

@@ -122,14 +122,14 @@ if [ -n "$LODW" ]; then
   "$PY" "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
 fi
 
-if [ ! -d "$SCENE/terra" ]; then
+if ! cmp -s "$SCENE/terra-ground.json" "$SCENE/terra/.ground.json"; then
   echo "--- TerraWeave: exporting the atrium tree and grass"
   MAT="$("$PY" "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
   echo "vegetation-pbr: $MAT"
   EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
   ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
   [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
-  "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
+  "$VEG" "${ARGS[@]}" && mkdir -p "$SCENE/terra" && cp -R "$EXPORT/." "$SCENE/terra/" && cp "$SCENE/terra-ground.json" "$SCENE/terra/.ground.json" || echo "TerraWeave export failed: the museum opens without the tree"
 fi
 # Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
 "$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"

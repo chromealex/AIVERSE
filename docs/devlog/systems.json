@@ -59,7 +59,7 @@
         "Запрашивать деревья рядом из геймплея и запекать рельеф в карту редактора через MCP."
       ],
       "roadmap": [
-        {"id": "museum-macro", "status": "in-progress", "title": "Микрорельеф растений и земли в музее", "titleEn": "Plant and soil microrelief in the museum, including oak bark at walking distance"},
+        {"id": "museum-macro", "status": "in-progress", "title": "Микрорельеф растений и земли в музее", "titleEn": "Museum macro filming with rough oak bark, lobed oak leaves, detailed grass and soil, stable signs and smooth tilt-shift"},
         {"id": "renderbench-terra-landscape", "status": "in-progress", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum"},
         {"id": "arbor-bark-specimens", "status": "in-progress", "title": "Мох и вьюн на яблоневой ветви", "titleEn": "Moss and twiner on apple bark", "text": "Нативные макрообразцы с проверкой контакта.", "textEn": "Native macro specimens with measured bark contact; local mobile LOD measured; five-millimetre bark confirmed; CPU scaling under Metal review."},
         {
