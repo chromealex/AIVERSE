@@ -1,0 +1,11 @@
+{
+  "sha": "ee004a907e089720a5df127343ab668954545d7c",
+  "argv": [
+    "bash",
+    "-ec",
+    "B=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk\nexport TMPDIR=\"$B/tmp/\" CLANG_MODULE_CACHE_PATH=\"$B/modules\" PYTHONDONTWRITEBYTECODE=1 npm_config_cache=\"$B/npm\"\ngit diff --exit-code a2c55cea3 HEAD -- engine tools apps/editor apps/studio-native\ncat \"$B/native-ui-result.txt\"; echo\npython3.12 -B tools/site/build.py check\npython3.12 -B -m unittest discover -s tools/studio -p \"test_*.py\"\nW=\"$B/ui/apps/studio-web\"\ndiff -qr apps/studio-web/src \"$W/src\"\ndiff -qr apps/studio-web/tests \"$W/tests\"\ncd \"$W\"\nnpm run build\nnpm run test:web > \"$B/clinical-sizing.log\" 2>&1\ngrep -E \"^# (tests|pass|fail|skipped) \" \"$B/clinical-sizing.log\"\ncmake --build \"$B/debug\" --target aiverse_studio_web_assets --parallel 8 > \"$B/clinical-stage.log\" 2>&1\ntail -3 \"$B/clinical-stage.log\"\ncmp dist/index.html \"$B/debug/apps/studio-native/AiverseStudioHTML5.app/Contents/Resources/studio-web/index.html\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/clinical-sizing.log.txt",
+  "sha256": "008e7ade95695fc28fee2225321db1eaa8c54535a44489df5bdf2bf66db6d842"
+}

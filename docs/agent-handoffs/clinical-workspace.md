@@ -19,3 +19,16 @@ See docs/evidence/clinical-host.txt and docs/handoff/studio-html5/clinical-works
 for WKWebView and Chromium evidence. Captures in docs/devlog/media/2026-12-03-physics-clinical-workspace.
 The native host used a development harness. Windows/Linux and packaged launch untested.
 Next use ClinicalWorkspace for new SDK tools. Stage 2.1 and main integration remain separate.
+
+## Reference sizing · 2026-12-03
+
+feature/medical_sdk, ee004a907e089720a5df127343ab668954545d7c.
+Exact paths via git diff ee004a907^ ee004a907 and the updated manifests.
+The official screenshot links, approximate measurements and adaptation policy
+are in docs/medical-sdk-windows.md. No third-party screenshots are shipped.
+See docs/handoff/studio-html5/clinical-workspace.md for the measured layout.
+Final browser build, 320 web tests, site check, Python Studio checks (one skip),
+WKWebView and asset staging passed. See docs/evidence/clinical-sizing.json and
+docs/evidence/clinical-sizing.log.txt. Native code unchanged since the eight
+CTest checks recorded in docs/evidence/clinical-workspace-mac.json.
+Next check other platforms before main integration.

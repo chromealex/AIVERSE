@@ -33,6 +33,8 @@
     "docs/devlog/media/2026-12-03-physics-time-series/series.png",
     "docs/devlog/systems.json",
     "docs/evidence/clinical-host.txt",
+    "docs/evidence/clinical-sizing.json",
+    "docs/evidence/clinical-sizing.log.txt",
     "docs/evidence/clinical-workspace-mac.json",
     "docs/evidence/clinical-workspace-mac.log.txt",
     "docs/evidence/time-series-mac.json",
@@ -195,7 +197,8 @@
         "tests/time_series_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/clinical-workspace-docs.log.txt",
-        "docs/evidence/clinical-workspace-mac.log.txt"
+        "docs/evidence/clinical-workspace-mac.log.txt",
+        "docs/evidence/clinical-sizing.log.txt"
       ]
     },
     "handoff": {
@@ -240,6 +243,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/clinical-workspace-mac.json"
+    "docs/evidence/clinical-sizing.json"
   ]
 }
