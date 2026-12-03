@@ -3922,11 +3922,16 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 facialError_="Facial Model read lease unavailable";
                 return;
             }
+            // Full-body library actors need room for shoes in square look captures.
+            const bool actor=facialBinding.face() && facialBinding.face()->isPortraitLibrary() &&
+                facialBinding.appearance() && facialBinding.appearance()->materials.contains("Outfit");
+            const float fullDistance=actor?4.55f:4.2f;
+            const float3 fullTarget{0,actor?-.16f:0.f,0};
             // Frame every newly shown character once; later edits of the
             // same character keep the artist's camera.
             if(!cameraInitialized_ || (synced && facialFramedGuid_!=facialBinding.guid())) {
-                camera_.target={0,0,0};
-                camera_.distance=4.2f;
+                camera_.target=fullTarget;
+                camera_.distance=fullDistance;
                 camera_.pitch=.15f;
                 camera_.yaw=.0f;
                 camera_.ortho=false;
@@ -3940,8 +3945,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 // the origin: head near +0.85, chest near +0.4.
                 facialCameraSerial_=facialBinding.cameraSerial;
                 const auto& v=facialBinding.cameraView;
-                camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:float3{0,0,0};
-                camera_.distance=v=="face"?.85f:v=="torso"?2.f:4.2f;
+                camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:fullTarget;
+                camera_.distance=v=="face"?.85f:v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
             }
             beginDeviceFrame(framebufferWidth,framebufferHeight);

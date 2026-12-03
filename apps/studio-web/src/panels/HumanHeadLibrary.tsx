@@ -7,6 +7,7 @@ import type { HumanLookState } from './useHumanLook';
 
 export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onShow: () => void }) {
   const [files, setFiles] = useState<Record<string, string>>({});
+  const [actor, setActor] = useState(false);
   const [family, setFamily] = useState<Family>('Female');
   const [first, setFirst] = useState('ama');
   const [second, setSecond] = useState('iris');
@@ -17,10 +18,14 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     void invoke('studio.assets', {}).then(r => {
       if (!active) return;
       const paths: Record<string, string> = {};
-      for (const f of r.files) if (f.guid && f.path.startsWith('VividHeads/')) paths[f.path] = f.guid;
+      for (const f of r.files) if (f.guid && /^(VividHeads|VividActors)\//.test(f.path)) paths[f.path] = f.guid;
       setFiles(paths);
       const path = r.files.find(f => f.guid === h.guid)?.path;
-      if (!path?.startsWith('VividHeads/')) return;
+      if (!path || !paths[path]) {
+        setActor(!Object.keys(paths).some(k => k.startsWith('VividHeads/')));
+        return;
+      }
+      setActor(path.startsWith('VividActors/'));
       const group = path.includes('/Male/') ? 'Male' : 'Female';
       const [base, finish] = path.split('/').pop()!.replace(/\.gltf$/, '').split('-');
       const weights = h.face?.identities ?? {};
@@ -32,25 +37,32 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     }).catch(e => { if (active) h.setError(String(e)); });
     return () => { active = false; };
   }, [h.guid]);
-  const recipe = headRecipe(family, first, second, mix, style);
+  const recipe = headRecipe(family, first, second, mix, style, actor);
   const guid = files[recipe.path];
   if (!Object.keys(files).length) return <HcCard title="Базовые головы VIVID"
-    hint="Для 14 разных голов распакуйте VividHeads в папку content проекта и откройте проект заново.">
+    hint="Распакуйте VividActors или VividHeads в папку content проекта и откройте проект заново.">
     <span className="hc-hint">Без пакета пресеты ниже меняют черты исходной модели.</span></HcCard>;
   const options = Object.entries(headFamilies[family]).map(([id, name]) => <option key={id} value={id}>{name}</option>);
   const show = () => void h.run(async () => {
-    const compatible = h.face?.meshes[0] === 'VividHead' && Object.entries(files)
-      .some(([path, id]) => id === h.guid && path.startsWith('VividHeads/' + family + '/'));
+    const source = Object.keys(files).find(path => files[path] === h.guid);
+    const compatible = h.face?.meshes[0] === 'VividHead' && source?.split('/')[1] === family;
     const face = compatible ? { ...h.face!, identities: recipe.face.identities } : recipe.face;
-    const look = compatible ? { ...recipe.look, values: h.draft.values } : recipe.look;
+    const initialize = actor && style !== 'clay' && (!h.draft.materials.Skin || !h.draft.materials.Outfit);
+    const values = initialize ? { ...h.draft.values, ...recipe.look.values } : h.draft.values;
+    const look = compatible ? { ...recipe.look, values } : recipe.look;
     const current = await invoke('studio.humanAppearanceInfo', {});
     const result = await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face });
     if (guid !== h.guid) { h.setGuid(guid); h.setFace(face); h.setDraft(look); }
     else h.editPreset({ look, face });
-    h.setInfo(result); h.setStatus('Голова применена'); onShow();
+    h.setInfo(result); h.setStatus(actor ? 'Персонаж применён' : 'Голова применена'); onShow();
   });
   return <HcCard title="Базовые головы VIVID" hint="Смешиваются формы двух голов. Текстура и брови берутся от первой.">
     <div className="hc-vsliders">
+      <StudioSelect aria-label="Формат персонажа" value={actor ? 'actor' : 'head'}
+        onChange={e => setActor(e.target.value === 'actor')}>
+        <option value="head" disabled={!Object.keys(files).some(p => p.startsWith('VividHeads/'))}>Только голова</option>
+        <option value="actor" disabled={!Object.keys(files).some(p => p.startsWith('VividActors/'))}>В полный рост</option>
+      </StudioSelect>
       <StudioSelect aria-label="Группа голов" value={family} onChange={e => {
         const group = e.target.value as Family;
         const names = Object.keys(headFamilies[group]);
@@ -64,7 +76,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
         {Object.entries(headStyles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </StudioSelect>
       {!guid && <span className="hc-hint">В проекте отсутствует {recipe.path}</span>}
-      <StudioButton variant="primary" disabled={!guid || !h.info || h.busy} onClick={show}>Показать голову</StudioButton>
+      <StudioButton variant="primary" disabled={!guid || !h.info || h.busy} onClick={show}>{actor ? 'Показать персонажа' : 'Показать голову'}</StudioButton>
     </div>
   </HcCard>;
 }

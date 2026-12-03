@@ -11,6 +11,8 @@ struct HumanFaceShape {
  // Named glTF identity targets, blended from the unchanged bind mesh.
  // The residual weight belongs to the source. Expression channels are separate.
  std::map<std::string,float> identities;
+ // An actor and a standalone portrait share the same face shape schema.
+ bool isPortraitLibrary() const {return meshes.size()==1 && meshes.front()=="VividHead";}
  static HumanFaceShape fromJson(const Json&);
  Json toJson() const;
  static Json schema();

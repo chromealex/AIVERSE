@@ -155,3 +155,13 @@ empty version 1 look (values and materials are objects) and this face payload.
 Read back with human_look_get. Keep identities when adjusting features.
 Choose only morph names present on that model, omitting the VIVID_ID_ prefix.
 Use the first portrait's textured file for hair and skin. These are static heads.
+
+### Dressed VIVID actors
+
+Use the project GUID for VividActors/Female/iris-waves.gltf with the same face payload
+above. For human_look_save set materials to
+`{"Skin":"skin","Brows":"brows","Lashes":"lashes","Eyes":"eyes","Hair":"hair","Outfit":"cloth"}`
+and values to `{"eyes.bakedIris":1,"eyes.roughness":0.2,"skin.pores":0.46,"hair.variation":0.42}`.
+Verify with human_look_get. The full-body source includes skin weights, clothing
+and a paired blink and smile. In Studio select the generated walk clip in Pose
+and Light. Return to the preview pose before trying a T-pose.

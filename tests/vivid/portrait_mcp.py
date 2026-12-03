@@ -19,13 +19,17 @@ with tempfile.TemporaryDirectory() as tmp:
     face = dict(version=1, meshes=["Head"], identities={"iris":.65,"sol":.35}, values={"noseTip": .02, "chinWidth": -.08},
                 landmarks=[dict(radius=.2, weight=1, **{"from":[.5,.5,.8], "to":[.5,.5,.9]})])
     shaped = dict(name="Sculpt", base="Portrait", modelGuid=guid, face=face, values={"body.hipDepth":1.1})
+    actor = dict(name="Actor", modelGuid=guid, face=dict(face, meshes=["VividHead"]),
+                 materials={"Skin":"skin","Eyes":"eyes","Outfit":"cloth","Hair":"hair"},
+                 values={"eyes.bakedIris":1, "skin.pores":.46, "hair.variation":.42})
     calls = [("human_look_schema", {}), ("human_look_save", look),
              ("human_look_save", dict(look, overwrite=True, hairstyle="../bad")),
              ("human_look_get", {"name": "Portrait"}), ("human_look_save", shaped),
              ("human_look_save", dict(shaped, overwrite=True, face=dict(face, values={"noseTip": .2}))),
              ("human_look_get", {"name":"Sculpt"}), ("human_look_save", dict(name="Copy", base="Sculpt")),
              ("human_look_save", dict(look, overwrite=True, values={"skinGen.seed": 3.5})),
-             ("human_look_get", {"name":"Portrait"})]
+             ("human_look_get", {"name":"Portrait"}), ("human_look_save", actor),
+             ("human_look_get", {"name":"Actor"})]
     messages = [("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
                                 "clientInfo": {"name": "portrait", "version": "1"}}), ("tools/list", {})]
     messages += [("tools/call", {"name": name, "arguments": args}) for name, args in calls]
@@ -51,4 +55,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert saved["materials"]["Eyebrows__coverage_core"] == "brows" and saved["materials"]["Beard"] == "beard"
     for key, value in look["values"].items():
         assert abs(saved["values"][key] - value) < .00001
+    assert payload(12)["ok"] and payload(13)["ok"]
+    for field in ("face","modelGuid","look"):
+        assert payload(12)[field] == payload(13)[field]
+    assert payload(13)["face"] == actor["face"]
+    assert payload(13)["look"]["materials"] == actor["materials"]
+    for key, value in actor["values"].items():
+        assert abs(payload(13)["look"]["values"][key] - value) < .00001
     print("VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed")

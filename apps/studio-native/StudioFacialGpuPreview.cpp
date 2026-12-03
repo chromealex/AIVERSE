@@ -1,5 +1,6 @@
 #include "apps/studio-native/StudioFacialGpuPreview.h"
 #include "apps/studio-native/StudioHumanCharacterBuild.h"
+#include "engine/character/vivid/HumanWalkPreview.h"
 #include <chrono>
 #include "apps/studio-native/StudioContentDirectory.h"
 #include <algorithm>
@@ -256,6 +257,17 @@ bool StudioFacialGpuPreview::sync(
         if(!binding.appearanceOnly() && !newSession.configure(*prepared.model,binding.document(),
                                  binding.scalars(),ikTargets,error))
             throw std::runtime_error(error);
+        // Use the same in-place walk as the VIVID creator. Preserve authored clips.
+        if(binding.face() && binding.face()->isPortraitLibrary() &&
+           binding.appearance() && binding.appearance()->materials.contains("Outfit") &&
+           std::none_of(prepared.model->clips.begin(),prepared.model->clips.end(),
+                        [](const auto& c){return c.name=="vivid_generated_walk";})) {
+            try {
+                prepared.model->clips.push_back(vivid::humanWalkPreviewClip(*prepared.model,{}));
+            } catch(const std::invalid_argument&) {
+                // A partial artist rig can still display authored clips and static poses.
+            }
+        }
         const int previewBase=vivid::appendHumanPreviewClips(*prepared.model);
         // CPU decoding/preparation is complete; validate the rig BEFORE any
         // GPU publication. Fresh owner keys preserve last-good on failure.

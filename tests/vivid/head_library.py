@@ -1,24 +1,73 @@
 """Validate the optional VividHeads distribution without installing the pack."""
 import json
 import sys
+import struct
 import zipfile
 from pathlib import PurePosixPath
+
+
+def check_actor(doc, binary, seen):
+    skin, = doc["skins"]
+    joints = skin["joints"]
+    assert any(n["name"]=="root" and n.get("children")==[skin["skeleton"]] for n in doc["nodes"])
+    assert {"pelvis","head","neck_01","thigh_l","upperarm_r"} <= {doc["nodes"][j]["name"] for j in joints}
+    assert doc["accessors"][skin["inverseBindMatrices"]]["count"] == len(joints)
+    assert [n["mesh"] for n in doc["nodes"] if n.get("skin")==0] == [0,1]
+
+    def read(index, fmt):
+        a = doc["accessors"][index]
+        view = doc["bufferViews"][a["bufferView"]]
+        start = view["byteOffset"]
+        return list(struct.iter_unpack("<"+fmt,binary[start:start+view["byteLength"]]))
+
+    for mesh in doc["meshes"]:
+        for p in mesh["primitives"]:
+            a = p["attributes"]
+            if a["POSITION"] in seen:
+                continue
+            seen.add(a["POSITION"])
+            weights = read(a["WEIGHTS_0"],"4f")
+            indices = read(a["JOINTS_0"],"4H")
+            assert len(indices)==len(weights)==doc["accessors"][a["POSITION"]]["count"]
+            assert all(min(w)>=0 and abs(sum(w)-1)<1e-5 for w in weights)
+            assert all(max(j)<len(joints) for j in indices)
+    if "seam" in seen:
+        return
+    seen.add("seam")
+    face, body = (m["primitives"][0] for m in doc["meshes"])
+    def vertices(part):
+        a = part["attributes"]
+        return list(zip(read(a["POSITION"],"3f"),read(a["JOINTS_0"],"4H"),read(a["WEIGHTS_0"],"4f")))
+    torso = set(vertices(body))
+    seam = [i for i,v in enumerate(vertices(face)) if v in torso]
+    assert len(seam)>=12, "Neck ring or bind weights differ"
+    for target in face["targets"]:
+        delta = read(target["POSITION"],"3f")
+        assert all(max(map(abs,delta[i]))<1e-6 for i in seam), "Morph opens the neck"
+    assert all(any(any(v) for v in read(t["POSITION"],"3f")) for t in face["targets"][7:])
 
 
 def check(path):
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
         files = set(z.namelist())
-        assert "VividHeads/LICENSE.txt" in files
-        assert all(n.startswith("VividHeads/") and ".." not in PurePosixPath(n).parts
+        actor = "VividActors/LICENSE.txt" in files
+        root = "VividActors" if actor else "VividHeads"
+        assert root+"/LICENSE.txt" in files
+        assert all(n.startswith(root+"/") and ".." not in PurePosixPath(n).parts
                    and not n.endswith(".meta") for n in files)
         for family in ("Female", "Male"):
-            prefix = f"VividHeads/{family}/"
+            prefix = f"{root}/{family}/"
             clay = json.loads(z.read(prefix+"clay.gltf"))
             names = clay["meshes"][0]["extras"]["targetNames"]
-            assert len(set(names)) == len(names) == 7
+            if actor:
+                assert names[7:] == ["eyeBlinkLeft","eyeBlinkRight","mouthSmileLeft","mouthSmileRight"]
+            identities = names[:7]
+            assert len(set(identities)) == 7
+            binary = z.read(prefix+"heads.bin")
+            seen = set()
             variants = ["clay"] + [n.removeprefix("VIVID_ID_")+"-"+style
-                                   for n in names for style in ("bare","short","bob","curls","long","waves")]
+                                   for n in identities for style in ("bare","short","bob","curls","long","waves")]
             for variant in variants:
                 doc = json.loads(z.read(prefix+variant+".gltf"))
                 mesh = doc["meshes"][0]
@@ -27,6 +76,8 @@ def check(path):
                 assert z.getinfo(prefix+buf["uri"]).file_size == buf["byteLength"]
                 for image in doc["images"]:
                     assert prefix+image["uri"] in files
+                if actor:
+                    check_actor(doc,binary,seen)
                 for p in mesh["primitives"]:
                     count = doc["accessors"][p["attributes"]["POSITION"]]["count"]
                     assert len(p["targets"]) == len(names)

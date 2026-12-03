@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-04-vivid-actors",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Персонажи VIVID в полный рост",
+  "titleEn": "Full-body VIVID characters",
+  "summary": "Примерьте портреты на одетых персонажей и проверьте движение в Studio.",
+  "summaryEn": "Fit portraits to clothed characters and preview movement in Studio.",
+  "body": [
+    "Выберите «В полный рост» в пресетах Character Creator. Смешивайте две формы головы внутри группы. Настройте материал кожи, глаз и волос.",
+    "В разделе «Поза и свет» проверьте посадку одежды в Т-позе. В портретном режиме попробуйте улыбку и моргание."
+  ],
+  "bodyEn": [
+    "Choose full body in Character Creator presets. Blend two head shapes within a group and tune the skin, eye and hair materials.",
+    "In Pose and Light, check garment fit in a T-pose. Try the smile and blink channels in portrait view."
+  ],
+  "verified": "Проверили в Studio на Metal позы, улыбку, сохранение и повторную загрузку образов.",
+  "verifiedEn": "Tested poses, smile, save and reload in Studio on Metal.",
+  "limits": "Требуется отдельная библиотека VividActors. У каждой группы одно телосложение. Одежда движется вместе со скелетом.",
+  "limitsEn": "Requires the separate VividActors library. Each group shares a body shape. Clothing follows the skeleton.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-actors/iris_waves_face.png",
+      "caption": "Ирис с волнистыми волосами",
+      "captionEn": "Iris with wavy hair"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-actors/ama_curls_torso.png",
+      "caption": "Ама в повседневной одежде",
+      "captionEn": "Ama in a casual outfit"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-actors/ren_bare_portrait.png",
+      "caption": "Рэн в портретной позе с улыбкой",
+      "captionEn": "Ren smiling in portrait pose"
+    }
+  ]
+}

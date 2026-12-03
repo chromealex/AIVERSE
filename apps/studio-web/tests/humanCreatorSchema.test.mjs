@@ -192,3 +192,14 @@ test('head geometry blends stay in one topology and use named targets',()=>{
  assert.throws(()=>headRecipe('Female','iris','ama',NaN,'clay'));
  assert.equal(headRecipe('Male','luca','ren',.5,'bare').look.materials.Hair,undefined);
 });
+
+test('clothed actors use the same identities, their own rig and authored eye atlas',()=>{
+ const a=headRecipe('Female','iris','ama',.5,'waves',true);
+ assert.equal(a.path,'VividActors/Female/iris-waves.gltf');
+ assert.deepEqual(a.face.identities,{iris:.5,ama:.5});
+ assert.equal(a.look.materials.Outfit,'cloth');
+ assert.equal(a.look.materials.Eyes,'eyes');
+ assert.equal(a.look.values['eyes.bakedIris'],1);
+ assert.equal(headRecipe('Male','ren','luca',0,'clay',true).look.materials.Skin,undefined);
+ assert.equal(headRecipe('Female','iris','ama',0,'bare').look.materials.Outfit,undefined);
+});

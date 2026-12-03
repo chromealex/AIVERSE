@@ -8,7 +8,7 @@ export const headStyles = { clay: 'Сравнение без текстуры и
   short: 'Короткая', curls: 'Кудри', long: 'Длинные волосы', waves: 'Волнистые' };
 export type Family = keyof typeof headFamilies;
 export type Style = keyof typeof headStyles;
-export function headRecipe(family: Family, first: string, second: string, mix: number, style: Style) {
+export function headRecipe(family: Family, first: string, second: string, mix: number, style: Style, actor = false) {
   const names = headFamilies[family];
   if (!Object.hasOwn(names, first) || !Object.hasOwn(names, second) || !Object.hasOwn(headStyles, style)
     || !Number.isFinite(mix) || mix < 0 || mix > 1) throw Error('Несовместимые головы или вес');
@@ -20,6 +20,19 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
     look.materials = { Skin: 'skin', Brows: 'brows', Lashes: 'lashes' };
     if (style !== 'bare') look.materials.Hair = 'hair';
   }
+  if (actor) {
+    look.materials.Outfit = 'cloth';
+    if (style !== 'clay') {
+      look.materials.Eyes = 'eyes';
+      look.values = {
+        'skin.roughness': .52, 'skin.pores': .46, 'skin.wrinkles': .12,
+        'eyes.bakedIris': 1, 'eyes.roughness': .2, 'eyes.tearFilm': .72,
+        'eyes.depth': .003, 'eyes.limbus': .18,
+        'hair.variation': .42, 'hair.rootDarkening': .28, 'hair.highlights': .09,
+        'hair.shine': .23, 'hair.roughness': .48, 'hair.cutoff': .32,
+      };
+    }
+  }
   const file = style === 'clay' ? 'clay' : first + '-' + style;
-  return { path: 'VividHeads/' + family + '/' + file + '.gltf', face, look };
+  return { path: (actor ? 'VividActors/' : 'VividHeads/') + family + '/' + file + '.gltf', face, look };
 }

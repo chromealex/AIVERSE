@@ -2154,3 +2154,11 @@ weights with sum at most one. The remainder belongs to the rest mesh. Apply to
 a pristine CPU model before sculpting. Named VIVID_ID_ morphs must exist on
 all selected meshes and independently authored LODs. Generated index-only
 LODs and fringe primitives share source vertices.
+
+### Dressed actors
+
+The optional [VividActors package](vivid-creator.md#персонаж-в-полный-рост) uses the
+same HumanFaceShape and appearance contracts. A root node parents the pelvis.
+One shared skin drives VividHead, VividBody, clothes and footwear. MotionWeave
+supplies the in-place preview clip. It does not change gameplay locomotion.
+The expression channels are eyeBlinkLeft/Right and mouthSmileLeft/Right.

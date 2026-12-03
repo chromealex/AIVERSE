@@ -198,7 +198,9 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
   r.x+=front*face*x*value("nostrilWidth")*bell(y,.47f,.045f)*bell(std::abs(x),.085f,.045f);
   r.y+=mouth*(value("upperLip")*bell(y,.39f,.022f)-value("lowerLip")*bell(y,.34f,.023f));
   float3 displacement{};float weight=0;for(const auto& l:recipe.landmarks){const float d=length(q-l.from)/l.radius;if(d<1){const float w=(1-d)*(1-d)*(1+2*d)*l.weight;displacement+=(l.to-l.from)*w;weight+=w;}}
-  r+=displacement*(1/std::max(1.f,weight));return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
+  // Keep the shared neck boundary fixed even for a large sculpt brush.
+  const float brushFalloff=checked.isPortraitLibrary()?face:1.f;
+  r+=displacement*(brushFalloff/std::max(1.f,weight));return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
  };
  const auto source=model.vertices;std::vector<mat4> transforms(model.vertices.size());std::vector<bool> changed(model.vertices.size());
  for(const auto& point:s.points){const auto& v=source[point.vertex];auto& out=model.vertices[point.vertex];const auto p=point.bind.transformPoint(v.pos),q=field(p);const float epsilon=extent.y*.0001f;mat4 local;

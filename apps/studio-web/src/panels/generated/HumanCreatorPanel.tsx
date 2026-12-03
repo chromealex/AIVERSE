@@ -89,10 +89,11 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const bound = Boolean(pv?.bound) && pv?.guid === h.guid && Boolean(h.guid);
   const ready = Boolean(pv?.runtimeReady) && bound;
   const refresh = useCallback(() => { void h.refresh().catch(() => {}); }, [h]);
+  const headOnly = h.face?.meshes[0] === 'VividHead' && !h.draft.materials.Outfit;
   const frame = useCallback((view: Camera) => {
-    if (h.face?.meshes[0] === 'VividHead') view = 'full';
+    if (headOnly) view = 'full';
     setCamera(view); void invoke('studio.humanCamera', { view }).catch(() => {});
-  }, [h.face?.meshes[0]]);
+  }, [headOnly]);
   const pick = (c: typeof CATEGORIES[number]) => { setCategory(c.id); if (bound) frame(c.camera); };
   // One history for look, face blend, proportions and sculpt; restoring a
   // step re-applies it to the viewport.
@@ -201,7 +202,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
               h.setSaved((await invoke('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
               if (bound) {
                 // Picture for the preset card: face camera, one frame, back.
-                const back = camera; frame(h.face?.meshes[0] === 'VividHead' ? 'full' : 'face');
+                const back = camera; frame(headOnly ? 'full' : 'face');
                 await new Promise(r => setTimeout(r, 450));
                 await invoke('studio.humanLookCapture', { name: profileName }).catch(() => {});
                 await new Promise(r => setTimeout(r, 900));

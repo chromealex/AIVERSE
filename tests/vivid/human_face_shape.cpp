@@ -60,6 +60,23 @@ int main(){try{
    check(failed&&m.vertices.front().pos.x==before.x+delta.x,"bad identity changed source");
   }
  }
+ {
+  auto actor=modeling::build(doc);
+  auto& m=*actor.model;
+  m.meshes.front().name="VividHead";
+  vivid::HumanFaceShape brush;brush.meshes={"VividHead"};
+  brush.landmarks={{{.5f,0,.5f},{.6f,0,.5f},1,1}};
+  const auto original=m.vertices;
+  const float floor=m.boundsMin.y;
+  check(brush.isPortraitLibrary()&&!shape.isPortraitLibrary(),"portrait detection");
+  vivid::applyHumanFaceShape(m,brush);
+  size_t rim=0;
+  for(size_t i=0;i<original.size();++i)if(original[i].pos.y==floor){
+   ++rim;
+   check(std::abs(m.vertices[i].pos.x-original[i].pos.x)<1e-6f,"sculpt opened neck seam");
+  }
+  check(rim>0,"missing test neck");
+ }
  auto photo=modeling::build(doc);shape.values.clear();shape.landmarks={{{1,1,1},{.8f,1,1},.5f,1}};vivid::applyHumanFaceShape(*photo.model,shape);bool moved=false;for(size_t i=0;i<photo.model->vertices.size();++i){auto a=base.model->vertices[i].pos,b=photo.model->vertices[i].pos;check(std::abs(a.z-b.z)<1e-5f,"front-photo landmark invented depth");moved|=std::abs(a.x-b.x)>1e-3f;}check(moved,"photo landmark has no effect");
  shape.landmarks.clear();auto fit=vivid::faceShapeFromScan(*base.model,*edited.model,shape,.4f,1);check(fit.landmarks.size()>=4,"scan correspondences missing");check(vivid::HumanFaceShape::fromJson(fit.toJson()).landmarks.size()==fit.landmarks.size(),"scan output invalid");
  auto bad=shape.toJson();bad.member("values").set("width",Json::number(100.));bool rejected=false;try{vivid::HumanFaceShape::fromJson(bad);}catch(...){rejected=true;}check(rejected,"out of range face edit accepted");

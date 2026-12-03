@@ -1,0 +1,9 @@
+2026-12-04 · feature/medical_sdk · Apple M3 Ultra · WKWebView + Metal
+Build tree on KINGSTON. Rebuilt Studio and the face shape target after sync with main 34658b521.
+ZIP VividActors.zip 116893322 bytes SHA256 a88e63babd1d79b63c610070714b4569919c37275a7eb43d7c87d50a264a0eff
+Python 3.12 and NumPy. Generator verifies the two pinned source archives. Validator checked both 43-file groups and the old head pack.
+Initial run ActorQA_1796334017567 on the previous native host showed clipped shoes. Devlog uses the first face and torso captures. Adjusted the full-body camera and added an in-place MotionWeave walk.
+New host exerciseHeads(node,true) ActorQA_1796335091021 passed. See docs/evidence/vivid-actors for all nine distinct native captures. Inspected full, face, torso, relaxed, T-pose, walk, portrait smile and 50/50 blend. Checked nine saved documents and reloads, outfit role and 50/50 weights. Sculpted the waves model. 50 Metal pipelines, zero pipeline failures.
+Slow frames on first loads including 4681.9 ms in render/resolve during concurrent builds. No sustained frame rate or isolated benchmark. Visible card edges and occasional scalp gaps, no strand or cloth dynamics. Only Mac Metal exercised.
+Initial MCP test compared the save-only summary with a read response. Corrected to check success and persisted modelGuid, face and look. Rerun passed.
+Local site 9 languages, 747 pages, 139 entries, 324 media files. Plugin catalog assertions passed for nine locales. No publication.

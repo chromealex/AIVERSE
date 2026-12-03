@@ -5,7 +5,7 @@ import HumanCreatorPanel from '../src/panels/generated/HumanCreatorPanel';
 import {headFamilies} from '../src/panels/headLibrary';
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function exerciseHeads(node:HTMLElement){
+export async function exerciseHeads(node:HTMLElement,actors=false){
   const snapshot=await invoke('studio.snapshot',{});
   node.classList.add('studio-page');
   const root=createRoot(node);
@@ -17,12 +17,15 @@ export async function exerciseHeads(node:HTMLElement){
     el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await sleep(120);
   };
   for(let i=0;i<150&&!node.querySelector('select[aria-label="Группа голов"]');i++)await sleep(200);
+  await choose('Формат персонажа',actors?'actor':'head');
   for(const [family,heads] of Object.entries(headFamilies)){
     await choose('Группа голов',family);
     const cases=Object.keys(heads).map(id=>[id,'clay']);
     if(family==='Female')cases.push(['ama','curls'],['iris','bob'],['yuna','long'],['leila','waves'],['ama','mix']);
     else cases.push(['luca','short'],['kofi','bare']);
-    for(const [id,style] of cases){
+    const actorCases=family==='Female'?[['iris','waves','full'],['iris','waves','face'],['ama','curls','torso'],['ama','mix','face']]:
+      [['luca','short','full'],['luca','short','t_pose'],['luca','short','walk'],['luca','short','face'],['ren','bare','portrait']];
+    for(const [id,style,view] of actors?actorCases:cases){
       await choose('Первая голова',id);const blend=style==='mix';
       await choose('Вид головы',blend?'clay':style);
       if(blend){
@@ -32,15 +35,16 @@ export async function exerciseHeads(node:HTMLElement){
         slider.dispatchEvent(new Event('input',{bubbles:true}));await sleep(150);
       }
       const matches=(w?:Record<string,number>)=>blend?w?.ama===.5&&w.iris===.5:w?.[id]===1;
-      const button=Array.from(node.querySelectorAll('button')).find(el=>el.textContent==='Показать голову');
+      const button=Array.from(node.querySelectorAll('button')).find(el=>el.textContent===(actors?'Показать персонажа':'Показать голову'));
       if(!button||button.disabled)throw Error('No button '+node.innerText.slice(0,360));
       const old=(await invoke('studio.humanAppearanceInfo',{})).preview.revision;
       button.click();
-      const name='HeadQA_'+stamp+'_'+id+'_'+style;
+      const name=(actors?'ActorQA_':'HeadQA_')+stamp+'_'+id+'_'+style+(view?'_'+view:'');
       for(let i=0;i<90;i++){
         await sleep(250);
         const r=await invoke('studio.humanAppearanceInfo',{});
-        if(r.preview.runtimeReady&&r.preview.revision!==old&&matches(r.face?.identities)){
+        if(r.preview.runtimeReady&&(actors||r.preview.revision!==old)&&matches(r.face?.identities)){
+          if(actors&&r.look.materials.Outfit!=='cloth')throw Error('Missing actor outfit');
           await invoke('studio.humanAppearanceSave',{name,modelGuid:r.preview.guid,look:r.look,face:r.face});
           const saved=await invoke('studio.humanAppearanceLoad',{name});
           if(!matches(saved.face?.identities))throw Error('Lost identity');
@@ -48,9 +52,11 @@ export async function exerciseHeads(node:HTMLElement){
         }
         if(i===89)throw Error(id+' '+r.preview.reason+' '+node.innerText.slice(-200));
       }
-      await invoke('studio.humanPreviewAnimation',{settings:{pose:'relaxed',playing:false,faceIdle:false,speed:1,automaticLod:false,expression:'idle'}});
+      if(view==='walk'&&!(await invoke('studio.humanAppearanceInfo',{})).preview.clips?.includes('vivid_generated_walk'))
+        throw Error('No generated walk for actor rig');
+      await invoke('studio.humanPreviewAnimation',{settings:{clip:view==='walk'?'vivid_generated_walk':'',pose:view==='t_pose'?'t_pose':view==='portrait'?'portrait':'relaxed',playing:view==='portrait'||view==='walk',faceIdle:view==='portrait',speed:1,automaticLod:false,expression:view==='portrait'?'smile':'idle'}});
       await invoke('studio.humanStudioLighting',{settings:{preset:'neutral',rotation:0,gain:1,backdrop:true}});
-      await invoke('studio.humanCamera',{view:'full'});await sleep(550);
+      await invoke('studio.humanCamera',{view:view==='face'||view==='portrait'?'face':view==='torso'?'torso':'full'});await sleep(750);
       await invoke('studio.humanLookCapture',{name});
       for(let i=0;i<60;i++){
         await sleep(150);
@@ -58,7 +64,7 @@ export async function exerciseHeads(node:HTMLElement){
         if(i===59)throw Error('Missing capture '+name);
       }
       captures.push(name);
-      if(style==='waves'){
+      if(style==='waves'&&(!actors||view==='face')){
         const info=await invoke('studio.humanAppearanceInfo',{});
         const face={...info.face!,values:{noseTip:.01,lidOpening:.003,upperLip:.002}};
         const result=await invoke('studio.humanAppearanceApply',{guid:info.preview.guid,

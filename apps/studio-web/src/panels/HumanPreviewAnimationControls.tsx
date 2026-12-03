@@ -49,11 +49,11 @@ export default function HumanPreviewAnimationControls() {
         onClick={() => void apply({ ...draft, expression: e.id })}><span aria-hidden="true">{e.emoji}</span>{e.label}</button>)}</div>
       <HcSwitch label="Моргание и лёгкая мимика" checked={draft.faceIdle} disabled={off} onChange={v => void apply({ ...draft, faceIdle: v })}/>
     </HcCard>
-    <HcCard title="Анимации модели" hint={clips.length ? 'Клипы из файла персонажа — проверьте одежду и скиннинг в движении' : 'В модели нет своих анимаций. Добавьте клипы в glTF персонажа (Idle, Walk, Run…)'}>
+    <HcCard title="Анимации модели" hint={clips.length ? 'Проверьте посадку одежды и движения персонажа' : 'В модели нет своих анимаций. Добавьте клипы в glTF персонажа (Idle, Walk, Run…)'}>
       {clips.length > 0 && <div className="hc-chips">
         <button type="button" className="hc-chip" aria-pressed={!draft.clip} disabled={off} onClick={() => void apply({ ...draft, clip: '' })}>Поза превью</button>
         {clips.map(c => <button key={c} type="button" className="hc-chip" aria-pressed={draft.clip === c} disabled={off}
-          onClick={() => void apply({ ...draft, clip: c, playing: true })}>▶ {c}</button>)}</div>}
+          onClick={() => void apply({ ...draft, clip: c, playing: true })}>▶ {c === 'vivid_generated_walk' ? 'Ходьба на месте' : c}</button>)}</div>}
       <details className="hc-item__more"><summary>Добавить анимацию из файла ({external.length})</summary>
         {clipError && <HcNote tone="error">{clipError}</HcNote>}
         {external.map(x => <div key={x.name} className="hc-row"><span className="hc-hint">{x.name} · {x.file}</span>

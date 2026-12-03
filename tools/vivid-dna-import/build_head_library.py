@@ -35,7 +35,7 @@ MODELS = {
 HAIR = {"bob":"bob02", "short":"short01", "curls":"afro01", "long":"long01", "waves":"long01"}
 
 
-def obj(text, body=False):
+def obj(text, body=False, *, torso=False, hidden=None):
     pos, uv, triangles = [], [], []
     group = ""
     for line in text.splitlines():
@@ -50,7 +50,9 @@ def obj(text, body=False):
             group = row[1]
         elif row[0] == "f" and (not body or group == "body"):
             face = [tuple(int(i)-1 for i in corner.split("/")[:2]) for corner in row[1:]]
-            if body and min(pos[i][1] for i, _ in face) < 5.75:
+            if body and (min(pos[i][1] for i, _ in face) < 5.75) != torso:
+                continue
+            if hidden and all(i in hidden for i,_ in face):
                 continue
             for j in range(2, len(face)):
                 triangles.extend([face[0], face[j-1], face[j]])
@@ -108,12 +110,12 @@ class Geometry:
         self.accessors, self.views = [], []
         self.names = names
 
-    def store(self, array, kind="VEC3"):
+    def store(self, array, kind="VEC3", *, joints=False):
         index = len(self.views)
-        binary = np.asarray(array, dtype="<u4" if kind=="SCALAR" else "<f4").tobytes()
+        binary = np.asarray(array, dtype="<u2" if joints else "<u4" if kind=="SCALAR" else "<f4").tobytes()
         self.views.append(dict(buffer=0, byteOffset=len(self.data), byteLength=len(binary)))
         self.data.extend(binary)
-        item = dict(bufferView=index, count=len(array), componentType=5125 if kind=="SCALAR" else 5126, type=kind)
+        item = dict(bufferView=index, count=len(array), componentType=5123 if joints else 5125 if kind=="SCALAR" else 5126, type=kind)
         if kind=="VEC3":
             item.update(min=array.min(axis=0).tolist(), max=array.max(axis=0).tolist())
         self.accessors.append(item)
@@ -137,38 +139,78 @@ class Geometry:
         return dict(attributes=attrs,indices=self.store(faces.flatten(),"SCALAR"),targets=targets)
 
 
-def build(folder, data, assets, sex, recipes):
+def build(folder, data, assets, sex, recipes, actors=False):
     folder.mkdir()
     base, uv, ids, faces = obj(data["3dobjs/base.obj"], True)
     names = [row[0] for row in recipes]
     vertices = np.stack([shape(base, data, sex.lower(), row) for row in recipes])
     # Align by the eye joints. Keep different head proportions, including cranial height.
     eyes = vertices[:,[13610,13618]].mean(axis=1)
+    channels = ["VIVID_ID_"+n for n in names]
     geometry = Geometry(names)
+    rig = None
+    if actors:
+        from actor_rig import Rig, expressions, hidden
+        # Freeze the shared neck ring and body in the family bind pose.
+        # Blending only above the collar keeps skin weights and positions coincident.
+        common = vertices.mean(axis=0)
+        t = np.clip((base[:,1:2]-6.15)/.55,0,1)
+        vertices = common+(vertices-eyes[:,None,:]+eyes.mean(axis=0)-common)*t*t*(3-2*t)
+        extra, poses = expressions(data, vertices[0])
+        vertices = np.concatenate([vertices, poses])
+        channels += extra
+        eyes = eyes.mean(axis=0)[None,:]
+        rig = Rig(geometry,data,vertices[0]*.1)
+    offset = eyes[0]*.1 if actors else 0
     def frame(x):
-        return (x-eyes[:,None,:])*.1
+        return (x-eyes[:,None,:])*.1+offset
     head = frame(vertices)
     # End the open neck on one plane, including the partial loops at the cut.
     edges = np.sort(ids[faces[:,[[0,1],[1,2],[2,0]]]].reshape(-1,2),axis=1)
     edges, counts = np.unique(edges,axis=0,return_counts=True)
     rim = np.unique(edges[counts==1])
     rim = rim[base[rim,1]<6.1]
-    head[:,rim,1] = head[:,rim,1].min(axis=1,keepdims=True)-.002
+    if not actors:
+        head[:,rim,1] = head[:,rim,1].min(axis=1,keepdims=True)-.002
     parts = {"Head":geometry.mesh(head, uv, ids, faces)}
+    if rig:
+        rig.bind(parts["Head"], ids)
+        outfit = sex.lower()+"_casualsuit01"
+        clothes = {"Outfit":outfit, "Shoes":"shoes01"}
+        masked = set()
+        for label, garment in clothes.items():
+            prefix = f"clothes/{garment}/{garment}"
+            mapping = assets.read(prefix+".mhclo").decode()
+            masked.update(hidden(mapping))
+            v, tex, idx, tri = obj(assets.read(prefix+".obj").decode())
+            points = fitted(vertices[:1],mapping,len(v))*.1
+            parts[label] = geometry.mesh(points,tex,idx,tri)
+            parts[label].pop("targets")
+            rig.bind(parts[label],idx,mapping)
+        _, tex, idx, tri = obj(data["3dobjs/base.obj"], True, torso=True, hidden=masked)
+        parts["Body"] = geometry.mesh(head[:1],tex,idx,tri)
+        parts["Body"].pop("targets")
+        rig.bind(parts["Body"],idx)
     def attachment(name, path):
         v, tex, idx, tri = obj(assets.read(path+".obj").decode())
         points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
         local = frame(points)
-        if name in ("long", "waves"):
+        if actors and name in HAIR:
+            # Give fitted cards a few millimetres of clearance at the crown.
+            height = local[:,:,1]-offset[1]
+            local[:,:,1] += .0035*np.clip((height-.018)/.055,0,1)
+        if not actors and name in ("long", "waves"):
             # Keep the loose ends in frame for standalone neck-length busts.
             y = local[:,:,1]
             y[:] = np.where(y < -.055, -.055-.127*np.tanh((-.055-y)/.127), y)
         if name == "waves":
             # Leave the roots fixed and bend the loose lengths below the temples.
-            x, y = local[:,:,0], local[:,:,1]
+            x, y = local[:,:,0], local[:,:,1]-(offset[1] if actors else 0)
             falloff = np.clip((.035-y)/.11, 0, 1)
             x += .012*falloff*np.sin(68*y+6*x)
         parts[name] = geometry.mesh(local,tex,idx,tri)
+        if rig:
+            rig.bind(parts[name],idx,rigid=True)
     attachment("Eyes","eyes/high-poly/high-poly")
     attachment("Lashes","eyelashes/eyelashes01/eyelashes01")
     for brow in (1,7,9):
@@ -178,7 +220,10 @@ def build(folder, data, assets, sex, recipes):
     (folder/"heads.bin").write_bytes(geometry.data)
 
     def model(filename, layers):
-        mats, images, prims = [], [], []
+        mats, images, prims, body = [], [], [], []
+        if rig:
+            layers = layers+[(label,label,f"clothes/{g}/{g}_diffuse.png") for label,g in clothes.items()]
+            body.append(dict(parts["Body"],material=0))
         for part, name, texture in layers:
             pbr = dict(metallicFactor=0,roughnessFactor=.7)
             if texture:
@@ -195,14 +240,26 @@ def build(folder, data, assets, sex, recipes):
                 mat.update(alphaMode="MASK",alphaCutoff=.5)
             if name in ("Brows","Lashes","Hair"):
                 mat.update(alphaMode="MASK",alphaCutoff=.28,doubleSided=True)
-            prims.append(dict(parts[part],material=len(mats)))
+            if rig and part in clothes:
+                mat.update(doubleSided=True)
+                g = clothes[part]
+                normal = g+"_normal.png"
+                if not (folder/normal).exists():
+                    (folder/normal).write_bytes(assets.read(f"clothes/{g}/{normal}"))
+                mat["normalTexture"] = {"index":len(images)}
+                images.append(dict(uri=normal))
+                body.append(dict(parts[part],material=len(mats)))
+            else:
+                prims.append(dict(parts[part],material=len(mats)))
             mats.append(mat)
-        mesh = dict(name="VividHead",primitives=prims,weights=[0]*len(names),
-                    extras={"targetNames":["VIVID_ID_"+n for n in names]})
+        mesh = dict(name="VividHead",primitives=prims,weights=[0]*len(channels),
+                    extras={"targetNames":channels})
         doc = dict(asset=dict(version="2.0",generator="VIVID Head Library"),scene=0,scenes=[{"nodes":[0]}],
                    nodes=[dict(name="Head",mesh=0)],meshes=[mesh],materials=mats,
                    buffers=[dict(uri="heads.bin",byteLength=len(geometry.data))],
                    bufferViews=geometry.views,accessors=geometry.accessors)
+        if rig:
+            rig.attach(doc,body)
         if images:
             doc.update(images=images,textures=[dict(source=i) for i in range(len(images))])
         (folder/(filename+".gltf")).write_text(json.dumps(doc,separators=(",",":"))+"\n")
@@ -225,27 +282,28 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("assets", type=Path)
     parser.add_argument("content", type=Path)
+    parser.add_argument("--actors", action="store_true", help="Build dressed and rigged VividActors")
     args = parser.parse_args()
     for path, expected in [(args.source,"f3b7c08a02a0780db1ca06e1a39e32aa375b469371f89c6d735c84e07ba4c33c"),
                            (args.assets,"b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107")]:
         with path.open("rb") as stream:
             if hashlib.file_digest(stream,"sha256").hexdigest()!=expected:
                 parser.error("Unexpected asset digest for "+str(path))
-    dest = args.content/"VividHeads"
+    dest = args.content/("VividActors" if args.actors else "VividHeads")
     if dest.exists():
-        parser.error("Choose a content folder without an existing VividHeads library")
+        parser.error("Choose a content folder without an existing library of this type")
     data = {}
     with tarfile.open(args.source) as archive:
         for entry in archive:
-            if entry.name.startswith(BASE) and entry.name.endswith((".target","/3dobjs/base.obj")):
+            if entry.name.startswith(BASE) and entry.name.endswith((".target","/3dobjs/base.obj","/rigs/default.mhskel","/rigs/default_weights.mhw")):
                 key = entry.name[len(BASE):].removeprefix("targets/").removesuffix(".target")
                 data[key] = archive.extractfile(entry).read().decode()
     args.content.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.content.parent) as tmp, zipfile.ZipFile(args.assets) as assets:
-        folder = Path(tmp)/"VividHeads"
+        folder = Path(tmp)/dest.name
         folder.mkdir()
         for sex, recipes in MODELS.items():
-            build(folder/sex,data,assets,sex,recipes)
+            build(folder/sex,data,assets,sex,recipes,args.actors)
         shutil.copyfile(Path(__file__).with_name("HEADS-LICENSE.txt"),folder/"LICENSE.txt")
         folder.rename(dest)
     print(dest)
