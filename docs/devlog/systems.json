@@ -2007,7 +2007,10 @@
         {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
         {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
         {"id": "time-series", "status": "done", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "date": "2026-12-03", "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.", "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."},
-        {"id": "measure", "status": "planned", "title": "Пространственные измерения", "titleEn": "Spatial measurements", "target": null}
+        {"id": "measure", "status": "in-progress", "title": "Пространственные измерения", "titleEn": "Spatial measurements", "target": null},
+        {"id": "section", "status": "in-progress", "title": "Сечения модели", "titleEn": "Model sections", "target": null},
+        {"id": "xray", "status": "in-progress", "title": "Просмотр вложенных оболочек", "titleEn": "Nested shell inspection", "target": null},
+        {"id": "annotate", "status": "in-progress", "title": "Привязанные заметки", "titleEn": "Anchored annotations", "target": null}
       ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",

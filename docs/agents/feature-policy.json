@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "features": {
+    "measure": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "measure"}, "api_paths": ["tools/modeling/Inspector.h"]},
+    "section": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "section"}, "api_paths": ["tools/modeling/Inspector.h"]},
+    "xray": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "xray"}, "api_paths": ["tools/modeling/Inspector.h"]},
+    "annotate": {"requires": ["physical-units", "coordinate-frames"], "roadmap": {"system": "physics", "id": "annotate"}, "api_paths": ["tools/modeling/Inspector.h"]},
     "time-series": {"requires": ["physical-units"], "roadmap": {"system": "physics", "id": "time-series"}, "api_paths": ["engine/core/TimeSeries.h"]},
     "coordinate-frames": {"requires": ["physical-units"], "roadmap": {"system": "physics", "id": "coordinate-frames"}, "api_paths": ["engine/core/CoordinateFrames.h"]},
     "physical-units": {"requires": [], "roadmap": {"system": "physics", "id": "physical-units"}, "api_paths": ["engine/core/PhysicalUnits.h"]},
