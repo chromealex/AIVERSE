@@ -1,6 +1,9 @@
 {
   "schema": 1,
   "features": {
+    "building-lift-cabin": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-cabin"}, "api_paths": ["engine/buildings/BuildingLiftPresentation.h"]},
+    "building-lift-traversal": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-traversal"}, "api_paths": []},
+    "ui-model-view": {"requires": [], "roadmap": {"system": "render", "id": "ui-model-view"}, "api_paths": []},
     "building-room-route": {"requires": [], "roadmap": {"system": "world", "id": "building-room-route"}, "api_paths": ["engine/systems/BuildingRouteExecutor.h"]},
     "studio-recovery-storage-quota": {"requires": [], "roadmap": {"system": "studio", "id": "studio-recovery-storage-quota"}, "api_paths": []},
     "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},

@@ -1,0 +1,27 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+    Start 250: building_native_world_replica
+1/2 Test #250: building_native_world_replica ....   Passed    5.62 sec
+    Start 251: building_native_world_lockstep
+2/2 Test #251: building_native_world_lockstep ...   Passed   10.03 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+ECS            =  15.65 sec*proc (2 tests)
+NETWORK        =  15.65 sec*proc (2 tests)
+PERSISTENCE    =  10.03 sec*proc (1 test)
+
+Total Test time (real) =  15.99 sec
+cold pause, step, reset, resume passed
+repeat pause, step, reset, resume passed
+cold both floors, pause, visible departure and return passed
+repeat both floors, pause, visible departure and return passed
+Validated 309 skills and isolated library mappings
+0 error(s), 0 warning(s)
+116 entries, 0 errors
+....
+----------------------------------------------------------------------
+Ran 4 tests in 2.501s
+
+OK
