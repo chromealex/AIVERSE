@@ -123,6 +123,11 @@ export default function Inspector({name,doc,edit,op}:Props){
     <Button size="sm" onClick={()=>update({marks:marks.filter((_,j)=>i!==j)})}>Remove</Button></div>)}
   </fieldset>
   </>}>
+   <div className="inspect-camera" role="group" aria-label="Camera">
+   <Range label="Orbit" min={-3.15} max={3.15} value={yaw} set={Y}/>
+   <Range label="Pitch" min={-1.57} max={1.57} value={pitch} set={P}/>
+   <Range label="Zoom" min={.25} max={5} value={zoom} set={Z}/>
+   </div>
    <div className="inspect-stage">
     <canvas width="960" height="960" aria-label="3D Inspector" ref={canvas} onClick={e=>{
      if(!frame||playing||error)return;
@@ -147,8 +152,5 @@ export default function Inspector({name,doc,edit,op}:Props){
    {frame&&frame.planes.length>0&&<output className="inspect-position">Model space · {Array.from({length:frame.planes.length/4},(_,i)=>
     'Plane '+(i+1)+' · '+fmt(frame.planes[4*i+3]*scale)+' '+unit).join(' / ')}</output>}
    <div className="inspect-note">Pick mesh points in order. Select a layer to inspect it. Use Hide to reach inner surfaces.</div>
-   <Range label="Orbit" min={-3.15} max={3.15} value={yaw} set={Y}/>
-   <Range label="Pitch" min={-1.57} max={1.57} value={pitch} set={P}/>
-   <Range label="Zoom" min={.25} max={5} value={zoom} set={Z}/>
  </ClinicalWorkspace>;
 }

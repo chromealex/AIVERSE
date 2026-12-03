@@ -16,3 +16,9 @@ the .clinical-workspace element. At 240, 300, 460, 670, 780, 1050 and 1400 CSS p
 model. The inspector retained Core, Slide and time 1 after collapse. The graph retained
 the 2 s missing speed sample. Mac WKWebView exercised both using a fixture and native
 studio.op. See docs/evidence/clinical-host.txt and docs/agent-handoffs/clinical-workspace.md.
+
+Reference sizing pass. See docs/medical-sdk-windows.md for the official OHIF and
+Slicer captures and measured bounds. The inspector is 280 px at 780, 1050 and
+1400 px and stacks through 670 px. At 1030 px the main column grew from 700 to
+750 px. Camera controls wrap above the model. Both panels passed the same seven
+width checks again and WKWebView repeated the native verification.

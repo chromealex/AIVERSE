@@ -12,6 +12,9 @@ export function verifyClinical(root:HTMLElement) {
     const bounds=rail.getBoundingClientRect();
     if(root.clientWidth<=670 ? bounds.top<content.bottom-1 : bounds.left<content.right-1)
       throw Error('Inspector overlaps content');
+    const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if(root.clientWidth>670 && (bounds.width<17.5*rem-1||bounds.width>19*rem+1))
+      throw Error('Inspector outside approved width range');
     if(rail.scrollWidth>rail.clientWidth+1)throw Error('Inspector overflow');
   }
   return {width:root.clientWidth,...checkFieldSpacing(root)};

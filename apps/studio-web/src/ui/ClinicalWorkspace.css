@@ -29,7 +29,7 @@
   min-height: 10rem;
   overflow: auto;
   display: grid;
-  grid-template-columns: minmax(0,1fr) clamp(18rem,32%,23rem);
+  grid-template-columns: minmax(0,1fr) clamp(17.5rem,20%,19rem);
 }
 .clinical-body.clinical-wide { grid-template-columns: minmax(0,1fr); }
 .clinical-content,.clinical-body > aside { min-width: 0; padding: var(--au-space-4); }
@@ -52,6 +52,7 @@
   max-width: 100%;
   white-space: normal;
 }
+.clinical-workspace .au-button { min-height: max(34px,var(--au-control-height)); }
 .clinical-workspace .au-textarea { white-space: pre-wrap; }
 .clinical-workspace .au-button:is(.au-button--primary,[aria-pressed=true],[aria-expanded=true]),
 .clinical-workspace .au-button:hover:not(:disabled) {

@@ -4,7 +4,7 @@
 .inspect-dimensions > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--clinical-gap); }
 .inspect-dimensions dt { color:var(--au-text-muted); }
 .inspect-dimensions dd { margin:0; text-align:end; }
-.model-inspector .inspect-stage { position:relative; aspect-ratio:1; width:min(100%,54vh); margin:auto; background:var(--au-canvas); }
+.model-inspector .inspect-stage { position:relative; aspect-ratio:1; width:min(100%,60vh); margin:auto; background:var(--au-canvas); }
 .inspect-stage canvas,.inspect-stage svg { position:absolute; inset:0; width:100%; height:100%; }
 .inspect-stage canvas { cursor:crosshair; }
 .inspect-stage svg { pointer-events:none; overflow:hidden; }
@@ -29,3 +29,11 @@
  .model-inspector .medical-field { grid-template-columns:minmax(0,1fr); }
 }
 .model-inspector .inspect-position { color:var(--au-accent); }
+
+.model-inspector .inspect-camera {
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+ gap:var(--clinical-gap);
+ padding-bottom:var(--au-space-3);
+ border-bottom:1px solid var(--au-line);
+}
