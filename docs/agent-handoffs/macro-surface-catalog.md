@@ -51,3 +51,23 @@ tests/render/macro_frustum_estimate.cpp. Verify a complete aggregate with warnin
 ## 51d7511546be0125f4cad9399835d69c617a42c5
 
 Strict frustum compilation and execution passed with AppleClang and warnings as errors. GCC CI recheck pending. On a fresh 12-patch vegetation export the field built by tools/renderbench/museum_meadow.py retained the planter material name. tools/renderbench/verify_museum_macro.py failed its first rebinding digest, then tried to read atrium UV names from the distant coastal instances. Give that field its own material identity and verify its geometry stays unchanged on repeat binding.
+
+## Museum integration fe7818848c887640d088f755d44fba78fa0426f6
+
+Base 46aa2a080c710bdf8863632c38e1c76fa783a995. The separate coastal field
+material in tools/renderbench/museum_meadow.py passed repeat binding with
+tools/renderbench/verify_museum_macro.py on regenerated vegetation. Nine
+planter patches retained the MACRO material. Coastal instances retained LOD.
+The tier captures used by the verifier were reused, not freshly recorded.
+
+The Mac quick run on this tree completed all three stages, 622 passed,
+6 skipped, 0 failed. Exact command and raw output are in
+docs/evidence/museum-dec03-mac-quick.json and its linked log.
+Earlier focused checks on 51d7511546be0125f4cad9399835d69c617a42c5 passed
+24 CTests and Studio Web materials (15), graphs (114), lighting (9).
+The relinked tests/render/macro_renderer_materials_metal.cpp fixture after
+6c1565953b17ea52b69cd3d02fc78065293fe594 passed dedicated and pooled runs
+on M3 Ultra, including the pooled indirect submission check.
+
+Next step is strict feature review, including platform, performance and
+publishing evidence. Mac quick alone does not establish release readiness.
