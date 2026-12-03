@@ -63,7 +63,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Renderer3D::setRayTracingRefitBudget / setRayTracingFoliage / addRayTracingProvider / removeRayTracingProvider / rayTracingDeform, kDrawRtFoliage, RtSourceItem::deforming / poseRevision / sourceClass / meshRoughness, RtSceneSettings refit fields, RtScene::setPoseUpdater.",
+      "note": "Renderer3D::setRayTracingRefitBudget / setRayTracingFoliage / addRayTracingProvider / removeRayTracingProvider / rayTracingDeform, kDrawRtFoliage, RtSourceItem::deforming / poseRevision / sourceClass / meshRoughness, RtSceneSettings refit fields, RtScene::setPoseUpdater. December museum integration changed engine/render/Renderer3D.h, engine/render/RtDeform.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/Renderer3D.h",
         "engine/render/RtScene.h",
@@ -181,6 +181,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

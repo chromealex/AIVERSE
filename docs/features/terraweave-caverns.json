@@ -406,8 +406,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/feature-gate-e0b95cf24-contracts.json",
-    "docs/evidence/feature-gate-e0b95cf24-catalog.json",
-    "docs/evidence/feature-gate-e0b95cf24-skill-audit.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

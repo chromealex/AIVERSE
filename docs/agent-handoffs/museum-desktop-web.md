@@ -234,3 +234,47 @@ Coast follow-up in progress. Reuse TerraWeave meadow export and instanced fields
 6e250ed91bc15ea865785236e0dd51b15d6840ab — tools/renderbench/{museum_meadow,museum_showcase,museum_terra}.py, engine/world/TerraWeaveArborMesh.h, engine/render/Shaders.h, tests/render/museum_coast.py, docs/devlog/systems.json, docs/features/museum-macro.json. First Arbor test caught an attachment change outside compact conifers, corrected and reran tests/terraweave_arbor_test.cpp (c++ -std=c++20 -O1 -I.) PASS. First streamed field rejected a nested LOD chain, fixed and covered by tests/render/museum_coast.py PASS. Native exporter 12 patches, 1662 instances, 3 shared prototypes. Metal 1280x720 full film7 roof124, 40+60 per view, Coast GPU median/p95 10.06/15.16 ms, East 14.23/20.69 ms, roof124fullentry 50+300 GPU 10.75/14.91 CPU 5.18/8.53 ms. roof124clip 210 frames 30fps. Fixture on staged museum, not a clean full export. Thin horizon still visible. Next verify other backends, recheck PM cost, resolve open PR audit before main.
 
 2026-12-03. Combined tree af42162a4b535b17c58d24c7044d6c709a2a20eb. Resolved CMakeLists.txt, docs/agents/feature-policy.json, docs/devlog/systems.json, docs/physis.md and docs/prisma.md. Direct3D Windows run 47147334295 passed. Mac quick 620 passed, six skipped, net_server_decides_when_nobody_reports and skill_audit failed. f801bfd128ae4be0dd474e6bc180e8e6eef34451 updated docs/physis.md, docs/terrain/TERRAWEAVE.md and skills/visuals/aiverse-macro/SKILL.md. Both isolated repeats passed, site 113 entries zero errors. Strict audit blocked, 221 diagnostics including incomplete MACRO and clipmap acceptance. Recheck on latest main.
+
+2026-12-03. Combined commits 88426bc217292a63925c9b24d553a10b3f01bb2a and cfaee8a72b32fbc02373a862ec72b3400d4a7cc4. Mac quick passed 622 tests with 6 skips. See docs/evidence/museum-dec03-mac-quick.json. Site checked 114 entries, zero errors. Feature-specific reports below are retained as historical evidence. This Mac run verifies regression coverage only. Windows run 47147334295 targeted af42162a4, not this SHA. Remaining gates include live platform, GPU, editor and publishing acceptance. Main advanced to de66735f3 during testing.
+
+arbor-bark-specimens prior reports: docs/evidence/arbor-bark-cpu-scale-metal.json
+
+cpu-renderer prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+direct3d-renderer prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+luma-exact-moving-lights prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+macro-microgeometry prior reports: docs/evidence/macro-graph-paired-metal-demo-20261202.json
+
+model-additive-blending prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+museum-ios-quality prior reports: docs/evidence/museum-ios-linear-walk-20261202.json
+
+museum-macro prior reports: docs/evidence/museum-oak-density-metal-final.json
+
+museum-oak-moss prior reports: docs/evidence/museum-oak-moss-geometry.json
+
+museum-vivid-shading prior reports: docs/evidence/museum-review-20261203/materials-test.json
+
+museum-walk-controls prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+particle-display-blending prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+quake3-bsp prior reports: docs/evidence/issues-mac-quick-final-retained-20261127.json
+
+render-subsurface prior reports: docs/evidence/subsurface-linux-gate-20261130.json
+
+rt-accel prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+rt-dynamic-geometry prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+rt-reflections prior reports: docs/evidence/museum-combined-owners-20261202.json
+
+structure-upgrade-appearance prior reports: docs/evidence/issues-mac-quick-final-retained-20261127.json
+
+terraweave-arbor-shoots prior reports: docs/evidence/terra-cone-scale-macro-pr276.json
+
+terraweave-caverns prior reports: docs/evidence/feature-gate-e0b95cf24-contracts.json, docs/evidence/feature-gate-e0b95cf24-catalog.json, docs/evidence/feature-gate-e0b95cf24-skill-audit.json
+
+terraweave-impostor-contour prior reports: docs/evidence/impostor-pr227-integrated-mac.json, docs/evidence/impostor-pr227-windows.json, docs/evidence/impostor-pr227-ubuntu.json

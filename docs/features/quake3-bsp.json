@@ -79,7 +79,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "loadModel and Renderer3D consume IBSP v46, diffuse images and per-face lightmap pages. Compatibility review for issues #210–224: AlphaMode remains available transitively from Model.h through MaterialBlend.h with prior Opaque/Mask/Blend values preserved. Current quake3_bsp CPU parser/geometry regression passed; quake3_bsp_frame was explicitly skipped, so prior Metal/WebGL captures are not represented as rerun.",
+      "note": "loadModel and Renderer3D consume IBSP v46, diffuse images and per-face lightmap pages. Compatibility review for issues #210–224: AlphaMode remains available transitively from Model.h through MaterialBlend.h with prior Opaque/Mask/Blend values preserved. Current quake3_bsp CPU parser/geometry regression passed; quake3_bsp_frame was explicitly skipped, so prior Metal/WebGL captures are not represented as rerun. December museum integration changed engine/render/Model.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/ModelBsp.cpp",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
@@ -217,6 +217,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/issues-mac-quick-final-retained-20261127.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

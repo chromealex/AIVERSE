@@ -1,0 +1,16 @@
+{
+  "sha": "cfaee8a72b32fbc02373a862ec72b3400d4a7cc4",
+  "argv": [
+    "./run-tests.sh",
+    "--quick",
+    "--jobs",
+    "8",
+    "--ctest-jobs",
+    "4",
+    "--build-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/museum-site-dec03/all-tests"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-dec03-mac-quick.log.txt",
+  "sha256": "0899810db1ecb9f2c683733ec38ddd05f594411e76c8b24fa6b004d522715c80"
+}

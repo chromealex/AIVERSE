@@ -106,7 +106,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.",
+      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers. December museum integration changed engine/render/Renderer3D.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/RtReflections.h",
         "engine/render/Renderer3D.h",
@@ -237,6 +237,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

@@ -71,7 +71,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Device creation, indexed geometry, sampled textures, capture and resource updates exercised through the public C++ interface. Compatibility review for issues #210–224: Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. Direct3D createPipeline explicitly rejects modes other than Opaque/Alpha; no silent fallback or newly supported additive backend is claimed. Windows Direct3D runtime was NOT RUN in this change; existing historical acceptance remains historical.",
+      "note": "Device creation, indexed geometry, sampled textures, capture and resource updates exercised through the public C++ interface. Compatibility review for issues #210–224: Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. Direct3D createPipeline explicitly rejects modes other than Opaque/Alpha; no silent fallback or newly supported additive backend is claimed. Windows Direct3D runtime was NOT RUN in this change; existing historical acceptance remains historical. December museum integration changed engine/gfx/Gfx.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/gfx/d3d/GfxDirect3D.cpp",
         "docs/evidence/direct3d-windows-45609748449.json",
@@ -191,6 +191,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

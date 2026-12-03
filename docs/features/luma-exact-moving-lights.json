@@ -76,7 +76,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "LumaHost settings quality exact / compose / region / cellSize; LumaWeavePostProcess::setStaticGridComposition; lumaFitClusterConfig; LumaLightChoreography::parse/evaluate; LightSystem::addHalo.",
+      "note": "LumaHost settings quality exact / compose / region / cellSize; LumaWeavePostProcess::setStaticGridComposition; lumaFitClusterConfig; LumaLightChoreography::parse/evaluate; LightSystem::addHalo. December museum integration changed engine/render/LumaWeavePostProcess.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/LumaHost.h",
         "engine/render/LumaWeavePostProcess.h"
@@ -218,6 +218,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

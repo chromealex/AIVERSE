@@ -43,7 +43,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Adapter selects contour mode during prototype creation.",
+      "note": "Adapter selects contour mode during prototype creation. December museum integration changed engine/render/TerraWeaveForestAdapter.h, engine/render/TerraWeaveImpostorAtlas.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/TerraWeaveForestAdapter.h"
       ]
@@ -147,8 +147,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/impostor-pr227-integrated-mac.json",
-    "docs/evidence/impostor-pr227-windows.json",
-    "docs/evidence/impostor-pr227-ubuntu.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

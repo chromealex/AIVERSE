@@ -67,7 +67,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Device::createBottomLevelAccel/createTopLevelAccel/buildTopLevelAccel/compactBottomLevelAccel/destroyAccel/accelInfo/rayTracingStats/bindComputeAccel; Renderer3D::setRayTracingScene/setRayTracingDebugView/rayTracingScene/addRayTracingSource. Exercised through the public API by rt_vulkan_accel (Vulkan) and rt_scene_contract (CPU). Stage 1.1: Renderer3D::setRayTracingDistance/setRayTracingWholeScene/registerRayTracingModel/registerRayTracingMesh/unregisterRayTracingObject, Device::refitBottomLevelAccel (rt_renderer_vulkan, rt_vulkan_accel).",
+      "note": "Device::createBottomLevelAccel/createTopLevelAccel/buildTopLevelAccel/compactBottomLevelAccel/destroyAccel/accelInfo/rayTracingStats/bindComputeAccel; Renderer3D::setRayTracingScene/setRayTracingDebugView/rayTracingScene/addRayTracingSource. Exercised through the public API by rt_vulkan_accel (Vulkan) and rt_scene_contract (CPU). Stage 1.1: Renderer3D::setRayTracingDistance/setRayTracingWholeScene/registerRayTracingModel/registerRayTracingMesh/unregisterRayTracingObject, Device::refitBottomLevelAccel (rt_renderer_vulkan, rt_vulkan_accel). December museum integration changed engine/gfx/Gfx.h, engine/render/Renderer3D.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "tests/render/rt_vulkan_accel.cpp",
         "tests/render/rt_scene_contract.cpp",
@@ -185,6 +185,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

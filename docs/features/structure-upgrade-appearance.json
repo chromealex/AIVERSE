@@ -74,7 +74,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.",
+      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence. December museum integration changed engine/view/game/GameView.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/view/game/GameView.h",
         "engine/view/game/GameView.cpp",
@@ -225,6 +225,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/issues-mac-quick-final-retained-20261127.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

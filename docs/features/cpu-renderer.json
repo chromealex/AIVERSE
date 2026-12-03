@@ -71,7 +71,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Device creation, indexed geometry, sampled textures, capture and resource updates exercised through the public C++ interface. Compatibility review for issues #210–224: Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. CPU createPipeline retains its explicit Opaque/Alpha-only rejection contract; no new CPU additive support is claimed. Current render_cpu_device passed.",
+      "note": "Device creation, indexed geometry, sampled textures, capture and resource updates exercised through the public C++ interface. Compatibility review for issues #210–224: Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. CPU createPipeline retains its explicit Opaque/Alpha-only rejection contract; no new CPU additive support is claimed. Current render_cpu_device passed. December museum integration changed engine/gfx/Gfx.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/gfx/cpu/GfxCpu.cpp",
         "docs/evidence/cpu-renderer-desktop-final.json",
@@ -191,6 +191,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

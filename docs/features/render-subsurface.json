@@ -90,7 +90,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "render::Subsurface, subsurfacePreset, scaledSubsurface, applySubsurfaceJson, subsurfaceToJson, legacySubsurface, effectiveSubsurface, gpuPackSubsurface exercised by subsurface_tests (193 checks) in the gate.",
+      "note": "render::Subsurface, subsurfacePreset, scaledSubsurface, applySubsurfaceJson, subsurfaceToJson, legacySubsurface, effectiveSubsurface, gpuPackSubsurface exercised by subsurface_tests (193 checks) in the gate. December museum integration changed engine/render/Subsurface.h, engine/render/SubsurfaceShaders.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/render/Subsurface.h",
         "tests/render/subsurface_tests.cpp",
@@ -233,6 +233,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/subsurface-linux-gate-20261130.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }

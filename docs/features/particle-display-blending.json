@@ -84,7 +84,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve.",
+      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve. December museum integration changed engine/render/Renderer3D.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
       "evidence": [
         "engine/fx/FxEffect.h",
         "engine/fx/ParticleSystem.h",
@@ -240,6 +240,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/museum-dec03-mac-quick.json"
   ]
 }
