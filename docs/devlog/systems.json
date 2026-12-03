@@ -2571,11 +2571,12 @@
         },
         {
           "id": "building-lift-traversal",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Навигация и коллизии движущегося лифта",
           "titleEn": "Moving lift navigation and collision",
-          "text": "Проверены построение навигационной сетки и поездка пассажира между этажами. Остаётся проверить проход персонажа по всем переходам с учётом движущихся коллизий.",
-          "textEn": "Navigation mesh generation and a passenger ride between floors were tested. Traversal across all links with moving colliders remains open."
+          "text": "Персонаж подходит к лифту, заходит в кабину и выходит на нужном этаже. В поездке туда и обратно проверено, что пассажир движется вместе с кабиной, а закрытые двери перекрывают проход на обоих этажах.",
+          "textEn": "The character approaches the lift, boards and exits at the destination. A round trip verified that the rider moves with the cabin and closed doors block both landings."
         },
         {
           "status": "in-progress",

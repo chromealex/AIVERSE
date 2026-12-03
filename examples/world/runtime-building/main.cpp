@@ -4,6 +4,8 @@
 // A deterministic scripted actor stands in for the game's actual motor;
 // GPU/device acceptance is a separate native graphics test.
 #include "engine/buildings/BuildingReplicaBridge.h"
+#include "engine/buildings/BuildingAgentNavigation.h"
+#include "engine/core/FixedMath.h"
 #include "engine/buildings/BuildingReplicaRenderScene.h"
 #include "engine/net/Rollback.h"
 #if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
@@ -186,6 +188,86 @@ private:
     bool lockstep_=false;
 };
 
+static void verifyLiftTraversal(const std::string& root){
+    auto module=std::make_unique<NativeBuildingModule>(root,true);
+    auto* game=module.get();
+    SimConfig cfg;cfg.tickRate=20;cfg.inputDelayTicks=1;
+    Simulation sim(cfg,std::move(module));
+    sim.setup(Json::object(),Json::parse(R"({"players":[{"name":"A"},{"name":"B"}]})"));
+    auto& runtime=*game->buildings;
+    CHECK(runtime.ready()&&runtime.lockstep());
+    auto step=[&]{const auto tick=sim.tick();sim.step();CHECK(sim.tick()==tick+1);};
+    const auto actor=game->rider;
+    const auto body=sim.world().get<BuildingPhysicalExtent>(actor);
+    const auto center=body.centreOffset;
+    auto half=body.halfExtents;
+    half.y-=Fixed::fromRatio(1,100); // skin above the floor and below the ceiling
+    const auto blocked=[&](Vec3 from,Vec3 to){
+        return game->spatial.cast(from+center,to-from,half).hit;
+    };
+    BuildingAgentMotor motor;
+    motor.stop=[](Simulation&,Entity){};
+    motor.move=[&](Simulation& scene, Entity e,Vec3 target,BuildingAgentMoveKind){
+        const Vec3 start=scene.world().get<Transform>(e).pos;
+        const auto delta=target-start;
+        const auto stride=Fixed::fromRatio(1,10);
+        const bool reached=delta.length()<=stride;
+        const Vec3 end=reached?target:start+fxNormalize(delta)*stride;
+        if(blocked(start,end))return BuildingAgentMoveResult::Blocked;
+        game->move(scene,e,end);
+        return reached?BuildingAgentMoveResult::Reached:BuildingAgentMoveResult::Moving;
+    };
+    std::string from="room/0/1/0",to="room/1/1/0";
+    for(int trip=0;trip<2;++trip){
+        const auto route=runtime.route(1,from,to);
+        CHECK(route.reachable&&route.steps.size()==1);
+        BuildingWorldRuntime::AgentLiftAccess access;
+        CHECK(runtime.agentLiftAccess(1,route.steps[0],access));
+        if(!trip){
+            const auto start=access.approach-Vec3{{},{},1_fx};
+            CHECK(!blocked(start,access.approach));
+            game->move(sim,actor,start);
+        }else CHECK(buildingAgentAt(sim.world(),actor,access.approach));
+        CHECK(!blocked(access.approach,access.board));
+        CHECK(assignBuildingAgentGoal(sim.world(),actor,1,from,to));
+        bool traveled=false,entered=false,exited=false,arrived=false;
+        for(int tick=0;tick<400;++tick){
+            auto& plan=sim.world().get<BuildingAgentRoute>(actor);
+            advanceBuildingAgent(sim,runtime,actor,plan,motor);
+            if(plan.phase==BuildingAgentPhase::Blocked)std::cerr<<plan.error<<"\n";
+            CHECK(plan.phase!=BuildingAgentPhase::Blocked);
+            entered|=plan.phase==BuildingAgentPhase::BoardLift;
+            exited|=plan.phase==BuildingAgentPhase::ExitLift;
+            if(plan.phase==BuildingAgentPhase::Arrived){
+                arrived=true;
+                CHECK(plan.room==to);
+                break;
+            }
+            if(game->lift(sim).phase==BuildingLiftPhase::Traveling){
+                CHECK(game->lift(sim).passengerCount==1);
+                const auto& passenger=sim.world().get<BuildingLiftPassenger>(actor);
+                CHECK(passenger.attached&&passenger.liftFeature==access.feature);
+                const auto y=sim.world().get<Transform>(actor).pos.y;
+                const auto offset=Fixed::fromRatio(game->lift(sim).platformYmm-game->floorHeights[access.fromFloor],1000);
+                CHECK(fxAbs(y-access.board.y-offset)<Fixed::fromRatio(1,100));
+                CHECK(!assignBuildingAgentGoal(sim.world(),actor,1,to,from));
+                CHECK(!runtime.canBoardLift(1,access.feature,access.fromFloor));
+                CHECK(!runtime.canBoardLift(1,access.feature,access.toFloor));
+                CHECK(blocked(access.approach,access.board));
+                CHECK(blocked(access.exit,access.exit+(access.board-access.approach)));
+                traveled=true;
+            }
+            step();
+        }
+        CHECK(entered&&traveled&&exited&&arrived);
+        CHECK(game->lift(sim).passengerCount==0);
+        CHECK(buildingAgentAt(sim.world(),actor,access.exit));
+        CHECK(!blocked(access.exit,access.exit+(access.board-access.approach)));
+        std::swap(from,to);
+    }
+    std::cout<<"Lift round trip PASS\n";
+}
+
 static void verifyLockstep(const std::string& root){
     auto module=std::make_unique<NativeBuildingModule>(root,true);
     auto* game=module.get();
@@ -295,7 +377,7 @@ static void verifyPhysisBinding(){
 int main(int argc,char** argv){
     try{
         const std::string root=argc>1?argv[1]:".";
-        if(argc>2&&std::string(argv[2])=="--lockstep"){verifyLockstep(root);return 0;}
+        if(argc>2&&std::string(argv[2])=="--lockstep"){verifyLockstep(root);verifyLiftTraversal(root);return 0;}
 #if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
         if(argc>2&&std::string(argv[2])=="--physis"){verifyPhysisBinding();return 0;}
 #endif

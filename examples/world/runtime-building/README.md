@@ -105,8 +105,12 @@ One BuildingRouteExecutor per actor receives Walk/Stair/CallLift/Wait/Board/
 Ride/Exit commands; game ECS motor must acknowledge physical movements.
 After world tick, apply only scene.update().publishedPlatforms and
 publishedRiders. Never apply uncommitted attempted motions.
-Navigation/physics owner integration is present at API level but untested,
-not a completed gameplay elevator demo.
+Run the existing `building_native_world_lockstep` test to exercise a round trip.
+The native example sweeps the ECS body in 10 cm increments from the landing
+approach through the open doors. It checks both closed thresholds during
+travel and compares passenger and cabin height on each moving tick. The
+return trip starts from the first exit position. This test covers the
+two-storey vertical circulation recipe and does not require a renderer.
 
 
 Stage 17: BuildingLiftGameSession<Body> composes existing ECS World,
