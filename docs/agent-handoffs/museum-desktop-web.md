@@ -94,3 +94,14 @@ Optional timeOfDayKeys drive actual lighting. Existing tours and saves need no m
 
 On KINGSTON, cmake --build mac-macro --target aiverse_renderbench -j 5 passed. The Mac Metal capture scripts hdr18.py, hdr15.py and day15.py rendered the new shots. The isolated check19.py harness ran museum_terra.py twice, compared scene bytes, tested clear sign apertures on both axes and ran verify_museum_macro.verify against native preview reports. All nine grass patches matched, oak and grass reached tier 2 and earth tier 3. No preview asset warnings. With grain density zero the granular draw counts changed from [0,0,0,3] to [0,1,0,2]. Fine-band luminance residual standard deviation after a one-pixel Gaussian at 626x417 in rows 190–256 was 18.86 on the encoded four-second frame versus 25.39 on the reference. The extra grain pass changes shading more than sharpness. Overall peak frame-mean change during grass approach fell, but the moving root crop did not show a measured reduction. Inspect shadows and distant signs in interactive walk before acceptance.
 bash -n demos/museum/run.command, git diff --cached --check and python3 tools/agents/check_feature.py docs/features/museum-macro.json passed. FFprobe counted 288 soil, 1344 macro and 5232 full frames on both 24 fps encodes. Outputs are in museum-gallery-film and film7 under the KINGSTON branch build folder. The homepage media was not published. CI, Windows, web and merged-tree Mac quick gate NOT RUN in this stage. Free up KINGSTON capacity, profile the larger near meshes, and run merged-tree gates before squash.
+
+Review the dry planter substrate and scale of mature bark relief in matched museum captures.
+
+Review the shadow coverage and subpixel row markers of the long LOD hall.
+
+## 2026-12-03 — Museum film v10
+
+Stage 7ce59de2b635fd8223f3fab8505ac2281013d245 on codex/museum-desktop-web.
+Changed tools/renderbench/museum_soil.py, demos/museum/macro/specimens/soil*, tools/renderbench/museum_oak.py, tools/renderbench/terra_bark_material.py, tools/renderbench/museum_macro.py, tools/renderbench/museum_rooms/lod_gallery.py and tools/renderbench/verify_museum_macro.py.
+See docs/evidence/museum-review-20261203/planter-retake.json for Metal settings and wall and stripe measurements. User accepted darker clustered soil. Local check26.py verified repeat binding and native capture tiers 2/2/3. Checked bark boundaries and stripe coverage. Feature manifest validation, bash -n demos/museum/run.command and git diff --cached --check passed.
+Mac M3 Ultra captures via hdr25.py soil26, day21.py cycle21 and room20.py hall20. Other shots reused. FFprobe decoded 288 soil, 1344 macro and 5232 full and small frames at 24 fps via assemble26.py. Next run merged-tree Mac quick, Windows and web checks before integration. Local only.
