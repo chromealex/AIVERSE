@@ -38,6 +38,8 @@
     "docs/evidence/medical-plugin-host.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
     "docs/features/annotate.json",
@@ -204,12 +206,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits.",
+      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits. Rechecked with Studio plugin management on macOS.",
       "evidence": [
         "tests/medical_plugin.py",
         "apps/studio-web/tests/medicalPlugin.tsx",
         "docs/evidence/medical-plugin-mac.log.txt",
-        "docs/evidence/medical-plugin-host.txt"
+        "docs/evidence/medical-plugin-host.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
       ]
     },
     "handoff": {
@@ -255,6 +258,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-plugin-mac.json"
+    "docs/evidence/studio-plugin-manager-mac.json"
   ]
 }

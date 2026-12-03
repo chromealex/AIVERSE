@@ -3,12 +3,75 @@
   "id": "studio-plugin-manager",
   "owner": "build",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/core/StudioPlugin.cpp",
     "apps/editor/core/StudioPlugin.h",
+    "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/StudioHost.cpp",
+    "apps/studio-web/src/App.tsx",
+    "apps/studio-web/src/nestedDock.ts",
+    "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.css",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/windowGroups.ts",
+    "apps/studio-web/tests/nested-dock.mjs",
+    "apps/studio-web/tests/pluginManager.tsx",
+    "docs/agent-handoffs/studio-plugin-manager-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-build-studio-plugin-manager.json",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-mobile.png",
+    "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-site.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/studio-plugin-manager-host.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/plugin-manager.md",
+    "docs/medical-sdk-plugin.md",
+    "site/i18n/de.json",
+    "site/i18n/en.json",
+    "site/i18n/es.json",
+    "site/i18n/fr.json",
+    "site/i18n/ja.json",
+    "site/i18n/ko.json",
+    "site/i18n/pt-BR.json",
+    "site/i18n/ru.json",
+    "site/i18n/zh-CN.json",
+    "site/manifest.json",
+    "site/style.css",
+    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "tests/studio_plugin_manager.py",
+    "tests/studio_plugin_site.py",
+    "tools/medical-sdk/catalog.json",
     "tools/medical-sdk/manager.py",
-    "tools/site/render.py",
+    "tools/medical-sdk/package.py",
     "tools/site/build.py",
-    "site/manifest.json"
+    "tools/site/render.py"
   ],
   "traits": {
     "editable": true,
@@ -18,94 +81,160 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Allowlisted plugin lifecycle and multilingual catalog backed by the shipped release metadata.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.cpp",
+        "tools/medical-sdk/manager.py",
+        "tools/site/render.py",
+        "tools/site/build.py",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop process owns plugin lifetime. Background operations reuse package verification and per-user installation.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.h",
+        "apps/editor/core/StudioPlugin.cpp",
+        "tools/medical-sdk/manager.py",
+        "apps/studio-native/StudioHost.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "manageStudioPlugins reports running and installed versions.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.h",
+        "apps/editor/core/StudioPlugin.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop extension workflow covers user installation and restart.",
+      "evidence": [
+        "skills/workflow/aiverse-editor-extension/SKILL.md",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Read-only plugin status. No project-provided URLs or installation commands.",
+      "evidence": [
+        "apps/editor/core/PackageOps.cpp",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Window menu and on-demand panel with typed desktop actions.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+        "apps/studio-web/src/App.tsx",
+        "apps/studio-web/src/types.ts",
+        "apps/studio-web/tests/pluginManager.tsx",
+        "docs/evidence/studio-plugin-manager-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Plugin detail shows installed, running and available versions, platform, source and pending restart.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+        "docs/evidence/studio-plugin-manager-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Plugin files and cached release metadata survive restart independently of the project.",
+      "evidence": [
+        "tools/medical-sdk/manager.py",
+        "tools/medical-sdk/package.py",
+        "tests/studio_plugin_manager.py",
+        "docs/evidence/studio-plugin-manager-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
+      "status": "not_applicable",
+      "note": "Package installation does not create or edit a graph.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No network at startup. Background downloads, offline cache reuse, 7509775 byte archive and timed regression.",
+      "evidence": [
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-host.txt",
+        "tools/medical-sdk/manager.py"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 desktop, WKWebView and Chrome. Windows and Intel packages not published.",
+      "evidence": [
+        "docs/evidence/studio-plugin-manager-host.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standard library Python and existing package tool. Bundled by desktop CMake.",
+      "evidence": [
+        "apps/studio-native/CMakeLists.txt",
+        "tools/medical-sdk/manager.py"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Isolated lifecycle and rollback tests without network.",
+      "evidence": [
+        "tests/studio_plugin_manager.py",
+        "docs/evidence/studio-plugin-manager-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop actions and release workflow.",
+      "evidence": [
+        "docs/medical-sdk-plugin.md",
+        "docs/handoff/studio-html5/plugin-manager.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions.",
+      "evidence": [
+        "tests/studio_plugin_manager.py",
+        "apps/studio-web/tests/pluginManager.tsx",
+        "tests/studio_plugin_site.py",
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, changed paths, results, limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-manager-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Plugin management, release catalog and installation examples.",
+      "evidence": [
+        "docs/medical-sdk-plugin.md",
+        "docs/handoff/studio-html5/plugin-manager.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending desktop verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "GitHub release, site generator and Chrome captures. Pages deployment remains with MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-build-studio-plugin-manager.json",
+        "docs/devlog/media/2026-12-03-build-studio-plugin-manager/plugins-site.png",
+        "docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
@@ -122,5 +251,7 @@
       "studio.pluginManager"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-plugin-manager-mac.json"
+  ]
 }
