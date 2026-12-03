@@ -2005,7 +2005,8 @@
       "id": "physics",
       "roadmap": [
         {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
-        {"id": "coordinate-frames", "status": "in-progress", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "target": null}
+        {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
+        {"id": "time-series", "status": "planned", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "target": null}
       ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",

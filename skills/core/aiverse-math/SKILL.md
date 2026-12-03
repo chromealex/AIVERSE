@@ -57,3 +57,39 @@ FixedLinear.h: bounded Gauss-Jordan with partial pivoting, multiple RHS, general
 FixedLinear.h adds fxLUSolve (validated permutation and bounded substitutions), fxCholesky (exactly symmetric input, positive pivots), fxResidualInfinity (absolute Q16 residual, not relative error). Dimensions 1–16. No build/tests. QR and least squares remain.
 
 FixedQR.h: thin modified Gram-Schmidt QR, full-rank least squares (rows <=64, columns <=16), symmetric power iteration with caller seed and explicit eigenpair residual/convergence. Not a full eigensolver; Q16 conditioning limits apply. No build/tests.
+
+## Calibrating coordinate frames
+
+Include `engine/core/CoordinateFrames.h` and use the existing engine Fixed implementation.
+Choose a nonzero shared world ID. Keep one `aiverse::frames::History` per frame in
+the host's state. World, object, device, image and anatomical frames use the same API.
+Use `Frame::aligned` for an axis-aligned length unit or `Frame::calibrate` with the
+world positions in millimetres of the local origin and the three positive unit points.
+These are absolute positions. For a voxel grid specify whether the origin is a voxel
+centre or corner in the importer. Axis steps encode scale, shear and handedness.
+
+```cpp
+using namespace aiverse;
+auto image = frames::Frame::calibrate(7, {{}, {0_fx, 1_fx, 0_fx},
+                                         {2_fx, 0_fx, 0_fx}, {0_fx, 0_fx, 3_fx}});
+auto object = frames::Frame::aligned(7, {}, units::Unit::Centimeter);
+if (image && object) {
+    auto point = image->mapTo(*object, {10_fx, 5_fx, 0_fx});
+    // Check point before use. This example gives (1, 1, 0) in centimetres.
+}
+```
+
+Use `Kind::Displacement` to omit translation. Normals require a separate inverse
+transpose. A different world ID, invalid calibration or out-of-range result returns
+an empty optional. The local coordinates, world coordinates and relative offsets
+are bounded by 2^20 per component. Each axis maximum absolute component must be
+in [16/65536, 16384] mm. The normalized inverse residual is limited to 16 Q16 steps
+per element and the recovered local unit landmarks to 32 steps per component.
+Errors can grow with distance. Check independent landmarks over the intended domain.
+
+Append strictly increasing ticks, at most 4096 entries per history. Query `at(tick)`
+for the last calibration effective at that tick. There is no implicit identity before
+the first tick. Persist `encode()` bytes with the host frame ID and check `restore()`
+before continuing. Version 1 stores tick, world ID and landmarks per record, rebuilding
+derived transforms on load. The enclosing store is responsible for integrity checks.
+Run CTest `^(physical_units|coordinate_frames)$` for the two foundation APIs.

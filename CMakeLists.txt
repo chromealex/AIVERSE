@@ -293,6 +293,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_physical_units_test tests/physical_units_test.cpp)
     target_include_directories(aiverse_physical_units_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME physical_units COMMAND aiverse_physical_units_test)
+
+    add_executable(aiverse_coordinate_frames_test tests/coordinate_frames_test.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_coordinate_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME coordinate_frames COMMAND aiverse_coordinate_frames_test)
 endif()
 
 # ECS 2.0 opt-in correctness suites imported from feature/ecs-architecture-benchmarks.
