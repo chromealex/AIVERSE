@@ -79,3 +79,14 @@ Web job 144585838830 rejected the signed count_if result compared with an
 unsigned variant budget in engine/render/Renderer3DModels.cpp:733. Use the
 non-negative container size type for this comparison and repeat Mac quick.
 Android SDK plugin job 144585838781 reported runner shutdown.
+
+## Integration with PR 299 at ab646dd0a071511b9c3f48ceb159a41363b13043
+
+Preserved the platform, Metal fixture, optimized museum loop and AlwaysCheck
+updates from main 0b1ac9cf5. Ported tests/render/macro_material.cpp to that
+check style, retained the engine/render/Renderer3DModels.cpp wasm32 correction
+from 4ce403ddf50b398d36b117b8b381b42256f0b622, and combined the coastal LOD
+assertions with the new binder exclusion in tools/renderbench/verify_museum_macro.py.
+The owner requested integration without tests after approving a one-time
+readiness exception for PR 304. No test result is claimed for this resolution.
+Next step is a fresh quick suite and platform verification on main.
