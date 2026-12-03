@@ -1,9 +1,6 @@
 // Stage 18B1: real selected-geometry PBR replay through Renderer3D and
 // PRISMA on Metal or Vulkan. Unlike the native compute fixture, these attachments
 // are written by the production model shaders, never uploaded patterns.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
@@ -14,7 +11,7 @@
 #endif
 #include <algorithm>
 #include <array>
-#include <cassert>
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>

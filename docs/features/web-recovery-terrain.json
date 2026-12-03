@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "web-recovery-terrain",
+  "owner": "render",
+  "changed_paths": [
+    "engine/platform/web/PlatformWeb.cpp",
+    "apps/client/ClientLoading.cpp",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/splash/SplashBoot.cpp",
+    "engine/splash/SplashScreen.cpp",
+    "tests/splash/boot_steps.cpp",
+    "third_party/miniaudio/miniaudio.h",
+    "third_party/miniaudio/README.md",
+    "third_party/notices.json",
+    "engine/view/game/GameView.cpp",
+    "tests/deferred_loading.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Reproduce and correct stale device ownership after successful GameView teardown while retaining the live-device and failed-idle guards. Recovered device renders, but the old GL generation still issues invalid deletes on recovery. Retire it while the context is lost and suspend event delivery until reinitialization.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing Boot, SplashScreen, GLDevice, TerrainRenderer and GameClient remain owners. No simulation or asset schema changes.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "ShaderDesc::requireLinkedProgram defaults to false. Terrain opts into link validation. AIVERSE_RENDER_SCALE provides the existing Android override on Web.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Chrome map 0 first frame on this Mac took 1633.9 ms emulated touch and 1707.5 ms desktop. Reload took 1112.8 and 1117.2 ms. No physical-device or comparative speedup claim.",
+      "evidence": [
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "WebGL 2 Release on Chrome on macOS. Desktop, hybrid, simulated Mali and masked GPU sizing plus real game context restoration. Physical mobile and repeated Safari loads unverified.",
+      "evidence": [
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing mobile GPU list, Emscripten WebGL extension API and renderer warmup. No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Two-generation boot regression and WebGL link fallback exercised. Chrome skirmish drew terrain after forced context loss on desktop and emulated touch, then on reload.",
+      "evidence": [
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Revision history, actual game checks, test failures, recovery behavior, platform limitations and pending checks are recorded.",
+      "evidence": [
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The integration note covers scope, defaults, evidence and remaining work.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-web-f045f4e0b.json",
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

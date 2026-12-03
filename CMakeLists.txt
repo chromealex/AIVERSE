@@ -5164,8 +5164,18 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
         COMMAND aiverse_terraweave_linux_forest_backends vulkan)
     add_test(NAME terraweave_gles3_forest
         COMMAND aiverse_terraweave_linux_forest_backends gles3)
+    if(DEFINED ENV{GITHUB_ACTIONS})
+        # Mesa pbuffer does not need X11 or DRI3 on hosted Linux runners.
+        set_tests_properties(terraweave_gles3_forest PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    endif()
     set_tests_properties(terraweave_vulkan_forest terraweave_gles3_forest
         PROPERTIES LABELS "TERRAWEAVE;Renderer3D;RHI;LinuxGPU")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_android_gpu_exit tests/android_gpu_exit.cpp)
+    target_include_directories(aiverse_android_gpu_exit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME android_gpu_exit COMMAND aiverse_android_gpu_exit)
 endif()
 
 # Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
@@ -6139,6 +6149,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
         target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
             aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu)
+        if(AIVERSE_ENABLE_PHYSICS)
+            target_compile_definitions(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE_TERRAIN_TEST_CAVERNS=1)
+            target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE::physics)
+            add_test(NAME terraweave_flat_caverns_luma_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test --flat-cave)
+            set_tests_properties(terraweave_flat_caverns_luma_metal PROPERTIES TIMEOUT 100 LABELS "TerraWeave;Caverns;LumaWeave;Metal;GPU")
+        endif()
         add_test(NAME terraweave_mixed_luma_scene_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test)
         set_tests_properties(terraweave_mixed_luma_scene_metal PROPERTIES
             SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Metal;GPU")

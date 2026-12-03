@@ -415,6 +415,16 @@ public:
         return sceneToken_!=0&&valid;
     }
     bool checkedSurfaceViewRequired()const noexcept{return checkedViewDemand_.required();}
+    // Current borrowed receiver attachments, valid during this token only.
+    // Diagnostic consumers must queue readback after the writer passes close.
+    struct ReceiverAttachments {
+        gfx::TextureHandle material, materialDepth, surface, surfaceDepth;
+    };
+    ReceiverAttachments receiverAttachments(uint64_t token) const noexcept {
+        if (!token || token != sceneToken_ || token != materialToken_ || token != surfaceToken_)
+            return {};
+        return {material_, receiverDepth_, surface_, surfaceReceiverDepth_};
+    }
     bool setReceiverMaterial(gfx::TextureHandle albedoMetallic,
                              gfx::TextureHandle receiverDepth,uint32_t width,
                              uint32_t height,uint64_t sceneToken) {

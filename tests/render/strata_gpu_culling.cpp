@@ -1,12 +1,9 @@
 // Strata GPU compute dispatch plumbing: recording-RHI only, NOT GPU parity.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -109,7 +106,7 @@ public:
     void updateBuffer(gfx::BufferHandle h, const void* data, size_t size,
                       size_t offset = 0) override {
         auto& b = buffers.at(h.id);
-        assert(data && offset <= b.size() && size <= b.size() - offset);
+        AIVERSE_TEST_CHECK(data && offset <= b.size() && size <= b.size() - offset);
         std::memcpy(b.data() + offset, data, size);
     }
     void destroyBuffer(gfx::BufferHandle h) override { buffers.erase(h.id);bufferTypes.erase(h.id); }
@@ -134,21 +131,21 @@ public:
         active = true; return true;
     }
     void setComputeBuffer(int index, gfx::BufferHandle h) override {
-        assert(active && index >= 0 && index < 8 && h.valid());
+        AIVERSE_TEST_CHECK(active && index >= 0 && index < 8 && h.valid());
         bound[index] = h;
     }
     void setComputeUniforms(const void* data, size_t size) override {
-        assert(active && data && size>0 && size<=128);
+        AIVERSE_TEST_CHECK(active && data && size>0 && size<=128);
         // Clear and safety kernels have their own 4/8/28-byte uniforms.
         // Only selection fills GpuSelectionUniforms (112 bytes).
         if(size==sizeof(GpuSelectionUniforms))
             std::memcpy(&lastUniforms,data,size);
     }
     void dispatch(uint32_t threads, uint32_t = 1) override {
-        assert(active && threads > 0);
+        AIVERSE_TEST_CHECK(active && threads > 0);
         dispatchCount += threads;
     }
-    void endCompute() override { assert(active); active = false; }
+    void endCompute() override { AIVERSE_TEST_CHECK(active); active = false; }
     gfx::TextureHandle createTexture(const gfx::TextureDesc&) override { return {}; }
     void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int) override {}
     void destroyTexture(gfx::TextureHandle) override {}
@@ -180,41 +177,41 @@ static void testCompleteCasterFrontier(){
     GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;
     view.frustumCull=true;view.hysteresisFraction=.2f;view.maxOutputClusters=8;
     GpuSelectionSubmission first{},second{};
-    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,first));
-    assert(selector.ownsCompleteCasterFrontier(dev,first)&&first.casterOffsets.valid());
-    assert(dev.lastUniforms.frustumCull==0&&dev.lastUniforms.hysteresisFraction==0.f);
-    assert(dev.buffers.at(first.casterOffsets.id).size()==9*sizeof(uint32_t));
+    AIVERSE_TEST_CHECK(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,first));
+    AIVERSE_TEST_CHECK(selector.ownsCompleteCasterFrontier(dev,first)&&first.casterOffsets.valid());
+    AIVERSE_TEST_CHECK(dev.lastUniforms.frustumCull==0&&dev.lastUniforms.hysteresisFraction==0.f);
+    AIVERSE_TEST_CHECK(dev.buffers.at(first.casterOffsets.id).size()==9*sizeof(uint32_t));
     dev.failCheckedAfter=1; // instance upload encoded, counter initialization refused
-    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second)&&!second.valid());
+    AIVERSE_TEST_CHECK(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second)&&!second.valid());
     dev.failCheckedAfter=-1;
-    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
-    assert(second.submission==first.submission+2&&second.ranges!=first.ranges);
+    AIVERSE_TEST_CHECK(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(second.submission==first.submission+2&&second.ranges!=first.ranges);
     auto forged=second;forged.casterOffsets=first.casterOffsets;
-    assert(!selector.ownsCompleteCasterFrontier(dev,forged));
-    assert(selector.ownsCompleteCasterFrontier(dev,first));
+    AIVERSE_TEST_CHECK(!selector.ownsCompleteCasterFrontier(dev,forged));
+    AIVERSE_TEST_CHECK(selector.ownsCompleteCasterFrontier(dev,first));
     GpuSelectionSubmission ordinary;
     view.hysteresisFraction=0.f;
-    assert(selector.dispatch(dev,{99},{instance},view,dev.currentFrame,ordinary));
-    assert(!selector.ownsCompleteCasterFrontier(dev,ordinary)&&dev.lastUniforms.frustumCull==1);
+    AIVERSE_TEST_CHECK(selector.dispatch(dev,{99},{instance},view,dev.currentFrame,ordinary));
+    AIVERSE_TEST_CHECK(!selector.ownsCompleteCasterFrontier(dev,ordinary)&&dev.lastUniforms.frustumCull==1);
     ++dev.currentFrame;
-    assert(!selector.ownsCompleteCasterFrontier(dev,first));
+    AIVERSE_TEST_CHECK(!selector.ownsCompleteCasterFrontier(dev,first));
     instance.enabled=0;
-    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
     instance.enabled=1;view.maxOutputClusters=2049;
-    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
     view.maxOutputClusters=8;dev.deviceInfo.backend=gfx::Backend::Vulkan;
-    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
     dev.deviceInfo.backend=gfx::Backend::Metal;
     dev.currentFrame=104;dev.completed=103;dev.casterCompleted=100;
-    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
     dev.casterCompleted=101;
-    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
-    assert(second.frameSerial==104&&selector.ownsCompleteCasterFrontier(dev,second));
-    assert(std::strstr(kGpuCasterFrontierScanMsl,"counters[1]!=0u||counters[3]!=0u")&&
+    AIVERSE_TEST_CHECK(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    AIVERSE_TEST_CHECK(second.frameSerial==104&&selector.ownsCompleteCasterFrontier(dev,second));
+    AIVERSE_TEST_CHECK(std::strstr(kGpuCasterFrontierScanMsl,"counters[1]!=0u||counters[3]!=0u")&&
            std::strstr(kGpuCasterFrontierScanMsl,"s.count/3u>p.range.z-sum")&&
            std::strstr(kGpuCasterFrontierExpandMsl,"pool[first+k]")&&
            std::strstr(kGpuCasterFrontierExpandMsl,"(p.indices.z+index)*15u"));
-    dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);assert(dev.buffers.empty());
+    dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
 
 static void testMixedCasterPublication(bool vulkan=false){
@@ -226,25 +223,25 @@ static void testMixedCasterPublication(bool vulkan=false){
     model.order={0};model.meshes.resize(1);model.materials.resize(1);
     Primitive p;p.firstVertex=0;p.vertexCount=3;p.indexCount=3;p.material=0;
     model.meshes[0].primitives.push_back(p);
-    assert(uploadModelToGeometryPool(dev,model));
+    AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,model));
     ModelAsset asset;asset.sourceSeamsCertified=true;asset.primitives.resize(1);
     auto& a=asset.primitives[0];a.geometry.seamCertified=true;a.geometry.indices={0,1,2};
     a.geometry.roots={0};a.geometry.nodes.resize(1);a.geometry.bounds.resize(1);
     a.geometry.nodes[0].indexCount=3;a.geometry.nodes[0].resident=true;
     a.geometry.bounds[0]={{0,0,0},{1,1,1}};
-    assert(metadata.stage(dev,"caster",model,asset));
+    AIVERSE_TEST_CHECK(metadata.stage(dev,"caster",model,asset));
     GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;view.maxOutputClusters=8;
     GpuCasterFrontier frontier;
-    assert(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
+    AIVERSE_TEST_CHECK(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
         mat4::translate({20,0,0}),view,1,5,42,7,frontier));
     const std::array<GiGpuClusterCasterBatch,1> clusters{frontier.clusterCasterBatch()};
-    assert(clusters[0].current(dev,42,7)&&clusters[0].reservedTriangles()==5);
-    assert(!clusters[0].current(dev,42,8));
+    AIVERSE_TEST_CHECK(clusters[0].current(dev,42,7)&&clusters[0].reservedTriangles()==5);
+    AIVERSE_TEST_CHECK(!clusters[0].current(dev,42,8));
     size_t total=0;
     const std::array<GiGpuClusterCasterBatch,2> duplicated{clusters[0],clusters[0]};
-    assert(!giGpuCasterTriangleCount(1,{},duplicated,16,total));
-    assert(!giGpuCasterTriangleCount(1,{},clusters,5,total));
-    assert(giGpuCasterTriangleCount(1,{},clusters,6,total)&&total==6);
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(1,{},duplicated,16,total));
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(1,{},clusters,5,total));
+    AIVERSE_TEST_CHECK(giGpuCasterTriangleCount(1,{},clusters,6,total)&&total==6);
     // Add a disjoint dedicated GPU override caster to the same packet.
     const auto buffer=[&](size_t bytes,gfx::BufferType type=gfx::BufferType::Storage){
         gfx::BufferDesc d{};d.type=type;d.size=bytes;return dev.createBuffer(d);
@@ -256,55 +253,55 @@ static void testMixedCasterPublication(bool vulkan=false){
     ModelDraw draw;draw.model=&other;draw.vertexOverride=buffer(3*sizeof(ModelVertex));
     draw.vertexOverrideCount=3;draw.world=mat4::translate({-20,0,0});
     std::vector<GiGpuVertexCasterRange> ranges;
-    assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
+    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
     if(vulkan){
         auto bad=draw;bad.vertexOverride=other.vb;
-        assert(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
+        AIVERSE_TEST_CHECK(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
         bad=draw;bad.vertexOverride=other.ib;
-        assert(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
+        AIVERSE_TEST_CHECK(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
     }
     const size_t count=7;
-    assert(giGpuCasterTriangleCount(1,ranges,clusters,count,total)&&total==count);
+    AIVERSE_TEST_CHECK(giGpuCasterTriangleCount(1,ranges,clusters,count,total)&&total==count);
     // Recording RHI exercises all three source types in the actual producer.
     // It does NOT run the MSL kernels or certify ray hits.
     LumaWeaveScreenMetal producer;
-    assert(producer.initialize(dev));
-    assert(producer.gpuCasterSourcesSupported(false,false));
-    assert(producer.gpuCasterSourcesSupported(true,false));
-    assert(producer.gpuCasterSourcesSupported(false,true));
+    AIVERSE_TEST_CHECK(producer.initialize(dev));
+    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(false,false));
+    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(true,false));
+    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(false,true));
     const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
     const auto before=dev.dispatchCount;
-    assert(!producer.setGpuCasterGeometry(prefix,ranges,7,42,count-1,clusters)&&dev.dispatchCount==before);
-    assert(producer.setGpuCasterGeometry(prefix,ranges,7,42,count,clusters));
-    assert(producer.gpuCasterGeometryActive()&&producer.geometryCurrentForScene(42)&&
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,ranges,7,42,count-1,clusters)&&dev.dispatchCount==before);
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,ranges,7,42,count,clusters));
+    AIVERSE_TEST_CHECK(producer.gpuCasterGeometryActive()&&producer.geometryCurrentForScene(42)&&
            !producer.geometryCurrentForScene(43)&&producer.pagedGeometryUploadStats().gpuRefit);
     GiGpuCasterRefitTopology topology;
-    assert(makeGiGpuCasterRefitTopology(count,topology));
+    AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(count,topology));
     // Recording dispatchCount sums threads, not completed GPU operations:
     // one override triangle + one scan + five reserved cluster triangles +
     // exactly one refit spanning each topology node.
-    assert(dev.dispatchCount-before==1+1+5+topology.nodes.size());
-    assert(dev.statusCopies==size_t(vulkan));
+    AIVERSE_TEST_CHECK(dev.dispatchCount-before==1+1+5+topology.nodes.size());
+    AIVERSE_TEST_CHECK(dev.statusCopies==size_t(vulkan));
     if(vulkan){
-        assert(dev.lastUniforms.frustumCull==0);
+        AIVERSE_TEST_CHECK(dev.lastUniforms.frustumCull==0);
         auto next=frontier;
-        assert(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
+        AIVERSE_TEST_CHECK(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
             mat4::translate({20,0,0}),view,1,5,42,8,next));
         const std::array<GiGpuClusterCasterBatch,1> later{next.clusterCasterBatch()};
         dev.refuseCopy=true;
-        assert(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later));
-        assert(producer.geometryRevision()==7&&dev.statusCopies==1);
+        AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later));
+        AIVERSE_TEST_CHECK(producer.geometryRevision()==7&&dev.statusCopies==1);
         dev.refuseCopy=false;
-        assert(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later)); // failed slot still fenced
+        AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later)); // failed slot still fenced
     }
     // Same-frame CPU publication cannot reuse a checked GPU revision.
-    assert(!producer.setGeometry(GiGpuBvh{},7));
-    assert(!producer.shutdown());
+    AIVERSE_TEST_CHECK(!producer.setGeometry(GiGpuBvh{},7));
+    AIVERSE_TEST_CHECK(!producer.shutdown());
     dev.completed=dev.currentFrame;dev.casterCompleted=dev.currentFrame;
-    assert(producer.shutdown());
+    AIVERSE_TEST_CHECK(producer.shutdown());
     selector.shutdown(dev);metadata.shutdown(dev);releaseModelGeometryPool(dev,model);
     for(auto h:{other.vb,other.ib,draw.vertexOverride})dev.destroyBuffer(h);
-    assert(dev.buffers.empty());
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
 
 static void testGpuTemporalHistory(gfx::Backend backend) {
@@ -324,70 +321,70 @@ static void testGpuTemporalHistory(gfx::Backend backend) {
     camera.temporalPassId=1;
     camera.temporalRevision=41;
     GpuSelectionSubmission first{},second{};
-    assert(compute.dispatch(dev,{99},{instance},camera,301,first));
-    assert(first.temporalApplied && first.temporalState.valid());
-    assert(dev.lastUniforms.temporalNodeCount==3);
-    assert(dev.lastUniforms.temporalHasPrevious==0);
-    assert(dev.lastUniforms.hysteresisFraction==.2f);
-    assert(compute.temporalStats().retainedBytes==3*sizeof(uint32_t));
-    assert(compute.temporalStats().histories==1);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},camera,301,first));
+    AIVERSE_TEST_CHECK(first.temporalApplied && first.temporalState.valid());
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalNodeCount==3);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==0);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.hysteresisFraction==.2f);
+    AIVERSE_TEST_CHECK(compute.temporalStats().retainedBytes==3*sizeof(uint32_t));
+    AIVERSE_TEST_CHECK(compute.temporalStats().histories==1);
     // No two writes to one key in the SAME RHI frame may alias its
     // previous/output resources. This second attempt is transactional.
     GpuSelectionSubmission unchanged=first;
-    assert(!compute.dispatch(dev,{99},{instance},camera,301,unchanged));
-    assert(unchanged.temporalState==first.temporalState);
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev,{99},{instance},camera,301,unchanged));
+    AIVERSE_TEST_CHECK(unchanged.temporalState==first.temporalState);
 
     dev.currentFrame=302;dev.completed=301;
-    assert(compute.dispatch(dev,{99},{instance},camera,302,second));
-    assert(second.temporalApplied && second.temporalState!=first.temporalState);
-    assert(dev.lastUniforms.temporalHasPrevious==1);
-    assert(compute.temporalStats().retainedBytes==6*sizeof(uint32_t));
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},camera,302,second));
+    AIVERSE_TEST_CHECK(second.temporalApplied && second.temporalState!=first.temporalState);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==1);
+    AIVERSE_TEST_CHECK(compute.temporalStats().retainedBytes==6*sizeof(uint32_t));
 
     // Separate camera/pass uses its OWN temporal state and cold start;
     // both can be recorded in the same frame with different GPU slots.
     auto sun=camera;sun.temporalPassId=2;
     GpuSelectionSubmission shadow{};
-    assert(compute.dispatch(dev,{99},{instance},sun,302,shadow));
-    assert(shadow.temporalApplied);
-    assert(dev.lastUniforms.temporalHasPrevious==0);
-    assert(shadow.temporalState!=second.temporalState);
-    assert(compute.temporalStats().histories==2);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},sun,302,shadow));
+    AIVERSE_TEST_CHECK(shadow.temporalApplied);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==0);
+    AIVERSE_TEST_CHECK(shadow.temporalState!=second.temporalState);
+    AIVERSE_TEST_CHECK(compute.temporalStats().histories==2);
 
     // A changed scene/source/policy revision must cold-start rather than
     // trusting refinement decisions from a different asset generation.
     auto revised=camera;revised.temporalRevision=42;
     GpuSelectionSubmission fresh{};
-    assert(compute.dispatch(dev,{99},{instance},revised,302,fresh));
-    assert(fresh.temporalApplied);
-    assert(dev.lastUniforms.temporalHasPrevious==0);
-    assert(compute.temporalStats().histories==3);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},revised,302,fresh));
+    AIVERSE_TEST_CHECK(fresh.temporalApplied);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==0);
+    AIVERSE_TEST_CHECK(compute.temporalStats().histories==3);
 
     dev.currentFrame=303;dev.completed=302;
     GpuSelectionSubmission third{};
-    assert(compute.dispatch(dev,{99},{instance},camera,303,third));
-    assert(third.temporalState!=first.temporalState &&
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},camera,303,third));
+    AIVERSE_TEST_CHECK(third.temporalState!=first.temporalState &&
            third.temporalState!=second.temporalState);
-    assert(dev.lastUniforms.temporalHasPrevious==1);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==1);
     dev.currentFrame=304;dev.completed=302; // frame301 slot completed
     GpuSelectionSubmission fourth{};
-    assert(compute.dispatch(dev,{99},{instance},camera,304,fourth));
-    assert(fourth.temporalState==first.temporalState);
-    assert(dev.lastUniforms.temporalHasPrevious==1);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},camera,304,fourth));
+    AIVERSE_TEST_CHECK(fourth.temporalState==first.temporalState);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==1);
 
     // A frame-307 attempt would overwrite frame304's history output.
     // Decline until the actual RHI completion serial confirms safety.
     dev.currentFrame=307;dev.completed=303;
     GpuSelectionSubmission blocked=fourth;
-    assert(!compute.dispatch(dev,{99},{instance},camera,307,blocked));
-    assert(blocked.temporalState==fourth.temporalState);
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev,{99},{instance},camera,307,blocked));
+    AIVERSE_TEST_CHECK(blocked.temporalState==fourth.temporalState);
     dev.completed=304;
-    assert(compute.dispatch(dev,{99},{instance},camera,307,blocked));
-    assert(blocked.temporalApplied);
-    assert(dev.lastUniforms.temporalHasPrevious==0); // 3 idle frames
-    assert(compute.temporalStats().coldStarts>=3);
-    assert(compute.temporalStats().submitted>=7);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},camera,307,blocked));
+    AIVERSE_TEST_CHECK(blocked.temporalApplied);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.temporalHasPrevious==0); // 3 idle frames
+    AIVERSE_TEST_CHECK(compute.temporalStats().coldStarts>=3);
+    AIVERSE_TEST_CHECK(compute.temporalStats().submitted>=7);
     compute.shutdown(dev);
-    assert(dev.buffers.empty());
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
 
 static void testGpuTemporalMemoryBound() {
@@ -406,20 +403,20 @@ static void testGpuTemporalMemoryBound() {
         const auto instance=makeGpuSceneInstance(
             mat4::identity(),0,i,true);
         GpuSelectionSubmission result{};
-        assert(compute.dispatch(dev,{99},{instance},config,400,result));
-        assert(result.temporalApplied);
+        AIVERSE_TEST_CHECK(compute.dispatch(dev,{99},{instance},config,400,result));
+        AIVERSE_TEST_CHECK(result.temporalApplied);
     }
-    assert(compute.temporalStats().retainedBytes==
+    AIVERSE_TEST_CHECK(compute.temporalStats().retainedBytes==
            32u*1024u*1024u);
     const auto extra=makeGpuSceneInstance(
         mat4::identity(),0,33,true);
     GpuSelectionSubmission refused{};
-    assert(!compute.dispatch(dev,{99},{extra},config,400,refused));
-    assert(!refused.valid());
-    assert(compute.temporalStats().histories==32);
-    assert(compute.temporalStats().refused>=1);
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev,{99},{extra},config,400,refused));
+    AIVERSE_TEST_CHECK(!refused.valid());
+    AIVERSE_TEST_CHECK(compute.temporalStats().histories==32);
+    AIVERSE_TEST_CHECK(compute.temporalStats().refused>=1);
     compute.shutdown(dev);
-    assert(dev.buffers.empty());
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
 
 int main() {
@@ -432,11 +429,11 @@ int main() {
     RecordingComputeDevice dev;
     GpuClusterCulling compute;
     auto one = makeGpuSceneInstance(mat4::translate({2, 3, 4}), 3, 101);
-    assert(one.primitiveIndex == 3 && one.instanceToken == 101);
-    assert(one.enabled == 1 && one.objectToWorld[12] == 2 &&
+    AIVERSE_TEST_CHECK(one.primitiveIndex == 3 && one.instanceToken == 101);
+    AIVERSE_TEST_CHECK(one.enabled == 1 && one.objectToWorld[12] == 2 &&
            one.objectToWorld[13] == 3 && one.objectToWorld[14] == 4);
     auto two = makeGpuSceneInstance(mat4::identity(), 0, 102, false);
-    assert(two.enabled == 0);
+    AIVERSE_TEST_CHECK(two.enabled == 0);
     GpuPassConfig pass;
     pass.viewProjection = mat4::scale({.5f, .25f, 1.f});
     pass.width = 1920; pass.height = 1080;
@@ -446,54 +443,54 @@ int main() {
     const mat4 expected = pass.viewProjection *
                           mat4::translate({2, 3, 4});
     for (int i=0;i<16;++i)
-        assert(std::fabs(oracle.objectToClip.m[i] - expected.m[i]) < 1e-5f);
-    assert(oracle.maxSelectedNodes == 64 && oracle.width == 1920);
+        AIVERSE_TEST_CHECK(std::fabs(oracle.objectToClip.m[i] - expected.m[i]) < 1e-5f);
+    AIVERSE_TEST_CHECK(oracle.maxSelectedNodes == 64 && oracle.width == 1920);
 
     GpuSelectionSubmission result;
     // Unsupported backend/capability must decline without creating resources.
     dev.deviceInfo.backend = gfx::Backend::GLES3;
-    assert(!compute.dispatch(dev, {99}, {one}, pass, 101, result));
-    assert(!result.valid() && dev.buffers.empty());
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev, {99}, {one}, pass, 101, result));
+    AIVERSE_TEST_CHECK(!result.valid() && dev.buffers.empty());
     dev.deviceInfo.backend = gfx::Backend::Metal;
     dev.supported = false;
-    assert(!compute.dispatch(dev, {99}, {one}, pass, 101, result));
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev, {99}, {one}, pass, 101, result));
     dev.supported = true;
 
-    assert(compute.dispatch(dev, {99}, {one,two}, pass, 101, result));
-    assert(result.valid() && result.capacity == 64);
-    assert(result.frameSerial == 101 && result.submission == 0);
-    assert(result.submittedInstances == 2);
-    assert(dev.computeCalls == 1 && dev.dispatchCount == 2);
-    assert(dev.shaderText.find("projectError") != std::string::npos);
-    assert(dev.lastUniforms.width == 1920 &&
+    AIVERSE_TEST_CHECK(compute.dispatch(dev, {99}, {one,two}, pass, 101, result));
+    AIVERSE_TEST_CHECK(result.valid() && result.capacity == 64);
+    AIVERSE_TEST_CHECK(result.frameSerial == 101 && result.submission == 0);
+    AIVERSE_TEST_CHECK(result.submittedInstances == 2);
+    AIVERSE_TEST_CHECK(dev.computeCalls == 1 && dev.dispatchCount == 2);
+    AIVERSE_TEST_CHECK(dev.shaderText.find("projectError") != std::string::npos);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.width == 1920 &&
            dev.lastUniforms.height == 1080);
-    assert(dev.lastUniforms.instanceCount == 2);
-    assert(dev.lastUniforms.outputCapacity == 64);
-    assert(dev.lastUniforms.thresholdPixels == 1.5f);
-    assert(dev.lastUniforms.viewProjection[0] == .5f);
-    assert(dev.buffers.count(result.ranges.id));
-    assert(dev.buffers.at(result.ranges.id).size() >= 64*sizeof(GpuSelectedCluster));
-    assert(dev.buffers.count(result.counters.id));
+    AIVERSE_TEST_CHECK(dev.lastUniforms.instanceCount == 2);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.outputCapacity == 64);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.thresholdPixels == 1.5f);
+    AIVERSE_TEST_CHECK(dev.lastUniforms.viewProjection[0] == .5f);
+    AIVERSE_TEST_CHECK(dev.buffers.count(result.ranges.id));
+    AIVERSE_TEST_CHECK(dev.buffers.at(result.ranges.id).size() >= 64*sizeof(GpuSelectedCluster));
+    AIVERSE_TEST_CHECK(dev.buffers.count(result.counters.id));
     auto nextResult = result;
-    assert(compute.dispatch(dev, {99}, {one}, pass, 101, nextResult));
-    assert(nextResult.valid() && nextResult.submission == 1);
-    assert(nextResult.ranges != result.ranges); // two views same GPU frame
-    assert(nextResult.counters != result.counters);
-    assert(dev.drawCalls == 0); // no raster or indirect commands
+    AIVERSE_TEST_CHECK(compute.dispatch(dev, {99}, {one}, pass, 101, nextResult));
+    AIVERSE_TEST_CHECK(nextResult.valid() && nextResult.submission == 1);
+    AIVERSE_TEST_CHECK(nextResult.ranges != result.ranges); // two views same GPU frame
+    AIVERSE_TEST_CHECK(nextResult.counters != result.counters);
+    AIVERSE_TEST_CHECK(dev.drawCalls == 0); // no raster or indirect commands
 
     GpuPassConfig invalid = pass;
     invalid.width = 0;
-    assert(!compute.dispatch(dev, {99}, {one}, invalid, 101, nextResult));
-    assert(nextResult.submission == 1); // transactional failure
-    assert(dev.computeCalls == 1);
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev, {99}, {one}, invalid, 101, nextResult));
+    AIVERSE_TEST_CHECK(nextResult.submission == 1); // transactional failure
+    AIVERSE_TEST_CHECK(dev.computeCalls == 1);
     // Frame 104 would reuse the same triple-buffer slot while frame 101
     // remains GPU-in-flight. Reject until completion is reported.
-    assert(!compute.dispatch(dev, {99}, {one}, pass, 104, nextResult));
+    AIVERSE_TEST_CHECK(!compute.dispatch(dev, {99}, {one}, pass, 104, nextResult));
     dev.completed = 101;
     dev.currentFrame = 104;
-    assert(compute.dispatch(dev, {99}, {one}, pass, 104, nextResult));
-    assert(nextResult.frameSerial == 104 && nextResult.submission == 0);
-    assert(dev.drawCalls == 0);
+    AIVERSE_TEST_CHECK(compute.dispatch(dev, {99}, {one}, pass, 104, nextResult));
+    AIVERSE_TEST_CHECK(nextResult.frameSerial == 104 && nextResult.submission == 0);
+    AIVERSE_TEST_CHECK(dev.drawCalls == 0);
 
     // Diagnostic async readback and CPU oracle comparison. The recording
     // device does NOT execute Metal shader: synthesize two result records,
@@ -519,7 +516,7 @@ int main() {
     referencePass.height = 600;
     referencePass.maxOutputClusters = 16;
     GpuSelectionSubmission selection;
-    assert(compute.dispatch(dev, {99}, {ia,ib},
+    AIVERSE_TEST_CHECK(compute.dispatch(dev, {99}, {ia,ib},
                             referencePass, 104, selection));
     GpuSelectionCounters counts;
     counts.produced = 2;
@@ -540,36 +537,36 @@ int main() {
                 &recordA, sizeof(recordA));
     GpuSelectionReadback decoded;
     int callbacks = 0;
-    assert(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
+    AIVERSE_TEST_CHECK(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
         ++callbacks;
         decoded = std::move(r);
     }));
-    assert(callbacks == 0 && dev.reads.size() == 2);
+    AIVERSE_TEST_CHECK(callbacks == 0 && dev.reads.size() == 2);
     dev.flushReads();
-    assert(callbacks == 1 && decoded.valid());
-    assert(decoded.counters.produced == 2 && decoded.ranges.size() == 2);
+    AIVERSE_TEST_CHECK(callbacks == 1 && decoded.valid());
+    AIVERSE_TEST_CHECK(decoded.counters.produced == 2 && decoded.ranges.size() == 2);
     std::string error;
-    assert(compareGpuSelection(reference, {ia,ib}, referencePass, 400,
+    AIVERSE_TEST_CHECK(compareGpuSelection(reference, {ia,ib}, referencePass, 400,
                                decoded, &error));
     auto wrong = decoded;
     wrong.ranges[0].materialGroup = 123;
-    assert(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
+    AIVERSE_TEST_CHECK(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
                                 wrong, &error));
-    assert(!error.empty());
+    AIVERSE_TEST_CHECK(!error.empty());
     // A GPU-reported overflow must never pass parity or return drawable
     // ranges, even if the output prefix appears plausible.
     counts.overflow = 1;
     std::memcpy(dev.buffers.at(selection.counters.id).data(),
                 &counts, sizeof(counts));
-    assert(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
+    AIVERSE_TEST_CHECK(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
         ++callbacks;
         decoded = std::move(r);
     }));
     dev.flushReads();
-    assert(callbacks == 2);
-    assert(decoded.status == GpuSelectionReadback::Status::Overflow);
-    assert(decoded.ranges.empty());
-    assert(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
+    AIVERSE_TEST_CHECK(callbacks == 2);
+    AIVERSE_TEST_CHECK(decoded.status == GpuSelectionReadback::Status::Overflow);
+    AIVERSE_TEST_CHECK(decoded.ranges.empty());
+    AIVERSE_TEST_CHECK(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
                                 decoded, &error));
 
     // Any malformed traversal is also non-drawable, even with a seemingly
@@ -578,15 +575,15 @@ int main() {
     counts.invalid = 1;
     std::memcpy(dev.buffers.at(selection.counters.id).data(),
                 &counts, sizeof(counts));
-    assert(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
+    AIVERSE_TEST_CHECK(compute.requestReadback(dev, selection, [&](GpuSelectionReadback r) {
         ++callbacks;
         decoded = std::move(r);
     }));
     dev.flushReads();
-    assert(callbacks == 3);
-    assert(decoded.status == GpuSelectionReadback::Status::Invalid);
-    assert(decoded.ranges.empty());
-    assert(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
+    AIVERSE_TEST_CHECK(callbacks == 3);
+    AIVERSE_TEST_CHECK(decoded.status == GpuSelectionReadback::Status::Invalid);
+    AIVERSE_TEST_CHECK(decoded.ranges.empty());
+    AIVERSE_TEST_CHECK(!compareGpuSelection(reference, {ia,ib}, referencePass, 400,
                                 decoded, &error));
 
     // The 64 KiB RHI read limit means oversized requests are not a
@@ -594,35 +591,35 @@ int main() {
     GpuPassConfig oversized = referencePass;
     oversized.maxOutputClusters = 2049;
     GpuSelectionSubmission big;
-    assert(compute.dispatch(dev, {99}, {ia}, oversized, 104, big));
-    assert(!compute.requestReadback(dev, big, [&](GpuSelectionReadback r) {
+    AIVERSE_TEST_CHECK(compute.dispatch(dev, {99}, {ia}, oversized, 104, big));
+    AIVERSE_TEST_CHECK(!compute.requestReadback(dev, big, [&](GpuSelectionReadback r) {
         ++callbacks;
         decoded = std::move(r);
     }));
-    assert(callbacks == 4);
-    assert(decoded.status == GpuSelectionReadback::Status::ReadbackFailed);
-    assert(dev.drawCalls == 0);
+    AIVERSE_TEST_CHECK(callbacks == 4);
+    AIVERSE_TEST_CHECK(decoded.status == GpuSelectionReadback::Status::ReadbackFailed);
+    AIVERSE_TEST_CHECK(dev.drawCalls == 0);
     // Stage18: cumulative CPU/RHI instrumentation counts only accepted
     // dispatches; it does not report GPU execution time or physical VRAM.
     const auto computeTelemetry = compute.temporalStats();
-    assert(computeTelemetry.successfulDispatches >= 2);
-    assert(computeTelemetry.peakSubmissionsPerFrameSlot >= 2);
-    assert(computeTelemetry.peakRetainedBytes >= computeTelemetry.retainedBytes);
-    assert(computeTelemetry.peakHistories >= computeTelemetry.histories);
-    assert(computeTelemetry.computeBeginAttempts >=
+    AIVERSE_TEST_CHECK(computeTelemetry.successfulDispatches >= 2);
+    AIVERSE_TEST_CHECK(computeTelemetry.peakSubmissionsPerFrameSlot >= 2);
+    AIVERSE_TEST_CHECK(computeTelemetry.peakRetainedBytes >= computeTelemetry.retainedBytes);
+    AIVERSE_TEST_CHECK(computeTelemetry.peakHistories >= computeTelemetry.histories);
+    AIVERSE_TEST_CHECK(computeTelemetry.computeBeginAttempts >=
            computeTelemetry.computeEncodersOpened);
-    assert(computeTelemetry.computeBeginAttempts ==
+    AIVERSE_TEST_CHECK(computeTelemetry.computeBeginAttempts ==
            computeTelemetry.computeEncodersOpened+
            computeTelemetry.computeBeginFailures);
-    assert(computeTelemetry.computeDispatchAttempts ==
+    AIVERSE_TEST_CHECK(computeTelemetry.computeDispatchAttempts ==
            computeTelemetry.computeDispatchAccepted+
            computeTelemetry.computeDispatchFailures);
-    assert(computeTelemetry.computeDispatchAttempts <=
+    AIVERSE_TEST_CHECK(computeTelemetry.computeDispatchAttempts <=
            computeTelemetry.computeEncodersOpened);
-    assert(computeTelemetry.selectionDispatches >=
+    AIVERSE_TEST_CHECK(computeTelemetry.selectionDispatches >=
            computeTelemetry.successfulDispatches);
     compute.shutdown(dev);
-    assert(dev.buffers.empty());
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
 
     // Stage 16.1 Vulkan uses the SAME metadata/instance/range/counter
     // contract and asynchronous parity callbacks as Metal, but supplies
@@ -633,17 +630,17 @@ int main() {
     vk.completed=200;
     GpuClusterCulling gpuVk;
     GpuSelectionSubmission vkResult;
-    assert(gpuVk.dispatch(vk,{99},{ia,ib},referencePass,201,vkResult));
-    assert(vkResult.valid() && vkResult.gpuIndirectPrepared());
-    assert(vk.dispatchCount==2+16+16); // clear/select/safety GPU jobs
-    assert(vk.computeCalls==3);
-    assert(vk.buffers.at(vkResult.indirect.id).size()==
+    AIVERSE_TEST_CHECK(gpuVk.dispatch(vk,{99},{ia,ib},referencePass,201,vkResult));
+    AIVERSE_TEST_CHECK(vkResult.valid() && vkResult.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(vk.dispatchCount==2+16+16); // clear/select/safety GPU jobs
+    AIVERSE_TEST_CHECK(vk.computeCalls==3);
+    AIVERSE_TEST_CHECK(vk.buffers.at(vkResult.indirect.id).size()==
            16*sizeof(gfx::DrawIndexedIndirectCommand));
-    assert(vk.shaderSources[0].find("gpuFirstIndex+node.firstIndex") !=
+    AIVERSE_TEST_CHECK(vk.shaderSources[0].find("gpuFirstIndex+node.firstIndex") !=
            std::string::npos);
-    assert(vk.shaderSources[1].find("commands[id].indexCount=0u") !=
+    AIVERSE_TEST_CHECK(vk.shaderSources[1].find("commands[id].indexCount=0u") !=
            std::string::npos);
-    assert(vk.shaderSources[2].find("counters.overflow") !=
+    AIVERSE_TEST_CHECK(vk.shaderSources[2].find("counters.overflow") !=
            std::string::npos);
     GpuSelectionCounters vkCounters{};
     vkCounters.produced=2;
@@ -655,14 +652,14 @@ int main() {
                 &recordA,sizeof(recordA));
     GpuSelectionReadback vulkanRead;
     bool delivered=false;
-    assert(gpuVk.requestReadback(vk,vkResult,[&](GpuSelectionReadback r){
+    AIVERSE_TEST_CHECK(gpuVk.requestReadback(vk,vkResult,[&](GpuSelectionReadback r){
         vulkanRead=std::move(r);
         delivered=true;
     }));
-    assert(!delivered);
+    AIVERSE_TEST_CHECK(!delivered);
     vk.flushReads();
-    assert(delivered && vulkanRead.valid());
-    assert(compareGpuSelection(reference,{ia,ib},referencePass,400,
+    AIVERSE_TEST_CHECK(delivered && vulkanRead.valid());
+    AIVERSE_TEST_CHECK(compareGpuSelection(reference,{ia,ib},referencePass,400,
                                vulkanRead,&error));
     // Stage16.4c: dispatch different pass cameras before their respective
     // graphics encoders. GPU pools must not reuse another camera's slot
@@ -673,37 +670,37 @@ int main() {
     GpuPassConfig reflected=referencePass;
     reflected.viewProjection=mat4::scale({-1.f,1.f,1.f});
     GpuSelectionSubmission sunOutput{},reflectionOutput{};
-    assert(gpuVk.dispatch(vk,{99},{ia},sun,201,sunOutput));
-    assert(sunOutput.gpuIndirectPrepared());
-    assert(vk.lastUniforms.viewProjection[0]==.5f);
-    assert(gpuVk.dispatch(vk,{99},{ia},reflected,201,reflectionOutput));
-    assert(reflectionOutput.gpuIndirectPrepared());
-    assert(vk.lastUniforms.viewProjection[0]==-1.f);
-    assert(sunOutput.indirect!=reflectionOutput.indirect);
-    assert(sunOutput.indirect!=vkResult.indirect);
-    assert(reflectionOutput.indirect!=vkResult.indirect);
-    assert(sunOutput.frameSerial==reflectionOutput.frameSerial);
+    AIVERSE_TEST_CHECK(gpuVk.dispatch(vk,{99},{ia},sun,201,sunOutput));
+    AIVERSE_TEST_CHECK(sunOutput.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(vk.lastUniforms.viewProjection[0]==.5f);
+    AIVERSE_TEST_CHECK(gpuVk.dispatch(vk,{99},{ia},reflected,201,reflectionOutput));
+    AIVERSE_TEST_CHECK(reflectionOutput.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(vk.lastUniforms.viewProjection[0]==-1.f);
+    AIVERSE_TEST_CHECK(sunOutput.indirect!=reflectionOutput.indirect);
+    AIVERSE_TEST_CHECK(sunOutput.indirect!=vkResult.indirect);
+    AIVERSE_TEST_CHECK(reflectionOutput.indirect!=vkResult.indirect);
+    AIVERSE_TEST_CHECK(sunOutput.frameSerial==reflectionOutput.frameSerial);
     // Fail-closed if the checked RHI rejects compute encoding.
     vk.supported=false;
     GpuSelectionSubmission unchanged=vkResult;
-    assert(!gpuVk.dispatch(vk,{99},{ia},referencePass,201,vkResult));
-    assert(vkResult.ranges==unchanged.ranges);
+    AIVERSE_TEST_CHECK(!gpuVk.dispatch(vk,{99},{ia},referencePass,201,vkResult));
+    AIVERSE_TEST_CHECK(vkResult.ranges==unchanged.ranges);
     const auto vkTelemetry=gpuVk.temporalStats();
-    assert(vkTelemetry.successfulDispatches==3); // rejected 4th is excluded
-    assert(vkTelemetry.peakSubmissionsPerFrameSlot==3);
+    AIVERSE_TEST_CHECK(vkTelemetry.successfulDispatches==3); // rejected 4th is excluded
+    AIVERSE_TEST_CHECK(vkTelemetry.peakSubmissionsPerFrameSlot==3);
     // Three accepted Vulkan views, each clear/select/safety (3 encoders).
     // vk.computeCalls counts shader CREATION, not beginCompute calls.
-    assert(vkTelemetry.computeBeginAttempts==9);
-    assert(vkTelemetry.computeEncodersOpened==9);
-    assert(vkTelemetry.computeDispatchAttempts==
+    AIVERSE_TEST_CHECK(vkTelemetry.computeBeginAttempts==9);
+    AIVERSE_TEST_CHECK(vkTelemetry.computeEncodersOpened==9);
+    AIVERSE_TEST_CHECK(vkTelemetry.computeDispatchAttempts==
            vkTelemetry.computeDispatchAccepted);
-    assert(vkTelemetry.computeDispatchAttempts==9);
-    assert(vkTelemetry.indirectClearDispatches==3);
-    assert(vkTelemetry.selectionDispatches==3);
-    assert(vkTelemetry.safetyDispatches==3);
-    assert(vkTelemetry.computeGroupsRequested==
+    AIVERSE_TEST_CHECK(vkTelemetry.computeDispatchAttempts==9);
+    AIVERSE_TEST_CHECK(vkTelemetry.indirectClearDispatches==3);
+    AIVERSE_TEST_CHECK(vkTelemetry.selectionDispatches==3);
+    AIVERSE_TEST_CHECK(vkTelemetry.safetyDispatches==3);
+    AIVERSE_TEST_CHECK(vkTelemetry.computeGroupsRequested==
            uint64_t(vk.dispatchCount));
     gpuVk.shutdown(vk);
-    assert(vk.buffers.empty());
+    AIVERSE_TEST_CHECK(vk.buffers.empty());
     return 0;
 }

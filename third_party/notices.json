@@ -158,9 +158,9 @@
     {
       "name": "miniaudio/miniaudio.h (embedded notice)",
       "path": "third_party/miniaudio/miniaudio.h",
-      "offset": 4105564,
+      "offset": 4105858,
       "length": 2603,
-      "sha256": "ac7af4de748b7e26b777f37e01cee313a308a7296a3eb080e2906b320cc55c89"
+      "sha256": "4fc604a2472ab472f15bb7c265925cbf471bfefceecb790f185669d703a46a92"
     },
     {
       "name": "rmlui/Include/RmlUi/Config/Config.h (embedded notice)",

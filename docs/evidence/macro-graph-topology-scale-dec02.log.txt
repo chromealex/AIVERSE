@@ -1,0 +1,3 @@
+{"nodes":128,"measured":60,"p50Ms":0.2447080000000028,"p95Ms":0.5665000000000191,"maxObservedHeapDeltaBytes":368944,"cycleRejected":true}
+{"nodes":1024,"measured":60,"p50Ms":1.352041000000014,"p95Ms":2.376749999999987,"maxObservedHeapDeltaBytes":1678704,"cycleRejected":true}
+{"nodes":4096,"measured":60,"p50Ms":4.201624999999979,"p95Ms":23.70541700000001,"maxObservedHeapDeltaBytes":8243688,"cycleRejected":true}

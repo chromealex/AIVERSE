@@ -1,0 +1,8 @@
+import React from "react";
+import {createRoot} from "react-dom/client";
+import Inspector from "./src/panels/TerrainClipmapInspector";
+const root=createRoot(document.getElementById("panel")!);
+const value={map:"maps/valley.json",asyncWorld:true,authored:true,mode:"auto",quarterCells:4,levels:2,baseSpacingCm:50};
+const w=window as any;
+w.events=[];w.__aiverseLinux={postMessage:(m:any)=>{w.events.push(m);Object.assign(value,m.params.params);setTimeout(()=>w.__aiverseReceive({id:m.id,result:{result:{}}}),0)}};
+function draw(){root.render(<Inspector value={value} onChanged={draw}/>)}draw()

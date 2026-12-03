@@ -1,0 +1,11 @@
+{
+  "sha": "7fd35b7d0b980cc9ebd25371565e800d08997abd",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nb=/Volumes/KINGSTON/AIVERSE-builds/macro-feature-publication-cpu\ncmake --build \"$b\" --parallel 2 --target aiverse_texture_graph_metal_gpu_test >/dev/null\nctest --output-on-failure --no-tests=error --test-dir \"$b\" -R \"^texture_graph_metal_(gpu|offscreen)$\"\nnode --test apps/studio-web/tests/graphFramework.test.mjs\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/graph-owner-runtime-dec02.log.txt",
+  "sha256": "2aef64ad408f03dc55547ce649cc1cf30e2ca33d913aa2e295b1bbe116c4b046"
+}

@@ -24,11 +24,13 @@
 #include "engine/world/TerraWeaveWindUploadPolicy.h"
 #include "engine/world/TerraWeaveWindShadowCachePolicy.h"
 #include "engine/world/TerraWeaveHorizonPresentationQuality.h"
+#include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 
 namespace aiverse::render { class LumaMixedCasterRoster; }
 namespace aiverse::building { class BuildingRenderer3DScene; }
 namespace aiverse::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
+    struct NativeTerrainSceneFrame; struct TerraWeaveMixedLumaSceneResult;
     class AuthoredWorldHeightSnapshot; class FoliageExclusionMask; }
 namespace aiverse::world {
 // Opt-in read-only visual copy of an authoritative ECS water obstruction.
@@ -38,12 +40,24 @@ struct NereidSceneFlowObstruction {
     lib::nereid::WaterFlowObstructionComponent effect{};
 };
 // CPU model decode/terrain tessellation in the worker; GPU publication on update's thread.
+struct GeometryClipmapFrameStatus {
+    uint64_t sceneToken=0;
+    bool submitted=false, rosterBound=false, clipmapSelected=false;
+    bool terrainReliefBound=false, modelDisplacedReceiversBound=false;
+};
 class WorldScene {
 public:
     WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures = {});
     ~WorldScene();
+    const std::optional<GeometryClipmapManifest>& geometryClipmapManifest() const { return clipmapManifest_; }
+    const std::optional<GeometryClipmapFrameStatus>& geometryClipmapLastFrame() const noexcept {
+        return clipmapLastFrame_;
+    }
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
+    // Native hosts submit all scene owners once at the committed terrain barrier.
+    terraweave::TerraWeaveMixedLumaSceneResult draw(render::Renderer3D&,Cell,int,
+        const terraweave::NativeTerrainSceneFrame&);
     // Owner-thread proof for the complete finite authored world, not a
     // certificate for a partially streamed neighbourhood. No GPU work,
     // residency requests, collision proxy substitution or camera culling.
@@ -339,6 +353,8 @@ private:
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;
+    std::optional<GeometryClipmapManifest> clipmapManifest_;
+    std::optional<GeometryClipmapFrameStatus> clipmapLastFrame_;
     bool terraForestReady_=false;
     std::vector<terraweave::RectCm> vegetationClearings_;
     std::vector<terraweave::RectCm> previousVegetationClearings_;

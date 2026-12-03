@@ -2158,6 +2158,27 @@ The direct near masked terrain can explicitly request displaced receivers. Both 
 
 ## Stage 6c7k12i2 — checked ModelDraw displaced receivers
 
+Streamed height stage: verify incoming R8 height values and periodic gutters against the actual immutable direct mip source. Only exact resident pages can replace a direct sample at the same mip.
+
+Camera-local appearance stage: carry the signed global pigment lattice cell and fractional phase independently from local geometry. Preserve authored directional and sediment bases and the existing procedural pigment function.
+
+Native pixel acceptance in progress: read scene D32, independent material and surface D32, linear albedo/metallic and signed normal/roughness on the actual mixed-host frame.
+
 Stage 6c7k12i2: explicit retained rigid ModelDraw MACRO2/standalone/composite MACRO3 displaced receivers, exact selected direct ModelItems and same camera/U6/geometry/material proof across colour/albedo/normal, shared roughness AA, checked group failure gate; native pixel parity and production activation pending.
 
 The explicit modelDisplacedReceivers route preflights actual retained rigid ModelItems and three warmed HDR permutations, reuses the canonical MACRO hit/material/depth source with receiver returns after shared roughness AA, and freezes the exact selected primitive, resource generations, camera and U6. Checked single-primitive direct draws occur in the same three passes; unrelated ordinary geometry/batches are unchanged. Any missing/duplicate/stale/failed group member poisons checked Luma composition. Coexists with ALR2/ALR3 and the independent selected-terrain displaced switch. Tests authored for shader source and native Vulkan host, not executed; native pixel parity and production gates remain pending.
+
+## Map authoring
+
+The Studio and MCP authoring stage targets the WorldScene manifest used by the current map. It covers the routing preference, quarter-grid size, level count, and base spacing in centimetres. The native validator owns topology limits and the renderer owns admission for each view.
+
+Native host integration will read the authored policy at scene submission. Complete native terrain and scene owners are required to replace resident tiles. Missing, disabled, stale or incompatible inputs keep the ordinary terrain.
+
+The next import check uses encoded author-supplied raster mip chains and the standard material image decoder. The PBR arrays and the MACRO import source share those exact decoded pixels. A failed layer must leave the preceding material publication usable.
+
+
+### Loading map material arrays
+
+The native render-thread owner loads packed base colour/AO, tangent normal/roughness and linear height from project-relative raster paths through `TerrainControlRasterPackage::load`. Each layer specifies every mip through 1×1. Layers share the same dimensions and are charged against the device allocation budget. The generation supplies both the PBR material and the source receipts for `buildTerrainMacroImport`. Its `streamedHeight(pageSize,gutter)` verifier checks physical page texels against the uploaded direct height. For an authored Texture Graph, compile the graph using its normal bindings and pass the result of `bakeTerrainControlGraphHeight` as the layer's height chain. Leave the corresponding height filenames empty.
+
+A corrupt file or failed upload produces no material publication. Keep the prior package active and release the candidate at a safe resource barrier with `shutdown(device,true)`. Release all source plans, materials and view leases before shutting down a published package. The package pins the upload and all draws to the device submission fence.

@@ -873,6 +873,38 @@ void testMacroReceiverSources(){
     }
     require(keys.size()==8,"all displaced receiver permutations");
 }
+void testTerrainAppearanceChartTransport(){
+    using namespace aiverse::render;
+    for(unsigned pattern=0;pattern<=6;++pattern){
+        macro::AppearanceGpuParams profile{};
+        profile.keys[1]=24u|(pattern<<8u);
+        profile.metric[2]=.03125f;profile.metric[3]=.0000001f;
+        const int64_t x=-987654321,z=678123456;
+        const auto first=terrainAppearanceOrigins(x,z,profile);
+        const auto second=terrainAppearanceOrigins(x+37,z-16,profile);
+        const auto axes=macro::appearanceAxisScale(macro::AppearancePattern(pattern));
+        for(unsigned root=0;root<4;++root){
+            double du=.37*axes.u,dv=-.16*axes.v;
+            float scale=profile.metric[2];
+            if(pattern>=5&&root==3)scale=std::max(std::ldexp(scale,-23),profile.metric[3]*32.f);
+            if(pattern>=5&&(root==1||root==2)){
+                const double a=root==1?.8:.28,b=root==1?.6:-.96;
+                const double rotated=a*du+b*dv;dv=-b*du+a*dv;du=rotated;
+            }
+            for(unsigned axis=0;axis<2;++axis){
+                const auto& a=first[root];const auto& b=second[root];
+                const uint32_t whole=b[axis]-a[axis];
+                const double fraction=(double(b[axis+2])-double(a[axis+2]))/4294967296.;
+                const double offset=double(std::bit_cast<int32_t>(whole))+fraction;
+                require(std::abs(offset-(axis?dv:du)/scale)<1.e-8,
+                        "large-world pigment cell and fraction persist across centimetre origin shifts");
+                require(std::ldexp(std::abs(offset-(axis?dv:du)/scale),23)<.004,
+                        "finest displayed octave stays within a fraction of a pigment cell");
+            }
+        }
+    }
+}
+
 void testPbrOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -1114,6 +1146,34 @@ void testPbrOwner(){
                 vtMaterial->virtualTexture->uniforms.layers[17][2]==1&&
                 va->resolved[0].layers[2]==0&&va->resolved[1].layers[2]==1,
                 "legacy publication and original VT asset are not mutated");
+        {
+            TerrainControlStreamedHeight::Layer layer0;
+            for(uint32_t side:{8u,4u,2u,1u})layer0.mips.push_back({side,side,
+                std::make_shared<const std::vector<uint8_t>>(side*side,42)});
+            auto layer1=layer0;layer1.directLayer=1;
+            const auto proof=TerrainControlStreamedHeight::create(stableAssets->retain,
+                stableAssets->arrays.height,6,1,{layer0,layer1});
+            require(bool(proof),"create verified mip publication");
+            auto validated=std::make_shared<TerrainControlVirtualAssets>(*va);
+            validated->verifiedHeight=proof;
+            auto& channel=validated->domains[2];
+            channel.stream=std::make_shared<VirtualTextureFileStreamer>(d);
+            VirtualDiskPageConfig disk;disk.assetRoot=files.root/"2";
+            disk.tilesX=disk.tilesY=2;disk.mipLevels=2;disk.virtualLayers=2;disk.pageSize=6;
+            auto heightConfig=cfg;heightConfig.physicalPageSize=6;
+            require(channel.stream->initialize(heightConfig,disk,8,proof),"verified physical height stream initialized");
+            auto pbr=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
+            pbr->virtualAssets=validated;
+            const auto selected=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,pbr,origin,2.f,f.far,far);
+            require(selected&&selected->virtualTexture&&selected->virtualTexture->uniforms.layers[0][2]==0&&
+                selected->virtualTexture->uniforms.layers[0][3]==1&&selected->virtualTexture->uniforms.layers[17][2]==1&&
+                selected->virtualTexture->uniforms.layers[17][3]==1,"both exact height layers admitted through the production PBR owner");
+            auto foreign=std::make_shared<TerrainControlPbrAssets>(*pbr);foreign->retain=std::make_shared<int>(17);
+            const auto refused=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,foreign,origin,2.f,f.far,far);
+            require(refused&&refused->virtualTexture&&refused->virtualTexture->uniforms.layers[0][2]==-1&&
+                refused->virtualTexture->uniforms.layers[0][3]==0,"foreign direct upload owner falls back");
+            channel.stream->shutdown();
+        }
         auto uncertified=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
         uncertified->macroHeightBlendLinearCertified=false;
         auto refusedPolicy=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,uncertified,origin,2.f,f.far,far);
@@ -1218,7 +1278,7 @@ void testPbrOwner(){
         struct SessionGuard {
             MockDevice& d;TerrainControlVirtualFeedbackSession session;
             ~SessionGuard(){d.pass=false;d.fence=0;d.completed=UINT64_MAX;(void)session.shutdown(d);}
-        } guard{d};
+        } guard{d,{}};
         TerrainControlFeedbackSettings settings;settings.width=settings.height=8;
         require(guard.session.initialize(d,vtMaterial->virtualTexture,1,settings),"canonical feedback session");
         require(!guard.session.matches(stable->virtualTexture,1)&&
@@ -2099,9 +2159,9 @@ void testTerrainMacroReliefSource(){
                     shader.metal.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
                     shader.fragment.find("!blendHeightDirect||r.a.blendSlope<0.0")!=std::string::npos&&
                     shader.metal.find("!blendHeightDirect||r.a.blendSlope<0.0f")!=std::string::npos&&
-                    shader.fragment.find(vt?"u_virtualLayers[int(macroSlot)].z==-1&&u_virtualLayers[int(c.overlaySlot)].z==-1":
+                    shader.fragment.find(vt?"(u_virtualLayers[int(macroSlot)].z==-1||u_virtualLayers[int(macroSlot)].w==1)&&(u_virtualLayers[int(c.overlaySlot)].z==-1||u_virtualLayers[int(c.overlaySlot)].w==1)":
                                             "bool macroBlendHeightDirect=true;")!=std::string::npos&&
-                    shader.metal.find(vt?"v.virtualLayers[macroSlot].z==-1&&v.virtualLayers[c.overlaySlot].z==-1":
+                    shader.metal.find(vt?"(v.virtualLayers[macroSlot].z==-1||v.virtualLayers[macroSlot].w==1)&&(v.virtualLayers[c.overlaySlot].z==-1||v.virtualLayers[c.overlaySlot].w==1)":
                                          "bool macroBlendHeightDirect=true;")!=std::string::npos&&
                     shader.fragment.find("macroBlendHeightDirect,ms,")!=std::string::npos&&
                     shader.metal.find("macroBlendHeightDirect,ms,")!=std::string::npos,
@@ -2959,6 +3019,6 @@ int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
     posedDrawCasterSource();
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testMacroReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testMacroReceiverSources();testTerrainAppearanceChartTransport();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

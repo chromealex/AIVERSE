@@ -4,6 +4,7 @@
 #include "engine/world/TerrainControlMap.h"
 #include "engine/render/GeometryClipmapDrawData.h"
 #include "engine/render/MacroAnalytic.h"
+#include "engine/render/TerrainControlAppearanceChart.h"
 #include "engine/render/MacroNormal.h"
 #include <memory>
 
@@ -71,12 +72,15 @@ inline bool validTerrainControlMacroPalette(const TerrainControlMacroPalette& a,
 struct alignas(16) TerrainControlMacroGpuUniforms {
     std::array<macro::AppearanceGpuParams,32> slots{};
     std::array<float,4> chartOffset{}; // render origin minus fixed chart, metres
+    std::array<std::array<TerrainAppearanceOrigin,4>,32> appearanceOrigins{};
 };
-static_assert(sizeof(TerrainControlMacroGpuUniforms)==1552);
+static_assert(sizeof(TerrainControlMacroGpuUniforms)==3600);
 inline std::optional<TerrainControlMacroGpuUniforms> packTerrainControlMacroAppearance(
         const TerrainControlMacroPalette& palette,GeometryClipmapRenderOriginCm origin,
         uint8_t detailCap) {
-    if(!detailCap||detailCap>3)return {};
+    if(!detailCap||detailCap>3||std::abs(double(origin.x))>kGeometryClipmapLimitCm||
+       std::abs(double(origin.z))>kGeometryClipmapLimitCm||
+       std::abs(double(palette.chartXcm))>kGeometryClipmapLimitCm||std::abs(double(palette.chartZcm))>kGeometryClipmapLimitCm)return {};
     TerrainControlMacroGpuUniforms u;
     u.chartOffset={float(double(origin.x-palette.chartXcm)*0.01),
                    float(double(origin.z-palette.chartZcm)*0.01),0,0};
@@ -85,6 +89,7 @@ inline std::optional<TerrainControlMacroGpuUniforms> packTerrainControlMacroAppe
         const auto& s=*palette.slots[i];
         auto& dst=u.slots[i];
         if(macro::packAppearanceGpu(s.profile,s.domainKey,dst)){
+            u.appearanceOrigins[i]=terrainAppearanceOrigins(origin.x-palette.chartXcm,origin.z-palette.chartZcm,dst);
             dst.metric[0]=dst.metric[1]=1.f;
             dst.keys[2]=std::min(dst.keys[2],uint32_t(detailCap));
             any=true;

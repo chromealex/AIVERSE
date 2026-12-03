@@ -1,0 +1,20 @@
+Moss geometry, grounding, determinism and tier budgets [81806, 17330, 1064]
+museum.gltf: 40725 triangles, bounds [-22.25  -0.05 -20.25] .. [70.5  17.39 53.65], degenerate 0
+detail.gltf: 8534 triangles, degenerate 80 (draw-only, informational)
+landscape.gltf: 3692 triangles, degenerate 0 (draw-only, informational)
+coplanar overlaps, floors (up): 0 cells
+coplanar overlaps, ceilings (down): 0 cells
+autopilot route: max step 0.017 m, min headroom 3.20 m, floor gaps 0, end height 2.250
+route to the roof: max step 0.173 m, min headroom 2.37 m, floor gaps 0, end height 15.400 (roof deck 15.4)
+route into the dark room: max step 0.000 m, min headroom 2.40 m, floor gaps 0
+route into the light corridor: max step 0.000 m, min headroom 3.00 m, floor gaps 0, end height 0.000
+oculus seam: 275 underside vertices on the rim circle, 0 without a matching rim vertex
+static light grid texels: 4164286 of 4194304 (grid cells, light lists, point shadows, GI probes)
+interior volumes: 9, sky visibility at open cameras min 1.000, dark room 0.000, hall 3 centre 0.020
+RESULT: OK
+Traceback (most recent call last):
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/verify_museum_macro.py", line 394, in <module>
+    verify(args.scene, args.captures)
+  File "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/feature/aiv292_mobile_museum/tools/renderbench/verify_museum_macro.py", line 108, in verify
+    assert all(m.get("id") != "macro-meadow-blade" for m in recipe["models"])
+AssertionError

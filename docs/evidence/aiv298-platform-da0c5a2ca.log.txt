@@ -1,0 +1,89 @@
+arm64 Android API 26 -DAIVERSE_WITH_VULKAN syntax OK
+arm64 Android API 26 -UAIVERSE_WITH_VULKAN syntax OK
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/tests298
+    Start  28: macro_material
+1/7 Test  #28: macro_material ...................   Passed    2.05 sec
+    Start 230: geometry_clipmap
+2/7 Test #230: geometry_clipmap .................   Passed    4.46 sec
+    Start 231: geometry_clipmap_height
+3/7 Test #231: geometry_clipmap_height ..........   Passed    0.76 sec
+    Start 232: geometry_clipmap_gpu_contract
+4/7 Test #232: geometry_clipmap_gpu_contract ....   Passed    3.71 sec
+    Start 233: geometry_clipmap_coverage
+5/7 Test #233: geometry_clipmap_coverage ........   Passed    0.30 sec
+    Start 234: geometry_clipmap_masked
+6/7 Test #234: geometry_clipmap_masked ..........   Passed    1.90 sec
+    Start 382: android_gpu_exit
+7/7 Test #382: android_gpu_exit .................   Passed    1.19 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+CPU           =  13.17 sec*proc (6 tests)
+MACRO         =   2.05 sec*proc (1 test)
+RHI           =   4.47 sec*proc (2 tests)
+Renderer3D    =  13.17 sec*proc (6 tests)
+TerraWeave    =  11.13 sec*proc (5 tests)
+
+Total Test time (real) =  18.92 sec
+  CMAKE_OSX_DEPLOYMENT_TARGET="15.0"
+-- Generating done (0.1s)
+iOS 15 Xcode deployment target verified
+    Проект: /Volumes/KINGSTON/AIVERSE-builds/aiv292/android298road/android/Iron_and_Gold  (можно открыть в Android Studio)
+
+Сборка завершена.
+Android explicit compile pool and link limit verified
+Coast export, shoreline, island extent and forest budget OK
+Validated 310 skills and isolated library mappings
+layer edges by debt id: {}
+layers: OK
+genre registry: 49 areas, {'core': 9, 'partial': 39, 'planned': 1}
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/release298
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/release298
+    Start  30: macro_frustum_estimate
+1/5 Test  #30: macro_frustum_estimate ...........   Passed    0.18 sec
+    Start 167: splash_boot_steps
+2/5 Test #167: splash_boot_steps ................   Passed    0.21 sec
+    Start 220: geometry_clipmap_height
+3/5 Test #220: geometry_clipmap_height ..........   Passed    0.18 sec
+    Start 222: geometry_clipmap_coverage
+4/5 Test #222: geometry_clipmap_coverage ........   Passed    0.19 sec
+    Start 369: android_gpu_exit
+5/5 Test #369: android_gpu_exit .................   Passed    0.18 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+CPU           =   0.55 sec*proc (3 tests)
+MACRO         =   0.18 sec*proc (1 test)
+RHI           =   0.18 sec*proc (1 test)
+Renderer3D    =   0.55 sec*proc (3 tests)
+TerraWeave    =   0.37 sec*proc (2 tests)
+
+Total Test time (real) =   1.00 sec
+PASS cases=6144 matchedFaces=132096
+PASS cases=262144 exact owner and physical-range policy
+PASS layouts=512 traversalQueries=32768 expandedPoints=528384 prunedNodes=3920618
+Synthetic two-device fixture, Windows CRLF and aapt2.exe. No physical measurements.
+4 synthetic cases passed
+desktop UPLOAD round=0 legacyMs=64.910 checkedMs=165.955
+desktop UPLOAD round=1 legacyMs=58.620 checkedMs=166.220
+desktop UPLOAD round=2 legacyMs=60.555 checkedMs=166.690
+desktop PROBE touch=0 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+desktop size [ 1600, 960, 800, 480, 2 ]
+hybrid UPLOAD round=0 legacyMs=61.540 checkedMs=170.335
+hybrid UPLOAD round=1 legacyMs=60.930 checkedMs=163.475
+hybrid UPLOAD round=2 legacyMs=59.620 checkedMs=168.250
+hybrid PROBE touch=0 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+hybrid size [ 1600, 960, 800, 480, 2 ]
+mobile UPLOAD round=0 legacyMs=58.630 checkedMs=149.520
+mobile UPLOAD round=1 legacyMs=52.105 checkedMs=140.285
+mobile UPLOAD round=2 legacyMs=53.035 checkedMs=156.705
+mobile PROBE touch=1 weak=1 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+mobile size [ 900, 540, 800, 480, 2 ]
+private UPLOAD round=0 legacyMs=61.100 checkedMs=175.165
+private UPLOAD round=1 legacyMs=61.625 checkedMs=164.430
+private UPLOAD round=2 legacyMs=57.290 checkedMs=164.780
+private PROBE touch=1 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+private size [ 1200, 720, 800, 480, 2 ]

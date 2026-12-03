@@ -748,7 +748,13 @@ def build(out, tree_species="apple", season="summer"):
         detail["near"]=.000035
         views.append(detail)
         for subject in cones["subjects"]:subject.pop("surfaceSamples")
-        dump(out/"scene-cone-review.json",dict(recipe,cameras=views))
+        review = dict(recipe, cameras=views)
+        dump(out/"scene-cone-review.json", review)
+        # The close-up gallery preserves sky and clouds. Skip the atmospheric shaft
+        # march on these short sightlines on the mobile presentation path.
+        post = review["postfx"]
+        mobile_post = dict(post, physicalSky=dict(post["physicalSky"], godRays=False))
+        dump(out/"scene-cone-mobile.json", dict(review, width=960, height=540, postfx=mobile_post))
 
     shoulder = cam("ground_shadow_at_shoulder", (.5710943,.0041286,.0905778), (.5732175,0,.0876288), 43)
     shoulder["near"] = .000045

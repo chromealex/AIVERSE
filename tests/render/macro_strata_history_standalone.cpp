@@ -1,6 +1,6 @@
 #include "MacroSurfaceRayClusterHistory.h"
 #include <array>
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <cstdint>
 #include <iostream>
 using namespace aiverse::render::macro;
@@ -22,11 +22,11 @@ int main(){
     for(uint32_t x=0;x<owners.size();++x)for(uint32_t y=0;y<owners.size();++y){
         const Proof a{ai,af,pa,owners[x]},b{bi,bf,pb,owners[y]};
         const bool expected=pa==pb&&(pa?(x==y&&x!=3):(ai==bi&&af==bf));
-        assert(sameSurfaceRayGeometryRange(a,b)==expected);
+        AIVERSE_TEST_CHECK(sameSurfaceRayGeometryRange(a,b)==expected);
         ++cases;
     }
     auto held=p;
-    assert(sameSurfaceRayImmutableOwner(p,held));
-    assert(!sameSurfaceRayImmutableOwner(p,foreign));
+    AIVERSE_TEST_CHECK(sameSurfaceRayImmutableOwner(p,held));
+    AIVERSE_TEST_CHECK(!sameSurfaceRayImmutableOwner(p,foreign));
     std::cout<<"PASS cases="<<cases<<" exact owner and physical-range policy\n";
 }

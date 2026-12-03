@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "id": "web-touch-at-start",
+  "owner": "render",
+  "changed_paths": [
+    "engine/platform/web/PlatformWeb.cpp",
+    "apps/client/GameClient.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The web host sets the touch state before init from navigator.maxTouchPoints and the coarse primary pointer. Hardware shadow compare stays off on WebGL unless AIVERSE_HW_SHADOW=1.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API signature changes; platform::isTouchDevice() keeps its meaning and is true earlier on web.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The touch and primary pointer checks execute once during startup. Profile checks exercised both branches. No frame loop work or new per-frame allocations.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Chrome on macOS, Release WebGL 2 with Emscripten, real renderer and simulated touch/extension conditions. Physical Android and iOS coverage of the integrated build is outstanding.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Device init read touch=false on desktop and fine-pointer touch laptop, true on both coarse-pointer phone profiles. No preceding touch events.",
+      "evidence": [
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
+        "docs/agent-handoffs/aiv292-integration.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/web-touch-at-start-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
+  ]
+}

@@ -5,10 +5,15 @@
   "changed_paths": [
     "apps/renderbench/Bench.h",
     "apps/renderbench/main.cpp",
+    "demos/arbor-bark/web/.gitattributes",
+    "demos/arbor-bark/web/build.py",
+    "demos/arbor-bark/web/index.html",
+    "demos/arbor-bark/web/viewer.js",
     "docs/agent-handoffs/arbor-bark-mobile.md",
     "docs/agent-handoffs/arbor-bark-specimens-initial.md",
     "docs/agent-handoffs/arbor-bark-specimens.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-02-terraweave-bark-specimens.json",
     "docs/devlog/systems.json",
     "docs/evidence/arbor-bark-cpu-scale-metal.json",
     "docs/evidence/arbor-bark-cpu-scale-metal.log.txt",
@@ -59,6 +64,8 @@
     "docs/evidence/arbor-bark-specimens-mac.log.txt",
     "docs/evidence/arbor-bark-specimens-pr276-integration.json",
     "docs/evidence/arbor-bark-specimens-pr276-integration.log.txt",
+    "docs/evidence/arbor-bark-specimens/browser-surface.jpg",
+    "docs/evidence/arbor-bark-specimens/browser-surface.json",
     "docs/evidence/arbor-bark-specimens/comparison.jpg",
     "docs/evidence/arbor-bark-specimens/integration/comparison.jpg",
     "docs/evidence/arbor-bark-specimens/integration/measurements.json",
@@ -75,6 +82,7 @@
     "engine/gfx/metal/GfxMetal.mm",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
+    "site/manifest.json",
     "tools/renderbench/bark_mobile.py",
     "tools/renderbench/bark_plates.py",
     "tools/renderbench/bark_specimens.py",
@@ -236,11 +244,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Paired native images and raw timing reports are in the branch. Public web demo and merged-tree main release gate remain with integration.",
+      "status": "pass",
+      "note": "Bilingual article with native Metal specimen captures and a SHA-pinned WebGL2 bark swatch. Local Chrome checked a cold and repeat visit and individual source-map controls. Public deployment follows the main gate.",
       "evidence": [
-        "docs/agent-handoffs/arbor-bark-mobile.md",
-        "docs/agent-handoffs/arbor-bark-specimens.md"
+        "docs/devlog/entries/2026-12-02-terraweave-bark-specimens.json",
+        "docs/evidence/arbor-bark-specimens/browser-surface.json",
+        "docs/evidence/arbor-bark-specimens/browser-surface.jpg",
+        "site/manifest.json"
       ]
     }
   },
@@ -251,6 +261,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-dec03-mac-quick.json"
+    "docs/evidence/arbor-bark-cpu-scale-metal.json"
   ]
 }

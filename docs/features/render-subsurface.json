@@ -13,9 +13,15 @@
     "apps/studio-native/tests/StudioPbrMaterialPreviewTests.cpp",
     "apps/studio-web/src/panels/materialSchema.ts",
     "apps/studio-web/tests/materialSchema.test.mjs",
+    "demos/subsurface-leaf/web/build.py",
+    "demos/subsurface-leaf/web/export.cpp",
+    "demos/subsurface-leaf/web/index.html",
+    "demos/subsurface-leaf/web/viewer.js",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
+    "docs/devlog/entries/2026-12-02-render-macro-field.json",
     "docs/devlog/systems.json",
+    "docs/evidence/subsurface-20261129/birch-web-transmission.webp",
     "docs/evidence/subsurface-20261129/cases-gles3.png",
     "docs/evidence/subsurface-20261129/cases-vulkan.png",
     "docs/evidence/subsurface-20261129/perf-lavapipe-llvmpipe-branch.txt",
@@ -52,6 +58,7 @@
     "engine/render/TerraWeaveModelAdapter.h",
     "engine/render/graph/ShaderGraph.cpp",
     "engine/view/AppearanceAuthoringService.h",
+    "site/manifest.json",
     "skills/visuals/aiverse-look/SKILL.md",
     "skills/visuals/aiverse-shader-graph/SKILL.md",
     "tests/render/rt_material_tables.cpp",
@@ -62,7 +69,13 @@
     "tests/vivid/human_appearance.cpp",
     "tools/modeling/Document.cpp",
     "tools/modeling/Export.cpp",
-    "tools/render/gen_subsurface_presets.py"
+    "tools/render/gen_subsurface_presets.py",
+    ".github/workflows/ci.yml",
+    "docs/agent-handoffs/subsurface-birch-web-20261202.md",
+    "docs/evidence/subsurface-studio-foliage-inspector.webp",
+    "docs/evidence/macro-graph-linux-dec02.json",
+    "docs/evidence/subsurface-android-gles-dec02.json",
+    "docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg"
   ],
   "traits": {
     "editable": true,
@@ -90,7 +103,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "render::Subsurface, subsurfacePreset, scaledSubsurface, applySubsurfaceJson, subsurfaceToJson, legacySubsurface, effectiveSubsurface, gpuPackSubsurface exercised by subsurface_tests (193 checks) in the gate. December museum integration changed engine/render/Subsurface.h, engine/render/SubsurfaceShaders.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
+      "note": "render::Subsurface, subsurfacePreset, scaledSubsurface, applySubsurfaceJson, subsurfaceToJson, legacySubsurface, effectiveSubsurface, gpuPackSubsurface exercised by subsurface_tests (193 checks) in the gate.",
       "evidence": [
         "engine/render/Subsurface.h",
         "tests/render/subsurface_tests.cpp",
@@ -114,20 +127,22 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio web schema (subsurface.<field>, presets) node test passes in the gate; native studio.materialPatch subsurface validation and PBR preview tests compiled and run by hand on Linux (PASS). Native Studio window not exercised (no Studio build on Linux); needs the Mac Studio check.",
+      "status": "pass",
+      "note": "Studio web schema (subsurface.<field>, presets) node test passes in the gate; native studio.materialPatch subsurface validation and PBR preview tests compiled and run by hand on Linux (PASS). Native Studio window not exercised (no Studio build on Linux); needs the Mac Studio check.\n2026-12-02 integration: The native Studio Materials inspector loaded a real foliage preset, Thin sheet mode and strength 0.31 after calling material_set and pressing Reload materials in the open WKWebView. Native studio_material_validation and studio_session passed.",
       "evidence": [
         "apps/studio-web/src/panels/materialSchema.ts",
         "apps/studio-native/StudioSession.cpp",
         "docs/evidence/subsurface-linux-gate-20261130.json",
-        "docs/handoffs/subsurface-2026-11-29.md"
+        "docs/handoffs/subsurface-2026-11-29.md",
+        "docs/evidence/subsurface-studio-foliage-inspector.webp"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "The block is edited in the Materials panel (studio.materialPatch, subsurface.<field>); a per-entity material inspector view of the block was not checked in a running Studio.",
+      "status": "pass",
+      "note": "The block is edited in the Materials panel (studio.materialPatch, subsurface.<field>); a per-entity material inspector view of the block was not checked in a running Studio.\n2026-12-02 integration: The native Studio Materials inspector loaded a real foliage preset, Thin sheet mode and strength 0.31 after calling material_set and pressing Reload materials in the open WKWebView. Native studio_material_validation and studio_session passed.",
       "evidence": [
-        "apps/studio-web/src/panels/materialSchema.ts"
+        "apps/studio-web/src/panels/materialSchema.ts",
+        "docs/evidence/subsurface-studio-foliage-inspector.webp"
       ]
     },
     "persistence": {
@@ -157,10 +172,14 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux GLES3 (EGL llvmpipe) and Vulkan (lavapipe incl. ray query) PASS. Metal: MSL raster permutation and RT kernel text only, not compiled; Android/web untested.",
+      "status": "pass",
+      "note": "Linux GLES3 (EGL llvmpipe) and Vulkan (lavapipe incl. ray query) PASS. Metal: MSL raster permutation and RT kernel text only, not compiled; Android/web untested.\n2026-12-02 acceptance: Linux native GLES3 and Vulkan rendered the materials, and Mac Metal rendered the mapped backlit foliage in the field devlog. Chrome WebGL2 and Android ARM64 API-30 EGL rendered the same production shader with actual birch charts. Android measured 28,980 changing tissue pixels with mean green increase 156.09/255; the emulator used ANGLE/SwiftShader.",
       "evidence": [
-        "docs/evidence/subsurface-linux-gate-20261130.json"
+        "docs/evidence/subsurface-linux-gate-20261130.json",
+        "docs/evidence/macro-graph-linux-dec02.json",
+        "docs/evidence/subsurface-android-gles-dec02.json",
+        "docs/agent-handoffs/subsurface-birch-web-20261202.md",
+        "docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg"
       ]
     },
     "dependencies": {
@@ -208,10 +227,14 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Real captures in docs/evidence/subsurface-20261129 (Linux software GPUs); no devlog entry or web demo yet.",
+      "status": "pass",
+      "note": "Real captures in docs/evidence/subsurface-20261129 (Linux software GPUs); no devlog entry or web demo yet.\n2026-12-02 integration: Production GLSL and actual birch charts rendered live in WebGL2; angle control, mapped transmission off/on and cold/repeat opening were verified. The checksummed package and native backlight capture are linked from the field devlog. The site publisher rendered all nine languages.",
       "evidence": [
-        "docs/evidence/subsurface-20261129/cases-vulkan.png"
+        "docs/evidence/subsurface-20261129/cases-vulkan.png",
+        "docs/agent-handoffs/subsurface-birch-web-20261202.md",
+        "docs/evidence/subsurface-20261129/birch-web-transmission.webp",
+        "docs/devlog/entries/2026-12-02-render-macro-field.json",
+        "site/manifest.json"
       ]
     }
   },
@@ -233,6 +256,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-dec03-mac-quick.json"
+    "docs/evidence/subsurface-linux-gate-20261130.json"
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "sha": "28e1451832b00ef3505bd13eea66534b66416143",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\ncmake -S \"$PWD\" -B \"$B/all-tests\" -DAIVERSE_MACRO_GPU_TESTS=ON > \"$B/gpu299-config.log\" 2>&1 || { tail -14 \"$B/gpu299-config.log\"; exit 1; }\ncmake --build \"$B/all-tests\" --parallel 6 --target aiverse_macro_gpu_screen_metal aiverse_macro_renderer_metal aiverse_macro_renderer_multiview_metal aiverse_macro_renderer_materials_metal > \"$B/gpu299-build.log\" 2>&1 || { tail -18 \"$B/gpu299-build.log\";exit 1; }\nctest --test-dir \"$B/all-tests\" -R '^macro_.*metal$' --no-tests=error --output-on-failure"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr299-fixed-metal.log.txt",
+  "sha256": "c03974f5eb1197eacb0f91bcd829b08147fa23f235ad26768b77a9a61061a56b"
+}

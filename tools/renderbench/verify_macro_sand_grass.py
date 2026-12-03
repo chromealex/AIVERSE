@@ -342,6 +342,13 @@ def check_tree(scene, model, recipe, manifest, array):
         require(resolved==sprigs["count"],"missing native sprig placements")
     cones=tree.get("seedCones")
     if cones:
+        full = read(scene/"scene-cone-review.json")
+        mobile = read(scene/"scene-cone-mobile.json")
+        post = full["postfx"]
+        expected_post = dict(post, physicalSky=dict(post["physicalSky"], godRays=False))
+        require(full["postfx"]["physicalSky"]["godRays"] and
+                mobile == dict(full, width=960, height=540, postfx=expected_post),
+                "mobile cone recipe must preserve cameras, maps, shadows, clouds and post effects")
         primitive=model["meshes"][nodes[cones["node"]]["mesh"]]["primitives"][0]
         cone_vertices=array(primitive["attributes"]["POSITION"])
         require(len(cone_vertices)==3*cones["triangles"] and np.all(np.isfinite(cone_vertices)) and
@@ -382,7 +389,7 @@ def check_tree(scene, model, recipe, manifest, array):
             low=collar[np.abs((collar-root)@axis)<.000003]
             require(len(low)>=16 and np.linalg.norm(np.unique(low,axis=0).mean(0)-root)<.000006,
                     "seed cone peduncle does not meet its rendered shoot")
-            cursor+=(9*16+subject["scales"]*8)*3
+            cursor+=(9*16+subject["scales"]*18)*3
         require(cursor==len(cone_vertices),"seed cone triangle accounting")
     points = np.concatenate(vertices)
     lower, upper = np.asarray(tree["boundsMetres"])

@@ -222,7 +222,10 @@
     "tests/terraweave_caverns_test.cpp",
     "tests/terraweave_caverns_volume_collision_nav_test.cpp",
     "tools/caverns-stage33-verify.sh",
-    "tools/caverns-stage59-mac.sh"
+    "tools/caverns-stage59-mac.sh",
+    "tests/render/FlatCaveLumaFixture.h",
+    "docs/evidence/graph-owner-runtime-dec02.json",
+    "docs/evidence/macro-graph-linux-dec02.json"
   ],
   "traits": {
     "editable": true,
@@ -315,25 +318,31 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
+      "status": "pass",
+      "note": "Flat checked mixed-scene Metal route on M3 Ultra, 128x128, three warm-ups and 24 samples per phase. GPU p50/p95 in ms: committed 0.358/0.581, stale raster fallback 0.070/0.088, fresh recommit 0.297/0.469. CPU submit p50/p95 0.499/0.587, 0.078/0.175, 0.533/0.652. Scope is the measured flat workload.",
       "evidence": [
-        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
+        "docs/evidence/flat-caverns-luma-metal/measurements.json",
+        "docs/evidence/caverns-flat-mixed-scene-metal-20261202.json",
+        "docs/agent-handoffs/flat-caverns-luma-metal-20261202.md"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification. Linux ARM64 native focused tests passed on ad5786f5a. Windows execution remains open.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
+      "status": "pass",
+      "note": "Windows MSVC x64 Release executed seven native Caverns CPU tests on the 33eff05c7 source (CI-only harness cb688e0d8, run 46943029789). Mac x86_64 on Apple Silicon passed collision plus six Metal/Box3D scenarios on 33eff05c7. The earlier Linux ARM64 run exercised planetary authority and collision on ad5786f5a. The Windows scenarios cover CPU ownership, mesh, streaming, publication and raycast; GPU composition is measured separately on Metal.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
-        "docs/evidence/integration-ad5786f5a-linux.log.txt"
+        "docs/evidence/integration-ad5786f5a-linux.log.txt",
+        "docs/evidence/planet-caverns-macro-integration-mac.json",
+        "docs/evidence/terra-caverns-arbor-windows-dec02.xml"
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.",
+      "status": "pass",
+      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.\n2026-12-02 acceptance: The declared graph-framework prerequisite passed its actual native Metal normal/offscreen pair and graph topology tests, Linux Vulkan graph execution, guarded native Studio save and authoring. Conditional terrain and cave inputs are verified separately in the planet and flat-surface fixtures.",
       "evidence": [
-        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md"
+        "docs/agent-handoffs/building-caverns-integration-stage17-2026-11-25.md",
+        "docs/evidence/graph-owner-runtime-dec02.json",
+        "docs/evidence/macro-graph-linux-dec02.json"
       ]
     },
     "headless": {
@@ -362,7 +371,8 @@
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
         "docs/agent-handoffs/feature-gate-planet-readiness-workloads-2026-11-25.md",
         "docs/evidence/studio-play-ad676e70c/caverns.png",
-        "docs/evidence/integration-ad5786f5a-graphs.log.txt"
+        "docs/evidence/integration-ad5786f5a-graphs.log.txt",
+        "docs/evidence/planet-caverns-macro-integration-mac.json"
       ]
     },
     "handoff": {
@@ -406,6 +416,8 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-dec03-mac-quick.json"
+    "docs/evidence/feature-gate-e0b95cf24-contracts.json",
+    "docs/evidence/feature-gate-e0b95cf24-catalog.json",
+    "docs/evidence/feature-gate-e0b95cf24-skill-audit.json"
   ]
 }

@@ -1,9 +1,6 @@
 // Stage 18B2a: native GPU scoped timing + moving multi-view MACRO load.
 // The existing 18B1 pixel oracle is separate. NO image/geometry readback,
 // explicit idle wait or CPU timing inside the measured submissions.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"

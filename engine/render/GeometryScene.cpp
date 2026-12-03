@@ -1338,6 +1338,7 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* pa
     stats_.strataSharedCpuReadyBudgetBytes=io.readyLimitBytes;
 #else
     (void)r;
+    (void)parent;
 #endif
 }
 bool GeometryScene::completeRigidAoSources(size_t expected)const{

@@ -2568,6 +2568,9 @@ public:
         bool ended = false;
     };
     std::vector<ScopedCommand> scopedCommands_;
+    // Return a counter pair to the device only after both stamps have been
+    // resolved from its completed command. Metal limits live counter buffers.
+    std::vector<id<MTLCounterSampleBuffer>> freeScopeSamples_;
     bool gpuScopeActive_ = false;
     bool timestampScopeChecked_ = false;
     id<MTLCounterSet> timestampCounterSet_ = nil;
@@ -2641,15 +2644,20 @@ public:
                 }
             }
             if (!timestampCounterSet_ || !timestampScopeMode_) return false;
-            MTLCounterSampleBufferDescriptor* desc=
-                [[MTLCounterSampleBufferDescriptor alloc] init];
-            desc.counterSet=timestampCounterSet_;
-            desc.sampleCount=2;
-            desc.storageMode=MTLStorageModeShared;
-            desc.label=@"AIVERSE scoped GPU timestamps";
-            NSError* error=nil;
-            id<MTLCounterSampleBuffer> samples=
-                [device_ newCounterSampleBufferWithDescriptor:desc error:&error];
+            id<MTLCounterSampleBuffer> samples=nil;
+            if (!freeScopeSamples_.empty()) {
+                samples=freeScopeSamples_.back();
+                freeScopeSamples_.pop_back();
+            } else {
+                MTLCounterSampleBufferDescriptor* desc=
+                    [[MTLCounterSampleBufferDescriptor alloc] init];
+                desc.counterSet=timestampCounterSet_;
+                desc.sampleCount=2;
+                desc.storageMode=MTLStorageModeShared;
+                desc.label=@"AIVERSE scoped GPU timestamps";
+                NSError* error=nil;
+                samples=[device_ newCounterSampleBufferWithDescriptor:desc error:&error];
+            }
             if (!samples) return false;
             ScopedCommand entry;
             entry.tag=tag;
@@ -2725,6 +2733,8 @@ public:
                         (unsigned long long)t.gpuStart,(unsigned long long)gpuFinal,elapsedMs);
                 }
                 result.push_back({t.tag,valid?elapsedMs:0.0,valid});
+                if (status==MTLCommandBufferStatusCompleted && t.ended)
+                    freeScopeSamples_.push_back(t.sample);
                 scopedCommands_.erase(scopedCommands_.begin()+i);
             }
         }

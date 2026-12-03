@@ -1,0 +1,11 @@
+{
+  "sha": "dc3c7b548fa8775c435543b856ee4a7ffe241321",
+  "argv": [
+    "sh",
+    "-ec",
+    "a=/Volumes/KINGSTON/AIVERSE-builds/terra-clipmap-activation-dec02; for t in geometry_clipmap geometry_clipmap_height geometry_clipmap_coverage geometry_clipmap_masked; do c++ -std=c++20 -O1 -I . \"tests/${t}_test.cpp\" -o \"$a/${t}-focused\"; \"$a/${t}-focused\"; done; python3 tools/skills/catalog.py check; python3 tools/agents/check_feature.py docs/features/terraweave-geometry-clipmap.json"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terrain-clipmap-headless-final-dec02.log.txt",
+  "sha256": "df821c77220df24def1a0aefb7a44b8c9ba6f042cc0fef24bbc1062958be2828"
+}

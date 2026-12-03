@@ -52,6 +52,11 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         std::map<GeometryClipmapTileKey,uint64_t> area;
         const int64_t span=mask.tileSpanCm;
         const uint64_t fullArea=uint64_t(2)*uint64_t(span)*uint64_t(span);
+        // The vertex shader receives origin Y already rounded in the U0 float.
+        // Materialize the same binary32 before subtracting; Apple Clang can
+        // otherwise fuse the unit conversion and subtraction into one FMA.
+        const volatile float storedOriginY=float(origin.y)*0.01f;
+        const float originY=storedOriginY;
         const auto append=[&](const std::array<GeometryClipmapSeamPoint,3>& t) {
             if(out.size()>=maxTriangles)return false;
             const auto x0=std::min({t[0].x,t[1].x,t[2].x}),x1=std::max({t[0].x,t[1].x,t[2].x});
@@ -70,7 +75,7 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
             for(size_t k=0;k<3;++k) {
                 if(!std::isfinite(t[k].heightMetres)||std::abs(t[k].heightMetres)>10010.f)return false;
                 tri.vertices[k]={float(t[k].x-origin.x)*0.01f,
-                    t[k].heightMetres-float(origin.y)*0.01f,float(t[k].z-origin.z)*0.01f};
+                    t[k].heightMetres-originY,float(t[k].z-origin.z)*0.01f};
             }
             // Large rebased coordinates can collapse a narrow triangle in
             // float32. Never publish a silently incomplete shadow surface.

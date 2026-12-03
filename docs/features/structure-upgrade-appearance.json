@@ -46,7 +46,8 @@
     "engine/view/game/GameViewDraw.cpp",
     "skills/gameplay/aiverse-view/SKILL.md",
     "tests/order_upgrade_mcp.py",
-    "tests/tests.cpp"
+    "tests/tests.cpp",
+    "docs/evidence/macro-consumer-review-dec02.json"
   ],
   "traits": {
     "runtime": true,
@@ -74,13 +75,14 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence. December museum integration changed engine/view/game/GameView.h. See combined Mac regression log for coverage and skipped tests. Platform-specific results from previous builds are historical.",
+      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.\n2026-12-02 integration: The GameView snow/planet additions are opt-in. order_upgrade_mcp passed using the existing ownership and upgrade flow.",
       "evidence": [
         "engine/view/game/GameView.h",
         "engine/view/game/GameView.cpp",
         "docs/evidence/local-order-upgrade-native-20261125.log.txt",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
-        "docs/agent-handoffs/issues-20261127-verification.md"
+        "docs/agent-handoffs/issues-20261127-verification.md",
+        "docs/evidence/macro-consumer-review-dec02.json"
       ]
     },
     "skill": {
@@ -225,6 +227,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-dec03-mac-quick.json"
+    "docs/evidence/issues-mac-quick-final-retained-20261127.json"
   ]
 }

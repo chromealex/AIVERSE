@@ -261,6 +261,49 @@
       "engine.wasm": "6600dbcb54474bcc80fb09ff451163b73206d28111a1d221c26984d2bc10158b",
       "index.html": "dc636458acfee3d138f6a45371287def42fc9eecbcae4f5708fe906d93c2f4ea",
       "viewer.js": "ecda945ed69767a35588a101e1d52033acbf2eddf4a8293a4ecf654ee6365d63"
+    },
+    "physical-sky-night": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "de79d15b6da8ca49ecb11b02f4ef0ef38f173311c86fcf20de67ebed697d70b2",
+      "engine.wasm": "8aae915662595dd5db084c1bd2b7bd96ba8282af983257aec4a000d686632441",
+      "index.html": "3572d0cb24db0b2c3187431c4412a9968a54f0c9ac8a1ba504d787417da0bf54",
+      "viewer.js": "52680d3514d4b70ee9bf112eee0cfb1cc28d68171ca77c6bce3b5a09eb5b59f4"
+    },
+    "subsurface-leaf": {
+      "index.html": "6ce75ad9c9e003cb0372248ee595da1811bb619f3ab1e1d7a98494b770aa462e",
+      "leaf.frag": "fbacdc5274b7e7d4e4802411c8a7e7076238cc94011534c629240b2fce2cae9f",
+      "normal.png": "cc66237fed174b5e9f3da68735a9842528c46e4cd8bef6336bf18f91d38390a7",
+      "pigment.png": "9a0ed95377194ba98c7e81f6d647e4772a84de0c0477ac2d7260d43a6c70fa7a",
+      "thickness.png": "f426fdda2a548fdb05a22cacb97b117fb4a5accb18c6f9e68d5ce144e7c14e8b",
+      "viewer.js": "92a957d460c44a258a0e87333ff67147e4bf7e646061f3be9a8bd55fcd04568c"
+    },
+    "arbor-bark": {
+      "albedo.png": "4ae4921c89efa44e39314ee9ca304c787d53df20e46029867234f78e7b6c775b",
+      "height.png": "3ce1b996e4252e99288742b6066042d9766ec016d232f9c7da9f7002607f7439",
+      "index.html": "37e530be42e65c7534dd28fd9815d7b3425d8d2522ab1fc598aa5de9a200898a",
+      "normal.png": "c6ea371b8a2d125c88724b90c9ea482c9b3d375cc437766e4064608c8e4701cb",
+      "surface.json": "a80a3c9f9282b83f3da0df9b170b417d5215b1e729b86e79e8b6b5d4c3b22ccf",
+      "viewer.js": "f8151afc594d92dd8d82cb4b81590a3be343b05d2a5ef626e5bed7b4a9db0740"
+    },
+    "geometry-clipmap": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "06f9f834662e544e0b4db2b15f112c7f209e6fee2289cb0ddd58861c9bf26a49",
+      "engine.wasm": "46ed666535f8a3ed122935bfc4828dea0d5d782d78338a5716dcb295b4eb20a0",
+      "index.html": "b258a2970979b33c4561b3249302bf299be483d8824af99431f291e15674f878",
+      "viewer.js": "c0ad5b5dab7b6b1e393956f00da9ad7e7181ee690203bc42bc077c7e244644da"
+    },
+    "arbor-shoot": {
+      "index.html": "5a86f27f0e9dcbbd68c1b1f94af397a92e2dc37b3382b1f4c9b4e0641f30d4e5",
+      "map-18.jpg": "268e33451ea224eb48dd58bf2ca5ac3d612ecff1dba797fb28189264c31e4093",
+      "map-23.jpg": "d9ede331ca859c543599df49d5af4ff402298758beeeacf25b8cdcbfa5903763",
+      "map-28.jpg": "b639a342a3eefdf75875f47303e0c324be193dd3a4563393345c3e984790fcb3",
+      "map-33.jpg": "c6b6b75d79311c55ccec8ab7cc71f3fa65352278bb1611464ca75e4ca7b846cc",
+      "map-37.jpg": "f8f78f3a202701a382e50edb444193f67a5bcced5ec94706d896da527ebd2a4b",
+      "map-41.jpg": "c0beada817f0ed877f59c8e5fa6706a20e2a15a0c574079dd29e396e48029bbc",
+      "map-45.jpg": "0efe4b807d9c2a1238e3dfef50c52184f1577b8129f8fe576b402d05245dd24b",
+      "shoot.bin": "51504e1fed7ba89d1726fd633973279e826fa0e3512625db52c8eef722063d18",
+      "shoot.json": "91e60aedf21a4d7e8170cc5828a3d52455934d50121de337b4eef95924d1dd09",
+      "viewer.js": "ee55f94f32a6820b662d4acfa838db628d9a3a7a122e28146f84792c015a7af1"
     }
   }
 }

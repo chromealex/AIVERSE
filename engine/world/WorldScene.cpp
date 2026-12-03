@@ -55,6 +55,7 @@ std::unique_ptr<render::Model> terrainModel(const ChunkCollision& collision,cons
 // outside the per-chunk reservation: their total is bounded by the number of distinct files of the content.
 struct WorldScene::ModelCache { std::mutex mutex;std::map<std::string,std::weak_ptr<render::Model>> models; };
 WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures):assets_(WorldAssets::parse(manifest)),textures_(std::move(textures)),cache_(std::make_shared<ModelCache>()) {
+    clipmapManifest_ = geometryClipmapFromManifest(manifest);
     shareModels_=manifest.getBool("shareModels");
     if(manifest.has("regionalAoBoundsCertified")&&
        manifest["regionalAoBoundsCertified"].type()!=Json::Type::Bool)
@@ -935,6 +936,7 @@ bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell orig
     return true;
 }
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    clipmapLastFrame_.reset();
     drawImpl(renderer,origin,size,nullptr);
 }
 void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,

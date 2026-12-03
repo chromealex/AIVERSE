@@ -1096,6 +1096,7 @@ struct IcbPbrTextures {
     sampler s15 [[id(31)]];
 #endif
 #endif
+    // Metal argument IDs must increase across all enabled texture variants.
     depth2d<float> tex24 [[id(48)]];   // far sun cascade (Renderer3D::kSunFarShadowSlot)
 };
 #endif

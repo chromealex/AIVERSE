@@ -1,0 +1,11 @@
+{
+  "sha": "52305aa27344ed94409d93a74a5a7f3035615e38",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. -fsyntax-only tests/render/strata_vulkan_kernel.cpp\necho 'Clang Vulkan fixture compiled (syntax only)'\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. tests/terrain_control_map_test.cpp -o \"$B/far299\"\n\"$B/far299\"\nc++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -I. -fsyntax-only tests/geometry_clipmap_gpu_test.cpp\necho 'Terrain control and GPU clipmap compile checks passed'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr299-linux-compile.log.txt",
+  "sha256": "c55800f1aaa5bceb3a352add79e5a13f4ad0adc6e01972e5996dd5929da0373a"
+}

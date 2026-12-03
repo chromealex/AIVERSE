@@ -1,0 +1,33 @@
+All non-docs paths match the branded ef18e0400 build.
+/Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.wasm: OK
+/Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.js: OK
+87f6d98fcc0bd0e250a77ebc55aa0240f829e1ba792e08e78ec3e243fe4a68b5  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.wasm
+ff617ab53ea25cb0e644e63a3235d08e1aca08dea30f99aed07ed2e44af4ae6d  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish298/web/index.js
+check298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 427.1 ms (5 types)
+[loading] first map frame in 1596.1 ms
+cold {"draws":388,"terrain":24,"tiers":{"1":24},"lost":0,"restored":0,"w":1558,"h":720} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 456.5 ms (5 types)
+restore {"draws":993,"terrain":68,"tiers":{"1":68},"lost":1,"restored":1,"w":1558,"h":720} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 241.9 ms (5 types)
+[loading] first map frame in 1033.5 ms
+repeat {"draws":254,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":1558,"h":720} 2
+desktop298
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 431.3 ms (5 types)
+[loading] first map frame in 1533.1 ms
+cold {"draws":396,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 453.2 ms (5 types)
+restore {"draws":2039,"terrain":136,"tiers":{"1":136},"lost":1,"restored":1,"w":844,"h":390} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 225.6 ms (5 types)
+[loading] first map frame in 1030.2 ms
+repeat {"draws":304,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 2

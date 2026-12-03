@@ -1,6 +1,7 @@
 // Android: NativeActivity (android_native_app_glue) + EGL + OpenGL ES 3.
 // Content is packed into the APK under assets/content and read through AAssetManager.
 #include "../PlatformCommon.h"
+#include "GpuExit.h"
 #include "../Plugins.h"
 #include "../GraphicsSettings.h"
 #include "../../gfx/Gfx.h"
@@ -46,6 +47,7 @@ EGLContext g_ctx = EGL_NO_CONTEXT;
 EGLSurface g_surf = EGL_NO_SURFACE;
 EGLConfig g_cfg = nullptr;
 std::unique_ptr<gfx::Device> g_device;
+bool g_quarantineGpu = false;
 bool g_inited = false;
 bool g_vulkan = false;   // g_device is the Vulkan backend: no EGL, the swapchain follows the native window
 float g_density = 1.0f;       // physical px per point (touches, insets and the keyboard arrive in physical px)
@@ -672,14 +674,25 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         const double frameStart = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         double dt = g_clock.tick(frameStart);
         g_device->beginFrame(S.fbW, S.fbH);
+        if (g_vulkan && !g_device->gpuHealthy()) break;
         if (S.cb.frame) S.cb.frame(*g_device, dt);
         g_device->endFrame();
+        // Lost devices submit no work. Do not report empty frames as FPS.
+        if (g_vulkan && !g_device->gpuHealthy()) break;
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
         if (!g_vulkan) eglSwapBuffers(g_dpy, g_surf);
         const double frameEnd = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) S.quit = true;
     }
-    if (S.cb.shutdown) S.cb.shutdown();
+    if (!detail::finishAndroidGpu(g_device.get(), [&S] {
+            if (S.cb.shutdown) S.cb.shutdown();
+        })) {
+        __android_log_print(ANDROID_LOG_ERROR, "AIVERSE",
+            "[gpu] %s idle unavailable at exit; retaining device and owners until process exit",
+            g_vulkan ? "vulkan" : "gles");
+        g_quarantineGpu = true;
+        return 0;
+    }
     g_device.reset();
     termSurface();
     if (g_ctx != EGL_NO_CONTEXT) eglDestroyContext(g_dpy, g_ctx);
@@ -797,5 +810,9 @@ void android_main(android_app* app) {
     // recreated, but the engine and the app keep function-level statics (platform state with
     // quit=true, the game client) that are not designed to be re-entered. Ending the process
     // gives the next launch a clean start, which is what players expect after "back".
+    if (aiverse::platform::g_quarantineGpu) {
+        std::fflush(nullptr);
+        std::_Exit(0); // bypass static client, device and EGL teardown only on a failed barrier
+    }
     std::exit(0);
 }

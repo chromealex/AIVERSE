@@ -1,8 +1,5 @@
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/world/TerraWeavePlanetSnowMesh.h"
-#include <cassert>
+#include "AlwaysCheck.h"
 #include <cstdio>
 #include <map>
 #include <set>
@@ -37,54 +34,54 @@ int main(){
         for(int face=0;face<6;++face){
             const auto c=chord(face);
             auto m=buildPlanetSnowCellMesh(factor,mask,[&](auto u,auto v){return sample(face,c,false,u,v);});
-            assert(m);++meshes;triangles+=m->indices.size()/3;
-            assert(m->indices.size()==3ull*planetSnowMeshTriangleCount(factor,mask));
+            AIVERSE_TEST_CHECK(m);++meshes;triangles+=m->indices.size()/3;
+            AIVERSE_TEST_CHECK(m->indices.size()==3ull*planetSnowMeshTriangleCount(factor,mask));
             std::map<Edge,int> edges;std::vector<bool> used(m->vertices.size());
             for(size_t i=0;i<m->indices.size();i+=3){
                 const auto a=m->indices[i],b=m->indices[i+1],d=m->indices[i+2];
                 used[a]=used[b]=used[d]=true;
                 const auto& A=m->vertices[a];const auto& B=m->vertices[b];const auto& D=m->vertices[d];
-                assert(A.position==point(face,A.uRaw,A.vRaw));
-                assert(B.position==point(face,B.uRaw,B.vRaw));
-                assert(D.position==point(face,D.uRaw,D.vRaw));
+                AIVERSE_TEST_CHECK(A.position==point(face,A.uRaw,A.vRaw));
+                AIVERSE_TEST_CHECK(B.position==point(face,B.uRaw,B.vRaw));
+                AIVERSE_TEST_CHECK(D.position==point(face,D.uRaw,D.vRaw));
                 ++edges[edge(A.position,B.position)];++edges[edge(B.position,D.position)];++edges[edge(D.position,A.position)];
             }
-            assert(std::all_of(used.begin(),used.end(),[](bool x){return x;}));
-            size_t boundary=0;for(auto [e,count]:edges){(void)e;assert(count==1||count==2);boundary+=count==1;}
+            AIVERSE_TEST_CHECK(std::all_of(used.begin(),used.end(),[](bool x){return x;}));
+            size_t boundary=0;for(auto [e,count]:edges){(void)e;AIVERSE_TEST_CHECK(count==1||count==2);boundary+=count==1;}
             size_t expected=0;for(uint8_t bit=1;bit<=8;bit<<=1)expected+=(mask&bit)?factor:1;
-            assert(boundary==expected);
+            AIVERSE_TEST_CHECK(boundary==expected);
         }
         // Entire cube with identical masks 0 or 15: each edge segment is
         // shared twice, even under reversed or swapped face coordinates.
         if(mask==0||mask==15){
             std::map<Edge,int> all;
             for(int face=0;face<6;++face){
-                const auto c=chord(face);auto m=buildPlanetSnowCellMesh(factor,mask,[&](auto u,auto v){return sample(face,c,true,u,v);});assert(m);
+                const auto c=chord(face);auto m=buildPlanetSnowCellMesh(factor,mask,[&](auto u,auto v){return sample(face,c,true,u,v);});AIVERSE_TEST_CHECK(m);
                 std::map<Edge,int> local;
                 for(size_t i=0;i<m->indices.size();i+=3){
                     for(size_t j=0;j<3;++j)++local[edge(m->vertices[m->indices[i+j]].position,m->vertices[m->indices[i+(j+1)%3]].position)];
                 }
                 for(auto [e,count]:local)if(count==1)++all[e];
             }
-            for(auto [e,count]:all){(void)e;assert(count==2);++edgeChecks;}
+            for(auto [e,count]:all){(void)e;AIVERSE_TEST_CHECK(count==2);++edgeChecks;}
         }
     }
     // Different resolution on adjacent faces still has the original edge.
     const auto a=chord(0),b=chord(4);
     auto f=buildPlanetSnowCellMesh(128,0,[&](auto u,auto v){return sample(0,a,true,u,v);});
     auto g=buildPlanetSnowCellMesh(2,0,[&](auto u,auto v){return sample(4,b,true,u,v);});
-    assert(f&&g);
+    AIVERSE_TEST_CHECK(f&&g);
     const auto cornerA=sample(0,a,true,0,0),cornerB=sample(4,b,true,one,0);
-    assert(cornerA&&cornerB&&cornerA->position==cornerB->position);
+    AIVERSE_TEST_CHECK(cornerA&&cornerB&&cornerA->position==cornerB->position);
     // Preserve planar 8x policy and reject malformed/degenerate geometry.
-    assert(!validSnowNestedGrid(2,129,15)&&validSnowNestedGridLimited(2,129,15,128));
-    assert(!buildPlanetSnowCellMesh(3,0,[&](auto u,auto v){return sample(0,a,false,u,v);}));
-    assert(!buildPlanetSnowCellMesh(8,16,[&](auto u,auto v){return sample(0,a,false,u,v);}));
+    AIVERSE_TEST_CHECK(!validSnowNestedGrid(2,129,15)&&validSnowNestedGridLimited(2,129,15,128));
+    AIVERSE_TEST_CHECK(!buildPlanetSnowCellMesh(3,0,[&](auto u,auto v){return sample(0,a,false,u,v);}));
+    AIVERSE_TEST_CHECK(!buildPlanetSnowCellMesh(8,16,[&](auto u,auto v){return sample(0,a,false,u,v);}));
     auto degenerate=a;degenerate.top.fill({0,0,0});
-    assert(!buildPlanetSnowCellMesh(8,15,[&](auto u,auto v){return degenerate.sample(u,v,{0,0,0},0);}));
-    auto dry=a;dry.depthRaw.fill(0);assert(dry.sample(0,0,{one,0,0},10000)->depthRaw==0);
-    assert(a.sample(0,0,{one,0,0},-2*one)->depthRaw==0);
-    assert(!a.sample(one+1,0,{one,0,0},0));
+    AIVERSE_TEST_CHECK(!buildPlanetSnowCellMesh(8,15,[&](auto u,auto v){return degenerate.sample(u,v,{0,0,0},0);}));
+    auto dry=a;dry.depthRaw.fill(0);AIVERSE_TEST_CHECK(dry.sample(0,0,{one,0,0},10000)->depthRaw==0);
+    AIVERSE_TEST_CHECK(a.sample(0,0,{one,0,0},-2*one)->depthRaw==0);
+    AIVERSE_TEST_CHECK(!a.sample(one+1,0,{one,0,0},0));
     std::printf("Planet snow mesh PASS: %llu stitched meshes, %llu triangles, %llu shared cube edge segments\n",
         (unsigned long long)meshes,(unsigned long long)triangles,(unsigned long long)edgeChecks);
 }

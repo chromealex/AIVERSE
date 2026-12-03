@@ -1,0 +1,641 @@
+AIVERSE tests | commit=83649fff4 | build=/Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests | report=/Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests/test-reports/20261203-184005-30128
+PASS configure
+PASS build
+  1/629 Test #625: voxel_game ......................................   Passed   65.15 sec
+  2/629 Test #139: aiverse_net_tests ...............................   Passed  111.53 sec
+  3/629 Test #331: skill_library_isolation .........................   Passed  117.71 sec
+  4/629 Test #141: aiverse_remote_tests ............................   Passed   67.89 sec
+  5/629 Test #407: terraweave_planet_snow_mesh .....................   Passed   34.98 sec
+  6/629 Test #195: meta_native_link ................................   Passed   48.61 sec
+  7/629 Test  #38: aiverse_deferred_loading_tests ..................   Passed   34.36 sec
+  8/629 Test #468: terraweave_tree_life ............................   Passed   29.29 sec
+  9/629 Test #187: ta_importer .....................................   Passed   27.75 sec
+ 10/629 Test #619: fps .............................................   Passed   25.99 sec
+ 11/629 Test #459: terraweave_model ................................   Passed   19.89 sec
+ 12/629 Test #424: physis_parallel .................................   Passed   15.92 sec
+ 13/629 Test #529: terraweave_mixed_luma_scene_metal ...............   Passed   35.42 sec
+ 14/629 Test #598: vivid_metahuman_gpu_limits ......................   Passed   12.80 sec
+ 15/629 Test #380: spectrafx_cpu_gpu_parity ........................   Passed   22.63 sec
+ 16/629 Test #284: library_production_survival_example .............   Passed   16.10 sec
+ 17/629 Test #269: library_building_style ..........................   Passed   14.50 sec
+ 18/629 Test #405: terraweave_snow_refinement ......................   Passed   10.93 sec
+ 19/629 Test #344: hdr_texture .....................................   Passed   13.04 sec
+ 20/629 Test #629: voxel_server ....................................   Passed   13.74 sec
+ 21/629 Test #135: bake_metal_variants .............................   Passed   11.87 sec
+ 22/629 Test #301: surface_proxy ...................................   Passed    8.31 sec
+ 23/629 Test #286: library_voxel ...................................   Passed    9.89 sec
+ 24/629 Test #428: physis_firestorm ................................   Passed    8.51 sec
+ 25/629 Test #408: terraweave_planet_snow_region ...................   Passed    8.02 sec
+ 26/629 Test #178: native_project_build ............................   Passed    7.21 sec
+ 27/629 Test #300: modeling_volume_csg .............................   Passed    9.03 sec
+ 28/629 Test #626: voxel_bot_match .................................   Passed    6.60 sec
+ 29/629 Test #258: library_fps_bots ................................   Passed    2.66 sec
+ 30/629 Test #391: vfx_graph_ops ...................................   Passed    4.96 sec
+ 31/629 Test #627: voxel_bot_match_dump ............................   Passed    6.03 sec
+ 32/629 Test  #26: aiverse_replica_tests ...........................   Passed    6.29 sec
+ 33/629 Test #179: selection_targeting_mcp .........................   Passed    5.09 sec
+ 34/629 Test #287: voxel_headless ..................................   Passed    5.72 sec
+ 35/629 Test #246: world_processes_gamecore_native_test ............   Passed    3.37 sec
+ 36/629 Test #458: wind_rig ........................................   Passed    7.64 sec
+ 37/629 Test #628: voxel_bench_refused .............................   Passed    6.02 sec
+ 38/629 Test #486: strata_editor ...................................   Passed    5.76 sec
+ 39/629 Test #205: ecs_real_genre_replay_test ......................   Passed    3.35 sec
+ 40/629 Test #381: terraweave_metal_forest .........................   Passed    6.11 sec
+ 41/629 Test #465: terraweave_forest_scene .........................   Passed    8.51 sec
+ 42/629 Test #191: aiverse_hosted_view_tests .......................   Passed    6.35 sec
+ 43/629 Test #260: library_genre ...................................   Passed    5.42 sec
+ 44/629 Test #478: lens_ops ........................................   Passed    4.65 sec
+ 45/629 Test #485: world_persistence_mcp_stdio .....................   Passed    0.94 sec
+ 46/629 Test #543: actor_region_admission_test .....................   Passed    2.55 sec
+ 47/629 Test #470: terraweave_editor ...............................   Passed    4.62 sec
+ 48/629 Test #173: unity_vfx_importer ..............................   Passed    1.27 sec
+ 49/629 Test #169: editor_shell_command ............................   Passed    5.38 sec
+ 50/629 Test #267: building_native_world_replica ...................   Passed    5.42 sec
+ 51/629 Test #576: terraweave_caverns_editor_test ..................   Passed    4.65 sec
+ 52/629 Test #541: actor_region_position_test ......................   Passed    2.43 sec
+ 53/629 Test #168: editor_scene_rotation ...........................   Passed    4.23 sec
+ 54/629 Test #436: physis_authoring ................................   Passed    4.51 sec
+ 55/629 Test #268: building_native_world_lockstep ..................   Passed    5.62 sec
+ 56/629 Test #299: modeling_authoring ..............................   Passed    5.46 sec
+ 57/629 Test #265: library_building_surface_patterns ...............   Passed    4.90 sec
+ 58/629 Test #620: authority_world_persistence .....................   Passed    2.21 sec
+ 59/629 Test #479: studio_animation_preview ........................   Passed    4.14 sec
+ 60/629 Test #140: aiverse_battle_tests ............................   Passed    3.80 sec
+ 61/629 Test #377: spectrafx_metal_allocator .......................   Passed    5.61 sec
+ 62/629 Test #363: virtual_texture_feedback_msl ....................   Passed   12.33 sec
+ 63/629 Test #384: lens_sprite_gpu_faults ..........................   Passed    5.40 sec
+ 64/629 Test #425: physis_streaming ................................   Passed    4.07 sec
+ 65/629 Test #624: world_async .....................................   Passed    4.55 sec
+ 66/629 Test #437: physis_nature_preview ...........................   Passed    5.58 sec
+ 67/629 Test #257: library_aiverse_bots ............................   Passed    3.82 sec
+ 68/629 Test #167: editor_oriented_collider ........................   Passed    4.47 sec
+ 69/629 Test #546: warcraft3_importer_python .......................   Passed    2.64 sec
+ 70/629 Test #164: editor_scene_adapter ............................   Passed    4.25 sec
+ 71/629 Test #182: project_importer ................................   Passed    6.32 sec
+ 72/629 Test #198: aiverse_gameplay_tools ..........................   Passed    1.99 sec
+ 73/629 Test #170: editor_agent_link ...............................   Passed    5.65 sec
+ 74/629 Test #282: library_vehicles_sports_example .................   Passed    3.16 sec
+ 75/629 Test  #53: animation_physical_pose .........................   Passed    0.87 sec
+ 76/629 Test #536: runtime_vitals_test .............................   Passed    2.40 sec
+ 77/629 Test #237: rts_authored_pose_test ..........................   Passed    4.11 sec
+ 78/629 Test #530: lighting_model_geometry .........................   Passed    0.84 sec
+ 79/629 Test #447: physis_field_authoring ..........................   Passed    4.99 sec
+ 80/629 Test  #20: ecs_guarded_parallel_test .......................   Passed    3.59 sec
+ 81/629 Test #188: unity_materials .................................   Passed    0.60 sec
+ 82/629 Test #538: actor_navigation_stream_gate_test ...............   Passed    3.32 sec
+ 83/629 Test #621: fps_transport ...................................   Passed    2.98 sec
+ 84/629 Test #324: msvc_string_limits ..............................   Passed    3.87 sec
+ 85/629 Test #444: physis_live_edit ................................   Passed    0.35 sec
+ 86/629 Test #540: actor_vehicle_region_group_test .................   Passed    3.38 sec
+ 87/629 Test #438: physis_mcp ......................................   Passed    4.43 sec
+ 88/629 Test #406: terraweave_planet_snow_tracks ...................   Passed    2.78 sec
+ 89/629 Test #114: motionweave_phase_seed ..........................   Passed    0.97 sec
+ 90/629 Test #427: physis_tornado ..................................   Passed    3.63 sec
+ 91/629 Test #123: view_scene_packets ..............................   Passed    1.51 sec
+ 92/629 Test #138: render_cpu_textured_model .......................   Passed    2.43 sec
+ 93/629 Test #450: terraweave_sparse_editor ........................   Passed    4.34 sec
+ 94/629 Test #364: virtual_texture_sampling_msl ....................   Passed   10.65 sec
+ 95/629 Test #332: uiwindows_audio_importer ........................   Passed    0.23 sec
+ 96/629 Test #281: library_vehicles_sports .........................   Passed    2.38 sec
+ 97/629 Test #609: vivid_motionweave_bridge ........................   Passed    0.86 sec
+ 98/629 Test #177: aiverse_ui_viewport_tests .......................   Passed    0.96 sec
+ 99/629 Test #196: aiverse_gameplay_tests ..........................   Passed    0.19 sec
+100/629 Test #482: order_upgrade_mcp ...............................   Passed    1.14 sec
+101/629 Test #247: terraweave_caverns_planet_authority .............   Passed    3.09 sec
+102/629 Test #270: library_bridge_generator ........................   Passed    0.80 sec
+103/629 Test #279: library_cards_turns .............................   Passed    2.03 sec
+104/629 Test #354: virtual_texture_disk_queue ......................   Passed    0.44 sec
+105/629 Test #376: spectrafx_metal_scene ...........................   Passed    2.80 sec
+106/629 Test #236: ecs_native_rts_integration_test .................   Passed    2.30 sec
+107/629 Test #574: terraweave_caverns_shard_gpu_host_test ..........   Passed    0.81 sec
+108/629 Test #278: library_genre_puzzles_example ...................   Passed    0.48 sec
+109/629 Test #230: geometry_clipmap ................................   Passed    3.60 sec
+110/629 Test #481: native_simulation_checks_mcp ....................   Passed    0.81 sec
+111/629 Test  #89: view_appearance_authoring .......................   Passed    0.84 sec
+112/629 Test  #52: animation_inertialization .......................   Passed    0.32 sec
+113/629 Test #525: lumaweave_hybrid_ao_spatial_mips ................   Passed    2.06 sec
+114/629 Test #523: lumaweave_hybrid_ao_alpha_registry ..............   Passed    2.57 sec
+115/629 Test #402: physis_snow_contact_model .......................   Passed    1.50 sec
+116/629 Test   #5: ecs_scene_hierarchy_test ........................   Passed    2.26 sec
+117/629 Test  #13: ecs_prefab_static_catalog_test ..................   Passed    0.36 sec
+118/629 Test #158: camera_frustum ..................................   Passed    0.14 sec
+119/629 Test #466: terraweave_streaming ............................   Passed    1.93 sec
+120/629 Test #605: vivid_face ......................................   Passed    0.14 sec
+121/629 Test #460: terraweave_grass_meadow .........................   Passed    1.55 sec
+122/629 Test #160: camera_client_adapter ...........................   Passed    1.87 sec
+123/629 Test  #98: animation_montage_asset_loader ..................   Passed    0.83 sec
+124/629 Test  #46: vivid_human_appearance ..........................   Passed    1.94 sec
+125/629 Test #184: world_importer ..................................   Passed    3.54 sec
+126/629 Test #411: planet_snow_leaf_publication ....................   Passed    1.82 sec
+127/629 Test #266: library_building_structure_graph ................   Passed    0.24 sec
+128/629 Test  #45: animation_graphs ................................   Passed    1.73 sec
+129/629 Test #335: planar_mirror_unit ..............................   Passed    1.79 sec
+130/629 Test #328: tool_economy_model ..............................   Passed    2.09 sec
+131/629 Test #108: motionweave_hybrid ..............................   Passed    1.16 sec
+132/629 Test #102: motionweave_core ................................   Passed    1.26 sec
+133/629 Test #259: library_navmesh .................................   Passed    2.56 sec
+134/629 Test  #36: macro_analytic ..................................   Passed    1.62 sec
+135/629 Test #537: region_gamecore_integration_test ................   Passed    2.45 sec
+136/629 Test #305: strata_cooked ...................................   Passed    1.49 sec
+137/629 Test #497: lighting_gi_gpu_bvh_sparse_upload ...............   Passed    0.38 sec
+138/629 Test  #75: render_model_estimate ...........................   Passed    2.70 sec
+139/629 Test #441: physis_journal_crash_recovery ...................   Passed    2.88 sec
+140/629 Test  #39: unity_anim_controller ...........................   Passed    5.92 sec
+141/629 Test #594: aiverse_grpc_tests ..............................   Passed    4.55 sec
+142/629 Test #532: vivid_face_shape ................................   Passed    4.92 sec
+143/629 Test #276: strategy_libraries ..............................   Passed    0.58 sec
+144/629 Test #113: motionweave_parallel_rig ........................   Passed    1.34 sec
+145/629 Test #471: vfx_graph_runtime ...............................   Passed    2.87 sec
+146/629 Test  #84: render_persistent_model_pool ....................   Passed    0.99 sec
+147/629 Test #553: texture_graph_image_pins ........................   Passed    0.28 sec
+148/629 Test #109: motionweave_cost_balancing ......................   Passed    1.27 sec
+149/629 Test #150: camera_temporal .................................   Passed    0.14 sec
+150/629 Test #577: terraweave_caverns_mesh_test ....................   Passed    1.60 sec
+151/629 Test  #71: animation_scene_game_host_api ...................   Passed    1.33 sec
+152/629 Test #593: terraweave_caverns_snapshot_workers_test ........   Passed    0.39 sec
+153/629 Test #234: geometry_clipmap_masked .........................   Passed    1.84 sec
+154/629 Test  #60: animation_recovery ..............................   Passed    1.18 sec
+155/629 Test #174: unity_anim_importer .............................   Passed    1.87 sec
+156/629 Test #336: material_batches_unit ...........................   Passed    2.21 sec
+157/629 Test  #99: motionweave_api .................................   Passed    1.13 sec
+158/629 Test #253: aiverse_systems_tests ...........................   Passed    0.22 sec
+159/629 Test #542: actor_region_lifecycle_test .....................   Passed    2.54 sec
+160/629 Test #304: strata_model_adapter ............................   Passed    1.10 sec
+161/629 Test #571: terraweave_caverns_mixed_shard_test .............   Passed    1.01 sec
+162/629 Test #404: physis_snow_native_policy .......................   Passed    1.29 sec
+163/629 Test #101: motionweave_bvh_walk_cycle ......................   Passed    2.40 sec
+164/629 Test #251: ecs_fixed_regeneration_policy_test ..............   Passed    0.15 sec
+165/629 Test #229: terraweave_review_fixes .........................   Passed    2.70 sec
+166/629 Test #155: camera_capture_graph ............................   Passed    0.31 sec
+167/629 Test #310: strata_gpu_culling ..............................   Passed    0.85 sec
+168/629 Test #451: terraweave_sparse_authoring_lod .................   Passed    1.07 sec
+169/629 Test #254: aiverse_systems_engine_tests ....................   Passed    3.13 sec
+170/629 Test #544: race_region_respawn_gate_test ...................   Passed    0.50 sec
+171/629 Test #115: motionweave_backend_phase_transfer ..............   Passed    1.33 sec
+172/629 Test #209: ecs_kinematic_projectile_test ...................   Passed    0.63 sec
+173/629 Test #119: view_genre_independent ..........................   Passed    1.08 sec
+174/629 Test  #64: animation_hot_reload ............................   Passed    1.00 sec
+175/629 Test #373: spectrafx_metal_rhi .............................   Passed    1.87 sec
+176/629 Test #612: vivid_metal_sculpt_id ...........................   Passed    1.32 sec
+177/629 Test #602: vivid_human_figure ..............................   Passed    1.45 sec
+178/629 Test #456: terraweave_arbor ................................   Passed    2.33 sec
+179/629 Test  #95: render_device_epoch .............................   Passed    2.75 sec
+180/629 Test #362: virtual_texture_sampling_vulkan_spirv ...........   Passed    0.30 sec
+181/629 Test #277: library_genre_puzzles ...........................   Passed    0.84 sec
+182/629 Test #442: physis_admin_journal ............................   Passed    0.44 sec
+183/629 Test  #62: animation_jobs ..................................   Passed    5.91 sec
+184/629 Test  #35: macro_appearance_shaders ........................   Passed    3.77 sec
+185/629 Test #103: motionweave_locomotion_presentation .............   Passed    2.87 sec
+186/629 Test  #76: render_model_priority ...........................   Passed    1.21 sec
+187/629 Test  #91: view_appearance_choice ..........................   Passed    0.93 sec
+188/629 Test  #68: async_resource_retirement_queue .................   Passed    0.16 sec
+189/629 Test #455: terraweave_native_micro_compile .................   Passed    1.76 sec
+190/629 Test #318: auto_lod_runtime ................................   Passed    0.96 sec
+191/629 Test #531: vivid_human_wardrobe ............................   Passed    1.09 sec
+192/629 Test #244: world_processes_map_hydration_test ..............   Passed    0.59 sec
+193/629 Test #392: vfx_spfx_diagnostics ............................   Passed    0.16 sec
+194/629 Test   #8: ecs_multiworld_test .............................   Passed    0.35 sec
+195/629 Test #522: lumaweave_hybrid_ao_gpu_layout ..................   Passed    1.53 sec
+196/629 Test #216: ecs_nereid_buoyancy_test ........................   Passed    0.50 sec
+197/629 Test  #12: ecs_shared_static_components_test ...............   Passed    0.39 sec
+198/629 Test #394: physis_core .....................................   Passed    0.22 sec
+199/629 Test #469: terraweave_horizon ..............................   Passed    1.02 sec
+200/629 Test #283: library_genre_production_survival ...............   Passed    0.33 sec
+201/629 Test #484: planet_forest_mcp_stdio .........................   Passed    0.72 sec
+202/629 Test #575: terraweave_caverns_stage6_test ..................   Passed    0.25 sec
+203/629 Test #597: vivid_metahuman_adapter .........................   Passed    1.35 sec
+204/629 Test #595: aiverse_protoc ..................................   Passed    1.59 sec
+205/629 Test  #42: model_batching_policy ...........................   Passed    1.00 sec
+206/629 Test #116: motionweave_source_bridge .......................   Passed    0.85 sec
+207/629 Test #183: unity_ui_importer ...............................   Passed    2.22 sec
+208/629 Test #573: terraweave_caverns_resident_test ................   Passed    0.75 sec
+209/629 Test  #56: animation_facial_control_rig ....................   Passed    0.85 sec
+210/629 Test  #43: static_impostor_lod .............................   Passed    0.76 sec
+211/629 Test #274: library_snapshot_delta ..........................   Passed    0.28 sec
+212/629 Test #111: motionweave_graph_cost_cache ....................   Passed    0.83 sec
+213/629 Test #443: physis_remote_edit ..............................   Passed    0.39 sec
+214/629 Test #417: physis_nature_fall_host .........................   Passed    0.35 sec
+215/629 Test  #93: render_model_image_transaction ..................   Passed    0.76 sec
+216/629 Test #603: vivid_human_creator .............................   Passed    0.84 sec
+217/629 Test #528: rt_deform_visibility_caster .....................   Passed    0.99 sec
+218/629 Test #226: ecs_nereid_ocean_lod_test .......................   Passed    1.03 sec
+219/629 Test #238: ecs_native_persistence_test .....................   Passed    0.34 sec
+220/629 Test #600: vivid_human_hair_fringe .........................   Passed    0.83 sec
+221/629 Test #263: library_building_gen ............................   Passed    0.22 sec
+222/629 Test #476: terraweave_rocks ................................   Passed    1.24 sec
+223/629 Test #462: terraweave_ops ..................................   Passed    0.17 sec
+224/629 Test #120: view_camera_lod .................................   Passed    0.80 sec
+225/629 Test #280: library_cards_turns_example .....................   Passed    0.36 sec
+226/629 Test  #78: render_model_parallel_jobs ......................   Passed    0.77 sec
+227/629 Test #480: lens_mcp_stdio ..................................   Passed    4.20 sec
+228/629 Test #245: world_processes_linked_test .....................   Passed    1.04 sec
+229/629 Test #275: library_royale ..................................   Passed    0.24 sec
+230/629 Test #623: world_streaming .................................   Passed    0.51 sec
+231/629 Test #264: library_building_features .......................   Passed    0.75 sec
+232/629 Test #232: geometry_clipmap_gpu_contract ...................   Passed    2.80 sec
+233/629 Test #303: strata_seams ....................................   Passed    0.23 sec
+234/629 Test  #63: animation_graph_notifies ........................   Passed    3.66 sec
+235/629 Test  #50: animation_montage ...............................   Passed    3.55 sec
+236/629 Test #569: terraweave_caverns_edit_presentation_test .......   Passed    3.75 sec
+237/629 Test #613: vivid_human_retirement ..........................   Passed    2.23 sec
+238/629 Test #214: ecs_reactive_targets_test .......................   Passed    5.11 sec
+239/629 Test  #15: ecs_static_scene_multidomain_test ...............   Passed    0.56 sec
+240/629 Test #312: strata_portable .................................   Passed    7.11 sec
+241/629 Test #134: bake_tests ......................................   Passed    6.08 sec
+242/629 Test #596: vivid_human_rig .................................   Passed    1.95 sec
+243/629 Test #454: terraweave_stage70_sustained ....................   Passed    1.18 sec
+244/629 Test #313: strata_debug_view ...............................   Passed    3.30 sec
+245/629 Test #616: vivid_vertex_override ...........................   Passed    4.26 sec
+246/629 Test  #28: macro_material ..................................   Passed    5.40 sec
+247/629 Test #570: terraweave_caverns_geometry_scene_test ..........   Passed    5.56 sec
+248/629 Test #181: release_tools ...................................   Passed    0.82 sec
+249/629 Test #146: camera_rig ......................................   Passed    0.48 sec
+250/629 Test #323: genre_free_engine ...............................   Passed    0.80 sec
+251/629 Test #180: terraweave_meadow_mcp ...........................   Passed    3.48 sec
+252/629 Test #166: editor_scene_gizmo ..............................   Passed    1.91 sec
+253/629 Test  #70: model_asset_provider_api ........................   Passed    7.90 sec
+254/629 Test #558: texture_graph_materialized_dispatch .............   Passed    0.35 sec
+255/629 Test #399: physis_area_snowpack ............................   Passed    0.71 sec
+256/629 Test #433: physis_editor_view ..............................   Passed    0.46 sec
+257/629 Test  #74: render_async_model_cpu_queue ....................   Passed    3.97 sec
+258/629 Test #306: strata_source_seams .............................   Passed    3.92 sec
+259/629 Test  #92: view_appearance_prepared ........................   Passed    2.42 sec
+260/629 Test #562: texture_graph_gpu_texture_budget ................   Passed    0.14 sec
+261/629 Test #398: physis_snowpack_model ...........................   Passed    0.52 sec
+262/629 Test  #90: view_appearance_registry ........................   Passed    0.82 sec
+263/629 Test #445: physis_field_runtime ............................   Passed    0.55 sec
+264/629 Test #472: physical_sky ....................................   Passed    0.27 sec
+265/629 Test  #47: animation_ecs_presentation ......................   Passed    0.84 sec
+266/629 Test  #41: quake3_bsp ......................................   Passed    0.83 sec
+267/629 Test #144: camera_scheduler ................................   Passed    0.32 sec
+268/629 Test  #14: ecs_static_scene_integration_test ...............   Passed    0.68 sec
+269/629 Test #262: library_encounters ..............................   Passed    0.53 sec
+270/629 Test #163: camera_sprite_vfx_prepared_api ..................   Passed    0.25 sec
+271/629 Test  #66: animation_editor_visual_asset_watcher ...........   Passed    0.77 sec
+272/629 Test #308: strata_lod_benchmark ............................   Passed    0.27 sec
+273/629 Test #412: physis_disasters ................................   Passed    0.25 sec
+274/629 Test #496: lighting_gi_gpu_bvh_validation ..................   Passed    0.34 sec
+275/629 Test #506: lighting_gi_terraweave_resident_bridge ..........   Passed    0.21 sec
+276/629 Test  #23: ecs_simulation_bridge_test ......................   Passed    0.65 sec
+277/629 Test #378: spectrafx_metal_volumetric_scene ................   Passed    2.36 sec
+278/629 Test #429: physis_nature_cues ..............................   Passed    1.09 sec
+279/629 Test #601: vivid_human_import ..............................   Passed    0.93 sec
+280/629 Test #581: terraweave_caverns_streaming_test ...............   Passed    0.23 sec
+281/629 Test #477: terraweave_landscape ............................   Passed    1.27 sec
+282/629 Test #409: planet_snow_optical_weight ......................   Passed    0.47 sec
+283/629 Test #239: ecs_echo_acoustics_test .........................   Passed    0.56 sec
+284/629 Test #491: lighting_lumaweave_gpu_packet ...................   Passed    2.66 sec
+285/629 Test #431: physis_diagnostics ..............................   Passed    0.20 sec
+286/629 Test #568: terraweave_caverns_batch_geometry_test ..........   Passed    3.98 sec
+287/629 Test  #69: model_resource_owner_contract ...................   Passed    0.26 sec
+288/629 Test  #87: render_scoped_resource_owner ....................   Passed    2.95 sec
+289/629 Test #348: texture_mip_residency ...........................   Passed    0.44 sec
+290/629 Test #220: ecs_nereid_query_index_test .....................   Passed    0.41 sec
+291/629 Test  #49: animation_generic_retarget ......................   Passed    0.34 sec
+292/629 Test #211: ecs_integer_health_commit_test ..................   Passed    0.15 sec
+293/629 Test #219: ecs_nereid_river_grade_test .....................   Passed    0.73 sec
+294/629 Test #346: dds_layers ......................................   Passed    0.69 sec
+295/629 Test  #77: render_model_owner_estimates ....................   Passed    0.58 sec
+296/629 Test #204: ecs_scene_collision_bridge_test .................   Passed    0.40 sec
+297/629 Test #309: strata_gpu_scene ................................   Passed    0.41 sec
+298/629 Test #440: physis_journal_locked_io ........................   Passed    0.14 sec
+299/629 Test   #6: ecs_scene_hierarchy_simulation_test .............   Passed    0.35 sec
+300/629 Test #393: vfx_gpu_backend .................................   Passed    0.60 sec
+301/629 Test   #1: ecs_experiments_test ............................   Passed    0.28 sec
+302/629 Test #400: physis_planet_snowpack ..........................   Passed    0.37 sec
+303/629 Test #317: strata_streaming_coordinator ....................   Passed    0.35 sec
+304/629 Test #171: editor_lua_inspector_sandbox ....................   Passed    0.36 sec
+305/629 Test #117: motionweave_action_edges ........................   Passed    0.39 sec
+306/629 Test  #24: ecs_cross_genre_mechanics_test ..................   Passed    0.35 sec
+307/629 Test #502: lighting_gi_world_dirty_accumulator .............   Passed    0.15 sec
+308/629 Test #359: gpu_icb_material_contract .......................   Passed    0.32 sec
+309/629 Test #345: exr_texture .....................................   Passed    0.35 sec
+310/629 Test #132: view_rts_selection_presentation .................   Passed    0.35 sec
+311/629 Test #207: ecs_cross_genre_projectile_test .................   Passed    0.42 sec
+312/629 Test  #61: animation_humanoid_profile ......................   Passed    0.35 sec
+313/629 Test #112: motionweave_worker_reuse ........................   Passed    0.50 sec
+314/629 Test #261: library_policy_mechanics ........................   Passed    0.49 sec
+315/629 Test #430: physis_tornado_cues .............................   Passed    0.70 sec
+316/629 Test   #2: ecs_wave_executor_test ..........................   Passed    0.18 sec
+317/629 Test #107: motionweave_workers .............................   Passed    0.39 sec
+318/629 Test #228: ecs_nereid_review_fixes_test ....................   Passed    0.74 sec
+319/629 Test #467: terraweave_tree_lifecycle .......................   Passed    0.79 sec
+320/629 Test  #58: animation_ragdoll_asset .........................   Passed    0.33 sec
+321/629 Test #202: region_ecs_bridge_test ..........................   Passed    0.37 sec
+322/629 Test #185: aiverse_pkg .....................................   Passed    0.39 sec
+323/629 Test #242: world_processes_inspector_test ..................   Passed    0.20 sec
+324/629 Test #379: spectrafx_entity_effects ........................   Passed    0.41 sec
+325/629 Test  #54: animation_budget_policy .........................   Passed    0.32 sec
+326/629 Test #255: meta_liveops ....................................   Passed    0.40 sec
+327/629 Test #222: ecs_nereid_native_pipeline_test .................   Passed    0.67 sec
+328/629 Test #423: physis_nature_presentation ......................   Passed    0.55 sec
+329/629 Test #221: ecs_nereid_legacy_raster_test ...................   Passed    0.78 sec
+330/629 Test  #18: ecs_cow_exception_test ..........................   Passed    0.30 sec
+331/629 Test #320: skill_routing ...................................   Passed    0.53 sec
+332/629 Test #289: progression_headless ............................   Passed    0.63 sec
+333/629 Test #357: virtual_texture_feedback ........................   Passed    0.35 sec
+334/629 Test #397: physis_snowpack .................................   Passed    0.71 sec
+335/629 Test #453: terraweave_micro_nutrient .......................   Passed    0.63 sec
+336/629 Test #533: region_entity_ledger_test .......................   Passed    1.11 sec
+337/629 Test #483: simulation_budget_mcp ...........................   Passed    0.47 sec
+338/629 Test  #57: animation_humanoid_retarget .....................   Passed    0.34 sec
+339/629 Test #333: native_registry_link ............................   Passed    0.19 sec
+340/629 Test #490: lighting_lumaweave_clusters .....................   Passed    0.29 sec
+341/629 Test #495: lighting_gi_gpu_bvh_validator ...................   Passed    0.23 sec
+342/629 Test #296: alpha_coverage_mips .............................   Passed    0.23 sec
+343/629 Test #334: reflection_probes_unit ..........................   Passed    0.21 sec
+344/629 Test #235: terrain_control_map .............................   Passed    0.71 sec
+345/629 Test #224: ecs_nereid_renderer_contract_test ...............   Passed    0.45 sec
+346/629 Test #154: camera_lens_physics .............................   Passed    0.35 sec
+347/629 Test #592: terraweave_caverns_shard_seam_test ..............   Passed    0.26 sec
+348/629 Test  #21: ecs_guarded_failure_test ........................   Passed    0.58 sec
+349/629 Test #127: view_frustum_culling ............................   Passed    0.56 sec
+350/629 Test  #19: ecs_cow_parallel_test ...........................   Passed    0.77 sec
+351/629 Test #547: texture_graph_pipeline_cache ....................   Passed    0.87 sec
+352/629 Test #611: vivid_metal_rhi .................................   Passed    0.87 sec
+353/629 Test  #25: ecs_cow_rollback_session_test ...................   Passed    1.49 sec
+354/629 Test #210: ecs_cross_genre_impact_queue_test ...............   Passed    2.00 sec
+355/629 Test   #7: ecs_scene_runtime_test ..........................   Passed    1.05 sec
+356/629 Test #241: ecs_aether_gas_test .............................   Passed    1.11 sec
+357/629 Test #311: strata_render_routing ...........................   Passed    0.86 sec
+358/629 Test #290: prisma_graph ....................................   Passed    1.19 sec
+359/629 Test #248: ecs_cross_genre_timed_mechanics_test ............   Passed    1.50 sec
+360/629 Test #208: ecs_cross_genre_weapon_pipeline_test ............   Passed    1.47 sec
+361/629 Test #403: physis_snow_contacts ............................   Passed    0.45 sec
+362/629 Test #617: vivid_morph_binding .............................   Passed    0.38 sec
+363/629 Test #524: lumaweave_hybrid_ao_transmission_math ...........   Passed    0.39 sec
+364/629 Test #580: terraweave_caverns_preview_pacer_test ...........   Passed    0.18 sec
+365/629 Test #143: ecs_camera ......................................   Passed    0.19 sec
+366/629 Test #527: gles_compute_source .............................   Passed    0.17 sec
+367/629 Test  #79: render_geometry_page_owners .....................   Passed    0.36 sec
+368/629 Test   #4: ecs_snapshot_delta_test .........................   Passed    0.33 sec
+369/629 Test #610: vivid_metal_gpu .................................   Passed    0.60 sec
+370/629 Test #315: strata_index_pages ..............................   Passed    0.73 sec
+371/629 Test #206: ecs_projectile_composition_test .................   Passed    1.09 sec
+372/629 Test #622: world_operator_jobs .............................   Passed    0.90 sec
+373/629 Test #588: terraweave_caverns_lod_weld_test ................   Passed    1.01 sec
+374/629 Test #434: physis_scene_geometry ...........................   Passed    1.36 sec
+375/629 Test #321: skill_audit .....................................   Passed    0.43 sec
+376/629 Test #200: aiverse_app_meta_tests ..........................   Passed    1.64 sec
+377/629 Test  #88: render_retirement_diagnostic_ring ...............   Passed    0.75 sec
+378/629 Test #463: terraweave_preview ..............................   Passed    1.99 sec
+379/629 Test #504: lighting_gi_geometry_scene ......................   Passed    1.47 sec
+380/629 Test #550: texture_graph_pass_schedule .....................   Passed    0.45 sec
+381/629 Test #227: ecs_nereid_confluence_contract_test .............   Passed    1.81 sec
+382/629 Test #559: texture_graph_gpu_resource_cache ................   Passed    0.67 sec
+383/629 Test #240: ecs_fracture_structure_test .....................   Passed    2.76 sec
+384/629 Test #217: ecs_nereid_sphere_water_test ....................   Passed    4.61 sec
+385/629 Test #293: prisma_compositor ...............................   Passed    1.26 sec
+386/629 Test #272: library_building_runtime ........................   Passed    2.88 sec
+387/629 Test #330: tool_aiverse_progress ...........................   Passed    1.26 sec
+388/629 Test #418: physis_wind .....................................   Passed    1.45 sec
+389/629 Test #291: prisma_lens_water ...............................   Passed    1.11 sec
+390/629 Test #557: texture_graph_kernel_source .....................   Passed    0.67 sec
+391/629 Test #413: physis_integration ..............................   Passed    1.95 sec
+392/629 Test #608: vivid_gpu_contract ..............................   Passed    1.15 sec
+393/629 Test #515: lighting_lighting_gi_scrolling ..................   Passed    1.52 sec
+394/629 Test #487: vfx_metal_compaction_smoke ......................   Passed    1.05 sec
+395/629 Test #126: view_visibility_alias ...........................   Passed    1.54 sec
+396/629 Test   #3: ecs_guarded_world_test ..........................   Passed    1.24 sec
+397/629 Test #452: terraweave ......................................   Passed    1.00 sec
+398/629 Test  #59: animation_root_motion_bake ......................   Passed    1.22 sec
+399/629 Test #545: region_dirty_queue_test .........................   Passed    0.92 sec
+400/629 Test #535: region_cold_store_test ..........................   Passed    1.57 sec
+401/629 Test  #83: view_portrait_appearance_api ....................   Passed    0.47 sec
+402/629 Test #415: physis_nature_stress ............................   Passed    1.76 sec
+403/629 Test #539: vehicle_region_group_test .......................   Passed    0.81 sec
+404/629 Test   #9: ecs_scene_load_coordinator_test .................   Passed    1.23 sec
+405/629 Test  #55: animation_root_motor ............................   Passed    0.97 sec
+406/629 Test #215: ecs_nereid_water_test ...........................   Passed    0.84 sec
+407/629 Test #416: physis_fracture_outbox ..........................   Passed    0.88 sec
+408/629 Test #218: ecs_nereid_geometry_test ........................   Passed    0.75 sec
+409/629 Test #153: camera_scene_asset ..............................   Passed    0.26 sec
+410/629 Test #494: lighting_gi_chunked_geometry ....................   Passed    0.18 sec
+411/629 Test  #44: strata_auto_select ..............................   Passed    0.43 sec
+412/629 Test  #29: macro_review_ground .............................   Passed    0.39 sec
+413/629 Test  #37: macro_gpu_screen ................................   Passed    0.57 sec
+414/629 Test #213: ecs_hitscan_resolution_test .....................   Passed    1.20 sec
+415/629 Test  #86: view_appearance_packet ..........................   Passed    1.01 sec
+416/629 Test #572: terraweave_caverns_presentation_test ............   Passed    2.22 sec
+417/629 Test #435: physis_project_config ...........................   Passed    3.24 sec
+418/629 Test  #32: macro_virtual_points ............................   Passed    0.35 sec
+419/629 Test #498: lighting_gi_gpu_chunk_bvh_cache .................   Passed    0.66 sec
+420/629 Test #449: gpu_timing_router ...............................   Passed    0.26 sec
+421/629 Test #414: physis_nereid_contacts ..........................   Passed    2.71 sec
+422/629 Test #157: camera_png ......................................   Passed    0.19 sec
+423/629 Test #106: museum_range_content ............................   Passed    0.90 sec
+424/629 Test #578: terraweave_caverns_swap_policy_test .............   Passed    0.58 sec
+425/629 Test #302: strata_builder ..................................   Passed    1.82 sec
+426/629 Test #369: spectrafx_metal_gpu .............................   Passed    1.05 sec
+427/629 Test #288: library_progression .............................   Passed    0.30 sec
+428/629 Test #193: library_noise ...................................   Passed    1.23 sec
+429/629 Test #563: view_live_appearance_material_target ............   Passed    0.15 sec
+430/629 Test #249: ecs_cross_genre_locomotion_test .................   Passed    0.84 sec
+431/629 Test #501: lighting_gi_gpu_residency_planner ...............   Passed    0.58 sec
+432/629 Test #618: fps_animation_actions ...........................   Passed    0.53 sec
+433/629 Test #589: terraweave_caverns_publication_test .............   Passed    0.67 sec
+434/629 Test #341: ktx2_layers .....................................   Passed    0.66 sec
+435/629 Test #368: spectrafx_contract ..............................   Passed    0.99 sec
+436/629 Test #250: ecs_cross_genre_inventory_test ..................   Passed    1.98 sec
+437/629 Test #615: vivid_actor_retirement ..........................   Passed    1.61 sec
+438/629 Test #473: physis_sky ......................................   Passed    0.79 sec
+439/629 Test #464: terraweave_erosion_zones ........................   Passed    0.73 sec
+440/629 Test #579: terraweave_caverns_owner_barrier_test ...........   Passed    0.50 sec
+441/629 Test #314: strata_index_residency ..........................   Passed    1.34 sec
+442/629 Test #564: terraweave_caverns_edit_runtime_test ............   Passed    1.38 sec
+443/629 Test #316: strata_disk_pages ...............................   Passed    1.00 sec
+444/629 Test #534: simulation_profile_test .........................   Passed    1.67 sec
+445/629 Test #488: vfx_shared_batch_world ..........................   Passed    1.00 sec
+446/629 Test #162: camera_terrain_prepared_api .....................   Passed    0.60 sec
+447/629 Test #565: terraweave_caverns_editor_visual_preview_test ...   Passed    0.42 sec
+448/629 Test #342: ktx2_transcode ..................................   Passed    0.71 sec
+449/629 Test #590: terraweave_caverns_raycast_test .................   Passed    0.92 sec
+450/629 Test #149: camera_exr ......................................   Passed    0.60 sec
+451/629 Test #508: lighting_gi_dynamic_probe_reference .............   Passed    0.33 sec
+452/629 Test  #72: animation_scene_preview_assets ..................   Passed    0.39 sec
+453/629 Test #343: texture_asset ...................................   Passed    0.71 sec
+454/629 Test  #22: ecs_wave_replay_test ............................   Passed    0.33 sec
+455/629 Test #273: library_gear ....................................   Passed    0.22 sec
+456/629 Test #500: lighting_gi_gpu_paged_bvh .......................   Passed    0.44 sec
+457/629 Test #517: lighting_lighting_luma_mobile_fallback ..........   Passed    0.39 sec
+458/629 Test #212: ecs_hitscan_selection_test ......................   Passed    0.46 sec
+459/629 Test #370: spectrafx_metal_billboard .......................   Passed    1.01 sec
+460/629 Test #297: shader_graph ....................................   Passed    1.77 sec
+461/629 Test  #31: macro_scene .....................................   Passed    1.88 sec
+462/629 Test  #96: animation_crowd_policy ..........................   Passed    1.45 sec
+463/629 Test  #85: render_retirement_status_replay .................   Passed    0.63 sec
+464/629 Test #118: motionweave_genre_boundary ......................   Passed    0.13 sec
+465/629 Test #448: gfx_header_include_guard ........................   Passed    0.69 sec
+466/629 Test #591: terraweave_caverns_seam_gate_test ...............   Passed    0.23 sec
+467/629 Test #367: vfx_ecs_presentation ............................   Passed    1.01 sec
+468/629 Test #513: lighting_lighting_gpu_bridge ....................   Passed    0.72 sec
+469/629 Test #439: physis_journal_posix_io .........................   Passed    0.57 sec
+470/629 Test #356: virtual_texture_prefetch ........................   Passed    0.55 sec
+471/629 Test #585: terraweave_caverns_entrances_test ...............   Passed    0.42 sec
+472/629 Test #567: terraweave_caverns_surface_cut_test .............   Passed    0.98 sec
+473/629 Test #614: vivid_cpu_actor .................................   Passed    3.18 sec
+474/629 Test #360: virtual_texture_feedback_shaders ................   Passed    3.92 sec
+475/629 Test #199: aiverse_app_tests ...............................   Passed    5.41 sec
+476/629 Test #516: lighting_gi_attention_claim .....................   Passed    4.58 sec
+477/629 Test #582: terraweave_caverns_test .........................   Passed    2.13 sec
+478/629 Test  #33: macro_screen ....................................   Passed    5.56 sec
+479/629 Test #271: bridge_world_integration ........................   Passed    4.08 sec
+480/629 Test  #17: ecs_cow_snapshot_test ...........................   Passed    2.10 sec
+481/629 Test  #51: animation_motion_warp ...........................   Passed    2.81 sec
+482/629 Test #292: prisma_volume ...................................   Passed    4.10 sec
+483/629 Test  #27: macro_reference .................................   Passed    1.41 sec
+484/629 Test #201: meta_service ....................................   Passed    2.45 sec
+485/629 Test #426: physis_nature_runtime ...........................   Passed    1.58 sec
+486/629 Test #366: vfx_graph_compiler ..............................   Passed    2.66 sec
+487/629 Test #175: splash_choice ...................................   Passed    0.67 sec
+488/629 Test #152: camera_capture_views ............................   Passed    0.61 sec
+489/629 Test #129: view_grid_geometry ..............................   Passed    0.64 sec
+490/629 Test  #16: ecs_static_scene_editor_contract_test ...........   Passed    1.26 sec
+491/629 Test  #97: animation_cues ..................................   Passed    0.65 sec
+492/629 Test #586: terraweave_caverns_lod_policy_test ..............   Passed    0.68 sec
+493/629 Test #383: vfx_graph_assets ................................   Passed    1.31 sec
+494/629 Test #499: lighting_gi_gpu_chunk_bvh_lifetime ..............   Passed    0.61 sec
+495/629 Test #375: spectrafx_retirement ............................   Passed    1.33 sec
+496/629 Test #105: impact_marks ....................................   Passed    0.78 sec
+497/629 Test #231: geometry_clipmap_height .........................   Passed    0.58 sec
+498/629 Test  #81: render_retirement_failed_token ..................   Passed    0.65 sec
+499/629 Test #100: motionweave_walk_generator ......................   Passed    0.88 sec
+500/629 Test #432: physis_spatial_index ............................   Passed    0.91 sec
+501/629 Test #252: aiverse_runtime_library_tests ...................   Passed    0.90 sec
+502/629 Test  #40: adaptive_shadow_resolution ......................   Passed    0.50 sec
+503/629 Test #566: terraweave_caverns_multinav_test ................   Passed    0.47 sec
+504/629 Test #420: physis_storm ....................................   Passed    0.43 sec
+505/629 Test #489: vfx_cue_scheduler ...............................   Passed    1.37 sec
+506/629 Test #514: lighting_lighting_gi_cascades ...................   Passed    0.83 sec
+507/629 Test #133: view_rts_preview_presentation ...................   Passed    0.85 sec
+508/629 Test #521: lumaweave_hybrid_ao_geometry_cooker .............   Passed    0.80 sec
+509/629 Test #353: virtual_texture_mip_pipeline ....................   Passed    0.86 sec
+510/629 Test  #82: render_resource_owner_group .....................   Passed    1.44 sec
+511/629 Test #110: motionweave_backend_selection ...................   Passed    1.49 sec
+512/629 Test  #80: render_resource_owner_lifetime ..................   Passed    1.04 sec
+513/629 Test #125: view_layer_providers ............................   Passed    0.78 sec
+514/629 Test #583: terraweave_caverns_async_rebuild_test ...........   Passed    0.60 sec
+515/629 Test #145: camera_rt_pool ..................................   Passed    0.57 sec
+516/629 Test #560: texture_graph_fusion ............................   Passed    0.83 sec
+517/629 Test  #10: ecs_scene_resource_pipeline_test ................   Passed    1.31 sec
+518/629 Test #599: vivid_human_lod .................................   Passed    0.71 sec
+519/629 Test #351: virtual_texture_page_table ......................   Passed    0.78 sec
+520/629 Test #128: view_spherical_horizon ..........................   Passed    0.76 sec
+521/629 Test #358: virtual_texture_feedback_pass ...................   Passed    0.53 sec
+522/629 Test #355: virtual_texture_file_streamer ...................   Passed    1.39 sec
+523/629 Test #503: lighting_model_vt_shader_injection ..............   Passed    0.71 sec
+524/629 Test #347: texture_streaming ...............................   Passed    0.53 sec
+525/629 Test #194: aiverse_meta_tests ..............................   Passed    0.74 sec
+526/629 Test  #48: animation_playback ..............................   Passed    0.62 sec
+527/629 Test #130: view_triangle_facing ............................   Passed    0.64 sec
+528/629 Test #604: vivid_human_dna .................................   Passed    0.75 sec
+529/629 Test #519: lighting_lighting_terrain_gi_shader_contract ....   Passed    0.64 sec
+530/629 Test #151: camera_layout ...................................   Passed    1.22 sec
+531/629 Test #233: geometry_clipmap_coverage .......................   Passed    0.33 sec
+532/629 Test #122: view_layer_order ................................   Passed    0.83 sec
+533/629 Test #396: physis_environment ..............................   Passed    0.56 sec
+534/629 Test #147: camera_behavior .................................   Passed    0.41 sec
+535/629 Test #225: game_water_nereid_test ..........................   Passed    1.46 sec
+536/629 Test #161: camera_model_snapshot ...........................   Passed    0.71 sec
+537/629 Test #520: lighting_lumaweave_exact ........................   Passed    2.40 sec
+538/629 Test #176: splash_boot_steps ...............................   Passed    2.87 sec
+539/629 Test  #65: animation_model_dependencies ....................   Passed    2.69 sec
+540/629 Test #349: texture_resident_streamer .......................   Passed    0.86 sec
+541/629 Test #294: prisma_new_effects ..............................   Passed    0.40 sec
+542/629 Test #509: lighting_gi_cpu_trace_budget ....................   Passed    0.43 sec
+543/629 Test #410: planet_snow_gi_publication ......................   Passed    0.79 sec
+544/629 Test #156: camera_oblique ..................................   Passed    0.36 sec
+545/629 Test #507: lighting_lumaweave_direct_reference .............   Passed    0.88 sec
+546/629 Test #551: texture_graph_dag_lowering ......................   Passed    0.38 sec
+547/629 Test #556: texture_graph_request_queue .....................   Passed    0.22 sec
+548/629 Test #554: texture_graph_group_profile .....................   Passed    0.45 sec
+549/629 Test #298: cables_geometry .................................   Passed    0.46 sec
+550/629 Test #457: terraweave_flora ................................   Passed    0.67 sec
+551/629 Test #136: rt_scene_contract ...............................   Passed    1.25 sec
+552/629 Test #124: view_surface_composition ........................   Passed    1.13 sec
+553/629 Test  #34: macro_appearance ................................   Passed    0.33 sec
+554/629 Test #401: terraweave_snow_lattice .........................   Passed    0.27 sec
+555/629 Test #243: world_processes_authoring_test ..................   Passed    0.26 sec
+556/629 Test #307: strata_view .....................................   Passed    0.85 sec
+557/629 Test #475: nereid_flow_map .................................   Passed    0.45 sec
+558/629 Test #148: camera_rail_path ................................   Passed    0.31 sec
+559/629 Test #518: lighting_lighting_model_gi_shader_contract ......   Passed    0.55 sec
+560/629 Test #606: vivid_sparse_morph ..............................   Passed    0.28 sec
+561/629 Test #131: view_geometry_bounds ............................   Passed    0.33 sec
+562/629 Test #223: ecs_nereid_surface_mesh_test ....................   Passed    0.18 sec
+563/629 Test #446: physis_field_assets .............................   Passed    0.21 sec
+564/629 Test  #11: ecs_scene_streaming_cells_test ..................   Passed    0.24 sec
+565/629 Test #461: terraweave_heightmap ............................   Passed    0.19 sec
+566/629 Test #510: lighting_lighting_gi_cpu_sampling ...............   Passed    0.20 sec
+567/629 Test #350: virtual_texture_pages ...........................   Passed    0.40 sec
+568/629 Test #352: virtual_texture_streamer ........................   Passed    0.49 sec
+569/629 Test #422: physis_presentation .............................   Passed    0.29 sec
+570/629 Test #165: editor_scene_picking ............................   Passed    0.45 sec
+571/629 Test #561: texture_graph_gpu_texture_transfer ..............   Passed    0.27 sec
+572/629 Test #339: texture_contract ................................   Passed    0.41 sec
+573/629 Test #203: ecs_scene_collision_namespaces_test .............   Passed    0.28 sec
+574/629 Test #137: render_cpu_device ...............................   Passed    0.42 sec
+575/629 Test #584: terraweave_caverns_dirty_queue_test .............   Passed    0.19 sec
+576/629 Test #607: vivid_shape_binding .............................   Passed    0.23 sec
+577/629 Test #421: physis_forces ...................................   Passed    0.32 sec
+578/629 Test #512: lighting_lighting_cpu_gi_bridge .................   Passed    0.58 sec
+579/629 Test #548: texture_graph_shared_scratch ....................   Passed    0.18 sec
+580/629 Test  #73: render_retirement_pressure ......................   Passed    0.28 sec
+581/629 Test #338: virtual_texture_pack ............................   Passed    0.28 sec
+582/629 Test  #94: render_gpu_program_retirement ...................   Passed    0.42 sec
+583/629 Test #192: aiverse_library_tests ...........................   Passed    0.25 sec
+584/629 Test #172: editor_build_tool ...............................   Passed    0.28 sec
+585/629 Test #549: texture_graph_liveness ..........................   Passed    0.26 sec
+586/629 Test #337: rules_files .....................................   Passed    0.35 sec
+587/629 Test #419: physis_gravity ..................................   Passed    0.27 sec
+588/629 Test #340: render_target_set ...............................   Passed    0.35 sec
+589/629 Test #374: spectrafx_preview_policy ........................   Passed    0.22 sec
+590/629 Test #395: physis_climate ..................................   Passed    0.26 sec
+591/629 Test #587: terraweave_caverns_lod_transition_test ..........   Passed    0.23 sec
+592/629 Test #511: lighting_gi_dynamic_probe_texture ...............   Passed    0.47 sec
+593/629 Test #505: lighting_gi_world_geometry_bridge ...............   Passed    0.27 sec
+594/629 Test #493: lighting_lighting_gles_admission ................   Passed    0.19 sec
+595/629 Test #552: texture_graph_output_reuse ......................   Passed    0.25 sec
+596/629 Test  #67: resource_retirement_queue .......................   Passed    0.19 sec
+597/629 Test #159: camera_hdr_resolve ..............................   Passed    0.31 sec
+598/629 Test #492: lighting_gi_lighting_composition ................   Passed    0.20 sec
+599/629 Test #526: hybrid_ao_scene_policy ..........................   Passed    0.20 sec
+600/629 Test #555: vulkan_scope_timing .............................   Passed    0.17 sec
+601/629 Test #319: skill_catalog ...................................   Passed    0.31 sec
+602/629 Test #372: spectrafx_visual_review_parser ..................   Passed    0.34 sec
+603/629 Test #325: tool_bot_sweep ..................................   Passed    0.19 sec
+604/629 Test #361: virtual_texture_sampling_glsl ...................   Passed    0.25 sec
+605/629 Test #474: local_fog .......................................   Passed    0.35 sec
+606/629 Test #326: tool_determinism_diff ...........................   Passed    0.17 sec
+607/629 Test #121: view_genre_boundary .............................   Passed    0.15 sec
+608/629 Test #327: tool_screenshot_compare .........................   Passed    0.19 sec
+609/629 Test #365: spectrafx_architecture ..........................   Passed    0.16 sec
+610/629 Test #322: skill_audit_parser ..............................   Passed    0.23 sec
+611/629 Test #186: branding_loader .................................   Passed    0.45 sec
+612/629 Test #371: spectrafx_metal_evidence_parser .................   Passed    0.14 sec
+613/629 Test #329: tool_store_composite ............................   Passed    0.16 sec
+614/629 Test #197: aiverse_gameplay_generated ......................   Passed    0.17 sec
+615/629 Test #256: meta_liveops_schema .............................   Passed    0.14 sec
+616/629 Test #285: genre_registry ..................................   Passed    0.14 sec
+617/629 Test #295: prisma_style_presets_fresh ......................   Passed    0.15 sec
+618/629 Test  #30: macro_frustum_estimate ..........................   Passed    0.16 sec
+619/629 Test #382: android_gpu_exit ................................   Passed    0.24 sec
+620/629 Test #104: museum_range_assets .............................***Skipped   0.87 sec
+621/629 Test #386: material_technique_frame ........................***Skipped   1.60 sec
+622/629 Test #387: model_triplanar_frame ...........................***Skipped   2.28 sec
+623/629 Test #388: prisma_compositor_metal .........................***Skipped   2.73 sec
+624/629 Test #389: quake3_bsp_frame ................................***Skipped   2.72 sec
+625/629 Test #390: lens_metal_frame ................................***Skipped   5.11 sec
+626/629 Test #142: aiverse_tests ...................................   Passed  1034.79 sec
+627/629 Test #189: client_controls_frame ...........................   Passed   18.27 sec
+628/629 Test #190: client_hybrid_ao_frame ..........................   Passed   11.42 sec
+629/629 Test #385: additive_blend_frame ............................   Passed    4.71 sec
+100% tests passed, 0 tests failed out of 629
+Total Test time (real) = 1069.56 sec
+	104 - museum_range_assets (Skipped)
+	386 - material_technique_frame (Skipped)
+	387 - model_triplanar_frame (Skipped)
+	388 - prisma_compositor_metal (Skipped)
+	389 - quake3_bsp_frame (Skipped)
+	390 - lens_metal_frame (Skipped)
+PASS ctest

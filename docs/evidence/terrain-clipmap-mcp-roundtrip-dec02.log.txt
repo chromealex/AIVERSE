@@ -1,0 +1,1 @@
+PASS: native clipmap MCP, validation, undo/redo, save, reopen, stale map and removal

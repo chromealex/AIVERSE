@@ -590,6 +590,7 @@ struct ShaderDesc {
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
     const char* hlsl11 = nullptr; // vs_4_0 / ps_4_0
+    bool requireLinkedProgram = false; // GL tier selection must see link failures before publishing a variant.
 };
 
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.

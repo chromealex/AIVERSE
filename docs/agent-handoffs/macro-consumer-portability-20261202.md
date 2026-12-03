@@ -1,0 +1,5 @@
+# Pose buffer byte size and downstream API verification
+
+Changes 282c53bd4 and f443c0b7c follow the Clang Linux publication build. The pose buffer now computes the requested byte count at 64 bits, narrows it to the native allocation size and verifies the round-trip before allocation. arm64/x86_64-sized allocations and 32-bit WebAssembly compile without the constant out-of-range comparison warning. The existing checked visibility guard and GPU budget still validate the same requested allocation. The feature branch includes an optional Linux CI step that runs the real Vulkan graph compiler/compute fixtures and GLES/Vulkan thin material rendering fixtures directly. A skipped device is a failing exit in this step.
+
+The native API downstream review used docs/evidence/macro-consumer-review-dec02.json and its signed-by-hash log, including 13 CTests. Mac-host Clang and Emscripten both compiled the complete RtDeform.cpp with the Linux warning treated as an error. Artifact identity and the precise list of targets are in the report. Windows graphics and Android graphics are outside this Mac run.

@@ -1,0 +1,43 @@
+[  0%] Built target aiverse_meshoptimizer_lod
+[  0%] Built target aiverse_ufbx
+[  0%] Built target aiverse_zstd
+[ 10%] Built target aiverse_macro
+[ 30%] Built target aiverse_lua
+[ 30%] Built target aiverse_imgui
+[ 40%] Built target aiverse_engine
+[ 40%] Built target aiverse_strata_builder
+[ 40%] Built target aiverse_macro_gpu
+[ 40%] Built target aiverse_pack
+[ 40%] Built target aiverse_shader_graph
+[ 40%] Built target aiverse_plugins
+[ 60%] Built target aiverse_models
+[ 60%] Built target aiverse_postfx_data
+[ 60%] Built target aiverse_world
+[ 70%] Built target aiverse_strata_model_adapter
+[ 70%] Built target aiverse_strata_gpu_scene
+[ 70%] Built target aiverse_strata_view
+[ 80%] Built target aiverse_strata_disk
+[ 80%] Built target aiverse_strata_gpu_culling
+[ 80%] Built target aiverse_strata_render_routing
+[ 80%] Built target aiverse_strata_portable
+[100%] Built target aiverse_runtime
+[100%] Built target aiverse_client_runtime
+[100%] Built target aiverse_terraweave_mixed_luma_scene_metal_test
+[100%] Built target aiverse_macro
+[100%] Building CXX object CMakeFiles/aiverse_geometry_clipmap_gpu_test.dir/tests/geometry_clipmap_gpu_test.cpp.o
+/Volumes/KINGSTON/aiverse-worktrees/terra-clipmap-activation-dec02/tests/geometry_clipmap_gpu_test.cpp:1221:18: warning: missing field 'session' initializer [-Wmissing-field-initializers]
+ 1221 |         } guard{d};
+      |                  ^
+1 warning generated.
+[100%] Linking CXX executable aiverse_geometry_clipmap_gpu_test
+[100%] Built target aiverse_geometry_clipmap_gpu_test
+GeometryClipmap GPU contract (mock RHI) PASS
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63
+receiver pixels terrain=2 model=1 hits=12954 depthMismatch=0 maxD32=0 signedNegative=12835 authoredTerrain=12835 authoredModel=66
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63
+receiver pixels terrain=3 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13261 authoredModel=63
+receiver pixels terrain=2 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13261 authoredModel=63
+receiver pixels terrain=3 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13261 authoredModel=63
+[metal-assets] libraries=0 sourceMisses=50 pipelines=54 pipelineFailures=0 archive=0 strict=0
+[mixed-luma-scene] portable STRATA checked scene registration/receiver/status and refusal cases PASS

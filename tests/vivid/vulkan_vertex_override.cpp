@@ -41,7 +41,7 @@ static void makeModel(Model& m,gfx::Device& dev,const std::array<ModelVertex,3>&
     m.meshes[0].primitives.push_back(p);
 }
 
-int main(int argc,char** argv){
+int aiverseMain(int argc,char** argv){
     const bool compileOnly=argc==2&&std::string_view(argv[1])=="--compile-only";
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     if(argc>2||(argc==2&&!compileOnly&&!requireDevice))return 2;

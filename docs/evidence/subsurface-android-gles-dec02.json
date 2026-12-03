@@ -1,0 +1,19 @@
+{
+  "producer": "aarch64-linux-android24-clang (NDK 27), native EGL pbuffer, Android API 30 ARM64 emulator",
+  "sourceSha": "adc63fc7e",
+  "shader": "The distributed leaf.frag from demos/subsurface-leaf/web/build.py; the same fragment shader used by the browser. The packaged authentic birch inputs were resized to 256 × 256 RGBA.",
+  "measurement": "Two GL draws at 153 degrees backlight with identical viewport, inputs and camera. Count pixels whose green byte increased by more than five when enabling the production thin-sheet term.",
+  "artifacts": {
+    "leaf": "4615abf27434548a9adc972e659c088409db961ec373ea58d196deebbf3f7ca0",
+    "leaf.frag": "fbacdc5274b7e7d4e4802411c8a7e7076238cc94011534c629240b2fce2cae9f",
+    "test.c": "1eeb34622f7ca13da78d4fde62f1711364f221170d9023ed9227fb979968d5bb",
+    "pigment.rgba": "77d8921d98dd5bbe8430fbd69b8545f17137246772abc396a2d5f9eaa0de38a2",
+    "normal.rgba": "1ee4493dcdad56c35c185efc92bdd0200bfb8b40befb7bccbcfb0d4b0463b653",
+    "thickness.rgba": "edd0ce8d52c7d3e681978955bc90cd1687cc66c99928b9364056298eba50662a"
+  },
+  "actual": [
+    "GL OpenGL ES 3.1 (OpenGL ES 3.1.0 (ANGLE 2.1.1 git hash: fbf66f49c7cc)) device Android Emulator OpenGL ES Translator (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0))",
+    "backlit green changed 28980 mean delta 156.090/255"
+  ],
+  "sourceArchive": "/Volumes/KINGSTON/AIVERSE-builds/macro-publication-studio/android-leaf"
+}

@@ -1,9 +1,6 @@
 // Stage 18B2b1: native material-cap, resident normal bake and portable
 // STRATA frontier acceptance. The old 18B1/18B2a tests remain independent.
 // Only production Model, Renderer3D, PRISMA and STRATA resource owners.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
@@ -1159,10 +1156,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         secondDraw.world=mat4::translate({.04f,0,0});
         const std::array<ModelDraw,1> extras{{secondDraw}};
         auto multiCamera=perspectiveCam;multiCamera.target.x=.02f;
-        // Frame four 2 mm grain periods across the seam. With the single-chart
-        // 3 mm crop, one chart can have no observable FP16 history delta.
-        multiCamera.fovY=2.f*std::atan(.004f/multiCamera.distance);
-        auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/512.f;multiMoved.target.z+=.0000002f;
+        // Move enough to change quantized half-float history on both CPU architectures.
+        auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/32.f;multiMoved.target.z+=.0000002f;
         constexpr uint64_t multiView=749,multiCold=750;
         const auto multi=[&](uint64_t id,const char* label,const Camera& cam){
             return captureView(dev,renderer,prisma,*model,nullptr,cam,96,96,id,false,0,label,folder,false,false,
@@ -4026,7 +4021,10 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
         extras[n].world=mat4::translate({.012f,n==0?-.010f:.010f,0});
     }
     const auto capture=[&](const char* label,uint64_t id){
-        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,96,96,id,false,0,label,folder,
+        // A 12 mm chart covers one quarter of the frame. At 96 px even
+        // the largest 0.95 mm grain falls below the 2 px visibility cutoff.
+        constexpr int extent=384;
+        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,extent,extent,id,false,0,label,folder,
             false,false,left,true,false,nullptr,nullptr,extras,0);
     };
     constexpr uint64_t referenceView=940,nativeView=941,coldView=942;

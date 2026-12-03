@@ -11,7 +11,7 @@ namespace aiverse::render::macro {
 inline constexpr uint64_t defaultSurfaceRayRasterSites=8ull*1024*1024;
 inline constexpr uint64_t maxSurfaceRayRasterSites=32ull*1024*1024;
 inline constexpr uint32_t maxSurfaceRayRasterDraws=64;
-inline constexpr uint32_t maxSurfaceRayNativeVariants=32;
+inline constexpr int maxSurfaceRayNativeVariants=32;
 struct SurfaceRayBudgetLimits {
     uint64_t requestedSites=0,sites=0;
     uint32_t memberLimit=0;

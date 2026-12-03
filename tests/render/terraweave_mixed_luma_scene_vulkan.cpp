@@ -1,17 +1,24 @@
 // Native mixed-scene integration: actual loaded WorldScene, selected GeometryScene,
 // hierarchy-derived ECS ModelDraw, masked terrain and the checked Luma receiver.
-// NOT a raster/pixel parity certificate. Test-only STRATA gates are explicit.
-#include "engine/world/TerraWeaveMixedLumaScene.h"
+// Native framebuffer probes also exercise the displaced receiver paths.
+#include "engine/world/TerraWeaveNativeSceneDraw.h"
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/TerrainControlMacroAssetPublication.h"
+#include "engine/render/TerrainControlRasterPackage.h"
+#include "engine/render/TerrainControlRasterGraph.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #if !defined(AIVERSE_TERRAIN_TEST_METAL)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#include "FlatCaveLumaFixture.h"
+#endif
 #include "tests/AlwaysCheck.h"
+#include "tests/render/TerraWeaveReceiverPixels.h"
+#include "tests/render/TerraWeaveStreamedHeightPixels.h"
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -52,6 +59,7 @@ std::unique_ptr<Model> makeQuad(const char* name){
 
 Json worldManifest(){
     return Json::parse(R"({"async":true,"version":1,"cellSize":16,"retainLumaCasterGeometry":true,
+       "terraweaveGeometryClipmap":{"mode":"preferClipmap","quarterCells":4,"levels":2,"baseSpacingCm":100},
        "assets":{"probe.json":"f7caf1e0d145d69ff89300bf1110654130d45bf41b8194ebd38c47ff80191ea4"},
        "chunks":[{"cell":[1,0,0],"file":"probe.json","reservedBytes":65536},
                  {"cell":[4,0,0],"file":"probe.json","reservedBytes":65536}]})");
@@ -68,17 +76,11 @@ Camera cameraFor(unsigned index){
     Camera c;c.target={8,0,8};c.distance=18;c.pitch=.8f;
     c.yaw=index%2?.4f:0.f;c.zNear=.1f;c.zFar=100.f;return c;
 }
-gfx::TextureHandle materialArray(gfx::Device& dev,gfx::PixelFormat format,
-                                 const void* pixel,int bytes){
-    gfx::TextureDesc d{};d.width=d.height=2;d.dimension=gfx::TextureDimension::Texture2DArray;
-    d.arrayLayers=1;d.mipLevels=2;d.repeat=true;d.format=format;
-    const auto h=dev.createTexture(d);CHECK(h.valid());
-    std::vector<uint8_t> level(size_t(bytes)*4u);
-    for(size_t i=0;i<4;++i)std::memcpy(level.data()+i*size_t(bytes),pixel,size_t(bytes));
-    gfx::TextureUploadDesc u{};u.width=u.height=2;u.rowPitchBytes=2*bytes;u.slicePitchBytes=4*bytes;u.data=level.data();
-    CHECK(dev.updateTextureRegion(h,u));
-    u.mipLevel=1;u.width=u.height=1;u.rowPitchBytes=u.slicePitchBytes=bytes;u.data=pixel;
-    CHECK(dev.updateTextureRegion(h,u));return h;
+std::string terrainRasterTga(uint8_t side,std::array<uint8_t,4> rgba){
+    std::string bytes(18,'\0');bytes[2]=2;bytes[12]=bytes[14]=char(side);
+    bytes[16]=32;bytes[17]=40;
+    for(int i=0;i<side*side;++i)for(auto channel:{2,1,0,3})bytes.push_back(char(rgba[channel]));
+    return bytes;
 }
 void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
     CHECK(dev.waitForResourceIdle());
@@ -91,7 +93,8 @@ void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
     if(gpu)CHECK(completion.gpuCasterStatusKnown);
 }
 
-void run(gfx::Device& dev,bool gpuRoute){
+void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
+    if(!gpuRoute&&!flatCave)test::streamedTerrainHeightPixels(dev);
     Renderer3D renderer;CHECK(renderer.init(dev));
     renderer.setModelLodEnabled(false);renderer.setTraceEnabled(false);
     renderer.setModelReflectionsEnabled(false);renderer.setReflectionProbesEnabled(false);
@@ -132,6 +135,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         geometry.setStrataVulkanGpuParityGates(true,true);
     }
     auto dynamic=makeQuad("ecs-probe");
+    dynamic->materials[0].baseColor={.125f,.75f,.25f,1.f};
     auto shell=makeQuad("building-shell-probe");
     auto leaf=makeQuad("building-leaf-probe");
     auto buildingOwner=std::make_shared<building::BuildingRenderer3DScene>();
@@ -155,9 +159,9 @@ void run(gfx::Device& dev,bool gpuRoute){
     LumaMixedSceneOwner tail;tail.identity=&tailIdentity;tail.route=LumaMixedSceneOwnerRoute::NonCaster;
     tail.submit=[&](Renderer3D&,GeometryClipmapRenderOriginCm){++tailCalls;};
     tail.current=[](){return true;};
-    std::array<LumaMixedSceneOwner,2> owners{ecsOwner,tail};
+    std::vector<LumaMixedSceneOwner> owners{ecsOwner,tail};
 
-    const GeometryClipmapSettings lattice{4,2,100};
+    const auto lattice=worldScene.geometryClipmapManifest().value().topology;
     auto pages=makeEarthworksClipmapHeightPages(earth,64);
     advanceEarthworksClipmapHeights(pages,earth,1);
     const auto stamp=pages.stamp();
@@ -167,16 +171,9 @@ void run(gfx::Device& dev,bool gpuRoute){
     terrain::TerrainMaterialPalette palette;
     palette[0]=terrain::TerrainMaterialSlot{"probe-material",100};
     TerrainControlMap control(100,palette,terrain::packTerrainControl({0,0,0,0,3,true}));
-    auto assets=std::make_shared<TerrainControlPbrAssets>();
-    assets->textureMode=TerrainControlTextureMode::Direct;assets->repeatSamplingCertified=true;
-    assets->macroHeightBlendLinearCertified=true;
+    TerrainControlRasterPackage package,graphPackage;
     auto reliefPool=std::make_shared<TerrainMacroReliefPool>(2);
     TerrainMacroAssetLease terrainMacroAssets;
-    assets->retain=std::make_shared<int>(1);
-    assets->markUsed=[&](gfx::Device& d,uint64_t f){return &d==&dev&&f&&f==d.gpuSubmissionFence();};
-    assets->resolved={{"probe-material",{0,0,0}}};
-    const std::array<uint8_t,4> albedo{160,150,130,255},normal{128,128,255,200};
-    const uint8_t height=128;
 
     dev.beginFrame(kWidth,kHeight);
     CHECK(terrain.publishVisible(dev,spatial,residents,2,ids)==2);
@@ -236,25 +233,47 @@ void run(gfx::Device& dev,bool gpuRoute){
         [](int64_t,int64_t){return int32_t(0);})==1);
     CHECK(!grass.setLumaCasterGeometryRetention(false));
     CHECK(clip->initialize(dev,gfx::PixelFormat::RGBA16F));
-    assets->arrays.baseAo=materialArray(dev,gfx::PixelFormat::RGBA8,albedo.data(),4);
-    assets->arrays.normalRoughness=materialArray(dev,gfx::PixelFormat::RGBA8,normal.data(),4);
-    assets->arrays.height=materialArray(dev,gfx::PixelFormat::R8,&height,1);
-    // Exact imported composite source, using the same actual uploaded
-    // normal/height arrays. The native checked host must consume this
-    // generation rather than fabricate an ALR3 chart from a palette ID.
-    TerrainMacroImportSource imported;
-    imported.materialPublication=assets;imported.material=assets->resolved[0];imported.domainKey=7;
+    TerrainRasterLayerFiles imported;
+    imported.materialAsset="probe-material";imported.domainKey=7;
     imported.profile.mode=macro::MaterialMode::Granular;imported.profile.maxDisplacementMetres=.05f;
+    imported.profile.appearance.strength=.6f;imported.profile.appearance.firstScaleMetres=1.f;
+    imported.profile.appearance.maxOctaves=4;imported.profile.appearance.pattern=macro::AppearancePattern::SedimentLight;
     imported.profile.grain={71,.1f,.08f,.08f,.04f,1.f};
-    imported.normalWidth=imported.normalHeight=2;imported.normalSourceCertified=true;
-    std::vector<uint8_t> normalBytes;
-    for(size_t i=0;i<4;++i)normalBytes.insert(normalBytes.end(),normal.begin(),normal.end());
-    imported.normalRgba=std::make_shared<const std::vector<uint8_t>>(std::move(normalBytes));
-    imported.heightSourceCertified=true;
-    imported.heightMips={{2,2,std::make_shared<const std::vector<uint8_t>>(4,height)},
-                         {1,1,std::make_shared<const std::vector<uint8_t>>(1,height)}};
-    const auto importPlan=buildTerrainMacroImport(assets,palette,
-        std::span<const TerrainMacroImportSource>(&imported,1),0,0,256,true,true);
+    imported.mipFiles={{{"base.tga","normal.tga","height.tga"}},{{"base-1.tga","normal-1.tga","height-1.tga"}}};
+    std::map<std::string,std::string> packageData;
+    for(size_t m=0;m<2;++m){
+        const uint8_t side=uint8_t(2u>>m);
+        packageData[imported.mipFiles[m][0]]=terrainRasterTga(side,{160,150,130,255});
+        packageData[imported.mipFiles[m][1]]=terrainRasterTga(side,{128,128,255,200});
+        packageData[imported.mipFiles[m][2]]=terrainRasterTga(side,{128,5,11,255});
+    }
+    const auto reader=[&](const std::string& path,std::string& bytes){
+        const auto it=packageData.find(path);if(it==packageData.end())return false;
+        bytes=it->second;return true;
+    };
+    auto broken=imported;broken.mipFiles.back()[2]="absent.tga";
+    CHECK(!package.load(dev,reader,std::span(&broken,1))&&!package.material());
+    CHECK(package.load(dev,reader,std::span(&imported,1),false));
+    {
+        const auto graph=texture_graph::compile(Json::parse(R"({"version":1,"size":8,
+            "nodes":[{"id":"h","op":"gradient","inputs":[],"properties":{"axis":"x"}}],"outputs":{"height":"h"}})"));
+        auto baked=bakeTerrainControlGraphHeight(graph);
+        CHECK(baked.size()==4&&baked[0].red->front()!=baked[0].red->back());
+        auto reduced=imported;reduced.bakedHeight.assign(baked.end()-2,baked.end());
+        for(auto& paths:reduced.mipFiles)paths[2].clear();
+        CHECK(graphPackage.load(dev,reader,std::span(&reduced,1),false));
+        CHECK(graphPackage.sources()[0].heightMips[0].red==reduced.bakedHeight[0].red);
+    }
+    const auto& assets=package.material();
+    CHECK(package.sources()[0].heightMips.back().red->front()==128);
+    {
+        const auto verified=package.streamedHeight(4,1);
+        std::vector<uint8_t> good(4*4*4,128);
+        CHECK(verified&&verified->accepts({0,0,0,0},good));
+        good[0]=0;CHECK(!verified->accepts({0,0,0,0},good));
+    }
+    auto importPlan=buildTerrainMacroImport(assets,palette,package.sources(),-987654321,678123456,256,true,true);
+    CHECK(!package.shutdown(dev)); // published source still retained by the CPU plan
     CHECK(importPlan&&importPlan->upload&&importPlan->rayBlend);
     terrainMacroAssets=publishTerrainMacroAssets(dev,importPlan,reliefPool,true);
     CHECK(terrainMacroAssets&&terrainMacroAssets->status==TerrainMacroAssetStatus::Ready&&
@@ -269,9 +288,35 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(post.publishGeometry({},1));
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    std::unique_ptr<test::FlatCaveLumaFixture> cave;
+    if(flatCave){
+        cave=std::make_unique<test::FlatCaveLumaFixture>();
+        cave->open(dev,terrain);
+        owners.push_back(cave->owner(terrain));
+    }
+#endif
+    for(const char* policy:{"",R"(,"terraweaveGeometryClipmap":{"mode":"disabled"})",
+                             R"(,"terraweaveGeometryClipmap":{"mode":"preferClipmap","quarterCells":8})"}){
+        auto manifest=Json::parse(std::string(R"({"async":true,"version":1,"cellSize":16,"assets":{},"chunks":[])")+policy+"}");
+        world::WorldScene alternate(manifest,[](const std::string&,std::string&){return false;});
+        CHECK(!alternate.geometryClipmapLastFrame());
+        dev.beginFrame(kWidth,kHeight);post.beginView(95);
+        renderer.beginScene(cameraFor(0),kWidth,kHeight);
+        TerraWeaveClipmapDiagnosticScope scope;
+        scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
+        scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=2;
+        NativeTerrainSceneFrame native{dev,terrain,occupancy,nullptr,{},[]{return true;},clip,{},stamp,1,scope,post,pages,95};
+        const auto result=alternate.draw(renderer,kOriginCell,kSize,native);
+        const auto snapshot=alternate.geometryClipmapLastFrame();
+        CHECK(result.submitted&&!result.rosterBound&&snapshot&&!snapshot->clipmapSelected&&!post.checkedSurfaceViewRequired());
+        renderer.discardSceneSubmission();dev.endFrame();CHECK(dev.waitForResourceIdle());
+    }
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     float expectedDynamicX=984.f;
+    const char* cavePhase="";
+    unsigned caveSample=0;
     const auto frameOnce=[&](bool allowWarmup,unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
             bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
             uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false,
@@ -297,7 +342,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         CHECK(mask.selected()&&mask.suppressed.size()==1&&mask.suppressed[0].x==kReplaced.x&&
               mask.suppressed[0].z==kReplaced.z);
         TerraWeaveClipmapDiagnosticScope scope;
-        scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
+        scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
         scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=revision;
         scope.bakedMorphMaxTexels=bakeBudget;
         if(bakeBudget){
@@ -331,11 +376,42 @@ void run(gfx::Device& dev,bool gpuRoute){
         embedded.modelDisplacedReceivers=modelDisplacedReceivers;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
             refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
-        auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
-            owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
-            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
+        if(flatCave)CHECK(dev.timeGpuFrame(token));
+        const auto submissionStart=std::chrono::steady_clock::now();
+        // Only the persisted world mode can enable this native frame.
+        frameSettings.route.mode=GeometryClipmapRouteMode::Disabled;
+        auto result=worldScene.draw(renderer,kOriginCell,kSize,NativeTerrainSceneFrame{
+            dev,terrain,occupancy,&geometry,owners,[&]{return embeddedComplete;},clip,view,stamp,1,scope,
+            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded});
         renderer.exchangeModelPacketTap(std::move(previous));
+        const auto& observed=worldScene.geometryClipmapLastFrame();
+        CHECK(observed&&observed->sceneToken==token&&observed->submitted==result.submitted&&
+            observed->rosterBound==result.rosterBound&&observed->clipmapSelected==
+            (result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
+        if(flatCave){
+            renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+            dev.endFrame();
+            const auto submissionEnd=std::chrono::steady_clock::now();
+            CHECK(post.stats().checkedReceiversRequested);
+            CHECK(post.stats().composited==expectBound&&!post.stats().reusedPrevious);
+            CHECK(dev.waitForResourceIdle());
+            if(expectBound)waitPost(dev,post,false);
+            else CHECK(!post.stats().submission.encoded&&!post.screen().busy());
+            CHECK(dev.waitForResourceIdle());
+            const auto timings=dev.takeGpuTimings();
+            const auto gpuTime=std::find_if(timings.begin(),timings.end(),[token](const auto& t){return t.valid&&t.tag==token;});
+            CHECK(gpuTime!=timings.end() && gpuTime->milliseconds>0);
+            std::cout<<"flat-cave phase="<<cavePhase<<" sample="<<caveSample
+                     <<" current="<<expectBound<<" triangles="<<result.casterStats.triangles
+                     <<" external="<<result.casterStats.externalCpuTriangles
+                     <<" gpu_ms="<<gpuTime->milliseconds
+                     <<" cpu_submit_ms="<<std::chrono::duration<double,std::milli>(submissionEnd-submissionStart).count()
+                     <<" submit_to_idle_wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-submissionStart).count()<<"\n";
+            if(expectBound)CHECK(result.casterStats.externalCpuTriangles>4);
+            ++revision;
+            return true;
+        }
         // Metal prepares the colour and two receiver PSOs asynchronously. A cold
         // PSO leaves a complete ordinary draw list for retry on a new view token.
         if(allowWarmup&&expectTerrain&&modelDisplacedReceivers&&result.rosterBound&&
@@ -358,6 +434,13 @@ void run(gfx::Device& dev,bool gpuRoute){
             ((bakeBudget&&expectTerrain&&*bakeBudget!=0)?1u:0u));
         CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
         CHECK(buildingCalls==1&&shellDraws==1&&grassDraws==1);
+        const bool inspectPixels=expectTerrain&&!lateModelStale&&(displacedReceivers||modelDisplacedReceivers);
+        test::TerrainReceiverPixels pixels(kWidth,kHeight);
+        if(inspectPixels) {
+            renderer.consumeResolvedSceneDepth([&](gfx::Device& d,gfx::TextureHandle depth,const mat4&,float3){
+                pixels.capture(d,depth,post.receiverAttachments(token));
+            });
+        }
         if(expectTerrain){
             CHECK(result.casterStats.cpuDraws==3&&result.casterStats.skipped>=1); // authored, shell, ECS; legacy grass is noncasting
             if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
@@ -420,6 +503,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         dev.endFrame();
         if(expectTerrain&&!lateModelStale)waitPost(dev,post,gpuRoute);
         else CHECK(dev.waitForResourceIdle());
+        if(inspectPixels)pixels.verify(dev,terrainMacro,modelDisplacedReceivers);
         ++revision;
         return true;
     };
@@ -433,6 +517,44 @@ void run(gfx::Device& dev,bool gpuRoute){
                          relief,terrainMacro,refuseTerrainReceipt,displacedReceivers,modelDisplacedReceivers,lateModelStale))
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
     };
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    if(flatCave){
+        constexpr unsigned samples=27; // three warm-up frames, 24 measured
+        const auto runCohort=[&](const char* name,bool checked){
+            cavePhase=name;
+            for(caveSample=0;caveSample<samples;++caveSample)
+                frame(0,true,false,8192,checked,checked,!checked);
+        };
+        runCohort("committed",true);
+        CHECK(cave->checked==samples && cave->ordinary==0);
+        const auto rasterOwner=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
+        CHECK(rasterOwner);
+        const auto empty=cave->raster(dev,renderer,*rasterOwner,false);
+        const auto before=cave->raster(dev,renderer,*rasterOwner,true);
+        size_t visiblePixels=0;
+        for(size_t i=0;i<before.size();i+=4)
+            if(before[i]!=empty[i]||before[i+1]!=empty[i+1]||before[i+2]!=empty[i+2])++visiblePixels;
+        CHECK(visiblePixels>128);
+        cave->saveCapture("empty",empty);cave->saveCapture("committed",before);
+        std::cout<<"flat-cave actual raster pixels="<<visiblePixels<<"/16384\n";
+        cave->edit();CHECK(!owners.back().current());
+        runCohort("stale-fallback",false);
+        CHECK(cave->checked==samples && cave->ordinary==samples);
+        const auto fallback=cave->raster(dev,renderer,*rasterOwner,true);
+        CHECK(fallback==before);cave->saveCapture("stale-fallback",fallback);
+        cave->publish(dev);CHECK(!owners.back().current());
+        owners.back()=cave->owner(terrain);
+        runCohort("recommitted",true);
+        CHECK(cave->checked==2*samples && cave->ordinary==samples);
+        const auto updated=caverns::makeCaveLumaSceneOwner(cave->frame,terrain);
+        CHECK(updated&&updated->current());
+        const auto edited=cave->raster(dev,renderer,*updated,true);
+        cave->saveCapture("recommitted",edited);
+        cave->checkMissingRimGroup();
+        owners.pop_back();cave->close(dev);
+    }else
+#endif
+    {
     frame(0,false,false,8192,false,false,true); // old ordinary BVH must not composite
     frame(0,true,false,8192,true,true);
     frame(1,true,false,8192,true,true); // distinct camera + observer + publication token
@@ -518,12 +640,13 @@ void run(gfx::Device& dev,bool gpuRoute){
         CHECK(fullGpu&&pressure);
         dev.endFrame();CHECK(dev.waitForResourceIdle());
     }
+    }
     renderer.discardSceneSubmission();
     CHECK(dev.waitForResourceIdle());
     CHECK(post.drainRetiredAfterGpuIdle()&&post.shutdown());
     CHECK(clip->shutdown(dev,true)&&atlas->shutdown(dev,true)&&phase->shutdown(dev,true));
     terrainMacroAssets.reset();CHECK(reliefPool->shutdown(dev,true));
-    for(auto h:{assets->arrays.baseAo,assets->arrays.normalRoughness,assets->arrays.height})dev.destroyTexture(h);
+    importPlan.reset();CHECK(package.shutdown(dev,true)&&graphPackage.shutdown(dev,true));
     geometry.detachRenderer(renderer);geometry.shutdown(dev);
     CHECK(buildingOwner->shutdown());deviceLifetime.retire();
     terrain.shutdown(dev,spatial);worldScene.shutdown(dev);
@@ -539,7 +662,11 @@ int aiverseMain(int argc,char** argv){
 int main(int argc,char** argv){
 #endif
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
-    if(argc>2||(argc==2&&!requireDevice))return 2;
+    bool flatCave=false;
+#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+    flatCave=argc==2 && std::string_view(argv[1])=="--flat-cave";
+#endif
+    if(argc>2||(argc==2&&!requireDevice&&!flatCave))return 2;
     std::string error;
 #if defined(AIVERSE_TERRAIN_TEST_METAL)
     auto device=gfx::createMetalDevice(nullptr);
@@ -554,6 +681,6 @@ int main(int argc,char** argv){
         std::cout<<"[mixed-luma-scene] "<<(requireDevice?"FAIL":"SKIP")<<" native device/capabilities: "<<error<<'\n';
         return requireDevice?1:77;
     }
-    try{run(*device,false);if(runGpuStrata)run(*device,true);return 0;}
+    try{run(*device,false,flatCave);if(runGpuStrata)run(*device,true);return 0;}
     catch(const std::exception& e){std::cerr<<"[mixed-luma-scene] FAIL "<<e.what()<<'\n';return 1;}
 }

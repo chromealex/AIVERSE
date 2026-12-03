@@ -2,6 +2,8 @@
 #include "../PlatformCommon.h"
 #include "../Plugins.h"
 #include "../../gfx/Gfx.h"
+#include "../../gfx/GpuTier.h"
+#include <algorithm>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -300,11 +302,22 @@ uint8_t modsOf(bool shift, bool ctrl, bool alt, bool meta) {
     return uint8_t((shift ? kModShift : 0) | (ctrl ? kModCtrl : 0) | (alt ? kModAlt : 0) | (meta ? kModSuper : 0));
 }
 
+bool mobileCanvas = false;
 void updateSize() {
     auto& S = state();
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
+    // CSS coordinates stay unchanged. Explicit scale overrides the automatic
+    // mobile short-side limit, while the host pixel budget remains an upper bound.
+    const char* scale = std::getenv("AIVERSE_RENDER_SCALE");
+    const double requested = scale ? std::atof(scale) : 0;
+    if (std::isfinite(requested) && requested > 0) {
+        dpr *= std::clamp(requested, 0.25, 1.0);
+    } else if (mobileCanvas && cssW > 0 && cssH > 0) {
+        const bool weak = g_device && gfx::isWeakMobileGpu(g_device->info().name);
+        dpr = std::min(dpr, (weak ? 540.0 : 720.0) / std::min(cssW, cssH));
+    }
     if (const char* limit = std::getenv("AIVERSE_WEB_MAX_PIXELS")) {
         const double pixels = std::atof(limit);
         if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
@@ -424,6 +437,14 @@ EM_BOOL onResize(int, const EmscriptenUiEvent*, void*) {
 void frame(void*) {
     auto& S = state();
     double dt = g_clock.tick(emscripten_get_now() / 1000.0);
+    // Browser-owned objects are already invalid during loss. Release the
+    // old generation on the main loop before its deletes can reach a new
+    // context. A hidden tab may receive both events between two frames.
+    if (g_contextLost && !g_contextRestorePending && g_initialized) {
+        g_initialized = false;
+        if (S.cb.shutdown) S.cb.shutdown();
+        g_device.reset();
+    }
     if(g_contextRestorePending) {
         // Run callbacks on the main loop, not in a browser event callback.
         // Legacy GPU handles and textures must not survive context recovery.
@@ -433,7 +454,8 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: make-current failed");
             return;
         }
-        if(g_initialized && S.cb.shutdown) S.cb.shutdown();
+        if (g_initialized && S.cb.shutdown) S.cb.shutdown();
+        g_initialized = false;
         g_device.reset();
         g_device = gfx::createGLDevice(gfx::Backend::GLES3);
         if(!g_device) {
@@ -441,6 +463,7 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: device recreation failed");
             return;
         }
+        updateSize();
         if(S.cb.init) S.cb.init(*g_device);
         g_initialized = true;
         g_contextLost = false;
@@ -487,9 +510,20 @@ struct WebPluginBackend : plugins::detail::Backend {
 
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
+    // Never dispatch input into a client between shutdown and re-init.
+    if (cb.event) {
+        cb.event = [event = std::move(cb.event)](const Event& e) {
+            if (g_initialized && !g_contextLost) event(e);
+        };
+    }
     S.cfg = cfg; S.cb = std::move(cb);
     S.contentRoot = "/content";
     S.userDir = "/user";
+    // Phones and tablets are known before init, so the first quality defaults already use the mobile
+    // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
+    if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0; }))
+        S.touch = true;
+    mobileCanvas = S.touch;
     updateSize();
     aiverse_web_clipboard_init();
     aiverse_web_plugins_init();
@@ -526,11 +560,18 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
 
 void startAfterStorage() {
     auto& S = state();
+    // Storage may finish while the initial context is unavailable. Let
+    // the restore path create the first device and initialise the app once.
+    if (g_contextLost || g_contextRestorePending) {
+        emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
+        return;
+    }
     g_device = gfx::createGLDevice(gfx::Backend::GLES3);
     if (!g_device) {
         emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2: unable to initialize graphics device");
         return;
     }
+    if (mobileCanvas) updateSize();
     if (S.cb.init) S.cb.init(*g_device);
     g_initialized = true;
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)

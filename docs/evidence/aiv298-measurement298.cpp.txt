@@ -1,0 +1,51 @@
+#include "engine/platform/Platform.h"
+#include "engine/gfx/Gfx.h"
+#include "engine/gfx/GpuTier.h"
+#include <emscripten.h>
+#include <cstdio>
+int aiverseMain(int,char**){
+ using namespace aiverse;
+ platform::AppCallbacks cb;
+ cb.init=[](gfx::Device& d){
+   int touch=platform::isTouchDevice();
+   int weak=gfx::isWeakMobileGpu(d.info().name);
+   d.setDeferredShaderBuild(true);
+   gfx::ShaderDesc sd;
+   sd.glslVertex="out vec2 passUV; void main(){passUV=vec2(0.5);gl_Position=vec4(0.0);}";
+   sd.glslFragment="in vec3 passUV; out vec4 c; void main(){c=vec4(passUV,1.0);}";
+   auto lazy=d.createShader(sd);
+   sd.requireLinkedProgram=true;
+   auto rejected=d.createShader(sd);
+   sd.glslFragment="in vec2 passUV; out vec4 c; void main(){c=vec4(passUV,0.0,1.0);}";
+   auto fallback=d.createShader(sd);
+   if (!lazy.valid() || rejected.valid() || !fallback.valid()) {std::printf("LINK FAILURE\\n");return;}
+   d.destroyShader(lazy);d.destroyShader(fallback);
+   unsigned pixels[16]{};
+   gfx::TextureDesc desc;desc.width=4;desc.height=4;
+   auto texture=d.createTexture(desc);
+   EM_ASM({globalThis.reads=0;});
+   d.updateTexture(texture,0,0,4,4,pixels,16);
+   int legacy=EM_ASM_INT({return globalThis.reads;});
+   gfx::TextureUploadDesc u;u.data=pixels;u.width=u.height=4;u.rowPitchBytes=16;
+   bool checked=d.updateTextureRegion(texture,u);
+   int calls=EM_ASM_INT({return globalThis.reads;});
+   for(int round=0;round<3;++round){
+     const double start=emscripten_get_now();
+     for(int i=0;i<500;++i)d.updateTexture(texture,0,0,4,4,pixels,16);
+     const double split=emscripten_get_now();
+     for(int i=0;i<500;++i)if(!d.updateTextureRegion(texture,u))std::abort();
+     const double end=emscripten_get_now();
+     std::printf("UPLOAD round=%d legacyMs=%.3f checkedMs=%.3f\n",round,split-start,end-split);
+   }
+   u.width=8;bool invalid=d.updateTextureRegion(texture,u);
+   gfx::BufferDesc b;b.size=64;b.data=pixels;
+   auto good=d.createBuffer(b);
+   EM_ASM({globalThis.failAllocate=true;});
+   auto bad=d.createBuffer(b);
+   std::printf("PROBE touch=%d weak=%d tex=%d legacy=%d checked=%d reads=%d invalid=%d buffer=%d failed=%d\n",touch,weak,texture.valid(),legacy,checked,calls,invalid,good.valid(),bad.valid());
+   if(good.valid())d.destroyBuffer(good);
+   if(bad.valid())d.destroyBuffer(bad);
+   d.destroyTexture(texture);
+ };
+ return platform::run({},cb);
+}

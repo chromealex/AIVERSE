@@ -9,12 +9,14 @@
   "body": [
     "Кварц и почва перемешиваются отдельными зёрнами. Когда камера отдаляется и зёрна перестают занимать целый пиксель, цвета материалов постепенно усредняются.",
     "У еловых и сосновых шишек разная форма чешуи. На крупном плане рисунок материала задаёт цвет, нормали и высоту.",
-    "В веб-демо сравните песок, снежинки и пористый камень при ширине поля от 2 до 40 мм. Переключатель рельефа сохраняет тот же материал, свет и ракурс."
+    "В веб-демо сравните песок, снежинки и пористый камень при ширине поля от 2 до 40 мм. Переключатель рельефа сохраняет тот же материал, свет и ракурс.",
+    "Поверните побег лиственницы в браузере, чтобы рассмотреть место крепления шишки. Отключите чешуйки, и за ними станут видны древесина и хвоя."
   ],
   "bodyEn": [
     "Quartz and soil mix as individual grains. As the camera pulls back and grains become smaller than a pixel, the two materials converge to their average colour.",
     "Spruce and pine cones have different scale shapes. At close range the material supplies colour, surface normals and height.",
-    "The web demo lets you compare sand, snowflakes and porous stone at field widths from 2 to 40 mm. Toggling relief keeps the material, light and camera position fixed."
+    "The web demo lets you compare sand, snowflakes and porous stone at field widths from 2 to 40 mm. Toggling relief keeps the material, light and camera position fixed.",
+    "Orbit the larch shoot in the browser to inspect the cone attachment. Hide the cone scales to see the wood and needles behind them."
   ],
   "status": "done",
   "verified": "Сцена и шишки сняты в Metal на Mac. Веб-микроскоп использует исходные шейдеры MACRO и параметры материалов движка.",
@@ -76,12 +78,20 @@
       "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
     },
     {
+      "title": "Birch leaf transmission · Свет сквозь лист",
+      "href": "https://chromealex.github.io/AIVERSE/demos/subsurface-leaf/"
+    },
+    {
       "title": "Native scene · Нативная сцена",
       "href": "demos/macro-sand-grass/README.md"
     },
     {
       "title": "MACRO",
       "href": "docs/macro.md"
+    },
+    {
+      "title": "Larch shoot · Побег лиственницы",
+      "href": "https://chromealex.github.io/AIVERSE/demos/arbor-shoot/"
     }
   ],
   "author": "AIVERSE"
