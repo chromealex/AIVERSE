@@ -35,6 +35,8 @@
     "docs/evidence/medical-soft-body-mac.log.txt",
     "docs/evidence/vivid-portrait-mac.json",
     "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
     "docs/features/annotate.json",
@@ -209,7 +211,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update.",
+      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/motionLab.tsx",
@@ -220,7 +222,8 @@
         "docs/evidence/medical-patient-mac.log.txt",
         "docs/evidence/medical-patient-vivid-mac.log.txt",
         "docs/evidence/medical-hospital-mac.log.txt",
-        "docs/evidence/vivid-portrait-mac.log.txt"
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt"
       ]
     },
     "handoff": {
@@ -263,6 +266,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-portrait-mac.json"
+    "docs/evidence/vivid-shape-mac.json"
   ]
 }

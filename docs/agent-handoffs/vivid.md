@@ -3313,3 +3313,110 @@ Next review a second licensed hairstyle, oral close-up and animated LOD changes.
 - tools/vivid-dna-import/package_metahuman.cjs
 - tools/vivid-dna-import/prepare_full_character.cjs
 - tools/vivid-dna-import/test_appearance_roles.cjs
+
+## 2026-12-03 · VIVID Creator 10.4 · feature/medical_sdk
+
+Synced origin/main 46aa2a080 at a1ef3f5d9. Registration 30a5c8307.
+Implementation f56b6c23653f9a4aafc32b41f28ec7d228d2799f.
+HumanFaceShape and HumanAppearance now expose four additional localized face edits and three body depth bands.
+The native HumanLookPreset v2 wrapper carries modelGuid, face and look, retaining v1 reads.
+The two Studio panels share preset history and the MCP base operation preserves sculpt data.
+Regional blending and reset keep other regions and landmarks.
+
+Evidence in docs/evidence/vivid-shape-host.txt and docs/evidence/vivid-shape-mac.{json,log.txt}.
+A local name conflict broke the first test build. The scoped test rebuilt successfully.
+Mac arm64 CTest 50/50, web 324/324, Python Studio 55/55, MCP and plugin lifecycle passed.
+Local site 9 locales, 747 pages, 129 entries and 283 media files. Vite reports large chunks.
+Six actual Ada frames after bridge save/load/apply, spacing measured at two widths.
+Backdrop edge visible on orbit. No cross-project remapping, sustained LOD, collision or non-Mac acceptance.
+No deployment or new Medical SDK release. Main integrator retains the merged Mac quick gate.
+Next 10.5 — age, build and individuality with model-specific validation.
+
+Implementation and registration paths
+- apps/editor/core/HumanCreatorOps.cpp
+- apps/studio-native/StudioHumanLookDocument.h
+- apps/studio-native/StudioHumanPackage.h
+- apps/studio-native/StudioSession.cpp
+- apps/studio-native/tests/StudioHumanLookSessionTests.cpp
+- apps/studio-web/src/panels/HumanCrowdControls.tsx
+- apps/studio-web/src/panels/HumanFaceBlend.tsx
+- apps/studio-web/src/panels/HumanFaceControls.tsx
+- apps/studio-web/src/panels/generated/HumanAppearancePanel.css
+- apps/studio-web/src/panels/generated/HumanAppearancePanel.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/humanCreatorSchema.ts
+- apps/studio-web/src/panels/useHumanLook.ts
+- apps/studio-web/src/types.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividShape.tsx
+- docs/agent-handoffs/vivid-shape-initial.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-03-vivid-shape.json
+- docs/devlog/media/2026-12-03-vivid-shape/body.png
+- docs/devlog/media/2026-12-03-vivid-shape/edited.png
+- docs/devlog/media/2026-12-03-vivid-shape/front.png
+- docs/devlog/media/2026-12-03-vivid-shape/profile.png
+- docs/devlog/media/2026-12-03-vivid-shape/side.png
+- docs/devlog/media/2026-12-03-vivid-shape/torso.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-shape-host.txt
+- docs/features/vivid-shape.json
+- docs/handoff/studio-html5/vivid-shape.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearance.h
+- engine/character/vivid/HumanFaceShape.cpp
+- engine/character/vivid/HumanFaceShape.h
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/human_appearance.cpp
+- tests/vivid/human_face_shape.cpp
+- tests/vivid/portrait_mcp.py
+Evidence and manifest paths
+- docs/evidence/vivid-shape-mac.json
+- docs/evidence/vivid-shape-mac.log.txt
+- docs/agent-handoffs/vivid.md
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json

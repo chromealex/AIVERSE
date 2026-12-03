@@ -43,6 +43,8 @@
     "docs/evidence/studio-plugin-manager-mac.log.txt",
     "docs/evidence/vivid-portrait-mac.json",
     "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
     "docs/features/annotate.json",
@@ -216,7 +218,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update.",
+      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update.",
       "evidence": [
         "tests/studio_plugin_manager.py",
         "apps/studio-web/tests/pluginManager.tsx",
@@ -229,7 +231,8 @@
         "docs/evidence/medical-patient-mac.log.txt",
         "docs/evidence/medical-patient-vivid-mac.log.txt",
         "docs/evidence/medical-hospital-mac.log.txt",
-        "docs/evidence/vivid-portrait-mac.log.txt"
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt"
       ]
     },
     "handoff": {
@@ -273,6 +276,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-portrait-mac.json"
+    "docs/evidence/vivid-shape-mac.json"
   ]
 }
