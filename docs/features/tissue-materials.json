@@ -14,6 +14,8 @@
     "docs/devlog/entries/2026-12-03-physics-medical-soft-body.json",
     "docs/devlog/media/2026-12-03-physics-medical-soft-body/sample.png",
     "docs/devlog/systems.json",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
     "docs/evidence/medical-soft-body-host.txt",
     "docs/evidence/medical-soft-body-mac.json",
     "docs/evidence/medical-soft-body-mac.log.txt",
@@ -205,12 +207,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback.",
+      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS.",
       "evidence": [
         "tests/modeling/soft_body.cpp",
         "apps/studio-web/tests/softBodyLab.tsx",
         "docs/evidence/medical-soft-body-mac.log.txt",
-        "docs/evidence/medical-soft-body-host.txt"
+        "docs/evidence/medical-soft-body-host.txt",
+        "docs/evidence/medical-patient-mac.log.txt"
       ]
     },
     "handoff": {
@@ -253,6 +256,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-soft-body-mac.json"
+    "docs/evidence/medical-patient-mac.json"
   ]
 }

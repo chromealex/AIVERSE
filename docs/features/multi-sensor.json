@@ -23,6 +23,8 @@
     "docs/evidence/medical-motion-host.txt",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
     "docs/evidence/medical-rehab-mac.json",
     "docs/evidence/medical-rehab-mac.log.txt",
     "docs/evidence/medical-soft-body-mac.json",
@@ -201,14 +203,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS.",
+      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/motionLab.tsx",
         "docs/evidence/medical-motion-mac.log.txt",
         "docs/evidence/medical-motion-host.txt",
         "docs/evidence/medical-rehab-mac.log.txt",
-        "docs/evidence/medical-soft-body-mac.log.txt"
+        "docs/evidence/medical-soft-body-mac.log.txt",
+        "docs/evidence/medical-patient-mac.log.txt"
       ]
     },
     "handoff": {
@@ -251,6 +254,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-soft-body-mac.json"
+    "docs/evidence/medical-patient-mac.json"
   ]
 }

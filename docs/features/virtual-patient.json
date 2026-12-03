@@ -3,9 +3,79 @@
   "id": "virtual-patient",
   "owner": "vivid",
   "changed_paths": [
-    "tools/medical-sdk/Patient.h",
+    "CMakeLists.txt",
+    "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/studio-web/src/graphs/inspectorView.ts",
+    "apps/studio-web/src/medical-sdk/CaseEditor.tsx",
+    "apps/studio-web/src/medical-sdk/PatientLab.css",
+    "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+    "apps/studio-web/src/medical-sdk/PatientView.tsx",
+    "apps/studio-web/src/medical-sdk/entry.tsx",
+    "apps/studio-web/tests/patientLab.tsx",
+    "docs/agent-handoffs/medical-patient.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-vivid-medical-patient.json",
+    "docs/devlog/media/2026-12-03-vivid-medical-patient/graph.png",
+    "docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
+    "docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/medical-patient-host.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
+    "docs/features/adaptive-exercises.json",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/clinical-scenarios.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/haptic.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/motion-compare.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/neuron.json",
+    "docs/features/physical-units.json",
+    "docs/features/progress-replay.json",
+    "docs/features/pulse.json",
+    "docs/features/range-balance.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/tissue-materials.json",
+    "docs/features/tissue.json",
+    "docs/features/virtual-patient.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/medical-patient.md",
+    "docs/medical-patient.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-plugin.md",
+    "docs/medical-soft-body.md",
+    "engine/sim/ScenarioTimeline.cpp",
+    "engine/sim/TimelinePrefix.h",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tests/modeling/patient.cpp",
     "tools/medical-sdk/Patient.cpp",
-    "apps/studio-web/src/medical-sdk/PatientLab.tsx"
+    "tools/medical-sdk/Patient.h",
+    "tools/medical-sdk/PatientFields.h",
+    "tools/medical-sdk/PatientSignals.cpp",
+    "tools/medical-sdk/catalog.json",
+    "tools/medical-sdk/package.py"
   ],
   "traits": {
     "editable": true,
@@ -15,94 +85,164 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "virtual-patient in Virtual Patient. Fictional case, recorded inputs and scoring.",
+      "evidence": [
+        "tools/medical-sdk/Patient.h",
+        "tools/medical-sdk/Patient.cpp",
+        "tools/medical-sdk/PatientSignals.cpp",
+        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "apps/studio-web/src/medical-sdk/PatientView.tsx"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editor projections reuse Narrative, Timeline, VITAL, atlas and Lip Sync. No independent scene state.",
+      "evidence": [
+        "tools/medical-sdk/Patient.h",
+        "tools/medical-sdk/Patient.cpp",
+        "tools/medical-sdk/PatientSignals.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Case validation, simulation and branch replay.",
+      "evidence": [
+        "tools/medical-sdk/Patient.h",
+        "tools/medical-sdk/Patient.cpp",
+        "tools/medical-sdk/PatientSignals.cpp",
+        "engine/sim/TimelinePrefix.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling workflow describes data and limitations.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-patient-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing preview operation accepts patient documents.",
+      "evidence": [
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/medical-patient-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Clinical Workspace in the optional Modeling panel.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+        "apps/studio-web/tests/patientLab.tsx",
+        "docs/evidence/medical-patient-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Case authoring, recorded inputs, network delays and replay.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+        "docs/evidence/medical-patient-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local JSON document, PCM recording, replay and undo/redo.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+        "apps/studio-web/tests/patientLab.tsx",
+        "tools/medical-sdk/Patient.cpp",
+        "tests/modeling/patient.cpp",
+        "docs/evidence/medical-patient-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared GraphCanvas edits question edges and native Narrative validates decisions.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/CaseEditor.tsx",
+        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
+        "apps/studio-web/tests/patientLab.tsx"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded interview, recorded input and timed headless run.",
+      "evidence": [
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-host.txt",
+        "tools/medical-sdk/Patient.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 plugin, WKWebView and Chrome. Other platforms unverified.",
+      "evidence": [
+        "docs/evidence/medical-patient-host.txt",
+        "docs/evidence/medical-patient-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional CMake targets with existing native and Studio owners.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/medical-sdk/Patient.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deterministic replay and MCP checks.",
+      "evidence": [
+        "tests/modeling/patient.cpp",
+        "docs/evidence/medical-patient-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Virtual source and sample input.",
+      "evidence": [
+        "docs/medical-patient.md",
+        "docs/handoff/studio-html5/medical-patient.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment.",
+      "evidence": [
+        "tests/modeling/patient.cpp",
+        "apps/studio-web/tests/patientLab.tsx",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, changed paths, results, limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/medical-patient.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Input schema, panel controls and acceptance limits.",
+      "evidence": [
+        "docs/medical-patient.md",
+        "docs/handoff/studio-html5/medical-patient.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Verify after implementing all four Virtual Patient capabilities.",
-      "evidence": []
+      "status": "pass",
+      "note": "Localized plugin catalog and real plugin captures. Site deployment belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-medical-patient.json",
+        "docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
@@ -119,5 +259,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/medical-patient-mac.json"
+  ]
 }
