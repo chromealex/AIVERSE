@@ -5,8 +5,13 @@
   "changed_paths": [
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
+    "demos/construction-preview/README.md",
+    "demos/construction-preview/game.json",
+    "demos/construction-preview/garden.json",
+    "demos/construction-preview/rules.json",
     "docs/agent-handoffs/construction-shared-preview-initial.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg",
     "docs/devlog/systems.json",
     "docs/gameplay-packages.md",
     "engine/game/GameCore.cpp",
@@ -25,74 +30,100 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Cursor, overlay, preview model and placement click all query the same centre and validity.",
+      "evidence": [
+        "apps/client/GameClient.cpp",
+        "engine/game/GameCore.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "MapGrid remains the authority. The engine and the native construction package now share one grid header.",
+      "evidence": [
+        "engine/gameplay/ConstructionGrid.h",
+        "engine/game/MapGrid.cpp",
+        "libraries/include/aiverselib/gameplay/Construction.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Grid placement, floor conversion, checking and GameCore footprint API retain their signatures.",
+      "evidence": [
+        "engine/gameplay/ConstructionGrid.h",
+        "engine/game/GameCore.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The construction recipe describes the host adapter.",
+      "evidence": [
+        "skills/gameplay/aiverse-construction/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change aligns existing in-game pointer and command paths. It adds no authored property, tool or asset type.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change aligns existing in-game pointer and command paths. It adds no authored property, tool or asset type.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change aligns existing in-game pointer and command paths. It adds no authored property, tool or asset type.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new state. Continue to submit the existing command with fixed coordinates and validate again on execution.",
+      "evidence": [
+        "apps/client/GameClient.cpp",
+        "engine/game/Units.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This change aligns existing in-game pointer and command paths. It adds no authored property, tool or asset type.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The placement scan short circuits, uses no per-cell allocation and keeps constant storage even for padded regions.",
+      "evidence": [
+        "engine/game/MapGrid.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compiled the client adapter and captured a Metal preview on macOS. No Windows or mobile capture.",
+      "evidence": [
+        "docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The package lists the shared engine header as a dependency.",
+      "evidence": [
+        "libraries/catalog.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A real map fixture exercises both footprint sizes and a command invalidated after preview.",
+      "evidence": [
+        "tests/tests.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Small native project with a builder, two buildings, a pond and occupied cells.",
+      "evidence": [
+        "demos/construction-preview/README.md",
+        "demos/construction-preview/garden.json"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -105,9 +136,11 @@
       "evidence": []
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Explains the cell centre and placement recheck.",
+      "evidence": [
+        "docs/gameplay-packages.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -116,7 +149,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-construction"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

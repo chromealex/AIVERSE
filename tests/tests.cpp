@@ -259,6 +259,103 @@ TEST(aiverse_train_and_gather) {
     CHECK(gs.players[1].stock[size_t(gold)] > before - Fixed::fromInt(75)); // gathered more than the peasant cost
 }
 
+TEST(construction_shared_grid_preview) {
+    game::UnitType type;
+    type.footprintW = 2;
+    type.footprintH = 3;
+    for (int i = -3; i <= 3; ++i) {
+        for (int delta : {-1, 0, 1}) {
+            const auto edge = Fixed::fromInt(i);
+            const Vec3 cursor{edge + Fixed::fromRaw(Fixed::kOne / 2 + delta), {}, edge + Fixed::fromRaw(delta)};
+            const auto snapped = game::GameCore::snapToFootprint(type, cursor);
+            CHECK(snapped.x == Fixed::fromInt(i + (delta >= 0)));
+            CHECK(snapped.z == edge + Fixed::fromRaw(delta < 0 ? -Fixed::kOne / 2 : Fixed::kOne / 2));
+            int x, y;
+            game::GameCore::footprintAt(type, snapped, x, y);
+            CHECK(x == i - (delta < 0) && y == i - 1 - (delta < 0));
+        }
+    }
+    game::MapGrid grid;
+    grid.init(260, 3);
+    CHECK(grid.areaBuildable(0, 0, 260, 3));
+    CHECK(!grid.areaBuildable(-1, 0, 2, 2));
+    CHECK(!grid.areaBuildable(1, 0, 260, 3));
+    CHECK(!grid.areaBuildable(0, 0, 0, 2));
+    grid.level[256] = 1;
+    CHECK(!grid.areaBuildable(0, 0, 260, 1));
+    grid.hf = true;
+    grid.slope.assign(780, 2);
+    grid.buildLimit = 2;
+    CHECK(grid.areaBuildable(0, 0, 260, 3));
+    grid.slope.back() = 3;
+    CHECK(!grid.areaBuildable(0, 0, 260, 3));
+    grid.slope.back() = 0;
+    grid.fieldRes.back() = 0;
+    grid.fieldAmt.back() = Fixed::fromInt(1);
+    CHECK(!grid.areaBuildable(0, 0, 260, 3));
+}
+
+TEST(construction_demo_placement) {
+    const std::string root = std::string(AIVERSE_SOURCE_DIR) + "/demos/construction-preview";
+    for (const auto* id : {"house", "hall"}) {
+        auto sim = makeSim(root, "garden.json", 1);
+        auto& core = mod(*sim);
+        const auto index = uint16_t(core.rules().findType(id));
+        const auto& type = core.rules().types.at(index);
+        auto position = [&](int x, int z) {
+            return core.snapToFootprint(type, {Fixed::fromInt(x), {}, Fixed::fromInt(z)});
+        };
+        CHECK(!core.canPlace(*sim, 1, index, position(6, 6)));
+        CHECK(!core.canPlace(*sim, 1, index, position(16, 8)));
+        const auto centre = position(11, 6);
+        CHECK(core.canPlace(*sim, 1, index, centre));
+        Command order;
+        order.player = 1;
+        order.type = game::kCmdBuild;
+        order.param = index;
+        order.units = {findType(*sim, "builder", 1)};
+        order.point = centre;
+        sim->submit(order);
+        for (int i = 0; i < 300; ++i) sim->step();
+        int placed = 0;
+        sim->world().each<game::Unit, Transform>([&](Entity, game::Unit& u, Transform& tr) {
+            if (u.type == index && tr.pos.x == centre.x && tr.pos.z == centre.z
+                && !(u.flags & game::kUnitUnderConstruction)) ++placed;
+        });
+        CHECK(placed == 1);
+        CHECK(!core.canPlace(*sim, 1, index, centre));
+    }
+}
+
+TEST(construction_recheck_after_preview) {
+    auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
+    auto& core = mod(*sim);
+    const auto farm = uint16_t(core.rules().findType("farm"));
+    const auto& type = core.rules().types[farm];
+    const auto before = sim->checksum();
+    const auto centre = core.snapToFootprint(type, {Fixed::fromInt(16), {}, Fixed::fromInt(30)});
+    CHECK(core.canPlace(*sim, 1, farm, centre));
+    CHECK(before == sim->checksum());
+    Command order;
+    order.player = 1;
+    order.type = game::kCmdBuild;
+    order.param = farm;
+    order.units = {findType(*sim, "peasant", 1)};
+    order.point = centre;
+    sim->submit(order);
+    int x, y;
+    core.footprintAt(type, centre, x, y);
+    auto& grid = core.state(*sim).grid;
+    grid.flags[size_t(grid.index(x, y))] |= game::kCellNoBuild;
+    CHECK(!core.canPlace(*sim, 1, farm, centre));
+    for (int i = 0; i < 800; ++i) sim->step();
+    int placed = 0;
+    sim->world().each<game::Unit, Transform>([&](Entity, game::Unit& u, Transform& tr) {
+        if (u.type == farm && tr.pos.x == centre.x && tr.pos.z == centre.z) ++placed;
+    });
+    CHECK(placed == 0);
+}
+
 TEST(aiverse_build_structure) {
     auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
     Entity worker = findType(*sim, "peasant", 1);

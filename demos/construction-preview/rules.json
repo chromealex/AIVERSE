@@ -1,0 +1,65 @@
+{
+  "ai": {
+    "controller": "scripted"
+  },
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "types": {
+    "builder": {
+      "name": "Builder",
+      "move": {
+        "speed": 4
+      },
+      "sight": 24,
+      "builds": [
+        "house",
+        "hall"
+      ],
+      "health": {
+        "max": 100
+      },
+      "view": {
+        "shape": "worker"
+      }
+    },
+    "house": {
+      "name": "Cottage",
+      "hotkey": "H",
+      "structure": {
+        "footprint": [
+          2,
+          2
+        ]
+      },
+      "cost": {
+        "time": 2
+      },
+      "health": {
+        "max": 100
+      },
+      "view": {
+        "shape": "house"
+      }
+    },
+    "hall": {
+      "name": "Workshop",
+      "hotkey": "K",
+      "structure": {
+        "footprint": [
+          3,
+          2
+        ]
+      },
+      "cost": {
+        "time": 2
+      },
+      "health": {
+        "max": 100
+      },
+      "view": {
+        "shape": "townhall"
+      }
+    }
+  }
+}

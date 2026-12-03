@@ -1,0 +1,22 @@
+{
+  "id": "org.aiverse.demos.construction",
+  "name": "Construction grid",
+  "module": "game",
+  "version": "1.0",
+  "rules": "rules.json",
+  "sourceLanguage": "en",
+  "languages": [
+    "en"
+  ],
+  "maps": [
+    {
+      "file": "garden.json",
+      "title": "Garden"
+    }
+  ],
+  "selectionShortcut": {
+    "type": "builder",
+    "label": "Select builder",
+    "hotkey": "F6"
+  }
+}
