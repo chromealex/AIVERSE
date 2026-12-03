@@ -1059,7 +1059,7 @@ void main() {
     }
     float shoreCoverage=1.0;
     float contactFoam=0.0;
-    bool opticsResolved=false;
+    float opticsWeight=0.0;
 #if AIVERSE_NEREID_DIAGNOSTIC == 4
     float diagnosticTransmission=-1.0;
 #endif
@@ -1144,8 +1144,9 @@ void main() {
                         // Adding it again through ordinary alpha makes deep water look dry.
                         float fresnel=(0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0))*
                             clamp(u_params.y,0.0,1.0)*clamp(albedo.a,0.0,1.0);
-                        outc = mix(absorbed,outc,fresnel);
-                        opticsResolved=true;
+                        // Fade refraction before far depth loses precision.
+                        opticsWeight=1.0-smoothstep(0.99965,0.9999,sampledDepth);
+                        outc=mix(outc,absorbed,opticsWeight*(1.0-fresnel));
                     }
                 }
             }
@@ -1172,16 +1173,16 @@ void main() {
     if(u_params.x < -0.5){ vec3 diagnostic=diagnosticTransmission<0.0?vec3(0,0,1):vec3(diagnosticTransmission); o_color=vec4(diagnostic,1.0); return; }
 #endif
 #if AIVERSE_NEREID_DIAGNOSTIC == 5
-    if(u_params.x < -0.5){ vec3 diagnostic=vec3((opticsResolved?1.0:albedo.a)*shoreCoverage); o_color=vec4(diagnostic,1.0); return; }
+    if(u_params.x < -0.5){ vec3 diagnostic=vec3(mix(albedo.a,1.0,opticsWeight)*shoreCoverage); o_color=vec4(diagnostic,1.0); return; }
 #endif
     // NEREID optics replace the fogged surface colour with depth tint,
     // refraction, reflection and foam: fog the final water colour once more
     // so distant water fades into the haze like the terrain around it.
-    if (opticsResolved) {
+    if (opticsWeight>0.0) {
         float waterFog = 1.0 - exp(-dist * u_fog.w);
-        outc = mix(outc, rtsEncodeScene(rtsToneScene(rtsDecodeScene(u_fog.rgb), u_skyColor.w > 0.5)), waterFog);
+        outc = mix(outc, rtsEncodeScene(rtsToneScene(rtsDecodeScene(u_fog.rgb), u_skyColor.w > 0.5)), waterFog*opticsWeight);
     }
-    o_color = vec4(outc, (opticsResolved?1.0:albedo.a)*shoreCoverage);
+    o_color = vec4(outc, mix(albedo.a,1.0,opticsWeight)*shoreCoverage);
 }
 )";
 
@@ -1377,7 +1378,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     // u.color.rgb = absorption(m^-1), foam depth(m), depth tint strength.
     float shoreCoverage=1.0;
     float contactFoam=0.0;
-    bool opticsResolved=false;
+    float opticsWeight=0.0;
 #if AIVERSE_NEREID_DIAGNOSTIC == 4
     float diagnosticTransmission=-1.0;
 #endif
@@ -1457,8 +1458,9 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         // Adding it again through ordinary alpha makes deep water look dry.
                         float fresnel=(0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0))*
                             clamp(u.params.y,0.0,1.0)*clamp(albedo.a,0.0,1.0);
-                        outc = mix(absorbed,outc,fresnel);
-                        opticsResolved=true;
+                        // Fade refraction before far depth loses precision.
+                        opticsWeight=1.0-smoothstep(0.99965,0.9999,sampledDepth);
+                        outc=mix(outc,absorbed,opticsWeight*(1.0-fresnel));
 
                     }
                 }
@@ -1486,14 +1488,14 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     if(u.params.x < -0.5){ float3 diagnostic=diagnosticTransmission<0.0?float3(0,0,1):float3(diagnosticTransmission); return float4(diagnostic,1.0); }
 #endif
 #if AIVERSE_NEREID_DIAGNOSTIC == 5
-    if(u.params.x < -0.5){ float3 diagnostic=float3((opticsResolved?1.0:albedo.a)*shoreCoverage); return float4(diagnostic,1.0); }
+    if(u.params.x < -0.5){ float3 diagnostic=float3(mix(albedo.a,1.0,opticsWeight)*shoreCoverage); return float4(diagnostic,1.0); }
 #endif
     // NEREID optics replace the fogged surface colour: fog the result too.
-    if (opticsResolved) {
+    if (opticsWeight>0.0) {
         float waterFog = 1.0 - exp(-dist * f.fog.w);
-        outc = mix(outc, rtsEncodeScene(rtsToneScene(rtsDecodeScene(f.fog.rgb), f.skyColor.w > 0.5)), waterFog);
+        outc = mix(outc, rtsEncodeScene(rtsToneScene(rtsDecodeScene(f.fog.rgb), f.skyColor.w > 0.5)), waterFog*opticsWeight);
     }
-    return float4(outc, (opticsResolved?1.0:albedo.a)*shoreCoverage);
+    return float4(outc, mix(albedo.a,1.0,opticsWeight)*shoreCoverage);
 }
 )";
 

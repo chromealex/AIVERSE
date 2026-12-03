@@ -3,6 +3,9 @@
   "id": "museum-macro",
   "owner": "render",
   "changed_paths": [
+    "engine/world/TerraWeaveArborMesh.h",
+    "engine/render/Shaders.h",
+    "tools/renderbench/museum_meadow.py",
     "engine/render/Renderer3DModels.cpp",
     "engine/render/Prisma.cpp",
     "engine/render/PrismaShaders.h",

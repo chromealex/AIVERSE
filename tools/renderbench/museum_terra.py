@@ -86,7 +86,10 @@ def main():
                                          ageTicks=55, authoredAgeTicks=55,
                                          growthFoliageMaterial=f"Terra_{species}_Sprays")
         offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
+        from museum_meadow import PROTOTYPES, bind_field
         for g in grass:
+            if g in PROTOTYPES:
+                continue
             models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
     else:
         print("museum: no TerraWeave export (scene/terra): the atrium opens without the tree and grass")
@@ -95,6 +98,11 @@ def main():
     bind_scene(Path(scene), s, assets)
     if os.path.isdir(root) and grass:
         bind_planter_details(Path(scene), s, assets)
+    if "streaming" in s:
+        cells = s["streaming"].get("cells", [])
+        cells[:] = [c for c in cells if c["id"] != "coast-field"]
+    if os.path.isdir(root) and "terra" in s and all(name in grass for name in PROTOTYPES):
+        bind_field(Path(scene), s)
     walk = s.setdefault("walk", {})
     # --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
     if args.time_of_day:

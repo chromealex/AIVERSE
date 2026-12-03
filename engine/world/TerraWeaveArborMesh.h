@@ -620,12 +620,12 @@ inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
             const V3 axis=normalize(delta), side=normalize(cross(axis,{0,1,0}));
             const uint64_t h=detail::mix64(tree.seed ^ uint64_t(b.y0)*7919 ^ uint64_t(b.x1)*104729);
             if(h%1000>=settings.leafCoveragePermille)continue;
-            if(settings.compactConifer&&settings.sprayPairs==1) {
-                // Far detail represents a whole foliated bough, not two tiny
-                // shoots. Keep projected cover while reducing needle geometry.
+            if(settings.compactConifer) {
+                // Keep the continuous inner bough across tiers. Near sprays
+                // break up its silhouette without leaving a gap near the trunk.
                 const V3 anchor=settings.organicBranches?curveSample(curves[bi],0):start;
                 const V3 forward=normalize(axis+V3{0,-settings.sprayDroop*.12f,0});
-                const float length=len+65.f,width=std::clamp(len*.48f+65.f,70.f,240.f);
+                const float length=len+65.f,width=std::clamp(len*.58f+78.f,74.f,270.f);
                 for(uint32_t plane=0;plane<2;++plane) {
                     const V3 across=plane?normalize(cross(forward,side)):normalize(side+V3{0,.25f,0});
                     const V3 normal=normalize(cross(across,forward));
@@ -639,17 +639,24 @@ inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
                     addTriangle(out,base,base+1,base+2);addTriangle(out,base,base+2,base+3);
                     if(settings.doubleSidedLeaves){addTriangle(out,base+2,base+1,base);addTriangle(out,base+3,base+2,base);}
                 }
-                continue;
+                if(settings.sprayPairs==1)continue;
             }
             for(uint32_t j=0;j<settings.sprayPairs;++j) {
-                const float t=settings.sprayPairs==1?.86f:settings.compactConifer&&settings.sprayPairs==3?.18f+.70f*float(j)/2.f:.20f+.78f*float(j)/float(settings.sprayPairs-1);
+                const float along=settings.sprayPairs>1?float(j)/float(settings.sprayPairs-1):0.f;
+                const float t=settings.sprayPairs==1?.86f:!settings.compactConifer?.20f+.78f*along:
+                    settings.sprayPairs==3?.10f+.67f*along:.12f+.70f*along;
                 const V3 anchor=settings.organicBranches?curveSample(curves[bi],t):start+delta*t+V3{0,-len*.12f*std::sin(kTau*.5f*t),0};
                 const V3 localAxis=settings.organicBranches?curveTangent(curves[bi],t):axis;
                 const V3 localSide=settings.organicBranches?normalize(cross(localAxis,{0,1,0})):side;
                 for(int sign : {-1,1}) {
                     const uint64_t leafHash=detail::mix64(h+j*97+uint64_t(sign+1));
-                    const float length=(settings.compactConifer?
-                        std::clamp(len*(.38f-.14f*t),std::clamp((float(tree.heightCm)-anchor.y)*.25f,22.f,65.f),145.f)*(settings.sprayPairs==1?1.25f:1.f):std::clamp(len*(.60f-.30f*t),30.f,170.f))*(settings.compactConifer&&settings.sprayPairs==3?1.20f:1.f);
+                    // Cover the space between whorls, including the short upper boughs.
+                    // The high tier adds sprays, but must retain the medium silhouette.
+                    const float crownDepth=std::max(0.f,float(tree.heightCm)-anchor.y);
+                    const float reach=std::clamp(crownDepth*.34f+42.f,48.f,128.f);
+                    const float length=settings.compactConifer?
+                        std::clamp(len*(.69f-.33f*t),reach,220.f)*(1.1f-.27f*t):
+                        std::clamp(len*(.60f-.30f*t),30.f,170.f);
                     const V3 forward=normalize(localAxis*.70f+localSide*(float(sign)*.72f)+V3{0,-settings.sprayDroop,0});
                     // Tilt breaks the paper-flat horizontal shelf silhouette.
                     const float tilt=float(int((leafHash>>8)%101)-50)*.020f;
@@ -657,7 +664,7 @@ inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
                     for(uint32_t plane=0;plane<settings.leafPlanes;++plane){
                     const V3 across=plane==0?baseAcross:normalize(baseAcross*.38f+cross(forward,baseAcross)*.92f);
                     const V3 normal=normalize(cross(across,forward));
-                    const float width=length*(.62f+.12f*float(leafHash%101)/100.f)*(settings.compactConifer&&settings.sprayPairs==3?1.35f:1.f);
+                    const float width=length*(.62f+.12f*float(leafHash%101)/100.f)*(settings.compactConifer?1.55f:1.f);
                     const uint32_t base=uint32_t(out.vertices.size());
                     const uint32_t cell=uint32_t((leafHash>>20)%4);
                     const float u=float(cell%2)*.5f, v=float(cell/2)*.5f;

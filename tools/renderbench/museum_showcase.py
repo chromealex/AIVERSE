@@ -586,12 +586,24 @@ def terra_ground_material():
 SEA_LEVEL = -3.5
 
 
+OCEAN_FAR = 24000
+
+
+def ocean_floor():
+    # The physical sky replaces pixels without opaque depth. Continue the
+    # submerged terrain under the ocean beyond the last detailed island tile.
+    floor = A.Tris()
+    r, y = OCEAN_FAR * 1.1, -44.0
+    floor.quad((-r, y, -r), (-r, y, r), (r, y, r), (r, y, -r), (0, 1, 0))
+    return floor
+
+
 def ocean_recipe():
     return {"surfaces": [{
         "id": 1, "kind": "ocean", "shape": "infinite", "surfaceY": SEA_LEVEL, "bottomY": -200,
-        "oceanLod": "rings", "oceanPatchRadius": 6000, "oceanInnerCell": 4, "oceanInnerCells": 16,
+        "oceanLod": "rings", "oceanPatchRadius": OCEAN_FAR, "oceanInnerCell": 4, "oceanInnerCells": 16,
         "lod": "medium", "rippleTileGrid": 4,
-        "style": {"deepColor": [0.025, 0.24, 0.34], "absorption": 0.35, "depthTint": 0.8, "opacity": 0.94}
+        "style": {"deepColor": [0.025, 0.24, 0.34], "absorption": 0.065, "depthTint": 0.85, "opacity": 0.98}
     }]}
 
 
@@ -609,7 +621,7 @@ def terra_recipe():
                       "morphology": "cragged_massif" if height > 130 else "ridged_massif"})
     species = [{"id": 1, "preset": "oak", "weight": 3}, {"id": 2, "preset": "birch", "weight": 3},
                {"id": 3, "preset": "maple", "weight": 2}, {"id": 4, "preset": "pine", "weight": 2},
-               {"id": 5, "preset": "spruce", "weight": 1}]
+               {"id": 5, "preset": "fir", "weight": 1}]
     for sp in species:
         sp["biomeMask"] = 0b0111110          # every land biome but Alpine: bare rock and snow above the tree line
         sp["maxSlopePermille"] = 700
@@ -662,7 +674,7 @@ def build(with_strata=True):
             "scuff": lambda: s.mat("WearScuff", (1, 1, 1), 0, 0.7, albedo=scuff, blend=True),
             "walkway": lambda: s.mat("WearWalkway", (1, 1, 1), 0, 0.7, albedo=walkway, blend=True),
             "frame": lambda: s.mat("DoorFrame", (0.11, 0.105, 0.1), 0.6, 0.38),
-            "meadow": lambda: s.mat("Meadow", (0.42, 0.5, 0.3), 0, 0.95, albedo=grass_tex),
+            "meadow": lambda: s.mat("Meadow", (0.25, 0.37, 0.17), 0, 0.95, albedo=grass_tex),
             "roof": lambda: s.mat("RoofConcrete", (1, 1, 1), 0, 1, albedo=roof_tex[0], ormt=roof_tex[1], normal=roof_tex[2], nscale=1.0),
             "paving": lambda: s.mat("Paving", (1, 1, 1), 0, 0.8, albedo=paving, normal=paving_n, nscale=0.7),
             "switch": lambda: s.mat("SwitchPlate", (0.86, 0.85, 0.82), 0, 0.35),
@@ -1193,6 +1205,7 @@ def build(with_strata=True):
     plaza, meadow = A.landscape()
     land.add("Plaza", plaza, M(land, "paving"))
     land.add("Meadow", meadow, M(land, "meadow"))
+    land.add("OceanFloor", ocean_floor(), land.mat("Seabed", (.01, .09, .12), 0, 1))
     land.write(OUT / "landscape.gltf")
     write_terra_near_ground(OUT / "terra-near.bin")
 
@@ -1250,6 +1263,8 @@ def ground_snapshot():
         {"preset": "meadowFine", "weightPermille": 300, "halfWidthMm": 9, "basalLeaves": 1},
         {"preset": "sedge", "weightPermille": 80, "halfWidthMm": 12, "basalLeaves": 1},
     ]}
+    from museum_meadow import field_patches
+    patches.extend(field_patches())
     return {"originXcm": origin, "originZcm": origin, "stepCm": step, "columns": cols, "rows": cols,
             "heightCm": heights, "coverPermille": cover, "patches": patches, "meadow": meadow}
 
@@ -1311,11 +1326,11 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
-        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 2200,
+        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": OCEAN_FAR,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
         "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
-        "fogDensity": 0.00010, "fogColor": [0.74, 0.8, 0.88],
+        "fogDensity": 0.00020, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
