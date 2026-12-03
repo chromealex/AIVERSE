@@ -1,0 +1,35 @@
+    иконки web + PWA manifest + заставка: 10 файл(ов)
+    Готово: /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish299/web  (проверка: python3 -m http.server -d '/Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish299/web')
+    размер: web: web — 22.1 MB
+
+Сборка завершена.
+04cc5fa4ce2451d3ccae881f4ed8f33fe313b3233cb1c2609b2f9ae26b6e9e62  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish299/web/index.wasm
+cb9acf76cfa09df525720e82f92ff9988c4b9c0ae31cd88b16f426431ef9e361  /Volumes/KINGSTON/AIVERSE-builds/aiv292/skirmish299/web/index.js
+check299
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 425.9 ms (5 types)
+[loading] first map frame in 3223.6 ms
+cold {"draws":388,"terrain":24,"tiers":{"1":24},"lost":0,"restored":0,"w":1558,"h":720} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 456.8 ms (5 types)
+restore {"draws":4197,"terrain":380,"tiers":{"1":380},"lost":1,"restored":1,"w":1558,"h":720} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 255.4 ms (5 types)
+[loading] first map frame in 1076.6 ms
+repeat {"draws":254,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":1558,"h":720} 2
+desktop299
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 429.2 ms (5 types)
+[loading] first map frame in 1650.8 ms
+cold {"draws":396,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 449.8 ms (5 types)
+restore {"draws":954,"terrain":52,"tiers":{"1":52},"lost":1,"restored":1,"w":844,"h":390} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 257.5 ms (5 types)
+[loading] first map frame in 1072.1 ms
+repeat {"draws":304,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 2
