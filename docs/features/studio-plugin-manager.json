@@ -28,6 +28,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
     "docs/evidence/studio-plugin-manager-host.txt",
     "docs/evidence/studio-plugin-manager-mac.json",
     "docs/evidence/studio-plugin-manager-mac.log.txt",
@@ -204,14 +206,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS.",
+      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS.",
       "evidence": [
         "tests/studio_plugin_manager.py",
         "apps/studio-web/tests/pluginManager.tsx",
         "tests/studio_plugin_site.py",
         "docs/evidence/studio-plugin-manager-mac.log.txt",
         "docs/evidence/studio-plugin-manager-host.txt",
-        "docs/evidence/medical-motion-mac.log.txt"
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt"
       ]
     },
     "handoff": {
@@ -255,6 +258,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-motion-mac.json"
+    "docs/evidence/medical-rehab-mac.json"
   ]
 }

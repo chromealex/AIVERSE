@@ -14,6 +14,8 @@
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/physical-units-mac.json",
@@ -138,7 +140,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS.",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS.",
       "evidence": [
         "tests/physical_units_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -150,7 +152,8 @@
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
         "docs/evidence/medical-plugin-mac.log.txt",
         "docs/evidence/studio-plugin-manager-mac.log.txt",
-        "docs/evidence/medical-motion-mac.log.txt"
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt"
       ]
     },
     "handoff": {
@@ -184,6 +187,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/medical-motion-mac.json"
+    "docs/evidence/medical-rehab-mac.json"
   ]
 }

@@ -32,6 +32,8 @@
     "docs/evidence/medical-motion-mac.log.txt",
     "docs/evidence/medical-plugin-mac.json",
     "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
     "docs/evidence/medical-viewer-host.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
@@ -210,7 +212,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/medical-viewer-mac.log.txt",
@@ -221,7 +223,8 @@
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
         "docs/evidence/medical-plugin-mac.log.txt",
         "docs/evidence/studio-plugin-manager-mac.log.txt",
-        "docs/evidence/medical-motion-mac.log.txt"
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt"
       ]
     },
     "handoff": {
@@ -269,6 +272,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-motion-mac.json"
+    "docs/evidence/medical-rehab-mac.json"
   ]
 }

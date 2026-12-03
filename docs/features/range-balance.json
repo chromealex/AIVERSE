@@ -3,9 +3,64 @@
   "id": "range-balance",
   "owner": "vivid",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/studio-web/src/medical-sdk/RehabLab.css",
+    "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+    "apps/studio-web/src/medical-sdk/entry.tsx",
+    "apps/studio-web/tests/rehabLab.tsx",
+    "docs/agent-handoffs/medical-rehab.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-vivid-medical-rehab.json",
+    "docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
+    "docs/devlog/media/2026-12-03-vivid-medical-rehab/elapsed.png",
+    "docs/devlog/media/2026-12-03-vivid-medical-rehab/exercise.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/medical-rehab-host.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/features/adaptive-exercises.json",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/motion-compare.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/physical-units.json",
+    "docs/features/progress-replay.json",
+    "docs/features/range-balance.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/medical-rehab.md",
+    "docs/medical-rehab.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-plugin.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tests/modeling/medical_motion.cpp",
     "tools/medical-sdk/Rehab.cpp",
     "tools/medical-sdk/Rehab.h",
-    "apps/studio-web/src/medical-sdk/RehabLab.tsx"
+    "tools/medical-sdk/catalog.json",
+    "tools/medical-sdk/package.py"
   ],
   "traits": {
     "editable": true,
@@ -15,94 +70,162 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "range-balance in the optional recorded-session workflow. Physical instruments unverified.",
+      "evidence": [
+        "tools/medical-sdk/Rehab.h",
+        "tools/medical-sdk/Rehab.cpp",
+        "tools/medical-sdk/Motion.cpp",
+        "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+        "docs/evidence/medical-rehab-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two recordings share Motion Lab analysis, timeline annotations and Studio GraphCanvas. No new simulation authority.",
+      "evidence": [
+        "tools/medical-sdk/Rehab.h",
+        "tools/medical-sdk/Rehab.cpp",
+        "tools/medical-sdk/Motion.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Validate workbooks and evaluate the aligned replay and exercise.",
+      "evidence": [
+        "tools/medical-sdk/Rehab.h",
+        "tools/medical-sdk/Rehab.cpp",
+        "tools/medical-sdk/Motion.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling workflow describes data and limitations.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-rehab-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing preview operation accepts rehab workbooks.",
+      "evidence": [
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/medical-rehab-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Clinical Workspace in the optional Modeling panel.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+        "apps/studio-web/tests/rehabLab.tsx",
+        "docs/evidence/medical-rehab-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Select recordings, time alignment, joint, exercise steps and annotations.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+        "docs/evidence/medical-rehab-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local JSON workbook export, history, notes and undo/redo.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+        "apps/studio-web/tests/rehabLab.tsx",
+        "tools/medical-sdk/Rehab.cpp",
+        "tests/modeling/medical_motion.cpp",
+        "docs/evidence/medical-rehab-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared GraphCanvas projects a constrained sequence with editable steps and native validation.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/RehabLab.tsx",
+        "tools/medical-sdk/Rehab.cpp",
+        "apps/studio-web/tests/rehabLab.tsx"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded workbooks and timed native replay. No hardware latency claim.",
+      "evidence": [
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-rehab-host.txt",
+        "tools/medical-sdk/Rehab.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 plugin, WKWebView and Chrome. No physical device validation.",
+      "evidence": [
+        "docs/evidence/medical-rehab-host.txt",
+        "docs/evidence/medical-rehab-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional CMake targets with existing native and Studio owners.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/medical-sdk/Rehab.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deterministic replay and MCP checks.",
+      "evidence": [
+        "tests/modeling/medical_motion.cpp",
+        "docs/evidence/medical-rehab-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Virtual source and sample input.",
+      "evidence": [
+        "docs/medical-rehab.md",
+        "docs/handoff/studio-html5/medical-rehab.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Paired cursor, range, symmetry, strict limits, dropout, exercise graph, save and reload.",
+      "evidence": [
+        "tests/modeling/medical_motion.cpp",
+        "apps/studio-web/tests/rehabLab.tsx",
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-rehab-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, changed paths, results, limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/medical-rehab.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Input schema, panel controls and acceptance limits.",
+      "evidence": [
+        "docs/medical-rehab.md",
+        "docs/handoff/studio-html5/medical-rehab.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Verification after all four rehabilitation features are implemented.",
-      "evidence": []
+      "status": "pass",
+      "note": "Localized plugin catalog and real plugin captures. Site deployment belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-medical-rehab.json",
+        "docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
@@ -119,5 +242,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/medical-rehab-mac.json"
+  ]
 }

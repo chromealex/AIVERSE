@@ -23,6 +23,8 @@
     "docs/evidence/medical-motion-host.txt",
     "docs/evidence/medical-motion-mac.json",
     "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
     "docs/features/annotate.json",
@@ -197,12 +199,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation.",
+      "note": "Replay, loss, calibration, mirror, kinetics, sync and installation. Rechecked with Rehab Lab on macOS.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/motionLab.tsx",
         "docs/evidence/medical-motion-mac.log.txt",
-        "docs/evidence/medical-motion-host.txt"
+        "docs/evidence/medical-motion-host.txt",
+        "docs/evidence/medical-rehab-mac.log.txt"
       ]
     },
     "handoff": {
@@ -245,6 +248,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-motion-mac.json"
+    "docs/evidence/medical-rehab-mac.json"
   ]
 }
