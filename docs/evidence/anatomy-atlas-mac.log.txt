@@ -1,0 +1,341 @@
+PASS WKWebView StudioSession discovery, ANIMA, pose, VITAL, exam, undo/redo, reopen, spacing {"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4}
+2026-12-03 macOS 15.6 arm64 Apple M3 Ultra, development WKWebView, isolated Studio project
+Standalone window control exclusion checked for every header child, including at 356, 360 and 361 CSS px.
+XR hardware NOT RUN. xcrun devicectl list devices found 0 Vision Pro entries.
+adb devices -l returned 0 devices. system_profiler SPUSBDataType found 0 matching XR devices.
+Chrome via native stdio MCP, exerciseAtlas score 3/3, 10 widths, 17 controls, min 8 px.
+aiverse_anatomy_test
+Anatomy localization, links, hidden measurements and LOD identity passed
+        4.16 real         1.65 user         0.07 sys
+           244744192  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               14419  page reclaims
+                 820  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                2497  involuntary context switches
+         19976628542  instructions retired
+          5866253088  cycles elapsed
+           152095936  peak memory footprint
+aiverse_anatomy_rig_test
+MotionWeave pose, VIVID proportions, breathing and bilateral bindings passed
+        2.49 real         0.68 user         0.03 sys
+            94666752  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                5132  page reclaims
+                 881  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                1853  involuntary context switches
+          7347622128  instructions retired
+          2337145023  cycles elapsed
+            60771264  peak memory footprint
+aiverse_vital_test
+VITAL timed responses, random seek and recording replay passed
+        0.06 real         0.03 user         0.00 sys
+             6733824  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 552  page reclaims
+                  94  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 123  involuntary context switches
+           414889396  instructions retired
+           139486650  cycles elapsed
+             2442176  peak memory footprint
+aiverse_anatomy_atlas_test
+Reopened exam, score recomputation and synthetic stereo rays passed. No hardware submission.
+        0.75 real         0.48 user         0.03 sys
+            88195072  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4727  page reclaims
+                 892  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 823  involuntary context switches
+          5364222492  instructions retired
+          1706120687  cycles elapsed
+            63261568  peak memory footprint
+PASS WKWebView StudioSession discovery, GPU parity, mask, undo/redo, NIfTI, comparison, reopen, spacing {"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}
+aiverse_volume_test
+Verified volume formats, block edges, LODs, series, cache eviction and corrupted data
+        0.16 real         0.14 user         0.00 sys
+            14630912  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1065  page reclaims
+                  61  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 100  involuntary context switches
+          1960393682  instructions retired
+           530281840  cycles elapsed
+             9422400  peak memory footprint
+aiverse_volume_renderer_test
+Volume projection, linked physical cursor, mesh depth, interpolation and overlays passed
+        0.47 real         0.08 user         0.00 sys
+             5881856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 593  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 104  involuntary context switches
+           936963855  instructions retired
+           306567149  cycles elapsed
+             2065408  peak memory footprint
+aiverse_medical_import_test
+DICOM grouping, signed samples, rejected stacks and NIfTI geometry passed
+        0.25 real         0.01 user         0.00 sys
+             5619712  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 579  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  10  involuntary context switches
+           134227266  instructions retired
+            45620266  cycles elapsed
+             1753920  peak memory footprint
+aiverse_volume_segmentation_test
+Mask edit, history, surface, calibrated export and suggestion review passed
+        0.26 real         0.01 user         0.01 sys
+             5718016  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 583  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 216  involuntary context switches
+           146974830  instructions retired
+            77005386  cycles elapsed
+             1753920  peak memory footprint
+aiverse_volume_registration_test
+Translation, rotation, pivot, residuals and ambiguous registration passed
+        0.24 real         0.00 user         0.00 sys
+             5537792  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 572  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  24  involuntary context switches
+           126993605  instructions retired
+            44783932  cycles elapsed
+             1770368  peak memory footprint
+aiverse_volume_comparison_test
+Chronology, common support, size, localized change and quantitative export passed
+        0.25 real         0.01 user         0.00 sys
+             5685248  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 581  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  25  involuntary context switches
+           131102380  instructions retired
+            49806410  cycles elapsed
+             1753920  peak memory footprint
+PASS WKWebView StudioSession discovery, branch divergence, step, bookmark, export, rewind, restore, event [{"width":240,"count":24,"min":8},{"width":300,"count":24,"min":8},{"width":360,"count":24,"min":8},{"width":670,"count":24,"min":8},{"width":671,"count":24,"min":8},{"width":920,"count":24,"min":8},{"width":1400,"count":24,"min":8}]
+Timeline checkpoint, replay, isolation, clock, archive and journal passed
+        0.04 real         0.01 user         0.00 sys
+             3096576  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 320  page reclaims
+                  86  page faults
+                   0  swaps
+                   0  block input operations
+                   2  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 111  involuntary context switches
+           167327107  instructions retired
+            70391553  cycles elapsed
+             1508160  peak memory footprint
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"width":1432,"count":33,"min":8},"series":{"width":1440,"count":7,"min":8}}
+Inspector dimensions, topology, clipping, shell restoration and pose anchors passed
+        0.40 real         0.15 user         0.00 sys
+            30228480  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2085  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  70  involuntary context switches
+          1789367453  instructions retired
+           542774787  cycles elapsed
+            18810496  peak memory footprint
+registered=500, required_families=18
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: anatomy_atlas_preview, medical_viewer_preview, modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview, scenario_timeline_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "not_run", "id": "atlas", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+AIVERSE tests | commit=7ca080dc8 | build=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug | report=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-150610-48230
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug --build-config Debug --no-tests=error --output-on-failure --parallel 2 --output-junit /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-150610-48230/ctest.xml -R \^\(anatomy_catalog\|anatomy_rig\|anatomy_vital\|anatomy_atlas\|anatomy_atlas_mcp\|volume_blocks\|volume_renderer\|medical_import\|volume_segmentation\|volume_registration\|volume_comparison\|medical_viewer_mcp\|scenario_timeline\|scenario_timeline_mcp\|ecs_native_persistence_test\|physical_units\|coordinate_frames\|time_series\|time_series_mcp\|studio_session\|model_inspector\|model_inspector_mcp\|modeling_authoring\)\$
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+Test project /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+      Start 649: studio_session
+      Start 300: model_inspector_mcp
+ 1/23 Test #300: model_inspector_mcp ..............   Passed    4.19 sec
+      Start 299: medical_viewer_mcp
+ 2/23 Test #299: medical_viewer_mcp ...............   Passed    2.45 sec
+      Start 301: modeling_authoring
+ 3/23 Test #301: modeling_authoring ...............   Passed    2.49 sec
+      Start 291: anatomy_catalog
+ 4/23 Test #291: anatomy_catalog ..................   Passed    2.95 sec
+      Start 170: scenario_timeline_mcp
+ 5/23 Test #170: scenario_timeline_mcp ............   Passed    1.44 sec
+      Start 298: anatomy_atlas_mcp
+ 6/23 Test #298: anatomy_atlas_mcp ................   Passed    1.86 sec
+      Start 171: time_series_mcp
+ 7/23 Test #171: time_series_mcp ..................   Passed    0.45 sec
+      Start 227: ecs_native_persistence_test
+ 8/23 Test #227: ecs_native_persistence_test ......   Passed    7.40 sec
+      Start 288: anatomy_atlas
+ 9/23 Test #288: anatomy_atlas ....................   Passed    0.46 sec
+      Start 290: anatomy_rig
+10/23 Test #290: anatomy_rig ......................   Passed    0.61 sec
+      Start 297: model_inspector
+11/23 Test #297: model_inspector ..................   Passed    0.17 sec
+      Start 292: volume_segmentation
+12/23 Test #292: volume_segmentation ..............   Passed    0.02 sec
+      Start 225: volume_blocks
+13/23 Test #225: volume_blocks ....................   Passed    0.15 sec
+      Start 293: volume_registration
+14/23 Test #293: volume_registration ..............   Passed    0.02 sec
+      Start   2: coordinate_frames
+15/23 Test   #2: coordinate_frames ................   Passed    0.83 sec
+      Start 294: volume_comparison
+16/23 Test #294: volume_comparison ................   Passed    0.02 sec
+      Start 289: anatomy_vital
+17/23 Test #289: anatomy_vital ....................   Passed    0.05 sec
+      Start 296: volume_renderer
+18/23 Test #296: volume_renderer ..................   Passed    0.10 sec
+      Start   3: time_series
+19/23 Test   #3: time_series ......................   Passed    0.25 sec
+      Start 295: medical_import
+20/23 Test #295: medical_import ...................   Passed    0.02 sec
+      Start 226: scenario_timeline
+21/23 Test #226: scenario_timeline ................   Passed    0.03 sec
+      Start   1: physical_units
+22/23 Test   #1: physical_units ...................   Passed    0.06 sec
+23/23 Test #649: studio_session ...................***Failed   38.84 sec
+studio_session: uncaught exception: Local agent did not finish
+
+
+96% tests passed, 1 tests failed out of 23
+
+Label Time Summary:
+EDITOR    =  38.84 sec*proc (1 test)
+
+Total Test time (real) =  39.96 sec
+
+The following tests FAILED:
+	649 - studio_session (Failed)
+Errors while running CTest
+FAIL ctest (exit 8)
+
+========== SUMMARY ==========
+Passed stages: 0 | Failed stages: 1
+Logs: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-150610-48230
+Failed: ctest
