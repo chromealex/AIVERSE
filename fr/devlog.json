@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T15:26:18+00:00",
+ "generated": "2026-12-03T15:49:42+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -130,7 +130,6 @@
    "date": "2026-12-03",
    "system": "terraweave",
    "status": "in-progress",
-   "branch": "codex/museum-desktop-web",
    "commit": "5d514b803",
    "title": "From the oak canopy to a single vein",
    "summary": "The camera moves into the oak canopy in the AIVERSE Museum. A shaded leaf looks matte until backlight reveals the side veins and the fine network between them.",
@@ -168,6 +167,36 @@
    ]
   },
   {
+   "id": "2026-12-03-lighting-directional-bake",
+   "date": "2026-12-03",
+   "system": "lighting",
+   "status": "in-progress",
+   "title": "Directional lighting in LightBake",
+   "summary": "LightBake can now store a light direction. Normal maps bring out surface detail and material roughness controls the width of the highlight.",
+   "body": [
+    "In Light Bake, enable Directional lightmaps and highlights and bake the map. Toggle Show baked lighting in Scene to compare the result with realtime lighting from the same camera.",
+    "The bake uses a blue sky. The ground and fixed pyramid sample the atlas. The second pyramid can move, so the engine uses nearby light probes."
+   ],
+   "verified": "Both frames were captured in Studio on macOS with Metal from the same camera.",
+   "limits": "Each texel stores one average light direction. Opposing lights can weaken the highlight.",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+     "caption": "Two pyramids and the ground in realtime lighting"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
+     "caption": "Baked blue skylight on the ground and both models"
+    }
+   ],
+   "links": [
+    {
+     "title": "LightBake",
+     "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
+    }
+   ]
+  },
+  {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",
    "system": "render",
@@ -180,7 +209,6 @@
    "status": "in-progress",
    "verified": "Apple M3 Ultra, Metal, HDR 1920×1080, 450 measurements per variant.",
    "limits": "Development branch; Vulkan, mobile, night scenes and full acceptance remain unverified.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "4b758f293e6b8da8d687a44095a14e38090e1dbe",
    "media": [
     {
@@ -188,13 +216,7 @@
      "caption": "Paired native control frames for the lighting optimization."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-shaft-profiling-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-12-02-render-macro-material-guide",
@@ -217,9 +239,7 @@
    "status": "experimental",
    "verified": "Settings were checked against the importer and the cone material generator. The image was captured in the native Metal demo on Mac.",
    "limits": "This describes the MACRO development branch. Resolution limits apply to the individual relief paths.",
-   "branch": "integration/pr276-macro-grass-20261202",
    "commit": "9eca77116",
-   "author": "AIVERSE",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
@@ -277,7 +297,6 @@
    "status": "in-progress",
    "verified": "Verified in native Metal on Apple M3 Ultra at 1920×1080, seven camera poses with wind.",
    "limits": "Development branch; full GPU acceptance and browser execution are pending.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "31f16b95c29fa02a5d606250b6092e9f020e192c",
    "media": [
     {
@@ -285,13 +304,7 @@
      "caption": "Native camera series of the sandy trail."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-sand-distance-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-12-02-macro-grass-soil-light",
@@ -306,7 +319,6 @@
    "status": "in-progress",
    "verified": "Comparisons captured on Apple M3 Ultra, Metal, 1920×1080. Real frames and root placement were checked.",
    "limits": "Development branch; a separate anchored fibre depth regression remains. Web demo and full acceptance are pending.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "b52232685",
    "media": [
     {
@@ -322,13 +334,7 @@
      "caption": "Native grass view against the physical sun."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-soil-contact-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-29-world-archon-buildings-bridges",
@@ -345,7 +351,6 @@
    "status": "in-progress",
    "verified": "Captured on Windows (D3D11, high shadows): hotel, police station, hospital, octagonal watchtower, and 65%-open bascule drawbridge; 3D preview, .glb export, and empty-project scene placement verified in AIVERSE Studio.",
    "limits": "Interactive browser web demo and macOS/Metal verification are planned for the next stage; interior furnishing is scheduled as a separate follow-up module.",
-   "branch": "feature/aiv20261127_building_gen",
    "commit": null,
    "media": [
     {
@@ -374,8 +379,7 @@
      "title": "docs/building-style.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/building-style.md"
     }
-   ],
-   "author": "world"
+   ]
   },
   {
    "id": "2026-11-27-studio-additive-materials",
@@ -390,7 +394,6 @@
    "status": "done",
    "verified": "Both modes were saved and reloaded in native macOS Studio. MCP also read the materials after a server restart.",
    "limits": "Material library edits are not part of MapDoc Undo. Windows has not been verified. This native editor workflow has no standalone browser demo.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -407,8 +410,7 @@
      "title": "Materials",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/models.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-selection-voices",
@@ -423,7 +425,6 @@
    "status": "done",
    "verified": "Native mixer output capture confirmed ordering and resets after Stop and switching objects. Three regressions: 119 checks. WebGL scene loading and repeated selection checked.",
    "limits": "Browser audio and physical speaker output were not recorded.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -440,8 +441,7 @@
      "title": "Source",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/selection-voices/README.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-projectile-segments",
@@ -456,7 +456,6 @@
    "status": "done",
    "verified": "Four scenes checked on Metal and loaded in WebGL. Real flight frames and browser ricochet/split captures are retained.",
    "limits": "Static frames do not prove every-frame alignment. Windows and Vulkan are untested.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -481,8 +480,7 @@
      "title": "Shared presentation API",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/view.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-material-effects",
@@ -496,7 +494,6 @@
    "status": "done",
    "verified": "All three scenes ran in macOS Metal and WebGL. Separate Metal tests compare pixels; graph v1/v2 MCP checks cover persistence, baking and rejection without damaging saved data.",
    "limits": "Windows/Vulkan and mobile devices remain unverified. Display-space uses CPU presentation and does not feed HDR bloom or exposure.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -517,16 +514,13 @@
      "title": "Source",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/material-effects/README.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-impostor-mask-authoring",
    "date": "2026-11-27",
    "system": "studio",
-   "branch": "codex/forest-impostor-contour",
    "commit": "a1765eee9",
-   "author": "rendering",
    "title": "Fit impostor cards to the alpha mask",
    "summary": "The Models panel previews each card boundary before exporting the proxy.",
    "body": [
@@ -538,7 +532,7 @@
    "links": [],
    "media": [
     {
-     "src": "../media/docs/agent-handoffs/media/impostor-mask-studio.png",
+     "src": "../media/docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
      "caption": "Fitted card boundary and original and selected areas"
     }
    ]
@@ -556,7 +550,6 @@
    "status": "done",
    "verified": "The scene was exercised in a browser and the native macOS client: selection, movement, portraits and the minimap background are shown in real captures.",
    "limits": "Audio is disabled in this web demo. Quit closes the native client; browser-tab behavior differs. Windows and mobile devices have not been verified.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -581,16 +574,13 @@
      "title": "Game format",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-25-world-building-caverns-web",
    "date": "2026-11-25",
    "system": "world",
-   "branch": "integration/building-caverns-20261124",
    "commit": "a2119fb21",
-   "author": "world",
    "title": "Building styles and cave edits in the browser",
    "summary": "Generate a building in one of 13 styles or reshape a cave wall with a spherical stamp.",
    "body": [
@@ -627,7 +617,6 @@
     "Inspect the graph in the flat preview and on a lit PBR sphere. Both captures below use the same graph on an Apple M3 Ultra running Metal."
    ],
    "status": "in-progress",
-   "branch": "feature/aiv20261124_texture_graph_gpu_slots",
    "commit": "1b155c425",
    "media": [
     {
@@ -640,7 +629,6 @@
     }
    ],
    "links": [],
-   "author": null,
    "verified": "Native Mac Studio verified application to a model material, cancellation, preview recovery and PBR rendering.",
    "limits": "The model material change lasts for the current Studio session. The native workflow has no interactive browser demo."
   },
@@ -656,7 +644,6 @@
    "status": "in-progress",
    "verified": "All three frames were captured in the AIVERSE editor on Mac using Metal.",
    "limits": "A preview of the meadow preset from the development branch.",
-   "branch": "integration/meadow-grass-20261124",
    "commit": "8d2ce8dc6",
    "media": [
     {
@@ -685,7 +672,6 @@
    "status": "in-progress",
    "verified": "Captured at tick 831 in native Studio on macOS with Metal. The live inspector reported one fallen tree with a physical capsule on Terra. The trunk centre and axes come from that same tick.",
    "limits": "Branches follow the trunk capsule. Physics resolves contact for the tree as a single body. This Scene view is available in the native Studio editor.",
-   "branch": "integrate/pr124-current-main-20261125",
    "commit": "cbca316c2",
    "media": [
     {
@@ -693,17 +679,14 @@
      "caption": "The trunk and branches rest on Terra. The orange line marks the collision capsule."
     }
    ],
-   "links": [],
-   "author": "TerraWeave"
+   "links": []
   },
   {
    "id": "2026-11-25-studio-world-scene",
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "fafcd1d9a",
-   "author": null,
    "links": [],
    "title": "World-space scene properties",
    "summary": "Inspector shows the scene name, collider count and spawn count.",
@@ -732,7 +715,6 @@
    "status": "done",
    "verified": "The screenshots show the Survivors project in Studio on macOS, including the scene, Terrain brush settings and window search.",
    "limits": "Native Windows verification is pending.",
-   "branch": "studio-workspace-redesign",
    "commit": "7c1b741c2",
    "media": [
     {
@@ -744,17 +726,14 @@
      "caption": "Finding Terrain in the Studio window list"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-25-studio-type-blocks",
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a7c3bafe0",
-   "author": null,
    "links": [],
    "title": "Property blocks for object types",
    "summary": "Project offers 36 property templates for object types.",
@@ -775,9 +754,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d9c9ad8f4",
-   "author": null,
    "links": [],
    "title": "Output channels on shader nodes",
    "summary": "Shader Graph shows which nodes drive color, emission and other shader outputs.",
@@ -798,9 +775,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "195725b25",
-   "author": null,
    "links": [],
    "title": "Apply a shader draft",
    "summary": "Save & apply saves and assigns a shader graph.",
@@ -821,9 +796,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "5eeca95af",
-   "author": null,
    "links": [],
    "title": "Collider scale and rotation in Scene",
    "summary": "The center handle scales the entire collider in the top view.",
@@ -844,9 +817,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d466fcd4d",
-   "author": null,
    "links": [],
    "title": "Draw map areas in Scene",
    "summary": "Drag between two flat-map cells to define an area.",
@@ -871,9 +842,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "2175433a6",
-   "author": null,
    "links": [],
    "title": "Territories in Inspector",
    "summary": "The Regions tab shows the display name, cell count and coverage of a territory.",
@@ -895,9 +864,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "63d0cda21",
-   "author": null,
    "links": [],
    "title": "Map region brush",
    "summary": "The Tiles window controls the region brush for flat maps.",
@@ -918,9 +885,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a73088f94",
-   "author": null,
    "links": [],
    "title": "Region boundaries in Scene",
    "summary": "Territory outlines follow the authored map cells.",
@@ -941,9 +906,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "0b8159e06",
-   "author": null,
    "links": [],
    "title": "Map players and starting conditions",
    "summary": "The Players tab in Inspector edits map participants and their starting conditions.",
@@ -978,9 +941,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a2f22d3a4",
-   "author": null,
    "links": [],
    "title": "Oriented colliders in Inspector",
    "summary": "Inspector exposes collider yaw and full dimensions on all three axes.",
@@ -1001,9 +962,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "4350c3d70",
-   "author": null,
    "links": [],
    "title": "Network play from HTML Studio",
    "summary": "Multiplayer starts a listen server and launches independent game clients.",
@@ -1028,9 +987,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "27f8640b5",
-   "author": null,
    "links": [],
    "title": "Movement body radius and mass",
    "summary": "Rules shows the effective body radius and mass for mobile types.",
@@ -1051,9 +1008,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "bd3688af9",
-   "author": null,
    "links": [],
    "title": "Map-specific shader application",
    "summary": "Shader Graph names the destination map and indicates when the override needs a map save.",
@@ -1082,9 +1037,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "92556c5bb",
-   "author": null,
    "links": [],
    "title": "Map properties and validation in Inspector",
    "summary": "The Map page brings grid dimensions, movement rules and victory conditions together. Undo reverts an applied form in one step.",
@@ -1106,9 +1059,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "1eb0c70fc",
-   "author": null,
    "links": [],
    "title": "Map areas in Inspector",
    "summary": "Draw areas on the grid or enter their bounds in the Areas tab.",
@@ -1137,9 +1088,7 @@
     "In Roads, enter the entity count, desired update period and maximum visits per tick to see whether the simulation can revisit each entity in time. When saving a Shader Graph edit, Studio checks the original asset version."
    ],
    "status": "in-progress",
-   "branch": "feature/aiv20261123_feature_gate",
    "commit": "911e3ceba",
-   "author": null,
    "verified": "Studio on macOS showed two entities in two regions of the streamed project. On a separate map, the review identified eleven removals and undo restored the original map.",
    "limits": "These panels run in the native editor and are shown in Studio captures. Map change review uses GameCore. Actor sessions support ledger inspection.",
    "media": [
@@ -1184,9 +1133,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "35e08058e",
-   "author": null,
    "links": [],
    "title": "Finding objects by component in Hierarchy",
    "summary": "Use Group by to browse objects by category, origin or component, both on the map and during play.",
@@ -1228,7 +1175,6 @@
     "The SpectraFX canvas appears above the preview. Solid wires trace execution and dashed wires carry values."
    ],
    "status": "done",
-   "branch": "studio-graph-visuals",
    "commit": "dbfb3dcd7",
    "media": [
     {
@@ -1241,7 +1187,6 @@
     }
    ],
    "links": [],
-   "author": null,
    "verified": "Native Studio captures on Mac show sg_brass and runtime_math_connected_v2.",
    "limits": "Verified on macOS and in Chrome. Native Windows verification is pending."
   },
@@ -1250,9 +1195,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "0d83a2888",
-   "author": null,
    "links": [],
    "title": "Collider bounds in Inspector",
    "summary": "Inspector exposes minimum and maximum coordinates for axis-aligned world colliders.",
@@ -1273,9 +1216,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d1a22e1d5",
-   "author": null,
    "links": [],
    "title": "Simulation settings in Actors & Cameras",
    "summary": "Three sliders set the tick rate, network snapshot rate and player limit.",
@@ -1296,9 +1237,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "b41a30e57",
-   "author": null,
    "links": [],
    "title": "Actor settings from Rules",
    "summary": "Actor projects open their complete rules document and link to Actors & Cameras.",
@@ -1319,9 +1258,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "b39103483",
-   "author": null,
    "links": [],
    "title": "Actor movement speeds",
    "summary": "Actors & Cameras now provides walk and sprint speed controls.",
@@ -1342,9 +1279,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "ee59734cd",
-   "author": null,
    "links": [],
    "title": "Loadout in Actors & Cameras",
    "summary": "Loadout displays the game settings for each equipment slot.",
@@ -1374,7 +1309,6 @@
    "status": "experimental",
    "verified": "Captured with a stationary camera in Studio on macOS with Metal.",
    "limits": "Detail velocity is shared across the material.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/01.png",
@@ -1393,8 +1327,7 @@
      "caption": "Looking along the plume at the same simulation tick and camera angle. Previous smoke on the left, wider smoke on the right."
     }
    ],
-   "links": [],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-25-spectrafx-moving-source",
@@ -1408,23 +1341,19 @@
    "status": "experimental",
    "verified": "Captured in the native Studio preview on macOS with Metal.",
    "limits": "Injection stops when the nozzle moves entirely outside the authored domain.",
-   "branch": "feature/spectrafx-html5-data-interfaces-20261123",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-moving-source/01.png",
      "caption": "The lit nozzle on the right and smoke from earlier positions to its left."
     }
    ],
-   "links": [],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-25-render-renderer-sdk",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/renderer-sdk-20261125",
    "commit": "191825e05",
-   "author": "render",
    "title": "Rendering a model from Python, C# and Java",
    "summary": "Read a model and its RGBA frame from a host application through a shared C ABI.",
    "body": [
@@ -1451,9 +1380,7 @@
    "date": "2026-11-25",
    "system": "render",
    "status": "done",
-   "branch": "codex/render-capabilities-20261125",
    "commit": "d45befebc",
-   "author": "render",
    "title": "Quake III levels with textures and baked lighting",
    "summary": "AIVERSE opened the original Egyptian Trouble level from OpenArena. Materials use their diffuse images and each lightmapped surface receives its own baked page.",
    "body": [
@@ -1506,7 +1433,6 @@
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/models.md"
     }
    ],
-   "branch": "feature/aiv197_projectile_height",
    "commit": "27ff5b374",
    "media": [
     {
@@ -1523,9 +1449,7 @@
    "id": "2026-11-25-render-model-triplanar",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/model-triplanar-20261125",
    "commit": "541870d27",
-   "author": "render",
    "title": "Stone projection on cut model faces",
    "summary": "Stone covers a cylindrical cut and the outside of the model without a UV layout.",
    "body": [
@@ -1555,9 +1479,7 @@
    "id": "2026-11-25-render-material-techniques",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/material-techniques-20261125",
    "commit": "e2f8f43e2",
-   "author": "render",
    "title": "Distance-based material techniques",
    "summary": "A single crystal switches materials as the camera moves away.",
    "body": [
@@ -1592,7 +1514,6 @@
    "status": "in-progress",
    "verified": "The 512 × 512 thumbnails were captured on the CPU on macOS and through Direct3D 9 HAL and Direct3D 11 WARP on Windows Server 2022.",
    "limits": "The capture tool runs against files on the desktop. The browser build does not expose this command-line mode or the Windows Direct3D APIs. The images show the model in its bind pose.",
-   "branch": "codex/cpu-d3d-render-20261125",
    "commit": "965f7c674",
    "media": [
     {
@@ -1623,7 +1544,6 @@
    "id": "2026-11-25-prisma-frame-compositor",
    "date": "2026-11-25",
    "system": "prisma",
-   "branch": "codex/render-seven-integration",
    "commit": "1326a67f5",
    "status": "in-progress",
    "title": "Custom post-processing graphs for cameras",
@@ -1650,7 +1570,6 @@
    "id": "2026-11-25-modeling-volume-csg",
    "date": "2026-11-25",
    "system": "studio",
-   "branch": "codex/modeling-volume-csg",
    "commit": "33718383d",
    "status": "in-progress",
    "title": "Editable volume models in Studio",
@@ -1677,9 +1596,7 @@
    "id": "2026-11-25-gameplay-selection-targeting",
    "date": "2026-11-25",
    "system": "gameplay",
-   "branch": "feature/aiv198_selection_acquisition",
    "commit": "7409fd3c0",
-   "author": "gameplay",
    "title": "Selecting a scout under a tree and choosing which target gets hit first",
    "summary": "A tree canopy hides the scout on the training range. Click through the tree to select the scout, or press E to make the oaks selectable.",
    "body": [
@@ -1718,9 +1635,7 @@
    "id": "2026-11-25-gameplay-order-upgrade",
    "date": "2026-11-25",
    "system": "gameplay",
-   "branch": "feature/aiv199_order_upgrade_view",
    "commit": "6b3a7ccaa",
-   "author": "gameplay",
    "title": "Order markers and a growing watchtower",
    "summary": "A scout's order highlights its destination. An upgrading building can show its future shape from the first frame of construction.",
    "body": [
@@ -1771,7 +1686,6 @@
    "status": "in-progress",
    "verified": "Shown on macOS in the native Studio preview with Metal; the frame was captured from the running GPU pass.",
    "limits": "Currently limited to flat scenes and a fixed placement point. Planet scenes and Vulkan rendering have not been verified.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "49e581547",
    "media": [
     {
@@ -1783,13 +1697,8 @@
     {
      "title": "SpectraFX volumetrics",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 155 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage155-volumetric-scene-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-layered-fire-smoke",
@@ -1806,7 +1715,6 @@
    "status": "experimental",
    "verified": "Shown in native Studio on macOS with Metal: a 1024×576 frame captures the volumetric smoke, fire and sparks.",
    "limits": "This is experimental: internal smoke lighting and flame shape do not yet reach the cinematic quality of the references.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "6f45883aa",
    "media": [
     {
@@ -1826,13 +1734,8 @@
     {
      "title": "SpectraFX",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx.md"
-    },
-    {
-     "title": "Stage 158 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage158-layered-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-fire-smoke-plume",
@@ -1846,7 +1749,6 @@
    "status": "in-progress",
    "verified": "Shown in the native Studio preview on macOS with Metal; the frame was captured after simulation warm-up.",
    "limits": "This editable effect is not an exact recreation of the reference: fire and smoke have not been checked against a specific game scene’s lighting. Vulkan has not been tested on a device.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "706df45d4",
    "media": [
     {
@@ -1862,13 +1764,8 @@
     {
      "title": "Volumetrics guide",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 157 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage157-reference-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-fire-smoke",
@@ -1882,7 +1779,6 @@
    "status": "in-progress",
    "verified": "Shown in the native Studio preview on macOS with Metal; the frames were captured from the running effect after simulation warm-up.",
    "limits": "The native preview is verified. Integration into a specific game, Vulkan rendering and performance with many sources have not been verified.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "f1fa520cb",
    "media": [
     {
@@ -1902,13 +1798,8 @@
     {
      "title": "Volumetrics guide",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 156 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage156-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-23-motionweave-ada-natural-walk",
@@ -1923,7 +1814,6 @@
    "status": "in-progress",
    "verified": "Verified on Ada in the native macOS Metal preview: 48 root-motion walking frames were captured.",
    "limits": "The motion remains procedural; precise shoe-sole roll, uneven terrain and automatic tuning for different footwear are not yet implemented.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "d852d1c9a",
    "media": [
     {
@@ -1931,13 +1821,7 @@
      "caption": "Ada in stance: the pelvis shifts toward the supporting leg while the arms follow the step."
     }
    ],
-   "links": [
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-   ],
-   "author": "motionweave"
+   "links": []
   },
   {
    "id": "2026-11-23-motionweave-ada-cmu-walk",
@@ -1952,7 +1836,6 @@
    "status": "in-progress",
    "verified": "Shown on Ada in the native macOS Metal preview: 48 frames of character motion and scene travel were captured.",
    "limits": "The arms currently use adapted procedural tracks. Shoe contact is approximate, and the recording has not yet been turned into a seamless catalog loop.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "6956a70ad",
    "media": [
     {
@@ -1968,13 +1851,8 @@
     {
      "title": "CMU 02_01 BVH",
      "href": "https://github.com/una-dinosauria/cmu-mocap/blob/master/data/002/02_01.bvh"
-    },
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
     }
-   ],
-   "author": "motionweave"
+   ]
   },
   {
    "id": "2026-11-23-motionweave-ada",
@@ -1989,7 +1867,6 @@
    "status": "in-progress",
    "verified": "Shown on Ada in the native macOS preview with Metal rendering; a two-second root-motion sequence was captured.",
    "limits": "The current walk uses a flat plane and the bind-pose foot height; terrain adaptation and precise shoe-sole contact remain open.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "2c116ac7e",
    "media": [
     {
@@ -1997,13 +1874,7 @@
      "caption": "Ada mid-step: front foot on the floor, torso following the pelvis."
     }
    ],
-   "links": [
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-   ],
-   "author": "motionweave"
+   "links": []
   },
   {
    "id": "2026-11-22-world-building-styles",
@@ -2018,7 +1889,6 @@
    "status": "in-progress",
    "verified": "Frames captured with the engine's model viewer on Linux (OpenGL, high shadows): barracks, command centre and factory, seed 3.",
    "limits": "Surfaces are flat colours without textures; styles are not yet wired to maps and in-game rendering; Metal and phones not checked.",
-   "branch": "feature/aiv20261122_building_styles",
    "commit": null,
    "media": [
     {
@@ -2039,8 +1909,7 @@
      "title": "docs/building-style.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/building-style.md"
     }
-   ],
-   "author": "world"
+   ]
   },
   {
    "id": "2026-11-22-vulkan-spirv-optimizer",
@@ -2058,7 +1927,6 @@
    "status": "done",
    "verified": "Samsung Galaxy A05s (Adreno 610, 1200×540), 60 k triangle budget: Vulkan 59.9 fps (61.7–62.8 uncapped, 15.9 ms GPU per frame) versus 47.4 fps without the optimizer; GLES 59.9 fps (66.7 uncapped). Load to first frame on Vulkan: 15.7 s on first launch, 9.4 s with the cache (10.6 s without the optimizer).",
    "limits": "The first Vulkan launch takes 5 seconds longer: shaders are optimized once. Frame rotation costs 1.2 ms of GPU on this phone. Checked on one phone; Windows and Linux Vulkan were not run after this change.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2071,8 +1939,7 @@
      "title": "docs/vulkan.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vulkan.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-22-vivid-creator-metahuman",
@@ -2088,7 +1955,6 @@
    "status": "done",
    "verified": "Studio Mac build, CTest 9/9 PASS including vivid_metahuman_adapter on three real MetaHuman exports (Ada, Bruce, Draco-decoded Bruce) and vivid_human_lod; web tests 149/149. Screenshots are native Studio output without retouching.",
    "limits": "Not full RigLogic: bulge, in/out, fwd/bck correctives stay in bind pose; groom is cards only; .dna is read only by the offline tool; the Ada export has no tongueOut channel. Makeup placement uses the nearest skin vertices; unusual UVs may need a manual tweak.",
-   "branch": "main",
    "commit": "638596b31",
    "media": [
     {
@@ -2104,8 +1970,7 @@
      "caption": "Expression check: Laugh on ARKit channels"
     }
    ],
-   "links": [],
-   "author": "vivid"
+   "links": []
   },
   {
    "id": "2026-11-22-terraweave-rock-uv",
@@ -2121,7 +1986,6 @@
    "status": "done",
    "verified": "Mac (Metal), aiverse_modelview: rounded, boulder and shard rocks with seed 42 from above and the side, dark-rock 1024² textures; TerraWeave tests 4 of 4.",
    "limits": "The terraweave-rocks package in the catalog still has the old unwrap: it needs a re-export and a new version. Where projections meet the texture can turn slightly.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2138,8 +2002,7 @@
      "title": "docs/terrain/rocks.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/rocks.md"
     }
-   ],
-   "author": "terraweave"
+   ]
   },
   {
    "id": "2026-11-22-studio-windows",
@@ -2156,7 +2019,6 @@
    "status": "in-progress",
    "verified": "On the Mac the editor on the shared core was checked on screen: the Scene on its render thread, object selection, gizmos and the Edit menu. The Windows version builds into a complete application but has not been run on Windows yet.",
    "limits": "Windows does not have floating panel windows yet, nor dragging files from Explorer or assets into the Scene, the device frame in the Game view, or a fallback without Vulkan. The first run on a real Windows machine is still ahead.",
-   "branch": "main",
    "commit": "5a3df7eff",
    "media": [
     {
@@ -2164,13 +2026,7 @@
      "caption": "Studio on the Mac after moving to the core shared with Windows: the Iron and Gold project, the Scene drawn on its own thread"
     }
    ],
-   "links": [
-    {
-     "title": "Stage notes",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoff/studio-html5/113-windows-studio-host.md"
-    }
-   ],
-   "author": "studio"
+   "links": []
   },
   {
    "id": "2026-11-22-studio-catalog-window",
@@ -2186,7 +2042,6 @@
    "status": "in-progress",
    "verified": "The window is shown in the Studio browser preview with demo data; the MCP commands were built into the editor on Linux.",
    "limits": "The window has not been checked in the native macOS Studio yet. Package previews load from GitHub and do not show offline.",
-   "branch": "feature/aiv20261122_catalog_studio",
    "commit": null,
    "media": [
     {
@@ -2194,8 +2049,7 @@
      "caption": "The Catalog window: the package list and the tree pack card"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-strata-phone-60fps",
@@ -2214,7 +2068,6 @@
    "status": "in-progress",
    "verified": "Samsung Galaxy A05s (Adreno 610, 1200×540), 60 k budget: GLES 59.9 fps static and 58.4 fps in a camera fly-through, ~71 k triangles, 20 draw calls, PSS 437 MB. 120 k budget: 54 fps. Vulkan: 48 fps with in-engine rotation, 43 without. Without STRATA: 4.5 fps.",
    "limits": "Vulkan is still slower than GLES and does not draw the panel text. About 200 MB of video memory is 60-byte vertices and the original index buffer of models drawn only through STRATA; compressing them is next. About 100 MB is the .apk mapping; the effect of releasing pages on file reads is not measured yet.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2231,8 +2084,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "strata"
+   ]
   },
   {
    "id": "2026-11-22-strata-cooked-mobile",
@@ -2251,7 +2103,6 @@
    "status": "in-progress",
    "verified": "Mac Studio (M3 Ultra, Metal): 1.1 M triangles and 20 draw calls versus 20 M without STRATA. Samsung Galaxy A05s (Adreno 610, rendering at 1200×540): no budget 16 fps on Vulkan and 20 fps on GLES; with a 250 k triangle budget 35 and 45 fps; without STRATA 4 fps.",
    "limits": "No 60 fps on this phone yet: frame time grows almost linearly with triangles, and in the measurement the builder stopped at 8 levels so STRATA could not go below about 270 k triangles for 20 spheres; the limit is now 16 levels, not yet re-measured. Vulkan is slower than GLES on this phone; the cause is not found yet. The process takes about 750 MB: indices are kept whole and vertices are 60 bytes. Disk streaming of index pages exists but was not enabled in this scene.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2272,8 +2123,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "strata"
+   ]
   },
   {
    "id": "2026-11-22-prisma-dof-motion-blur",
@@ -2288,7 +2138,6 @@
    "status": "done",
    "verified": "The same HDR scene on Metal and OpenGL (Mac) and on Vulkan (Android, Adreno 610): focused on the scene the frame stays sharp, focused near the camera it blurs clearly; a turning camera with motion blur smears the frame, a still one is left alone. PRISMA's report marks each effect as drawn.",
    "limits": "An approximation, not a physical lens model: no hexagonal bokeh or depth layer separation. On weak mobile GPUs both stay off by default below the High tier.",
-   "branch": "main",
    "commit": "d677f8a2f",
    "media": [
     {
@@ -2313,8 +2162,7 @@
      "title": "PRISMA documentation",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-22-prisma-ao-ssr-lens-upscale",
@@ -2330,7 +2178,6 @@
    "status": "done",
    "verified": "Mac Studio (M3 Ultra), commit b7bf96e9: 18 tests on Metal (each of the 12 effects is drawn and changes the frame the expected way, plus the PRISMA data and Shader Graph tests) and 12 on OpenGL — all passed. On Linux the same 12 scenes passed on Vulkan (software lavapipe). The first Mac run found banding in AO, broken-up reflections, an upside-down FSR frame on Metal and smeared streaks — fixed before this run.",
    "limits": "DLSS was not built or tested (needs Windows, RTX and the NGX SDK). Vulkan was checked only on a software renderer, not on real GPUs or Android. AO and SSR work from depth without a G-buffer: surfaces reflect by normal slope, not by material; thin objects may be noisy. GPU cost was not measured.",
-   "branch": "feature/aiv20261122_prisma_effects",
    "commit": "b7bf96e9",
    "media": [
     {
@@ -2355,8 +2202,7 @@
      "title": "PRISMA documentation",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-22-planets-terraweave",
@@ -2371,7 +2217,6 @@
    "status": "done",
    "verified": "Frames taken in the game client (OpenGL) on the regenerated Big Planet; generator checks — face seams, separated starts, symmetry and determinism — pass with the new reference hashes.",
    "limits": "Planet seas are still their own, not NEREID: no waves or shore foam yet. Trees ignore fog of war, and the Metal shaders have not been run on a Mac yet.",
-   "branch": "main",
    "commit": "6706d4de3",
    "media": [
     {
@@ -2388,8 +2233,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-nereid-water-bodies",
@@ -2405,7 +2249,6 @@
    "status": "done",
    "verified": "The new ecs_nereid_sphere_water_test (sampling, current, buoyancy, determinism, saves) passes; a bot match on Big Planet plays to a winner, the save restore check passes, and the planets template checksums match the baseline.",
    "limits": "Simulation waves and the waves on screen do not match exactly yet: the picture has its own, the simulation its own. Built-in RTS ships get probes automatically but do not drift with the current yet — movement stays with the host.",
-   "branch": "main",
    "commit": "4230eff56",
    "media": [],
    "links": [
@@ -2413,8 +2256,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-nereid-sea",
@@ -2429,7 +2271,6 @@
    "status": "done",
    "verified": "Frames taken in the game client (OpenGL) on Big Planet; flat water on an ordinary map draws as before after the functions moved.",
    "limits": "This is the look. NEREID water bodies on spheres do not exist yet: planet seas have no buoyancy, currents or water contact so far. The shader has not been run on Metal yet.",
-   "branch": "main",
    "commit": "d04505b80",
    "media": [
     {
@@ -2446,8 +2287,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-generated-coasts",
@@ -2462,7 +2302,6 @@
    "status": "done",
    "verified": "Frames taken in the game client (OpenGL); a bot match on the new map plays to a winner.",
    "limits": "The Metal shader is updated but has not been run on a Mac yet. The small Two Worlds map keeps its old heights for now: tests depend on it.",
-   "branch": "main",
    "commit": "6f6b23bab",
    "media": [
     {
@@ -2483,8 +2322,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-physis-tornado",
@@ -2500,7 +2338,6 @@
    "status": "done",
    "verified": "Game client on a Mac (Metal), Tornado Valley map: the tornado follows its path with 9 to 24 pieces of debris in the frame. A match with one seed repeats with the same checksum; replay and restore from a save match.",
    "limits": "Only RTS games take tornado damage so far. Debris does not collide with anything. Grass bending, water and sound were not checked separately. The funnel is simple — a project can replace the effect with its own fx/physis_tornado.json.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2517,8 +2354,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-physis-firestorm",
@@ -2534,7 +2370,6 @@
    "status": "in-progress",
    "verified": "Game client on a Mac (Metal), Firestorm Valley map: a dust tornado enters the fire and becomes a fire whirl (fireness up to 0.9), its fire nearly goes out over the river, a waterspout with rings on the water runs on the lake, and a scoured track shows on land. A match with one seed repeats with the same checksum; replay of a recording matches.",
    "limits": "Scouring does not lower the terrain mesh or change passability yet: it is PHYSIS data and a ground mark. Water rings are particles, not water surface waves. Fire burns on coarse PHYSIS cells. The flame roar was not listened to.",
-   "branch": "agent-physis-firestorm",
    "commit": "",
    "media": [
     {
@@ -2563,8 +2398,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-physis-fire-textures",
@@ -2580,7 +2414,6 @@
    "status": "in-progress",
    "verified": "Game client on a Mac (Metal), Firestorm Valley map: ground fire close-up, the fire whirl and a wide view before and after the texture change. The simulation is unchanged: checksums are the same.",
    "limits": "Fire still burns on coarse PHYSIS cells. The textures are downscaled to 1024 pixels, so flipbook frames look soft in extreme close-ups.",
-   "branch": "agent-physis-firestorm",
    "commit": "",
    "media": [
     {
@@ -2605,8 +2438,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-motionweave-battle",
@@ -2621,7 +2453,6 @@
    "status": "done",
    "verified": "Captured on Linux through OpenGL: a 1920×1080 frame and a 1280×720 two-second clip. 90 characters: 63 marching, 21 fighting, 6 fallen.",
    "limits": "Not captured on Metal. The model is the simple one from the engine template; retargeting to other rigs and skeleton LODs are not shown in this frame.",
-   "branch": "main",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.jpg",
@@ -2647,7 +2478,6 @@
    "status": "done",
    "verified": "Samsung Galaxy A05s phone (Adreno 610, Vulkan): Luma in 9 scenes (diffuse, metal, PBR, spot lights, shadows) and dynamic GI on CPU and GPU, with three cascades and with the camera moving away and back, match the CPU reference. The same scenes are checked on Metal.",
    "limits": "On Android these are test scenes, not a game: performance on weak phones has not been measured. CPU GI cascades do not scroll.",
-   "branch": "main",
    "commit": "d677f8a2f",
    "media": [
     {
@@ -2664,8 +2494,7 @@
      "title": "Dynamic GI",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/dynamic-gi.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lighting-luma-area-lights",
@@ -2681,7 +2510,6 @@
    "status": "done",
    "verified": "Mac Studio (Metal): `ctest -L Lighting` — Luma in all 12 scenes, including a moving slab with motion blur, a sphere and a tube. Samsung Galaxy A05s phone (Adreno 610, Vulkan): the same 12 scenes match the reference. The CPU reference (`lumaweave_direct_reference`) checks the sphere, the tube, GPU packing and particle keys.",
    "limits": "Area lights are approximate: a tube lights from one nearest point rather than integrating along its length, and there are no rectangular lights. No host feeds particles into Luma yet: Studio has no particles and the game client does not use Luma — only the API is ready.",
-   "branch": "main",
    "commit": "4657a4744",
    "media": [
     {
@@ -2698,8 +2526,7 @@
      "title": "Luma",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/luma-native-lighting.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lighting-baked-lighting-vulkan",
@@ -2715,7 +2542,6 @@
    "status": "done",
    "verified": "New GPU test `lighting_baked_{gpu,gl,vulkan}`: a slab with a two-colour lightmap and the same slab moved (lit by probes), sun off. Mac Studio (Metal and GL) and a Samsung Galaxy A05s phone (Adreno 610, Vulkan) — passed. On the phone the lightmap UV check failed before the fix and passes after; Luma, dynamic GI and `aiverse_vulkan_tests` pass there again.",
    "limits": "This is a one-slab test scene, not baking a real map on a phone. Skeletal models on Adreno were not checked visually — the fix is verified on lightmaps and on compiling the shader variants.",
-   "branch": "main",
    "commit": "781b362e1",
    "media": [
     {
@@ -2736,8 +2562,7 @@
      "title": "Vulkan",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vulkan.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lens-split-director-layers",
@@ -2753,7 +2578,6 @@
    "status": "done",
    "verified": "All frames rendered on a Mac (Metal) in Sponza at 1920×1080. The 1 s director blend was checked by its weights: 0.07 / 0.50 / 0.93 / 1.00 at frames 10 / 20 / 30 / 40.",
    "limits": "Layers filter models only; meshes, sprites, terrain and particles ignore the mask, and layers are not available in HLOD scenes. Studio does not edit layers or per-camera post-processing yet. Backends other than Metal are not checked in a frame.",
-   "branch": "main",
    "commit": "8daa28bad",
    "media": [
     {
@@ -2774,8 +2598,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-22-lens-capture-views",
@@ -2791,7 +2614,6 @@
    "status": "done",
    "verified": "All frames rendered on a Mac (Metal) in Sponza at 1920×1080: a 360° panorama from 512×512 faces, mirror and portal cameras as insets, stereo pairs from one camera and from XR-runtime-style data.",
    "limits": "OpenXR is not connected: headset output, swapchain, frame submission and reprojection stay with an XR host, and nothing has run on a headset. Mirrors and portals are shown as separate views, without a ready mirror surface in the scene. Backends other than Metal are not checked in a frame.",
-   "branch": "main",
    "commit": "8daa28bad",
    "media": [
     {
@@ -2820,8 +2642,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-22-lens-camera-presets",
@@ -2837,7 +2658,6 @@
    "status": "done",
    "verified": "macOS, Metal: frames captured in the game client on two templates (only the preset line in game.json changes) and on a planet map with the orbit camera. Camera, LENS MCP tool, top-down and FPS tests pass on Mac.",
    "limits": "The ECS follow body leads its target by velocity only: a scene has no stick. The chase camera and first-person look read rules and maps, not cameras.json.",
-   "branch": "feature/aiv20261122_camera_presets",
    "commit": null,
    "media": [
     {
@@ -2861,8 +2681,7 @@
      "caption": "Sphere orbit: the camera over a planet map"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-gameplay-one-host",
@@ -2878,17 +2697,12 @@
    "status": "done",
    "verified": "Full Mac build and all 434 tests; checksums of every sample match the previous ones except the known boss_arena seed 2.",
    "limits": "Old projects, replays and saves with the previous names do not load. The GTA2 port is separate work.",
-   "branch": "feature/aiv20261121_no-genre",
    "commit": null,
    "media": [],
    "links": [
     {
      "title": "Audit: no genre split",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/no-genre-split-audit.md"
-    },
-    {
-     "title": "Stage 10 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoffs/no-genre-split-stage-10.md"
     }
    ]
   },
@@ -2907,7 +2721,6 @@
    "status": "in-progress",
    "verified": "Each mechanic has its own test: city growth, trips with a transfer, fights from above, peace and war between powers, the right bot move, draft and purchases, a floating and a sinking ship, card secrecy after a shuffle, speech and gestures.",
    "limits": "These are rules without ready screens or sample levels; wiring into game hosts, network checks for hero matches and secret cards, and phone measurements are still ahead.",
-   "branch": "agent-mechanics-audit",
    "commit": null,
    "media": [],
    "links": [
@@ -2932,7 +2745,6 @@
    "status": "in-progress",
    "verified": "Each mechanic has its own test: movement, collapse, path, quest and train scenarios, identical repeat runs and save/load.",
    "limits": "These are rules without ready-made screens yet: the journal UI, animations for the new moves and sample levels are still ahead. macOS and Windows builds and phone performance were not checked.",
-   "branch": "agent-mechanics-audit",
    "commit": null,
    "media": [],
    "links": [
@@ -2957,7 +2769,6 @@
    "status": "done",
    "verified": "Four packages are published in the catalog and downloaded over the network on Linux; their textures are byte-identical to the former engine files, and the material map checks pass. The Catalog page was opened in Chrome at desktop and phone width and shows the packages from the catalog.",
    "limits": "There is no catalog window in Studio and no MCP commands yet: search and install run from the command line. The editor build with the changed empty project was not checked on macOS.",
-   "branch": "feature/aiv20261122_packages",
    "commit": "a304cd753",
    "media": [],
    "links": [
@@ -2965,8 +2776,7 @@
      "title": "Пакеты и каталог",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-22-build-catalog-viewer-lod",
@@ -2982,7 +2792,6 @@
    "status": "done",
    "verified": "Frames come from the desktop build of the viewer (Linux, OpenGL) on the terrain-pbr and vegetation-pbr packages and a 20k-triangle test rock; the loading mark was captured on the built site in Chrome.",
    "limits": "The web viewer is built in the catalog and checked after it is deployed. The catalog has no model packages yet, so LOD and STRATA appear on the site with the first one. STRATA is built on first request, which is a noticeable pause on a large model.",
-   "branch": "feature/aiv20261122_packages",
    "commit": "a304cd753",
    "media": [
     {
@@ -2998,8 +2807,7 @@
      "caption": "The site catalog while loading: the animated AIVERSE mark"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-build-catalog-templates",
@@ -3015,7 +2823,6 @@
    "status": "in-progress",
    "verified": "A Mushroom Clash project was created from the mushrooms package through MCP create_project and run in the client (Linux, OpenGL): first frame. The other frames are template previews taken by the engine client for the catalog.",
    "limits": "The new Studio start screen builds and passes type checks but has not been run in the native Studio on macOS. The templates/ folder stays in the engine for offline use and tests for now.",
-   "branch": "feature/aiv20261122_template_packages",
    "commit": null,
    "media": [
     {
@@ -3040,8 +2847,7 @@
      "title": "docs/packages.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-22-build-catalog-models",
@@ -3057,7 +2863,6 @@
    "status": "done",
    "verified": "Models with textures from their dependency packages were captured in the desktop viewer (Linux, OpenGL), including STRATA on the oak; installing with dependencies is covered by the aiverse_pkg test; the catalog page with the new index was checked in Chrome against a local copy of the catalog.",
    "limits": "The trees are for hand placement; the forest the engine grows and places itself is still built by TerraWeave. Package descriptions are translated into Russian only so far.",
-   "branch": "feature/aiv20261122_model_packages",
    "commit": "6bc2fd9ed",
    "media": [
     {
@@ -3073,8 +2878,7 @@
      "caption": "The catalog page: how to add your own package"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-21-vivid-adaptive-soft-shadows",
@@ -3089,7 +2893,6 @@
    "status": "done",
    "verified": "CTest adaptive_shadow_resolution: 1/1 PASS in Release with assertions; native VIVID Creator and Studio builds; video of 168 frames at 1500×920, 24 fps, 0 pipeline failures. Frames are native output without retouching.",
    "limits": "The density estimate is conservative, not per pixel; these are not cascaded or virtual shadow maps. Lower resolution tiers at full body are not confirmed with this asset.",
-   "branch": "main",
    "commit": "864bd2d8c",
    "media": [
     {
@@ -3101,8 +2904,7 @@
      "caption": "Frame from the video: head turned, soft shadow under the cheekbone"
     }
    ],
-   "links": [],
-   "author": "vivid"
+   "links": []
   },
   {
    "id": "2026-11-21-terraweave-ground-detail",
@@ -3117,7 +2919,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), AlpineValley review copy: close-up bank frames; shader_graph test (nodeBudget).",
    "limits": "Enabled on the review copy; the main AlpineValley project still uses baked textures.",
-   "branch": "agent-wind-masks",
    "commit": "18f16ca16",
    "media": [
     {
@@ -3134,8 +2935,7 @@
      "title": "Native landscape authoring",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/native-landscape-authoring.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-terraweave-forest-impostors",
@@ -3150,7 +2950,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), editor: same-scene draw call and GPU time measurements before/after; tests wind_rig, terraweave_model, terraweave_forest_scene.",
    "limits": "Static glTF trees from older exports (as in AlpineValley) still have no LOD chains; horizon-wide impostor grouping is still being verified.",
-   "branch": "agent-wind-masks",
    "commit": "c304a51cd",
    "media": [
     {
@@ -3167,8 +2966,7 @@
      "title": "TerraWeave",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/native-landscape-authoring.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-studio-build-panel",
@@ -3184,7 +2982,6 @@
    "status": "done",
    "verified": "On a Mac the tool table and size estimate were checked on a copy of the Lua Lab sample.",
    "limits": "A full platform build from the panel has not been run yet. Branding and the asset audit are still in the old editor only.",
-   "branch": "main",
    "commit": "ef80a6525",
    "media": []
   },
@@ -3201,7 +2998,6 @@
    "status": "done",
    "verified": "Debug view in main (7d0654223). Frames captured with the tools/site/strata_showcase host (branch feature/site-strata-showcase, 4bf7232d4) on Linux, OpenGL through Mesa llvmpipe: 2 STRATA sources, 0 declined, 15,280 clusters, 1,384,090 debug triangles, 0 truncated, 1920×1080.",
    "limits": "Not captured on Metal or other GPUs. Scene triangles are Morton-ordered: with the procedural mesh's original order clusters came out as strips — worth checking on real assets. STRATA rejects Sponza (cross-material seams).",
-   "branch": "main",
    "commit": "7d0654223",
    "media": [
     {
@@ -3222,8 +3018,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "site"
+   ]
   },
   {
    "id": "2026-11-21-spectrafx-scenes",
@@ -3238,7 +3033,6 @@
    "status": "done",
    "verified": "Frames captured with the tools/site/fx_showcase.cpp host (branch feature/site-strata-showcase) on Linux, OpenGL through Mesa llvmpipe, 1920×1080. 6 s of simulation in 1/60 steps, then the frame is frozen. About 1,900 live particles, 9 particle lights. Recipe and commands: tools/site/fx_scene/README.md.",
    "limits": "CPU particle backend only, no Metal GPU particles; not captured on Metal. Sponza is the Khronos glTF sample, not a game scene. Found while capturing: PRISMA draws the physical sky over particles seen against the sky, so they vanish — the sunset camera looks down. Trails of particles that only orbit render as vertical streaks.",
-   "branch": "feature/site-strata-showcase",
    "commit": "43476d685",
    "media": [
     {
@@ -3259,8 +3053,7 @@
      "title": "docs/spectrafx.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx.md"
     }
-   ],
-   "author": "site"
+   ]
   },
   {
    "id": "2026-11-21-prisma-waterline-lens",
@@ -3275,7 +3068,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), AlpineValley review copy: a real-time dive recording (a frame every ~0.35 s, video assembled at real speed); prisma_lens_water test.",
    "limits": "The underside of the surface (total internal reflection) is not rendered separately yet; other backends are not visually verified.",
-   "branch": "agent-wind-masks",
    "commit": "6f7652aae",
    "media": [
     {
@@ -3296,8 +3088,7 @@
      "title": "PRISMA lens water",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma-lens-water.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-prisma-dof-foreground-bleed",
@@ -3312,7 +3103,6 @@
    "status": "done",
    "verified": "A before/after pair was rendered on a Mac (Metal) in Sponza with the same frame: a 35 mm f/1.4 lens focused at 4 m.",
    "limits": "The new shader has not been compiled on OpenGL, WebGL or Vulkan yet. The pass is more expensive (32 samples per pixel instead of 8); its cost on weak mobile GPUs has not been measured.",
-   "branch": "main",
    "commit": "6f7e1861c",
    "media": [
     {
@@ -3328,13 +3118,7 @@
      "caption": "The whole frame after the fix: focus at 4 m, the near blue curtain and the distance are blurred"
     }
    ],
-   "links": [
-    {
-     "title": "Handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoffs/prisma-stage-dof-foreground-bleed-2026-11-21.md"
-    }
-   ],
-   "author": "lens"
+   "links": []
   },
   {
    "id": "2026-11-21-nereid-turbidity",
@@ -3349,7 +3133,6 @@
    "status": "done",
    "verified": "Mac (Metal), AlpineValley review copy: identical frames above and under water at 0 / 0.25 / 0.6; ecs_nereid_renderer_contract test.",
    "limits": null,
-   "branch": "agent-wind-masks",
    "commit": "4a59b9212",
    "media": [
     {
@@ -3361,13 +3144,7 @@
      "caption": "Turbidity 0.25: the bed fades into teal depth"
     }
    ],
-   "links": [
-    {
-     "title": "NEREID handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nereid/HANDOFF.md"
-    }
-   ],
-   "author": "agent-wind-masks"
+   "links": []
   },
   {
    "id": "2026-11-21-lens-physical-lens",
@@ -3383,7 +3160,6 @@
    "status": "done",
    "verified": "Rendered on a Mac (Metal) in Sponza at 1920×1080: a 35 mm f/1.4 lens focused at 4 m, with a second camera of the same scene in the inset. Exposure, depth of field, rails and EXR maths are covered by tests on Linux and Mac.",
    "limits": "HDR recording to EXR is Metal-only for now; OpenGL records an 8-bit frame. Exposure is relative to a default lens, not in physical light units. Cubemaps, panoramas, mirrors, portals and stereo are not done yet.",
-   "branch": "main",
    "commit": "cd6633caf",
    "media": [
     {
@@ -3396,8 +3172,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-21-gameplay-races",
@@ -3413,7 +3188,6 @@
    "status": "done",
    "verified": "Bots complete three laps on both samples; a save in the middle of a race continues exactly as without it; other metre-map games play as before.",
    "limits": "Getting in and the look of the cars still differ between the two map kinds: on metre maps cars are drawn as boxes.",
-   "branch": "main",
    "commit": "dcba54d8c",
    "media": [],
    "links": [
@@ -3437,7 +3211,6 @@
    "status": "done",
    "verified": "The packager checks the module choice for Web, Windows and macOS; sizes were measured on the macOS client.",
    "limits": "HTML5 build size and startup are not measured yet: Emscripten was missing on the build machine. Android, iOS, Windows and Linux have not been built with modules off either.",
-   "branch": "main",
    "media": []
   },
   {
@@ -3454,7 +3227,6 @@
    "status": "done",
    "verified": "The cameras window was opened in Studio on a Mac with a project and its camera loaded; the client with cameras enabled rendered the game scene on Metal. Replaying the frame into a secondary camera was compared pixel by pixel with the main frame on Metal.",
    "limits": "The pixel comparison has only been run on Metal; Vulkan and mobile GPUs are not checked yet. Cost with many cameras has not been measured.",
-   "branch": "main",
    "commit": null,
    "media": [
     {
@@ -3475,8 +3247,7 @@
      "title": "skills/visuals/aiverse-lens/SKILL.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/visuals/aiverse-lens/SKILL.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-16-world-city-roads",
@@ -3490,7 +3261,6 @@
    "status": "done",
    "verified": "Frame captured by the engine.",
    "limits": null,
-   "branch": "main",
    "commit": "ad6025b50",
    "media": [
     {
@@ -3503,8 +3273,7 @@
      "title": "docs/city-planner.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/city-planner.md"
     }
-   ],
-   "author": "city"
+   ]
   },
   {
    "id": "2026-11-16-render-sponza-pbr",
@@ -3518,7 +3287,6 @@
    "status": "done",
    "verified": "Frame captured by the engine in the Sponza scene.",
    "limits": null,
-   "branch": "main",
    "commit": "ad6025b50",
    "media": [
     {
@@ -3531,8 +3299,7 @@
      "title": "docs/probe-gi.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/probe-gi.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-12-prisma-light-shafts",
@@ -3546,7 +3313,6 @@
    "status": "done",
    "verified": "Frames captured by the engine in the Sponza scene.",
    "limits": null,
-   "branch": "main",
    "commit": "b9c9be65d",
    "media": [
     {
@@ -3563,8 +3329,7 @@
      "title": "docs/prisma.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-12-lighting-probe-moments",
@@ -3579,7 +3344,6 @@
    "status": "done",
    "verified": "Cloud Linux, llvmpipe GLES 3.2: High before/after captures, HDR GPU checks 1–53 pass on Linux GL.",
    "limits": "Moments still leak slightly through thin geometry; probes inside geometry are not relocated. MSL, Metal captures and Android are unverified.",
-   "branch": "main",
    "commit": "da9cfbbac",
    "media": [
     {
@@ -3596,8 +3360,7 @@
      "title": "docs/probe-gi.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/probe-gi.md"
     }
-   ],
-   "author": "probe-gi"
+   ]
   },
   {
    "id": "2026-11-12-lighting-lightbake",
@@ -3612,7 +3375,6 @@
    "status": "done",
    "verified": "Before and after frames captured by the engine.",
    "limits": null,
-   "branch": "main",
    "commit": "91bb89d95",
    "media": [
     {
@@ -3633,8 +3395,7 @@
      "title": "docs/lightbake.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/lightbake.md"
     }
-   ],
-   "author": "agent-lightbake"
+   ]
   }
  ]
 }

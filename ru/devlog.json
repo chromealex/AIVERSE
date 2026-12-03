@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T15:26:18+00:00",
+ "generated": "2026-12-03T15:49:42+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -130,7 +130,6 @@
    "date": "2026-12-03",
    "system": "terraweave",
    "status": "in-progress",
-   "branch": "codex/museum-desktop-web",
    "commit": "5d514b803",
    "title": "От кроны до прожилок дубового листа",
    "summary": "В музее AIVERSE камера подлетает к дубу. В тени лист остаётся матовым, а на просвет видны боковые жилки и тонкая сетка между ними.",
@@ -168,6 +167,36 @@
    ]
   },
   {
+   "id": "2026-12-03-lighting-directional-bake",
+   "date": "2026-12-03",
+   "system": "lighting",
+   "status": "in-progress",
+   "title": "Направленный свет в LightBake",
+   "summary": "При запекании можно сохранить направление света. На моделях с картами нормалей свет подчёркивает рельеф, а шероховатость материала меняет ширину блика.",
+   "body": [
+    "В панели Light Bake включите Directional lightmaps and highlights и запеките карту. Переключатель Show baked lighting in Scene позволяет сравнить результат с освещением в реальном времени, сохранив положение камеры.",
+    "На этих кадрах у неба при запекании синий оттенок. Земля и неподвижная пирамида получают свет из атласа. Для второй пирамиды, которая может двигаться, движок выбирает освещение по ближайшим пробам."
+   ],
+   "verified": "Оба кадра сняты в Studio на macOS с Metal при одном положении камеры.",
+   "limits": "В каждом текселе хранится одно усреднённое направление света. Когда источники светят навстречу друг другу, блик ослабевает.",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+     "caption": "Две пирамиды и площадка при освещении в реальном времени"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
+     "caption": "Синий свет неба на площадке и моделях после запекания"
+    }
+   ],
+   "links": [
+    {
+     "title": "LightBake",
+     "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
+    }
+   ]
+  },
+  {
    "id": "2026-12-02-render-macro-sky-performance",
    "date": "2026-12-02",
    "system": "render",
@@ -180,7 +209,6 @@
    "status": "in-progress",
    "verified": "Apple M3 Ultra, Metal, HDR 1920×1080, 450 измерений на вариант.",
    "limits": "Ветка разработки; Vulkan, мобильные устройства, ночные сцены и общая приёмка ещё не проверены.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "4b758f293e6b8da8d687a44095a14e38090e1dbe",
    "media": [
     {
@@ -188,13 +216,7 @@
      "caption": "Парные нативные контрольные кадры для проверки оптимизации света."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-shaft-profiling-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-12-02-render-macro-material-guide",
@@ -217,9 +239,7 @@
    "status": "experimental",
    "verified": "Параметры сверены с импортёром и генератором материалов шишек. Кадр снят в нативном демо на Mac с Metal.",
    "limits": "Описана реализация ветки MACRO. Диапазоны разрешений приведены для конкретных способов построения рельефа.",
-   "branch": "integration/pr276-macro-grass-20261202",
    "commit": "9eca77116",
-   "author": "AIVERSE",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
@@ -277,7 +297,6 @@
    "status": "in-progress",
    "verified": "Проверено в нативном рендере Metal на Apple M3 Ultra, 1920×1080, семь ракурсов с ветром.",
    "limits": "Ветка разработки; общая GPU-приёмка и браузерный запуск не завершены.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "31f16b95c29fa02a5d606250b6092e9f020e192c",
    "media": [
     {
@@ -285,13 +304,7 @@
      "caption": "Серия нативных ракурсов песчаной дорожки."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-sand-distance-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-12-02-macro-grass-soil-light",
@@ -306,7 +319,6 @@
    "status": "in-progress",
    "verified": "Сравнения сняты на Apple M3 Ultra, Metal, 1920×1080. Проверены реальные кадры и размещение корней.",
    "limits": "Ветка разработки; остаётся ошибка отдельного теста глубины волокон. Web-демо и общая приёмка не завершены.",
-   "branch": "demo/macro-sand-grass-20261201",
    "commit": "b52232685",
    "media": [
     {
@@ -322,13 +334,7 @@
      "caption": "Нативный ракурс травы на фоне физического солнца."
     }
    ],
-   "links": [
-    {
-     "title": "Technical details",
-     "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-soil-contact-20261202.md"
-    }
-   ],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-29-world-archon-buildings-bridges",
@@ -345,7 +351,6 @@
    "status": "in-progress",
    "verified": "Снято на Windows (D3D11, высокие тени): фасады отеля, полиции, больницы, восьмигранной башни и раскрытого на 65% разводного моста; проверены 3D-предпросмотр, экспорт .glb и установка на сцену в пустом проекте AIVERSE Studio.",
    "limits": "Интерактивное веб-демо для браузера и проверка на macOS/Metal запланированы на следующий этап; меблировка интерьеров вынесена в отдельный будущий модуль.",
-   "branch": "feature/aiv20261127_building_gen",
    "commit": null,
    "media": [
     {
@@ -374,8 +379,7 @@
      "title": "docs/building-style.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/building-style.md"
     }
-   ],
-   "author": "world"
+   ]
   },
   {
    "id": "2026-11-27-studio-additive-materials",
@@ -390,7 +394,6 @@
    "status": "done",
    "verified": "В нативной Studio на macOS оба режима сохранены и повторно загружены. Через MCP материалы также прочитаны после перезапуска сервера.",
    "limits": "Редактирование библиотеки не входит в MapDoc Undo. Проверка Windows пока не выполнена. Это инструмент нативного редактора, отдельного браузерного демо нет.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -407,8 +410,7 @@
      "title": "Materials",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/models.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-selection-voices",
@@ -423,7 +425,6 @@
    "status": "done",
    "verified": "Запись выхода нативного аудиомикшера подтвердила порядок и сброс после Stop и смены объекта. Три регрессионных теста: 119 проверок. WebGL-сцена загружена, повторный выбор работает.",
    "limits": "Звук браузера и физических динамиков не записан.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -440,8 +441,7 @@
      "title": "Source",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/selection-voices/README.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-projectile-segments",
@@ -456,7 +456,6 @@
    "status": "done",
    "verified": "Четыре сцены проверены на Metal и загружены в WebGL. Сохранены настоящие кадры полёта и браузерные кадры рикошета и разделения.",
    "limits": "Кадры не доказывают совпадение на каждом шаге. Windows и Vulkan не проверены.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -481,8 +480,7 @@
      "title": "Shared presentation API",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/view.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-material-effects",
@@ -496,7 +494,6 @@
    "status": "done",
    "verified": "Все три сцены проверены в macOS Metal и браузере WebGL. Отдельные Metal-тесты сверяют пиксели; графы v1/v2 прошли MCP-проверку сохранения, bake и отказа без повреждения данных.",
    "limits": "Windows/Vulkan и мобильные устройства не проверены. Display-space использует CPU-путь представления и не участвует в HDR bloom и экспозиции.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -517,16 +514,13 @@
      "title": "Source",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/material-effects/README.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-27-impostor-mask-authoring",
    "date": "2026-11-27",
    "system": "studio",
-   "branch": "codex/forest-impostor-contour",
    "commit": "a1765eee9",
-   "author": "rendering",
    "title": "Подрезка импостеров по альфа-маске",
    "summary": "В панели моделей можно увидеть границы карточки до экспорта импостера.",
    "body": [
@@ -538,7 +532,7 @@
    "links": [],
    "media": [
     {
-     "src": "../media/docs/agent-handoffs/media/impostor-mask-studio.png",
+     "src": "../media/docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
      "caption": "Контур подрезанной карточки и площадь до и после"
     }
    ]
@@ -556,7 +550,6 @@
    "status": "done",
    "verified": "Сцена проверена в браузере и в нативном клиенте macOS: выбор, движение, портреты и фон миникарты показаны на реальных кадрах.",
    "limits": "Звук отключён в этом web-демо. Выход закрывает нативный клиент; поведение вкладки браузера отличается. Windows и мобильные устройства пока не проверены.",
-   "branch": "main",
    "commit": "25d057a5195f6b6ade1a6b2c38e25a48cf9d184b",
    "media": [
     {
@@ -581,16 +574,13 @@
      "title": "Game format",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-25-world-building-caverns-web",
    "date": "2026-11-25",
    "system": "world",
-   "branch": "integration/building-caverns-20261124",
    "commit": "a2119fb21",
-   "author": "world",
    "title": "Архитектурные стили и редактирование пещер в браузере",
    "summary": "Соберите здание в одном из 13 стилей или измените стенку подземной камеры сферическим штампом.",
    "body": [
@@ -627,7 +617,6 @@
     "Для проверки материала доступны плоский предпросмотр и освещённая PBR-сфера. Ниже показаны кадры одного графа, полученные через Metal на Apple M3 Ultra."
    ],
    "status": "in-progress",
-   "branch": "feature/aiv20261124_texture_graph_gpu_slots",
    "commit": "1b155c425",
    "media": [
     {
@@ -640,7 +629,6 @@
     }
    ],
    "links": [],
-   "author": null,
    "verified": "В нативной Studio на Mac проверены применение к материалу модели, отмена GPU-запроса, повторный предпросмотр и рендер PBR.",
    "limits": "Изменение материала модели действует в текущей сессии Studio. Интерактивная демонстрация этого нативного режима в браузере отсутствует."
   },
@@ -656,7 +644,6 @@
    "status": "in-progress",
    "verified": "Три кадра сняты в редакторе AIVERSE на Mac с рендерингом Metal.",
    "limits": "Предпросмотр пресета meadow из ветки разработки.",
-   "branch": "integration/meadow-grass-20261124",
    "commit": "8d2ce8dc6",
    "media": [
     {
@@ -685,7 +672,6 @@
    "status": "in-progress",
    "verified": "Кадр получен на тике 831 в нативной Studio на macOS с Metal. На Terra инспектор показал одно упавшее дерево с физической капсулой. Центр ствола и его оси взяты из того же тика.",
    "limits": "Ветви используют позу общей капсулы ствола. Физика рассчитывает столкновение целого дерева. Просмотр этой сцены доступен в нативном редакторе Studio.",
-   "branch": "integrate/pr124-current-main-20261125",
    "commit": "cbca316c2",
    "media": [
     {
@@ -693,17 +679,14 @@
      "caption": "Ствол и ветви лежат на поверхности Terra. Оранжевая линия показывает границу физической капсулы."
     }
    ],
-   "links": [],
-   "author": "TerraWeave"
+   "links": []
   },
   {
    "id": "2026-11-25-studio-world-scene",
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "fafcd1d9a",
-   "author": null,
    "links": [],
    "title": "Свойства сцены в мировых координатах",
    "summary": "Inspector показывает имя сцены, число коллайдеров и точек появления.",
@@ -732,7 +715,6 @@
    "status": "done",
    "verified": "На снимках открыт проект Survivors в Studio на macOS. Видны сцена, параметры кисти Terrain и поиск этого окна.",
    "limits": "Нативная проверка на Windows ещё предстоит.",
-   "branch": "studio-workspace-redesign",
    "commit": "7c1b741c2",
    "media": [
     {
@@ -744,17 +726,14 @@
      "caption": "Поиск Terrain в списке окон Studio"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-25-studio-type-blocks",
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a7c3bafe0",
-   "author": null,
    "links": [],
    "title": "Блоки свойств для типов объектов",
    "summary": "В Project доступны 36 шаблонов для типов объектов.",
@@ -775,9 +754,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d9c9ad8f4",
-   "author": null,
    "links": [],
    "title": "Выходные каналы на узлах шейдера",
    "summary": "В Shader Graph видно, какие узлы формируют цвет, свечение и другие выходы шейдера.",
@@ -798,9 +775,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "195725b25",
-   "author": null,
    "links": [],
    "title": "Применение черновика шейдера",
    "summary": "Save & apply сохраняет граф и назначает его выбранной цели.",
@@ -821,9 +796,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "5eeca95af",
-   "author": null,
    "links": [],
    "title": "Масштаб и поворот коллайдера в Scene",
    "summary": "При виде сверху центральная ручка меняет размер коллайдера по трём осям.",
@@ -844,9 +817,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d466fcd4d",
-   "author": null,
    "links": [],
    "title": "Рисование зон в Scene",
    "summary": "Протяните прямоугольник между клетками плоской карты.",
@@ -871,9 +842,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "2175433a6",
-   "author": null,
    "links": [],
    "title": "Территории в Inspector",
    "summary": "Вкладка Regions показывает имя, число клеток и схему территории.",
@@ -895,9 +864,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "63d0cda21",
-   "author": null,
    "links": [],
    "title": "Кисть регионов карты",
    "summary": "Окно Tiles управляет кистью регионов для плоской карты.",
@@ -918,9 +885,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a73088f94",
-   "author": null,
    "links": [],
    "title": "Границы регионов в Scene",
    "summary": "Границы клеток региона видны прямо на карте.",
@@ -941,9 +906,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "0b8159e06",
-   "author": null,
    "links": [],
    "title": "Игроки и стартовые условия карты",
    "summary": "Во вкладке Players окна Inspector можно настроить участников карты и сохранить их стартовые условия.",
@@ -978,9 +941,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "a2f22d3a4",
-   "author": null,
    "links": [],
    "title": "Повёрнутые коллайдеры в Inspector",
    "summary": "В Inspector доступны угол поворота коллайдера и его размеры по трём осям.",
@@ -1001,9 +962,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "4350c3d70",
-   "author": null,
    "links": [],
    "title": "Сетевая игра из HTML Studio",
    "summary": "Новая вкладка Multiplayer запускает хост и открывает отдельное игровое окно для подключения.",
@@ -1028,9 +987,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "27f8640b5",
-   "author": null,
    "links": [],
    "title": "Радиус и масса подвижного объекта",
    "summary": "В Rules видны размеры тела и масса, вычисленные движком для подвижного типа.",
@@ -1051,9 +1008,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "bd3688af9",
-   "author": null,
    "links": [],
    "title": "Постэффект отдельной карты",
    "summary": "Shader Graph указывает карту назначения и напоминает сохранить её после применения.",
@@ -1082,9 +1037,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "92556c5bb",
-   "author": null,
    "links": [],
    "title": "Параметры и проверка карты в Inspector",
    "summary": "Страница Map объединяет размер игровой сетки, режим движения и условия победы. Изменения формы можно отменить одним шагом.",
@@ -1106,9 +1059,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "1eb0c70fc",
-   "author": null,
    "links": [],
    "title": "Зоны карты в Inspector",
    "summary": "Вкладка Areas позволяет рисовать зоны на сетке и менять их границы по координатам.",
@@ -1137,9 +1088,7 @@
     "В Roads укажите число сущностей, период обновления и лимит посещений за тик. Панель покажет, успевает ли симуляция вернуться к каждой сущности за выбранный период. При редактировании Shader Graph Studio проверяет исходную версию ассета перед сохранением."
    ],
    "status": "in-progress",
-   "branch": "feature/aiv20261123_feature_gate",
    "commit": "911e3ceba",
-   "author": null,
    "verified": "В Studio на macOS World Explorer показал две сущности в двух регионах проекта streamed. На отдельной карте просмотр изменений обнаружил 11 удалений, а отмена восстановила исходную карту.",
    "limits": "Эти панели работают в нативном редакторе и показаны на кадрах Studio. Просмотр изменений карты использует GameCore. Для actor-сессий доступен просмотр реестра.",
    "media": [
@@ -1184,9 +1133,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "35e08058e",
-   "author": null,
    "links": [],
    "title": "Поиск объектов по компонентам в Hierarchy",
    "summary": "В списке Group by можно выбрать категорию, происхождение или компонент. Эти режимы доступны и на карте, и во время игры.",
@@ -1228,7 +1175,6 @@
     "В SpectraFX холст расположен перед предпросмотром. Сплошные линии показывают ход исполнения, пунктир обозначает передачу значений."
    ],
    "status": "done",
-   "branch": "studio-graph-visuals",
    "commit": "dbfb3dcd7",
    "media": [
     {
@@ -1241,7 +1187,6 @@
     }
    ],
    "links": [],
-   "author": null,
    "verified": "Нативные кадры Studio на Mac с графами sg_brass и runtime_math_connected_v2.",
    "limits": "Проверено на macOS и в Chrome. Нативная Windows-проверка ещё предстоит."
   },
@@ -1250,9 +1195,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "0d83a2888",
-   "author": null,
    "links": [],
    "title": "Границы коллайдера в Inspector",
    "summary": "Inspector позволяет редактировать минимальные и максимальные координаты прямоугольного коллайдера без поворота.",
@@ -1273,9 +1216,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "d1a22e1d5",
-   "author": null,
    "links": [],
    "title": "Настройки симуляции в Actors & Cameras",
    "summary": "Три ползунка управляют частотой симуляции, частотой сетевых снимков и лимитом игроков.",
@@ -1296,9 +1237,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "b41a30e57",
-   "author": null,
    "links": [],
    "title": "Настройки персонажей из окна Rules",
    "summary": "В проектах персонажей Rules сразу показывает rules.json и открывает Actors & Cameras.",
@@ -1319,9 +1258,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "b39103483",
-   "author": null,
    "links": [],
    "title": "Скорость движения персонажа",
    "summary": "В Actors & Cameras появились настройки скорости ходьбы и спринта.",
@@ -1342,9 +1279,7 @@
    "date": "2026-11-25",
    "system": "studio",
    "status": "in-progress",
-   "branch": "studio-only-editor",
    "commit": "ee59734cd",
-   "author": null,
    "links": [],
    "title": "Снаряжение в Actors & Cameras",
    "summary": "Вкладка Loadout показывает игровые параметры каждого слота снаряжения.",
@@ -1374,7 +1309,6 @@
    "status": "experimental",
    "verified": "Движение показано с неподвижной камерой в Studio на macOS с Metal.",
    "limits": "Направление движения деталей задаётся для всего материала.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/01.png",
@@ -1393,8 +1327,7 @@
      "caption": "Вид вдоль шлейфа: прежний дым слева, расширенный справа. Камера и момент симуляции совпадают."
     }
    ],
-   "links": [],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-25-spectrafx-moving-source",
@@ -1408,23 +1341,19 @@
    "status": "experimental",
    "verified": "Шлейф снят в нативном предпросмотре Studio на macOS с Metal.",
    "limits": "Подача дыма прекращается, когда сопло полностью выходит за пределы заданного объёма.",
-   "branch": "feature/spectrafx-html5-data-interfaces-20261123",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-moving-source/01.png",
      "caption": "Подсвеченное сопло справа и дым от его предыдущих положений слева."
     }
    ],
-   "links": [],
-   "author": "render"
+   "links": []
   },
   {
    "id": "2026-11-25-render-renderer-sdk",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/renderer-sdk-20261125",
    "commit": "191825e05",
-   "author": "render",
    "title": "Кадр модели из Python, C# и Java",
    "summary": "Чтение модели и её RGBA-кадра из внешнего приложения через общий C ABI.",
    "body": [
@@ -1451,9 +1380,7 @@
    "date": "2026-11-25",
    "system": "render",
    "status": "done",
-   "branch": "codex/render-capabilities-20261125",
    "commit": "d45befebc",
-   "author": "render",
    "title": "Уровни Quake III с текстурами и запечённым светом",
    "summary": "AIVERSE открыл оригинальный уровень Egyptian Trouble из OpenArena. Материалы используют свою текстуру, а каждая освещённая поверхность получает свою страницу запечённого света.",
    "body": [
@@ -1506,7 +1433,6 @@
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/models.md"
     }
    ],
-   "branch": "feature/aiv197_projectile_height",
    "commit": "27ff5b374",
    "media": [
     {
@@ -1523,9 +1449,7 @@
    "id": "2026-11-25-render-model-triplanar",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/model-triplanar-20261125",
    "commit": "541870d27",
-   "author": "render",
    "title": "Проекция камня на срез модели",
    "summary": "Камень покрывает цилиндрический срез и внешние стороны модели без UV-развёртки.",
    "body": [
@@ -1555,9 +1479,7 @@
    "id": "2026-11-25-render-material-techniques",
    "date": "2026-11-25",
    "system": "render",
-   "branch": "codex/material-techniques-20261125",
    "commit": "e2f8f43e2",
-   "author": "render",
    "title": "Техники материалов по расстоянию",
    "summary": "Один кристалл меняет материал при отдалении камеры.",
    "body": [
@@ -1592,7 +1514,6 @@
    "status": "in-progress",
    "verified": "Миниатюры 512 × 512 получены на CPU в macOS, а также на Windows Server 2022 через Direct3D 9 HAL и Direct3D 11 WARP.",
    "limits": "Инструмент работает с файлами в настольной системе. В браузерной сборке отсутствуют этот режим командной строки и Windows API Direct3D. На кадрах показана базовая поза модели.",
-   "branch": "codex/cpu-d3d-render-20261125",
    "commit": "965f7c674",
    "media": [
     {
@@ -1623,7 +1544,6 @@
    "id": "2026-11-25-prisma-frame-compositor",
    "date": "2026-11-25",
    "system": "prisma",
-   "branch": "codex/render-seven-integration",
    "commit": "1326a67f5",
    "status": "in-progress",
    "title": "Собственный граф постобработки для камеры",
@@ -1650,7 +1570,6 @@
    "id": "2026-11-25-modeling-volume-csg",
    "date": "2026-11-25",
    "system": "studio",
-   "branch": "codex/modeling-volume-csg",
    "commit": "33718383d",
    "status": "in-progress",
    "title": "Редактируемые объёмные модели в Studio",
@@ -1677,9 +1596,7 @@
    "id": "2026-11-25-gameplay-selection-targeting",
    "date": "2026-11-25",
    "system": "gameplay",
-   "branch": "feature/aiv198_selection_acquisition",
    "commit": "7409fd3c0",
-   "author": "gameplay",
    "title": "Выбор разведчика под деревом и порядок обстрела целей",
    "summary": "На полигоне разведчик виден из-под кроны только по кольцу выделения. Щёлкните по дереву, чтобы выбрать разведчика, или включите выбор самих деревьев клавишей E.",
    "body": [
@@ -1718,9 +1635,7 @@
    "id": "2026-11-25-gameplay-order-upgrade",
    "date": "2026-11-25",
    "system": "gameplay",
-   "branch": "feature/aiv199_order_upgrade_view",
    "commit": "6b3a7ccaa",
-   "author": "gameplay",
    "title": "Метка приказа и растущая сторожевая башня",
    "summary": "Приказ разведчику подсвечивает выбранное место. Улучшающееся здание может показать свою будущую форму с первого кадра строительства.",
    "body": [
@@ -1771,7 +1686,6 @@
    "status": "in-progress",
    "verified": "Показано на macOS в нативном предпросмотре Studio с Metal: кадр захвачен из работающего GPU-прохода.",
    "limits": "Пока доступны плоские сцены и неподвижная точка размещения. Отображение на планетах и Vulkan ещё не проверено.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "49e581547",
    "media": [
     {
@@ -1783,13 +1697,8 @@
     {
      "title": "SpectraFX volumetrics",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 155 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage155-volumetric-scene-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-layered-fire-smoke",
@@ -1806,7 +1715,6 @@
    "status": "experimental",
    "verified": "Показано в нативном Studio на macOS с Metal: снят кадр 1024×576 с объёмным дымом, огнём и искрами.",
    "limits": "Результат экспериментальный: внутреннее освещение дыма и форма пламени пока не достигают кинематографичного качества референсов.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "6f45883aa",
    "media": [
     {
@@ -1826,13 +1734,8 @@
     {
      "title": "SpectraFX",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx.md"
-    },
-    {
-     "title": "Stage 158 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage158-layered-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-fire-smoke-plume",
@@ -1846,7 +1749,6 @@
    "status": "in-progress",
    "verified": "Показано в нативном предпросмотре Studio на macOS с Metal; кадр снят после прогрева симуляции.",
    "limits": "Это редактируемый эффект, а не точное повторение референса: огонь и дым пока не взаимодействуют с освещением конкретной игровой сцены. Vulkan не проверен на устройстве.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "706df45d4",
    "media": [
     {
@@ -1862,13 +1764,8 @@
     {
      "title": "Volumetrics guide",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 157 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage157-reference-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-24-spectrafx-fire-smoke",
@@ -1882,7 +1779,6 @@
    "status": "in-progress",
    "verified": "Показано в нативном предпросмотре Studio на macOS с Metal: кадры захвачены из работающего эффекта после прогрева симуляции.",
    "limits": "Пока проверен нативный предпросмотр. Встраивание в конкретную игру, Vulkan и производительность множества источников не проверены.",
-   "branch": "codex/spectrafx-volumetric-scene",
    "commit": "f1fa520cb",
    "media": [
     {
@@ -1902,13 +1798,8 @@
     {
      "title": "Volumetrics guide",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-volumetrics.md"
-    },
-    {
-     "title": "Stage 156 handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/spectrafx-stage156-fire-smoke-2026-11-24.md"
     }
-   ],
-   "author": "SpectraFX"
+   ]
   },
   {
    "id": "2026-11-23-motionweave-ada-natural-walk",
@@ -1923,7 +1814,6 @@
    "status": "in-progress",
    "verified": "Проверено на Ada в нативном просмотре macOS с Metal: записаны 48 кадров ходьбы с перемещением персонажа.",
    "limits": "Движение остаётся процедурным: точный перекат подошвы, неровный рельеф и автоматическая настройка под разную обувь пока не реализованы.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "d852d1c9a",
    "media": [
     {
@@ -1931,13 +1821,7 @@
      "caption": "Ada в опорной фазе: таз смещается к опорной ноге, руки сопровождают шаг."
     }
    ],
-   "links": [
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-   ],
-   "author": "motionweave"
+   "links": []
   },
   {
    "id": "2026-11-23-motionweave-ada-cmu-walk",
@@ -1952,7 +1836,6 @@
    "status": "in-progress",
    "verified": "Показано на Ada в нативном просмотре macOS с Metal: записаны 48 кадров движения персонажа с перемещением по сцене.",
    "limits": "Перенос рук пока использует адаптированные процедурные каналы. Контакт подошвы приближённый; запись ещё не превращена в бесшовный цикл для каталога.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "6956a70ad",
    "media": [
     {
@@ -1968,13 +1851,8 @@
     {
      "title": "CMU 02_01 BVH",
      "href": "https://github.com/una-dinosauria/cmu-mocap/blob/master/data/002/02_01.bvh"
-    },
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
     }
-   ],
-   "author": "motionweave"
+   ]
   },
   {
    "id": "2026-11-23-motionweave-ada",
@@ -1989,7 +1867,6 @@
    "status": "in-progress",
    "verified": "Показано на Ada в нативном просмотре macOS с рендером Metal; записана двухсекундная последовательность с перемещением персонажа.",
    "limits": "Пока используется ровная плоскость и высота стопы из исходной позы; адаптации к рельефу и точной опоры подошвы нет.",
-   "branch": "feature/motionweave-walk-generator-current",
    "commit": "2c116ac7e",
    "media": [
     {
@@ -1997,13 +1874,7 @@
      "caption": "Ada во время шага: передняя стопа на плоскости, корпус следует за тазом."
     }
    ],
-   "links": [
-    {
-     "title": "MotionWeave handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-   ],
-   "author": "motionweave"
+   "links": []
   },
   {
    "id": "2026-11-22-world-building-styles",
@@ -2018,7 +1889,6 @@
    "status": "in-progress",
    "verified": "Кадры сняты просмотрщиком моделей движка на Linux (OpenGL, тени high): казармы, командный центр и завод, сид 3.",
    "limits": "Поверхности пока одноцветные, без текстур; стили ещё не подключены к картам и рендеру в игре; на Metal и телефонах не проверено.",
-   "branch": "feature/aiv20261122_building_styles",
    "commit": null,
    "media": [
     {
@@ -2039,8 +1909,7 @@
      "title": "docs/building-style.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/building-style.md"
     }
-   ],
-   "author": "world"
+   ]
   },
   {
    "id": "2026-11-22-vulkan-spirv-optimizer",
@@ -2058,7 +1927,6 @@
    "status": "done",
    "verified": "Samsung Galaxy A05s (Adreno 610, 1200×540), бюджет 60 тыс. треугольников: Vulkan 59,9 fps (без ограничения 61,7–62,8 fps, видеочип 15,9 мс на кадр) против 47,4 fps без оптимизатора; GLES 59,9 fps (66,7 без ограничения). Загрузка до первого кадра на Vulkan: 15,7 с при первом запуске, 9,4 с с кешем (без оптимизатора было 10,6 с).",
    "limits": "Первый запуск на Vulkan дольше на 5 секунд: шейдеры оптимизируются один раз. Поворот кадра на этом телефоне стоит 1,2 мс видеочипа. Проверено на одном телефоне; Windows и Linux с Vulkan после этого изменения не запускались.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2071,8 +1939,7 @@
      "title": "docs/vulkan.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vulkan.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-22-vivid-creator-metahuman",
@@ -2088,7 +1955,6 @@
    "status": "done",
    "verified": "Сборка Studio на Mac, CTest 9/9 PASS, включая vivid_metahuman_adapter на трёх настоящих экспортах MetaHuman (Ada, Bruce, Bruce из Draco) и vivid_human_lod; веб-тесты 149/149. Скриншоты — нативный вывод Studio без ретуши.",
    "limits": "Не полный RigLogic: корректоры bulge, in/out, fwd/bck стоят в bind pose; грум только карточками; .dna читается лишь офлайн-инструментом; в экспорте Ada нет канала tongueOut. Положение макияжа — по ближайшим вершинам кожи, на необычных UV может потребоваться ручная правка.",
-   "branch": "main",
    "commit": "638596b31",
    "media": [
     {
@@ -2104,8 +1970,7 @@
      "caption": "Проверка мимики: «Смех» на ARKit-каналах"
     }
    ],
-   "links": [],
-   "author": "vivid"
+   "links": []
   },
   {
    "id": "2026-11-22-terraweave-rock-uv",
@@ -2121,7 +1986,6 @@
    "status": "done",
    "verified": "Mac (Metal), aiverse_modelview: камни rounded, boulder и shard с сидом 42 сверху и сбоку, текстуры dark-rock 1024²; тесты TerraWeave 4 из 4.",
    "limits": "Пакет terraweave-rocks в каталоге ещё на старой развёртке: его нужно переэкспортировать и выпустить новой версией. На стыках проекций текстура может слегка менять направление.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2138,8 +2002,7 @@
      "title": "docs/terrain/rocks.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/rocks.md"
     }
-   ],
-   "author": "terraweave"
+   ]
   },
   {
    "id": "2026-11-22-studio-windows",
@@ -2156,7 +2019,6 @@
    "status": "in-progress",
    "verified": "На Mac редактор на общем ядре проверен на экране: сцена с потоком рендера, выделение объектов, гизмо, меню правки. Версия для Windows собирается в готовое приложение, но на Windows ещё не запускалась.",
    "limits": "На Windows пока нет плавающих окон панелей, перетаскивания файлов из Проводника и ассетов в сцену, рамки устройства в окне Game и запасного режима без Vulkan. Первый запуск на настоящей Windows ещё впереди.",
-   "branch": "main",
    "commit": "5a3df7eff",
    "media": [
     {
@@ -2164,13 +2026,7 @@
      "caption": "Studio на Mac после переноса на общее с Windows ядро: проект Iron and Gold, сцена рисуется в отдельном потоке"
     }
    ],
-   "links": [
-    {
-     "title": "Описание этапа",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoff/studio-html5/113-windows-studio-host.md"
-    }
-   ],
-   "author": "studio"
+   "links": []
   },
   {
    "id": "2026-11-22-studio-catalog-window",
@@ -2186,7 +2042,6 @@
    "status": "in-progress",
    "verified": "Окно показано в браузерном предпросмотре Studio с демонстрационными данными; MCP-команды собраны в редакторе на Linux.",
    "limits": "В нативном Studio на macOS окно ещё не проверялось. Превью пакетов подгружаются с GitHub и без сети не показываются.",
-   "branch": "feature/aiv20261122_catalog_studio",
    "commit": null,
    "media": [
     {
@@ -2194,8 +2049,7 @@
      "caption": "Окно Catalog: список пакетов и карточка набора деревьев"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-strata-phone-60fps",
@@ -2214,7 +2068,6 @@
    "status": "in-progress",
    "verified": "Samsung Galaxy A05s (Adreno 610, 1200×540), бюджет 60 тыс.: GLES — 59,9 fps стоя и 58,4 fps в пролёте камеры, ~71 тыс. треугольников, 20 вызовов отрисовки, PSS 437 МБ. Бюджет 120 тыс. — 54 fps. Vulkan — 48 fps с поворотом в движке, 43 без него. Без STRATA — 4,5 fps.",
    "limits": "Vulkan всё ещё медленнее GLES и не рисует текст панели. Около 200 МБ видеопамяти — вершины по 60 байт и исходный буфер индексов моделей, которые рисуются только через STRATA; их сжатие следующим шагом. Около 100 МБ занимает отображение .apk, эффект освобождения страниц при чтении файлов ещё не замерен.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2231,8 +2084,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "strata"
+   ]
   },
   {
    "id": "2026-11-22-strata-cooked-mobile",
@@ -2251,7 +2103,6 @@
    "status": "in-progress",
    "verified": "Mac Studio (M3 Ultra, Metal): 1,1 млн треугольников и 20 вызовов отрисовки против 20 млн без STRATA. Samsung Galaxy A05s (Adreno 610, рендер 1200×540): без бюджета 16 fps на Vulkan и 20 fps на GLES; с бюджетом 250 тыс. треугольников — 35 и 45 fps; без STRATA — 4 fps.",
    "limits": "60 кадров на этом телефоне пока нет: время кадра растёт почти линейно с числом треугольников, а при замере построитель останавливался на 8 уровнях, и STRATA не опускалась ниже ~270 тыс. треугольников на 20 сфер; предел поднят до 16 уровней, новый замер ещё не сделан. Vulkan на этом телефоне медленнее GLES, причина ещё не найдена. Процесс занимает около 750 МБ: индексы хранятся целиком, вершины — по 60 байт. Стриминг страниц индексов с диска есть, но в этой сцене не включался.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2272,8 +2123,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "strata"
+   ]
   },
   {
    "id": "2026-11-22-prisma-dof-motion-blur",
@@ -2288,7 +2138,6 @@
    "status": "done",
    "verified": "Одна и та же HDR-сцена на Metal и OpenGL (Mac) и на Vulkan (Android, Adreno 610): с фокусом на сцене кадр остаётся резким, с фокусом у камеры заметно размывается; при повороте камеры motion blur смазывает кадр, при неподвижной — не трогает. Каждый эффект отмечен в отчёте PRISMA как отрисованный.",
    "limits": "Это аппроксимация, а не физическая модель объектива: без шестиугольного боке и разделения на слои по глубине. На слабых мобильных GPU оба эффекта по умолчанию выключены качеством ниже High.",
-   "branch": "main",
    "commit": "d677f8a2f",
    "media": [
     {
@@ -2313,8 +2162,7 @@
      "title": "Документация PRISMA",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-22-prisma-ao-ssr-lens-upscale",
@@ -2330,7 +2178,6 @@
    "status": "done",
    "verified": "Mac Studio (M3 Ultra), коммит b7bf96e9: 18 тестов на Metal (каждый из 12 эффектов рисуется и меняет кадр в нужную сторону, плюс тесты данных PRISMA и Shader Graph) и 12 на OpenGL — все прошли. На Linux те же 12 сцен прошли на Vulkan (программный lavapipe). Первый прогон на Mac нашёл полосы в AO, рваные отражения, перевёрнутый кадр FSR на Metal и размазанные лучи — исправлено до этого прогона.",
    "limits": "DLSS не собирался и не проверялся (нужны Windows, RTX и NGX SDK). Vulkan проверен только на программном рендере, не на реальных GPU и Android. AO и SSR работают по глубине без G-буфера: отражают поверхности по наклону нормали, а не по материалу; у тонких объектов возможен шум. Стоимость на GPU не измерялась.",
-   "branch": "feature/aiv20261122_prisma_effects",
    "commit": "b7bf96e9",
    "media": [
     {
@@ -2355,8 +2202,7 @@
      "title": "Документация PRISMA",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-22-planets-terraweave",
@@ -2371,7 +2217,6 @@
    "status": "done",
    "verified": "Кадры сняты в игровом клиенте (OpenGL) на перегенерированной Big Planet; проверки генератора — стыки граней, разнесённые старты, симметрия и детерминизм — проходят с новыми эталонами.",
    "limits": "Море на планетах пока своё, не NEREID: волн и пены у берега ещё нет. Деревья не учитывают туман войны, а шейдеры для Metal на Маке ещё не запускались.",
-   "branch": "main",
    "commit": "6706d4de3",
    "media": [
     {
@@ -2388,8 +2233,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-nereid-water-bodies",
@@ -2405,7 +2249,6 @@
    "status": "done",
    "verified": "Новый тест ecs_nereid_sphere_water_test (выборка, течение, плавучесть, детерминизм, сохранение) проходит; матч ботов на Big Planet доигрывается до победителя, проверка восстановления из сохранения проходит, контрольные суммы шаблона planets совпадают с эталоном.",
    "limits": "Волны симуляции и волны на экране пока не совпадают точь-в-точь: картинка своя, симуляция — своя. Встроенным кораблям RTS пробы ставятся сами, но двигаться по течению они ещё не начинают — движение остаётся за хостом.",
-   "branch": "main",
    "commit": "4230eff56",
    "media": [],
    "links": [
@@ -2413,8 +2256,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-nereid-sea",
@@ -2429,7 +2271,6 @@
    "status": "done",
    "verified": "Кадры сняты в игровом клиенте (OpenGL) на Big Planet; плоская вода на обычной карте после переноса функций рисуется как раньше.",
    "limits": "Это внешний вид. Водных тел NEREID на сфере ещё нет: плавучести, течений и контакта с водой у планетных морей пока нет. На Metal шейдер ещё не запускался.",
-   "branch": "main",
    "commit": "d04505b80",
    "media": [
     {
@@ -2446,8 +2287,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-planets-generated-coasts",
@@ -2462,7 +2302,6 @@
    "status": "done",
    "verified": "Кадры сняты в игровом клиенте (OpenGL); матч ботов на новой карте доходит до победителя.",
    "limits": "Шейдер для Metal обновлён, но на Маке ещё не запускался. Маленькая карта Two Worlds пока на старых высотах: на неё завязаны тесты.",
-   "branch": "main",
    "commit": "6f6b23bab",
    "media": [
     {
@@ -2483,8 +2322,7 @@
      "title": "docs/planets.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
     }
-   ],
-   "author": "planets"
+   ]
   },
   {
    "id": "2026-11-22-physis-tornado",
@@ -2500,7 +2338,6 @@
    "status": "done",
    "verified": "Клиент игры на Mac (Metal), карта «Tornado Valley»: смерч ходит по маршруту, в кадре от 9 до 24 обломков. Партия с одним сидом повторяется с той же контрольной суммой, повтор записи и восстановление из сохранения сходятся.",
    "limits": "Урон от смерча пока получают только RTS-игры. Обломки ни с чем не сталкиваются. Изгиб травы, волнение воды и звук отдельно не проверялись. Воронка простая — проект может заменить эффект своим fx/physis_tornado.json.",
-   "branch": "main",
    "commit": "",
    "media": [
     {
@@ -2517,8 +2354,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-physis-firestorm",
@@ -2534,7 +2370,6 @@
    "status": "in-progress",
    "verified": "Клиент игры на Mac (Metal), карта «Огненная долина»: пыльный смерч входит в пожар и становится огненным вихрем (огненность до 0,9), над рекой гаснет почти до нуля, на озере идёт водяной смерч с кольцами на воде, на суше виден размытый след. Партия с одним сидом повторяется с той же контрольной суммой, повтор записи сходится.",
    "limits": "Размытие пока не опускает сетку рельефа и не меняет проходимость — это данные PHYSIS и след на земле. Кольца на воде сделаны частицами, а не волнами поверхности воды. Огонь горит по крупным клеткам PHYSIS. Звук рёва пламени не прослушивался.",
-   "branch": "agent-physis-firestorm",
    "commit": "",
    "media": [
     {
@@ -2563,8 +2398,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-physis-fire-textures",
@@ -2580,7 +2414,6 @@
    "status": "in-progress",
    "verified": "Клиент игры на Mac (Metal), карта «Огненная долина»: пожар на земле крупным планом, огненный вихрь и общий план до и после замены текстур. Симуляция не изменилась: контрольные суммы прежние.",
    "limits": "Огонь по-прежнему горит по крупным клеткам PHYSIS. Текстуры уменьшены до 1024 пикселей; на очень близком плане видно размытие кадров флипбука.",
-   "branch": "agent-physis-firestorm",
    "commit": "",
    "media": [
     {
@@ -2605,8 +2438,7 @@
      "title": "docs/physis.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/physis.md"
     }
-   ],
-   "author": "physis"
+   ]
   },
   {
    "id": "2026-11-22-motionweave-battle",
@@ -2621,7 +2453,6 @@
    "status": "done",
    "verified": "Снято на Linux через OpenGL: кадр 1920×1080 и ролик 1280×720, 2 секунды. 90 персонажей: 63 идут, 21 в бою, 6 упали.",
    "limits": "Кадр не снят на Metal. Модель простая, из шаблона движка; ретаргет на другие риги и LOD скелетов на этом кадре не показаны.",
-   "branch": "main",
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.jpg",
@@ -2647,7 +2478,6 @@
    "status": "done",
    "verified": "Телефон Samsung Galaxy A05s (Adreno 610, Vulkan): Luma в 9 сценах (рассеянный свет, металл, PBR, прожекторы, тени) и динамический GI на CPU и GPU, с тремя каскадами и с камерой, уходящей и возвращающейся, совпадают с эталонным расчётом на CPU. Те же сцены проверены на Metal.",
    "limits": "На Android это проверочные сцены, а не игра: производительность на слабых телефонах не измерялась. На CPU каскады GI не двигаются.",
-   "branch": "main",
    "commit": "d677f8a2f",
    "media": [
     {
@@ -2664,8 +2494,7 @@
      "title": "Динамический GI",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/dynamic-gi.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lighting-luma-area-lights",
@@ -2681,7 +2510,6 @@
    "status": "done",
    "verified": "Mac Studio (Metal): `ctest -L Lighting` — Luma во всех 12 сценах, включая движущуюся плиту с motion blur, сферу и трубку. Телефон Samsung Galaxy A05s (Adreno 610, Vulkan): те же 12 сцен совпадают с эталоном. Расчёт на CPU (`lumaweave_direct_reference`) проверяет сферу, трубку, упаковку для GPU и ключи частиц.",
    "limits": "Площадные источники приближённые: трубка светит из одной ближайшей точки, а не интегрируется по длине, прямоугольных источников нет. Ни один хост пока не передаёт частицы в Luma: в Studio нет частиц, а клиент игры не использует Luma — готов только API.",
-   "branch": "main",
    "commit": "4657a4744",
    "media": [
     {
@@ -2698,8 +2526,7 @@
      "title": "Luma",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/luma-native-lighting.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lighting-baked-lighting-vulkan",
@@ -2715,7 +2542,6 @@
    "status": "done",
    "verified": "Новый GPU-тест `lighting_baked_{gpu,gl,vulkan}`: плита с лайтмапом из двух цветов и та же плита со сдвигом (свет из проб), солнце выключено. Mac Studio (Metal и GL) и телефон Samsung Galaxy A05s (Adreno 610, Vulkan) — пройдено. На телефоне проверка UV лайтмапа падала до исправления и проходит после; там же снова пройдены Luma, динамический GI и `aiverse_vulkan_tests`.",
    "limits": "Это проверочная сцена с одной плитой, а не запекание реальной карты на телефоне. Скелетные модели на Adreno визуально не проверялись — исправление проверено на лайтмапах и компиляции вариантов шейдеров.",
-   "branch": "main",
    "commit": "781b362e1",
    "media": [
     {
@@ -2736,8 +2562,7 @@
      "title": "Vulkan",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vulkan.md"
     }
-   ],
-   "author": "lighting"
+   ]
   },
   {
    "id": "2026-11-22-lens-split-director-layers",
@@ -2753,7 +2578,6 @@
    "status": "done",
    "verified": "Все кадры сняты на Mac (Metal) в сцене Sponza, 1920×1080. Переход режиссёра длительностью 1 с проверен по весам смешивания: 0,07 / 0,50 / 0,93 / 1,00 на кадрах 10 / 20 / 30 / 40.",
    "limits": "Слои фильтруют только модели. Меши, спрайты, рельеф и частицы маску пока не учитывают; в сцене с HLOD слои недоступны. В Studio слои и отдельные постэффекты камеры пока не настраиваются. Другие бэкенды, кроме Metal, в кадре не проверены.",
-   "branch": "main",
    "commit": "8daa28bad",
    "media": [
     {
@@ -2774,8 +2598,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-22-lens-capture-views",
@@ -2791,7 +2614,6 @@
    "status": "done",
    "verified": "Все кадры сняты на Mac (Metal) в сцене Sponza, 1920×1080: панорама 360° из граней 512×512, зеркальная и портальная камеры врезкой, стерео-пары из одной камеры и из данных в формате XR-рантайма.",
    "limits": "OpenXR не подключён: вывод на шлем, swapchain, отправка кадра и репроекция остаются за XR-хостом, на шлеме ничего не запускалось. Зеркало и портал пока показаны как отдельные виды, без готовой поверхности зеркала в сцене. Другие бэкенды, кроме Metal, в кадре не проверены.",
-   "branch": "main",
    "commit": "8daa28bad",
    "media": [
     {
@@ -2820,8 +2642,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-22-lens-camera-presets",
@@ -2837,7 +2658,6 @@
    "status": "done",
    "verified": "macOS, Metal: кадры сняты в клиенте игры на двух шаблонах (меняется только строка пресета в game.json) и на карте-планете с камерой-орбитой. Тесты камер, MCP-инструментов LENS, top-down и FPS проходят на Mac.",
    "limits": "Тело следования в ECS ведёт за целью только по её скорости: стика у сцены нет. Камера преследования и вид от первого лица берут настройки из правил и карты, а не из cameras.json.",
-   "branch": "feature/aiv20261122_camera_presets",
    "commit": null,
    "media": [
     {
@@ -2861,8 +2681,7 @@
      "caption": "Орбита сферы: камера над картой-планетой"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-gameplay-one-host",
@@ -2878,17 +2697,12 @@
    "status": "done",
    "verified": "Полная сборка на Mac и все 434 теста; контрольные суммы всех шаблонов совпадают с прежними, кроме известного boss_arena seed 2.",
    "limits": "Старые проекты, повторы и сохранения со старыми именами не загружаются. Перенос GTA2 идёт отдельно.",
-   "branch": "feature/aiv20261121_no-genre",
    "commit": null,
    "media": [],
    "links": [
     {
      "title": "Аудит: без деления на жанры",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/no-genre-split-audit.md"
-    },
-    {
-     "title": "Handoff этапа 10",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoffs/no-genre-split-stage-10.md"
     }
    ]
   },
@@ -2907,7 +2721,6 @@
    "status": "in-progress",
    "verified": "Каждая механика проверена своим тестом: рост города, поездки с пересадкой, бои с высоты, мир и война держав, правильный ход бота, драфт и покупки, плавание и тонущий корабль, тайна карт после тасовки, речь и жесты.",
    "limits": "Это правила без готовых экранов и примеров уровней; подключение к игровым хостам, сетевую проверку матчей героев и тайных карт и замеры на телефонах ещё предстоит сделать.",
-   "branch": "agent-mechanics-audit",
    "commit": null,
    "media": [],
    "links": [
@@ -2932,7 +2745,6 @@
    "status": "in-progress",
    "verified": "Каждая механика проверена отдельным тестом: сценарии движения, обрушения, путей, квестов и поездов, повтор с тем же результатом и сохранение с загрузкой.",
    "limits": "Пока это правила без готовых экранов: интерфейс журнала, анимации новых движений и примеры уровней ещё впереди. Сборка на macOS и Windows и производительность на телефонах не проверялись.",
-   "branch": "agent-mechanics-audit",
    "commit": null,
    "media": [],
    "links": [
@@ -2957,7 +2769,6 @@
    "status": "done",
    "verified": "Четыре пакета опубликованы в каталоге и скачаны по сети на Linux; текстуры из них побайтно совпадают с прежними файлами движка, проверки карт материалов проходят. Страница «Каталог» открыта в Chrome на компьютере и телефоне и показывает пакеты из каталога.",
    "limits": "Окна каталога в Studio и команд MCP пока нет: поиск и установка — из командной строки. Сборка редактора с изменённым пустым проектом на macOS не проверялась.",
-   "branch": "feature/aiv20261122_packages",
    "commit": "a304cd753",
    "media": [],
    "links": [
@@ -2965,8 +2776,7 @@
      "title": "Пакеты и каталог",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-22-build-catalog-viewer-lod",
@@ -2982,7 +2792,6 @@
    "status": "done",
    "verified": "Кадры сняты в настольной сборке просмотрщика (Linux, OpenGL) на пакетах terrain-pbr и vegetation-pbr и на тестовом камне в 20 тыс. треугольников; знак загрузки снят на собранном сайте в Chrome.",
    "limits": "Веб-версия просмотрщика собирается в каталоге и проверяется после выкладки. В каталоге пока нет пакетов с моделями, поэтому LOD и STRATA на сайте появятся с первым таким пакетом. STRATA собирается при первом выборе, на крупной модели это заметная пауза.",
-   "branch": "feature/aiv20261122_packages",
    "commit": "a304cd753",
    "media": [
     {
@@ -2998,8 +2807,7 @@
      "caption": "Каталог на сайте во время загрузки: анимированный знак AIVERSE"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-22-build-catalog-templates",
@@ -3015,7 +2823,6 @@
    "status": "in-progress",
    "verified": "Проект «Mushroom Clash» создан из пакета mushrooms через MCP create_project и запущен в клиенте (Linux, OpenGL): первый кадр. Остальные кадры — превью шаблонов, снятые клиентом движка для каталога.",
    "limits": "Новый стартовый экран Studio собран и проверен типами, но не запускался в нативном Studio на macOS. Папка templates/ пока остаётся в движке для работы без сети и для тестов.",
-   "branch": "feature/aiv20261122_template_packages",
    "commit": null,
    "media": [
     {
@@ -3040,8 +2847,7 @@
      "title": "docs/packages.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md"
     }
-   ],
-   "author": null
+   ]
   },
   {
    "id": "2026-11-22-build-catalog-models",
@@ -3057,7 +2863,6 @@
    "status": "done",
    "verified": "Модели с текстурами из пакетов-зависимостей сняты в настольной сборке просмотрщика (Linux, OpenGL), включая STRATA на дубе; установка с зависимостями проверена тестом aiverse_pkg; страница каталога с новым индексом проверена в Chrome на локальной копии каталога.",
    "limits": "Деревья — для ручной расстановки; лес, который движок сам растит и расставляет, по-прежнему строит TerraWeave. Переводы описаний пакетов пока только на русский.",
-   "branch": "feature/aiv20261122_model_packages",
    "commit": "6bc2fd9ed",
    "media": [
     {
@@ -3073,8 +2878,7 @@
      "caption": "Страница каталога: как добавить свой пакет"
     }
    ],
-   "links": [],
-   "author": null
+   "links": []
   },
   {
    "id": "2026-11-21-vivid-adaptive-soft-shadows",
@@ -3089,7 +2893,6 @@
    "status": "done",
    "verified": "CTest adaptive_shadow_resolution: 1/1 PASS в Release с включёнными проверками; нативные сборки VIVID Creator и Studio собраны; ролик 168 кадров 1500×920, 24 fps, ошибок пайплайна 0. Кадры — нативный вывод без ретуши.",
    "limits": "Оценка плотности консервативная, не по пикселям; это не каскадные и не виртуальные карты теней. Нижние уровни разрешения на полном росте этим ассетом не подтверждены.",
-   "branch": "main",
    "commit": "864bd2d8c",
    "media": [
     {
@@ -3101,8 +2904,7 @@
      "caption": "Кадр из ролика: голова в повороте, мягкая тень под скулой"
     }
    ],
-   "links": [],
-   "author": "vivid"
+   "links": []
   },
   {
    "id": "2026-11-21-terraweave-ground-detail",
@@ -3117,7 +2919,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), ревью‑копия AlpineValley: кадры берега вплотную; тест shader_graph (nodeBudget).",
    "limits": "Включено на ревью‑копии; основной проект AlpineValley ещё на запечённых текстурах.",
-   "branch": "agent-wind-masks",
    "commit": "18f16ca16",
    "media": [
     {
@@ -3134,8 +2935,7 @@
      "title": "Native landscape authoring",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/native-landscape-authoring.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-terraweave-forest-impostors",
@@ -3150,7 +2950,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), редактор: замеры draw calls и GPU‑времени в одной сцене до/после; тесты wind_rig, terraweave_model, terraweave_forest_scene.",
    "limits": "Статические glTF‑деревья старых экспортов (как в AlpineValley) пока без цепочек LOD; группировка импостеров до горизонта ещё проверяется.",
-   "branch": "agent-wind-masks",
    "commit": "c304a51cd",
    "media": [
     {
@@ -3167,8 +2966,7 @@
      "title": "TerraWeave",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain/native-landscape-authoring.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-studio-build-panel",
@@ -3184,7 +2982,6 @@
    "status": "done",
    "verified": "На Mac проверены таблица инструментов и оценка размера на копии шаблона Lua Lab.",
    "limits": "Полная сборка под платформу из панели ещё не прогонялась. Брендинг и аудит ассетов пока только в старом редакторе.",
-   "branch": "main",
    "commit": "ef80a6525",
    "media": []
   },
@@ -3201,7 +2998,6 @@
    "status": "done",
    "verified": "Отладочный вид в main (7d0654223). Кадры сняты хостом tools/site/strata_showcase (ветка feature/site-strata-showcase, 4bf7232d4) на Linux, OpenGL через Mesa llvmpipe: 2 источника STRATA, 0 отклонено, 15 280 кластеров, 1 384 090 отладочных треугольников, 0 обрезано, 1920×1080.",
    "limits": "Не снято на Metal и других GPU. Треугольники сцены упорядочены по коду Мортона: на исходном порядке процедурной сетки кластеры получались полосами — это стоит проверить на реальных ассетах. Sponza STRATA не принимает (стыки между материалами).",
-   "branch": "main",
    "commit": "7d0654223",
    "media": [
     {
@@ -3222,8 +3018,7 @@
      "title": "docs/strata.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md"
     }
-   ],
-   "author": "site"
+   ]
   },
   {
    "id": "2026-11-21-spectrafx-scenes",
@@ -3238,7 +3033,6 @@
    "status": "done",
    "verified": "Кадры сняты хостом tools/site/fx_showcase.cpp (ветка feature/site-strata-showcase) на Linux, OpenGL через Mesa llvmpipe, 1920×1080. Симуляция 6 с шагом 1/60, затем кадр заморожен. Около 1 900 живых частиц, 9 источников света от частиц. Рецепт и команды — tools/site/fx_scene/README.md.",
    "limits": "Только CPU-бэкенд частиц, без GPU-частиц Metal; не снято на Metal. Sponza — Khronos glTF Sample, не игровая сцена. Найдено при съёмке: PRISMA рисует физическое небо поверх частиц на фоне неба, и они пропадают, поэтому на закате камера смотрит вниз. Шлейфы у частиц, которые движутся только по орбите, рисуются вертикальными полосами.",
-   "branch": "feature/site-strata-showcase",
    "commit": "43476d685",
    "media": [
     {
@@ -3259,8 +3053,7 @@
      "title": "docs/spectrafx.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx.md"
     }
-   ],
-   "author": "site"
+   ]
   },
   {
    "id": "2026-11-21-prisma-waterline-lens",
@@ -3275,7 +3068,6 @@
    "status": "in-progress",
    "verified": "Mac (Metal), ревью‑копия AlpineValley: запись ныряния в реальном времени (кадр раз в ~0,35 с, видео собрано с реальной скоростью); тест prisma_lens_water.",
    "limits": "Нижняя сторона поверхности (полное отражение) пока не рисуется отдельно; другие бэкенды не проверены визуально.",
-   "branch": "agent-wind-masks",
    "commit": "6f7652aae",
    "media": [
     {
@@ -3296,8 +3088,7 @@
      "title": "PRISMA lens water",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma-lens-water.md"
     }
-   ],
-   "author": "agent-wind-masks"
+   ]
   },
   {
    "id": "2026-11-21-prisma-dof-foreground-bleed",
@@ -3312,7 +3103,6 @@
    "status": "done",
    "verified": "Сравнение до/после снято на Mac (Metal) в сцене Sponza тем же кадром: объектив 35 мм f/1.4, фокус 4 м.",
    "limits": "Компиляция нового шейдера на OpenGL, WebGL и Vulkan ещё не проверена. Проход стал дороже (32 выборки вместо 8 на пиксель), на слабых мобильных GPU цену не мерили.",
-   "branch": "main",
    "commit": "6f7e1861c",
    "media": [
     {
@@ -3328,13 +3118,7 @@
      "caption": "Весь кадр после исправления: фокус 4 м, ближний синий занавес и даль размыты"
     }
    ],
-   "links": [
-    {
-     "title": "Handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/handoffs/prisma-stage-dof-foreground-bleed-2026-11-21.md"
-    }
-   ],
-   "author": "lens"
+   "links": []
   },
   {
    "id": "2026-11-21-nereid-turbidity",
@@ -3349,7 +3133,6 @@
    "status": "done",
    "verified": "Mac (Metal), ревью‑копия AlpineValley: одинаковые кадры сверху и под водой при 0 / 0.25 / 0.6; тест ecs_nereid_renderer_contract.",
    "limits": null,
-   "branch": "agent-wind-masks",
    "commit": "4a59b9212",
    "media": [
     {
@@ -3361,13 +3144,7 @@
      "caption": "Мутность 0.25: дно уходит в бирюзовую толщу"
     }
    ],
-   "links": [
-    {
-     "title": "NEREID handoff",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nereid/HANDOFF.md"
-    }
-   ],
-   "author": "agent-wind-masks"
+   "links": []
   },
   {
    "id": "2026-11-21-lens-physical-lens",
@@ -3383,7 +3160,6 @@
    "status": "done",
    "verified": "Кадр снят на Mac (Metal) в сцене Sponza, 1920×1080: объектив 35 мм f/1.4, фокус 4 м, во врезке вторая камера той же сцены. Расчёт экспозиции, глубины резкости, рельсов и EXR проверен тестами на Linux и Mac.",
    "limits": "Запись HDR в EXR пока есть только на Metal; на OpenGL — только 8-битный кадр. Экспозиция задаётся относительно стандартного объектива, а не в физических единицах освещённости. Кубмапы, панорамы, зеркала, порталы и стерео ещё не сделаны.",
-   "branch": "main",
    "commit": "cd6633caf",
    "media": [
     {
@@ -3396,8 +3172,7 @@
      "title": "docs/camera-system.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-21-gameplay-races",
@@ -3413,7 +3188,6 @@
    "status": "done",
    "verified": "Боты проходят три круга на обоих шаблонах; сохранение посреди гонки продолжается так же, как без него; остальные игры на метровых картах играются как раньше.",
    "limits": "Посадка в машину и внешний вид машин на двух типах карт пока разные: на метровых картах машины рисуются коробками.",
-   "branch": "main",
    "commit": "dcba54d8c",
    "media": [],
    "links": [
@@ -3437,7 +3211,6 @@
    "status": "done",
    "verified": "Сборщик проверяет выбор модулей для Web, Windows и macOS; размеры измерены на клиенте для macOS.",
    "limits": "Размер и запуск HTML5-сборки ещё не измерены: на машине сборки не было Emscripten. Android, iOS, Windows и Linux тоже ещё не собирались с выключенными модулями.",
-   "branch": "main",
    "media": []
   },
   {
@@ -3454,7 +3227,6 @@
    "status": "done",
    "verified": "Окно камер открыто в Studio на Mac с проектом и загруженной камерой; клиент с включёнными камерами отрисовал игровую сцену на Metal. Повтор кадра во вторичную камеру сравнивался с основным кадром попиксельно на Metal.",
    "limits": "Попиксельное сравнение пройдено только на Metal; Vulkan и мобильные GPU ещё не проверены. Нагрузка при большом числе камер не измерялась.",
-   "branch": "main",
    "commit": null,
    "media": [
     {
@@ -3475,8 +3247,7 @@
      "title": "skills/visuals/aiverse-lens/SKILL.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/visuals/aiverse-lens/SKILL.md"
     }
-   ],
-   "author": "lens"
+   ]
   },
   {
    "id": "2026-11-16-world-city-roads",
@@ -3490,7 +3261,6 @@
    "status": "done",
    "verified": "Снимок сделан движком.",
    "limits": null,
-   "branch": "main",
    "commit": "ad6025b50",
    "media": [
     {
@@ -3503,8 +3273,7 @@
      "title": "docs/city-planner.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/city-planner.md"
     }
-   ],
-   "author": "city"
+   ]
   },
   {
    "id": "2026-11-16-render-sponza-pbr",
@@ -3518,7 +3287,6 @@
    "status": "done",
    "verified": "Снимок сделан движком на сцене Sponza.",
    "limits": null,
-   "branch": "main",
    "commit": "ad6025b50",
    "media": [
     {
@@ -3531,8 +3299,7 @@
      "title": "docs/probe-gi.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/probe-gi.md"
     }
-   ],
-   "author": "render"
+   ]
   },
   {
    "id": "2026-11-12-prisma-light-shafts",
@@ -3546,7 +3313,6 @@
    "status": "done",
    "verified": "Снимки сняты движком на сцене Sponza.",
    "limits": null,
-   "branch": "main",
    "commit": "b9c9be65d",
    "media": [
     {
@@ -3563,8 +3329,7 @@
      "title": "docs/prisma.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
     }
-   ],
-   "author": "prisma"
+   ]
   },
   {
    "id": "2026-11-12-lighting-probe-moments",
@@ -3579,7 +3344,6 @@
    "status": "done",
    "verified": "Облачный Linux, llvmpipe GLES 3.2: снимки High до/после, HDR GPU-проверки 1–53 проходят на Linux GL.",
    "limits": "Моменты всё ещё слегка протекают через тонкую геометрию; пробы внутри геометрии не переносятся. MSL, захват на Metal и Android не проверены.",
-   "branch": "main",
    "commit": "da9cfbbac",
    "media": [
     {
@@ -3596,8 +3360,7 @@
      "title": "docs/probe-gi.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/probe-gi.md"
     }
-   ],
-   "author": "probe-gi"
+   ]
   },
   {
    "id": "2026-11-12-lighting-lightbake",
@@ -3612,7 +3375,6 @@
    "status": "done",
    "verified": "Снимки до и после запекания сняты движком.",
    "limits": null,
-   "branch": "main",
    "commit": "91bb89d95",
    "media": [
     {
@@ -3633,8 +3395,7 @@
      "title": "docs/lightbake.md",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/lightbake.md"
     }
-   ],
-   "author": "agent-lightbake"
+   ]
   }
  ]
 }
