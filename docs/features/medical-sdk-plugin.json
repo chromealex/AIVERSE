@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "medical-sdk-plugin",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/StudioPlugin.h",
+    "apps/editor/core/StudioPlugin.cpp",
+    "tools/medical-sdk/package.py",
+    "docs/medical-sdk-plan.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending default host and installed package validation.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
