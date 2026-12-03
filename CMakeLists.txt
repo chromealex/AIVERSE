@@ -266,6 +266,7 @@ add_library(aiverse_engine STATIC
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
+    engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(aiverse_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # PHYSIS nature simulation installs itself from a map "physis" block in
@@ -2798,6 +2799,9 @@ endif()
 # builds-branch tooling: index.json, and a packaged aiversemcp run from an unpacked tools-only Linux zip
 if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(TARGET aiversemcp)
+        add_test(NAME scenario_timeline_mcp COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenario_timeline_mcp.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME time_series_mcp COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/time_series_mcp.py
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3204,6 +3208,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME rts_authored_pose_test COMMAND aiverse_rts_authored_pose_test)
+    add_executable(aiverse_scenario_timeline_test tests/scenario_timeline_test.cpp)
+    target_link_libraries(aiverse_scenario_timeline_test PRIVATE aiverse_engine)
+    add_test(NAME scenario_timeline COMMAND aiverse_scenario_timeline_test)
+
     add_executable(aiverse_ecs_native_persistence_test tests/ecs_native_persistence_test.cpp)
     target_link_libraries(aiverse_ecs_native_persistence_test PRIVATE aiverse_engine)
     add_test(NAME ecs_native_persistence_test COMMAND aiverse_ecs_native_persistence_test)

@@ -1,0 +1,1 @@
+PASS WKWebView StudioSession discovery, branch divergence, step, bookmark, export, rewind, restore, event [{"width":240,"count":24,"min":8},{"width":300,"count":24,"min":8},{"width":360,"count":24,"min":8},{"width":670,"count":24,"min":8},{"width":671,"count":24,"min":8},{"width":920,"count":24,"min":8},{"width":1400,"count":24,"min":8}]

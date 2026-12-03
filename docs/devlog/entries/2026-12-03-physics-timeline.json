@@ -1,0 +1,28 @@
+{
+  "id": "2026-12-03-physics-timeline",
+  "date": "2026-12-03",
+  "system": "physics",
+  "branch": "feature/medical_sdk",
+  "status": "in-progress",
+  "title": "Повтор сценария от закладки",
+  "titleEn": "Replay a scenario from a bookmark",
+  "summary": "В Simulation Profiler можно сравнить три варианта сценария и вернуться к первому расхождению.",
+  "summaryEn": "Compare three runs in Simulation Profiler and return to their first difference.",
+  "body": [
+    "Откройте карту с двумя игроками и выберите Run example. На каждой дорожке видны контрольные точки. Бирюзовая линия начинается на первом тике, где состояние отличается от оригинала.",
+    "Добавьте закладку, скопируйте отчёт и откройте его через Open report. Редактор повторит команды и сверит состояние выбранной ветви на нужном тике."
+  ],
+  "bodyEn": [
+    "Open a two-player map and choose Run example. Each track shows checkpoints. The teal line starts on the first tick whose state differs from the original.",
+    "Add a bookmark, copy the report and use Open report. The editor replays the commands and verifies the selected branch at the saved tick."
+  ],
+  "verified": "Снимки сделаны в Chrome на Mac с результатами нативного MCP. Проверены семь размеров панели.",
+  "verifiedEn": "Captured in Chrome on Mac with native MCP results. Seven panel widths were checked.",
+  "limits": "До четырёх ветвей и 600 тиков в редакторе. Для повтора нужен исходный проект.",
+  "limitsEn": "Up to four branches and 600 ticks in the editor. Replay requires the original project.",
+  "links": [{"label":"Scenario timeline","href":"docs/scenario-timeline.md"}],
+  "media": [
+    {"src":"docs/devlog/media/2026-12-03-physics-timeline/timeline.png","caption":"Сравнение на тике 20.","captionEn":"Comparison at tick 20."},
+    {"src":"docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png","caption":"Журнал в панели шириной 300 пикселей.","captionEn":"Journal in a 300 px panel."}
+  ]
+}

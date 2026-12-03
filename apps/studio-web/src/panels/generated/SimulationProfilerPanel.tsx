@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioGameProfile, StudioSnapshot } from '../../types';
 import { invoke, nativeConnected } from '../../bridge';
 import { StudioPanel, StudioSection, StudioButton, StudioBadge, StudioAlert, StudioEmptyState, StudioProgress } from '../../ui';
+import { ScenarioTimeline } from '../ScenarioTimeline';
 import { TimeSeriesView } from '../TimeSeriesView';
 import './SimulationProfilerPanel.css';
 
@@ -38,6 +39,7 @@ function Profiler({projectPath}:{projectPath:string}){
       {!projectPath?<StudioEmptyState title="Open a project"/>:!connected?<StudioEmptyState title="Native Studio required"/>:
         data&&!data.available?<StudioEmptyState title={data.reason}/>:!data&&!error?<StudioBadge>Checking local game…</StudioBadge>:null}
       {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+      <ScenarioTimeline key={projectPath} projectPath={projectPath}/>
       <TimeSeriesView projectPath={projectPath}/>
       {d&&<>
         <div className="simulation-profiler-actions">
