@@ -10,6 +10,7 @@
     "web-touch-at-start": {"requires": [], "roadmap": {"system": "render", "id": "web-touch-at-start"}, "api_paths": []},
     "android-bench-windows": {"requires": [], "roadmap": {"system": "build", "id": "android-bench-windows"}, "api_paths": []},
     "aiversebuild-android-job-limit": {"requires": [], "roadmap": {"system": "build", "id": "aiversebuild-android-job-limit"}, "api_paths": []},
+    "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
     "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},
     "engine-release-320": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-320"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},

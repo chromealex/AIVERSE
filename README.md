@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
+    <img src="docs/images/aiverse-engine-light.svg" alt="AIVERSE ENGINE" width="480">
+  </picture>
 </p>
 
 <p align="center">
