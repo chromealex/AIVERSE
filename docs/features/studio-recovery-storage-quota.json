@@ -99,7 +99,7 @@
       "status": "pass",
       "note": "Confirmed and stale versions across the linked Studio client.",
       "evidence": [
-        "docs/evidence/construction-integrated-20261203.json"
+        "docs/evidence/recovery-integrated-20261203.json"
       ]
     },
     "handoff": {
@@ -139,6 +139,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/construction-integrated-20261203.json"
+    "docs/evidence/recovery-integrated-20261203.json"
   ]
 }
