@@ -15,7 +15,9 @@
     "docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
     "docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
     "docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
-    "docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg"
+    "docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
+    "docs/evidence/museum-oak-moss-geometry.json",
+    "docs/evidence/museum-oak-moss-geometry.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -113,10 +115,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Focused geometry, contact and staging checks ran. Clean-commit provenance remains pending.",
+      "status": "pass",
+      "note": "Clean checkout geometry, grounding, determinism and tier budgets. Separate full cook and staging checks are recorded in the handoff.",
       "evidence": [
-        "tools/renderbench/verify_arbor_moss.py"
+        "docs/evidence/museum-oak-moss-geometry.json"
       ]
     },
     "handoff": {
@@ -148,5 +150,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/museum-oak-moss-geometry.json"
+  ]
 }
