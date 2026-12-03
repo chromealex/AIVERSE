@@ -19,6 +19,25 @@ export async function exerciseViewer(root:HTMLElement){
   }
   await click('Load phantom',()=>root.querySelectorAll('img').length===4);
   await until(()=>Array.from(root.querySelectorAll('img')).every(i=>i.naturalWidth===144),'PNG');
+  await until(()=>root.querySelector<HTMLElement>('.viewer-backend')?.title,'GPU initialization');
+  const canvas=root.querySelector<HTMLCanvasElement>('canvas');
+  if(!canvas||canvas.hidden)throw Error('GPU preview unavailable '+root.innerText.slice(-350));
+  const gl=canvas.getContext('webgl2')!;
+  const pixels=new Uint8Array(144*144*4);
+  gl.readPixels(0,0,144,144,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  const reference=document.createElement('canvas');reference.width=reference.height=144;
+  const ctx=reference.getContext('2d')!;
+  ctx.drawImage(root.querySelectorAll('img')[3],0,0);
+  const cpu=ctx.getImageData(0,0,144,144).data;
+  let total=0,covered=0;
+  for(let y=0;y<144;y++)for(let x=0;x<144;x++){
+    const i=(144*y+x)*4,j=(144*(143-y)+x)*4;
+    if(pixels[j+3]>0)covered++;
+    total+=Math.abs(cpu[i+3]-pixels[j+3]);
+    for(let c=0;c<3;c++)total+=Math.abs(cpu[i+c]*cpu[i+3]-pixels[j+c]*pixels[j+3])/255;
+  }
+  const meanError=total/pixels.length;
+  if(gl.getError()!==gl.NO_ERROR||covered<1000||meanError>2)throw Error('GPU comparison '+covered+' '+meanError);
   await change('Viewer tools','Segment');
   const count=()=>select('Mask layer').selectedOptions[0].textContent!;
   await click('Replace by range',()=>count().includes('257 voxels'));
@@ -43,5 +62,5 @@ export async function exerciseViewer(root:HTMLElement){
     root.style.width=width+'px';await sleep(60);widths.push(verifyClinical(root));
   }
   root.style.width='';
-  return widths;
+  return {widths,covered,meanError};
 }

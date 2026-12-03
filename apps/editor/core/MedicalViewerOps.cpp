@@ -1,5 +1,6 @@
 #include "MedicalViewerOps.h"
 #include "BrandingOps.h"
+#include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "PrismaOps.h"
 #include "engine/pack/Sha256.h"
 #include "tools/modeling/MedicalImport.h"
@@ -311,7 +312,35 @@ Json viewer(Workspace& ws,const Json& p) {
         surfaces.push_back({&mesh});
         out.set("triangles",real(mesh.indices.size()/3));
     }
-    images.push(frameJson(project(view,layers,surfaces)));
+    const auto projection=project(view,layers,surfaces);
+    images.push(frameJson(projection));
+    // Opt-in local Studio canvas. Only lossless, single-channel SpectraFX R8 frames.
+    // Never substitute quantized display samples for measured data.
+    const auto& primary=layers.front();
+    const auto& f=*primary.field;
+    const auto n=f.layout.size;
+    if (p.getBool("texture") && layers.size()==1 && surfaces.empty() && view.mode!=Mode::Iso &&
+        n.x==n.y && n.y==n.z && n.x>=4 && n.x<=64 && f.layout.scalar==volume::Scalar::U8 &&
+        f.layout.scale==1 && f.layout.offset==0 && f.layout.channels==1 && primary.transfer.size()<=16) {
+        spectra::ParticleVolumeTexture texture;
+        texture.dimension=n.x;texture.frames=1;
+        const auto begin=f.bytes.begin()+primary.frame*n.count();
+        texture.density.assign(begin,begin+n.count());
+        require(texture.valid(),"Invalid Spectra density frame");
+        auto gpu=Json::object(),inv=Json::array(),stops=Json::array();
+        const auto matrix=checkedInverse(primary.registration*voxelToMm(f.layout));
+        for (auto x:matrix.m) inv.push(real(x));
+        for (const auto& s:primary.transfer) {
+            auto row=Json::array();row.push(real(s.value));
+            for (float x:{s.rgba.x,s.rgba.y,s.rgba.z,s.rgba.w}) row.push(real(x));
+            stops.push(row);
+        }
+        gpu.set("dimension",real(n.x));gpu.set("inverse",inv);gpu.set("stops",stops);
+        gpu.set("start",real(projection.depthStart));gpu.set("step",real(projection.depthStep));
+        gpu.set("steps",real(view.steps));gpu.set("ray",point(projection.ray));
+        gpu.set("density",Json::string(base64Encode(std::string(texture.density.begin(),texture.density.end()))));
+        out.set("texture",gpu);
+    }
     out.set("views",images);
     return out;
 }
@@ -323,7 +352,7 @@ void registerMedicalViewerOps(Workspace& ws) {
         "Render at cursor in mm. Ordered edits support range, brush, reviewed accept. "
         "Returns PNG views, residuals, comparison CSV and optional base64 NIfTI. See docs/medical-viewer.md.",
         Json::parse(R"({"type":"object","properties":{
-          "expected":{"type":"string"},"source":{"type":"object"},"followup":{"type":"object"},"candidate":{"type":"object"},
+          "texture":{"type":"boolean"},"expected":{"type":"string"},"source":{"type":"object"},"followup":{"type":"object"},"candidate":{"type":"object"},
           "cursor":{"type":"array"},"side":{"type":"integer"},"steps":{"type":"integer"},
           "frame":{"type":"integer"},"nextFrame":{"type":"integer"},"channel":{"type":"integer"},"nextChannel":{"type":"integer"},
           "layer":{"type":"integer"},"edits":{"type":"array"},"surface":{"type":"boolean"},"showMasks":{"type":"boolean"},

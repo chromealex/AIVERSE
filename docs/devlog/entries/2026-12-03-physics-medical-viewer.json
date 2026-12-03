@@ -1,0 +1,24 @@
+{
+  "id":"2026-12-03-physics-medical-viewer",
+  "date":"2026-12-03",
+  "system":"physics",
+  "branch":"feature/medical_sdk",
+  "status":"in-progress",
+  "title":"Как меняется объём между исследованиями",
+  "titleEn":"Volume changes between studies",
+  "summary":"Medical Viewer показывает одну точку на трёх срезах и в 3D. Синтетический пример позволяет проверить измерения без данных пациентов.",
+  "summaryEn":"Medical Viewer links three slices and a 3D view. A synthetic phantom lets you check measurements without patient data.",
+  "body":["В Modeling → Graph откройте Medical Viewer и нажмите Load phantom. В Segment выделите диапазон от 160 до 180. Маска займёт 257 вокселей.","В Chronos нажмите Compare studies. Объём выделенной области вырос с 257 до 925 мм³. Оранжевый цвет показывает, где прибавились 668 вокселей."],
+  "bodyEn":["Open Medical Viewer in Modeling → Graph and click Load phantom. In Segment select the range from 160 to 180 to obtain a mask of 257 voxels.","Click Compare studies in Chronos. The selected volume grew from 257 to 925 mm³. Orange marks the 668 added voxels."],
+  "verified":"Проверены восемь размеров панели в Chrome на Mac с нативным MCP. Зазоры между полями от 8 пикселей.",
+  "verifiedEn":"Tested eight panel widths in Chrome on Mac with native MCP. Fields were at least 8 pixels apart.",
+  "limits":"Учебный пример для Studio с локальным проектом. Импорт поддерживает часть форматов DICOM и NIfTI. Содержимое пикселей требует отдельной проверки.",
+  "limitsEn":"Training example for Studio with a local project. Import supports a subset of DICOM and NIfTI. Pixel content requires separate review.",
+  "links":[{"label":"Medical Viewer","href":"docs/medical-viewer.md"}],
+  "media":[
+    {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png","caption":"Три среза и проекция на GPU.","captionEn":"Three slices and a GPU projection."},
+    {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png","caption":"Маска из 257 вокселей.","captionEn":"A 257-voxel mask."},
+    {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png","caption":"Карта изменений и отчёт CSV.","captionEn":"Change map and CSV report."},
+    {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png","caption":"Панель шириной 300 пикселей.","captionEn":"A 300 px wide panel."}
+  ]
+}

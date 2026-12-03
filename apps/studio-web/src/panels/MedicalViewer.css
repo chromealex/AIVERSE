@@ -50,3 +50,17 @@
 @container clinical (max-width: 475px) {
   .medical-viewer .viewer-grid { grid-template-columns: minmax(0,1fr); }
 }
+.medical-viewer .viewer-image canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--au-canvas);
+}
+.medical-viewer .viewer-backend {
+  position: absolute;
+  bottom: var(--au-space-1);
+  right: var(--au-space-1);
+  padding-inline: var(--au-space-1);
+  background: var(--au-canvas);
+}

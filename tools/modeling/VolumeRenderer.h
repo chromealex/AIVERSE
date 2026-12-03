@@ -29,6 +29,7 @@ struct Image {
     std::vector<uint8_t> rgba;
     float3 originMm, rightMm, downMm, ray;
     float2 cursorPixel;
+    float depthStart=0,depthStep=0;
     float3 point(float x,float y) const { return originMm+rightMm*x+downMm*y; }
 };
 mat4 voxelToMm(const volume::Layout& layout);

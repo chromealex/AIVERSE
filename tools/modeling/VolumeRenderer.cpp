@@ -176,6 +176,7 @@ Image project(const View& view,std::span<const Layer> layers,std::span<const Sur
     for (const auto& surface:surfaces) rasterize(surface,image,hits,meshBudget);
     image.rgba.reserve(4*hits.size());
     const float step=(hi.z-lo.z)/steps;
+    image.depthStart=lo.z+step*.5f;image.depthStep=step;
     for (uint32_t y=0;y<view.side;++y) for (uint32_t x=0;x<view.side;++x) {
         const V start=image.point(float(x),float(y));
         const auto& hit=hits[y*view.side+x];

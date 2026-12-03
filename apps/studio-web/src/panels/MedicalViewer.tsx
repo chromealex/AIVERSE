@@ -3,6 +3,7 @@ import {AlertTriangle, Crosshair, Layers, RotateCcw, RotateCw} from 'lucide-reac
 import {invoke} from '../bridge';
 import {ClinicalWorkspace} from '../ui/ClinicalWorkspace';
 import {StudioButton as Button,StudioInput as Input,StudioSelect as Select,StudioTextarea as Text,StudioAlert} from '../ui';
+import {MedicalDensity,type Density} from './MedicalDensity';
 import './MedicalViewer.css';
 
 type Point=[number,number,number];
@@ -17,7 +18,7 @@ type Settings={
   shift:Point;angles:Point;fit:string;pairs:Point[][];direction:Point;transfer?:number[][];
 };
 type Projection={png:string;origin:Point;right:Point;down:Point;x:number;y:number};
-type Result={views:Projection[];cursor:Point;dimensions:Point;value?:number;nextValue?:number;counts:number[];
+type Result={texture?:Density;views:Projection[];cursor:Point;dimensions:Point;value?:number;nextValue?:number;counts:number[];
   rms:number;maximum:number;errors:number[];matrix:number[];frames:number;channels:number;fingerprint:string;
   review?:{digest:string;added:number;removed:number};peak?:Point;peakAbsolute?:number;changed?:number;compared?:number;
   before?:number;after?:number;csv?:string;nii?:string;triangles?:number};
@@ -54,7 +55,7 @@ export function MedicalViewer({projectPath}:{projectPath:string}){
     lock.current=true;setBusy(true);setError('');
     try{
       const {result}=await invoke('studio.op',{op:'medical_viewer_preview',expectedProject:projectPath,
-        params:{...next,side:144,steps:80,expected:options.expected,export:options.artifact}});
+        params:{...next,texture:!options.artifact,side:144,steps:80,expected:options.expected,export:options.artifact}});
       const d=result as Result;
       if(!d?.fingerprint||d.views?.length!==4||d.views.some(v=>!v.png)||!d.cursor)throw Error('Incomplete viewer response');
       if(options.artifact){setOutput(d.nii??'');return;}
@@ -226,11 +227,12 @@ export function MedicalViewer({projectPath}:{projectPath:string}){
       </div>
       <div className="viewer-grid">
         {data.views.map((v,i)=><div className="viewer-cell" key={i}>
-          <div className="viewer-caption"><strong>{names[i]}</strong><small>{i===3?applied?.mode:fmt(data.cursor[2-i])+' mm'}</small></div>
+          <div className="viewer-caption"><strong>{names[i]}</strong><small>{i===3?applied?.mode+(data.texture?'':' · CPU'):fmt(data.cursor[2-i])+' mm'}</small></div>
           <div role="button" tabIndex={0} aria-label={names[i]+' view'} aria-disabled={!canEdit} className="viewer-image"
             onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(i,v,71.5,71.5);}}}
             onClick={e=>{const r=e.currentTarget.getBoundingClientRect();pick(i,v,144*(e.clientX-r.left)/r.width-.5,144*(e.clientY-r.top)/r.height-.5);}}>
             <img draggable={false} alt={names[i]+' projection'} src={'data:image/png;base64,'+v.png}/>
+            {i===3&&data.texture&&<MedicalDensity data={data.texture} plane={v} maximum={applied?.mode==='maximum'}/>}
             <span className="viewer-cross" style={{left:100*(v.x+.5)/144+'%',top:100*(v.y+.5)/144+'%'}}/>
           </div>
         </div>)}
