@@ -11,7 +11,8 @@
     "engine/world/SimulationLod.h",
     "skills/world/aiverse-region-lifecycle/SKILL.md",
     "tests/world/actor_region_lifecycle_test.cpp",
-    "tests/world/world_persistence_mcp_test.py"
+    "tests/world/world_persistence_mcp_test.py",
+    "docs/agent-handoffs/roadmap-world-2026-12-03.md"
   ],
   "traits": {
     "editable": false,
@@ -56,9 +57,12 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A real native project reads the normalized policy and rejects a previous project.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
     },
     "inspector": {
       "status": "pass",
@@ -117,15 +121,17 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending clean checkout evidence for the integrated tests.",
-      "evidence": []
+      "status": "pass",
+      "note": "Recorded native, headless, editor and stdio checks for the implementation commit.",
+      "evidence": [
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Scope, verification and compatibility record.",
+      "note": "Compatibility, commands and remaining platform checks.",
       "evidence": [
-        "docs/agent-handoffs/world-authoritative-simulation-lod-initial.md"
+        "docs/agent-handoffs/roadmap-world-2026-12-03.md"
       ]
     },
     "documentation": {
@@ -157,5 +163,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/w1-integrated-20261203.json"
+  ]
 }

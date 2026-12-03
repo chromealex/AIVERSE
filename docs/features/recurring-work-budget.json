@@ -118,7 +118,8 @@
       "status": "pass",
       "note": "Runtime package tests passed on macOS x86_64 and iOS 18.3 Simulator arm64. Linked Android API 26 arm64, no device run. The simulator covers the scheduler, not the traffic host.",
       "evidence": [
-        "tests/libraries/runtime_tests.cpp"
+        "tests/libraries/runtime_tests.cpp",
+        "docs/agent-handoffs/roadmap-world-2026-12-03.md"
       ]
     },
     "dependencies": {
@@ -197,8 +198,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/feature-gate-e0b95cf24-contracts.json",
-    "docs/evidence/feature-gate-e0b95cf24-catalog.json",
-    "docs/evidence/feature-gate-e0b95cf24-skill-audit.json"
+    "docs/evidence/w1-integrated-20261203.json"
   ]
 }

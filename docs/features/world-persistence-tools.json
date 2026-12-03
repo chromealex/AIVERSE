@@ -10,7 +10,8 @@
     "docs/devlog/systems.json",
     "docs/handoff/studio-html5/world-maintenance-2026-12-03.md",
     "skills/world/aiverse-persistent-world/SKILL.md",
-    "tools/studio/test_world_persistence_panel.py"
+    "tools/studio/test_world_persistence_panel.py",
+    "docs/agent-handoffs/roadmap-world-2026-12-03.md"
   ],
   "traits": {
     "editable": true,
@@ -55,9 +56,12 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Session dispatch covers checkpoint, restore to a distinct save, retention and reopening. UI clicks remain separate.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
     },
     "inspector": {
       "status": "pass",
@@ -67,9 +71,12 @@
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Restore a verified generation, confirm retention and reopen both worlds in a fresh session.",
+      "evidence": [
+        "docs/evidence/w1-integrated-20261203.json",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -113,15 +120,17 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending clean checkout evidence for the integrated tests.",
-      "evidence": []
+      "status": "pass",
+      "note": "Recorded native, headless, editor and stdio checks for the implementation commit.",
+      "evidence": [
+        "docs/evidence/w1-integrated-20261203.json"
+      ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Scope, verification and compatibility record.",
+      "note": "Compatibility, commands and remaining platform checks.",
       "evidence": [
-        "docs/agent-handoffs/world-persistence-tools-initial.md"
+        "docs/agent-handoffs/roadmap-world-2026-12-03.md"
       ]
     },
     "documentation": {
@@ -158,5 +167,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/w1-integrated-20261203.json"
+  ]
 }
