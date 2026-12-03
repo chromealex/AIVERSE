@@ -19,3 +19,7 @@ Rigid teaching attachments only. No tissue contact model.
 Files: CMakeLists.txt docs/anatomy-atlas.md tests/modeling/anatomy.cpp tests/modeling/anatomy_rig.cpp tools/modeling/AnatomyRig.cpp tools/modeling/AnatomyRig.h tools/modeling/Inspector.cpp tools/modeling/Inspector.h.
 Not built or tested yet. Run the combined checks on KINGSTON after 4.4.
 Shared MCP, skill and Studio integration pending. No main integration.
+
+## 2026-12-03 · Visual acceptance reopened
+
+d0fc7a0ff on feature/medical_sdk. The four native fixtures, MCP, Chrome and WKWebView passed on Mac for the original schematic model. The user rejected the mannequin and requested a realistic character and detailed organs. These results do not cover the replacement. Reopen all four items, replace the asset, update pose calibration, repeat measurements and captures. BodyParts3D 4.0, DBCLS CC BY 4.0. No device XR result.

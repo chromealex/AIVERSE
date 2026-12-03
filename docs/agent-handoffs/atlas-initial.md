@@ -13,3 +13,7 @@ Source complete for 4.1–4.4 including shared Studio, skill and MCP. Next verif
 Files: CMakeLists.txt apps/editor/core/ModelingOps.cpp apps/editor/core/AnatomyAtlasOps.cpp apps/editor/core/AnatomyAtlasOps.h apps/studio-native/StudioTools.h apps/studio-web/src/graphs/ModelGraphPanel.tsx apps/studio-web/src/panels/AnatomyAtlas.css apps/studio-web/src/panels/AnatomyAtlas.tsx apps/studio-web/tests/anatomyAtlas.ts docs/anatomy-atlas.md docs/handoff/studio-html5/anatomy-atlas.md skills/visuals/aiverse-modeling/SKILL.md tests/modeling/anatomy_atlas.cpp tests/modeling/anatomy_atlas_mcp.py tools/mcp/audit_registry.py tools/modeling/AnatomyAtlas.cpp tools/modeling/AnatomyAtlas.h.
 Not built or tested yet. Run the combined checks on KINGSTON after 4.4.
 Shared MCP, skill and Studio integration pending. No main integration.
+
+## 2026-12-03 · Visual acceptance reopened
+
+d0fc7a0ff on feature/medical_sdk. The four native fixtures, MCP, Chrome and WKWebView passed on Mac for the original schematic model. The user rejected the mannequin and requested a realistic character and detailed organs. These results do not cover the replacement. Reopen all four items, replace the asset, update pose calibration, repeat measurements and captures. BodyParts3D 4.0, DBCLS CC BY 4.0. No device XR result.

@@ -12,7 +12,11 @@
     "tools/modeling/AnatomyRig.cpp",
     "tools/modeling/AnatomyRig.h",
     "tools/modeling/Inspector.cpp",
-    "tools/modeling/Inspector.h"
+    "tools/modeling/Inspector.h",
+    "tools/modeling/TeachingBody.cpp",
+    "tools/modeling/assets/BodyParts3D.bin",
+    "tools/modeling/assets/NOTICE.md",
+    "tools/modeling/assets/prepare_body.py"
   ],
   "traits": {
     "editable": true,
@@ -23,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Reopened after mannequin review. Require detailed anatomical surface data and repeat captures.",
       "evidence": []
     },
     "architecture": {

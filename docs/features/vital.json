@@ -8,8 +8,12 @@
     "apps/studio-web/src/panels/AnatomyAtlas.tsx",
     "docs/anatomy-atlas.md",
     "tests/modeling/vital.cpp",
+    "tools/modeling/TeachingBody.cpp",
     "tools/modeling/Vital.cpp",
-    "tools/modeling/Vital.h"
+    "tools/modeling/Vital.h",
+    "tools/modeling/assets/BodyParts3D.bin",
+    "tools/modeling/assets/NOTICE.md",
+    "tools/modeling/assets/prepare_body.py"
   ],
   "traits": {
     "editable": true,
@@ -20,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Reopened after mannequin review. Require detailed anatomical surface data and repeat captures.",
       "evidence": []
     },
     "architecture": {
