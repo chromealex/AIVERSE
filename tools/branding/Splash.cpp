@@ -64,7 +64,7 @@ NativeSplash nativeSplash(const Json& game) {
 
 std::vector<std::string> splashBaseFiles(const Json& game) {
     std::vector<std::string> v;
-    if (game["splash"].isObject()) try { v = splash::projectSpec(game["splash"]).images(); } catch (const std::exception&) {}
+    try { v = splash::projectSpec(game["splash"]).images(); } catch (const std::exception&) {}
     NativeSplash n = nativeSplash(game);
     if (!n.image.empty() && std::find(v.begin(), v.end(), n.image) == v.end()) v.push_back(n.image);
     return v;
@@ -248,7 +248,8 @@ Image renderSplashFrame(const splash::Spec& s, const SplashImages& im, float t, 
             drawQuad(out, sh, d.cx, d.cy, d.w, d.h, d.rotation, d.opacity, float(fx * l.frameW) / sh.width, float(fy * l.frameH) / sh.height,
                      float((fx + 1) * l.frameW) / sh.width, float((fy + 1) * l.frameH) / sh.height);
         } else if (size_t(d.frame) < im.frames[size_t(d.layer)].size()) {
-            drawQuad(out, im.frames[size_t(d.layer)][size_t(d.frame)], d.cx, d.cy, d.w, d.h, d.rotation, d.opacity);
+            drawQuad(out, im.frames[size_t(d.layer)][size_t(d.frame)], d.cx, d.cy, d.w, d.h, d.rotation, d.opacity,
+                     d.uv[0], d.uv[1], d.uv[2], d.uv[3]);
         }
     }
     float x, y, w, h;

@@ -126,6 +126,7 @@ struct DrawItem {
     float cx = 0, cy = 0, w = 0, h = 0;
     float rotation = 0;   // radians, clockwise on screen
     float opacity = 1;
+    float uv[4] = {0, 0, 1, 1}; // normalized region of a static texture
 };
 struct ImageSize { int w = 0, h = 0; };   // of ONE frame of each layer (0 = not loaded: skipped)
 

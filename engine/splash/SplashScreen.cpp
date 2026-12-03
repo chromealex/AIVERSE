@@ -3,9 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/splash/SplashShaders.h"
+#include "engine/splash/EngineIntro.h"
 
 namespace aiverse::splash {
 
@@ -53,6 +57,16 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
         if (parseColor(block["background"], bg)) fallback.background = bg;
         spec_ = fallback;
     }
+#ifdef __EMSCRIPTEN__
+    // Continue the shell animation once. Map loads and custom splash layers have their own clocks.
+    if (spec_.layers.size() == 1 && intro::usesAtlas(spec_.layers.front())) {
+        elapsed_ = timeline_ = float(EM_ASM_DOUBLE({
+            const start = globalThis.aiverseIntroStart;
+            delete globalThis.aiverseIntroStart;
+            return typeof start === 'number' ? Math.max(0, performance.now() - start) / 1000 : 0;
+        }));
+    }
+#endif
     tex_.assign(spec_.layers.size(), {});
     pending_.clear();
     for (size_t i = 0; i < spec_.layers.size(); ++i) {
@@ -89,7 +103,10 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
     gfx::BufferDesc bd;
     bd.type = gfx::BufferType::Vertex;
     bd.usage = gfx::Usage::Dynamic;
-    bd.size = sizeof(Vtx) * 6 * 16;
+    size_t quads = 3; // fade background, track and progress fill
+    for (const Layer& layer : spec_.layers) quads += intro::usesAtlas(layer) ? intro::kMaxQuads : 1;
+    bd.size = sizeof(Vtx) * 6 * quads;
+    verts_.reserve(6 * quads);
     bd.label = "splash";
     vb_ = dev.createBuffer(bd);
     const uint32_t white = 0xffffffffu;
@@ -201,7 +218,7 @@ void SplashScreen::draw(gfx::Device& dev, float opacity, bool clear, float pixel
     for (const DrawItem& d : evaluate(spec_, sizes, timeline_, W, H, pixelScale)) {
         const LayerTex& t = tex_[size_t(d.layer)];
         const Layer& l = spec_.layers[size_t(d.layer)];
-        float uv[4] = {0, 0, 1, 1};
+        float uv[4] = {d.uv[0], d.uv[1], d.uv[2], d.uv[3]};
         gfx::TextureHandle th;
         if (t.sheet.valid()) {
             int cols = std::max(1, t.sheetW / std::max(1, l.frameW));
