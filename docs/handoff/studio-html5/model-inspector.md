@@ -12,7 +12,7 @@ isolated a layer, saved, reopened, restored and used undo/redo. modelInspectorGP
 compares the CPU contour with the raster boundary and cap fill at two times. Results
 in docs/evidence/inspector-wkwebview.txt. Studio web typecheck, build and 320 tests
 passed. Studio Python suite ran 55 cases with one skip. Other platforms unverified.
-The proposed package window profiles are separate design options, not shipped themes.
+The user selected Clinical Workspace on 2026-12-03. See docs/medical-sdk-windows.md for the approved design. The palette is a design reference pending implementation.
 
 The initial nested section rows had touching borders. MedicalFields.css now shares
 the minimum gap with TimeSeriesView. Browser DOM acceptance via medicalFieldSpacing.ts
