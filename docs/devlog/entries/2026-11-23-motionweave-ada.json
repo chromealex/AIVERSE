@@ -20,12 +20,7 @@
       "captionEn": "Ada mid-step: front foot on the floor, torso following the pelvis."
     }
   ],
-  "links": [
-    {
-      "title": "MotionWeave handoff",
-      "href": "docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-  ],
+  "links": [],
   "author": "motionweave",
   "titleEn": "Ada walk: planted stance and body motion",
   "summaryEn": "The generated walk now holds an ankle during stance and moves the pelvis and upper torso with each step.",

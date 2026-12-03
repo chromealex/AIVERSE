@@ -1,9 +1,6 @@
 # Importing an engine project
 
-The implementation lives on `agent-engine-import`; the source specification is
-[engine-import-spec.md](engine-import-spec.md). The simulation and template checksums are unchanged.
-This is a working import foundation, **not completion of every stage of the specification**.
-The coverage and outstanding work below are part of the handoff to MAIN.
+See the [import specification](engine-import-spec.md) for format details and the coverage table below for supported data.
 
 ## CLI and intermediate data
 
@@ -151,7 +148,7 @@ editor-export path, repeat-import idempotence and (with `AIVERSE_PORT_HEADLESS`)
 
 Ext-Client: all 114 binary `.asset` files parse with their type trees; every TerrainData decodes (none uses trees,
 detail or holes). Each world scene was imported separately with `--include` at `--scale 2` into
-`/Volumes/KINGSTON/DroneFall/imports/terrain/<scene>` (outside both repositories; VFX conversion skipped
+`imports/terrain/<scene>` (outside both repositories; VFX conversion skipped
 in this run), and every map loaded and simulated in `aiverse_headless` (5 s, seed 3); World-Ira also with
 `terrain.model: "heightfield"`:
 
@@ -197,12 +194,7 @@ The standalone import form was inspected in the native macOS editor. Automated c
 keyboard entry did not populate ImGui text reliably, so a full click-through import is not claimed;
 the same operations were verified through the C++ MCP bridge and CLI. macOS editor/Metal compiled.
 
-After merging current master (`82c47120`), two `std::filesystem::path` loops in
-`NativeBuild.cpp` were changed to `const auto&` to compile with AppleClang. This is a minimal
-shared-file compatibility fix. MAIN should republish editor packages after integrating and
-verifying this branch; this branch does not publish builds.
-
-Final verification after the master merge and compatibility fix:
+Verification results on macOS
 
 - macOS editor (Metal), aiversemcp, aiverse_headless and aiverse_tests rebuilt successfully.
 - Full C++ suite outside the socket-restricted sandbox: **5930 checks, 0 failures**.

@@ -1,8 +1,7 @@
 # AIVERSE — 상세 개요
 
 엔진의 모든 부분에 대한 참고 문서입니다: 구조, 빌드, 형식, 서브시스템, 플랫폼, 검증 상태.
-짧은 소개(엔진의 목적과 해결하는 문제)는 [README](../../README.ko.md)에 있습니다. 엔진 자체를 수정하는 에이전트를 위한 규칙은
-[AGENTS.md](../../AGENTS.md)에 있습니다.
+짧은 소개(엔진의 목적과 해결하는 문제)는 [README](../../README.ko.md)에 있습니다.
 
 ## 구조
 
@@ -148,7 +147,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -577,7 +576,7 @@ Release를 게시합니다:
 미리 빌드된 에디터와 도구는 **`builds`** 브랜치에 게시됩니다: `<platform>/AIVERSE-<version>-<commit>-<platform>.zip`(현재 `windows` x86_64와
 `macos` arm64, `linux` x86_64는 통합 담당자가 게시할 때). 안에는 해당 커밋의 엔진 소스(템플릿 `templates/`, `engine/assets`, `docs/` — MCP
 서버가 읽음)가 든 `AIVERSE/` 폴더와 프로그램이 든 `AIVERSE/bin/`이 있습니다. 패키징은 `tools/release/package_engine.py`, 게시는
-`tools/release/publish_builds.py`(AGENTS.md §8). Linux 패키지는 에디터 없이 `aiversemcp`와 `aiverse_headless`만 있을 수도 있습니다.
+`tools/release/publish_builds.py`. Linux 패키지는 에디터 없이 `aiversemcp`와 `aiverse_headless`만 있을 수도 있습니다.
 
 압축을 푼 폴더에서 MCP 서버 실행(봇 대전과 `balance_*`는 aiversemcp 안에서 돌아가므로 별도의 `aiverse_headless`가 필요 없음. 에디터는 선택이며,
 없으면 `--no-editor`):

@@ -110,8 +110,7 @@ Every stage above is unverified until the Mac build and tests in the latest `doc
 ## Removal plan (revised 2026-11-21: everything on ECS, old code deleted)
 
 Owner rule: all simulation state is ECS entities + components in the shared world; `Rts*` / `Fps*` code becomes
-shared engine code; replaced paths are deleted, no compatibility modes. Each stage: merge main, one build on
-KINGSTON, full CTest, template checksums (baseline re-recorded on purpose when a stage changes simulation order),
+shared engine code; replaced paths are deleted, no compatibility modes. Each stage: merge main, one build, full CTest, template checksums (baseline re-recorded on purpose when a stage changes simulation order),
 handoff `docs/handoffs/no-genre-split-stage-NN.md`, push.
 
 A. **FPS host on ECS only.** `fps::State::actors/projectiles/loot/vehicles/vehicleRuns` become entities with

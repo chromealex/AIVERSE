@@ -60,44 +60,18 @@ aiverse::physis::forEachPresentationCell(sim.world(), [](const auto& cell) {
 - Реализованная эволюция погоды — детерминированная упрощённая локальная модель, а не физически точная модель глобальной циркуляции; сезоны — треугольные волны, у фронтов манхэттенское затухание.
 - Огонь, затопление и землетрясения — базовые механики ECS; ураган/торнадо — упрощённые детерминированные поля вихря/воздействия, **а не** полноценные решатели атмосферной CFD, вулканов, лавин, жидкостей, деформации рельефа или разрушений.
 - Отклики вроде множителя сцепления и потенциала стока — это коэффициенты/подсказки. **Необязательный, явный** адаптер `engine/physics/PhysisBox3D.h` теперь применяет поправки ветра/гравитации PHYSIS к динамическим телам `physics::Scene`, но автоматическое подключение к Scene/WorldScene не реализовано. С 2026-11-21 включаемый по желанию **хост представления природы** управляет травой TerraWeave (горение/ветер), огнём/дымом SpectraFX, светом и звуком огня, а редактор показывает его вживую без запуска игры (см. «Хост представления природы» ниже); нативный игровой клиент пока не подключён.
-- Обновление сетки сейчас последовательное и немедленное; не заявляйте параллельное выполнение заданий, стриминг, распределённую погоду или эффективную пропускную способность на миллионах ячеек.
-- В этой сессии коннектора не было выполнено никакой проверки компиляцией/CTest/CI; **наличие кода не означает, что тесты пройдены**.
+<!-- internal:start -->- Обновление сетки сейчас последовательное и немедленное; не заявляйте параллельное выполнение заданий, стриминг, распределённую погоду или эффективную пропускную способность на миллионах ячеек.<!-- internal:end -->
+<!-- internal:start -->- В этой сессии коннектора не было выполнено никакой проверки компиляцией/CTest/CI; **наличие кода не означает, что тесты пройдены**.<!-- internal:end -->
 
 ## Тесты
 
-Используйте единый общепроектный запускатель (требуется AGENTS.md):
+Используйте единый общепроектный запускатель:
 
 ```sh
 ./run-tests.sh --filter '^physis_'
 ```
 
-Он выполняет полную конфигурацию/сборку Debug перед отфильтрованным CTest. Для исследования отдельной цели точные команды CMake см. в соответствующем handoff.
-
-## Преемственность для ИИ-агентов
-
-- Этап 1: [Ядро](agent-handoffs/physis-core-2026-11-18.md)
-- Этап 2: [Климат](agent-handoffs/physis-climate-2026-11-18.md)
-- Этап 3: [Окружение](agent-handoffs/physis-environment-2026-11-18.md)
-- Этап 4: [Бедствия](agent-handoffs/physis-disasters-2026-11-18.md)
-- Этап 5: [Simulation/сохранение](agent-handoffs/physis-integration-2026-11-18.md)
-- Этап 6: [Владение и переиспользование PHYSIS / NEREID / TerraWeave](agent-handoffs/physis-ownership-terra-water-2026-11-18.md)
-- Этап 7: [Режим внешнего владельца воды](agent-handoffs/physis-flood-authority-2026-11-18.md)
-- Этап 8: [Ветер, порывы и укрытия](agent-handoffs/physis-wind-2026-11-18.md)
-- Этап 9: [Поля гравитации](agent-handoffs/physis-gravity-2026-11-18.md)
-- Этап 10: [События урагана и торнадо](agent-handoffs/physis-storm-2026-11-18.md)
-- Этап 11: [Силы и адаптер Box3D](agent-handoffs/physis-forces-box3d-2026-11-18.md)
-- Этап 12: [Числовые границы и нативный CI](agent-handoffs/physis-numerical-ci-2026-11-18.md)
-- Этап 13: [Единая выборка окружения и совместимость сохранений](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-- Этап 14: [Read-only диагностические растры](agent-handoffs/physis-diagnostics-2026-11-18.md)
-- Этап 13: [Единая выборка полей природы и совместимость схем сохранений](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-
-
-- Этап 15: [Быстрое диагностическое чтение ECS](agent-handoffs/physis-diagnostic-fastpath-2026-11-18.md)
-- Этап 16: [Пространственный индекс на основе снимка](agent-handoffs/physis-spatial-index-2026-11-18.md)
-- Этап 17: [Отладочное представление PHYSIS в редакторе](agent-handoffs/physis-editor-debug-view-2026-11-18.md)
-- Слияние с main: [проверка слитых InputFlow/main](agent-handoffs/physis-main-merge-2026-11-18.md)
-- Этап 18: [Оверлей Scene + редактирование в Inspector/Undo](agent-handoffs/physis-editor-scene-inspector-2026-11-18.md)
-- Этап 19: [Ассеты полей, гизмо и редактирование с одним Undo](agent-handoffs/physis-field-assets-gizmos-2026-11-18.md)Каждый следующий этап получает коммит(ы) кода, за которыми следует отдельный коммит handoff с SHA, путями, реальными тестами, пробелами и следующей точной задачей. Ограничения для агентов: `engine/physis/AGENTS.md`.
+Он выполняет полную конфигурацию/сборку Debug перед отфильтрованным CTest. <!-- internal:start -->Для исследования отдельной цели точные команды CMake см. в соответствующем handoff.<!-- internal:end -->
 
 ## Смерчи: огонь, вода и земля (2026-11-22) — `engine/physis/PhysisTornadoNature.h`
 
@@ -160,9 +134,9 @@ aiverse::physis::forEachPresentationCell(sim.world(), [](const auto& cell) {
 
 ## Межсистемное владение (PHYSIS / NEREID / TerraWeave)
 
-PHYSIS владеет **климатом/погодой, полями природных событий и политиками сил/гравитации окружения**, но никогда не самой интеграцией твёрдых тел Box3D. NEREID (агент воды,
+PHYSIS владеет **климатом/погодой, полями природных событий и политиками сил/гравитации окружения**, но никогда не самой интеграцией твёрдых тел Box3D. <!-- internal:start -->NEREID (агент воды,
 черновой PR #23) владеет геометрией водоёмов, течением, контактами и плавучестью; TerraWeave
-(агент Terra, черновой PR #24) владеет рельефом, биомами, растительностью и рендерингом суши.
+(агент Terra, черновой PR #24) владеет рельефом, биомами, растительностью и рендерингом суши.<!-- internal:end -->
 Используйте план включаемой по желанию интеграции хоста и точное преобразование метров/сантиметров из
 [`physis-nereid-terraweave-integration.md`](physis-nereid-terraweave-integration.md).
 Существующий прототип мелкого затопления PHYSIS **не** является авторитетной
@@ -172,8 +146,8 @@ PHYSIS владеет **климатом/погодой, полями приро
 включаемый переключатель написан и покрыт тестами; межмодульная интеграция NEREID/Terra
 и реальная проверка сборкой/CTest остаются в ожидании.
 
-Это **только контракт проектирования**. Интеграция Terra/NEREID, рендеринг и
-межсистемные тесты остаются НЕ РЕАЛИЗОВАННЫМИ / НЕ ЗАПУЩЕННЫМИ в этой ветке.
+Это **только контракт проектирования**. <!-- internal:start -->Интеграция Terra/NEREID, рендеринг и
+межсистемные тесты остаются НЕ РЕАЛИЗОВАННЫМИ / НЕ ЗАПУЩЕННЫМИ в этой ветке.<!-- internal:end -->
 
 ## Ветер, гравитация, штормы и необязательное использование Box3D
 
@@ -357,10 +331,10 @@ copy-on-write снимок World; удержание в памяти многи�
 
 ## Этап 18 — настоящий оверлей во вьюпорте Scene и редактирование карты в Inspector
 
-После слияния с main `810feba70f01cdc35003ac80ea8486f39dc16049`
+<!-- internal:start -->После слияния с main `810feba70f01cdc35003ac80ea8486f39dc16049`
 в Scene редактора добавлена включаемая по желанию прозрачная тепловая карта, рисуемая **в настоящем 3D-
 виде** и проецируемая через существующий `RTSCamera::worldToScreen`, а также
-кольца в мировом пространстве для WindZone, StormEvent и GravityField. Элементы управления на панели инструментов
+кольца в мировом пространстве для WindZone, StormEvent и GravityField.<!-- internal:end --> Элементы управления на панели инструментов
 находятся в **Мир → PHYSIS · Природа**; переключатель **Показать 3D-оверлей
 в «Сцене»**. Это оверлей представления ImGui (не затенённая 3D-геометрия и не
 коллизия Box3D), и он использует те же read-only `DiagnosticRaster` и ограниченный
@@ -408,7 +382,7 @@ ID из редактируемого JSON сам по себе не являет
 единой сборке; headless CI, сфокусированный на PHYSIS, компилирует два других.
 Проверка Studio обновлена, чтобы собирать/запускать все три и компилировать редактор.
 На момент этого коммита **сборка C++, CTest, CI PASS, взаимодействие с редактором и
-снимок экрана НЕ ЗАПУЩЕНЫ / НЕ ПРОВЕРЕНЫ**. См. отдельный handoff этапа 18.
+снимок экрана НЕ ЗАПУЩЕНЫ / НЕ ПРОВЕРЕНЫ**. <!-- internal:start -->См. отдельный handoff этапа 18.<!-- internal:end -->
 
 ## Этап 19 — индивидуально редактируемые WindZone, StormEvent и GravityField
 
@@ -498,7 +472,7 @@ Move привязывает X/Y/Z к сетке относительно нач�
 В существующем `tests/physis_field_authoring_test.cpp` есть новые исходные фикстуры
 для Undo/Redo радиуса, невалидных радиусов, пустых правок и привязки отрицательных координат.
 **Нативная сборка, CTest и графическая проверка редактора остаются НЕ ЗАПУЩЕННЫМИ.** См.
-`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.
+<!-- internal:start -->`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.<!-- internal:end -->
 
 
 ## Этап 21 — множественный выбор, групповые преобразования, дублирование и удаление
@@ -536,7 +510,7 @@ Box3D, NEREID или TerraWeave и нет изменения схемы сохр
 Исходные фикстуры для группового Undo/Redo, атомарного отклонения, генерации новых ID,
 сохранения пользовательских ключей и полного цикла обычных/FPS-карт находятся в
 tests/physis_field_authoring_test.cpp. Нативная сборка, CTest и проверка GUI
-НЕ ЗАПУЩЕНЫ. См. docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.
+НЕ ЗАПУЩЕНЫ. <!-- internal:start -->См. docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.<!-- internal:end -->
 
 
 ### Групповой поворот и равномерный геометрический масштаб (расширение этапа 21)
@@ -591,8 +565,8 @@ NEREID, TerraWeave, Box3D, FPS или RTS не происходит.
 
 Исходные фикстуры покрывают правила опорной точки, обратный прямоугольник, вырожденность луча/оси
 и Undo с замороженной базой. Нативный CTest/проверка редактора НЕ ЗАПУЩЕНЫ; задания GitHub Actions
-наблюдались только в очереди. См. handoff этапа 22 в
-docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.
+наблюдались только в очереди. <!-- internal:start -->См. handoff этапа 22 в
+docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.<!-- internal:end -->
 
 
 ## Этап 23 — включаемая по желанию авторитетная сверка полей и воспроизведение команд
@@ -675,8 +649,8 @@ World и фиксируются вместе, поэтому сбои прове
 замены типа, воспроизведения, отката SimSnapshot, постоянного сохранения/загрузки,
 конфликта ревизий, невалидных сетевых полезных нагрузок, отклонения слишком больших команд
 и планирования тиков в Simulation::submit. Эти тесты написаны, но
-НЕ скомпилированы и НЕ запущены. См. отдельный handoff этапа 23 в
-docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.
+НЕ скомпилированы и НЕ запущены. <!-- internal:start -->См. отдельный handoff этапа 23 в
+docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.<!-- internal:end -->
 
 
 ## Этап 24 — живые запросы из редактора, проверка и аутентифицированный допуск на сервере
@@ -721,7 +695,7 @@ engine/sim/Simulation.h (константный метод доступа к м�
 Нет новых схем PHYSIS по умолчанию и зависимостей от воды/рельефа/Box3D/жанров.
 CTest physis_live_edit написан и зарегистрирован в CMake/workflow PHYSIS/Studio;
 нативная компиляция и тесты НЕ ЗАПУЩЕНЫ. См.
-docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.
+<!-- internal:start -->docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.<!-- internal:end -->
 
 
 ## Этап 25 — надёжное удалённое редактирование PHYSIS
@@ -769,8 +743,8 @@ ACK ровно-один-раз требует постоянного журна�
 полномочиях FPS/RTS, NEREID Water, TerraWeave или Box3D.
 CTest physis_remote_edit добавлен в CI PHYSIS и Studio, включая
 исходные тесты настоящего loopback net::Conn, переподключения, ACL, дубликатов, джиттера и
-отката. НАТИВНАЯ СБОРКА И ТЕСТЫ НЕ ЗАПУЩЕНЫ. Handoff:
-docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.
+отката. НАТИВНАЯ СБОРКА И ТЕСТЫ НЕ ЗАПУЩЕНЫ. <!-- internal:start -->Handoff:
+docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.<!-- internal:end -->
 
 
 ## Этап 26 — устойчивый административный журнал и аутентифицированная loopback-точка
@@ -852,9 +826,9 @@ WebSocket-клиент AIVERSE поддерживает ws://, но НЕ wss://;
 Новая цель CTest physis_admin_journal и регистрация в CI PHYSIS/Studio
 содержат исходные фикстуры для повреждения журнала и восстановления при перезапуске,
 сбоя записи, отклонения challenge/response и настоящего локального рукопожатия WebSocket
-плюс обновления ECS. **Нативная компиляция, CTest PASS, интеграция с TLS
+плюс обновления ECS. <!-- internal:start -->**Нативная компиляция, CTest PASS, интеграция с TLS
 или тест GUI на macOS не выполнялись.** Handoff:
-docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.
+docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.<!-- internal:end -->
 
 
 ### Исправление восстановления после сбоя на этапе 26 — сохранённый Queued != ожидающая команда
@@ -880,12 +854,12 @@ scheduledTick. Очередь команд Simulation в памяти прежн
 это безопасная повторная отправка/сверка, а НЕ полная межфайловая
 атомарная при сбое фиксация ровно один раз.
 
-Handoff этого этапа:
-docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.
+<!-- internal:start -->Handoff этого этапа:
+docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.<!-- internal:end -->
 
 
 ### Исправление восстановления после сбоя на этапе 26 для устойчивых квитанций полей
-Аутентифицированный запрос редактора PHYSIS может быть сохранён в файловом журнале как Queued до авторитетного шага Simulation. Если процесс аварийно завершается, его очередь ожидающих команд в памяти может пропасть, хотя журнал всё ещё говорит Queued. Восстановление теперь превращает Queued в Unknown, а затем сравнивает восстановленное состояние ECS: совпадение ревизии + отпечатков доказывает Applied; по-прежнему актуальная ревизия позволяет один раз повторно отправить исходный аутентифицированный запрос. Это предотвращает преждевременные отчёты Rejected или ошибочные Applied после перезапуска. Тестовые фикстуры в `tests/physis_admin_journal_test.cpp` покрывают и сбой до фиксации, и сбой после фиксации, но до квитанции; нативный CTest НЕ ЗАПУЩЕН. См. `docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md`.
+Аутентифицированный запрос редактора PHYSIS может быть сохранён в файловом журнале как Queued до авторитетного шага Simulation. Если процесс аварийно завершается, его очередь ожидающих команд в памяти может пропасть, хотя журнал всё ещё говорит Queued. Восстановление теперь превращает Queued в Unknown, а затем сравнивает восстановленное состояние ECS: совпадение ревизии + отпечатков доказывает Applied; по-прежнему актуальная ревизия позволяет один раз повторно отправить исходный аутентифицированный запрос. Это предотвращает преждевременные отчёты Rejected или ошибочные Applied после перезапуска. Тестовые фикстуры в `tests/physis_admin_journal_test.cpp` покрывают и сбой до фиксации, и сбой после фиксации, но до квитанции; нативный CTest НЕ ЗАПУЩЕН.
 
 ### Этап 64 — игнорирование устаревшего удалённого ACK после Apply
 
@@ -905,7 +879,7 @@ Query, а `begin()` отклоняет неопределённую/незаве
 для этого Query. Будущая версия протокола должна добавить корреляцию и
 поколение сервера. Исходные фикстуры написаны, но нативный CTest движка
 НЕ ЗАПУЩЕН. См.
-`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.
+<!-- internal:start -->`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 65 — интеграция удалённого редактирования и административного журнала на macOS ЗЕЛЁНАЯ
 
@@ -923,12 +897,11 @@ Query, а `begin()` отклоняет неопределённую/незаве
 `physis_journal_posix_io`, `physis_journal_locked_io`,
 `physis_journal_crash_recovery`, `physis_admin_journal`,
 `physis_remote_edit`, `physis_field_runtime`.
-Отчёт:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
+
 Нет изменений в формате передачи, сохранённых данных ECS, Box3D времени выполнения или
 исходниках NEREID/TerraWeave других агентов. Полный CI PHYSIS/физики/редактора
-остаётся непроверенным. См. handoff этапа:
-`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.
+остаётся непроверенным. <!-- internal:start -->См. handoff этапа:
+`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 66 — исправление теста округления с фиксированной точкой для сил
 
@@ -943,23 +916,22 @@ Query, а `begin()` отклоняет неопределённую/незаве
 обновляет только тест, чтобы проверять точную политику PHYSIS
 `gravityForce.y == gravity.baseline.y * body.massKg`
 и ограниченную ошибку в две сырые единицы относительно идеального -98,1 Н.
-Производственный код не менялся. **Исправленный тест ещё не перезапускался.**
+Производственный код не менялся. <!-- internal:start -->**Исправленный тест ещё не перезапускался.**
 Handoff:
-`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 67 — полный headless-набор PHYSIS проверен (macOS)
 
 Предоставленный пользователем нативный вывод `--full` **после** исправления
 теста сил Q47.16 на этапе 66 подтверждает **24/24 тестов PASS,
-0 провалов, 10,51 с**, проверка PHYSIS PASS. Отчёт:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
+0 провалов, 10,51 с**, проверка PHYSIS PASS.
 Это покрывает headless-набор PHYSIS с Box3D, полями природы,
 сетью, безопасностью и сохранением. Цели только для редактора
 `physis_authoring` и `physis_field_authoring`
 регистрируются, только когда существует `aiverse_editor_core`; для них по-прежнему
 требуются конфигурация CMake с включённым editor-core и CTest.
-Не утверждайте, что эти тесты редактора или проверка GUI пройдены. См. handoff:
-`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.
+Не утверждайте, что эти тесты редактора или проверка GUI пройдены. <!-- internal:start -->См. handoff:
+`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 68 — нативные тесты редактирования PHYSIS в редакторе PASS
 
@@ -969,8 +941,8 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 5,99 sec*proc. Вместе с предыдущими headless/Box3D 24/24 это
 подтверждает 26 выполнений тестов PHYSIS в двух разных сборках.
 Это не проверяет интерактивное использование GUI, CTest всего движка
-или завершённый кроссплатформенный CI. Handoff этого этапа:
-`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.
+или завершённый кроссплатформенный CI. <!-- internal:start -->Handoff этого этапа:
+`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 69 — исправление пространства имён в настоящей сборке редактора
 
@@ -982,8 +954,8 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 `::aiverse::net::` и добавляет регрессию компиляции в существующий
 исходник нативного теста `physis_remote_edit`. Нет изменений в сети,
 правах, геймплее, схеме сохранения, Box3D, NEREID или TerraWeave.
-Полная пересборка GUI и новый исходный тест ещё НЕ ЗАПУЩЕНЫ. Handoff:
-`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.
+Полная пересборка GUI и новый исходный тест ещё НЕ ЗАПУЩЕНЫ. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 70 — исправлена компиляция тернарного оператора в удалённом мосте
 
@@ -996,7 +968,6 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 остаётся без изменений. Нативный CTest после исправления и сборка GUI НЕ ЗАПУЩЕНЫ;
 предыдущие headless 24/24 и редактирование в редакторе 2/2 остаются
 историческим свидетельством прежних тестов, а не проверкой нового исходного кода.
-Handoff: `docs/agent-handoffs/physis-stage70-ternary-net-qualification-2026-11-19.md`.
 
 ### Этап 71 — нативная сборка GUI-редактора на macOS теперь проходит
 
@@ -1010,7 +981,7 @@ Handoff: `docs/agent-handoffs/physis-stage70-ternary-net-qualification-2026-11-1
 На этом этапе код C++ времени выполнения не менялся. Интерактивные гизмо Scene,
 Undo/Redo в Inspector, визуальные оверлеи, административное соединение, широкие
 регрессии и завершённый CI остаются непроверенными. См.
-`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.
+<!-- internal:start -->`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 72 — каноническая вода NEREID импортирована из main
 
@@ -1027,8 +998,8 @@ read-only ветер PHYSIS, предоставленный хостом, в **�
 должен явно установить и запланировать каждую систему ECS; слияние
 исходников не является автоматической интеграцией во время выполнения.
 Статические проверки GitHub предков/CMake/каталога PASS, но никакая совместная
-нативная сборка/CTest или визуальные тесты Metal не запускались. Полные подробности:
-`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.
+нативная сборка/CTest или визуальные тесты Metal не запускались. <!-- internal:start -->Полные подробности:
+`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 73 — нативный CTest после слияния: успех 40/40
 
@@ -1044,8 +1015,8 @@ SpectraFX 5, и дополнительные тесты ECS NEREID прошли.
 рендеринг Metal или удалённый административный транспорт. Далее: более широкий
 CTest по всему репозиторию и явный дымовой тест хоста с двумя модулями с
 `FloodMode::ExternalAuthority`; сохранить паритет сохранений/откатов.
-Handoff:
-`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.
+<!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 74 — широкий CTest репозитория: 148/150, точечные меры
 
@@ -1059,9 +1030,9 @@ Handoff:
 бенчмарка таймингов Place, не меняя порог тика и
 физику Place/PHYSIS. Небольшая внешняя фикстура CMake проверила
 свойство RUN_SERIAL, а не реальную скорость Place.
-**Нативный CTest на macOS после исправления остаётся НЕ ПРОВЕРЕННЫМ.**
+<!-- internal:start -->**Нативный CTest на macOS после исправления остаётся НЕ ПРОВЕРЕННЫМ.**
 См. отдельный handoff этапа 74 в
-`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 75 — видимость сборки/тестов и продолжение по производительности Place
 
@@ -1080,7 +1051,6 @@ PASS; отсутствие тестов и намеренный провал в�
 Place, а не проверка симуляции PHYSIS/Water.
 Код порогов/физики не менялся. Далее: отдельный бенчмарк Place в Release
 и пофазное профилирование, если он всё ещё превышает 5 мс.
-Handoff: `docs/agent-handoffs/physis-stage75-progress-monitor-place-2026-11-19.md`.
 
 ### Этап 76 — живые предупреждения/ошибки в терминале и результат Place в Release
 
@@ -1096,7 +1066,6 @@ AIVERSE на macOS. Реальный бенчмарк Place в Release у пол
 изолированный тест производительности Debug всё ещё провалился с 8,110 мс. Код
 геймплея, сети или физики PHYSIS/NEREID не менялся.
 Руководство: `docs/aiverse-build-monitor.md`.
-Handoff: `docs/agent-handoffs/physis-stage76-build-monitor-diagnostics-2026-11-19.md`.
 
 ## PHYSIS этап 78 — необязательные Nature Contacts для отдельных сущностей (2026-11-19)
 
@@ -1117,16 +1086,15 @@ Handoff: `docs/agent-handoffs/physis-stage76-build-monitor-diagnostics-2026-11-1
 тела NEREID. Хост должен зарегистрировать оба сэмплера; выберите
 `FloodMode::ExternalAuthority`, если водой владеет NEREID.
 
-**Коммиты кода:** `354e0689fffcfc4ec9853307fc3a06ba32c86212`,
-`a286022cb733c524f30b795501c957ee1ae3f9ec`.
+<!-- internal:start -->**Коммиты кода:** `354e0689fffcfc4ec9853307fc3a06ba32c86212`,
+`a286022cb733c524f30b795501c957ee1ae3f9ec`.<!-- internal:end -->
 **Проверка:** исходник и тест зарегистрированы в CMake; совместный нативный
 тест `physis_nereid_contacts` НАПИСАН, **НЕ ЗАПУЩЕН** на macOS
 или другом полном checkout AIVERSE. Более ранний сфокусированный PASS 40/40
 PHYSIS/NEREID/SpectraFX предшествует этим коммитам, и на него НЕЛЬЗЯ
-ссылаться как на тестирование Nature Contacts. Проверьте возможные ошибки компиляции или
-времени выполнения в новом тесте, а не заявляйте о готовности.
+ссылаться как на тестирование Nature Contacts. <!-- internal:start -->Проверьте возможные ошибки компиляции или
+времени выполнения в новом тесте, а не заявляйте о готовности.<!-- internal:end -->
 
-Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 
 ### Этап 79 — структурные воздействия окружения без привязки к жанру
 
@@ -1148,17 +1116,17 @@ Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 `enableNatureContacts`. Включаемые типы приёмника/выхода
 используют ID сохранения v1 `physis.nature_stress_receiver` и
 `physis.nature_stress_output`; прежние сохранения не меняются,
-когда функция выключена. Коммиты исходников:
+когда функция выключена. <!-- internal:start -->Коммиты исходников:
 `fa0b00d6d60a4fb6b6057610806c1d040fab6897` и
-`21c016ede31107f48c50ecc5247cfc0cf98ae56a`.
+`21c016ede31107f48c50ecc5247cfc0cf98ae56a`.<!-- internal:end -->
 Первый также отклоняет устаревшие снимки природы+воды после
 более нового климатического тика PHYSIS.
 
 Нативный тест `physis_nature_stress` и прежний `physis_nereid_contacts` этапа 78
 зарегистрированы, но **НЕ ЗАПУЩЕНЫ** на
 последней ветке. Не помечайте их как пройденные на основании более старого
-результата 40/40 этапа 73. Следуйте
-`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
+результата 40/40 этапа 73. <!-- internal:start -->Следуйте
+`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.<!-- internal:end -->
 
 ### Продолжение этапа 79 по безопасности компиляции
 
@@ -1175,18 +1143,18 @@ Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 - Первоначальная нативная компиляция AppleClang у пользователя ПРОВАЛИЛАСЬ в `tests/physis_nereid_nature_contacts_test.cpp:103–104` с двумя ошибками `no matching member function for call to 'get'`. Тест связывал `const auto& world=sim->world()`, тогда как `World::get<T>(Entity)` в `engine/core/ECS.h` не является константным.
 - Коммит реализации `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: два чтения заменены на `world.tryGetConst<T>(entity)`, проверяются оба указателя, значения их компонентов копируются. Существующая изменяемая подготовка теста по-прежнему использует `get<T>`. Нет изменений в ECS времени выполнения, PHYSIS, NEREID, Box3D, схеме сохранения или рендерере.
 - **Нативный монитор на macOS после исправления, по сообщению пользователя: `AIVERSE: PASS`, 00:00:20, 0 предупреждений, 0 ошибок**. Отчёт: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. Вставленный вывод не содержит построчных результатов тестов CTest: точное число выполненных тестов нужно взять из `ctest.log`/`summary.json` этого отчёта.
-- Прежний совместный PHYSIS/NEREID/SpectraFX 40/40 был на более старом исходном коде. Полные тесты текущей ветки по всему репозиторию, интерактивный редактор, передача разрушения в Box3D/TerraWeave и CI не проверены. PR #25 остаётся черновиком.
-- Отдельный handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.
+- Прежний совместный PHYSIS/NEREID/SpectraFX 40/40 был на более старом исходном коде. Полные тесты текущей ветки по всему репозиторию, интерактивный редактор, передача разрушения в Box3D/TerraWeave и CI не проверены. <!-- internal:start -->PR #25 остаётся черновиком.<!-- internal:end -->
+<!-- internal:start -->- Отдельный handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 81 — подтверждён нативный CTest на macOS для этапов 78/79: 2/2 PASS (2026-11-19)
 
-Пользователь предоставил полный JSON монитора сборки AIVERSE и нативный
+<!-- internal:start -->Пользователь предоставил полный JSON монитора сборки AIVERSE и нативный
 `ctest.log` из `build/physis-nereid-validation`,
 отчёт `20261119-181448-67558`, на коммите исходников
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
 `configure` exit=0, `build` exit=0, `ctest` exit=0,
 **completed=2, failures=0**, общий exit=0, 0 предупреждений,
-0 диагностических ошибок, 20,71 секунды на всю команду.
+0 диагностических ошибок, 20,71 секунды на всю команду.<!-- internal:end -->
 Нативный CTest:
 - `physis_nereid_contacts` (#123) PASS 0,85 с.
 - `physis_nature_stress` (#124) PASS 1,01 с.
@@ -1195,7 +1163,6 @@ Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 ещё не доступны. **Это не подтверждает полный набор AIVERSE или
 интеграцию физического падения TerraWeave/Box3D.**
 Изменений кода нет; только контрольная точка документации.
-Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.
 
 ### PHYSIS этап 82 — постоянная передача событий разрушения (2026-11-19)
 
@@ -1230,9 +1197,9 @@ TerraWeave `feature/terraweave` уже владеет
 Водой по-прежнему владеет NEREID. Трава использует зонды на кластер.
 
 Прежние нативные тесты природы этапа 81 на macOS у пользователя 2/2 PASS подтверждены;
-нативная компиляция/CTest этапа 82 **НЕ ЗАПУЩЕНЫ**. PR #25 остаётся
-черновиком. Handoff:
-`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.
+нативная компиляция/CTest этапа 82 **НЕ ЗАПУЩЕНЫ**. <!-- internal:start -->PR #25 остаётся
+черновиком.<!-- internal:end --> <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.<!-- internal:end -->
 
 ## Конфигурация карты через MCP
 
@@ -1271,5 +1238,5 @@ Read-only слой хоста в `engine/world/` (ядро PHYSIS остаётс
 не меняется; воспроизведения ветра+огня, записанные ранее, будут отличаться.
 
 Тесты: `physis_nature_presentation`, `physis_nature_cues`, `physis_nature_preview`,
-расширенный `physis_disasters`. Handoff:
-`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (сборка/визуальная проверка на macOS НЕ ЗАПУЩЕНЫ).
+расширенный `physis_disasters`. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (сборка/визуальная проверка на macOS НЕ ЗАПУЩЕНЫ).<!-- internal:end -->

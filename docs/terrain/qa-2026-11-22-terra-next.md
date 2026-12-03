@@ -1,7 +1,7 @@
 # TERRA next steps — Metal verification, automatic streaming, tree colliders, Studio generator (2026-11-22)
 
 Branch `agent-terra-next` (from `origin/main` d677f8a2f). Mac Studio, AppleClang, Unix Makefiles
-Release, `AIVERSE_ENABLE_PHYSICS=ON`, build dir `/Volumes/KINGSTON/AIVERSE-builds/terra-next/native`.
+Release, `AIVERSE_ENABLE_PHYSICS=ON`.
 Only what is listed under "Verified" was actually executed.
 
 ## 1. GPU / editor / performance verification
@@ -46,7 +46,7 @@ live Arbor forest overlay, PHYSIS grass, Horizon HLOD; project = copy of `templa
 | + Horizon (after fix) | far | 10.0 | 0.8 | 247 | 0.36M | 0 |
 
 **(B) AlpineValley review copy** (exported Terra assets as entities: ~1000 `TerraTree_*` native-flora
-glTF trees, rocks, grass clumps/patches, NEREID river; copy under KINGSTON, original untouched):
+glTF trees, rocks, grass clumps/patches, NEREID river; project copy, original untouched):
 
 | map variant | view | frame ms | GPU ms | draws | camera tris | sun-shadow tris |
 |---|---|---|---|---|---|---|

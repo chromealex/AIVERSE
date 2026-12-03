@@ -10,13 +10,13 @@
 архитектура, ткани (флаги/шторы), плющ, кипарис, 10 000 свечей и анимированный рыцарь.
 Сохранены исходные лицензии, SHA-256 каждого файла и locks пакетов. Ассеты внешние,
 в Git попадают только рецепты и контрольные суммы. Локальная сборка сцены:
-`/Volumes/KINGSTON/AIVERSE/Sponza/scene.json` (119 файлов, 3,82 GB).
+`assets/Sponza/scene.json` (119 файлов, 3,82 GB).
 
 ```sh
-python3 tools/renderbench/fetch_sponza.py /Volumes/KINGSTON/AIVERSE/Sponza
-python3 tools/renderbench/fetch_addons.py /Volumes/KINGSTON/AIVERSE/Sponza
+python3 tools/renderbench/fetch_sponza.py assets/Sponza
+python3 tools/renderbench/fetch_addons.py assets/Sponza
 python3 tools/renderbench/run.py build/.temp/hdr-mac/aiverse_renderbench \
-  --scene /Volumes/KINGSTON/AIVERSE/Sponza/scene.json --profile full \
+  --scene assets/Sponza/scene.json --profile full \
   --out build/bench-results/full-metal --repeats 3 --warmup 90 --samples 240 --capture
 # OpenGL: тот же запуск с aiverse_renderbench_gl.
 # Облегчённый режим: --profile low (геометрия та же, дорогие эффекты отключены).
@@ -31,11 +31,11 @@ python3 tools/renderbench/run.py build/.temp/hdr-mac/aiverse_renderbench \
 Нативная сборка для Apple Silicon (исключает Rosetta из CPU-измерений):
 
 ```sh
-cmake -S . -B /Volumes/KINGSTON/AIVERSE/Builds/.temp/sponza-arm64 \
+cmake -S . -B "$BUILD_DIR" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF \
   -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-cmake --build /Volumes/KINGSTON/AIVERSE/Builds/.temp/sponza-arm64 \
+cmake --build "$BUILD_DIR" \
   --target aiverse_renderbench aiverse_renderbench_gl -j8
 ```
 
@@ -459,7 +459,7 @@ visibility artifacts are still outstanding. Do not describe this comparison as a
 The main Sponza model now has an opt-in mesh-local AO bake (`meshOcclusion`,
 64 sphere directions, radius .75 in mesh units). 2,027,431 vertices were traced;
 the bake took 43.8–44.3 s on the test Mac. The reusable cache is 2,035,098 bytes;
-GL validated/applied it in about 132 ms. Preview recipes on KINGSTON use `read`,
+GL validated/applied it in about 132 ms. Preview recipes use `read`,
 so normal launches do not retrace. No extra GPU buffers, textures or passes.
 
 Matched 1280x720 daylight captures retain the same exposure, sun, sky and GI field.

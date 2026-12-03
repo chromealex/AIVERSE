@@ -28,11 +28,6 @@
       "captionEn": "Paired native control frames for the lighting optimization."
     }
   ],
-  "links": [
-    {
-      "title": "Technical details",
-      "href": "https://github.com/chromealex/AIVERSE/blob/c94dabb7b8733099782cf1b4448b01c9789a8fb5/docs/handoffs/pr276-shaft-profiling-20261202.md"
-    }
-  ],
+  "links": [],
   "author": "render"
 }

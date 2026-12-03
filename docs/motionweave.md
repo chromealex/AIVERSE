@@ -141,12 +141,12 @@ Persisted asset schemas and editor IDs do not change with branding.
 
 New standalone test `tests/animation/motionweave_api.cpp` is registered as
 `motionweave_api` (target `aiverse_motionweave_api_tests`).
-**NOT RUN**: the user requested to defer tests, CMake builds and visual QA.
+<!-- internal:start -->**NOT RUN**: the user requested to defer tests, CMake builds and visual QA.<!-- internal:end -->
 Naming changes do not imply the large animation PR is feature-complete.
 
-Before further implementation read `AGENTS.md` and the latest entry in
+<!-- internal:start -->Before further implementation read `AGENTS.md` and the latest entry in
 `docs/agent-handoffs/animation-universal.md`. Every implementation stage
-must be followed by its **own committed, append-only handoff**.
+must be followed by its **own committed, append-only handoff**.<!-- internal:end -->
 
 ## Multithreaded presentation runtime
 
@@ -384,8 +384,8 @@ The raw-model inspection path is not a parity replacement.
 
 **NOT RUN:** CMake/compiler, CTest, Metal/Vulkan/GL/WebGL2 GPU tests,
 native/editor preview, sanitizers and simulation/animation visual
-regressions. Keep stages independent and do not claim the old GameView
-has been removed.
+regressions. <!-- internal:start -->Keep stages independent and do not claim the old GameView
+has been removed.<!-- internal:end -->
 
 ### Stage 102: model source priorities and estimated GPU-retirement memory
 
@@ -473,7 +473,7 @@ portrait/type-appearance compatibility layer remains active.
 **Validation NOT RUN:** native CMake compiler, CTest, sanitizer,
 actual GPU/Metal/Vulkan/GL/WebGL, FPS/RTS/editor screenshots,
 multithreaded loader contention and visual parity have not been
-verified. See the Stage 103 handoff for exact SHA and next action.
+verified. <!-- internal:start -->See the Stage 103 handoff for exact SHA and next action.<!-- internal:end -->
 
 ### Stage 104 — persistent multi-worker import and View selection styles
 
@@ -508,7 +508,7 @@ Full `game::GameView` retirement is still unfinished.
 
 **NOT RUN:** native build, CTest, desktop/mobile GPU tests, editor
 selection visual parity, CPU thread sanitizer and geometry pool
-GPU-lifetime checks. See Stage 104 agent handoff.
+GPU-lifetime checks. <!-- internal:start -->See Stage 104 agent handoff.<!-- internal:end -->
 
 ### Stage 105 — cross-host GPU resources and generic authored portrait packets
 
@@ -542,7 +542,7 @@ player or render-side animation tick is introduced.
 **Validation NOT RUN:** new CTest contracts, native compiler,
 GPU fence/device loss recovery, renderer/portrait screenshot
 parity, FPS/RTS tests and thread sanitizers are deferred by
-the user. Follow Stage 105 in the animation handoff.
+the user. <!-- internal:start -->Follow Stage 105 in the animation handoff.<!-- internal:end -->
 
 ### Stage 106 — expiring GPU owner references and verified failure states
 
@@ -575,7 +575,7 @@ has not been removed and retains exactly one animation writer.
 
 **NOT RUN:** compilation, CTest, GPU/device-loss tests,
 editor screenshots, FPS/RTS parity, thread sanitizer and CI.
-Stage 106 handoff lists exact source refs and next step.
+<!-- internal:start -->Stage 106 handoff lists exact source refs and next step.<!-- internal:end -->
 
 ### Stage 107 — scoped device owners, deterministic retirement trace and independent authored appearance packet
 
@@ -616,8 +616,8 @@ second MotionWeave writer.
 
 **Validation NOT RUN:** native C++ builds, all CTest fixtures,
 metal/Vulkan/GL GPUs, editor/portrait FPS/RTS visual parity,
-sanitizers and CI. New deferred fixtures and the exact next
-stage are recorded in the Stage 107 handoff.
+sanitizers and CI. <!-- internal:start -->New deferred fixtures and the exact next
+stage are recorded in the Stage 107 handoff.<!-- internal:end -->
 
 ### Stage 108 — GPU device epochs, bounded diagnostics and shared material/graph authoring
 
@@ -664,13 +664,13 @@ FPS/RTS screenshots, sanitizer and CI.
 
 `MotionWeaveSourceBridge::forgetForReimport(World&, sourceIds)`, surfaced as `View::forgetSourcesForReimport(ids)`, is a synchronous, optional pre-retirement handshake. Call **before** old CPU Model/compiled Graph destruction; the bridge first captures named graph state and clip phases from a valid presentation player, then forgets its ECS entity. The next `sync` can consume the seed once when logical source ID/generation, exact copied rig names/parents, explicit **different nonzero** old/new publication epochs and a distinct Model address all match. No old pointer is retained/dereferenced; the old address is a value-only conservative rejection guard. The record is bounded to 8192 sources and expires after 120 source-sync calls. The existing `forget` and `clear` APIs intentionally discard continuity, suitable for despawns or session resets.
 
-The adapter does **not** own CPU/GPU leases, cannot reconstruct an already-destroyed Graph, does not transfer root motion, authored event streams, IK/ragdoll/native solver state or gameplay ECS, and must not run during animation worker dispatch. RTS Model and graph invalidation paths opt in; FPS and editor parity need separate audit. Native compiler/CTest/GPU validation **NOT RUN** for this source-only stage; see [Stage 146 handoff](agent-handoffs/animation-stage146-pre-retirement-playback-rebind-2026-11-19.md).
+The adapter does **not** own CPU/GPU leases, cannot reconstruct an already-destroyed Graph, does not transfer root motion, authored event streams, IK/ragdoll/native solver state or gameplay ECS, and must not run during animation worker dispatch. RTS Model and graph invalidation paths opt in; FPS and editor parity need separate audit. <!-- internal:start -->Native compiler/CTest/GPU validation **NOT RUN** for this source-only stage; see [Stage 146 handoff](agent-handoffs/animation-stage146-pre-retirement-playback-rebind-2026-11-19.md).<!-- internal:end -->
 
 
 
 ## Stage 147 host epochs and graph-only publication
 
-The original legacy RTS path had omitted `View::Object::animationModelGeneration` even though `ModelChoice` already tracked a nonzero `view::ModelPublicationEpoch`. It now passes the true published epoch and uses only stable packed ECS IDs for accelerated generic animation; otherwise it retains the legacy path. The pre-retirement named playback seed additionally accepts same immutable Model/same nonzero epoch **graph-only** recompile, not just a new-Model/new-epoch publication. All variants require exact unchanged logical generation and copied rig hierarchy; ambiguous mixed address/epoch cases restart and old Model/Graph never survive the detach. Native tests and end-to-end rendering still **NOT RUN**; see [Stage 147](agent-handoffs/animation-stage147-rts-publication-epoch-and-graph-rebind-2026-11-19.md).
+The original legacy RTS path had omitted `View::Object::animationModelGeneration` even though `ModelChoice` already tracked a nonzero `view::ModelPublicationEpoch`. It now passes the true published epoch and uses only stable packed ECS IDs for accelerated generic animation; otherwise it retains the legacy path. The pre-retirement named playback seed additionally accepts same immutable Model/same nonzero epoch **graph-only** recompile, not just a new-Model/new-epoch publication. All variants require exact unchanged logical generation and copied rig hierarchy; ambiguous mixed address/epoch cases restart and old Model/Graph never survive the detach. <!-- internal:start -->Native tests and end-to-end rendering still **NOT RUN**; see [Stage 147](agent-handoffs/animation-stage147-rts-publication-epoch-and-graph-rebind-2026-11-19.md).<!-- internal:end -->
 
 
 
@@ -680,7 +680,7 @@ For any host with an existing presentation ECS Graph player, use `aiverse::motio
 
 Source replacement remains `MotionWeaveSourceBridge::forgetForReimport`, not graph-only helper. A detached same-Model/same-nonzero-epoch graph replacement must have a distinct compiled Graph identity (integer-only old pointer guard, never dereferenced); different Model requires a genuinely advanced nonzero publication epoch and different Model address. The core always invalidates stale poses when a source asset changes, even if the following animation tick is skipped.
 
-Reference clients may either own an independent MotionWeave ECS presentation world or use generic View-owned presentation; they must never evaluate the SAME visual source twice. Host-only physics, gameplay, network or genre actions are adapted outside animation. Editor preview panels with their own standalone generic `render::AnimationGraphInstance` are separate presentation owners, not candidates for an additional ECS player. More details and actual code commits: [Stage 148](agent-handoffs/animation-stage148-genre-neutral-graph-rebind-native-owners-2026-11-19.md). **NOT RUN** native build/CTest/Metal/GL/Vulkan, current green CI, sanitizer, benchmarks.
+Reference clients may either own an independent MotionWeave ECS presentation world or use generic View-owned presentation; they must never evaluate the SAME visual source twice. Host-only physics, gameplay, network or genre actions are adapted outside animation. Editor preview panels with their own standalone generic `render::AnimationGraphInstance` are separate presentation owners, not candidates for an additional ECS player. <!-- internal:start -->More details and actual code commits: [Stage 148](agent-handoffs/animation-stage148-genre-neutral-graph-rebind-native-owners-2026-11-19.md).<!-- internal:end --> **NOT RUN** native build/CTest/Metal/GL/Vulkan, current green CI, sanitizer, benchmarks.
 
 
 
@@ -690,7 +690,7 @@ A `MotionWeaveSourceBridge::sync(world,sources)` source must have a **stable non
 
 A newly published `Model*` requires a different nonzero `modelPublicationGeneration` from the old one to carry portable named playback on hot reload; same Model/same epoch may retain compatible phase when only the compiled Graph changes. Otherwise the new player safely restarts. `forgetForReimport` is idempotent for duplicate IDs in the SAME detach span, while ordinary `forget` cancels any saved phase. Both View forget APIs erase visual LOD hysteresis for detached source IDs. Cached selected LOD state includes source publication, visual Model address/epoch, selected threshold and level count, and is reset when those tracked revisions change (the entire LOD list is NOT fully fingerprinted). Default attachment persistent IDs incorporate the source Model epoch; explicit IDs are unchanged.
 
-No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow. See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).
+No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow. <!-- internal:start -->See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).<!-- internal:end -->
 
 
 
@@ -700,7 +700,7 @@ Every `View::Object` continues to use exactly one MotionWeave graph/pose writer 
 
 A generic native host may compile a named or indexed attachment with `aiverse::view::compileModelSocket(rig, epoch, socketName, socketIndex)` at asset publication time, then share that immutable `CompiledModelSocket` through appended `ModelAttachment::compiledSocket`. The View's revision-aware `composeAttachment` checks exact rig/epoch/authored selector; expired compiled sockets fail closed and require recompilation. Legacy uncompiled sockets and root attachments remain available. Host owns CPU Model/GPU retirement and must not mutate a published Model in place without a new epoch. The animation core has no FPS/RTS/RPG dependencies.
 
-See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md). **NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.
+<!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> **NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.
 
 
 
@@ -708,7 +708,7 @@ See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signature
 
 A universal native project can now use `AppearanceAssetRegistry::Asset::compilePresentationBindings` to compile a whole set of visual Model LOD retarget plans and socket bindings against immutable published source/visual snapshots. Successful `CompiledPresentationBindings::apply(View::Object&)` installs the configuration atomically after validating the source Model epoch and authored socket selectors. Invalid input preserves the last-good candidate; old compiled sockets are removed on complete replacement instead of silently carrying incorrect bone indices across a reimport.
 
-This is **publication/authoring only**, not another animation evaluator, gameplay action system, RHI allocation or host-specific rule. The single MotionWeave presentation owner continues updating the source Graph, while the generic View uses the precompiled LOD and sockets for rendering. Caller retains CPU Model/Graph/GPU resource lifetime responsibility. Detailed APIs, exact code commits and final validation cases are in [Stage 151 handoff](agent-handoffs/animation-stage151-transactional-presentation-authoring-2026-11-19.md). Local native compiler/CTest/real Metal-GLES-Vulkan GPU/sanitizers/performance are **NOT RUN**.
+This is **publication/authoring only**, not another animation evaluator, gameplay action system, RHI allocation or host-specific rule. The single MotionWeave presentation owner continues updating the source Graph, while the generic View uses the precompiled LOD and sockets for rendering. Caller retains CPU Model/Graph/GPU resource lifetime responsibility. <!-- internal:start -->Detailed APIs, exact code commits and final validation cases are in [Stage 151 handoff](agent-handoffs/animation-stage151-transactional-presentation-authoring-2026-11-19.md).<!-- internal:end --> Local native compiler/CTest/real Metal-GLES-Vulkan GPU/sanitizers/performance are **NOT RUN**.
 
 
 
@@ -716,7 +716,7 @@ This is **publication/authoring only**, not another animation evaluator, gamepla
 
 A published `AppearanceAssetRegistry::Asset` can now build an entire `View::Object` transactionally with optional precompiled LOD/socket bindings using `packetWithBindings`. LOD importer-name matching is explicit via `VisualLodRequest::matchByName`, validated by the normal generic retarget compiler; it never guesses a bone index or morph map. Invalid binding or Model epoch leaves the previous output unchanged.
 
-Reference native FPS presentation consumes this common published packet path for real remote character renders but still owns and evaluates the single animation graph in its own presentation ECS. Its precomputed pose/bake packet **clears the graph** before passing through `View::beginPreparedFrame`/submit, so generic View cannot evaluate it twice. Genre-specific decisions remain exclusively in the client. Editor preview, specialized host assets and full real child-model import/bundles remain partial. See [Stage 152 handoff and status table](agent-handoffs/animation-stage152-native-appearance-packet-integration-2026-11-19.md). Native compiler, CTest, CI green for new head, actual Metal/GLES/Vulkan and sanitizer/performance validation **NOT RUN**.
+Reference native FPS presentation consumes this common published packet path for real remote character renders but still owns and evaluates the single animation graph in its own presentation ECS. Its precomputed pose/bake packet **clears the graph** before passing through `View::beginPreparedFrame`/submit, so generic View cannot evaluate it twice. Genre-specific decisions remain exclusively in the client. Editor preview, specialized host assets and full real child-model import/bundles remain partial. <!-- internal:start -->See [Stage 152 handoff and status table](agent-handoffs/animation-stage152-native-appearance-packet-integration-2026-11-19.md).<!-- internal:end --> Native compiler, CTest, CI green for new head, actual Metal/GLES/Vulkan and sanitizer/performance validation **NOT RUN**.
 
 
 
@@ -724,7 +724,7 @@ Reference native FPS presentation consumes this common published packet path for
 
 The genre-neutral `ImportedAttachmentAuthoring` helper in `engine/view/ImportedAttachmentAuthoring.h` makes real `ModelAssetProvider` child Model import, static `AppearanceAssetRegistry` publication and compiled socket composition available to any native project. Its move-only `Prepared` keeps source/child published appearance snapshots and short-lived `ModelResourceCache::acquireModelRead` leases for source, visual LOD and child Models until synchronous render submission. Host still owns GPU barriers, old model retirement and source generation changes.
 
-Choose `ViewEvaluates` when `View::update` is the ONE animation graph owner, or `HostPrecomputed` when another presentation World has already evaluated a Pose (its render packet graph is reset to prevent a second evaluator). Animated child Graph assets are deliberately rejected from the *static* attachment pathway and need independent source IDs/updates if animated. Current editors and reference clients are not yet wired to import an authored child set using the helper; Stage 154 will address that separately. [Stage 153 handoff](agent-handoffs/animation-stage153-imported-child-attachments-read-leases-2026-11-19.md) contains API, source SHAs, readiness matrix and test backlog. **NOT RUN:** native C++ build/CTest/current CI green, Metal/Vulkan/GLES GPU, sanitizers and performance.
+Choose `ViewEvaluates` when `View::update` is the ONE animation graph owner, or `HostPrecomputed` when another presentation World has already evaluated a Pose (its render packet graph is reset to prevent a second evaluator). Animated child Graph assets are deliberately rejected from the *static* attachment pathway and need independent source IDs/updates if animated. Current editors and reference clients are not yet wired to import an authored child set using the helper; Stage 154 will address that separately. <!-- internal:start -->[Stage 153 handoff](agent-handoffs/animation-stage153-imported-child-attachments-read-leases-2026-11-19.md) contains API, source SHAs, readiness matrix and test backlog.<!-- internal:end --> **NOT RUN:** native C++ build/CTest/current CI green, Metal/Vulkan/GLES GPU, sanitizers and performance.
 
 
 
@@ -732,7 +732,7 @@ Choose `ViewEvaluates` when `View::update` is the ONE animation graph owner, or 
 
 The reusable `ImportedAttachmentAuthoring` is now called by the native `aiverse_modelview` asset preview. Real child Model files and the parent share the same `ModelAssetProvider` owner, while published Appearance snapshots provide materials/epochs and compiled named sockets provide bone placement. CLI `--attach child.glb@SocketName` and `--attachments-file config.json` are backed by an Attachments ImGui window with add, toggle, Detach, Rebuild and Save. Owner thread applies edits between completed frames, with short-lived source/child read leases held until synchronous `View::submitOne`.
 
-ModelView's existing Animator is the only animation writer; its already evaluated Pose is handed to generic View with `HostPrecomputed`, so the View will not schedule an extra MotionWeave Graph. No host/game genre types entered MotionWeave or engine View. This is not yet full AIVERSE Studio authoring and does not hot-reimport changed on-disk child bytes; provider GPU cache and deferred retirement remain host-owned. [Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) / [user workflow](modelview-attachments.md). Native build/CTest/actual GPU Metal/Vulkan/GLES/sanitizers/benchmarks **NOT RUN**, deferred to genuine feature freeze.
+ModelView's existing Animator is the only animation writer; its already evaluated Pose is handed to generic View with `HostPrecomputed`, so the View will not schedule an extra MotionWeave Graph. No host/game genre types entered MotionWeave or engine View. This is not yet full AIVERSE Studio authoring and does not hot-reimport changed on-disk child bytes; provider GPU cache and deferred retirement remain host-owned. <!-- internal:start -->[Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) / [user workflow](modelview-attachments.md).<!-- internal:end --> Native build/CTest/actual GPU Metal/Vulkan/GLES/sanitizers/benchmarks **NOT RUN**, deferred to genuine feature freeze.
 
 
 
@@ -740,7 +740,7 @@ ModelView's existing Animator is the only animation writer; its already evaluate
 
 AIVERSE Studio now opens a dedicated `MotionWeave — Attachments` authoring window from Modeling and Animation Graph/Rig toolbars. It uses the same genre-independent `ImportedAttachmentAuthoring` Model and named-socket compiler as native ModelView, but has its OWN provider-owned cache for real imported parent/child models. It never imports gameplay actions or borrows a different editor preview panel's directly-owned Model; the existing editor GraphInstance remains the only preview animation writer.
 
-`Reimport & Publish` rereads on-disk Model sources into a complete separate staged GPU resource owner before committing the new snapshot. Errors keep the previous published asset session; a full Editor GPU idle barrier gates destruction of the old provider. This is intentionally blocking, not seamless/nonblocking, and is currently a **file-layout and socket-validation editor**, not a second 3D preview or a live scene/prefab operation. Further visual integration, ModelView source reimport, retarget/morph authoring and backend validation remain pending. [Stage 155 handoff](agent-handoffs/animation-stage155-studio-attachment-staged-reimport-2026-11-20.md) / [UI guide](studio-attachment-authoring.md). **NOT RUN:** native compiler/CTest/CI green/Metal-Vulkan-GLES/ASan-TSan/benchmarks.
+`Reimport & Publish` rereads on-disk Model sources into a complete separate staged GPU resource owner before committing the new snapshot. Errors keep the previous published asset session; a full Editor GPU idle barrier gates destruction of the old provider. This is intentionally blocking, not seamless/nonblocking, and is currently a **file-layout and socket-validation editor**, not a second 3D preview or a live scene/prefab operation. Further visual integration, ModelView source reimport, retarget/morph authoring and backend validation remain pending. <!-- internal:start -->[Stage 155 handoff](agent-handoffs/animation-stage155-studio-attachment-staged-reimport-2026-11-20.md) / [UI guide](studio-attachment-authoring.md).<!-- internal:end --> **NOT RUN:** native compiler/CTest/CI green/Metal-Vulkan-GLES/ASan-TSan/benchmarks.
 
 
 ## Stage 156: real Studio 3D preview, deferred attachment owner generations
@@ -756,8 +756,8 @@ authoring; previous and failed scratch providers remain retained until a safe
 full GPU-idle cleanup at the bounded queue threshold/shutdown. These delayed
 owners reduce per-reimport stalls, but still require full idle for actual
 provider shutdown and can increase peak memory; do not call this true
-fence-based or zero-stall retirement. See
-[Stage 156 handoff](agent-handoffs/animation-stage156-studio-attachment-preview-deferred-retirement-2026-11-20.md).
+fence-based or zero-stall retirement. <!-- internal:start -->See
+[Stage 156 handoff](agent-handoffs/animation-stage156-studio-attachment-preview-deferred-retirement-2026-11-20.md).<!-- internal:end -->
 Real C++/CTest/GPU/visual/sanitizer/benchmark verification remains **NOT RUN**.
 
 
@@ -766,7 +766,7 @@ Real C++/CTest/GPU/visual/sanitizer/benchmark verification remains **NOT RUN**.
 
 Stage 157 adds a ModelView example **complete on-disk source generation replacement** while leaving the common genre-independent MotionWeave/AnimationGraph/ECS/View code unchanged. A staged native ModelAssetProvider owns all newly imported parent+child Models; the host creates new Animators bound to those Models and fresh compiled sockets against newly published source/child appearance snapshots. Valid compatible named clips preserve normalized phase via the existing `Animator::seek` API. Only after all imports/compilers succeed does ModelView publish the new scene. Failed candidates are held in a GPU-safe old-owner queue pending definitive completion. The Viewer emits precomputed poses through the same single-writer generic View pipeline.
 
-User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md). Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.
+User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. <!-- internal:start -->See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).<!-- internal:end --> Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.
 
 
 
@@ -774,14 +774,14 @@ User controls: ModelView **Reload model files** (full new GPU/CPU asset generati
 
 `view::AttachmentLayoutCodec` now supplies one genre-neutral attachment document format for parent path, real imported static child Model/socket/visibility and both full affine transforms. Legacy JSON (no matrices) uses identity; invalid or non-affine transforms reject transactionally. Both Studio and native ModelView use the shared parser/writer and `ImportedAttachmentAuthoring::childFromLayout` for identical runtime placement. Studio supports editing 3x3 basis axes and child offsets; ModelView supports per-socket position and can open its parent directly from saved JSON. The parent Animator remains the only graph/pose writer for static attachments.
  
-These documents are **ready for future scene/prefab serialization**, but do not yet connect to live ECS entity creation/destruction or gameplay scenes. Stage 158 GPU audit also confirms true token-complete provider retirement is unfinished: existing ModelResourceCache and image rollback shutdown depend on full device GPU idle; no arbitrary token is sufficient proof to skip that. See [Stage 158 handoff](agent-handoffs/animation-stage158-universal-attachment-layout-transform-2026-11-20.md). Native compiler/CTest, real Studio/ModelView/Metal-Vulkan-GLES, sanitizer and benchmarks **NOT RUN**.
+These documents are **ready for future scene/prefab serialization**, but do not yet connect to live ECS entity creation/destruction or gameplay scenes. Stage 158 GPU audit also confirms true token-complete provider retirement is unfinished: existing ModelResourceCache and image rollback shutdown depend on full device GPU idle; no arbitrary token is sufficient proof to skip that. <!-- internal:start -->See [Stage 158 handoff](agent-handoffs/animation-stage158-universal-attachment-layout-transform-2026-11-20.md).<!-- internal:end --> Native compiler/CTest, real Studio/ModelView/Metal-Vulkan-GLES, sanitizer and benchmarks **NOT RUN**.
 
 
 ## Stage 159 — real presentation ECS attachment scene/prefab bridge
 
 `view::EcsAttachmentScene` provides a genre-independent authoring-to-runtime bridge from pointer-free `AttachmentLayout` JSON to actual child Entities of an **isolated presentation** `aiverse::World`. Parent remains externally owned; Root and Child components record unique instance revision, generation-aware parent Entity, published source Model epoch, slot ordering, Model path, socket and full local/child transforms. `publish` compiles all published child Model sockets and validates CPU leases BEFORE world structure changes; replacement removes only old owned child handles. `restore` rehydrates fresh child Entities, `save` preserves only authored data, `forget` releases exact owned children and `valid/prepare` fail closed on stale ECS handles. The renderer continues using ONE host-computed parent pose plus existing static attachment composition; no duplicate graph writer.
 
-Studio now uses this ECS World/bridge directly in its native attachment 3D preview and staged reimport, rather than only keeping a plain compiled vector. Full SceneLoadCoordinator/game-scene/prefab activation integration is still missing because `engine/scene` is absent from this divergent feature branch; review the peer scene agent's API before integrating. Animated child graphs, true ModelAssetProvider GPU token shutdown and advanced morph retarget remain open. See [Stage 159 handoff](agent-handoffs/animation-stage159-presentation-ecs-attachment-prefab-restore-2026-11-20.md). Native C++/CTest/Metal-Vulkan-GLES/sanitizer/failure injection **NOT RUN**.
+Studio now uses this ECS World/bridge directly in its native attachment 3D preview and staged reimport, rather than only keeping a plain compiled vector. <!-- internal:start -->Full SceneLoadCoordinator/game-scene/prefab activation integration is still missing because `engine/scene` is absent from this divergent feature branch; review the peer scene agent's API before integrating.<!-- internal:end --> Animated child graphs, true ModelAssetProvider GPU token shutdown and advanced morph retarget remain open. <!-- internal:start -->See [Stage 159 handoff](agent-handoffs/animation-stage159-presentation-ecs-attachment-prefab-restore-2026-11-20.md).<!-- internal:end --> Native C++/CTest/Metal-Vulkan-GLES/sanitizer/failure injection **NOT RUN**.
 
 
 
@@ -791,7 +791,7 @@ AIVERSE attachments now support optional explicit stable prefab child IDs in the
 
 `SceneAttachmentHost` maps native `sceneId + prefabObjectKey` to independent cosmetic presentation ECS attachment instances. It handles activation, replacement, exact owned-child removal, unload of a complete scene and pointer-free per-scene export; `prepare` still returns a HostPrecomputed graphless pose packet and ModelReadLeases. Studio reuses the adapter for its 3D preview, and ModelView retains stable IDs through JSON Save/Load. Genre-specific simulated ECS, damage and networking remain outside MotionWeave.
 
-A reviewed integration with the peer scene loader `SceneLoadCoordinator::SpawnPrefab` (branches `feature/scene-runtime-multiworld` / `feature/ecs-static-prefab-scene-integration`) is still required and NOT implemented in this animation branch. Independent animated child sources, true ModelAssetProvider GPU-token shutdown and advanced morph/retarget remain pending. [Stage 160 handoff](agent-handoffs/animation-stage160-scene-attachment-host-stable-identity-2026-11-20.md) / [host API guide](scene-attachment-host.md). Native compiler/CTest/Metal-Vulkan-GLES/ASan-TSan/performance **NOT RUN**.
+A reviewed integration with the peer scene loader `SceneLoadCoordinator::SpawnPrefab` (branches `feature/scene-runtime-multiworld` / `feature/ecs-static-prefab-scene-integration`) is still required and NOT implemented in this animation branch. Independent animated child sources, true ModelAssetProvider GPU-token shutdown and advanced morph/retarget remain pending. <!-- internal:start -->[Stage 160 handoff](agent-handoffs/animation-stage160-scene-attachment-host-stable-identity-2026-11-20.md) / [host API guide](scene-attachment-host.md).<!-- internal:end --> Native compiler/CTest/Metal-Vulkan-GLES/ASan-TSan/performance **NOT RUN**.
 
 
 
@@ -799,7 +799,7 @@ A reviewed integration with the peer scene loader `SceneLoadCoordinator::SpawnPr
 
 The stage implements a genre-neutral `AnimatedSceneAttachmentSources` service over the existing `MotionWeaveSourceBridge` and `stepAnimationPresentation`. Its own presentation World owns one GraphInstance for EACH animated child stable `scene/object/childId` identity. Static children remain compiled socket draws using their parent's already computed pose; an authored `animated=true` child is excluded from that static packet and requires a published external `animationGraph` and stable nonempty child `id`. All child source Model/Graph/epoch validations and parent named socket compilation run before the independent child evaluator is advanced.
  
-The parent pose and bone matrices place the independent child's world transform; the child supplies its own evaluated local Pose, and the returned `View::Object.graph` is reset so a generic View never evaluates it a second time. Studio's real attachment preview imports/compiles child Graph assets and steps them once in pre-draw owner update before graphless render submission. ModelView retains authoring fields but does not yet support an independent child player; it fails closed. Full native scene-loader integration, tokenized provider shutdown, advanced morph/LOD parity and actual Metal/Vulkan/GLES/CMake/CTest/ASan-TSan testing remain outstanding. [Stage 161 handoff](agent-handoffs/animation-stage161-independent-animated-child-graph-sources-2026-11-20.md).
+The parent pose and bone matrices place the independent child's world transform; the child supplies its own evaluated local Pose, and the returned `View::Object.graph` is reset so a generic View never evaluates it a second time. Studio's real attachment preview imports/compiles child Graph assets and steps them once in pre-draw owner update before graphless render submission. ModelView retains authoring fields but does not yet support an independent child player; it fails closed. Full native scene-loader integration, tokenized provider shutdown, advanced morph/LOD parity and actual Metal/Vulkan/GLES/CMake/CTest/ASan-TSan testing remain outstanding. <!-- internal:start -->[Stage 161 handoff](agent-handoffs/animation-stage161-independent-animated-child-graph-sources-2026-11-20.md).<!-- internal:end -->
 
 ## Stage 180 — generic compiled facial Control Rig and native IK
 
@@ -815,8 +815,8 @@ controls fail without mutating the incoming pose. Morph-only sources
 may use MotionWeave workers; any native face IK or host callbacks are
 routed through the serial owner-thread barrier.
 
-See [facial authoring and runtime](motionweave-facial-control-rig.md) and
-[Stage 180 handoff](agent-handoffs/animation-stage180-facial-control-rig-2026-11-20.md).
+<!-- internal:start -->See [facial authoring and runtime](motionweave-facial-control-rig.md) and
+[Stage 180 handoff](agent-handoffs/animation-stage180-facial-control-rig-2026-11-20.md).<!-- internal:end -->
 This is source implementation only: CMake/CTest, real face/glTF/FBX
 assets, Metal/Vulkan/GLES GPU parity and performance **NOT RUN**.
 
@@ -835,9 +835,9 @@ GPU ModelView preview and project-saved-JSON hot reload.
 
 **Not yet** integrated into the embedded HTML5 Studio Scene viewport:
 `feature/studio-html5` is still separate, and the native IPC and
-Model/GPU lifetime coupling are Stage 184 work. Details:
+Model/GPU lifetime coupling are Stage 184 work. <!-- internal:start -->Details:
 [Stage 183 native preview](motionweave-facial-native-preview.md) and
-[Stage 183 handoff](agent-handoffs/animation-stage183-studio-facial-native-preview-2026-11-20.md).
+[Stage 183 handoff](agent-handoffs/animation-stage183-studio-facial-native-preview-2026-11-20.md).<!-- internal:end -->
 No native CMake/CTest/Metal/Vulkan/GLES validation has been run.
 
 ## Verification, locomotion review and CPU cost (2026-11-22)

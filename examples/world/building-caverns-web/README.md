@@ -3,7 +3,7 @@
 Build from this checkout with Emscripten 4.0.23 activated, CMake, a supported CMake build tool, Node.js and npm. From the repository root on macOS run:
 
 ```sh
-python3 examples/world/building-caverns-web/build.py /Volumes/KINGSTON/AIVERSE/Building-Caverns-Web
+python3 examples/world/building-caverns-web/build.py "$BUILD_DIR"
 ```
 
 Open `web/index.html` in the output directory. The first build downloads compiler dependencies and the pinned JavaScript packages. The completed directory works offline with WebGL 2. Copy the entire directory to share the demo.

@@ -28,10 +28,6 @@
     {
       "title": "CMU 02_01 BVH",
       "href": "https://github.com/una-dinosauria/cmu-mocap/blob/master/data/002/02_01.bvh"
-    },
-    {
-      "title": "MotionWeave handoff",
-      "href": "docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
     }
   ],
   "author": "motionweave",

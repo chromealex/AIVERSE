@@ -326,4 +326,4 @@ updated off-mesh links, nor a complete W1 ECS hot/cold region
 lifecycle in world-space ActorHost. Dynamic obstacles not flowing
 through `CollisionStream` do not yet invalidate bot navmeshes.
 These remain separate work. The CTest is registered but its
-Mac/KINGSTON execution is pending.
+macOS execution is pending.

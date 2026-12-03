@@ -48,4 +48,4 @@ For an isolated stdio session use aiversemcp --engine <fixture-root>
 --no-editor --port 0. With an ordinary configured port, --no-editor suppresses
 launching an editor but can still connect to an already running editor.
 The actual JSON-RPC integration test is tests/editor/scene_entity_mcp.py with
---binary <aiversemcp> --output <KINGSTON-fixture-directory>.
+--binary <aiversemcp> --output <fixture-directory>.

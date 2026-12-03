@@ -2,7 +2,6 @@
 
 Una referencia de cada parte del motor: estructura, compilación, formatos, subsistemas, plataformas y estado de verificación.
 La introducción breve —para qué sirve el motor y qué problemas resuelve— está en el [README](../../README.es.md).
-Las reglas para los agentes que modifican el motor están en [AGENTS.md](../../AGENTS.md).
 
 ## Estructura
 
@@ -156,7 +155,7 @@ juego, en `game.json` (ajustes comunes y por plataforma) o con opciones de `aive
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -630,7 +629,7 @@ El editor y las herramientas precompilados se publican en la rama **`builds`**:
 `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (ahora `windows` x86_64 y `macos` arm64; `linux` x86_64 cuando lo publique
 el integrador). Dentro hay una carpeta `AIVERSE/` con las fuentes del motor en ese commit (plantillas `templates/`,
 `engine/assets`, `docs/` — las lee el servidor MCP) y `AIVERSE/bin/` con los programas. Lo empaqueta
-`tools/release/package_engine.py` y lo publica `tools/release/publish_builds.py` (AGENTS.md §8); el paquete de Linux puede venir
+`tools/release/package_engine.py` y lo publica `tools/release/publish_builds.py`; el paquete de Linux puede venir
 sin editor, solo `aiversemcp` y `aiverse_headless`.
 
 El servidor MCP desde la carpeta descomprimida (las partidas de bots y `balance_*` se ejecutan dentro de aiversemcp, no hace

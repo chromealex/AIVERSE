@@ -2,7 +2,6 @@
 
 A reference for every part of the engine: layout, building, formats, subsystems, platforms and verification status.
 The short introduction — why the engine exists and what problems it solves — is in the [README](../README.md).
-Rules for agents that change the engine are in [AGENTS.md](../AGENTS.md).
 
 ## Layout
 
@@ -254,7 +253,7 @@ everything, in `game.json` (shared settings and per platform) or with `aiversebu
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -747,7 +746,7 @@ The prebuilt editor and tools are published on the **`builds`** branch:
 `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` arm64; `linux` x86_64
 when the integrator publishes it). Inside is an `AIVERSE/` folder with the engine sources at that commit (templates
 `templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `AIVERSE/bin/` with the programs. Packaged by
-`tools/release/package_engine.py`, published by `tools/release/publish_builds.py` (AGENTS.md §8); the Linux package may
+`tools/release/package_engine.py`, published by `tools/release/publish_builds.py`; the Linux package may
 come without the editor — only `aiversemcp` and `aiverse_headless`.
 
 The MCP server from the unpacked folder (bot matches and `balance_*` run inside aiversemcp, it does not need a separate
