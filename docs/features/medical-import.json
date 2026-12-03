@@ -3,8 +3,12 @@
   "id": "medical-import",
   "owner": "physics",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/MedicalViewerOps.cpp",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
+    "docs/medical-import.md",
+    "tests/modeling/medical_import.cpp",
+    "tools/modeling/MedicalImport.cpp",
     "tools/modeling/MedicalImport.h"
   ],
   "traits": {
@@ -16,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "3.3 Local image adapters. Shared UI and MCP pending.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +90,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Native fixture registered. NOT RUN until stage 3.6.",
       "evidence": []
     },
     "handoff": {
