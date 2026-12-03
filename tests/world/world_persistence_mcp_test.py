@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
         names={x["name"] for x in request("tools/list",{})["tools"]}
         required={"world_save_"+s for s in ("list","create","status","page","checkpoint","backups","retention_preview","retention_apply","fork")}
         required|={"world_job_"+s for s in ("start","status","cancel","release")}
+        required|={"world_simulation_lod_"+s for s in ("get","validate","set")}
         assert required<=names, required-names
         assert call("open_game",game=tmp).get("ok")
         assert call("world_save_list")["worlds"]==[]
@@ -75,6 +76,19 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
         result=job("world_save_retention_apply",**args,keepPrevious="0",maxBytes="0",expectedGenerations=plan["removeGenerations"])
         assert result["ok"] and result["removed"]==["1"],result
         assert set(call("world_save_list")["worlds"])=={world,fork}
+        initial=call("world_simulation_lod_get")
+        assert not initial["authored"] and not initial["enabled"]
+        keys=("enabled","hotCells","warmCells","warmTicks","coldTicks")
+        old={k:initial[k] for k in keys}
+        config=dict(enabled=True,hotCells=1,warmCells=3,warmTicks=4,coldTicks=16)
+        assert call("world_simulation_lod_validate",config=config)==config
+        for invalid in (dict(coldTicks=0),dict(hotCells=20,warmCells=1),dict(warmTicks=1.5)):
+            call("world_simulation_lod_validate",error=True,config=invalid)
+        assert call("world_simulation_lod_set",expected=old,config=config)["requiresRestart"]
+        call("world_simulation_lod_set",error=True,expected=old,config=old)
+        assert call("open_game",game=tmp).get("ok")
+        saved=call("world_simulation_lod_get")
+        assert saved["authored"] and {k:saved[k] for k in keys}==config
         proc.stdin.close()
         assert proc.wait(timeout=10)==0
         print("World persistence MCP stdio: PASS")

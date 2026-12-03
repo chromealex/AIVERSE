@@ -1,0 +1,11 @@
+{
+  "sha": "4282a4f276294f7c352487025bd18c7043b982ec",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nQ=\"$B/main-quick\"\nctest --test-dir \"$Q\" --output-on-failure -R \"^(region_cold_store_test|region_gamecore_integration_test|vehicle_region_group_test|actor_region_lifecycle_test|world_processes_linked_test|world_persistence_mcp_stdio|simulation_budget_mcp|aiverse_runtime_library_tests)$\"\n\"$Q/aiverse_tests\" traffic_population_recurring_budget_and_restore\n\"$Q/aiverse_tests\" traffic_population_determinism_and_saves\npython3.12 -B tools/mcp/audit_registry.py \"$Q/aiversemcp\" --engine .\npython3.12 -B -m unittest tools/studio/test_world_persistence_panel.py tools/studio/test_world_explorer.py tools/studio/test_entity_debugger.py\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\nAIVERSE_AGENT_LINK_DIR=\"$B/ws-debug/world-agent-link\" \"$B/ws-debug/persistence\" --world-persistence\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/w1-integrated-20261203.log.txt",
+  "sha256": "f54965cad0487f38f279837b2ab301a2e5bcbc83e88ecf0f75c3cc11de818458"
+}

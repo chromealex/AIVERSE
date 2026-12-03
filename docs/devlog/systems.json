@@ -2627,35 +2627,39 @@
         },
         {
           "id": "world-recurring-simulation-budget",
+          "date": "2026-12-03",
           "title": "Бюджет фоновой симуляции",
           "titleEn": "Recurring simulation budget",
-          "text": "Для фонового движения можно ограничить число решений за такт. Расчёт доступен и через MCP. Осталось проверить работу на других платформах.",
-          "textEn": "Background traffic decisions can be capped per tick. The planner is also available through MCP. Cross-platform checks remain open.",
-          "status": "in-progress"
+          "text": "Для фонового движения можно ограничить число решений за такт. Планировщик показывает, за сколько тактов обновятся все объекты и хватит ли заданного лимита.",
+          "textEn": "Background traffic decisions can be capped per tick. The planner reports how many ticks a full cycle takes and whether the budget meets the requested interval.",
+          "status": "done"
         },
         {
           "id": "world-cold-component-advancement",
+          "date": "2026-12-03",
           "title": "Симуляция временно выгруженных объектов",
           "titleEn": "Simulation of parked objects",
-          "text": "Для временно выгруженных компонентов можно рассчитать изменения за пропущенные такты. Остаётся проверить совместное восстановление персонажей и транспорта.",
-          "textEn": "Parked components can advance over elapsed ticks. Joint recovery of characters and vehicles still needs verification.",
-          "status": "in-progress"
+          "text": "Фоновая работа учитывает пропущенные такты. При загрузке пассажир и транспорт восстанавливаются вместе. Если обновление невозможно, вся группа сохраняет прежнее состояние.",
+          "textEn": "Background work catches up on elapsed ticks. Passengers and vehicles resume together after loading. If an update fails, the entire group keeps its previous state.",
+          "status": "done"
         },
         {
           "id": "world-authoritative-simulation-lod",
+          "date": "2026-12-03",
           "title": "LOD авторитетной симуляции",
           "titleEn": "Authoritative simulation LOD",
-          "text": "Частота обновления зависит от активности региона. Для фоновых объектов проверены разные интервалы. Полная интеграция с серверной симуляцией продолжается.",
-          "textEn": "Update frequency follows region activity. Different intervals have been tested for background objects. Integration with the full server simulation is ongoing.",
-          "status": "in-progress"
+          "text": "Ближайший наблюдатель задаёт частоту фоновых решений. При взаимодействии объект обновляется сразу. После загрузки или отката порядок обновлений сохраняется.",
+          "textEn": "The nearest observer sets the background decision rate. Interactions trigger immediate updates. Loading a save or rolling back preserves the update sequence.",
+          "status": "done"
         },
         {
           "id": "world-integrated-acceptance",
+          "date": "2026-12-03",
           "title": "Интеграционная проверка сохранения мира",
           "titleEn": "Integrated world persistence acceptance",
-          "text": "Проверены перезапуск сервера, восстановление регионов и резервные копии. Осталось пройти полный сценарий сохранения и восстановления через Studio.",
-          "textEn": "Server restart, region recovery and backups have been tested. A complete save and restore through Studio remains open.",
-          "status": "in-progress"
+          "text": "После перезапуска Studio исходный мир и восстановленная копия открываются независимо. Проверены сохранность объектов и выбор нужной контрольной точки.",
+          "textEn": "After restarting Studio, the original world and the restored copy open independently. Checks cover entity recovery and checkpoint selection.",
+          "status": "done"
         },
         {
           "id": "world-background-operator-jobs",
@@ -2668,11 +2672,12 @@
         },
         {
           "id": "world-persistence-tools",
+          "date": "2026-12-03",
           "title": "Инструменты сохранения мира",
           "titleEn": "World persistence tools",
-          "text": "Через MCP можно проверить резервную копию и просмотреть изменения перед очисткой. Полный сценарий обслуживания из Studio ещё проверяется.",
-          "textEn": "MCP can verify a backup and preview cleanup. The complete Studio maintenance workflow is still under review.",
-          "status": "in-progress"
+          "text": "В Studio и через MCP можно проверить копию, восстановить её как отдельный мир и удалить выбранные старые версии. При изменении списка копий очистку нужно подтвердить заново.",
+          "textEn": "Studio and MCP can verify a backup, restore it as a separate world and delete selected older versions. A changed backup list requires fresh confirmation.",
+          "status": "done"
         },
         {
           "id": "world-ledger-compaction",
@@ -3374,8 +3379,8 @@
           "id": "studio-world-persistence-panel",
           "title": "Управление сохранениями мира",
           "titleEn": "World persistence panel",
-          "text": "Панель показывает регионы, контрольные точки и резервные копии. Очистка требует подтверждения. Осталось проверить весь сценарий на открытом проекте.",
-          "textEn": "The panel lists regions, checkpoints and backups. Cleanup requires confirmation. The complete workflow still needs testing in an open project.",
+          "text": "Восстановление копии и очистка проверены в открытом проекте Studio. Остаётся проверить управление этими операциями в самой панели.",
+          "textEn": "Backup recovery and cleanup have been tested in an open Studio project. The panel controls still need an end-to-end check.",
           "status": "in-progress"
         },
         {

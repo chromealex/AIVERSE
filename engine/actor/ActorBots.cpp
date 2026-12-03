@@ -69,7 +69,7 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
         const World& view=w;
         const world::SpatialWorld cells(32);
         const auto here=cells.cell(a.pos);
-        std::vector<world::Cell> observers;
+        world::SimulationLodObservers observers;
         Fixed range=fxMax(host.config.sightRange,config_.systems.interactRange);
         range=fxMax(range,config_.melee.lockRange);
         for(const auto& weapon:config_.weapons)range=fxMax(range,weapon.range);
@@ -80,8 +80,9 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
         forEachCharacter(read,[&](ConstCharacterRef other){
             if(other.slot==a.slot||other.health<=0)return;
             const auto cell=cells.cell(other.pos);
-            if(!bots_[other.slot-1]||other.lastSequence)observers.push_back(cell);
-            if(world::cellDistance(cell,here)<=guard)critical=true;
+            const auto distance=world::cellDistance(cell,here);
+            if(!bots_[other.slot-1]||other.lastSequence)observers.observe(distance);
+            if(distance<=guard)critical=true;
         });
         // Interior/stair traversal and nearby loot are not decimated.
         for(const auto& region:buildingRegions_)if(insideXZ(region.bounds,a.pos)){critical=true;break;}
@@ -96,7 +97,7 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
             const auto* identity=view.tryGetConst<world::RegionStableIdentity>(a.entity);
             id=identity?identity->id:0;
         }
-        const auto decision=world::simulationLodDecision(lod,here,observers,id,now,critical);
+        const auto decision=observers.decision(lod,id,now,critical);
         tier=decision.tier;
         if(!decision.due&&now-bot.lastTick<decision.period){
             if(diagnostics){

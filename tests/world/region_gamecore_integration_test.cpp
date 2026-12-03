@@ -25,9 +25,10 @@ constexpr uint16_t kCommand=61537; // test native module command, not player inp
 struct RegionWork {
     int32_t completed=0;
     std::string assignment="idle";
+    uint32_t tick=0;
 };
 void io(Archive& archive,RegionWork& state) {
-    archive(state.completed,state.assignment);
+    archive(state.completed,state.assignment,state.tick);
 }
 
 struct Links { std::vector<Entity> targets; };
@@ -41,7 +42,12 @@ public:
             throw std::logic_error("region work codec registration");
         auto admit=[](const Simulation&,w::Cell,std::span<const Entity>){return true;};
         w::RegionLifecycleRuntime::GuardedPolicy guarded{{},admit,admit};
-        guarded.plan.addPaused<RegionWork>("fixture.region_work");
+        if(!guarded.plan.addElapsed("fixture.region_work",&RegionWork::tick,
+            [](RegionWork& work,w::RegionEntityId,uint64_t elapsed) {
+                if(work.completed<0 || elapsed>uint64_t(INT32_MAX-work.completed))return false;
+                work.completed+=int32_t(elapsed);
+                return true;
+            }))throw std::logic_error("clocked work registration");
         auto paused=[&]<class T>(const char* name){
             if(!controller.registerComponent<T>(name,1) || !guarded.plan.addPaused<T>(name))
                 throw std::logic_error("mixed component codec registration");
@@ -85,18 +91,19 @@ public:
         if(!ledger || !w::RegionEcsBridge::bindNew(
                 ecs,*ledger,chosen,1001,region))
             throw std::runtime_error("cannot bind real GameCore unit to region");
-        ecs.add<RegionWork>(chosen,RegionWork{5,"city-duty"});
+        ecs.add<RegionWork>(chosen,RegionWork{5,"city-duty",sim.tick()});
         state.values["entity"]=int64_t(chosen.packed());
         state.values["cell_x"]=region.x;
         state.values["cell_y"]=region.y;
         state.values["cell_z"]=region.z;
     }
-    void tick(g::GameCore&,Simulation& sim,g::NativeState& state)const override {
-        auto& ecs=sim.world();
-        Entity e=Entity::fromPacked(uint64_t(state.values.at("entity")));
-        if(!ecs.alive(e) || ecs.has<w::RegionDormant>(e))return;
-        // The host's behaviour explicitly skips the parked component.
-        if(auto* work=ecs.tryGet<RegionWork>(e)) ++work->completed;
+    void tick(g::GameCore&,Simulation& sim,g::NativeState&)const override {
+        // The lifecycle barrier runs first. Parked work is absent from this query.
+        sim.world().each<RegionWork>([&](Entity,RegionWork& work){
+            AIVERSE_TEST_CHECK(work.tick==sim.tick());
+            ++work.completed;
+            work.tick=sim.tick()+1;
+        });
     }
     void command(g::GameCore&,Simulation& sim,g::NativeState& state,
                  const Command& cmd)const override {
@@ -193,7 +200,8 @@ static void verifyLiveGameCore() {
     AIVERSE_TEST_CHECK(!world.has<w::RegionDormant>(e));
     AIVERSE_TEST_CHECK(world.has<fixture::RegionWork>(e));
     AIVERSE_TEST_CHECK(world.get<fixture::RegionWork>(e).assignment=="city-duty");
-    AIVERSE_TEST_CHECK(world.get<fixture::RegionWork>(e).completed>=6);
+    AIVERSE_TEST_CHECK(world.get<fixture::RegionWork>(e).completed==5+int32_t(first->tick()));
+    AIVERSE_TEST_CHECK(world.get<fixture::RegionWork>(e).tick==first->tick());
 
     first->world().enableCowSnapshots();
     SimSnapshot snap;
@@ -275,7 +283,7 @@ static void externalLinksDelayWholeGroup() {
     ecs.add<Transform>(second,transform);
     AIVERSE_TEST_CHECK(w::RegionEcsBridge::bindNew(ecs,*ecs.resource<w::RegionEntityLedger>(),
                                                    second,1002,region(*game)));
-    ecs.add<fixture::RegionWork>(second,fixture::RegionWork{7,"passenger"});
+    ecs.add<fixture::RegionWork>(second,fixture::RegionWork{7,"passenger",game->tick()});
     ecs.add<fixture::Links>(first,fixture::Links{{second}});
     ecs.add<fixture::Links>(outsider,fixture::Links{{first}});
     command(*game,1);
@@ -348,6 +356,7 @@ static void mixedRegionSaveAndWake() {
         AIVERSE_TEST_CHECK(!world.has<vehicles::VehicleDrive>(car) &&
                            !world.has<actor::LocomotionBody>(passenger) &&
                            !world.has<lib::mechanics::BreakableInstance>(object));
+        for(int skip=0;skip<i%7;++skip)game->step();
         if(i%20==0){
             auto restored=make(true);
             std::string error;
@@ -359,6 +368,8 @@ static void mixedRegionSaveAndWake() {
         game->step();
         auto& hot=game->world();
         AIVERSE_TEST_CHECK(hot.resourceConst<w::RegionColdStore>()->size()==0);
+        AIVERSE_TEST_CHECK(hot.get<fixture::RegionWork>(object).tick==game->tick());
+        AIVERSE_TEST_CHECK(hot.get<fixture::RegionWork>(object).completed==5+int32_t(game->tick()));
         AIVERSE_TEST_CHECK(hot.get<vehicles::VehicleDrive>(car).driver==passenger);
         AIVERSE_TEST_CHECK(hot.get<vehicles::VehicleDrive>(car).seats.occupants.at(1)==7);
         AIVERSE_TEST_CHECK(hot.get<vehicles::VehicleOccupant>(passenger).vehicle==car);
