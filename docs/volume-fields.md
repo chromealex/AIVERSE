@@ -33,3 +33,24 @@ calling read again. Full frame decoding defaults to a separate 256 MiB cap.
 
 See tests/volume_test.cpp for synthetic series, memory packs, cache eviction
 and deferred chunk attachment. Test execution is deferred through stage 3.6.
+
+## Physical projection
+
+The Modeling CPU reference in tools/modeling/VolumeRenderer.h accepts dense
+fields (including Reader::frame output), optional source-to-reference affine
+registrations in millimetres and indexed Modeling meshes in metres. Layer
+order is front to back at the same ray distance. Give an overlay priority
+by putting it before an opaque base. Transfer stops use physical sample
+values, RGB and opacity in [0,1]. The composite mode corrects opacity for
+the ray step in mm. Maximum projects each scalar layer separately. Iso
+shades the first sample of each above-threshold interval. Thin surfaces
+can require a higher sample count. The opaque mesh depth clips the rays.
+
+All four views share View::cursorMm. Image::point(cursorPixel.x,cursorPixel.y)
+maps back to that coordinate on the reference plane. Pixel coordinates refer
+to centres. Image::rightMm and downMm encode the physical display scale.
+For an oblique input the three slices remain orthogonal in world space.
+Use nearest sampling for categorical layers and trilinear interpolation
+for continuous values. Output is straight RGBA8. CPU limits are 8 layers,
+8 surfaces, 1024 pixels per side, 1024 ray steps, 128 million layer samples
+and 64 million mesh bounding-box fragments per request.
