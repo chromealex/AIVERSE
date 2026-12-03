@@ -12,11 +12,11 @@ Start with `macro_material_templates {}`. Each entry supplies an editable
 width and height of one UV repeat. `maxDisplacementMetres` is the physical
 displacement bound. Inspect those values before choosing a starter.
 
-For masonry use `macro_concrete`, `macro_brick`, `macro_asphalt` or `macro_plaster`. For objects use `macro_leather`, `macro_cork`, `macro_paper` or `macro_rubber`. Keep the returned metric tile when binding the graph. For brick, author mortar separately at the wall scale. See the metric table in `docs/macro.md`.
+For masonry use "macro_concrete", "macro_brick", "macro_asphalt" or "macro_plaster". For objects use "macro_leather", "macro_cork", "macro_paper" or "macro_rubber". Keep the returned metric tile when binding the graph. For brick, author mortar separately at the wall scale. See the metric table in `docs/macro.md`.
 
 For example, to make a material for woody scales:
 
-1. Select the `macro_bark` entry. Edit its graph if the fibre size or relief
+1. Select the "macro_bark" entry. Edit its graph if the fibre size or relief
    depth should differ. Pass the edited document to `texture_graph_validate`
    as `graph`. To keep the source editable, save it with `texture_graph_set`
    using a new name such as `cone_scale_source`.
