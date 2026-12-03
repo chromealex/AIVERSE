@@ -2,5 +2,5 @@
 #include "Workspace.h"
 
 namespace aiverse::editor {
-void registerMedicalViewerOps(Workspace& workspace);
+Workspace::Op medicalViewerOp(const std::string& workspace);
 }

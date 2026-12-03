@@ -9,8 +9,3 @@
 .simulation-profiler-rows { max-height:320px; overflow:auto; min-width:0; }
 .simulation-profiler-system { padding:var(--au-space-1) 0; }
 .simulation-profiler-system>div:first-child { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--au-space-1); font-variant-numeric:tabular-nums; }
-.series-caption { display:flex; align-items:center; flex-wrap:wrap; gap:var(--au-space-2); font-variant-numeric:tabular-nums; }
-.series-caption strong:last-child { margin-inline-start:auto; }
-.series-trace svg { display:block; width:100%; height:80px; background:var(--au-canvas); margin-block:var(--au-space-1); }
-.series-trace small { color:var(--au-text-muted); }
-.series-gap { stroke:var(--au-warning); stroke-width:2; }

@@ -92,6 +92,10 @@ if(AIVERSE_PLATFORM MATCHES "^(macos|windows|linux)$")
     set(AIVERSE_DESKTOP ON)
 endif()
 
+option(AIVERSE_BUILD_MEDICAL_SDK "Build the separate Medical SDK package for distribution" OFF)
+if(AIVERSE_BUILD_MEDICAL_SDK AND AIVERSE_PLATFORM STREQUAL "linux")
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 option(AIVERSE_BUILD_RENDER_SDK "Build desktop renderer language bindings" OFF)
 if(AIVERSE_BUILD_RENDER_SDK)
     if(NOT AIVERSE_DESKTOP)
@@ -3641,64 +3645,92 @@ endif()
 
 # Host authoring: shared by the editor, MCP and CPU tests.
 if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
+    add_library(aiverse_modeling STATIC tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
+        tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
+    target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
+    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+endif()
+
+if(TARGET aiverse_editor_core)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
+    target_link_libraries(aiverse_editor_core PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_modeling)
+endif()
+
+if(AIVERSE_BUILD_MEDICAL_SDK AND TARGET aiverse_editor_core)
     set(body_assets "${CMAKE_CURRENT_SOURCE_DIR}/tools/modeling/assets")
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc"
         COMMAND "${CMAKE_COMMAND}" "-DSRC=${body_assets}/BodyParts3D.bin"
             "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" -P "${body_assets}/embed.cmake"
         DEPENDS "${body_assets}/BodyParts3D.bin" "${body_assets}/embed.cmake" VERBATIM)
-    add_library(aiverse_modeling STATIC "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
-        tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
-        tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
-    target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
-    target_sources(aiverse_modeling PRIVATE tools/modeling/AnatomyRig.cpp tools/modeling/Vital.cpp tools/modeling/AnatomyAtlas.cpp)
-    target_link_libraries(aiverse_modeling PRIVATE AIVERSE::vivid_human AIVERSE::MotionWeave)
-    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-endif()
+    add_library(aiverse_medical_core STATIC "${CMAKE_CURRENT_BINARY_DIR}/BodyParts3D.inc" tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
+        tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp)
+    target_sources(aiverse_medical_core PRIVATE tools/modeling/AnatomyRig.cpp tools/modeling/Vital.cpp tools/modeling/AnatomyAtlas.cpp)
+    target_link_libraries(aiverse_medical_core PRIVATE AIVERSE::vivid_human AIVERSE::MotionWeave)
+    target_include_directories(aiverse_medical_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(aiverse_medical_core PUBLIC aiverse_modeling aiverse_zstd_dec)
+    add_library(aiverse_medical_sdk MODULE tools/medical-sdk/Plugin.cpp
+        apps/editor/core/MedicalViewerOps.cpp apps/editor/core/AnatomyAtlasOps.cpp apps/editor/core/PreviewEncoding.cpp)
+    target_link_libraries(aiverse_medical_sdk PRIVATE aiverse_medical_core)
+    set_target_properties(aiverse_medical_sdk PROPERTIES PREFIX "" OUTPUT_NAME "medical" SUFFIX ".module")
+    set(AIVERSE_MEDICAL_WEB_DIST "${CMAKE_SOURCE_DIR}/apps/studio-web/medical-dist" CACHE PATH "Standalone SDK web assets")
+    if(Python3_Interpreter_FOUND)
+        add_custom_target(medical_sdk_package
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/medical-sdk/package.py" build
+                "$<TARGET_FILE:aiverse_medical_sdk>" "${AIVERSE_MEDICAL_WEB_DIST}" "${CMAKE_BINARY_DIR}/MedicalSDK.zip"
+            DEPENDS aiverse_medical_sdk VERBATIM)
+    endif()
+    if(AIVERSE_BUILD_TESTS)
+        add_executable(aiverse_anatomy_atlas_test tests/modeling/anatomy_atlas.cpp)
+        target_link_libraries(aiverse_anatomy_atlas_test PRIVATE aiverse_medical_core aiverse_zstd_dec)
+        add_test(NAME anatomy_atlas COMMAND aiverse_anatomy_atlas_test)
+        add_executable(aiverse_vital_test tests/modeling/vital.cpp)
+        target_link_libraries(aiverse_vital_test PRIVATE aiverse_medical_core aiverse_zstd_dec)
+        add_test(NAME anatomy_vital COMMAND aiverse_vital_test)
+        add_executable(aiverse_anatomy_rig_test tests/modeling/anatomy_rig.cpp)
+        target_link_libraries(aiverse_anatomy_rig_test PRIVATE aiverse_medical_core aiverse_zstd_dec)
+        add_test(NAME anatomy_rig COMMAND aiverse_anatomy_rig_test)
+        add_executable(aiverse_anatomy_test tests/modeling/anatomy.cpp)
+        target_link_libraries(aiverse_anatomy_test PRIVATE aiverse_medical_core aiverse_zstd_dec)
+        add_test(NAME anatomy_catalog COMMAND aiverse_anatomy_test)
+        add_executable(aiverse_volume_segmentation_test tests/modeling/volume_segmentation.cpp)
+        target_link_libraries(aiverse_volume_segmentation_test PRIVATE aiverse_medical_core)
+        add_test(NAME volume_segmentation COMMAND aiverse_volume_segmentation_test)
 
-if(TARGET aiverse_editor_core)
-    target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/MedicalViewerOps.cpp apps/editor/core/AnatomyAtlasOps.cpp)
-    target_link_libraries(aiverse_editor_core PUBLIC aiverse_modeling)
+        add_executable(aiverse_volume_registration_test tests/modeling/volume_registration.cpp)
+        target_link_libraries(aiverse_volume_registration_test PRIVATE aiverse_medical_core)
+        add_test(NAME volume_registration COMMAND aiverse_volume_registration_test)
+
+        add_executable(aiverse_volume_comparison_test tests/modeling/volume_comparison.cpp)
+        target_link_libraries(aiverse_volume_comparison_test PRIVATE aiverse_medical_core)
+        add_test(NAME volume_comparison COMMAND aiverse_volume_comparison_test)
+
+        add_executable(aiverse_medical_import_test tests/modeling/medical_import.cpp)
+        target_link_libraries(aiverse_medical_import_test PRIVATE aiverse_medical_core)
+        add_test(NAME medical_import COMMAND aiverse_medical_import_test)
+
+        add_executable(aiverse_volume_renderer_test tests/modeling/volume_renderer.cpp)
+        target_link_libraries(aiverse_volume_renderer_test PRIVATE aiverse_medical_core)
+        add_test(NAME volume_renderer COMMAND aiverse_volume_renderer_test)
+
+    endif()
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
-    add_executable(aiverse_anatomy_atlas_test tests/modeling/anatomy_atlas.cpp)
-    target_link_libraries(aiverse_anatomy_atlas_test PRIVATE aiverse_modeling aiverse_zstd_dec)
-    add_test(NAME anatomy_atlas COMMAND aiverse_anatomy_atlas_test)
-    add_executable(aiverse_vital_test tests/modeling/vital.cpp)
-    target_link_libraries(aiverse_vital_test PRIVATE aiverse_modeling aiverse_zstd_dec)
-    add_test(NAME anatomy_vital COMMAND aiverse_vital_test)
-    add_executable(aiverse_anatomy_rig_test tests/modeling/anatomy_rig.cpp)
-    target_link_libraries(aiverse_anatomy_rig_test PRIVATE aiverse_modeling aiverse_zstd_dec)
-    add_test(NAME anatomy_rig COMMAND aiverse_anatomy_rig_test)
-    add_executable(aiverse_anatomy_test tests/modeling/anatomy.cpp)
-    target_link_libraries(aiverse_anatomy_test PRIVATE aiverse_modeling aiverse_zstd_dec)
-    add_test(NAME anatomy_catalog COMMAND aiverse_anatomy_test)
-    add_executable(aiverse_volume_segmentation_test tests/modeling/volume_segmentation.cpp)
-    target_link_libraries(aiverse_volume_segmentation_test PRIVATE aiverse_modeling)
-    add_test(NAME volume_segmentation COMMAND aiverse_volume_segmentation_test)
-
-    add_executable(aiverse_volume_registration_test tests/modeling/volume_registration.cpp)
-    target_link_libraries(aiverse_volume_registration_test PRIVATE aiverse_modeling)
-    add_test(NAME volume_registration COMMAND aiverse_volume_registration_test)
-
-    add_executable(aiverse_volume_comparison_test tests/modeling/volume_comparison.cpp)
-    target_link_libraries(aiverse_volume_comparison_test PRIVATE aiverse_modeling)
-    add_test(NAME volume_comparison COMMAND aiverse_volume_comparison_test)
-
-    add_executable(aiverse_medical_import_test tests/modeling/medical_import.cpp)
-    target_link_libraries(aiverse_medical_import_test PRIVATE aiverse_modeling)
-    add_test(NAME medical_import COMMAND aiverse_medical_import_test)
-
-    add_executable(aiverse_volume_renderer_test tests/modeling/volume_renderer.cpp)
-    target_link_libraries(aiverse_volume_renderer_test PRIVATE aiverse_modeling)
-    add_test(NAME volume_renderer COMMAND aiverse_volume_renderer_test)
-
     add_executable(aiverse_inspector_tests tests/modeling/inspector.cpp)
     target_link_libraries(aiverse_inspector_tests PRIVATE aiverse_editor_core aiverse_modeling aiverse_models aiverse_zstd_dec)
     add_test(NAME model_inspector COMMAND aiverse_inspector_tests ${CMAKE_SOURCE_DIR}/apps/studio-web/src/graphs/inspectorDemo.json)
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
-        add_test(NAME anatomy_atlas_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/modeling/anatomy_atlas_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_SOURCE_DIR})
-        add_test(NAME medical_viewer_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/modeling/medical_viewer_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_SOURCE_DIR})
+        if(TARGET aiverse_medical_sdk AND EXISTS "${AIVERSE_MEDICAL_WEB_DIST}/panel.js")
+            add_test(NAME medical_plugin_lifecycle COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
+                $<TARGET_FILE:aiverse_medical_sdk> "${AIVERSE_MEDICAL_WEB_DIST}")
+            foreach(op IN ITEMS anatomy_atlas medical_viewer)
+                add_test(NAME ${op}_mcp COMMAND ${Python3_EXECUTABLE} -B
+                    ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
+                    $<TARGET_FILE:aiverse_medical_sdk> "${AIVERSE_MEDICAL_WEB_DIST}" ${op})
+            endforeach()
+        endif()
         add_test(NAME model_inspector_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/modeling/inspector_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_SOURCE_DIR} $<TARGET_FILE:aiverse_modeling_cli>)
     endif()
     add_executable(aiverse_modeling_tests tests/modeling/modeling.cpp)

@@ -776,7 +776,7 @@ export interface StudioParams {
   'studio.assetUsage': { path?: string };
   'studio.historyJump': { position: number; expectedVersion?:string };
   /** Tool panel ops (Terrain, Roads, PostFX, ...) with their JSON schemas. */
-  'studio.ops': { panel: string };
+  'studio.ops': { panel: string; includeExtension?: boolean };
   /** Run one Workspace op of a tool panel (validated, undoable like an agent edit). */
   'studio.op': { op: string; params: Record<string, unknown>; expectedDocumentRevision?:string; expectedProject?: string; expectedMap?: string; expectedDocumentEpoch?: string };
   'studio.inputConflicts': { asset: StudioInputAsset };
@@ -1076,7 +1076,7 @@ export interface StudioResult {
   'studio.assetThumbnail': { url?: string; pending?: boolean; none?: boolean };
   'studio.assetUsage': { path?: string; mentions?: Array<{ file: string; line: number; text: string }>; unused?: string[]; scannedFiles?: number };
   'studio.historyJump': StudioHistory & { snapshot: StudioSnapshot };
-  'studio.ops': { panel: string; ops: StudioToolOp[] };
+  'studio.ops': { panel: string; ops: StudioToolOp[]; extension?: {script:string;style:string} };
   'studio.op': { op: string; result: unknown; changed: boolean };
   'studio.inputConflicts': { total: number; rows: { higher: string; lower: string; shadowed: boolean }[] };
   'studio.inputGet': StudioInputInfo;

@@ -112,12 +112,15 @@
       "aiverse-modeling"
     ],
     "mcp_tools": [
+      "medical_viewer_preview",
       "anatomy_atlas_preview"
     ],
     "studio_panels": [
-      "modeling"
+      "modeling",
+      "simulation_profiler"
     ],
     "studio_methods": [
+      "studio.ops",
       "studio.op"
     ]
   },

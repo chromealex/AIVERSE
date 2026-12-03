@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioGameProfile, StudioSnapshot } from '../../types';
 import { invoke, nativeConnected } from '../../bridge';
 import { StudioPanel, StudioSection, StudioButton, StudioBadge, StudioAlert, StudioEmptyState, StudioProgress } from '../../ui';
-import { ScenarioTimeline } from '../ScenarioTimeline';
-import { TimeSeriesView } from '../TimeSeriesView';
+import {StudioExtension,useStudioExtension} from '../../StudioExtension';
 import './SimulationProfilerPanel.css';
 
 type Action='status'|'start'|'stop';
@@ -13,6 +12,7 @@ function Profiler({projectPath}:{projectPath:string}){
   const [pending,setPending]=useState(false);
   const generation=useRef(0),lock=useRef(false);
   const connected=nativeConnected();
+  const plugin=useStudioExtension('simulation_profiler',projectPath);
   async function read(action:Action){
     if(lock.current||!projectPath||!connected)return;
     lock.current=true;const token=generation.current;
@@ -39,8 +39,7 @@ function Profiler({projectPath}:{projectPath:string}){
       {!projectPath?<StudioEmptyState title="Open a project"/>:!connected?<StudioEmptyState title="Native Studio required"/>:
         data&&!data.available?<StudioEmptyState title={data.reason}/>:!data&&!error?<StudioBadge>Checking local game…</StudioBadge>:null}
       {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
-      <ScenarioTimeline key={projectPath} projectPath={projectPath}/>
-      <TimeSeriesView projectPath={projectPath}/>
+      {projectPath&&plugin&&<StudioExtension key={projectPath} slot="simulation_profiler" plugin={plugin} projectPath={projectPath}/>}
       {d&&<>
         <div className="simulation-profiler-actions">
           <StudioButton variant="primary" disabled={pending||d.active} onClick={()=>void read('start')}>Capture 60 ticks</StudioButton>

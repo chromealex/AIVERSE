@@ -1,0 +1,41 @@
+{
+  "id": "2026-12-03-build-medical-sdk-plugin",
+  "date": "2026-12-03",
+  "system": "build",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Отдельная установка Medical SDK",
+  "titleEn": "Install Medical SDK separately",
+  "summary": "Панели Medical SDK, медицинские операции MCP и анатомические модели поставляются одним архивом. Базовая Studio работает без него.",
+  "summaryEn": "Medical SDK panels, medical MCP operations and anatomical models ship in a separate archive. The base Studio works without it.",
+  "body": [
+    "Закройте Studio и MCP, установите пакет и снова откройте проект. В Modeling → Graph появятся атлас, просмотрщик и 3D Inspector. В Simulation Profiler откроются инструменты временных рядов и разбора сценариев.",
+    "Удаление плагина сохраняет документы проекта."
+  ],
+  "bodyEn": [
+    "Close Studio and MCP, install the package and reopen a project. Modeling → Graph gains the atlas, viewer and 3D Inspector. Simulation Profiler gains time series and scenario review tools.",
+    "Uninstalling the plugin preserves project documents."
+  ],
+  "verified": "На macOS проверены запуск Studio без плагина, установка, урок, работа с объёмом, сохранение и удаление. Снимки сделаны в Chrome с нативным MCP.",
+  "verifiedEn": "Verified base Studio, installation, a lesson, volume editing, persistence and removal on macOS. Captured in Chrome with native MCP.",
+  "limits": "Проверена локальная сборка для Apple Silicon. Нужен нативный хост Studio с поддержкой плагина. Публикация пакета и проверка других платформ остаются открытыми.",
+  "limitsEn": "Tested on Apple Silicon in a local build. Requires a compatible native Studio host. Distribution and other platforms remain unverified.",
+  "links": [
+    {
+      "label": "Medical SDK",
+      "href": "docs/medical-sdk-plugin.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
+      "caption": "Атлас открыт из установленного плагина.",
+      "captionEn": "Atlas opened from the installed plugin."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
+      "caption": "Окно Modeling в базовой Studio.",
+      "captionEn": "Modeling in the base Studio installation."
+    }
+  ]
+}

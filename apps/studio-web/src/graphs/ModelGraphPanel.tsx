@@ -2,10 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {invoke,nativeConnected} from '../bridge';
 import {StudioInput,StudioPanel,StudioAlert,StudioEmptyState,StudioButton,StudioSelect,StudioSection,StudioTextarea} from '../ui';
 import VolumeCsgEditor,{initialVolume} from './VolumeCsgEditor';
-import Inspector from './Inspector';
-import {AnatomyAtlas} from '../panels/AnatomyAtlas';
-import {MedicalViewer} from '../panels/MedicalViewer';
-import demo from './inspectorDemo.json';
+import {StudioExtension,useStudioExtension} from '../StudioExtension';
 import GraphCanvas from './GraphCanvas';
 import {BuildingInspectionImport} from './BuildingStructureGraphView';
 import StrataAnalysisPanel from './StrataAnalysisPanel';
@@ -27,8 +24,7 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
  const [modifierKind,setModifierKind]=useState('transform');
  const [preview,setPreview]=useState('');
  const [inspect,showInspector]=useState(false);
- const [atlas,showAtlas]=useState<boolean|null>(null);
- const [medical,showMedical]=useState<boolean|null>(null);
+ const plugin=useStudioExtension('modeling',projectPath);
  const [showBuilding,setShowBuilding]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
  const history=useRef<DraftHistory<GraphObject>|null>(null),epoch=useRef(0),lock=useRef(false);
@@ -111,26 +107,19 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
  });
  const move=(p:Positioned[])=>setPositions(old=>({...old,...Object.fromEntries(p.map(n=>[mode+':'+n.id,n]))}));
  return <StudioPanel title="Model source graph" flush>
-  {projectPath&&nativeConnected()&&<>
-    <div className="medical-fields"><div className="au-row" style={{flexWrap:'wrap'}}>
-      <StudioButton aria-expanded={medical??false} onClick={()=>{showMedical(!medical);if(!medical&&atlas)showAtlas(false)}}>{medical?'Hide Medical Viewer':'Medical Viewer'}</StudioButton>
-      <StudioButton aria-expanded={atlas??false} onClick={()=>{showAtlas(!atlas);if(!atlas&&medical)showMedical(false)}}>{atlas?'Hide Anatomy Atlas':'Anatomy Atlas'}</StudioButton>
-    </div></div>
-    {atlas!==null&&<div hidden={!atlas}><AnatomyAtlas key={projectPath} projectPath={projectPath} active={atlas}/></div>}
-    {medical!==null&&<div hidden={!medical}><MedicalViewer key={projectPath} projectPath={projectPath}/></div>}
-  </>}
+  {projectPath&&plugin&&<StudioExtension key={projectPath} slot="modeling" plugin={plugin} projectPath={projectPath}/>}
   <div className="au-row"><StudioButton size="sm" onClick={()=>setShowBuilding(v=>!v)}>{showBuilding?'Hide building inspection':'Inspect building report'}</StudioButton></div>
   {showBuilding&&<BuildingInspectionImport key={projectPath}/>}
 
   {!projectPath||!nativeConnected()?<StudioEmptyState title="Open a native project"/>:<>
   <div className="au-row" style={{flexWrap:'wrap'}}>
    <StudioSelect aria-label="Model asset" value={name} disabled={busy||dirty} onChange={e=>open(e.target.value)}><option value="">Choose model</option>{names.map(n=><option key={n} value={n}>{n}</option>)}</StudioSelect>
-   <StudioButton size="sm" disabled={!draft||busy} onClick={()=>showInspector(!inspect)}>{inspect?'Back to graph':'3D Inspector'}</StudioButton>
+   {plugin&&<><StudioButton size="sm" disabled={!draft||busy} onClick={()=>showInspector(!inspect)}>{inspect?'Back to graph':'3D Inspector'}</StudioButton>
    <StudioButton size="sm" disabled={dirty||busy} onClick={()=>void run(async live=>{
     let id='InspectorDemo',i=1;while(names.includes(id))id='InspectorDemo'+i++;
-    const r=modelingReply(await op('modeling_create',{name:id,document:demo}));
+    const r=modelingReply(await op('modeling_create',{name:id,document:plugin.demo}));
     if(live()){setNames([...names,id]);setName(id);reset(r.document,r.revision);showInspector(true);}
-   })}>Create inspector demo</StudioButton>
+   })}>Create inspector demo</StudioButton></>}
    <StudioSelect aria-label="Model graph view" value={mode} onChange={e=>{const v=e.target.value;setMode(v==='pose'||v==='states'||v==='geometry'?v:'model');setSelection([]);setPending(null)}}><option value="model">Part hierarchy</option><option value="geometry">Geometry dependencies</option><option value="pose">Embedded pose graph</option><option value="states">Embedded states</option></StudioSelect>
    {draft&&<StudioButton size="sm" disabled={busy} onClick={()=>{
     const nodes=Array.isArray(draft.nodes)?draft.nodes:[];let i=1;
@@ -159,7 +148,7 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
   </div>
   {preview&&!dirty&&<img src={preview} alt={name+' · revision '+revision} width={512} height={512} style={{maxWidth:'100%',height:'auto',alignSelf:'center'}}/>}
   {error&&<StudioAlert tone="danger">{error}</StudioAlert>}{status&&<StudioAlert tone="success">{status}</StudioAlert>}
-  {inspect&&draft?<Inspector key={name} name={name} doc={draft} edit={doc=>{if(!busy)edit(doc)}} op={op}/>:<>
+  {inspect&&draft&&plugin?<StudioExtension key={projectPath+'-'+name} plugin={plugin} projectPath={projectPath} slot="inspector" inspector={{name,doc:draft,edit:doc=>{if(!busy)edit(doc)},op}}/>:<>
   <StudioAlert>Part hierarchy edits parent transforms. Geometry view edits native CSG operands and modifier order; operands use local geometry, not node transforms. Layout is local. Native validation governs saves.</StudioAlert>
   {draft&&(mode==='model'||mode==='geometry'||graph)?<>
    <GraphCanvas view={{...view,nodes:view.nodes.map(n=>({...n,...positions[mode+':'+n.id]}))}} selected={active} selection={selection} onSelection={setSelection}

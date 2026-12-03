@@ -61,11 +61,11 @@ Field phantom(bool followup) {
     return f;
 }
 
-fs::path localPath(const Workspace& ws,const std::string& name) {
-    require(!ws.project.dir.empty()&&!name.empty()&&name.size()<=160,"Expected a local image name");
+fs::path localPath(const std::string& directory,const std::string& name) {
+    require(!directory.empty()&&!name.empty()&&name.size()<=160,"Expected a local image name");
     const fs::path relative(name);
     require(relative.is_relative()&&!relative.has_root_path()&&name.find('\0')==std::string::npos,"Expected a relative image name");
-    auto root=fs::canonical(ws.project.dir)/".medical";
+    auto root=fs::canonical(directory)/".medical";
     require(!fs::is_symlink(root)&&fs::is_directory(root),"Create a local .medical folder in the project");
     fs::path file=root;
     for (const auto& part:relative) {
@@ -77,10 +77,10 @@ fs::path localPath(const Workspace& ws,const std::string& name) {
     return file;
 }
 struct Inputs {
-    const Workspace& ws;
+    const std::string& directory;
     size_t left=256u<<20;
     std::string file(const std::string& name) {
-        const auto path=localPath(ws,name);
+        const auto path=localPath(directory,name);
         const auto n=fs::file_size(path);
         require(n>0 && n<=left,"Local inputs exceed 256 MiB");
         left-=n;
@@ -96,7 +96,7 @@ struct Inputs {
         require(files.isArray() && files.size() && files.size()<=8192,"Expected local input files");
         if (files.size()==1 && files[0].str().ends_with(".nii")) return importNifti(file(files[0].str()));
         if (files.size()==1 && files[0].str().ends_with(".rpak")) {
-            auto path=localPath(ws,files[0].str());
+            auto path=localPath(directory,files[0].str());
             volume::Reader reader(pack::Pack::openFile(path.string()));
             const auto level=integer(spec,"level",0,reader.layout().levels()-1);
             auto f=reader.frame(integer(spec,"frame",0,reader.layout().frames-1),level,left);
@@ -156,12 +156,12 @@ void applyEdit(Masks& masks,const Field& f,Inputs& inputs,const Json& edit) {
     } else throw std::invalid_argument("Unknown mask edit");
 }
 
-Json viewer(Workspace& ws,const Json& p) {
-    require(!ws.project.dir.empty(),"Open a project first");
+Json viewer(const std::string& directory,const Json& p) {
+    require(!directory.empty(),"Open a project first");
     for (const auto* key:{"source","followup","candidate"})
         require(!p.has(key)||p[key].isObject(),"Invalid local input description");
     require(p.dump(-1).size()<=512*1024,"Viewer request exceeds 512 KiB");
-    Inputs inputs{ws};
+    Inputs inputs{directory};
     auto source=inputs.load(p["source"],false);
     pack::Sha256 content;
     auto identify=[&](const Field& f) {
@@ -345,8 +345,8 @@ Json viewer(Workspace& ws,const Json& p) {
     return out;
 }
 } // namespace
-void registerMedicalViewerOps(Workspace& ws) {
-    ws.registerOp({"medical_viewer_preview",
+Workspace::Op medicalViewerOp(const std::string& directory) {
+    return {"medical_viewer_preview",
         "Calibrated four-view projection. Empty request opens a synthetic phantom. "
         "Local source and followup use {files:[names in .medical],reviewed:true}. "
         "Render at cursor in mm. Ordered edits support range, brush, reviewed accept. "
@@ -361,6 +361,6 @@ void registerMedicalViewerOps(Workspace& ws) {
           "black":{"type":"number"},"white":{"type":"number"},"iso":{"type":"number"},"transfer":{"type":"array"},
           "compare":{"type":"boolean"},"low":{"type":"number"},"high":{"type":"number"},"tolerance":{"type":"number"},
           "date":{"type":"string"},"nextDate":{"type":"string"},"export":{"type":"string"}}})"),
-        [&ws](const Json& p){return viewer(ws,p);}});
+        [&directory](const Json& p){return viewer(directory,p);}};
 }
 } // namespace aiverse::editor

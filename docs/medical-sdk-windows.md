@@ -1,5 +1,7 @@
 # Medical SDK · Clinical Workspace
 
+Для работы в Studio [установите плагин Medical SDK](medical-sdk-plugin.md) и перезапустите приложение.
+
 **Утверждено 3 декабря 2026 года.** Clinical Workspace — единый стандарт для всех окон Medical SDK, включая просмотрщики, разметку, графики, симуляторы и отчёты. Обычные окна Studio сохраняют [собственное оформление](studio-visual-direction.md).
 
 ![Утверждённый макет Clinical Workspace с 3D Inspector](design/medical-clinical-workspace.png)

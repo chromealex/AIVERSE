@@ -1,0 +1,4 @@
+PASS {"atlas":{"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4},"viewer":{"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}}
+PASS "Base Studio without SDK"
+macOS 15.6 arm64, WKWebView development host, real studio.ops plus ModelGraphPanel.
+Archive used in installed run, SHA-256 2160cfd71dbb6044c1e7d12ba7ea5656dd7b60b0ce261f8cafe764f6ff8ecb7a

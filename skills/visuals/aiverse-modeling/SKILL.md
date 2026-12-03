@@ -29,6 +29,13 @@ For editable solid models, start with `examples/modeling/volume-csg.json`. In St
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.
 
+## Optional Medical SDK
+
+Check the native modeling tool list for medical_viewer_preview and anatomy_atlas_preview
+before opening SDK panels. If absent, use the separate trusted package described in
+docs/medical-sdk-plugin.md and restart the host. Never load a project-local binary.
+Generic modeling, timeline and time-series APIs remain available without the plugin.
+
 ## 3D Inspector
 
 In Model source graph choose **Create inspector demo**, select Slide and play the sweep.

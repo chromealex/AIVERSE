@@ -1,3 +1,28 @@
+/* Clinical Workspace is local to SDK tools, even in a light Studio shell. */
+.clinical-workspace {
+  color-scheme: dark;
+  --au-panel: #151b20;
+  --au-panel-raised: #1d252c;
+  --au-canvas: #0c121b;
+  --au-field: var(--au-panel-raised);
+  --au-line: #36424b;
+  --au-line-strong: var(--au-line);
+  --au-text: #e8eef1;
+  --au-text-soft: var(--au-text);
+  --au-text-muted: #a7b5c0;
+  --au-text-faint: var(--au-text-muted);
+  --au-accent: #60dbc8;
+  --au-active: #203d3e;
+  --au-hover: color-mix(in srgb, var(--au-active) 65%, var(--au-panel-raised));
+  --au-focus: 0 0 0 2px var(--au-panel), 0 0 0 4px var(--au-accent);
+  --au-warning: #efbf79;
+  --au-danger: #ff929e;
+  --au-success: #6de0b0;
+  --au-info: #94c7f8;
+}
+/* Trace color is a data encoding and stays independent of the clinical selection. */
+.clinical-workspace { --au-recording-trace: #82b5ff; }
+
 .clinical-workspace {
   container: clinical / inline-size;
   display: flex;

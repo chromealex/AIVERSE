@@ -1,5 +1,5 @@
 #pragma once
 #include "Workspace.h"
 namespace aiverse::editor {
-void registerAnatomyAtlasOps(Workspace&);
+Workspace::Op anatomyAtlasOp(const std::string&);
 }
