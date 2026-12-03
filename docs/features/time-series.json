@@ -39,6 +39,8 @@
     "docs/evidence/clinical-sizing.log.txt",
     "docs/evidence/clinical-workspace-mac.json",
     "docs/evidence/clinical-workspace-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/time-series-mac.json",
@@ -198,7 +200,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped.",
+      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS.",
       "evidence": [
         "tests/time_series_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -207,7 +209,8 @@
         "docs/evidence/clinical-sizing.log.txt",
         "docs/evidence/timeline-mac.log.txt",
         "docs/evidence/medical-viewer-mac.log.txt",
-        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -252,6 +255,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }

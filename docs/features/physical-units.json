@@ -10,6 +10,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/anatomy-atlas-mac-serial.json",
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/physical-units-mac.json",
@@ -132,7 +134,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS.",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS.",
       "evidence": [
         "tests/physical_units_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -141,7 +143,8 @@
         "docs/evidence/clinical-sizing.log.txt",
         "docs/evidence/timeline-mac.log.txt",
         "docs/evidence/medical-viewer-mac.log.txt",
-        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -175,6 +178,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }

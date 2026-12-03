@@ -22,6 +22,8 @@
     "docs/ecs-agent-handoff.md",
     "docs/evidence/anatomy-atlas-mac-serial.json",
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/timeline-host.txt",
@@ -175,7 +177,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio web suite. See logs for counts and skipped checks.",
+      "note": "Focused regression and Studio web suite. See logs for counts and skipped checks. Rechecked with optional SDK packaging on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/timeline-mac.log.txt",
@@ -184,7 +186,8 @@
         "tests/scenario_timeline_mcp.py",
         "apps/studio-web/tests/scenarioTimeline.ts",
         "docs/evidence/medical-viewer-mac.log.txt",
-        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -228,6 +231,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }

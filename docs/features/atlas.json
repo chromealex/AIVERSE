@@ -35,6 +35,8 @@
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
     "docs/evidence/anatomy-atlas-mac.json",
     "docs/evidence/anatomy-atlas-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
     "docs/features/annotate.json",
@@ -216,14 +218,15 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
         "docs/evidence/anatomy-atlas-host.txt",
         "tests/modeling/anatomy_atlas.cpp",
         "tests/modeling/anatomy_atlas_mcp.py",
-        "apps/studio-web/tests/anatomyAtlas.ts"
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -270,6 +273,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }

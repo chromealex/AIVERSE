@@ -52,6 +52,8 @@
     "docs/evidence/inspector-mac.json",
     "docs/evidence/inspector-mac.log.txt",
     "docs/evidence/inspector-wkwebview.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/timeline-mac.json",
@@ -209,7 +211,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip.",
+      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip. Rechecked with optional SDK packaging on macOS.",
       "evidence": [
         "tests/modeling/inspector.cpp",
         "tests/modeling/inspector_mcp.py",
@@ -220,7 +222,8 @@
         "docs/evidence/clinical-sizing.log.txt",
         "docs/evidence/timeline-mac.log.txt",
         "docs/evidence/medical-viewer-mac.log.txt",
-        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -268,6 +271,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }

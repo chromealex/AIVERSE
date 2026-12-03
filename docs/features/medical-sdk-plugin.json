@@ -4,10 +4,70 @@
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
-    "apps/editor/core/StudioPlugin.h",
+    "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/editor/core/AnatomyAtlasOps.h",
+    "apps/editor/core/BrandingOps.cpp",
+    "apps/editor/core/MedicalViewerOps.cpp",
+    "apps/editor/core/MedicalViewerOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/editor/core/PreviewEncoding.cpp",
+    "apps/editor/core/PrismaOps.cpp",
     "apps/editor/core/StudioPlugin.cpp",
-    "tools/medical-sdk/package.py",
-    "docs/medical-sdk-plan.md"
+    "apps/editor/core/StudioPlugin.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/medical.config.ts",
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/StudioExtension.tsx",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/medical-sdk/entry.tsx",
+    "apps/studio-web/src/medical-sdk/host.ts",
+    "apps/studio-web/src/medical-sdk/series.css",
+    "apps/studio-web/src/panels/generated/SimulationProfilerPanel.css",
+    "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
+    "apps/studio-web/src/theme/tokens.css",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/ui/ClinicalWorkspace.css",
+    "apps/studio-web/tests/medicalPlugin.tsx",
+    "docs/agent-handoffs/medical-sdk-plugin-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/anatomy-atlas.md",
+    "docs/devlog/entries/2026-12-03-build-medical-sdk-plugin.json",
+    "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
+    "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/medical-plugin-host.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-plugin.md",
+    "docs/medical-sdk-windows.md",
+    "docs/medical-viewer.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/medical_plugin.py",
+    "tools/mcp/audit_registry.py",
+    "tools/medical-sdk/Plugin.cpp",
+    "tools/medical-sdk/package.py"
   ],
   "traits": {
     "editable": true,
@@ -17,94 +77,164 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Separate desktop module and web bundle. Excluded from default build.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.cpp",
+        "tools/medical-sdk/Plugin.cpp",
+        "tools/medical-sdk/package.py",
+        "CMakeLists.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Process-lifetime SDK and a synchronous JSON ABI. Existing Modeling and Simulation owners retain shared APIs.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.h",
+        "apps/editor/core/StudioPlugin.cpp",
+        "tools/medical-sdk/Plugin.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Versioned aiverseMedicalV1. No Workspace pointer crosses module boundary.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.h",
+        "tools/medical-sdk/Plugin.cpp",
+        "apps/editor/core/StudioPlugin.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling workflow covers plugin discovery, restart and absent package.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-plugin-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two additional operations from the installed module. Same binary before and after removal.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.cpp",
+        "tests/medical_plugin.py",
+        "docs/evidence/medical-plugin-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Production graph panel discovers and mounts the installed ES module in native WKWebView. Clean host has no SDK panels.",
+      "evidence": [
+        "apps/studio-web/src/StudioExtension.tsx",
+        "apps/studio-web/src/medical-sdk/entry.tsx",
+        "apps/studio-web/tests/medicalPlugin.tsx",
+        "docs/evidence/medical-plugin-host.txt",
+        "apps/studio-native/StudioSession.cpp"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Conditional inspector and demo. Viewer and Atlas spacing verified using the installed package.",
+      "evidence": [
+        "apps/studio-web/src/medical-sdk/entry.tsx",
+        "docs/evidence/medical-plugin-host.txt",
+        "apps/studio-web/src/graphs/ModelGraphPanel.tsx"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Installer writes only user package files. Isolated install/remove and SDK document restore tested.",
+      "evidence": [
+        "tools/medical-sdk/package.py",
+        "tests/medical_plugin.py",
+        "docs/evidence/medical-plugin-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing ModelGraphPanel supplies the inspector draft and edit callback.",
+      "evidence": [
+        "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+        "apps/studio-web/tests/medicalPlugin.tsx",
+        "docs/evidence/medical-plugin-host.txt"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "No medical panel code in base JS or implementation in default compile database. Mac archive size and timed fixtures recorded.",
+      "evidence": [
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/agent-handoffs/medical-sdk-plugin-initial.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 Debug host, ad hoc module. Windows, Linux, Intel, XR and notarized distribution untested.",
+      "evidence": [
+        "docs/evidence/medical-plugin-host.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Medical module is a separate CMake target. Python standard library installer, own Vite entrypoint.",
+      "evidence": [
+        "tools/medical-sdk/package.py",
+        "CMakeLists.txt",
+        "apps/studio-web/medical.config.ts"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Installation lifecycle through the actual stdio MCP host.",
+      "evidence": [
+        "tests/medical_plugin.py",
+        "docs/evidence/medical-plugin-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Installer commands and built-in educational projects via the plugin.",
+      "evidence": [
+        "docs/medical-sdk-plugin.md",
+        "docs/anatomy-atlas.md",
+        "docs/medical-viewer.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits.",
+      "evidence": [
+        "tests/medical_plugin.py",
+        "apps/studio-web/tests/medicalPlugin.tsx",
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/evidence/medical-plugin-host.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exact tested revision, changed paths, results and next step.",
+      "evidence": [
+        "docs/agent-handoffs/medical-sdk-plugin-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Separate installation and removal, compatibility and source builds.",
+      "evidence": [
+        "docs/medical-sdk-plugin.md",
+        "docs/medical-sdk-plan.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending default host and installed package validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native-only host. Real Studio panel captures in Chrome with MCP. Release publication belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-build-medical-sdk-plugin.json",
+        "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
+        "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png"
+      ]
     }
   },
   "integrations": {
@@ -124,5 +254,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/medical-plugin-mac.json"
+  ]
 }

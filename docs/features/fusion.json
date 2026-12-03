@@ -28,6 +28,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/anatomy-atlas-mac-serial.json",
     "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-viewer-host.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
@@ -204,7 +206,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS.",
       "status": "pass",
       "evidence": [
         "docs/evidence/medical-viewer-mac.log.txt",
@@ -212,7 +214,8 @@
         "tests/modeling/volume_registration.cpp",
         "tests/modeling/medical_viewer_mcp.py",
         "apps/studio-web/tests/medicalViewer.ts",
-        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
     "handoff": {
@@ -260,6 +263,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/anatomy-atlas-mac-serial.json"
+    "docs/evidence/medical-plugin-mac.json"
   ]
 }
