@@ -4,9 +4,8 @@
     python3 tools/branding/logo/loader.py           # rewrites the marked regions below
     python3 tools/branding/logo/loader.py --check   # fails when a copy differs (CTest branding_loader)
 
-It plays the engine's default loading screen (engine/splash/SplashData.cpp, defaultBlock) in CSS:
-the three blades slide in from their sides one after another, the diamond turns into place and keeps
-pulsing while the load runs. Geometry comes from make_logo.py, so the mark matches the icon.
+Game startup uses engine_intro.web_intro, matching the shared splash timeline.
+Small indicators in Studio, the site and catalog keep the compact pulsing symbol.
 
 Colours follow the page: --aiv-mark-ink (blades, default #141210) and --aiv-mark-accent
 (diamond, default #E9C3A4). Size it with CSS on .aiv-mark. With prefers-reduced-motion the mark
@@ -59,7 +58,7 @@ SVG = (
 # file -> "html" (markup as is) or "js" (a JSON string literal)
 TARGETS = {
     "apps/catalogview/shell.html": "html",
-    "platform/web/shell.html": "html",
+    "platform/web/shell.html": "intro",
     "tools/site/render.py": "js",
     "apps/studio-web/src/ui/StudioLoader.tsx": "js",
 }
@@ -68,6 +67,9 @@ MARK = re.compile(r"(aiverse-loader:begin[^\n]*\n)(.*?)(\n[^\n]*aiverse-loader:e
 
 
 def body(kind):
+    if kind == "intro":
+        from engine_intro import web_intro
+        return web_intro()
     return SVG if kind == "html" else json.dumps(SVG)
 
 
