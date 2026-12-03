@@ -1,0 +1,3 @@
+# Browser compatibility, 2026-12-03
+
+Web demo verification, codex/building-route-dec03 at ca34bb1b5922dffbfa737b79e21e98c335a3f041. docs/devlog/entries/2026-12-03-gameplay-construction-preview.json now records that Safari displayed a graphics driver / WebGL loss notice twice on this Mac, including Reload. Closed the test tab only. Chrome SwiftShader worked on both visits. No claim of Safari or hardware WebGL acceptance. No binary or API change. Refreshed docs/features/building-room-route.json with docs/evidence/building-transfer-final-20261203.json and its .log.txt. Both graph builds, site and skills passed. Next verify combined Mac CTest, then investigate the Safari failure on a fresh browser session.
