@@ -236,10 +236,10 @@ petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Grass uses the MACRO sand/grass maps. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter insert. The 40 mm patch has a
-dense centre and a 65×65 distant mesh. Its 2048² normal map only adds
-frequencies beyond the primary shape. Specular highlights are limited
+dense centre and a 65×65 distant mesh. The 4096² base colour and normal maps sample a
+3D grain field along the surface to preserve detail on steep clods. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
-span 75–218 micrometres with at most 56 micrometres of height.
+span 75–218 micrometres with at most 39 micrometres of height.
 The native oak groups leaves spatially and switches between 105 and 24 blade
 stations using the renderer’s projected-size LOD transition.
 The mature oak maps one warped bark scan across 72 × 90 cm.

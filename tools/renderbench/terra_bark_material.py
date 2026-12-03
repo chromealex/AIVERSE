@@ -74,7 +74,7 @@ def apple_scan(color,height):
 def build_bark(species, source_name, source, read, save, *, plate_tile=None):
     profile = BARK[species]
     tile = plate_tile or BARK_TILE
-    bound = .006 if plate_tile else profile.displacement
+    bound = .010 if plate_tile else profile.displacement
     # Four native photograph periods over the larger chart give exactly the old
     # source densities: 4096 colour and 2048 physical height texels per chart.
     # One coarse pattern sets the plate spacing. Fine cracks come directly from
@@ -146,8 +146,12 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
         if plate_tile:
             # Keep longitudinal fissures visible after minification. Use the
             # faster band only for fine fibres, avoiding noisy grazing normals.
-            metres = .004*(sample(height_scan,s,t)-broad_mean) + .006*broad
-            metres += .00052*(sample(height_scan,4*s,4*t)-broad_mean)
+            # The low frequency scan must survive mip filtering at gallery
+            # distance. Widen the recesses without inflating the ridges.
+            groove = np.maximum(-broad - .025, 0.)
+            metres = .0055*(sample(height_scan,s,t)-broad_mean) + .011*broad
+            metres -= .011*groove
+            metres += .00068*(sample(height_scan,4*s,4*t)-broad_mean)
         else:
             metres+=broad*profile.displacement*.54
         encoded[first:first+128]=np.rint(255*np.clip(.5+.5*metres/bound,0,1))/255
@@ -160,7 +164,7 @@ def build_bark(species, source_name, source, read, save, *, plate_tile=None):
     orm=sample(orm_scan,s,t)
     if plate_tile:
         cavity = np.clip(-3.5*broad, 0., 1.)
-        orm[...,0] *= 1 - .36*cavity
+        orm[...,0] *= 1 - .55*cavity
         orm[...,1] = np.clip(orm[...,1] - .056 + .11*cavity, .76, .99)
         # The analytic height pass accepts up to 512 texels per dimension.
         # Preserve full-resolution slopes for ordinary PBR shading.

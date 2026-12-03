@@ -6,6 +6,45 @@ from types import SimpleNamespace
 import numpy as np
 
 
+def displace_bark(mesh, height_path, bound):
+    """Resolve coarse plates in the silhouette while keeping open collars seated."""
+    from PIL import Image
+
+    with Image.open(height_path) as image:
+        height = np.asarray(image.convert("L"), dtype=float)/255.
+    faces = np.asarray(mesh.i).reshape(-1, 3)
+    data = np.column_stack((mesh.p, mesh.n, mesh.uv)).astype(float)
+    for _ in range(3):
+        edges = faces[:, [[0,1],[1,2],[2,0]]].reshape(-1,2)
+        unique, indices = np.unique(np.sort(edges,axis=1), axis=0, return_inverse=True)
+        ab, bc, ca = (indices.reshape(-1,3) + len(data)).T
+        data = np.vstack((data, data[unique].mean(axis=1)))
+        a,b,c = faces.T
+        faces = np.vstack([np.column_stack(t) for t in
+                           ((a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca))])
+
+    p, n, uv = np.split(data, [3,6], axis=1)
+    n /= np.maximum(np.linalg.norm(n,axis=1,keepdims=True), 1e-9)
+    # Identical seam vertices can have different U coordinates. Pin all
+    # open boundaries so UV splits and branch collars cannot pull apart.
+    edges = faces[:, [[0,1],[1,2],[2,0]]].reshape(-1,2)
+    unique, counts = np.unique(np.sort(edges,axis=1), axis=0, return_counts=True)
+    limit = np.full(len(p), bound)
+    lengths = np.linalg.norm(p[unique[:,0]]-p[unique[:,1]],axis=1)
+    for end in unique.T:
+        np.minimum.at(limit, end, .28*lengths)
+    limit[unique[counts==1]] = 0
+    xy = uv * height.shape[::-1] - .5
+    x,y = np.floor(xy).astype(int).T
+    fx,fy = (xy - np.floor(xy)).T
+    def row(j):
+        values = height[j % height.shape[0], x % height.shape[1]]
+        return values*(1-fx) + height[j % height.shape[0], (x+1) % height.shape[1]]*fx
+    relief = (2*((1-fy)*row(y) + fy*row(y+1))-1)*bound
+    mesh.p = p + n*np.clip(relief,-limit,limit)[:,None]
+    mesh.n, mesh.uv, mesh.i = n, uv, faces.ravel().tolist()
+
+
 def export_oak(directory):
     from museum_showcase import Scene
     from terra_apple_geometry import load_terra_tree, ROLES, native_tree, textured_oak_blades
@@ -40,6 +79,9 @@ def export_oak(directory):
             # Only mature wood uses the wider scan. Young bark retains its
             # native metric chart, even at a junction with a larger branch.
             mesh.uv *= np.asarray(BARK_TILE) / np.asarray(bark_tile)
+            profile = scene.materials[0]["extras"]["aiverseMacro"]
+            displace_bark(mesh, directory / "textures/terra_oak_bark_height.png",
+                          profile["maxDisplacementMetres"])
         scene.add(name, mesh, material)
 
     for stage in np.unique(tree["barkStage"]):

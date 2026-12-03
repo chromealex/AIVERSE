@@ -68,7 +68,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Calibrate oak trunk texture density at museum scale.",
+      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement. Soil uses slope-aware grain maps with a soft highlight roll-off. The walk retains building-wide shadows and filtered LOD hall markings.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json",
         "docs/evidence/museum-review-20261203/review.json",
@@ -76,7 +76,8 @@
         "docs/evidence/museum-review-20261203/macro-display-cut.jpg",
         "docs/evidence/museum-review-20261203/atrium-macro-tour.json",
         "docs/evidence/museum-review-20261203/atrium-macro-tour.jpg",
-        "docs/evidence/museum-review-20261203/gallery-camera-motion.json"
+        "docs/evidence/museum-review-20261203/gallery-camera-motion.json",
+        "docs/evidence/museum-review-20261203/planter-retake.json"
       ]
     },
     "architecture": {

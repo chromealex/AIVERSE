@@ -13,6 +13,7 @@ def verify(scene, captures):
     assert recipe["macroMode"] == "auto"
     assert all(m.get("id") != "macro-meadow-blade" for m in recipe["models"])
     assert sum(m.get("id") == "macro-soil-relief" for m in recipe["models"]) == 1
+    assert recipe.get("macroShadowRadius") != 14., "walk uses local planter shadow bounds"
     models = [scene / recipe["model"], scene / "landscape.gltf"]
     models.extend(scene / m["path"] for m in recipe["models"] if m.get("id", "").startswith("terra-"))
 
@@ -47,10 +48,18 @@ def verify(scene, captures):
     oak = json.loads((scene / "oak/oak.gltf").read_bytes())
     soil = json.loads((scene / "specimens/soil-relief.gltf").read_bytes())
     profile = soil["materials"][0]["extras"]["aiverseMacro"]
+    bark = next(m for m in oak["materials"] if m["name"] == "Terra oak bark")
+    wood = bark["extras"]["aiverseMacro"]
+    assert wood["mode"] == "normalHeight" and wood["maxDisplacementMetres"] == .010
+    assert bark["normalTexture"]["index"] != wood["heightTexture"]["index"]
+    from PIL import Image
+    for channel in ("albedo", "normal"):
+        with Image.open(scene / f"specimens/soil_{channel}.png") as image:
+            assert image.size == (4096, 4096)
     grain = profile["grain"]
     assert profile["mode"] == "granular" and grain["layoutVersion"] == 10
     assert 0 < grain["minDiameter"] < grain["maxDiameter"] <= 2*grain["cellMetres"]
-    assert 0 < grain["maxHeight"] <= profile["maxDisplacementMetres"]
+    assert 0 < grain["maxHeight"] <= .000039 <= profile["maxDisplacementMetres"]
     for model in (oak, soil):
         active = {node["mesh"] for node in model["nodes"] if "mesh" in node}
         assert active

@@ -121,8 +121,12 @@ def bind_scene(scene, recipe, assets):
     primary = scene / recipe["model"]
     if primary.suffix == ".gltf" and bind_model(primary, assets):
         recipe["macroMode"] = "auto"
-        recipe["macroShadowRadius"] = recipe["macroShadowMinRadius"] = 14.0
-        recipe["macroShadowPrecision"] = {"lateralMetres": 1.0, "nearMetres": 28.0, "farMetres": 9.0, "biasTexels": 0.65}
+        # The walk spans the entire building. A planter-sized moving sun
+        # map drops the far wall of the 38 m gallery during an approach.
+        # Only dedicated close-up tours should request local bounds.
+        if recipe.get("macroShadowRadius") == recipe.get("macroShadowMinRadius") == 14.0:
+            for key in ("macroShadowRadius", "macroShadowMinRadius", "macroShadowPrecision"):
+                recipe.pop(key, None)
     landscape = scene / "landscape.gltf"
     if landscape.exists():
         bind_model(landscape, assets)
