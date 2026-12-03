@@ -237,3 +237,6 @@ The build at 5e0c8f102b8f0e344dc3f8d697959751a680efe3 completed. CTest was inter
 
 ### Joined Mac baseline
 83649fff4548046e2f7a4a77b0e36e3f60152c85 (same source as fbe4c81e1) passed the complete Mac quick gate. 623 passed, six skipped and zero failures in 1069.56 seconds. docs/evidence/pr299-mac-final.json and its log list all six skipped cases. Next run the opt-in native MACRO tests and finish the Web recovery investigation.
+
+### Native MACRO opt-in
+017f08a8bf1d9ad2452c23916d5443fea9af8726 passed seven of nine opt-in Metal tests. docs/evidence/pr299-metal.json records failures of pooled CPU MDI and GPU ICB. AIVERSE_ICB_TRACE=1 and AIVERSE_ICB_PROFILE=1 identified a Metal compilation error in IcbPbrTextures. The far cascade at ID 48 precedes optional textures starting at 26. Preserve IDs and emit the far cascade last, then repeat both indirect draw paths.
