@@ -3,9 +3,23 @@
   "id": "atlas",
   "owner": "vivid",
   "changed_paths": [
-    "tools/modeling/AnatomyAtlas.h",
+    "CMakeLists.txt",
     "apps/editor/core/AnatomyAtlasOps.cpp",
-    "apps/studio-web/src/panels/AnatomyAtlas.tsx"
+    "apps/editor/core/AnatomyAtlasOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/panels/AnatomyAtlas.css",
+    "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+    "apps/studio-web/tests/anatomyAtlas.ts",
+    "docs/anatomy-atlas.md",
+    "docs/handoff/studio-html5/anatomy-atlas.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/anatomy_atlas.cpp",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tools/mcp/audit_registry.py",
+    "tools/modeling/AnatomyAtlas.cpp",
+    "tools/modeling/AnatomyAtlas.h"
   ],
   "traits": {
     "editable": true,

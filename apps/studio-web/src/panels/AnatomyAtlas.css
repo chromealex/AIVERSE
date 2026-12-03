@@ -1,0 +1,9 @@
+.anatomy-atlas fieldset { border:0; padding:0; margin:0; min-inline-size:0; }
+.anatomy-atlas .atlas-row { display:flex; flex-wrap:wrap; gap:var(--clinical-gap); }
+.anatomy-atlas .atlas-stage { position:relative; background:var(--au-canvas); border:1px solid var(--au-line); border-radius:var(--au-radius-sm); }
+.anatomy-atlas canvas { display:block; margin:auto; width:min(100%,58vh); aspect-ratio:1; cursor:crosshair; }
+.anatomy-atlas .atlas-stage small { position:absolute; top:var(--clinical-gap); left:var(--clinical-gap); pointer-events:none; }
+.anatomy-atlas .atlas-face { width:min(100%,10rem); margin:auto; }
+.anatomy-atlas label { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); }
+.anatomy-atlas input { margin:0; width:100%; min-width:0; }
+.anatomy-atlas .atlas-camera { display:grid; gap:var(--clinical-gap); grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); }

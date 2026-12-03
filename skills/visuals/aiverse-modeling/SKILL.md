@@ -48,3 +48,16 @@ applied JSON and verify its fingerprint on reopen. Never infer anonymization
 of pixel content from stripped headers. After development run volume_blocks,
 volume_renderer, medical_import, volume_segmentation, volume_registration,
 volume_comparison and medical_viewer_mcp plus the Studio host workflow.
+
+## Anatomy Atlas
+
+In Modeling → Graph open Anatomy Atlas with a native project. Use
+`anatomy_atlas_preview` with `compact:true` for measurements or `render:false`
+for the index and lesson only. Return the previous document unchanged except
+for the desired edits. Search by query in Russian or English. Stable IDs
+survive LOD, layer hiding and isolation. Use model:true to inspect the
+VIVID-proportioned MotionWeave graph. Replay the events with ms, keep the
+whole document to resume. Submit the selected ID through submit, confirm
+the returned lesson stage and score. This original schematic example is for
+training only. A synthetic XR ray check cannot establish headset readiness.
+See docs/anatomy-atlas.md.

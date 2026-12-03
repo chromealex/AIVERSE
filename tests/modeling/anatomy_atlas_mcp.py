@@ -1,0 +1,47 @@
+"""Exercise the registered Workspace operation on an isolated synthetic project."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+exe, root = sys.argv[1:]
+op = "anatomy_atlas_preview"
+
+
+def calls(project, cases):
+    messages = [("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                "clientInfo": {"name": "atlas", "version": "1"}}), ("tools/list", {})]
+    messages += [("tools/call", {"name": op, "arguments": {"compact": True, **case}}) for case in cases]
+    lines = [json.dumps(dict(id=i, jsonrpc="2.0", method=m, params=p)) for i, (m, p) in enumerate(messages)]
+    lines.insert(1, '{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}')
+    run = subprocess.run([exe, "--engine", root, "--game", str(project), "--port", "0", "--no-editor"],
+                         input="\n".join(lines)+"\n", text=True, capture_output=True, timeout=120, check=True)
+    replies = {r["id"]: r["result"] for r in map(json.loads, run.stdout.splitlines()) if "id" in r}
+    assert op in {tool["name"] for tool in replies[1]["tools"]}
+    return [r["content"][0]["text"] if r.get("isError") else json.loads(r["content"][0]["text"])
+            for r in [replies[i+2] for i in range(len(cases))]]
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    project = Path(tmp)/"fixture"
+    shutil.copytree(Path(root)/"tests/checksums/games/triggerlab", project)
+    doc = {"version": 1, "language": "ru", "selected": "heart", "hiddenLayers": ["organ"]}
+    steps = ["heart", "aorta", "lung.L"]
+    intro, posed, passed, invalid, bad_time = calls(project, [
+        {"document": doc, "query": "СЕРДЦЕ"},
+        {"document": {**doc, "ms": 800, "arm": 90, "isolate": True}, "model": True},
+        {"document": {**doc, "progress": {"lesson": "chest", "studied": steps, "answers": steps[:2]}},
+         "submit": "lung.L", "render": False},
+        {"document": {**doc, "progress": {"answers": steps}}, "render": False},
+        {"document": {**doc, "ms": 9000}}])
+    assert intro["structures"][0]["name"] == "Сердце" and len(intro["layers"]) == 9
+    assert next(p for p in intro["frame"]["parts"] if p["node"] == "heart")["alpha"] == 0
+    assert [p["node"] for p in posed["frame"]["parts"] if p["alpha"]] == ["heart"]
+    assert posed["model"]["graph"]["output"] == "pose" and posed["response"]["face"]["eyeBlinkLeft"] == 1
+    assert passed["lesson"]["score"] == 3
+    assert isinstance(invalid, str) and isinstance(bad_time, str)
+    restored, = calls(project, [{"document": passed["document"], "render": False}])
+    assert passed["lesson"] == restored["lesson"]
+    print("Atlas discovery, bilingual lookup, visibility, rig, VITAL, invalid progress and exam reopen passed")

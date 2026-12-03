@@ -1,5 +1,6 @@
 #include "ModelingOps.h"
 #include "MedicalViewerOps.h"
+#include "AnatomyAtlasOps.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
 #include "tools/modeling/Modeling.h"
@@ -121,6 +122,7 @@ std::string output(const Workspace &ws, const std::string &name) {
 } // namespace
 void registerModelingOps(Workspace &ws) {
     registerMedicalViewerOps(ws);
+    registerAnatomyAtlasOps(ws);
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
         R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"}}})");
