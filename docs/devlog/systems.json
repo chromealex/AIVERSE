@@ -2561,6 +2561,7 @@
           "date": "2026-11-25"
         },
         {
+          "id": "building-room-route",
           "status": "in-progress",
           "title": "Маршруты между этажами здания",
           "titleEn": "Routes between storeys",

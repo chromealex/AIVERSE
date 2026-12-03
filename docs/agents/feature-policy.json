@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "building-room-route": {"requires": [], "roadmap": {"system": "world", "id": "building-room-route"}, "api_paths": ["engine/systems/BuildingRouteExecutor.h"]},
     "studio-recovery-storage-quota": {"requires": [], "roadmap": {"system": "studio", "id": "studio-recovery-storage-quota"}, "api_paths": []},
     "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},
     "world-authoritative-simulation-lod": {"requires": [], "roadmap": {"system": "world", "id": "world-authoritative-simulation-lod"}, "api_paths": ["engine/world/SimulationLod.h"]},

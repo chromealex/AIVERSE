@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "building-room-route",
+  "owner": "Building circulation",
+  "changed_paths": [
+    "docs/agent-handoffs/building-room-route-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/building-runtime-circulation.md",
+    "engine/systems/BuildingRouteExecutor.h",
+    "engine/systems/BuildingCirculationRuntime.h",
+    "tests/libraries/building_structure_graph_tests.cpp",
+    "skills/world/aiverse-building-gen/SKILL.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending focused checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-building-gen"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
