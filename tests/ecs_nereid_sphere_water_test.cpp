@@ -1,5 +1,6 @@
 // NEREID sphere water: radial sampling, currents, priority, buoyancy and save/restore in a host module.
 #include "engine/world/nereid/NereidNativeWater.h"
+#include "engine/world/nereid/NereidSphereDrift.h"
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -55,6 +56,29 @@ int main() {
         s.currentSpeed = 3_fx;
         auto cur = nw::sampleWaterSphere(e, s, {Fixed{}, Fixed{}, 9_fx});
         check(cur.flow.x == 3_fx && cur.flow.y == Fixed{} && cur.flow.z == Fixed{}, "eastward current");
+        // Exercise all six faces at the exact waterline, both directions, and vetoes.
+        for (Vec3 p : {Vec3{10_fx,{},{}}, Vec3{-10_fx,{},{}}, Vec3{{},10_fx,{}},
+                       Vec3{{},-10_fx,{}}, Vec3{{},{},10_fx}, Vec3{{},{},-10_fx}}) {
+            auto sea = s;
+            if (p.y.raw) sea.axis = {1_fx,{},{}};
+            const auto allow = [](Vec3) { return true; };
+            const auto dt = Fixed::fromRatio(1,20);
+            const auto water = nw::sampleWaterSphere(e,sea,p);
+            const auto next = nw::advectSphereCurrent(p,{},water,dt,allow);
+            check((next-p).dot(water.flow)>Fixed{}, "waterline drift");
+            check(nw::advectSphereCurrent(p,{},water,dt,[](Vec3){return false;})==p, "blocked coast");
+            check(nw::advectSphereCurrent(p,{},water,{},allow)==p, "paused");
+            sea.currentSpeed = -3_fx;
+            const auto back = nw::advectSphereCurrent(p,{},nw::sampleWaterSphere(e,sea,p),dt,allow);
+            check((back-p).dot(water.flow)<Fixed{}, "reversed flow");
+            auto point = p;
+            for (int i=0; i<100; ++i) {
+                const auto before = point;
+                point = nw::advectSphereCurrent(before,{},nw::sampleWaterSphere(e,sea,before),dt,allow);
+                check(point!=before, "waterline stopped after reprojection");
+            }
+            check(fxAbs(point.length()-10_fx)<Fixed::fromRatio(1,1000), "radial drift");
+        }
         // buoyancy points along up at the south pole
         nw::WaterBuoyancyComponent b; b.buoyancyAcceleration = 10_fx; b.immersionHeight = 2_fx; b.linearDrag = Fixed{};
         auto f = nw::computeSphereWaterForces(in, b, Vec3{});

@@ -31,6 +31,11 @@ Contract: `docs/planets.md`. A map without `world` / `generate` behaves exactly 
    entities `WaterProbeComponent` + `WaterSphereContactComponent` (+ buoyancy components) from a native module;
    depth, up and buoyancy are radial, the current flows east about the axis, `waves` adds a swell. Naval units get
    probes and splash / wake events automatically. Never write planet-only water code.
+   For current transport set `nereid.drift` to true alongside `current` in the selected body.
+   Use `map_set` on the body JSON and check the selected body's metadata in the Studio map inspector.
+   Mobile naval units drift without a move order. Use `WaterDrifterComponent` on non-unit debris,
+   never alongside independent rigid-body integration. Check a face crossing and a blocked coast.
+   The opt-in is per sea. See docs/planets.md for the cell-step limit.
 6. Cube-sphere terrain: relief and materials with the heightfield tools; check seams between faces on screenshots (`view_focus` on edges).
 7. Bots: `rules.ai.invasionSize` sets the orbit fleet; bots build orbital yards when the enemy is reachable only through orbit. `match_run` must show transfers between bodies and a winner (`skills/ai/aiverse-bots-debug` otherwise).
 8. Determinism: same seed -> same checksum; sample-game checksums (`tests/checksums/check.sh`) unchanged when engine code is touched.
