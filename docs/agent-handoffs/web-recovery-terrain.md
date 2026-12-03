@@ -15,3 +15,7 @@ Compiled skirmish Web Release, 22 MB. Chrome desktop and emulated touch both ren
 ## Audio teardown 7eae27166b428db18c75f5355afc91056f58632b
 
 third_party/miniaudio/miniaudio.h observes the original context when its pending resume rejects. third_party/miniaudio/README.md records the local adjustment. Only closed contexts ignore cancellation. Release CMake configuration stopped in platform/cmake/GenerateNotices.cmake because the source digest and embedded notice offset changed. Re-extract the original license, compare the exact bytes and regenerate notices before retrying.
+
+## Notice audit 573558a72ba243521801f898a6b1adeeb34094fb
+
+Recomputed third_party/notices.json for the edited miniaudio source. The exact 2603-byte license moved from byte offset 4105564 to 4105858, SHA-256 2ca19125fe0d68a91a1fe137c3125e954c541709da15506aad859e23f2b2f43f. Verified old source digest, unique byte match and unchanged remainder. platform/cmake/GenerateNotices.cmake passed. The generated 207119-byte engine notice exactly matches the original Web package prefix. Comparing the entire files also found the expected additional game/SDK notices in the packaged game. Next verify Release, browser replay without a user gesture, and Mac quick.
