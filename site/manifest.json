@@ -14,6 +14,12 @@
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
   "webDemos": {
+    "ui-model-view": {
+      "index.data": "06e86a37b37ca0eab19881d3bc50c1fa5ff110299aca67ae1588d6dd047171aa",
+      "index.html": "80fcce4120782e7b6cb7764d8e6a82957fe93cdef32b9d0ddeeb4f285f6b26e5",
+      "index.js": "bb5ded82042bd01890e6619dc7c8647a96099b1e82be3d8a0017480091d5e683",
+      "index.wasm": "d6904be2393325df86e8d1af6829929c9eee5194d64f73734201ec67feb4b6e8"
+    },
     "construction-preview": {
       "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
       "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
