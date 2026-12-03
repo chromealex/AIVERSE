@@ -5,7 +5,14 @@
   "changed_paths": [
     "apps/editor/core/MedicalViewerOps.cpp",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
-    "engine/pack/Volume.h"
+    "engine/pack/Volume.h",
+    "CMakeLists.txt",
+    "engine/pack/Volume.cpp",
+    "engine/pack/VolumeFormat.h",
+    "engine/pack/VolumeWriter.h",
+    "engine/pack/VolumeWriter.cpp",
+    "tests/volume_test.cpp",
+    "docs/volume-fields.md"
   ],
   "traits": {
     "editable": true,
@@ -16,7 +23,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Native block authoring and streaming source committed. Viewer, MCP and verification pending through stage 3.6.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "volume_blocks registered. NOT RUN per stage-wide testing order.",
       "evidence": []
     },
     "handoff": {
