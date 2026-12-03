@@ -268,3 +268,7 @@ f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_mat
 
 ### Linux ARM64 job 144503122844
 Run 47176255401 at fbe4c81e1900bd69d8387c99ffce0d86db990c5a failed during link. Both tests/render/rt_deform_visibility_vulkan.cpp and tests/vivid/vulkan_vertex_override.cpp defined main while CMakeLists.txt links the complete aiverse_runtime object library. engine/platform/linux/PlatformLinux.cpp provides main and requires aiverseMain. Use the same callback as the native runtime-backed forest test. Keep all shaders, skip rules and test assertions intact. Check Clang objects and rerun hosted GCC.
+
+### Runtime callback fix and Windows follow-up
+ba94dfcd7af5ccce091a88284991427c5fdd5cdc changed tests/render/rt_deform_visibility_vulkan.cpp and tests/vivid/vulkan_vertex_override.cpp. Strict Release Clang compilation passed and nm showed aiverseMain(int, char**) with no competing main in each object. Hosted link pending.
+Windows MinGW job 144503122319 found the same GCC 13 optional copy warning in engine/render/TerrainControlMapRhi.h that the far-page path previously had. source.lastChange() returns a const reference. Borrow only a present dirty rectangle from the validated transition and retain existing full/empty semantics. Recheck both affected objects and run the CPU regression.
