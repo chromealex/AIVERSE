@@ -16,3 +16,7 @@ Gallery and closeups under docs/evidence/pr299-views are historical M3 Ultra rea
 
 ### Museum asset integrity
 2469e8c59f37f344f6a9bc04e08d6fb8f44546f4 records docs/evidence/pr299-site-registration.json. Local and hosted CTest metadata matched. A direct comparison failed for index.html because tools/site/web_demos.py versions it. Verify both the raw hash via unversioned_index and exact reapplication of versioned_index, plus unchanged bytes for the other 79 files.
+
+### Pinned site and physical renderer
+b332278b5f48f3de65479a8abef8922e04b1e5e0 records docs/evidence/pr299-site-main.json. Site check passed 119 entries with zero errors. All 80 files matched the pinned browser build after confirming an exact index round trip. Persistent Chrome cold/repeat took 117010/62712 ms under load with 148638891/0 startup bytes. These are local measurements. Native Metal is a separate renderer. Five frames per M3 Ultra camera had median GPU times of 11.592 ms for Hall4 glass, 2.081 for DarkRoom, 21.965 and 14.778 for portraits and close-up, and 6.559 for Corridor lights. No Windows rendering or WebGL compute lighting parity claim.
+8e113b4c523c381f4367610c4c5de6bde8e4ef5a records docs/evidence/pr299-metal-joined.json. docs/evidence/pr299-views/metal-native.txt extracts individual PASS messages from that run's CTest LastTest.log before the standard gate. Includes actual native jitter history, STRATA paired cluster history and residency, focus blur, pooled MDI and GPU ICB. Next combine the Mac quick and focused checks, then audit the full tree.
