@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-03-vivid-medical-motion",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Сравнение движений в Motion Lab",
+  "titleEn": "Compare movements in Motion Lab",
+  "summary": "В Medical SDK 1.1 можно закрепить эталонную позу и сравнить с ней движение по записи.",
+  "summaryEn": "Pin a reference pose in Medical SDK 1.1 and compare it with a recorded movement.",
+  "body": ["Откройте Modeling → Graph → Motion Lab. Выберите сустав и запустите запись. Когда трекер теряет точку, линия траектории прерывается.", "В Sensors видны сдвиг часов и пропуски. В Kinetics можно проверить углы и положение расчётного центра масс."],
+  "bodyEn": ["Open Modeling → Graph → Motion Lab. Select a joint and play the session. Its trail breaks whenever tracking drops out.", "Sensors shows clock offsets and gaps. Kinetics shows angles and the estimated center of mass."],
+  "verified": "На виртуальной записи проверены потеря и восстановление точек, синхронизация и повторное воспроизведение. Кадр получен в Chrome с геометрией из плагина.",
+  "verifiedEn": "Virtual replay covers joint loss, recovery and clock alignment. Captured in Chrome with geometry from the plugin.",
+  "limits": "Учебная модель. Нужны готовые координаты суставов или числовые каналы. Точность и задержка физических устройств не проверены.",
+  "limitsEn": "Educational model. Requires decoded landmarks or numeric channels. Physical accuracy and device latency remain unverified.",
+  "links": [{"label":"Motion Lab","href":"docs/medical-motion.md"}],
+  "media": [{"src":"docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png","caption":"Подъём руки, кадр 40. Адаптация BodyParts3D © The Database Center for Life Science, CC BY 4.0.","captionEn":"Arm elevation, frame 40. Adapted from BodyParts3D © The Database Center for Life Science, CC BY 4.0."}]
+}

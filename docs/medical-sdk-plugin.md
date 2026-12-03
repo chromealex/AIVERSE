@@ -4,7 +4,7 @@
 
 ## Установка в Studio
 
-Откройте проект и выберите **Window → Plugin Manager**. Нужна сборка Studio с менеджером и Python 3.9+ (при необходимости задайте AIVERSE_PYTHON). В [релизе 1.0.0](https://github.com/chromealex/AIVERSE/releases/tag/plugin-medical-sdk-v1.0.0) доступен ZIP для Mac с Apple Silicon. На других платформах менеджер сообщает об отсутствии совместимой сборки.
+Откройте проект и выберите **Window → Plugin Manager**. Нужна сборка Studio с менеджером и Python 3.9+ (при необходимости задайте AIVERSE_PYTHON). В [релизе 1.1.0](https://github.com/chromealex/AIVERSE/releases/tag/plugin-medical-sdk-v1.1.0) доступен ZIP для Mac с Apple Silicon. На других платформах менеджер сообщает об отсутствии совместимой сборки.
 
 - **Download** сохраняет проверенный ZIP в .downloads внутри каталога плагинов. **Install** устанавливает загруженный пакет без сети. **Download and install** выполняет оба шага.
 - **Check for updates** проверяет стабильные GitHub Releases с префиксом plugin-medical-sdk-v и совместимым ABI. **Update** загружает новую версию, проверяет размер, SHA-256, файлы и метаданные, затем заменяет старую. После сбоя между переименованиями повторите проверку обновлений для восстановления.
@@ -19,6 +19,10 @@
 2. Закройте Studio и остановите запущенные процессы MCP. Распакуйте архив в отдельную папку. На Mac запустите install.command или выполните в этой папке `python3 package.py install`. Нужен Python 3.9 или новее. Для установки из исходного репозитория используйте `python3 tools/medical-sdk/package.py install /path/to/MedicalSDK.zip`.
 3. Запустите Studio и откройте нативный проект. В Modeling → Graph появятся Medical Viewer, Anatomy Atlas и 3D Inspector. В Simulation Profiler появятся Scenario Timeline и Time Series. В списке MCP появятся medical_viewer_preview и anatomy_atlas_preview.
 4. Для проверки выполните `python3 package.py status`. Для удаления закройте Studio и MCP, выполните `python3 package.py remove` или запустите remove.command на Mac. Для обновления сначала удалите прежнюю версию. Данные проектов, измерения и каталог .medical сохраняются.
+
+## Motion Lab
+
+В версии 1.1.0 в Modeling → Graph добавлено [окно анализа движения](medical-motion.md). Оно использует установленную копию атласа и общий мост Studio. В базовой поставке движка и в плагине 1.0.0 этого окна нет.
 
 ## Изоляция
 

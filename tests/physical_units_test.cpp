@@ -30,6 +30,8 @@ int main() {
     pair(MetersPerSecond, MillimetersPerSecond, 1000);
     pair(MetersPerSecondSquared, MillimetersPerSecondSquared, 1000);
     pair(Kilohertz, Hertz, 1000);
+    pair(Hertz, BeatsPerMinute, 60);
+    pair(Millivolt, Microvolt, 1000);
     pair(SquareMeter, SquareCentimeter, 10000);
     pair(SquareCentimeter, SquareMillimeter, 100);
     pair(CubicMeter, CubicMillimeter, 1000000000);

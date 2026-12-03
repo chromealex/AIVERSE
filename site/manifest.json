@@ -17,8 +17,9 @@
     {
       "id": "medical-sdk",
       "name": "Medical SDK",
+      "credit": "BodyParts3D © The Database Center for Life Science · CC BY 4.0",
       "catalog": "tools/medical-sdk/catalog.json",
-      "preview": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
+      "preview": "docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
       "platforms": {"darwin-arm64": "macOS · Apple Silicon"}
     }
   ],

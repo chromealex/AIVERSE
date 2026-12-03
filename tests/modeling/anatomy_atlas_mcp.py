@@ -27,6 +27,10 @@ def calls(project, cases):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp)/"fixture"
     shutil.copytree(Path(root)/"tests/checksums/games/triggerlab", project)
+    motion, bad = calls(project, [{"motion": {"render": False}}, {"motion": {"session": {}}}])
+    assert len(motion["frames"]) == 81 and motion["streams"][1]["offsetUs"] == -25000
+    assert "supportN" not in motion["frames"][54] and "supportN" in motion["frames"][59]
+    assert isinstance(bad, str) and "version 1" in bad
     doc = {"version": 1, "language": "ru", "selected": "heart", "hiddenLayers": ["organ"]}
     steps = ["heart", "aorta", "lung.L"]
     intro, posed, passed, invalid, bad_time = calls(project, [

@@ -9,14 +9,14 @@
 namespace aiverse::units {
 
 enum class Dimension { Length, Mass, Time, Angle, Pressure, Temperature, Force,
-                       Speed, Acceleration, Frequency, Area, Volume };
+                       Speed, Acceleration, Frequency, Area, Volume, Voltage, Ratio };
 
 enum class Unit : uint8_t {
     Millimeter, Centimeter, Meter, Gram, Kilogram, Millisecond, Second, Minute,
     Degree, Turn, Pascal, Kilopascal, Celsius, Kelvin, Millinewton, Newton,
     MillimetersPerSecond, MetersPerSecond, MillimetersPerSecondSquared, MetersPerSecondSquared,
     Hertz, Kilohertz, SquareMillimeter, SquareCentimeter, SquareMeter,
-    CubicMillimeter, CubicCentimeter, Milliliter, Liter, CubicMeter, Count
+    CubicMillimeter, CubicCentimeter, Milliliter, Liter, CubicMeter, Microvolt, Millivolt, Ratio, BeatsPerMinute, Count
 };
 
 struct Quantity {
@@ -45,11 +45,13 @@ inline constexpr Definition kDefinitions[] = {
     {"mN", Dimension::Force, 1}, {"N", Dimension::Force, 1000},
     {"mm/s", Dimension::Speed, 1}, {"m/s", Dimension::Speed, 1000},
     {"mm/s2", Dimension::Acceleration, 1}, {"m/s2", Dimension::Acceleration, 1000},
-    {"Hz", Dimension::Frequency, 1}, {"kHz", Dimension::Frequency, 1000},
+    {"Hz", Dimension::Frequency, 60}, {"kHz", Dimension::Frequency, 60000},
     {"mm2", Dimension::Area, 1}, {"cm2", Dimension::Area, 100}, {"m2", Dimension::Area, 1000000},
     {"mm3", Dimension::Volume, 1}, {"cm3", Dimension::Volume, 1000},
     {"mL", Dimension::Volume, 1000}, {"L", Dimension::Volume, 1000000},
-    {"m3", Dimension::Volume, 1000000000}
+    {"m3", Dimension::Volume, 1000000000},
+    {"uV", Dimension::Voltage, 1}, {"mV", Dimension::Voltage, 1000},
+    {"1", Dimension::Ratio, 1}, {"bpm", Dimension::Frequency, 1}
 };
 static_assert(std::size(kDefinitions) == static_cast<unsigned>(Unit::Count));
 static_assert([] {

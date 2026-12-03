@@ -23,7 +23,7 @@ const example = `AITS1
 4100000 393216
 `;
 
-function Trace({channel, times, cursor}: {
+export function Trace({channel, times, cursor}: {
   channel: StudioTimeSeries['channels'][number]; times: number[]; cursor: number;
 }) {
   const data = channel.readings.map(r => r ? Number(r.raw) / 65536 : null);

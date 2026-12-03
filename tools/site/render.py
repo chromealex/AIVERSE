@@ -835,7 +835,8 @@ def plugins_page(plugins, repo, ctx):
             f'<a class="plugin-preview" href="{esc(ctx.media(plugin["preview"]))}">'
             f'<img src="{esc(ctx.media(plugin["preview"]))}" alt="{esc(plugin["name"])}"></a>'
             f'<div class="cat-body"><h2>{esc(plugin["name"])}</h2><p class="cat-summary">{esc(p[pid])}</p>'
-            f'{"".join(actions)}<p class="cat-summary">Python 3.9+ · {esc(p[pid+"-note"])}</p></div></article>')
+            f'{"".join(actions)}<p class="cat-summary">Python 3.9+ · {esc(p[pid+"-note"])}</p>'
+            f'<small class="cat-ver">{esc(plugin.get("credit",""))}</small></div></article>')
     return (f'<section class="dl-hero plugin-hero"><div><p class="eyebrow">{esc(t["navCatalog"])}</p>'
             f'<h1>{esc(t["catNames"]["plugins"])}</h1><p>{esc(p["lead"])}</p></div></section>'
             + catalog_tabs(ctx, 'plugins') + ''.join(cards)

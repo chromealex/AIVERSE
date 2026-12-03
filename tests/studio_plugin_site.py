@@ -22,5 +22,6 @@ for file in languages:
     assert release + "tag/" + tag in page and build["sha256"] in page
     assert "python3 package.py install" in page and "Window → Plugin Manager" in page
     image = page.split('class="plugin-preview" href="')[1].split('"')[0]
+    assert image.endswith("/medical-cutaway.png") and "BodyParts3D" in page
     assert (folder / image).is_file()
 print("PASS localized plugin pages, navigation, preview, release URL and hash:", len(languages))

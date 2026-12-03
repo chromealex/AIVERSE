@@ -69,3 +69,7 @@ the returned lesson stage and score. Use surfaces=true for the offline BodyParts
 pack. Read tools/modeling/assets/NOTICE.md for attribution. Isolate at lod=0
 for detailed measurements. The training reference includes schematic guides. A synthetic XR ray check cannot establish headset readiness.
 See docs/anatomy-atlas.md.
+
+## Motion Lab (optional Medical SDK 1.1)
+
+In Modeling → Graph choose Motion Lab. Call anatomy_atlas_preview with motion:{} for a virtual session. Replay the returned session in motion.session. Set motion.render=false to omit avatar matrices, motion.exportSeries=true for AITS1 instrument channels. Only consume de-identified recordings. Inspect offsetUs, residualUs, missing joints and channel quality. Never substitute zero for an absent force or infer clinical loads. Save raw streams and settings together. See docs/medical-motion.md and tests/modeling/medical_motion.cpp.

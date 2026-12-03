@@ -1,0 +1,7 @@
+2026-12-03 · Apple M3 Ultra, macOS arm64 · isolated Studio debug WKWebView · Medical SDK 1.0.0 → 1.1.0 via local catalog
+Installed ZIP, apps/studio-web/tests/motionLab.tsx: mirror, frame 55 loss, frame 60 recovery, sync, kinetics, calibration, undo/redo, reopen JSON, playback and field gaps.
+PASS {"gap":8,"playbackObservedMs":83,"recordingBytes":50828,"analysis":"Analysis round trip · 114.0 ms"}
+One software observation from Play to first observed range change. No physical device latency measured.
+Playwright Chrome using anatomy_atlas_preview via native MCP and WebGL. Inspected raised arm from front and back, intermediate pose at oblique angle. Residual shoulder crease. Teaching skin is approximate.
+Camera and USB inventory did not identify a usable test instrument. No device acceptance claimed.
+f91baa01caf471a0d9353fa154a49c06fd52a9d8252befec82c88f5ed351b32c  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/motion-v11/MedicalSDK-macOS-arm64.zip

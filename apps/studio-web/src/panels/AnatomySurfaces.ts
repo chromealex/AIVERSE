@@ -38,11 +38,57 @@ const colors:Record<string,string>={
   lung:'cf817c',liver:'863c35',kidney:'993d35',gall:'718352',spleen:'863945',trachea:'efc7a9',
   colon:'bc7963',bowel:'e69982',pancreas:'da9b64',stomach:'cb6c60',bronchi:'a05461'
 };
-function surface(p:Part,mesh:NonNullable<ReturnType<Surfaces['get']>>){
+
+type Mesh=NonNullable<ReturnType<Surfaces['get']>>;
+const smooth=(a:number,b:number,v:number)=>{
+  const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);
+};
+// BP3D1 stores normalized vertices per structure. Map a common rest-space
+// point through either skin transform, irrespective of triangle ownership.
+function bind(m:Mesh,w:number[]){
+  const b=m.bounds;
+  const a=w.map((v,i)=>i<12?v/b[3+Math.floor(i/4)]:v);
+  for(let k=0;k<3;k++)a[12+k]-=a[k]*b[0]+a[4+k]*b[1]+a[8+k]*b[2];
+  return a;
+}
+function shoulderSkin(frame:Frame,meshes:Surfaces){
+  const matrix=(id:string)=>{
+    const m=meshes.get(id),w=frame.parts.find(p=>p.node===id&&p.alpha)?.world;
+    return m&&w?bind(m,w):undefined;
+  };
+  const chest=matrix('torso'),arms=[matrix('arm.R'),matrix('arm.L')];
+  if(!chest)return;
+  return (vertices:Float32Array,j:number,x:number,y:number,z:number)=>{
+    const side=x>0?1:-1,arm=arms[x>0?1:0],r=Math.abs(x);
+    if(!arm||r<.085||y<1.085||y>1.475)return;
+    const elevation=Math.max(0,-side*arm[4]/Math.hypot(arm[4],arm[5],arm[6]));
+    const raised=smooth(.02,.95,elevation);
+    if(!raised)return;
+    const cap=smooth(1.28,1.44,y);
+    const width=.006+.031*smooth(1.155,1.255,y)+.022*cap;
+    const split=.154-.009*cap+.010*smooth(1.22,1.10,y);
+    const w=smooth(split-width,split+width,r);
+    const pull=raised*smooth(1.095,1.192,y)*(1-smooth(1.28,1.365,y));
+    // Lift the clavicle as the arm rises, tapering towards neck and deltoid.
+    const lift=.053*raised*elevation*cap*smooth(.085,.16,r)*(1-smooth(.165,.22,r));
+    const l=(1-w)**(1+4*pull),h=w**(1+4*pull);
+    for(let k=0;k<3;k++){
+      const a=chest[k]*x+chest[4+k]*y+chest[8+k]*z+chest[12+k];
+      const b=arm[k]*x+arm[4+k]*y+arm[8+k]*z+arm[12+k];
+      const fold=chest[k]*side*.145+chest[4+k]*1.337+chest[8+k]*z+chest[12+k];
+      vertices[2*j+k]=a*l+b*h+fold*(1-l-h)+chest[4+k]*lift;
+    }
+  };
+}
+function surface(p:Part,mesh:Mesh,deform?:ReturnType<typeof shoulderSkin>){
   const m=p.world!,{xyz,indices}=mesh;
   const vertices=new Float32Array(xyz.length*2);
   for(let j=0;j<xyz.length;j+=3){
     for(let k=0;k<3;k++)vertices[2*j+k]=m[k]*xyz[j]+m[4+k]*xyz[j+1]+m[8+k]*xyz[j+2]+m[12+k];
+    if(deform){
+      const b=mesh.bounds;
+      deform(vertices,j,b[0]+b[3]*xyz[j],b[1]+b[4]*xyz[j+1],b[2]+b[5]*xyz[j+2]);
+    }
   }
   // Area weighted normals in world space also handle nonuniform muscle scaling.
   for(let i=0;i<indices.length;i+=3){
@@ -63,6 +109,7 @@ function surface(p:Part,mesh:NonNullable<ReturnType<Surfaces['get']>>){
 
 export function present(frame:Frame,items:{id:string;layer:string}[],meshes:Surfaces,mode:ViewMode,isolated:boolean,skin:number[],lod:number):Frame{
   const layers=new Map(items.map(i=>[i.id,i.layer]));
+  const shoulder=isolated?undefined:shoulderSkin(frame,meshes);
   const parts=frame.parts.map(p=>{
     if(!p.alpha)return p;
     const id=p.node,key=id.split('.')[0],layer=layers.get(id)!;
@@ -76,7 +123,7 @@ export function present(frame:Frame,items:{id:string;layer:string}[],meshes:Surf
     if(layer==='skin')for(let i=0;i<3;i++)color[i]=Math.sqrt(skin[i]);
     const windowed=mode==='window'&&!isolated&&layer==='skin'&&(id==='torso'||id==='hips');
     return {...p,alpha:!isolated&&mode==='all'?p.alpha:1,color:color.map(c=>c**2.2),
-      windowed,surface:mesh&&p.world&&(!frame.planes.length||(isolated&&lod===0))?surface(p,mesh):undefined,
+      windowed,surface:mesh&&p.world&&(!frame.planes.length||(isolated&&lod===0))?surface(p,mesh,layer==='skin'&&(key==='arm'||key==='torso'||key==='neck')?shoulder:undefined):undefined,
       gloss:layer==='skin'?.055:layer==='organ'?.21:.105};
   });
   if(!isolated&&!frame.planes.length)joinSkin(parts,meshes,layers);

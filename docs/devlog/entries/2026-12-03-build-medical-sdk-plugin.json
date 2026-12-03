@@ -28,9 +28,9 @@
   ],
   "media": [
     {
-      "src": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
-      "caption": "Атлас открыт из установленного плагина.",
-      "captionEn": "Atlas opened from the installed plugin."
+      "src": "docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
+      "caption": "Анатомическое окно атласа. BodyParts3D © The Database Center for Life Science, CC BY 4.0.",
+      "captionEn": "Atlas cutaway. BodyParts3D © The Database Center for Life Science, CC BY 4.0."
     },
     {
       "src": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
