@@ -279,3 +279,6 @@ b597d28f999a6788b3ab9794ffff8fb2372331f3 records docs/evidence/pr299-route-platf
 
 ### Opt-in Metal validation
 21910a1fd0f7eebcfebabb0eb9c030e1eeeb5668 records docs/evidence/pr299-fixed-metal.json and its log. The nine opt-in tests, including pooled CPU commands, GPU ICB and gallery, passed. Return to the default configuration for the complete Mac quick suite.
+
+### Standard Mac suite
+7df451b9bf7c6ce407509fe3dfb7100e4ad1ee00 records docs/evidence/pr299-fixed-mac.json and .log.txt. Command ./run-tests.sh --quick --build-dir "$B/all-tests" --jobs 8 --ctest-jobs 4 on the integrated source. See recorded skip list. Next recheck the owner cases and merged manifests.
