@@ -1205,6 +1205,14 @@
           "titleEn": "VIVID Creator: appearance editor",
           "textEn": "Character editor in Studio: face blending and sculpting, age, height, wardrobe, makeup, hairstyles, crowd variants and character packages.",
           "date": "2026-11-21"
+        },
+        {
+          "status": "planned",
+          "target": null,
+          "title": "Естественные волосы и брови в VIVID Creator",
+          "titleEn": "Natural hair and eyebrows in VIVID Creator",
+          "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
+          "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
         }
       ],
       "taglineEn": "Digital humans",
