@@ -2588,11 +2588,13 @@
           "date": "2026-11-25"
         },
         {
-          "status": "in-progress",
+          "id": "building-room-route",
+          "status": "done",
+          "date": "2026-12-03",
           "title": "Маршруты между этажами здания",
           "titleEn": "Routes between storeys",
-          "text": "Лифт сохраняет этаж, движение и положение дверей при загрузке. Предстоит пройти непрерывный маршрут по комнатам через лестницы и лифт.",
-          "textEn": "The lift restores its floor, motion and door state on load. A continuous route through rooms, stairs and the lift still needs testing."
+          "text": "Проверен маршрут по трём этажам в обоих направлениях. На среднем этаже нужно пройти из комнаты с лестницей к лифту. Перейти в комнату, с которой нет соединения, нельзя.",
+          "textEn": "A three-storey route works in both directions. The middle floor connects the stairwell to the lift through a passage. The route rejects steps between unconnected rooms."
         },
         {
           "status": "in-progress",

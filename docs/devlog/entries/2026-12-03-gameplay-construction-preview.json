@@ -47,6 +47,6 @@
   ],
   "verified": "Проверены оба размера фундамента, вода и занятые клетки.",
   "verifiedEn": "Both footprint sizes, water and occupied cells were checked.",
-  "limits": "Звук в демо отключён.",
-  "limitsEn": "Audio is disabled in the demo."
+  "limits": "Для демо нужен WebGL 2. В Chrome проверены первый и повторный запуск. В Safari на тестовом Mac браузер отключил WebGL. Звук в демо отключён.",
+  "limitsEn": "WebGL 2 is required. Both first and repeat visits worked in Chrome. Safari disabled WebGL on the Mac used for testing. Audio is off."
 }
