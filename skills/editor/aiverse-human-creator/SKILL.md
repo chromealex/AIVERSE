@@ -141,3 +141,17 @@ For complete fictional portraits use the named entries in apps/studio-web/src/pa
 Use the data for the requested character, preserve locks and the source meshes and landmarks.
 Save the combined face and values with human_look_save and modelGuid. Region labels only organize
 the library. Do not infer an individual's appearance from a region.
+
+### Optional VIVID Heads
+
+Install the folder under project content as described in docs/vivid-creator.md.
+Use the project GUID of VividHeads/Female/clay.gltf with human_look_save, an
+empty version 1 look (values and materials are objects) and this face payload.
+
+```json
+{"version":1,"meshes":["VividHead"],"values":{},"landmarks":[],"identities":{"ama":0.5,"iris":0.5}}
+```
+
+Read back with human_look_get. Keep identities when adjusting features.
+Choose only morph names present on that model, omitting the VIVID_ID_ prefix.
+Use the first portrait's textured file for hair and skin. These are static heads.

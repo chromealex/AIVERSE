@@ -1,0 +1,12 @@
+2026-12-04 · feature/medical_sdk · Apple M3 Ultra · WKWebView and Metal · isolated QA project on KINGSTON
+Built Studio, face shape, appearance, wardrobe, hair fringe, MetaHuman adapter, MCP, medical plugin, patient and Studio session targets.
+Generated two seven-target groups with build_head_library.py and NumPy. Source digests checked by generator.
+ZIP f66ab85b40f8a582e55d2c8d6c529a32ef477fbb7146a650bb153e3db09c6360  VividHeads.zip  95260320 bytes
+unzip -tq passed. tests/vivid/head_library.py validated 43+43 glTF documents and references.
+First native run rejected index-only LOD aliases. Fixed shared spans and added a regression. Corrected opaque cornea, uneven neck rim and long hair framing after inspection. Waited for asset indexing in the harness.
+vivid_face_shape CTest 1/1 passed in 0.42 s. Native Studio exerciseHeads run HeadQA_1796332993139 passed, pipelines=34 pipelineFailures=0.
+Save and load with fixed lighting and idle disabled. 14 neutral portraits, Ama/Iris 50/50, five hairstyles, Kofi without hair geometry. Applied nose, eyelid and lip edits to Leila with waves.
+See docs/devlog/media/2026-12-04-vivid-heads and docs/evidence/vivid-heads. Neutral captures use one skin material and grey eyes.
+No sustained frame-rate claim. Shader warm-up stalls observed during initial runs. Static cropped heads with hair cards. No scan fidelity, body, animation or cross-family blending.
+Local site build with existing demo binaries: 9 languages, 747 pages, 133 entries, 300 media files. Plugin site assertions passed in all 9 languages.
+Devlog neutral portraits are from the earlier successful run HeadQA_1796332862907. Remaining captures come from the final run. The last React camera callback dependency change was made after the host mirror was staged.

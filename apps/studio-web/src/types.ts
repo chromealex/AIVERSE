@@ -423,7 +423,7 @@ export interface HumanPreviewAnimationSettings {pose:string;playing:boolean;face
 export interface HumanStudioLightingSettings {preset:string;rotation:number;gain:number;backdrop:boolean}
 export interface HumanStudioLightingInfo {settings:HumanStudioLightingSettings;presets:{id:string;label:string;sources:number}[]}
 export interface HumanPreset { name: string; look: HumanLook; modelGuid?: string; face?: HumanFaceShape | null }
-export interface HumanFaceShape {version:1;meshes:string[];values:Record<string,number>;landmarks:{from:[number,number,number];to:[number,number,number];radius:number;weight:number}[]}
+export interface HumanFaceShape {version:1;identities?:Record<string,number>;meshes:string[];values:Record<string,number>;landmarks:{from:[number,number,number];to:[number,number,number];radius:number;weight:number}[]}
 export interface HumanLookInfo {face:HumanFaceShape|null;faceSchema:{key:string;label:string;min:number;max:number}[];schema:HumanLookField[];look:HumanLook;preview:StudioFacialPreviewBinding}
 export interface StudioBuildingFunction { id: string; name: string; width: number; height: number; depth: number }
 export type StudioBuildingRoofProfile = 'flat'|'gable'|'shed'|'barrel'|'hip'|'dome'|'terrace'|'pagoda';

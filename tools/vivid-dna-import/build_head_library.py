@@ -1,0 +1,255 @@
+"""Build optional VIVID portrait assets from pinned CC0 MakeHuman data. Requires NumPy."""
+import argparse
+import hashlib
+import json
+import shutil
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+BASE = "makehuman-a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/"
+MODELS = {
+    # id, macro blend, age, outline, jaw, cheek, eye opening, eye fold, nose, lip, skin, brow, iris
+    "Female": [
+        ("ama", (.92,.03,.05), .10, "oval", -.22,.27,.18,.12,.32,.34,"young_african",1,"brown"),
+        ("zuri", (.62,.03,.35), .43, "diamond", -.31,.51,-.12,-.18,-.21,.08,"middleage_african",7,"brownlight"),
+        ("iris", (.02,.06,.92), .04, "invertedtriangular", -.2,.12,.25,.22,-.19,-.27,"young_caucasian",9,"blue"),
+        ("leila", (.12,.27,.61), .29, "rectangular", .3,-.2,.08,-.12,.07,.17,"middleage_caucasian",7,"green"),
+        ("mira", (.32,.33,.35), .03, "round", .26,.16,.32,.21,.19,.22,"young_asian",1,"brown"),
+        ("yuna", (.02,.96,.02), .18, "triangular", -.08,.44,-.22,-.29,-.12,-.13,"middleage_asian",9,"brown"),
+        ("sol", (.23,.14,.63), .52, "square", .4,-.16,-.14,.18,.18,-.1,"old_caucasian",7,"brownlight"),
+    ],
+    "Male": [
+        ("kofi", (.96,.01,.03), .25, "square", .46,.25,-.23,.1,.24,.15,"young_african",7,"brown"),
+        ("dawit", (.7,.02,.28), .60, "rectangular", -.12,.43,.1,-.20,-.14,-.09,"middleage_african",1,"brown"),
+        ("luca", (.02,.03,.95), .06, "diamond", .13,.37,.13,.13,-.21,-.1,"young_caucasian",9,"green"),
+        ("omar", (.24,.14,.62), .5, "oval", .31,-.31,-.24,.05,.27,-.28,"middleage_caucasian",7,"brown"),
+        ("arjun", (.27,.4,.33), .11, "invertedtriangular", -.35,.15,.27,.25,.09,.17,"young_asian",1,"brownlight"),
+        ("ren", (.01,.95,.04), .21, "round", .16,.39,-.18,-.25,-.12,.1,"middleage_asian",9,"brown"),
+        ("mateo", (.12,.21,.67), .68, "triangular", .23,-.3,.14,-.1,-.09,-.27,"old_caucasian",7,"grey"),
+    ],
+}
+HAIR = {"bob":"bob02", "short":"short01", "curls":"afro01", "long":"long01", "waves":"long01"}
+
+
+def obj(text, body=False):
+    pos, uv, triangles = [], [], []
+    group = ""
+    for line in text.splitlines():
+        row = line.split()
+        if not row:
+            continue
+        if row[0] == "v":
+            pos.append(tuple(map(float, row[1:4])))
+        elif row[0] == "vt":
+            uv.append((float(row[1]), 1-float(row[2])))
+        elif row[0] == "g":
+            group = row[1]
+        elif row[0] == "f" and (not body or group == "body"):
+            face = [tuple(int(i)-1 for i in corner.split("/")[:2]) for corner in row[1:]]
+            if body and min(pos[i][1] for i, _ in face) < 5.75:
+                continue
+            for j in range(2, len(face)):
+                triangles.extend([face[0], face[j-1], face[j]])
+    refs, indices = np.unique(np.array(triangles), axis=0, return_inverse=True)
+    return np.array(pos), np.array(uv)[refs[:,1]], refs[:,0], indices.reshape(-1,3)
+
+
+def shape(base, targets, sex, row):
+    _, macro, age, outline, jaw, cheek, opening, fold, nose, lip, *_ = row
+    result = base.copy()
+
+    def add(name, factor):
+        for line in targets[name].splitlines():
+            if not line or line.startswith("#"):
+                continue
+            i, *delta = line.split()
+            result[int(i)] += np.array(delta, dtype=float)*factor
+
+    for stage, amount in [("young", 1-age), ("old", age)]:
+        for label, share in zip(("african", "asian", "caucasian"), macro):
+            add(f"macrodetails/{label}-{sex}-{stage}", share*amount)
+        add(f"macrodetails/universal-{sex}-{stage}-averagemuscle-averageweight", amount)
+    add("head/head-"+outline, .67)
+    for key, strength in [("chin/chin-width", jaw), ("nose/nose-scale-horiz", nose),
+                          ("mouth/mouth-upperlip-volume", lip), ("mouth/mouth-lowerlip-volume", lip)]:
+        add(key+("-incr" if strength > 0 else "-decr"), abs(strength))
+    for side in ("l", "r"):
+        add(f"cheek/{side}-cheek-bones-"+("incr" if cheek>0 else "decr"), abs(cheek))
+        add(f"eyes/{side}-eye-height2-"+("incr" if opening>0 else "decr"), abs(opening))
+        add(f"eyes/{side}-eye-eyefold-"+("up" if fold>0 else "down"), abs(fold))
+    return result
+
+
+def fitted(vertices, text, count):
+    # MHCLO is a barycentric attachment map in MakeHuman's bind space.
+    scale = np.ones((len(vertices), 3))
+    lines = text.splitlines()
+    for line in lines:
+        if line.startswith(("x_scale ", "y_scale ", "z_scale ")):
+            axis = "xyz".index(line[0])
+            _, i, j, unit = line.split()
+            scale[:,axis] = abs(vertices[:,int(i),axis]-vertices[:,int(j),axis])/float(unit)
+    rows = [l.split() for l in lines[lines.index("verts 0")+1:] if l.strip()[:1].isdigit()][:count]
+    if len(rows) != count:
+        raise ValueError("Incomplete attachment")
+    if all(len(r)==1 for r in rows):
+        return vertices[:,np.array(rows, dtype=int).flatten()]
+    a = np.array(rows, dtype=float)
+    return (vertices[:,a[:,:3].astype(int)]*a[None,:,3:6,None]).sum(axis=2)+a[None,:,6:9]*scale[:,None,:]
+
+
+class Geometry:
+    def __init__(self, names):
+        self.data = bytearray()
+        self.accessors, self.views = [], []
+        self.names = names
+
+    def store(self, array, kind="VEC3"):
+        index = len(self.views)
+        binary = np.asarray(array, dtype="<u4" if kind=="SCALAR" else "<f4").tobytes()
+        self.views.append(dict(buffer=0, byteOffset=len(self.data), byteLength=len(binary)))
+        self.data.extend(binary)
+        item = dict(bufferView=index, count=len(array), componentType=5125 if kind=="SCALAR" else 5126, type=kind)
+        if kind=="VEC3":
+            item.update(min=array.min(axis=0).tolist(), max=array.max(axis=0).tolist())
+        self.accessors.append(item)
+        return index
+
+    def mesh(self, xyz, uv, ids, faces):
+        # Compute normals across UV splits, then split only for texture coordinates.
+        aligned = xyz[:,ids,:]
+        a,b,c = (aligned[:,faces[:,k]] for k in range(3))
+        area = np.cross(b-a,c-a)
+        normals = np.zeros_like(xyz)
+        for n in range(len(xyz)):
+            for k in range(3):
+                np.add.at(normals[n], ids[faces[:,k]], area[n])
+        normals = normals[:,ids,:]
+        normals /= np.maximum(np.linalg.norm(normals,axis=2,keepdims=True),1e-12)
+        origin = aligned[0]
+        attrs = dict(POSITION=self.store(origin), NORMAL=self.store(normals[0]), TEXCOORD_0=self.store(uv,"VEC2"))
+        targets = [dict(POSITION=self.store(points-origin), NORMAL=self.store(normal-normals[0]))
+                   for points,normal in zip(aligned,normals)]
+        return dict(attributes=attrs,indices=self.store(faces.flatten(),"SCALAR"),targets=targets)
+
+
+def build(folder, data, assets, sex, recipes):
+    folder.mkdir()
+    base, uv, ids, faces = obj(data["3dobjs/base.obj"], True)
+    names = [row[0] for row in recipes]
+    vertices = np.stack([shape(base, data, sex.lower(), row) for row in recipes])
+    # Align by the eye joints. Keep different head proportions, including cranial height.
+    eyes = vertices[:,[13610,13618]].mean(axis=1)
+    geometry = Geometry(names)
+    def frame(x):
+        return (x-eyes[:,None,:])*.1
+    head = frame(vertices)
+    # End the open neck on one plane, including the partial loops at the cut.
+    edges = np.sort(ids[faces[:,[[0,1],[1,2],[2,0]]]].reshape(-1,2),axis=1)
+    edges, counts = np.unique(edges,axis=0,return_counts=True)
+    rim = np.unique(edges[counts==1])
+    rim = rim[base[rim,1]<6.1]
+    head[:,rim,1] = head[:,rim,1].min(axis=1,keepdims=True)-.002
+    parts = {"Head":geometry.mesh(head, uv, ids, faces)}
+    def attachment(name, path):
+        v, tex, idx, tri = obj(assets.read(path+".obj").decode())
+        points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
+        local = frame(points)
+        if name in ("long", "waves"):
+            # Keep the loose ends in frame for standalone neck-length busts.
+            y = local[:,:,1]
+            y[:] = np.where(y < -.055, -.055-.127*np.tanh((-.055-y)/.127), y)
+        if name == "waves":
+            # Leave the roots fixed and bend the loose lengths below the temples.
+            x, y = local[:,:,0], local[:,:,1]
+            falloff = np.clip((.035-y)/.11, 0, 1)
+            x += .012*falloff*np.sin(68*y+6*x)
+        parts[name] = geometry.mesh(local,tex,idx,tri)
+    attachment("Eyes","eyes/high-poly/high-poly")
+    attachment("Lashes","eyelashes/eyelashes01/eyelashes01")
+    for brow in (1,7,9):
+        attachment(f"Brow{brow}",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}")
+    for key, style in HAIR.items():
+        attachment(key, f"hair/{style}/{style}")
+    (folder/"heads.bin").write_bytes(geometry.data)
+
+    def model(filename, layers):
+        mats, images, prims = [], [], []
+        for part, name, texture in layers:
+            pbr = dict(metallicFactor=0,roughnessFactor=.7)
+            if texture:
+                path = Path(texture).name
+                if not (folder/path).exists():
+                    (folder/path).write_bytes(assets.read(texture))
+                pbr["baseColorTexture"] = {"index":len(images)}
+                images.append(dict(uri=path))
+            else:
+                pbr["baseColorFactor"] = [.38,.38,.38,1]
+            mat = dict(name=name,pbrMetallicRoughness=pbr)
+            if name == "Eyes":
+                # The outer cornea uses a transparent patch in the eye atlas.
+                mat.update(alphaMode="MASK",alphaCutoff=.5)
+            if name in ("Brows","Lashes","Hair"):
+                mat.update(alphaMode="MASK",alphaCutoff=.28,doubleSided=True)
+            prims.append(dict(parts[part],material=len(mats)))
+            mats.append(mat)
+        mesh = dict(name="VividHead",primitives=prims,weights=[0]*len(names),
+                    extras={"targetNames":["VIVID_ID_"+n for n in names]})
+        doc = dict(asset=dict(version="2.0",generator="VIVID Head Library"),scene=0,scenes=[{"nodes":[0]}],
+                   nodes=[dict(name="Head",mesh=0)],meshes=[mesh],materials=mats,
+                   buffers=[dict(uri="heads.bin",byteLength=len(geometry.data))],
+                   bufferViews=geometry.views,accessors=geometry.accessors)
+        if images:
+            doc.update(images=images,textures=[dict(source=i) for i in range(len(images))])
+        (folder/(filename+".gltf")).write_text(json.dumps(doc,separators=(",",":"))+"\n")
+    model("clay",[("Head","Clay",None),("Eyes","Eyes","eyes/materials/grey_eye.png")])
+    for row in recipes:
+        skin, brow, iris = row[-3:]
+        def diffuse(prefix):
+            return next(p for p in assets.namelist() if p.startswith(prefix+"/") and p.endswith(".png") and "normal" not in p)
+        layers = [("Head","Skin",diffuse("skins/"+skin+"_"+sex.lower())),
+                  ("Eyes","Eyes","eyes/materials/"+iris+"_eye.png"),
+                  (f"Brow{brow}","Brows",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}.png"),
+                  ("Lashes","Lashes","eyelashes/eyelashes01/eyelashes01.png")]
+        model(row[0]+"-bare",layers)
+        for key, style in HAIR.items():
+            model(row[0]+"-"+key,layers+[(key,"Hair",diffuse("hair/"+style))])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("assets", type=Path)
+    parser.add_argument("content", type=Path)
+    args = parser.parse_args()
+    for path, expected in [(args.source,"f3b7c08a02a0780db1ca06e1a39e32aa375b469371f89c6d735c84e07ba4c33c"),
+                           (args.assets,"b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107")]:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream,"sha256").hexdigest()!=expected:
+                parser.error("Unexpected asset digest for "+str(path))
+    dest = args.content/"VividHeads"
+    if dest.exists():
+        parser.error("Choose a content folder without an existing VividHeads library")
+    data = {}
+    with tarfile.open(args.source) as archive:
+        for entry in archive:
+            if entry.name.startswith(BASE) and entry.name.endswith((".target","/3dobjs/base.obj")):
+                key = entry.name[len(BASE):].removeprefix("targets/").removesuffix(".target")
+                data[key] = archive.extractfile(entry).read().decode()
+    args.content.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.content.parent) as tmp, zipfile.ZipFile(args.assets) as assets:
+        folder = Path(tmp)/"VividHeads"
+        folder.mkdir()
+        for sex, recipes in MODELS.items():
+            build(folder/sex,data,assets,sex,recipes)
+        shutil.copyfile(Path(__file__).with_name("HEADS-LICENSE.txt"),folder/"LICENSE.txt")
+        folder.rename(dest)
+    print(dest)
+
+
+if __name__ == "__main__":
+    main()

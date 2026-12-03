@@ -25,7 +25,7 @@ export default function HumanPortraitPresets({ h, locked, toggle, live }: {
     if (live) await h.apply(next.face, next.look);
     else h.setStatus('Образ готов — нажмите «Показать»');
   });
-  return <HcCard title="Пресеты внешности" hint="Вымышленные персонажи из разных регионов. Закрепите черты, которые хотите оставить.">
+  return <HcCard title="Черты выбранной модели" hint="Вымышленные персонажи из разных регионов. Закрепите черты, которые хотите оставить.">
     <div className="hc-vsliders">
       <StudioSelect aria-label="Регион персонажа" value={region} onChange={e => setRegion(e.target.value)}>
         {regions.map(r => <option key={r} value={r}>{r}</option>)}

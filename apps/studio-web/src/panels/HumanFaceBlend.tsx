@@ -53,7 +53,7 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
       const parts = focus ? { ...partHandles, [focus]: h } : partHandles;
       const blended = blendFace(focus ? handle : h, reg, schema, FACE_ARCHETYPES, parts);
       const values = mergeFaceRegion(face?.values ?? {}, blended, region);
-      onCommit({ version: 1, meshes, landmarks: face?.landmarks ?? [], values });
+      onCommit({ version: 1, meshes, identities: face?.identities, landmarks: face?.landmarks ?? [], values });
     } catch (e) { setError(String(e)); }
   };
   const top = weights.map((w, i) => ({ w, a: FACE_ARCHETYPES[i] })).sort((a, b) => b.w - a.w).filter(x => x.w > .05).slice(0, 3);

@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 values={"skinGen.seed": 173, "skinGen.amount": .75, "skinGen.tone": .54, "portrait.age": 34, "portrait.lockGray": 1, "hair.gray": .7518,
                         "brows.gray": .05, "beard.gray": .1, "skin.wrinkles": .4,
                         "eyes.scleraDetail": .3, "mouth.wetness": .6})
-    face = dict(version=1, meshes=["Head"], values={"noseTip": .02, "chinWidth": -.08},
+    face = dict(version=1, meshes=["Head"], identities={"iris":.65,"sol":.35}, values={"noseTip": .02, "chinWidth": -.08},
                 landmarks=[dict(radius=.2, weight=1, **{"from":[.5,.5,.8], "to":[.5,.5,.9]})])
     shaped = dict(name="Sculpt", base="Portrait", modelGuid=guid, face=face, values={"body.hipDepth":1.1})
     calls = [("human_look_schema", {}), ("human_look_save", look),

@@ -26,6 +26,40 @@ int main(){try{
   check((control=="chinWidth"?d.x:control=="noseTip"?d.y:d.z)>.0001f,"missing localized face displacement");
   check(m.indices==base.model->indices,"profile changed indices");
  }
+ {
+  auto result=modeling::build(doc);
+  auto& m=*result.model;
+  auto& mesh=m.meshes[0];
+  mesh.morphTargetNames={"VIVID_ID_one","VIVID_ID_two"};
+  for(auto& p:mesh.primitives){
+   p.morphTargets=2;p.morphDeltas.assign(size_t(p.vertexCount)*12,0);
+   for(size_t i=0;i<p.vertexCount;++i){
+    p.morphDeltas[i*6]=.2f;
+    p.morphDeltas[(p.vertexCount+i)*6+1]=.4f;
+   }
+  }
+  auto alias=mesh.primitives.front();
+  alias.morphAliasMesh=0;alias.morphAliasPrimitive=0;alias.morphDeltas.clear();
+  mesh.primitives.push_back(alias);
+  auto identity=shape;identity.values.clear();
+  identity.identities={{"two",.75f},{"one",.25f}};
+  const auto saved=vivid::HumanFaceShape::fromJson(identity.toJson());
+  check(saved.identities==identity.identities,"lost identity weights");
+  const auto before=m.vertices.front().pos;
+  vivid::applyHumanFaceShape(m,saved);
+  auto delta=m.vertices.front().pos-before;
+  check(std::abs(delta.x-.05f)<1e-5f&&std::abs(delta.y-.3f)<1e-5f,"wrong identity blend");
+  auto sculpted=m;
+  auto sculpt=saved;sculpt.values={{"noseTip",.01f},{"lidOpening",.003f}};
+  vivid::applyHumanFaceShape(sculpted,sculpt);
+  check(sculpted.meshes[0].primitives.back().morphDeltas.empty(),"alias got duplicate deltas");
+  for(const auto& bad:{"missing","two"}){
+   identity.identities={{"one",.75f},{bad,std::string(bad)=="missing"?.25f:.5f}};
+   bool failed=false;
+   try{vivid::applyHumanFaceShape(m,identity);}catch(const std::exception&){failed=true;}
+   check(failed&&m.vertices.front().pos.x==before.x+delta.x,"bad identity changed source");
+  }
+ }
  auto photo=modeling::build(doc);shape.values.clear();shape.landmarks={{{1,1,1},{.8f,1,1},.5f,1}};vivid::applyHumanFaceShape(*photo.model,shape);bool moved=false;for(size_t i=0;i<photo.model->vertices.size();++i){auto a=base.model->vertices[i].pos,b=photo.model->vertices[i].pos;check(std::abs(a.z-b.z)<1e-5f,"front-photo landmark invented depth");moved|=std::abs(a.x-b.x)>1e-3f;}check(moved,"photo landmark has no effect");
  shape.landmarks.clear();auto fit=vivid::faceShapeFromScan(*base.model,*edited.model,shape,.4f,1);check(fit.landmarks.size()>=4,"scan correspondences missing");check(vivid::HumanFaceShape::fromJson(fit.toJson()).landmarks.size()==fit.landmarks.size(),"scan output invalid");
  auto bad=shape.toJson();bad.member("values").set("width",Json::number(100.));bool rejected=false;try{vivid::HumanFaceShape::fromJson(bad);}catch(...){rejected=true;}check(rejected,"out of range face edit accepted");

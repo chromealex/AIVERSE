@@ -17,6 +17,7 @@ import HumanPreviewAnimationControls from '../HumanPreviewAnimationControls';
 import HumanStudioLightingControls from '../HumanStudioLightingControls';
 import HumanSculptControls from '../HumanSculptControls';
 import HumanMakeupControls from '../HumanMakeupControls';
+import HumanHeadLibrary from '../HumanHeadLibrary';
 import HumanPortraitPresets from '../HumanPortraitLibrary';
 import HumanSkinGenerator from '../HumanSkinGenerator';
 import HumanHairstyleControls from '../HumanHairstyleControls';
@@ -89,8 +90,9 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const ready = Boolean(pv?.runtimeReady) && bound;
   const refresh = useCallback(() => { void h.refresh().catch(() => {}); }, [h]);
   const frame = useCallback((view: Camera) => {
+    if (h.face?.meshes[0] === 'VividHead') view = 'full';
     setCamera(view); void invoke('studio.humanCamera', { view }).catch(() => {});
-  }, []);
+  }, [h.face?.meshes[0]]);
   const pick = (c: typeof CATEGORIES[number]) => { setCategory(c.id); if (bound) frame(c.camera); };
   // One history for look, face blend, proportions and sculpt; restoring a
   // step re-applies it to the viewport.
@@ -113,7 +115,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     if (handle) {
       let meshes = h.face?.meshes ?? [];
       if (!meshes.length && h.guid) meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
-      if (meshes.length) f = { version: 1, meshes, landmarks: h.face?.landmarks ?? [],
+      if (meshes.length) f = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [],
         values: blendFace(handle, Object.fromEntries(Object.keys(FACE_REGIONS).map(k => [k, 1])), h.info?.faceSchema ?? []) };
     }
     h.edit(look); if (f !== h.face) h.editFace(f);
@@ -144,6 +146,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     switch (category) {
       case 'presets': return <>
         <HcHeader title="Пресеты" hint="Выберите модель персонажа, затем применяйте и смешивайте сохранённые образы."/>
+        <HumanHeadLibrary key={project} h={h} onShow={() => { setAge(null); frame('full'); }}/>
         <HcCard title="Персонаж" hint={bound ? 'Показан во вьюпорте' : 'Выберите модель и нажмите «Показать»'}>
           <AssetReferencePicker value={h.guid} onChange={v => { h.setGuid(v); h.setFace(null); h.setStatus('Загрузите профиль модели'); }}
             kinds={['model']} label="Модель персонажа" disabled={h.busy}/>
@@ -198,7 +201,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
               h.setSaved((await invoke('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
               if (bound) {
                 // Picture for the preset card: face camera, one frame, back.
-                const back = camera; frame('face');
+                const back = camera; frame(h.face?.meshes[0] === 'VividHead' ? 'full' : 'face');
                 await new Promise(r => setTimeout(r, 450));
                 await invoke('studio.humanLookCapture', { name: profileName }).catch(() => {});
                 await new Promise(r => setTimeout(r, 900));
@@ -241,7 +244,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             if (h.info?.face?.meshes.length || !h.guid) return;
             const meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
             if (!meshes.length) throw Error('Не нашёл меш лица: отметьте его в «Лицо → Пропорции и импорт»');
-            const f: HumanFaceShape = { version: 1, meshes, landmarks: h.face?.landmarks ?? [], values: h.face?.values ?? {} };
+            const f: HumanFaceShape = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [], values: h.face?.values ?? {} };
             h.setFace(f); await h.apply(f, h.draft);
           }}/>;
       case 'skin': return <><HcHeader title="Кожа" hint="Тон, текстура и блеск кожи. Изменения применяются, когда вы отпускаете ползунок."/>

@@ -2145,3 +2145,12 @@ HumanFaceShape applies 22 bind-frame controls and sculpt landmarks to the select
 ## VIVID skin generator
 
 HumanAppearance.skinGen fields opt in to seeded pigment, flush, pore and freckle layers on imported skin materials. All look state lives in the existing appearance recipe. The material graph and CPU bake share UV operations and a bounded 192-node layered budget. Seed is an integer from 0 to 65535. Disabled recipes retain the original skin path. The shader and CPU noise implementations may differ numerically across hardware. See [Creator](vivid-creator.md).
+
+### VIVID Heads
+
+[Optional portrait library and setup](vivid-creator.md#базовые-головы-vivid).
+HumanFaceShape v1 accepts an optional identities map of up to eight nonnegative
+weights with sum at most one. The remainder belongs to the rest mesh. Apply to
+a pristine CPU model before sculpting. Named VIVID_ID_ morphs must exist on
+all selected meshes and independently authored LODs. Generated index-only
+LODs and fringe primitives share source vertices.

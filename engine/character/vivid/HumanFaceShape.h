@@ -8,6 +8,9 @@ struct HumanFaceShape {
  std::map<std::string,float> values;
  struct Landmark {render::float3 from,to;float radius=.25f,weight=1;};
  std::vector<Landmark> landmarks;
+ // Named glTF identity targets, blended from the unchanged bind mesh.
+ // The residual weight belongs to the source. Expression channels are separate.
+ std::map<std::string,float> identities;
  static HumanFaceShape fromJson(const Json&);
  Json toJson() const;
  static Json schema();

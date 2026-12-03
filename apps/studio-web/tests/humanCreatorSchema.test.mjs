@@ -179,3 +179,16 @@ test('portrait library keeps sculpt, age, body and model links and respects inde
    assert.throws(()=>blendPortrait(p,look,face,info,[],NaN));
  }
 });
+
+import {headFamilies,headRecipe} from '../src/panels/headLibrary.ts';
+test('head geometry blends stay in one topology and use named targets',()=>{
+ assert.equal(Object.values(headFamilies).flatMap(Object.keys).length,14);
+ const r=headRecipe('Female','iris','ama',.25,'clay');
+ assert.deepEqual(r.face.identities,{iris:.75,ama:.25});
+ assert.deepEqual(r.look.materials,{});
+ assert.equal(r.path,'VividHeads/Female/clay.gltf');
+ assert.deepEqual(headRecipe('Male','ren','ren',.5,'short').face.identities,{ren:1});
+ assert.throws(()=>headRecipe('Male','ren','iris',.5,'short'));
+ assert.throws(()=>headRecipe('Female','iris','ama',NaN,'clay'));
+ assert.equal(headRecipe('Male','luca','ren',.5,'bare').look.materials.Hair,undefined);
+});

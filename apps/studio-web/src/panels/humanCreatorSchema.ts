@@ -89,9 +89,9 @@ export const FACE_ARCHETYPES: FaceArchetype[] = [
   { id: 'soft', label: 'Мягкое', values: { noseBridge: -.01, noseTip: -.006, browForward: -.008, chinWidth: .04, cheekForward: -0.048, lipVolume: 0.042, noseLength: -0.048, chinForward: -0.048, eyeSpacing: 0.03, width: 0.036 } },
   { id: 'long', label: 'Вытянутое', values: { height: 0.12, chinLength: 0.09, noseLength: 0.072, eyeHeight: 0.036, mouthHeight: -0.036, width: -0.048 } }];
 export const FACE_REGIONS: Record<string, string[]> = {
-  'Нос': ['noseWidth', 'noseLength', 'noseForward', 'noseBridge', 'noseTip'],
-  'Глаза': ['eyeSpacing', 'eyeHeight'],
-  'Рот': ['mouthWidth', 'mouthHeight', 'lipVolume'],
+  'Нос': ['noseWidth', 'noseLength', 'noseForward', 'noseBridge', 'noseTip', 'nostrilWidth'],
+  'Глаза': ['eyeSpacing', 'eyeHeight', 'lidOpening', 'socketDepth'],
+  'Рот': ['mouthWidth', 'mouthHeight', 'lipVolume', 'upperLip', 'lowerLip'],
   'Челюсть': ['jawWidth', 'chinLength', 'chinForward', 'chinWidth'],
   'Брови': ['browHeight', 'browForward', 'forehead'],
   'Скулы и овал': ['cheekWidth', 'cheekForward', 'width', 'height', 'earWidth']};
