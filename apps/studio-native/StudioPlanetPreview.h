@@ -7,6 +7,7 @@
 #include "engine/view/game/GameTerrainRender.h"
 #include "apps/studio-native/StudioModelPicking.h"
 #include <optional>
+#include "engine/bake/StaticSurface.h"
 #include <array>
 #include <map>
 #include <set>
@@ -18,6 +19,24 @@ struct StudioPlanetPreview {
     int faceSize=0;
     float radius=0,extent=0;
     render::MeshBuilder mesh;
+    int bakeSegments = 0;
+    std::vector<bool> reversed;
+    bake::StaticSurface bakeSurface() const {
+        bake::StaticSurface s;
+        s.id="planet/"+bodyId;
+        s.mesh=mesh;
+        s.uv2.reserve(mesh.vertexCount());
+        // Six continuous charts. Leave a gutter between neighbouring cube faces.
+        for(int face=0;face<6;++face)for(int y=0;y<bakeSegments;++y)for(int x=0;x<bakeSegments;++x)
+            for(int corner=0;corner<4;++corner){
+                const size_t quad=(face*bakeSegments+y)*bakeSegments+x;
+                const int c=reversed[quad]?(4-corner)%4:corner;
+                const float u=float(x+(c==1||c==2))/bakeSegments,v=float(y+(c>=2))/bakeSegments;
+                const auto st=render::planetLightmapTransform(face);
+                s.uv2.push_back({(face%3+u)*st.x/3.f+st.z,(face/3+v)*st.y/2.f+st.w});
+            }
+        return s;
+    }
     std::vector<StudioDocumentProxy> markers;
     std::map<std::string,Json> placements;
     std::map<std::string,render::mat4> modelFrames;
@@ -85,6 +104,7 @@ struct StudioPlanetPreview {
         // A cube seam can reverse the parameter direction. Uniformly spaced
         // face vertices still coincide there when the preview is decimated.
         const int segments=std::min(side,budget);
+        out.bakeSegments=segments;
         const auto point=[&](int face,float x,float y){
             const auto dir=f3(cube.dirFromFace(face,fixed(x),fixed(y)));
             return dir*(out.radius+height(body,face,x,y,baseGrid));
@@ -98,6 +118,7 @@ struct StudioPlanetPreview {
             const float xx=float((sx+1)*n)/segments,yy=float((sy+1)*n)/segments;
             std::array<render::float3,4> p{point(f,x,y),point(f,xx,y),point(f,xx,yy),point(f,x,yy)};
             auto normal=render::cross(p[1]-p[0],p[2]-p[0]);
+            out.reversed.push_back(render::dot(normal,p[0])<0);
             if(render::dot(normal,p[0])<0){std::swap(p[1],p[3]);normal=normal*-1.f;}
             const auto slope=detail && render::dot(normal,normal)>1e-12f ?
                 render::normalize(normal)-render::normalize(p[0]+p[1]+p[2]+p[3]) : render::float3{};

@@ -93,10 +93,8 @@ dynamicGI. Прямое освещение и постобработка ост�
 
 ## Проверка и ограничения
 
-Все сборки и временные каталоги компилятора для этой работы лежат на KINGSTON:
-`/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120`.
 Зарегистрированные проверки запускаются командой
-`./run-tests.sh --no-build --build-dir <root>/build --filter '^lighting_'` после сборки
+`./run-tests.sh --no-build --build-dir "$BUILD_DIR" --filter '^lighting_'` после сборки
 нужных целей. Включите `AIVERSE_BUILD_HDR_TESTS`, `AIVERSE_BUILD_RENDERBENCH`,
 `AIVERSE_BUILD_TESTS`; `AIVERSE_VULKAN` дополнительно собирает тесты компиляции SPIR-V.
 
@@ -158,7 +156,7 @@ GPU, проходят аналитические пиксельные тесты
 ## Воспроизводимые замеры Release
 
 `tools/renderbench/lighting_release_acceptance.py --binary <arm64-renderbench>
---scene <GI-scene.json> --output <каталог-артефактов-на-KINGSTON>` записывает
+--scene <GI-scene.json> --output <каталог-результатов>` записывает
 последовательность ВЫКЛ/ВКЛ/ВЫКЛ: 30 кадров прогрева и 120 замеряемых, камера и поза
 фиксированы. Запись кадра на CPU, кадр CPU и выполнение на GPU выводятся отдельно от
 загрузки и сходимости GI. Отчёты не-Release, не-arm64 и неполные отклоняются; темп окна

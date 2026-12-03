@@ -33,7 +33,7 @@ Agents add entries themselves, in their own branch, in the same change as the fe
   "branch": "feature/…",
   "commit": "short SHA or null",
   "media": [{ "src": "docs/devlog/media/<id>/01.jpg", "caption": "What the frame shows" }],
-  "links": [{ "title": "Handoff", "href": "docs/handoff/…" }],
+  "links": [{ "title": "Light baking", "href": "docs/lightbake.md" }],
   "author": "agent or area id"
 }
 ```

@@ -2,6 +2,7 @@
 // 1x1 footprint) built with MeshBuilder and turned into Models, one node per part.
 #include "GameView.h"
 #include "GameShapeModels.h"
+#include "engine/render/LightmapUv.h"
 
 #include <cmath>
 #include <map>
@@ -133,6 +134,8 @@ std::vector<std::pair<std::string, std::unique_ptr<Model>>> buildRtsShapeModels(
 
 void GameView::buildShapes(gfx::Device& dev) {
     for (auto& [shape, model] : buildRtsShapeModels()) {
+        std::string bytes;
+        if (read_ && read_(lightmapSidecar(model->path),bytes)) applyLightmapUvs(*model,bytes);
         uploadModel(dev,*model,false,true,resources_.retainPickingGeometry());
         resources_.replace(dev,"shape:" + shape,std::move(model),
             [this](const render::Model* previous) {

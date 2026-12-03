@@ -2402,8 +2402,7 @@ bash tools/verify-texture-rhi.sh --editor --jobs 4
 
 ### Stage 10BA — macOS native focused verification PASS (2026-11-19)
 
-**Actual user-executed evidence** from Mac Studio, isolated worktree
-`/Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819`,
+**Actual user-executed evidence** from Mac Studio, isolated worktree,
 after pulling `feature/texture-rhi-unification` (source fix checkpoint
 `79e8c04fc10074fc5c8723cbe47d77113d9025ba`):
 
@@ -2469,7 +2468,6 @@ from **all default CTest registration**. CMake option
 Opt in on a Mac with a working Metal GPU:
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 bash tools/verify-texture-rhi.sh --editor --metal --jobs 4
 cat build/texture-rhi/verify-logs/metal-gpu.log
@@ -2529,7 +2527,6 @@ Since the GPU target already built on the Mac, it can be executed
 without repeating all focused source builds:
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/verify-texture-rhi.sh
 ctest --test-dir build/texture-rhi --verbose --output-on-failure \
@@ -2615,7 +2612,6 @@ not inferred from total CTest time.
 For a focused rerun in the isolated Mac Studio worktree:
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
@@ -2747,7 +2743,6 @@ Texture3D fragment shader and 3D/array/cube readback (1/1 CTest
 PASS in 1.14 s), but this is not a PASS for the new feedback test.
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
@@ -2831,7 +2826,6 @@ and `3ca4b1cf872bab4a06d533aa75c4052d036ea41b`.
 fixture without this physical atlas test.
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
@@ -2931,7 +2925,6 @@ The confirmed Stage 10BL Metal GPU PASS (1/1, 1.62 seconds)
 does not cover these new lines. In the isolated macOS worktree:
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-rhi -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_TEXTURE_METAL_GPU_TESTS=ON
 cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
@@ -3018,7 +3011,6 @@ sampling test has **NOT YET been compiled/run on macOS**.
 
 Run after pulling the feature branch:
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
@@ -3164,7 +3156,6 @@ In the **isolated** Mac Studio worktree, not the primary
 AIVERSE checkout (which has an unrelated unfinished rebase), use:
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 # Do not modify the already-green build/texture-rhi CMake cache.
@@ -3216,7 +3207,6 @@ For a **fail-fast** rerun on the isolated Mac Studio worktree:
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-icb-gpu \
@@ -3312,7 +3302,6 @@ production and PR #21 Draft.
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-renderer-graph-icb \
@@ -3466,7 +3455,6 @@ Use a fresh build directory to preserve the last green CMake caches:
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-graph-vt-icb \
@@ -3641,7 +3629,6 @@ this feature works on the current branch.
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-graph-vt-seam \
@@ -3700,7 +3687,6 @@ failure. Repeat **fail-fast** in the isolated test directory:
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-graph-vt-seam \
@@ -3874,7 +3860,6 @@ Run fail-fast in the isolated Mac Studio texture worktree
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-vt-bilinear-gpu \
@@ -3973,7 +3958,6 @@ options/caches remain unchanged):
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 
@@ -4101,7 +4085,6 @@ compile, portable test and native GPU test in one go):
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash tools/texture-rhi-final-verify.sh --jobs 4
@@ -4163,7 +4146,6 @@ local syntax preflight, then invoke the whole suite:
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/texture-rhi-final-verify.sh
@@ -4213,7 +4195,6 @@ or creating local branches:
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/texture-rhi-final-verify.sh
@@ -4261,7 +4242,6 @@ build, CPU CTest, 7 native Metal GPU tests, and a complete
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/texture-rhi-final-verify.sh
@@ -4366,7 +4346,6 @@ from CTest's prior false-positive 1/1 Passed.
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/texture-rhi-final-verify.sh
@@ -4477,7 +4456,6 @@ until release gating is explicitly resolved.
 **Reproduction at the verified source revision:**
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/texture-rhi-final-verify.sh
@@ -4574,7 +4552,6 @@ framebuffer probe, or new post-change GitHub CI PASS.
 
 ```bash
 set -euo pipefail
-cd /Users/aleksandrfeer/Projects/AIVERSE-texture-verify-20261119-150819
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash -n tools/verify-texture-rhi.sh
@@ -4615,7 +4592,7 @@ This isolates canonical shader sampling. It does not certify indexed
 Renderer3D/ICB integration, physical mip-chain filtering, nonuniform
 anisotropic quality, streaming stress, other backends or performance.
 Use the existing `AIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON` option
-and a Debug build on `/Volumes/KINGSTON/AIVERSE-builds/`; run via
+and a Debug build; run via
 `run-tests.sh --no-build --build-dir <external-build> --filter '^metal_vt_bilinear_gpu$'`.
 Exact results and code SHA are recorded in the stage handoff.
 
@@ -4644,11 +4621,11 @@ The final verifier accepts a clean main/feature checkout, an optional
 `--expected-ref` revision and an explicit absolute `--build-root` (or
 `AIVERSE_TEXTURE_FINAL_BUILD_ROOT`). Safe/GPU builds, logs, temporary files
 and the Clang module cache live beneath this root; both caches are Debug.
-On the owner's Mac use a directory under `/Volumes/KINGSTON/AIVERSE-builds/`:
+Set BUILD_ROOT to the directory for this build.
 
 ```sh
 bash tools/texture-rhi-final-verify.sh --expected-ref HEAD \
-  --build-root /Volumes/KINGSTON/AIVERSE-builds/texture-final --full-engine --jobs 8
+  --build-root "$BUILD_ROOT" --full-engine --jobs 8
 ```
 
 The focused CI workflow now also triggers on texture changes merged to main.

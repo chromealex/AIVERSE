@@ -41,7 +41,12 @@ existing fence/idle contract. Studio currently previews terrain/document proxies
 Animated benchmark poses wait for convergence; that is not realtime gameplay
 performance. Opaque snapshots do not model transparency or shader displacement.
 
-Build and store all artifacts on KINGSTON. Use the existing Metal lighting tests
+For static GI, use lightbake_get, lightbake_set, lightbake_bake and lightbake_status.
+Enable directional for normal-mapped models and followDaylight for global scaling
+outside subtractive mode. Capture fixed cutouts with bake::StaticSurface. For
+Unity-compatible full HDR exports, map each renderer as described in docs/lightbake.md.
+
+Follow the project build and testing contract. Use the existing Metal lighting tests
 and `tools/renderbench/lighting_release_acceptance.py` for fixed-camera Release
 arm64 OFF/ON/OFF measurement. Separate load/convergence from submitted CPU/GPU
 frames; background builds invalidate isolated performance claims. Experimental

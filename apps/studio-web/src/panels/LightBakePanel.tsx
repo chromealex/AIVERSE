@@ -125,6 +125,10 @@ export default function LightBakePanel({scope}:{scope?:StudioGraphDocumentScope}
             min={Math.min(min,Number(state.settings[key]))} max={Math.max(max,Number(state.settings[key]))} step={step}
             disabled={busy} onChange={e=>change(key,e.target.valueAsNumber)}/><output htmlFor={'bake-'+key}>{String(values[key])}</output></div>
         </StudioField>)}
+        <StudioCheckbox label="Scale outdoor bake with daylight" checked={Boolean(values.followDaylight)}
+          disabled={busy || values.mode==='subtractive'} onChange={e=>change('followDaylight',e.target.checked)}/>
+        <StudioCheckbox label="Directional lightmaps and highlights" checked={Boolean(values.directional)} disabled={busy}
+          onChange={e=>change('directional',e.target.checked)}/>
         <StudioCheckbox label="Denoise lightmaps" checked={Boolean(values.denoise)} disabled={busy}
           onChange={e=>change('denoise',e.target.checked)}/>
         <details><summary>Advanced sampling</summary>{advanced.map(([key,label,min,max,step])=><StudioField key={key} label={label} htmlFor={'bake-'+key}>

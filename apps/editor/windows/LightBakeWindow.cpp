@@ -22,6 +22,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/BakedLighting.h"
 #include "../core/LightBakeCapture.h"
+#include "engine/view/game/GameShapeModels.h"
 
 namespace aiverse::editor {
 
@@ -87,6 +88,8 @@ public:
         changed |= ImGui::SliderInt("Сэмплов", &s.samples, 4, 1024, "%d", ImGuiSliderFlags_Logarithmic);
         changed |= ImGui::SliderInt("Отскоков", &s.bounces, 0, 6);
         changed |= ImGui::SliderFloat("AO, дистанция", &s.aoDistance, 0, 5, "%.2f");
+        changed |= ImGui::Checkbox("Менять яркость запекания вслед за небом", &s.followDaylight);
+        changed |= ImGui::Checkbox("Направленные карты и блики", &s.directional);
         changed |= ImGui::Checkbox("Шумоподавление", &s.denoise);
         changed |= ImGui::SliderFloat("Шаг световых проб", &s.probeSpacing, 0, 8, "%.1f");
         ui::help("Пробы освещают движущиеся объекты (юниты); 0 — без проб.");
@@ -179,11 +182,13 @@ private:
 
     void finishCapture(Editor& ed) {
         ed.renderer().setModelCapture({});
+        input_.buildShapes = game::buildRtsShapeModels;
         bake::markStaticNodes(input_, firstFrame_);
         const auto& grid = ed.editGrid();
         const auto& doc = ed.doc();
         captureBakeEnvironment(input_, ed.renderer().lighting, doc.data.extra["lights"], doc.data.w, doc.data.h,
             [&](float x, float z) { return ed.view().heightAt(grid, x, z); });
+        captureBakeMaterials(input_, doc.data, ed.ws().project.rulesJson, ed.ws().project.manifest);
         state_ = kBaking;
         thread_ = std::thread([this] { run(); });
     }

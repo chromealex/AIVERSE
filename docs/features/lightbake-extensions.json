@@ -1,0 +1,354 @@
+{
+  "schema": 1,
+  "id": "lightbake-extensions",
+  "owner": "lighting",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/LightBakeCapture.h",
+    "apps/editor/core/LightBakeOps.cpp",
+    "apps/editor/windows/LightBakeWindow.cpp",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioPlanetPreview.h",
+    "apps/studio-native/StudioScene.cpp",
+    "apps/studio-native/StudioScene.h",
+    "apps/studio-native/tests/StudioMetalLightingTests.mm",
+    "apps/studio-native/tests/StudioTerrainGeometryTests.cpp",
+    "apps/studio-web/README.md",
+    "apps/studio-web/src/panels/LightBakePanel.tsx",
+    "demos/material-showcase/README.md",
+    "demos/museum/README.md",
+    "demos/museum/packages/museum-range-weapons/README.md",
+    "demos/prisma-compositor/README.md",
+    "demos/selection-voices/README.md",
+    "docs/LumaWeaveMobileHybridAoGameClientAcceptance.md",
+    "docs/LumaWeaveMobileHybridAoIntegrationGate.md",
+    "docs/LumaWeaveMobileHybridAoNativeOpaque.md",
+    "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-extensions-initial.md",
+    "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-public-docs-2026-12-03.md",
+    "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+    "docs/agents/feature-policy.json",
+    "docs/camera-system.md",
+    "docs/de/engine-import.md",
+    "docs/de/overview.md",
+    "docs/devlog/README.md",
+    "docs/devlog/entries/2026-11-21-nereid-turbidity.json",
+    "docs/devlog/entries/2026-11-21-prisma-dof-foreground-bleed.json",
+    "docs/devlog/entries/2026-11-22-gameplay-one-host.json",
+    "docs/devlog/entries/2026-11-22-studio-windows.json",
+    "docs/devlog/entries/2026-11-23-motionweave-ada-cmu-walk.json",
+    "docs/devlog/entries/2026-11-23-motionweave-ada-natural-walk.json",
+    "docs/devlog/entries/2026-11-23-motionweave-ada.json",
+    "docs/devlog/entries/2026-11-24-spectrafx-fire-smoke-plume.json",
+    "docs/devlog/entries/2026-11-24-spectrafx-fire-smoke.json",
+    "docs/devlog/entries/2026-11-24-spectrafx-layered-fire-smoke.json",
+    "docs/devlog/entries/2026-11-24-spectrafx-studio.json",
+    "docs/devlog/entries/2026-11-27-impostor-mask-authoring.json",
+    "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
+    "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
+    "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json",
+    "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+    "docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
+    "docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
+    "docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+    "docs/devlog/systems.json",
+    "docs/dynamic-gi.md",
+    "docs/editor-windows.md",
+    "docs/en/prisma.md",
+    "docs/engine-import.md",
+    "docs/es/engine-import.md",
+    "docs/es/overview.md",
+    "docs/evidence/lightbake-extensions-20261203.json",
+    "docs/evidence/lightbake-extensions-20261203.log.txt",
+    "docs/evidence/lightbake-footer-20261203.json",
+    "docs/evidence/lightbake-footer-20261203.log.txt",
+    "docs/evidence/lightbake-integration-20261203.json",
+    "docs/evidence/lightbake-integration-20261203.log.txt",
+    "docs/evidence/lightbake-planets-20261203.json",
+    "docs/evidence/lightbake-planets-20261203.log.txt",
+    "docs/features/lightbake-extensions.json",
+    "docs/fr/engine-import.md",
+    "docs/fr/overview.md",
+    "docs/game-format.md",
+    "docs/genre-mechanics-roadmap.md",
+    "docs/ja/engine-import.md",
+    "docs/ja/overview.md",
+    "docs/kingston-integrated.md",
+    "docs/ko/engine-import.md",
+    "docs/ko/overview.md",
+    "docs/large-worlds.md",
+    "docs/lightbake.md",
+    "docs/lighting-acceptance-2026-11-20.md",
+    "docs/luma-native-lighting.md",
+    "docs/motionweave.md",
+    "docs/nereid/ARCHITECTURE.md",
+    "docs/nereid/legacy-water-migration.md",
+    "docs/nereid/ocean-lod.md",
+    "docs/no-genre-split-audit.md",
+    "docs/overview.md",
+    "docs/physis.md",
+    "docs/prisma.md",
+    "docs/progression.md",
+    "docs/pt-BR/engine-import.md",
+    "docs/pt-BR/overview.md",
+    "docs/region-entity-ledger.md",
+    "docs/ru/camera-system.md",
+    "docs/ru/dynamic-gi.md",
+    "docs/ru/editor-windows.md",
+    "docs/ru/engine-import.md",
+    "docs/ru/game-format.md",
+    "docs/ru/lightbake.md",
+    "docs/ru/motionweave.md",
+    "docs/ru/nereid/ARCHITECTURE.md",
+    "docs/ru/overview.md",
+    "docs/ru/physis.md",
+    "docs/ru/prisma.md",
+    "docs/ru/spectrafx.md",
+    "docs/ru/strata.md",
+    "docs/ru/terrain/TERRAWEAVE.md",
+    "docs/spectrafx.md",
+    "docs/sponza-full.md",
+    "docs/strata.md",
+    "docs/studio-light-entities.md",
+    "docs/taa-stability.md",
+    "docs/terrain/TERRAWEAVE.md",
+    "docs/terrain/alpha-coverage-mips.md",
+    "docs/terrain/editor-lod-comparison-2026-11-21.md",
+    "docs/terrain/qa-2026-11-19-mac-ctest-triage.md",
+    "docs/terrain/qa-2026-11-22-terra-next.md",
+    "docs/terrain/soil-physics-audit-2026-11-21.md",
+    "docs/testing.md",
+    "docs/texture-rhi.md",
+    "docs/unity-animation.md",
+    "docs/vivid.md",
+    "docs/zh-CN/engine-import.md",
+    "docs/zh-CN/overview.md",
+    "engine/bake/BakeScene.cpp",
+    "engine/bake/BakeScene.h",
+    "engine/bake/Baker.cpp",
+    "engine/bake/BakerInternal.h",
+    "engine/bake/CapturedBake.cpp",
+    "engine/bake/CapturedBake.h",
+    "engine/bake/LightmapData.cpp",
+    "engine/bake/LightmapData.h",
+    "engine/bake/LightmapWrite.cpp",
+    "engine/bake/SceneBuilder.h",
+    "engine/bake/StaticSurface.h",
+    "engine/render/BakedLighting.h",
+    "engine/render/BakedShaders.h",
+    "engine/render/LightmapUv.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3DBaked.cpp",
+    "engine/view/game/GamePlanetRender.cpp",
+    "engine/view/game/GamePlanetRender.h",
+    "engine/view/game/GamePlanetShaders.h",
+    "engine/view/game/GameShapes.cpp",
+    "examples/world/building-caverns-web/README.md",
+    "examples/world/terraweave_native/README.md",
+    "site/_layout.html",
+    "site/de/devlog.html",
+    "site/de/index.html",
+    "site/devlog.html",
+    "site/es/devlog.html",
+    "site/es/index.html",
+    "site/fr/devlog.html",
+    "site/fr/index.html",
+    "site/index.html",
+    "site/ja/devlog.html",
+    "site/ja/index.html",
+    "site/ko/devlog.html",
+    "site/ko/index.html",
+    "site/pt-BR/devlog.html",
+    "site/pt-BR/index.html",
+    "site/ru/devlog.html",
+    "site/ru/index.html",
+    "site/zh-CN/devlog.html",
+    "site/zh-CN/index.html",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/bake/bake_tests.cpp",
+    "tests/bake/metal_variants.mm",
+    "tests/site_brandbook.py",
+    "tools/importers/unity_project/editor/AiverseLightmapExport.cs",
+    "tools/site/build.py",
+    "tools/site/render.py",
+    "tools/substance/README.md",
+    "tools/vivid-dna-import/README.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Opt-in static surfaces, terrain and model bounce, directional atlas, daylight scaling and compatible Unity colour data tested. Planet UV layout and shader variants checked separately. External project and live globe images remain follow-up validation.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "tests/bake/bake_tests.cpp",
+        "apps/studio-native/tests/StudioTerrainGeometryTests.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing offline scene, BVH, model draw, atlas and probe bindings remain the only lighting path.",
+      "evidence": [
+        "engine/bake/Baker.cpp",
+        "engine/render/Renderer3DBaked.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Compiled and exercised optional static surfaces, directional storage and daylight controls.",
+      "evidence": [
+        "engine/bake/StaticSurface.h",
+        "engine/bake/BakeScene.h",
+        "tests/bake/bake_tests.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Updated the existing lighting skill with the bake and external export workflow.",
+      "evidence": [
+        "skills/visuals/aiverse-lighting/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Built registry and native settings mutation, undo, redo, save and reopen passed. GPU job exercised separately by Studio.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "apps/editor/core/LightBakeOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native Studio Metal bake and display toggling passed, including directional metadata and receiver counts. Web controls exercised separately with a test bridge.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "apps/studio-native/tests/StudioMetalLightingTests.mm"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Checked both controls, Apply payload and subtractive disabling in the web panel. Legacy ImGui was syntax checked only.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "apps/studio-web/src/panels/LightBakePanel.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Loader tests cover new direction data, daylight references, Unity bindings and missing optional settings.",
+      "evidence": [
+        "engine/bake/LightmapData.cpp",
+        "engine/bake/LightmapWrite.cpp",
+        "tests/bake/bake_tests.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes, ports or graph asset changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Measured atlas storage and one-thread CPU cost with both settings. Indirect map pixel storage doubles only when direction data is requested. No frame-rate claim.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "engine/bake/Baker.cpp",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac Metal Studio GPU and 48 shader variants passed. Desktop GLSL and ES 300 linked in 96 combinations. Other device execution not claimed.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "tests/bake/metal_variants.mm"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new runtime dependency. Optional exporter uses Unity editor APIs. Metal compiler test is Apple host only.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/importers/unity_project/editor/AiverseLightmapExport.cs"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Offline renderer feature with no simulation state or headless authority.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Native Studio Scene clean export with both bake states at 1280 by 720. The fixed camera shows the ground, a static receiver and a moving receiver.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+        "docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+        "docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Final merged-tree Mac quick passed. 587 passed, 6 skipped, 0 failed. Focused replay includes 178 bake checks, 48 shader variants, planet geometry and nine-language footer tests.",
+      "evidence": [
+        "docs/evidence/lightbake-footer-20261203.json",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Recorded implementation head, results, compatibility and follow-up.",
+      "evidence": [
+        "docs/agent-handoffs/lightbake-extensions-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-planet-runtime-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-site-integration-2026-12-03.md",
+        "docs/agent-handoffs/lightbake-footer-main-2026-12-03.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guides and public output verified in the generated site.",
+      "evidence": [
+        "docs/ru/lightbake.md",
+        "docs/lightbake.md",
+        "tools/site/build.py"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual entry and actual before/after images are included. Nine-language site built and checked before deployment. All 720 pages with navigation link to brand guidelines only from the footer.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+        "tests/site_brandbook.py",
+        "tools/site/build.py"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [
+      "lightbake_get",
+      "lightbake_set",
+      "lightbake_bake",
+      "lightbake_status"
+    ],
+    "studio_panels": [
+      "lightbake"
+    ],
+    "studio_methods": [
+      "studio.lightBakeJob",
+      "studio.lightBakeDisplay"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/lightbake-footer-20261203.json"
+  ]
+}

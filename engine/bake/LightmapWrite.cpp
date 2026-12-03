@@ -34,6 +34,8 @@ bool saveLightmapData(const std::string& folder, const LightmapData& d, const Wr
     Json j = Json::object();
     j.set("version", Json::number(int64_t(1)));
     j.set("hash", Json::string(hex64(d.hash)));
+    j.set("referenceDaylight", Json::number(double(d.referenceDaylight),7));
+    j.set("directional", Json::fromBool(d.directional));
     j.set("mode", Json::string(bakedModeName(d.mode)));
     j.set("rgbmRange", Json::number(double(d.rgbmRange), 4));
     j.set("intensity", Json::number(double(d.intensity), 4));

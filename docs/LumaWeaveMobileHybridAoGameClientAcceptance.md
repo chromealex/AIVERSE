@@ -22,7 +22,7 @@ GitHub source changes only. The new fixture and diagnostics have not been compil
 
 Run on the existing isolated Mac worktree/build:
 ```bash
-bash tools/lumaweave-scene-host-verify.sh /Volumes/KINGSTON/AIVERSE-builds/lumaweave-isolated
+bash tools/lumaweave-scene-host-verify.sh "$BUILD_DIR"
 ```
 
 ## Follow-up — no phantom sprite surface in a 3D view

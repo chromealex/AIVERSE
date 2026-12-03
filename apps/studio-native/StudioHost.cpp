@@ -6,6 +6,7 @@
 #include "StudioPlacementGhost.h"
 #include "StudioModelingPreview.h"
 #include "apps/editor/core/LightBakeOps.h"
+#include "apps/editor/core/LightBakeCapture.h"
 #include "apps/editor/core/GeometryOps.h"
 #include "StudioDocumentIds.h"
 #include "engine/view/game/GameLights.h"
@@ -1563,6 +1564,7 @@ void StudioHost::tickLightBake() {
             auto input=onScene([&]{return preview_->prepareLightBake(current?*mapSnapshot_:ws.map,ws.project.dir,ws.project.rules,
                 current?*rulesSnapshot_:ws.project.rulesJson,float(ws.project.rules.levelHeight.toDouble()));});
             if(!input)return;
+            editor::captureBakeMaterials(*input,ws.map.data,ws.project.rulesJson,ws.project.manifest);
             input->settings=pendingBake_->settings;input->folder=pendingBake_->folder;
             input->force=pendingBake_->force;input->oldHash=pendingBake_->oldHash;
             bakeJob_.start(std::move(*input),
@@ -1630,7 +1632,6 @@ Json StudioHost::lightBakeJob(const Json& params,const Json& settings) {
         if (bakeFiles_) throw std::runtime_error("A light bake is already running");
         if (relative.empty()) throw std::runtime_error("Save the active map before baking");
         if (game_ && game_->state().getBool("active")) throw std::runtime_error("Stop the play-test before baking");
-        if(ws.map.data.planet())throw std::runtime_error("Lightmap capture requires a planar map");
         ensureScene();
         bake::CapturedBake input;
         input.folder=bake::bakeFolderFor(relative);

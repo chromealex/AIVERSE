@@ -20,12 +20,7 @@
       "captionEn": "Ada in stance: the pelvis shifts toward the supporting leg while the arms follow the step."
     }
   ],
-  "links": [
-    {
-      "title": "MotionWeave handoff",
-      "href": "docs/agent-handoffs/animation-walk-generator-2026-11-23.md"
-    }
-  ],
+  "links": [],
   "author": "motionweave",
   "titleEn": "Ada walk: weight shift and softer step",
   "summaryEn": "Ada’s walk now shifts weight sideways, moves the swing foot in a softer arc, and adds delayed arm swing with slight elbow bend.",

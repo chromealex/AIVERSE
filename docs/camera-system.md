@@ -1,5 +1,4 @@
 # AIVERSE LENS — genre-independent ECS cameras and multi-camera capture
-Updated: 2026-11-21. Current integration: `main`; P2 work on `feature/aiv20261121_lens_p2`.
 
 View camera bodies (overhead, follow, chase, first person), the ECS rig modes that share their math and the named
 presets: [camera-behaviors.md](camera-behaviors.md).
@@ -25,9 +24,7 @@ boundary and use confirmed GPU-idle shutdown.
 The integration compiles on macOS Debug. The native Metal fixture compares
 primary/prepared replay pixels, verifies a distinct secondary-camera image and
 checks that replay preserves the source epoch. Fault fixtures exercise private
-GPU allocation failures and topology retry. Exact executed commands, commits,
-results and logs are maintained in
-[the native validation handoff](agent-handoffs/lens-native-validation-2026-11-20.md).
+GPU allocation failures and topology retry.
 Run the native acceptance with `AIVERSE_LENS_METAL_VALIDATE=1`; without it,
 `lens_metal_frame` explicitly skips rather than claiming GPU validation.
 
@@ -36,7 +33,7 @@ Legacy material-paint and field-visual caches are host providers outside that
 transaction. The ordinary noncapture host path is preserved. Vulkan/GLES
 runtime parity, broad genre acceptance and camera-count performance stress
 must be verified on their target platforms before making those claims.
-LENS P2 (2026-11-21, branch `feature/aiv20261121_lens_p2`) adds: a physical
+LENS P2 (2026-11-21) adds: a physical
 lens that drives per-camera PRISMA manual exposure and defocus
 (`CameraLensPhysics.h`, `CameraLensComponent::driveExposure/driveDepthOfField`),
 cinematic rails with centripetal Catmull-Rom, closed loops, constant speed and
@@ -45,9 +42,8 @@ frame sequences from RGBA16F targets (`CameraExr.h`, `CameraHdrFrameRecorder`).
 The `lens`, `rail` and `shake` blocks are part of cameras.json. Exposure is
 relative to the default lens (f/2.8, 1/60 s, ISO 100), because AIVERSE scenes
 are not photometrically calibrated. Video encoding, stereo/OpenXR runtime
-integration and physical bokeh remain roadmap items. Status and tests:
-[LENS P2 handoff](agent-handoffs/lens-p2-2026-11-21.md).
-LENS P3 (2026-11-22, branch `feature/aiv20261121_lens_p3`) closes the view
+integration and physical bokeh remain roadmap items.
+LENS P3 (2026-11-22) closes the view
 layer on the GPU: model **visibility layers** (`ModelDraw::layers`, GeometryScene
 instance `"layers"`, `Renderer3D::setVisibilityMask` applied from
 `CameraComponent::visibilityMask` by `CameraRenderPipeline` and hosts), **own PRISMA
@@ -60,7 +56,6 @@ eyes from `makeStereoCameraViews` and from runtime-style `makeXrCameraViews` dat
 all checked on Metal. Layer masks apply to model draws only (meshes, sprites, terrain
 and particles ignore them); HLOD scenes reject non-default layers. No OpenXR runtime
 is linked: swapchain import, frame submission and reprojection stay with an XR host.
-Status: [LENS P3 handoff](agent-handoffs/lens-p3-2026-11-22.md).
 
 Cube captures share one sun shadow map: `makeCubemapCameraViews(..., shadowRadius=40)`
 marks every face with the same light-frustum box around the capture point
@@ -68,11 +63,7 @@ marks every face with the same light-frustum box around the capture point
 applies it with `Renderer3D::setShadowBounds` and restores the host's previous bounds
 (`shadowBoundsState/restoreShadowBounds`). Without it each face fitted its own map and
 shadows broke at the face seams of the panorama. `shadowRadius=0` keeps the old
-per-face fit. [Handoff](agent-handoffs/lens-cube-shadows-2026-11-22.md).
-
-The sections below retain the original design and staged implementation
-history. Their older “planned / NOT RUN” labels describe those checkpoints;
-use the dated validation handoff for the current tested status.
+per-face fit.
 
 ## Cameras in HTML5 Studio
 
@@ -122,7 +113,6 @@ CameraFrameRecorder from a native host and inspect the real output.
 
 ## Stage 4–5 implementation (2026-11-19)
 
-The reusable core has now been committed in the feature branch (NOT hardware-validated):
 
 - `engine/render/CameraRenderScheduler.h`: ECS entity-driven scheduling with priorities, dependency DAG, duplicate-output and cycle diagnostics; `EveryFrame`, `EveryNFrames`, `FixedRate`, `OnDirty`, `Manual`. The highest-priority screen camera is last, after offscreen cameras. Full-screen cameras without a viewport or overlay stack are suppressed; viewport/overlay cameras are composited by `CameraCompositor` (split-screen, picture-in-picture).
 - `engine/render/RenderTargetPool.h`: on-demand RGBA8/RGBA16F and depth attachment allocation by asset key; lazy resize; completion-token deferred retirement; unknown completion retains targets until confirmed GPU-idle teardown.
@@ -221,14 +211,3 @@ For per-camera PostFX, retain a distinct `PostProcess` instance per Entity and c
 - **TinyEXR (optional P2)** for saving linear HDR image captures when no existing format writer suffices.
 - **FFmpeg (optional external tooling)** for video export, not embedded in render graph nor required in runtime.
 - Avoid GLM/BGFX replacement: AIVERSE already has math and platform RHI; mixing redundant matrix/texture ownership is a liability.
-
-## 7. Tests / release criteria (planned, NOT RUN)
-- C++/mock GPU: generation-safe handles, registry lifecycle, scheduling priorities, DAG cycle rejection, target resize, missing target, clears, invalid dimensions, manual capture and visibility masks.
-- Real Metal, GL, Vulkan: render two distinct cameras into two RTs and screen in same frame, verify distinct pixels/view transforms and depth, texture orientation, alpha/compositing, resizing/recreation, no read-while-write hazards.
-- Temporal: camera A/B alternating with distinct pose/time and post-processing history; cut/resize/reset; no history contamination.
-- Stress: 16/64/256 offscreen cameras with 1/5/15/60 Hz budgets; VRAM bound and observed GPU completion; no implicit per-camera per-frame full-scene upload.
-- Genre parity: RTS, FPS, voxel and editor scenes with no dependency from `engine` to `modules/*`.
-- Mac Metal validation is required before advertising P0 as production-ready.
-
-## 8. Handoff protocol
-Every bounded implementation stage must have code commit(s), then a separate dated handoff commit on this branch, with current head, affected paths, actual executed tests and outcomes, compatibility and next action. Do not merge to `main` until build/CTest, GPU and editor acceptance gates are validated. Respect `AGENTS.md`, editor and Metal batching handoffs.

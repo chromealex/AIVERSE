@@ -1,0 +1,11 @@
+{
+  "sha": "fca2b9d683feff199fcbb6d5584a2ce4843bdea7",
+  "argv": [
+    "sh",
+    "-ec",
+    "\"$BAKE_BUILD/aiverse_bake_tests\" && \"$BAKE_BUILD/aiverse_bake_metal_variants\" && \"$BAKE_BUILD/apps/studio-native/aiverse_studio_terrain_tests\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lightbake-planets-20261203.log.txt",
+  "sha256": "bf452385c0335e2168231ec1975def33356a7780695c609b6c917555427fe74f"
+}

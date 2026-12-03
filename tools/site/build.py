@@ -176,6 +176,8 @@ def check_entry(path, systems):
         if not (m.get('caption') or '').strip():
             errors.append(f'{p}: {src}: caption is required')
     for link in e.get('links') or []:
+        if _INTERNAL_NOTE.search(str(link)):
+            errors.append(f'{path.name}: link to internal notes')
         href = link.get('href', '') if isinstance(link, dict) else ''
         if not href.startswith('https://'):
             f = repo_file(href)
@@ -429,7 +431,7 @@ def check_releases():
     return errors
 
 
-from render import (Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
+from render import (public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
                     systems_html, core_html, fill_tokens, SITE_LANGS)
 
@@ -439,6 +441,8 @@ DOCS_MANIFEST = SITE / 'docs.json'
 
 def cmd_check(_args):
     entries, errors = check()
+    _, doc_errors = check_docs()
+    errors += doc_errors
     for err in errors:
         print('error:', err)
     print(f'{len(entries)} entries, {len(errors)} errors')
@@ -486,6 +490,16 @@ def cmd_add(args):
     return 0
 
 
+# Public guides and their translations must be portable between checkouts.
+_LOCAL_PATH = re.compile(r'\bKINGSTON\b|/Volumes/[^/\s]+/|/Users/[\w.-]+/|/private/tmp/')
+
+
+_INTERNAL_NOTE = re.compile(
+    r'AGENTS\.md|`agent-(?!link\b)[a-z0-9_-]+`|(?:owner|владелец):\s*agent-|agent[-_]handoffs?|docs/handoffs?/|handoff\.md|handoff protocol|протокол handoff|'
+    r'каждый ограниченный этап|every bounded implementation stage|do not merge (?:to|into) .?main',
+    re.I)
+
+
 def check_docs():
     errors = []
     manifest = json.loads(DOCS_MANIFEST.read_text(encoding='utf-8'))
@@ -498,6 +512,24 @@ def check_docs():
             f = repo_file(pg.get('source'))
             if f is None or not f.is_file():
                 errors.append(f'site/docs.json: source not found: {pg.get("source")!r}')
+                continue
+            sources = [f]
+            if pg['source'].startswith('docs/'):
+                sources.extend(ROOT / 'docs' / lang / pg['source'][5:] for lang in LANGS)
+            for source in sources:
+                if source.is_file():
+                    text = source.read_text(encoding='utf-8')
+                    markers = re.findall(r'<!-- internal:(start|end) -->', text)
+                    if markers != ['start', 'end'] * (len(markers) // 2):
+                        errors.append(f'{source.relative_to(ROOT)}: unbalanced internal notes')
+                    for line, value in enumerate(public_doc_text(text).splitlines(), 1):
+                        if _INTERNAL_NOTE.search(value):
+                            errors.append(f'{source.relative_to(ROOT)}:{line}: internal instructions in public docs')
+                        if _LOCAL_PATH.search(value):
+                            errors.append(f'{source.relative_to(ROOT)}:{line}: use a portable path in public docs')
+    for home in [SITE / 'index.html', *(SITE / lang / 'index.html' for lang in LANGS)]:
+        if home.is_file() and _INTERNAL_NOTE.search(home.read_text(encoding='utf-8')):
+            errors.append(f'{home.relative_to(ROOT)}: internal instructions on the home page')
     return manifest, errors
 
 
@@ -590,6 +622,9 @@ def cmd_build(args):
                    'next': (rel_data.get('next') or {}).get('version', '')}
         d = out if lang == ROOT_LANG else out / lang
         d.mkdir(parents=True, exist_ok=True)
+        # Keep contributor workflow metadata in the source log only.
+        loc_entries = [{k: v for k, v in entry.items() if k not in ('author', 'branch')}
+                       for entry in localized_entries(entries, ctx)]
         guide, other = ('RU', 'EN') if lang == 'ru' else ('EN', 'RU')
         brand_content = brand.replace('{{guideLang}}', guide).replace('{{otherLang}}', other)
         brand_content = brand_content.replace('{{otherTitle}}', 'English' if other == 'EN' else 'Русский')
@@ -597,7 +632,6 @@ def cmd_build(args):
             layout, ctx, 'brand.html', T['brandTitle'] + ' — AIVERSE', T['brandLead'],
             fill_tokens(brand_content, ctx, 'brand.html')), encoding='utf-8')
         pages += 1
-        loc_entries = localized_entries(entries, ctx)
         # static pages per language: site/<page>.html (English, the root) and site/<lang>/<page>.html
         for name in ('index.html', 'devlog.html'):
             f = d / name
@@ -728,6 +762,11 @@ def cmd_build(args):
         data = {'generated': generated, 'lang': lang, 'repo': manifest['repo'], 'systems': public,
                 'entries': loc_entries}
         (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+        # Check the final output too. Templates and localized data bypass Markdown.
+        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json']:
+            content = page.read_text(encoding='utf-8')
+            if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
+                sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
         pages += 6
     (out / '.nojekyll').write_text('', encoding='utf-8')
     # English moved from en/ to the site root: old en/<page> links redirect to the same page.

@@ -1,0 +1,5 @@
+# Public documentation · 2026-12-03
+Code 13846204176e70252769e274d5b72686880ff499, base c0156c85f6106521fe5fbff13e177669135f18a3.
+Paths: tools/site/build.py, tools/site/render.py, site home pages, docs guides and translations, docs/devlog entries, systems and media, example and tool READMEs. Exact tracked list: git diff --name-only c0156c85f 138462041.
+Python 3.10 could not parse the existing renderer. Python 3.12 tools/site/build.py check: 110 entries, 0 errors. The published museum script did not match the pinned build. Using the matching verified demo via --demo-root, build: 9 languages, 720 pages, 228 media. Scanned 833 HTML and search/devlog JSON files for private paths, agent instructions, report links and marker leaks. The first scan identified nine home pages. After editing, the repeat scan found none. git diff --cached --check passed.
+Public page IDs and MCP actions retained. Internal notes excluded before Markdown, TOC and search conversion. No release or publication. Next: finish LightBake runtime checks and review the complete merged tree before release.

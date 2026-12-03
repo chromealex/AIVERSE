@@ -95,9 +95,7 @@ is a separate stage.
 
 ## Verification and limits
 
-All builds and compiler TMPDIR for this work live on KINGSTON, under
-`/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120`.
-Run registered checks with `./run-tests.sh --no-build --build-dir <root>/build
+Run registered checks with `./run-tests.sh --no-build --build-dir "$BUILD_DIR"
 --filter '^lighting_'` after building the selected targets. Enable
 `AIVERSE_BUILD_HDR_TESTS`, `AIVERSE_BUILD_RENDERBENCH`, `AIVERSE_BUILD_TESTS`;
 `AIVERSE_VULKAN` additionally builds real SPIR-V compilation tests.
@@ -155,7 +153,7 @@ not enable experimental ICB by default or imply whole-engine ICB performance.
 
 ## Reproducible Release timing
 `tools/renderbench/lighting_release_acceptance.py --binary <arm64-renderbench>
---scene <GI-scene.json> --output <KINGSTON-artifact-directory>` records an
+--scene <GI-scene.json> --output <output-directory>` records an
 OFF/ON/OFF sequence with 30 warmup and 120 measured frames, fixed camera/pose.
 CPU encode, CPU frame and GPU execution are reported separately from loading and
 GI convergence. It rejects non-Release/non-arm64/incomplete reports; window

@@ -1,0 +1,11 @@
+{
+  "sha": "1ae1ccd639079a8c511862bdc5532ddf11aea1fc",
+  "argv": [
+    "sh",
+    "-ec",
+    "\"$BAKE_BUILD/aiverse_bake_tests\" && \"$BAKE_BUILD/aiverse_bake_metal_variants\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lightbake-extensions-20261203.log.txt",
+  "sha256": "82d27b2b439fb74175f380daf46319ef77a6e6ce85c99278c848dabf7e0f0368"
+}
