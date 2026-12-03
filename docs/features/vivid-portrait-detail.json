@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "vivid-portrait-detail",
+  "owner": "vivid",
+  "changed_paths": [
+    "engine/character/vivid/HumanAppearance.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending material and load checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_look_schema",
+      "human_look_save",
+      "human_look_get"
+    ],
+    "studio_panels": [
+      "human_creator"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad"
+    ]
+  },
+  "test_reports": []
+}

@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-portrait-detail", "status": "in-progress", "date": "2026-12-04",
+          "title": "Детализация портретов VIVID", "titleEn": "VIVID portrait detail",
+          "text": "Сохранить структуру прядей, настроить кожу и радужку и сократить паузы при первой загрузке.",
+          "textEn": "Retain hair texture, tune skin and iris optics and reduce cold load stalls."
+        },
+        {
           "id": "vivid-actors", "status": "done", "date": "2026-12-04",
           "title": "Персонажи VIVID в полный рост", "titleEn": "Full-body VIVID characters",
           "text": "Соединить портреты с анимированным телом, одеждой и материалами глаз, кожи и волос.",
