@@ -1,0 +1,11 @@
+{
+  "sha": "9856a0da48446f35fac7ca7c7be3a32c2bb2bb4e",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -o pipefail\n./run-tests.sh --quick --build-dir \"$B/all-tests\" --jobs 8 --ctest-jobs 4 >\"$B/joinedgate299.log\" 2>&1 || { grep -E 'error:|Failed|FAILED|Exception:' \"$B/joinedgate299.log\" | tail -20; tail -20 \"$B/joinedgate299.log\"; exit 1; }\nhead -1 \"$B/joinedgate299.log\"\ngrep -E 'Test +#[0-9]+: |tests passed|Test time|\\(Skipped\\)|^PASS ' \"$B/joinedgate299.log\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr299-mac-joined.log.txt",
+  "sha256": "3d2d97cd0c0cd7ab64a421c9f5bbb863c94e14a59e5d77d8a51c20c519f9f28d"
+}
