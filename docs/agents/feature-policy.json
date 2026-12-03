@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "features": {
+    "anima": {"requires": ["measure"], "roadmap": {"system": "vivid", "id": "anima"}, "api_paths": ["tools/modeling/Anatomy.h"]},
+    "anima-rig": {"requires": ["anima"], "roadmap": {"system": "vivid", "id": "anima-rig"}, "api_paths": ["tools/modeling/AnatomyRig.h"]},
+    "vital": {"requires": ["anima-rig", "time-series"], "roadmap": {"system": "vivid", "id": "vital"}, "api_paths": ["tools/modeling/Vital.h"]},
+    "atlas": {"requires": ["vital", "section"], "roadmap": {"system": "vivid", "id": "atlas"}, "api_paths": ["tools/modeling/AnatomyAtlas.h"]},
     "volume": {"requires": ["coordinate-frames"], "roadmap": {"system": "physics", "id": "volume"}, "api_paths": ["engine/pack/Volume.h"]},
     "volume-renderer": {"requires": ["volume"], "roadmap": {"system": "physics", "id": "volume-renderer"}, "api_paths": ["tools/modeling/VolumeRenderer.h"]},
     "medical-import": {"requires": ["volume"], "roadmap": {"system": "physics", "id": "medical-import"}, "api_paths": ["tools/modeling/MedicalImport.h"]},
