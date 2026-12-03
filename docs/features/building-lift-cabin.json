@@ -120,7 +120,7 @@
       "status": "pass",
       "note": "Round trip, geometry, door motion, rollback, replica, Chrome and site checks passed.",
       "evidence": [
-        "docs/evidence/lift-cabin-20261203.json"
+        "docs/evidence/visual-merged-20261203.json"
       ]
     },
     "handoff": {
@@ -158,6 +158,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/lift-cabin-20261203.json"
+    "docs/evidence/visual-merged-20261203.json"
   ]
 }

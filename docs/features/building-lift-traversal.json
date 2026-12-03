@@ -87,7 +87,7 @@
       "status": "pass",
       "note": "Uses native movement and collision queries without graphics.",
       "evidence": [
-        "docs/evidence/lift-traversal-20261203.json"
+        "docs/evidence/visual-merged-20261203.json"
       ]
     },
     "examples": {
@@ -101,7 +101,7 @@
       "status": "pass",
       "note": "Native checkpoint, loopback and round trip passed.",
       "evidence": [
-        "docs/evidence/lift-traversal-20261203.json"
+        "docs/evidence/visual-merged-20261203.json"
       ]
     },
     "handoff": {
@@ -131,6 +131,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/lift-traversal-20261203.json"
+    "docs/evidence/visual-merged-20261203.json"
   ]
 }
