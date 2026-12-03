@@ -130,7 +130,8 @@
       "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials.",
       "evidence": [
         "tests/coordinate_frames_test.cpp",
-        "docs/evidence/inspector-mac.log.txt"
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/clinical-workspace-docs.log.txt"
       ]
     },
     "handoff": {
@@ -164,6 +165,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/inspector-mac.json"
+    "docs/evidence/clinical-workspace-docs.json"
   ]
 }

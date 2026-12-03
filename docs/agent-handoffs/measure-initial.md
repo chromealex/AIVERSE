@@ -19,9 +19,20 @@ Eight focused CTests passed. All 320 Studio web tests, typecheck, build, site,
 skill and registry checks passed. Python Studio suite ran 55 with one skip.
 Mac WKWebView exercised demo creation, motion, readback and history. GPU boundary
 error at most 0.5 px at t=0 and t=1. See docs/evidence/inspector-wkwebview.txt. Initial touching controls fixed,
-minimum 8 px verified across seven widths. Proposed themes remain unselected.
+minimum 8 px verified across seven widths. Clinical Workspace subsequently approved.
 
 Limits include edge-based distances, stable triangle ordering for anchors,
 transparent draw order, WebGL2 requirement and bounded section complexity.
 No Windows/Linux or merged-tree Mac quick run. No main integration.
 Next planned feature is 2.1 CHECKPOINT. Before main run the merged-tree quick gate.
+
+## Design decision · 2026-12-03
+
+feature/medical_sdk at 41f11174f63db24b629e8ec475dde4751a57f791.
+Clinical Workspace is mandatory for Medical SDK windows. Reference and scope in
+docs/medical-sdk-windows.md, docs/design/medical-clinical-workspace.png,
+docs/medical-sdk-plan.md, docs/agents/contracts/studio-contract.md and
+docs/handoff/studio-html5/model-inspector.md. Documentation checks and Studio
+contracts passed with one skip, see docs/evidence/clinical-workspace-docs.json.
+Previous executable test results remain in docs/evidence/inspector-mac.json.
+No code changes. Apply the scoped palette when implementing the SDK window profile.

@@ -1,0 +1,10 @@
+112 entries, 0 errors
+................................................s......
+----------------------------------------------------------------------
+Ran 55 tests in 0.064s
+
+OK (skipped=1)
+Original 8 CTests and 320 web tests verified by prior report digest. Only documentation changed since 0e52feff547e99a3952ff1bae97c8402c749daca
+Checked standard, spacing and reference links in docs/medical-sdk-windows.md
+Checked standard, spacing and reference links in docs/medical-sdk-plan.md
+Checked standard, spacing and reference links in docs/agents/contracts/studio-contract.md

@@ -129,7 +129,8 @@
       "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS.",
       "evidence": [
         "tests/physical_units_test.cpp",
-        "docs/evidence/inspector-mac.log.txt"
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/clinical-workspace-docs.log.txt"
       ]
     },
     "handoff": {
@@ -163,6 +164,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/inspector-mac.json"
+    "docs/evidence/clinical-workspace-docs.json"
   ]
 }

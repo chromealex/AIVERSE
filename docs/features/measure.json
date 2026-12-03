@@ -22,13 +22,17 @@
     "docs/agent-handoffs/measure-initial.md",
     "docs/agent-handoffs/section-initial.md",
     "docs/agent-handoffs/xray-initial.md",
+    "docs/agents/contracts/studio-contract.md",
     "docs/agents/feature-policy.json",
+    "docs/design/medical-clinical-workspace.png",
     "docs/devlog/entries/2026-12-03-physics-inspector.json",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect-spacing.png",
     "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
     "docs/devlog/systems.json",
+    "docs/evidence/clinical-workspace-docs.json",
+    "docs/evidence/clinical-workspace-docs.log.txt",
     "docs/evidence/inspector-mac.json",
     "docs/evidence/inspector-mac.log.txt",
     "docs/evidence/inspector-wkwebview.txt",
@@ -184,7 +188,8 @@
         "tests/modeling/inspector.cpp",
         "tests/modeling/inspector_mcp.py",
         "apps/studio-web/tests/modelInspectorGPU.ts",
-        "docs/evidence/inspector-mac.log.txt"
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/clinical-workspace-docs.log.txt"
       ]
     },
     "handoff": {
@@ -231,6 +236,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/inspector-mac.json"
+    "docs/evidence/clinical-workspace-docs.json"
   ]
 }
