@@ -1,8 +1,8 @@
-import '../ui/MedicalFields.css';
+import { ClinicalWorkspace } from '../ui/ClinicalWorkspace';
 import { useEffect, useState } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import type { StudioTimeSeries } from '../types';
-import { StudioAlert, StudioBadge, StudioButton, StudioInput, StudioSection, StudioTextarea } from '../ui';
+import { StudioAlert, StudioBadge, StudioButton, StudioInput, StudioTextarea } from '../ui';
 
 const example = `AITS1
 @ Height camera mm 0 500000
@@ -50,6 +50,7 @@ function Trace({channel, times, cursor}: {
 }
 
 export function TimeSeriesView({projectPath}: {projectPath:string}) {
+  const [originLabel,setOriginLabel] = useState('AITS1');
   const [source,setSource] = useState('');
   const [data,setData] = useState<StudioTimeSeries>();
   const [cursor,setCursor] = useState(0);
@@ -83,13 +84,15 @@ export function TimeSeriesView({projectPath}: {projectPath:string}) {
           !Array.isArray(next.channels) || !next.channels.length ||
           next.channels.some(c => !Array.isArray(c.readings) || c.readings.length !== next.timeUs.length))
         throw new Error('Incomplete time series response.');
+      setOriginLabel(recording===example ? 'Synthetic example' : 'AITS1 recording');
       setCursor(0); setData(next); setSource(next.recording);
     } catch (e) {
       setError((e instanceof Error ? e.message : String(e)) + (data ? ' Previous recording retained.' : ''));
     } finally { setPending(false); }
   }
-  return <StudioSection title="Time series">
-    <div className="medical-fields">
+  return <ClinicalWorkspace title="Time series" source={originLabel} inspectorLabel="recording"
+    notice={error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+    inspector={<div className="series-import">
       <small>Paste an AITS1 recording or open a synthetic two-clock example. Gaps stay blank.</small>
       <div className="simulation-profiler-actions">
         <StudioButton disabled={!connected || pending} onClick={()=>void load(example)}>Load example</StudioButton>
@@ -98,23 +101,26 @@ export function TimeSeriesView({projectPath}: {projectPath:string}) {
       </div>
       <StudioTextarea rows={3} maxLength={65536} disabled={pending} aria-label="AITS1 recording" placeholder="AITS1" value={source}
         onChange={e=>setSource(e.target.value)}/>
-      {error && <StudioAlert tone="danger">{error}</StudioAlert>}
-      {data && <>
-        <div className="simulation-profiler-actions">
+      {data&&<>
+        <details><summary>Export recording</summary>
+          <StudioTextarea aria-label="Canonical AITS1 export" readOnly rows={5} value={data.recording} onFocus={e=>e.target.select()}/>
+        </details>
+      </>}
+    </div>}
+    timeline={data&&<>
           <StudioButton disabled={pending || data.timeUs.length < 2} onClick={()=>{
             if (!playing && cursor === data.timeUs.length-1) setCursor(0);
             setPlaying(!playing);
           }}>{playing ? 'Pause' : 'Play'}</StudioButton>
           <StudioButton disabled={pending} onClick={()=>{setPlaying(false); setCursor(0);}}>Rewind</StudioButton>
           <StudioBadge>{data.timeUs[cursor]} µs</StudioBadge>
-        </div>
         <StudioInput type="range" aria-label="Session time" min={0} max={data.timeUs.length-1} value={cursor}
           onChange={e=>{setPlaying(false);setCursor(Number(e.target.value));}}/>
-        {data.channels.map(channel=><Trace key={channel.id} channel={channel} times={data.timeUs} cursor={cursor}/>)}
-        <details><summary>Export recording</summary>
-          <StudioTextarea aria-label="Canonical AITS1 export" readOnly rows={5} value={data.recording} onFocus={e=>e.target.select()}/>
-        </details>
-      </>}
-    </div>
-  </StudioSection>;
+    </>}>
+    {data ? data.channels.map(channel=><Trace key={channel.id} channel={channel} times={data.timeUs} cursor={cursor}/>) :
+      <div className="medical-fields">
+        <strong>No recording loaded</strong>
+        <small>Open the recording controls to import channels or load the two-clock example.</small>
+      </div>}
+  </ClinicalWorkspace>;
 }

@@ -4,9 +4,9 @@ import {camera,pick,renderer} from './inspectorView';
 import type {Anchor,Frame,Settings,Vec} from './inspectorView';
 import type {GraphObject} from './nativeGraphAdapters';
 import './Inspector.css';
-import '../ui/MedicalFields.css';
+import {ClinicalWorkspace} from '../ui/ClinicalWorkspace';
 
-type Props={doc:GraphObject;edit:(d:GraphObject)=>void;op:(name:string,params:GraphObject)=>Promise<unknown>};
+type Props={name?:string;doc:GraphObject;edit:(d:GraphObject)=>void;op:(name:string,params:GraphObject)=>Promise<unknown>};
 const fmt=(v:number)=>Number(v.toPrecision(5)).toString();
 const tools=['line','surface','angle','radius','diameter','point','arrow','label','region','comment'];
 const tones=['warning','success','info','danger'];
@@ -17,7 +17,7 @@ function Triple({value,set,label}:{value:Vec;set:(v:Vec)=>void;label:string}){
  return <div className="medical-field" role="group" aria-label={label}><span>{label}</span><div className="medical-vector">{value.map((x,i)=><Input key={i} aria-label={label+' '+'XYZ'[i]} type="number" step="0.01" value={x}
   onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))set(value.map((v,j)=>i===j?n:v))}}/>)}</div></div>;
 }
-export default function Inspector({doc,edit,op}:Props){
+export default function Inspector({name,doc,edit,op}:Props){
  const s=(doc.inspector??{}) as Settings;
  const update=(delta:Partial<Settings>)=>edit({...doc,inspector:{...s,...delta}});
  const [frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[gpu,setGpu]=useState('');
@@ -62,51 +62,31 @@ export default function Inspector({doc,edit,op}:Props){
  function add(){
   update({marks:[...marks,{kind,text,tone,anchors:pending.map(p=>p.anchor)}]});A([]);L('');
  }
- return <div className="model-inspector">
-  {error&&<StudioAlert tone="danger">{error}</StudioAlert>}{gpu&&<StudioAlert tone="danger">{gpu}</StudioAlert>}
-  <div className="inspect-grid"><div className="medical-fields">
-   <div className="inspect-stage">
-    <canvas width="960" height="960" aria-label="3D Inspector" ref={canvas} onClick={e=>{
-     if(!frame||playing||error)return;
-     const r=e.currentTarget.getBoundingClientRect();
-     const hit=pick(frame,cam,2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
-     if(hit){select(hit.anchor.node);A(old=>[...old,hit].slice(0,64))}
-    }}/>
-    <svg viewBox="0 0 640 640">
-     <defs><marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="var(--au-text)"/></marker></defs>
-     {frame?.marks.map((m,i)=>{
-      const pts=m.points.map(xy),[x,y]=pts.at(-1)!;
-      const ink='var(--au-'+(tones.includes(m.tone??'')?m.tone:'warning')+')';
-      return <g key={i} fill={ink}>
-       <polyline stroke={ink} strokeWidth="2" points={pts.join(' ')} fill={m.kind==='region'?ink:'none'} fillOpacity=".24" markerEnd={m.kind==='arrow'?'url(#'+marker+')':undefined}/>
-       {[pts[0],pts.at(-1)!].map(([a,b],j)=><circle key={j} cx={a} cy={b} r="4"/>)}
-       <text x={x+9} y={y-9}>{label(m)}</text>
-      </g>
-     })}
-     {pending.map(({point,anchor},i)=>{const [x,y]=xy(point);return 'face' in anchor&&<circle key={i} cx={x} cy={y} r="5" fill="var(--au-success)"/>})}
-    </svg>
-   </div>
-   <div className="inspect-note">Pick mesh points in order. Select a layer to inspect it. Use Hide to reach inner surfaces.</div>
-   <Range label="Orbit" min={-3.15} max={3.15} value={yaw} set={Y}/>
-   <Range label="Pitch" min={-1.57} max={1.57} value={pitch} set={P}/>
-   <Range label="Zoom" min={.25} max={5} value={zoom} set={Z}/>
-   <div className="au-row"><Select aria-label="Motion" value={clip} onChange={e=>{C(e.target.value);T(0);A([])}}><option value="">Bind pose</option>{clips.map(c=><option key={c.id}>{c.id}</option>)}</Select>
-    <Button size="sm" onClick={()=>{A([]);play(!playing)}}>{playing?'Pause':'Play'}</Button></div>
+ return <ClinicalWorkspace title="3D Inspector" className="model-inspector" source={name||'Model draft'} inspectorLabel="parameters"
+  notice={<>{error&&<StudioAlert tone="danger">{error}</StudioAlert>}{gpu&&<StudioAlert tone="danger">{gpu}</StudioAlert>}</>}
+  timeline={<>
+   <Select aria-label="Motion" value={clip} onChange={e=>{C(e.target.value);T(0);A([])}}><option value="">Bind pose</option>{clips.map(c=><option key={c.id}>{c.id}</option>)}</Select>
+    <Button size="sm" onClick={()=>{A([]);play(!playing)}}>{playing?'Pause':'Play'}</Button>
    <Range label="Time (s)" min={0} max={duration} value={time} set={t=>{play(false);A([]);T(t)}}/>
-  </div><div className="medical-fields">
+  </>}
+  inspector={<>
   {part&&<>
    <fieldset><legend>Measure</legend>
     <div className="au-row"><Select aria-label="Layer" value={part.node} onChange={e=>select(e.target.value)}>{parts.map(p=><option key={p.node}>{p.node}</option>)}</Select>
     <Select aria-label="Length unit" value={unit} onChange={e=>update({unit:e.target.value})}>{['m','cm','mm'].map(u=><option key={u}>{u}</option>)}</Select></div>
-    <output>{part.size.map(n=>fmt(n*scale)).join(' × ')} {unit}<br/>Area {fmt(part.area*scale**2)} {unit}²<br/>{part.volume===null?'Open or inconsistent mesh · no volume':'Volume '+fmt(part.volume*scale**3)+' '+unit+'³'}</output>
+    <dl className="inspect-dimensions">
+     {['Width','Height','Depth'].map((key,i)=><div key={key}><dt>{key}</dt><dd>{fmt(part.size[i]*scale)} {unit}</dd></div>)}
+     <div><dt>Area</dt><dd>{fmt(part.area*scale**2)} {unit}²</dd></div>
+     <div><dt>Volume</dt><dd>{part.volume===null?'Open or inconsistent mesh · no volume':fmt(part.volume*scale**3)+' '+unit+'³'}</dd></div>
+    </dl>
    </fieldset>
    <fieldset><legend>X-ray</legend>
     <Range label="Opacity" min={0} max={1} value={s.opacity?.[part.node]??part.alpha} set={a=>update({opacity:{...s.opacity,[part.node]:a}})}/>
     <div className="au-row">
      <Button size="sm" onClick={()=>update({hidden:hidden.includes(part.node)?hidden.filter(n=>n!==part.node):[...hidden,part.node]})}>{hidden.includes(part.node)?'Show':'Hide'}</Button>
      <Button size="sm" onClick={()=>update({isolate:s.isolate===part.node?'':part.node,hidden:hidden.filter(n=>n!==part.node)})}>{s.isolate===part.node?'All layers':'Isolate'}</Button>
-     <Button size="sm" onClick={()=>update({depth:!s.depth})}>{s.depth?'Base color':'Depth'}</Button>
-     <Button size="sm" onClick={()=>update({edges:!s.edges})}>{s.edges?'No rims':'Rims'}</Button>
+     <Button size="sm" aria-pressed={!!s.depth} onClick={()=>update({depth:!s.depth})}>{s.depth?'Base color':'Depth'}</Button>
+     <Button size="sm" aria-pressed={!!s.edges} onClick={()=>update({edges:!s.edges})}>{s.edges?'No rims':'Rims'}</Button>
      <Button size="sm" onClick={()=>update({hidden:[],opacity:{},isolate:'',depth:false,edges:false})}>Restore</Button>
     </div>
    </fieldset>
@@ -142,6 +122,33 @@ export default function Inspector({doc,edit,op}:Props){
    {marks.map((m,i)=><div className="au-row" key={i}><output>{frame?.marks[i]?label(frame.marks[i]):m.text||m.kind}</output>
     <Button size="sm" onClick={()=>update({marks:marks.filter((_,j)=>i!==j)})}>Remove</Button></div>)}
   </fieldset>
-  </div></div>
- </div>;
+  </>}>
+   <div className="inspect-stage">
+    <canvas width="960" height="960" aria-label="3D Inspector" ref={canvas} onClick={e=>{
+     if(!frame||playing||error)return;
+     const r=e.currentTarget.getBoundingClientRect();
+     const hit=pick(frame,cam,2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
+     if(hit){select(hit.anchor.node);A(old=>[...old,hit].slice(0,64))}
+    }}/>
+    <svg viewBox="0 0 640 640">
+     <defs><marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="var(--au-text)"/></marker></defs>
+     {frame?.marks.map((m,i)=>{
+      const pts=m.points.map(xy),[x,y]=pts.at(-1)!;
+      const ink='var(--au-'+(tones.includes(m.tone??'')?m.tone:'warning')+')';
+      return <g key={i} fill={ink}>
+       <polyline stroke={ink} strokeWidth="2" points={pts.join(' ')} fill={m.kind==='region'?ink:'none'} fillOpacity=".24" markerEnd={m.kind==='arrow'?'url(#'+marker+')':undefined}/>
+       {[pts[0],pts.at(-1)!].map(([a,b],j)=><circle key={j} cx={a} cy={b} r="4"/>)}
+       <text x={x+9} y={y-9}>{label(m)}</text>
+      </g>
+     })}
+     {pending.map(({point,anchor},i)=>{const [x,y]=xy(point);return 'face' in anchor&&<circle key={i} cx={x} cy={y} r="5" fill="var(--au-success)"/>})}
+    </svg>
+   </div>
+   {frame&&frame.planes.length>0&&<output className="inspect-position">Model space · {Array.from({length:frame.planes.length/4},(_,i)=>
+    'Plane '+(i+1)+' · '+fmt(frame.planes[4*i+3]*scale)+' '+unit).join(' / ')}</output>}
+   <div className="inspect-note">Pick mesh points in order. Select a layer to inspect it. Use Hide to reach inner surfaces.</div>
+   <Range label="Orbit" min={-3.15} max={3.15} value={yaw} set={Y}/>
+   <Range label="Pitch" min={-1.57} max={1.57} value={pitch} set={P}/>
+   <Range label="Zoom" min={.25} max={5} value={zoom} set={Z}/>
+ </ClinicalWorkspace>;
 }

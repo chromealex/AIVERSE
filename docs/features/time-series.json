@@ -12,7 +12,12 @@
     "apps/studio-web/src/panels/TimeSeriesView.tsx",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.css",
     "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
+    "apps/studio-web/src/theme/tokens.css",
     "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/ui/ClinicalWorkspace.css",
+    "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+    "apps/studio-web/tests/clinicalWorkspace.ts",
+    "docs/agent-handoffs/clinical-workspace.md",
     "docs/agent-handoffs/time-series-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-03-physics-time-series.json",
@@ -25,6 +30,7 @@
     "docs/evidence/time-series-stage-zero-serial.log.txt",
     "docs/evidence/time-series-wkwebview.txt",
     "docs/features/time-series.json",
+    "docs/handoff/studio-html5/clinical-workspace.md",
     "docs/handoff/studio-html5/time-series.md",
     "docs/medical-sdk-plan.md",
     "docs/time-series.md",
@@ -87,8 +93,8 @@
       ]
     },
     "studio": {
-      "status": "pass",
-      "note": "Simulation Profiler calls studio.op. Native session verified projection, no mutation and stale project refusal. Browser component replay checked against native output. Native macOS WKWebView development harness passed playback, gap and rewind.",
+      "status": "not_run",
+      "note": "Clinical Workspace styling and layout verification pending.",
       "evidence": [
         "apps/studio-web/src/panels/TimeSeriesView.tsx",
         "apps/studio-native/StudioTools.h",

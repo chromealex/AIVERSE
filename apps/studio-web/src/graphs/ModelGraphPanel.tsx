@@ -147,7 +147,7 @@ export default function ModelGraphPanel({documentEpoch,projectPath,openAttachmen
   </div>
   {preview&&!dirty&&<img src={preview} alt={name+' · revision '+revision} width={512} height={512} style={{maxWidth:'100%',height:'auto',alignSelf:'center'}}/>}
   {error&&<StudioAlert tone="danger">{error}</StudioAlert>}{status&&<StudioAlert tone="success">{status}</StudioAlert>}
-  {inspect&&draft?<Inspector key={name} doc={draft} edit={doc=>{if(!busy)edit(doc)}} op={op}/>:<>
+  {inspect&&draft?<Inspector key={name} name={name} doc={draft} edit={doc=>{if(!busy)edit(doc)}} op={op}/>:<>
   <StudioAlert>Part hierarchy edits parent transforms. Geometry view edits native CSG operands and modifier order; operands use local geometry, not node transforms. Layout is local. Native validation governs saves.</StudioAlert>
   {draft&&(mode==='model'||mode==='geometry'||graph)?<>
    <GraphCanvas view={{...view,nodes:view.nodes.map(n=>({...n,...positions[mode+':'+n.id]}))}} selected={active} selection={selection} onSelection={setSelection}
