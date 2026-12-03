@@ -1208,6 +1208,15 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-skin",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "title": "Генератор кожи VIVID",
+          "titleEn": "VIVID skin generator",
+          "text": "Создавать варианты кожи с разными оттенками, порами, веснушками и локальной пигментацией. Сохранять рисунок в пресете.",
+          "textEn": "Generate skin with adjustable tone, pores, freckles and local pigmentation. Retain the pattern in a preset."
+        },
+        {
           "id": "vivid-shape",
           "status": "done",
           "date": "2026-12-03",
