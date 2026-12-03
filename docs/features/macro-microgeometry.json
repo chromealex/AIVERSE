@@ -653,7 +653,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick passed macro_material, macro_analytic, macro_scene, macro_appearance, macro_gpu_screen and related CPU tests. Three standalone fixtures passed with NDEBUG and warnings as errors. This does not establish full GPU visual parity.",
+      "note": "Recheck the physical ICB fixture above the two-pixel grain visibility cutoff, preserving colour and depth assertions. Mac quick passed macro_material, macro_analytic, macro_scene, macro_appearance, macro_gpu_screen and related CPU tests. Three standalone fixtures passed with NDEBUG and warnings as errors. This does not establish full GPU visual parity.",
       "evidence": [
         "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/aiv298-platform-f045f4e0b.json",
