@@ -3631,7 +3631,7 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
-          "id": "engine-release-320", "status": "done", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
+          "id": "engine-release-320", "status": "done", "date": "2026-12-03", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
         },
         {
           "id": "linux-release-validation",
@@ -3653,7 +3653,7 @@
           "text": "Загрузка логического изображения восстанавливает его из атласа; фон миникарты сохраняется в пакетах.",
           "textEn": "Logical image loading reconstructs atlas entries, preserving minimap backgrounds in packaged builds."
         },
-        {"id": "engine-brand-splash", "status": "in-progress", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
+        {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
         {"id": "site-brandbook", "status": "done", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",

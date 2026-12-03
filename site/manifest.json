@@ -14,6 +14,12 @@
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
   "webDemos": {
+    "engine-splash": {
+      "index.html": "f00c93879ad8908a492dfbf99622a394dc932dab6c0cae4b63a15d2800c17c45",
+      "index.js": "bc9c91007794d48318d708ca1dc9e89b20e77b84f9777044376798944b1f43e0",
+      "index.wasm": "c80587a8e1149b0144d7b9fc4b41f7ffce37a563ad71213051aa3e2238826426",
+      "splash_engine.png": "7f119a00d80385a70c8f7cc38c00288bb627f676b64d6b79cc4199a9c5fea3e5"
+    },
     "museum": {
       "THIRD_PARTY_NOTICES.txt": "476ba386514e7bd922e6769f57efb2d5233b71dfd9f776e62b486d53945be05d",
       "index.html": "540f428bfc12a313d6d4f010e9ac469507b4eaead83e1afd7d0ed5ac5fefb185",
