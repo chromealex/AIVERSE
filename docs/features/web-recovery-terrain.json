@@ -75,10 +75,10 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Chrome map 0 first frame on this Mac took 3045.9 ms emulated touch and 3156.9 ms desktop. Reload took 1031.9 and 1048.2 ms. No physical-device or comparative speedup claim.",
+      "note": "Chrome map 0 first frame on this Mac took 1633.9 ms emulated touch and 1707.5 ms desktop. Reload took 1112.8 and 1117.2 ms. No physical-device or comparative speedup claim.",
       "evidence": [
-        "docs/evidence/aiv298-web-da0c5a2ca.json",
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
     },
@@ -86,8 +86,8 @@
       "status": "pass",
       "note": "WebGL 2 Release on Chrome on macOS. Desktop, hybrid, simulated Mali and masked GPU sizing plus real game context restoration. Physical mobile and repeated Safari loads unverified.",
       "evidence": [
-        "docs/evidence/aiv298-web-da0c5a2ca.json",
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
     },
@@ -112,8 +112,8 @@
       "status": "pass",
       "note": "Two-generation boot regression and WebGL link fallback exercised. Chrome skirmish drew terrain after forced context loss on desktop and emulated touch, then on reload.",
       "evidence": [
-        "docs/evidence/aiv298-web-da0c5a2ca.json",
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
     },
@@ -121,8 +121,8 @@
       "status": "pass",
       "note": "Revision history, actual game checks, test failures, recovery behavior, platform limitations and pending checks are recorded.",
       "evidence": [
-        "docs/evidence/aiv298-web-da0c5a2ca.json",
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-web-f045f4e0b.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]
     },
@@ -146,7 +146,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv298-web-da0c5a2ca.json",
-    "docs/evidence/aiv298-platform-da0c5a2ca.json"
+    "docs/evidence/aiv298-web-f045f4e0b.json",
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
   ]
 }

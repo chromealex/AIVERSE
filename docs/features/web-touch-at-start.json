@@ -68,7 +68,7 @@
       "status": "pass",
       "note": "The touch and primary pointer checks execute once during startup. Profile checks exercised both branches. No frame loop work or new per-frame allocations.",
       "evidence": [
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/aiv292-integration.md"
       ]
     },
@@ -76,7 +76,7 @@
       "status": "pass",
       "note": "Chrome on macOS, Release WebGL 2 with Emscripten, real renderer and simulated touch/extension conditions. Physical Android and iOS coverage of the integrated build is outstanding.",
       "evidence": [
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/aiv292-integration.md"
       ]
     },
@@ -101,7 +101,7 @@
       "status": "pass",
       "note": "Device init read touch=false on desktop and fine-pointer touch laptop, true on both coarse-pointer phone profiles. No preceding touch events.",
       "evidence": [
-        "docs/evidence/aiv298-platform-da0c5a2ca.json",
+        "docs/evidence/aiv298-platform-f045f4e0b.json",
         "docs/agent-handoffs/aiv292-integration.md"
       ]
     },
@@ -132,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv298-platform-da0c5a2ca.json"
+    "docs/evidence/aiv298-platform-f045f4e0b.json"
   ]
 }
