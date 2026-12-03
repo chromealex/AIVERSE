@@ -534,6 +534,10 @@ def bind_scene(scene, recipe, assets):
     if landscape.exists():
         bind_model(landscape, assets)
     for model in recipe["models"]:
+        # The streamed coast field already has its own batched, distant LODs.
+        # Rebinding planter fibres would replace its native meadow material.
+        if model.get("id") == "terra-coast":
+            continue
         if model.get("id", "").startswith("terra-"):
             path = scene / model["path"]
             if path.suffix == ".gltf":

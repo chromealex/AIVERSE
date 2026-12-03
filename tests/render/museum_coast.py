@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/renderbench"))
 import museum_showcase as museum
 import museum_meadow as meadow
+import museum_macro as macro
 
 
 def main():
@@ -54,6 +55,11 @@ def main():
         scene = dict(terra=dict(nearGround=dict(near, file=path.name)), models=[],
                      streaming=dict(enabled=True, cells=[]))
         meadow.bind_field(root, scene)
+        # Re-running planter preparation must leave the batched coastline alone.
+        recipe = dict(scene, model="hall.glb")
+        with patch.object(macro, "bind_model") as bind:
+            macro.bind_scene(root, recipe, root)
+            bind.assert_not_called()
         assert scene["streaming"]["cells"][0]["models"] == [scene["models"][0]["id"]]
         doc = json.loads((root / scene["models"][0]["path"]).read_bytes())
         assert len({n["mesh"] for n in doc["nodes"]}) == len(meadow.PROTOTYPES)

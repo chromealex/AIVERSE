@@ -134,8 +134,14 @@ def verify(scene, captures):
                 else:
                     assert 0 < rim < .65 * interior
     counts = Counter()
+    coast = {scene / m["path"] for m in recipe["models"] if m.get("id") == "terra-coast"}
     for path in models:
         doc = json.loads(path.read_bytes())
+        if path in coast:
+            # Covered by the byte-stability check above. These are distant clumps.
+            assert doc["nodes"] and doc["materials"]
+            assert all("aiverseMacro" not in mat.get("extras", {}) for mat in doc["materials"])
+            continue
         for mat in doc["materials"]:
             profile = mat.get("extras", {}).get("aiverseMacro")
             if mat.get("name") == "TerraWeave Meadow Grass":
