@@ -27,6 +27,8 @@
     "docs/evidence/engine-brand-splash-20261203.log.txt",
     "docs/evidence/engine-brand-splash-readme-20261203.json",
     "docs/evidence/engine-brand-splash-readme-20261203.log.txt",
+    "docs/evidence/engine-brand-splash-sync-20261203.json",
+    "docs/evidence/engine-brand-splash-sync-20261203.log.txt",
     "docs/features/engine-brand-splash.json",
     "docs/game-format.md",
     "docs/images/aiverse-engine-dark.svg",
@@ -142,7 +144,7 @@
       "status": "pass",
       "note": "Focused CTest and web verification.",
       "evidence": [
-        "docs/evidence/engine-brand-splash-readme-20261203.json",
+        "docs/evidence/engine-brand-splash-sync-20261203.json",
         "tests/splash/choice.cpp"
       ]
     },
@@ -178,6 +180,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/engine-brand-splash-readme-20261203.json"
+    "docs/evidence/engine-brand-splash-sync-20261203.json"
   ]
 }

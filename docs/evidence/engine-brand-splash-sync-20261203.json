@@ -1,0 +1,14 @@
+{
+  "sha": "ed4d78832ede6256186f1bed7e7da2a336eb2f33",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/aiv20261203-brandbook/all-tests",
+    "--output-on-failure",
+    "-R",
+    "^(splash_choice|splash_boot_steps|branding_loader)$"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/engine-brand-splash-sync-20261203.log.txt",
+  "sha256": "e9f599cc03493049940c5624fd894d653d5d055984685f0c5a7b0c0f61dbd7c3"
+}
