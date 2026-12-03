@@ -1,3 +1,5 @@
 # Website branding, 2026-12-03
 
 Build / feature/aiv20261203_brandbook from 5424124b5de389dadc5a76effa6a52d58b9300da. Scope: site/, tools/site/build.py and site checks. Preserve the three-arm symbol and museum assets. Deliver the approved vector wordmark, nine localized download pages, RU/EN guides and source files. No engine API or save changes. Tests pending.
+
+Stage c8c6c3d2e7573ffdefc57191a5ae575512bce818 after registration 4692b84c483fd35154cc1deccd6c87199e6e0555. Site templates, CSS, translations, brand assets, tools/site/build.py and tests/site_brandbook.py. Python 3.12 check gave 110 entries and 0 errors, build with museum-site-dec03/web produced 729 pages in 9 languages. Local Chrome verified seven downloads and mobile/desktop layouts before mobile spacing refinements. The first post-commit byte comparison correctly failed on wordmark.svg because the requested S revision changed the source during the build. Next regenerate both PDFs, PNGs and ZIP together and rerun checks. Mac gate and deployment pending. No engine release changes.
