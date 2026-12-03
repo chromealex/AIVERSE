@@ -212,3 +212,7 @@ Extend the mature canopy exporter to the ten registered profiles. Check cached a
 ### 2026-12-03 — Stage all ten TerraWeave species with near canopy relief and bark
 
 Stage 56124475f144953c6ac7d4a5f86d86b78c06ba6e. tools/renderbench/museum_terra.py, museum_macro.py, museum_oak.py and terra_apple_geometry.py. Existing native catalog and demos/museum/README.md. KINGSTON tests/vegetation/terra_tree_materials_test.py passed for 40 charts. Exported all ten glTF files and checked cached re-entry, near-only relief and common normal maps with recheck87.py after excluding non-leaf moss from the leaf assertion. species87.py staged each preset. Initial default selected spruce, restored oak priority and verify87.py passed twice. Only oak verified visually. Main integration still needs shared API evidence.
+
+### 2026-12-03 — Register missing museum dependencies and specimen ownership
+
+Stage ca33a586d0324bcdbea10ed97c31fb1308f17c21. docs/agents/feature-policy.json, docs/features/museum-macro.json and docs/devlog/systems.json now describe the five previously uncovered files and three museum dependencies. Python 3.12 site check passed for 111 entries. Strict API and evidence review remains open.
