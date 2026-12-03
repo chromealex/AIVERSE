@@ -1,0 +1,34 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests
+    Start 365: macro_gpu_screen_metal
+1/9 Test #365: macro_gpu_screen_metal ..................   Passed    6.03 sec
+    Start 366: macro_renderer_metal
+2/9 Test #366: macro_renderer_metal ....................   Passed   17.29 sec
+    Start 367: macro_renderer_multiview_metal
+3/9 Test #367: macro_renderer_multiview_metal ..........   Passed    4.79 sec
+    Start 368: macro_renderer_materials_metal
+4/9 Test #368: macro_renderer_materials_metal ..........   Passed   22.60 sec
+    Start 369: macro_particle_material_mix_metal
+5/9 Test #369: macro_particle_material_mix_metal .......   Passed   30.25 sec
+    Start 370: macro_explicit_grain_substrate_metal
+6/9 Test #370: macro_explicit_grain_substrate_metal ....   Passed    2.70 sec
+    Start 371: macro_renderer_materials_pooled_metal
+7/9 Test #371: macro_renderer_materials_pooled_metal ...   Passed   44.60 sec
+    Start 372: macro_renderer_icb_metal
+8/9 Test #372: macro_renderer_icb_metal ................   Passed   24.90 sec
+    Start 373: macro_renderer_gallery_metal
+9/9 Test #373: macro_renderer_gallery_metal ............   Passed  203.53 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+GPU            = 356.69 sec*proc (9 tests)
+ICB            =  24.90 sec*proc (1 test)
+MACRO          = 356.69 sec*proc (9 tests)
+Metal          = 356.69 sec*proc (9 tests)
+Performance    =   4.79 sec*proc (1 test)
+Renderer3D     = 350.66 sec*proc (8 tests)
+STRATA         =  67.20 sec*proc (2 tests)
+Visual         = 203.53 sec*proc (1 test)
+
+Total Test time (real) = 356.86 sec
