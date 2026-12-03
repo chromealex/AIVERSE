@@ -37,6 +37,8 @@
     "docs/evidence/clinical-sizing.log.txt",
     "docs/evidence/clinical-workspace-mac.json",
     "docs/evidence/clinical-workspace-mac.log.txt",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/time-series-mac.json",
     "docs/evidence/time-series-mac.log.txt",
     "docs/evidence/time-series-stage-zero-serial.json",
@@ -201,7 +203,8 @@
         "docs/evidence/clinical-workspace-docs.log.txt",
         "docs/evidence/clinical-workspace-mac.log.txt",
         "docs/evidence/clinical-sizing.log.txt",
-        "docs/evidence/timeline-mac.log.txt"
+        "docs/evidence/timeline-mac.log.txt",
+        "docs/evidence/medical-viewer-mac.log.txt"
       ]
     },
     "handoff": {
@@ -246,6 +249,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/timeline-mac.json"
+    "docs/evidence/medical-viewer-mac.json"
   ]
 }

@@ -20,6 +20,8 @@
     "docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
     "docs/devlog/systems.json",
     "docs/ecs-agent-handoff.md",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/timeline-host.txt",
     "docs/evidence/timeline-mac.json",
     "docs/evidence/timeline-mac.log.txt",
@@ -178,7 +180,8 @@
         "docs/evidence/timeline-host.txt",
         "tests/scenario_timeline_test.cpp",
         "tests/scenario_timeline_mcp.py",
-        "apps/studio-web/tests/scenarioTimeline.ts"
+        "apps/studio-web/tests/scenarioTimeline.ts",
+        "docs/evidence/medical-viewer-mac.log.txt"
       ]
     },
     "handoff": {
@@ -222,6 +225,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/timeline-mac.json"
+    "docs/evidence/medical-viewer-mac.json"
   ]
 }

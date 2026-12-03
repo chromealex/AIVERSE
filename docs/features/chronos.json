@@ -9,18 +9,71 @@
     "apps/editor/core/ModelingOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/panels/MedicalDensity.tsx",
     "apps/studio-web/src/panels/MedicalViewer.css",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
     "apps/studio-web/tests/medicalViewer.ts",
+    "docs/agent-handoffs/chronos-initial.md",
+    "docs/agent-handoffs/fusion-initial.md",
+    "docs/agent-handoffs/medical-import-initial.md",
+    "docs/agent-handoffs/segment-initial.md",
+    "docs/agent-handoffs/volume-initial.md",
+    "docs/agent-handoffs/volume-renderer-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-medical-viewer.json",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/medical-viewer-host.txt",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
+    "docs/features/annotate.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
     "docs/handoff/studio-html5/medical-viewer.md",
+    "docs/medical-import.md",
     "docs/medical-sdk-plan.md",
     "docs/medical-viewer.md",
+    "docs/volume-fields.md",
+    "engine/pack/Volume.cpp",
+    "engine/pack/Volume.h",
+    "engine/pack/VolumeFormat.h",
+    "engine/pack/VolumeWriter.cpp",
+    "engine/pack/VolumeWriter.h",
     "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/medical_import.cpp",
     "tests/modeling/medical_viewer_mcp.py",
     "tests/modeling/volume_comparison.cpp",
+    "tests/modeling/volume_registration.cpp",
+    "tests/modeling/volume_renderer.cpp",
+    "tests/modeling/volume_segmentation.cpp",
+    "tests/volume_test.cpp",
     "tools/mcp/audit_registry.py",
+    "tools/modeling/MedicalImport.cpp",
+    "tools/modeling/MedicalImport.h",
+    "tools/modeling/Segmentation.cpp",
+    "tools/modeling/Segmentation.h",
     "tools/modeling/VolumeComparison.cpp",
-    "tools/modeling/VolumeComparison.h"
+    "tools/modeling/VolumeComparison.h",
+    "tools/modeling/VolumeRegistration.cpp",
+    "tools/modeling/VolumeRegistration.h",
+    "tools/modeling/VolumeRenderer.cpp",
+    "tools/modeling/VolumeRenderer.h"
   ],
   "traits": {
     "editable": true,
@@ -30,94 +83,163 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Native and shared Studio integration committed. Pending graphics work and full stage validation.",
-      "evidence": []
+      "note": "Dated overlap, difference map, volume CSV and NIfTI output.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/VolumeComparison.h",
+        "tools/modeling/VolumeComparison.cpp",
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "apps/studio-web/src/panels/MedicalViewer.tsx"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Calibrated fields owned by pack, local Modeling projections. No new scene or simulation authority.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/VolumeComparison.cpp",
+        "engine/pack/Volume.h",
+        "apps/editor/core/MedicalViewerOps.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Dated overlap, difference map, volume CSV and NIfTI output.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/VolumeComparison.h",
+        "tests/modeling/volume_comparison.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Modeling authoring workflow and catalog.",
+      "status": "pass",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "medical_viewer_preview and real stdio fixture registered. NOT RUN.",
-      "evidence": []
+      "note": "Real stdio client, synthetic inputs and source guard.",
+      "status": "pass",
+      "evidence": [
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "ClinicalWorkspace integration in Modeling. NOT RUN pending stage-wide checks.",
-      "evidence": []
+      "note": "Clinical Workspace through studio.op on macOS.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "apps/studio-native/StudioTools.h",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Tool rail checked at eight widths with 8 px minimum gap.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Viewer document restored with source validation. Exported NIfTI mask.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/medical_viewer_mcp.py",
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Volume viewer is a linked spatial view without node authoring.",
+      "status": "not_applicable",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Timed native fixture and peak RSS in log. No throughput guarantee.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/volume_comparison.cpp",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "macOS arm64 Debug, Chrome and development WKWebView. Windows and Linux untested.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/medical-viewer-host.txt",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Existing pack, SpectraFX density texture and Modeling.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/VolumeComparison.cpp",
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native fixture and requests through real MCP.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/volume_comparison.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Load phantom and corresponding MCP fixture.",
+      "status": "pass",
+      "evidence": [
+        "docs/medical-viewer.md",
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "tests/modeling/medical_viewer_mcp.py"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Native fixture registered. NOT RUN until stage 3.6.",
-      "evidence": []
+      "note": "Focused regression and Studio suite. See logs for skips.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/medical-viewer-mac.log.txt",
+        "docs/evidence/medical-viewer-host.txt",
+        "tests/modeling/volume_comparison.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "apps/studio-web/tests/medicalViewer.ts"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Tested SHA, paths, results and next step.",
+      "status": "pass",
+      "evidence": [
+        "docs/agent-handoffs/chronos-initial.md",
+        "docs/handoff/studio-html5/medical-viewer.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Format, import boundaries and viewer workflow.",
+      "status": "pass",
+      "evidence": [
+        "docs/medical-viewer.md",
+        "docs/volume-fields.md",
+        "docs/medical-import.md",
+        "docs/medical-sdk-plan.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Interactive local Studio demo requires native project. Bilingual devlog and real Chrome captures. MAIN owns publication.",
+      "status": "pass",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-physics-medical-viewer.json",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png"
+      ]
     }
   },
   "integrations": {
@@ -134,5 +256,7 @@
       "modeling"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/medical-viewer-mac.json"
+  ]
 }
