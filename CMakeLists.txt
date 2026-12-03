@@ -288,6 +288,13 @@ function(aiverse_keep_test_asserts target)
         $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>)
 endfunction()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    enable_testing()
+    add_executable(aiverse_physical_units_test tests/physical_units_test.cpp)
+    target_include_directories(aiverse_physical_units_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physical_units COMMAND aiverse_physical_units_test)
+endif()
+
 # ECS 2.0 opt-in correctness suites imported from feature/ecs-architecture-benchmarks.
 # This does NOT enable production parallel scheduling or change default gameplay.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)

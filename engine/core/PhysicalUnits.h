@@ -1,0 +1,107 @@
+// Shared deterministic conversions. Persist the symbol and raw Q47.16 value together.
+#pragma once
+#include "Fixed.h"
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <string_view>
+
+namespace aiverse::units {
+
+enum class Dimension { Length, Mass, Time, Angle, Pressure, Temperature, Force,
+                       Speed, Acceleration, Frequency, Area, Volume };
+
+enum class Unit : uint8_t {
+    Millimeter, Centimeter, Meter, Gram, Kilogram, Millisecond, Second, Minute,
+    Degree, Turn, Pascal, Kilopascal, Celsius, Kelvin, Millinewton, Newton,
+    MillimetersPerSecond, MetersPerSecond, MillimetersPerSecondSquared, MetersPerSecondSquared,
+    Hertz, Kilohertz, SquareMillimeter, SquareCentimeter, SquareMeter,
+    CubicMillimeter, CubicCentimeter, Milliliter, Liter, CubicMeter, Count
+};
+
+struct Quantity {
+    Fixed value;
+    Unit unit;
+};
+
+namespace detail {
+struct Definition {
+    std::string_view symbol;
+    Dimension dimension;
+    int64_t scale;
+    int64_t offset = 0;
+};
+
+// Scale is an integer count of the smallest unit in this family. The only
+// affine pair has equal scales, so converting it needs just one checked add.
+inline constexpr Definition kDefinitions[] = {
+    {"mm", Dimension::Length, 1}, {"cm", Dimension::Length, 10}, {"m", Dimension::Length, 1000},
+    {"g", Dimension::Mass, 1}, {"kg", Dimension::Mass, 1000},
+    {"ms", Dimension::Time, 1}, {"s", Dimension::Time, 1000}, {"min", Dimension::Time, 60000},
+    {"deg", Dimension::Angle, 1}, {"turn", Dimension::Angle, 360},
+    {"Pa", Dimension::Pressure, 1}, {"kPa", Dimension::Pressure, 1000},
+    {"degC", Dimension::Temperature, 1, Fixed::fromRatio(27315, 100).raw},
+    {"K", Dimension::Temperature, 1},
+    {"mN", Dimension::Force, 1}, {"N", Dimension::Force, 1000},
+    {"mm/s", Dimension::Speed, 1}, {"m/s", Dimension::Speed, 1000},
+    {"mm/s2", Dimension::Acceleration, 1}, {"m/s2", Dimension::Acceleration, 1000},
+    {"Hz", Dimension::Frequency, 1}, {"kHz", Dimension::Frequency, 1000},
+    {"mm2", Dimension::Area, 1}, {"cm2", Dimension::Area, 100}, {"m2", Dimension::Area, 1000000},
+    {"mm3", Dimension::Volume, 1}, {"cm3", Dimension::Volume, 1000},
+    {"mL", Dimension::Volume, 1000}, {"L", Dimension::Volume, 1000000},
+    {"m3", Dimension::Volume, 1000000000}
+};
+static_assert(std::size(kDefinitions) == static_cast<unsigned>(Unit::Count));
+static_assert([] {
+    for (auto a : kDefinitions) {
+        for (auto b : kDefinitions) {
+            if (a.dimension != b.dimension || a.scale <= b.scale) continue;
+            if (a.scale % b.scale || a.offset || b.offset) return false;
+        }
+    }
+    return true;
+}());
+} // namespace detail
+
+constexpr std::string_view symbol(Unit unit) {
+    return unit < Unit::Count ? detail::kDefinitions[static_cast<unsigned>(unit)].symbol
+                              : std::string_view{};
+}
+
+constexpr std::optional<Unit> parseUnit(std::string_view name) {
+    for (unsigned i = 0; i < std::size(detail::kDefinitions); ++i)
+        if (detail::kDefinitions[i].symbol == name) return static_cast<Unit>(i);
+    return std::nullopt;
+}
+
+// Round only once, to the nearest raw step, ties away from zero (Fixed::fromRatio).
+// Divide directly instead of normalizing through an intermediate that may overflow.
+constexpr std::optional<Quantity> convert(Quantity input, Unit target) {
+    if (input.unit >= Unit::Count || target >= Unit::Count) return std::nullopt;
+    const auto& from = detail::kDefinitions[static_cast<unsigned>(input.unit)];
+    const auto& to = detail::kDefinitions[static_cast<unsigned>(target)];
+    if (from.dimension != to.dimension) return std::nullopt;
+
+    constexpr auto lo = std::numeric_limits<int64_t>::min();
+    constexpr auto hi = std::numeric_limits<int64_t>::max();
+    int64_t raw = input.value.raw;
+    if (from.scale == to.scale) {
+        const auto delta = from.offset - to.offset;
+        if ((delta > 0 && raw > hi - delta) || (delta < 0 && raw < lo - delta))
+            return std::nullopt;
+        raw += delta;
+    } else if (from.scale > to.scale) {
+        const auto factor = from.scale / to.scale;
+        if (raw < lo / factor || raw > hi / factor) return std::nullopt;
+        raw *= factor;
+    } else {
+        const auto divisor = to.scale / from.scale;
+        const auto remainder = raw % divisor;
+        raw /= divisor;
+        if (2 * remainder >= divisor) ++raw;
+        if (2 * remainder <= -divisor) --raw;
+    }
+    return Quantity{Fixed::fromRaw(raw), target};
+}
+
+} // namespace aiverse::units

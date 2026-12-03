@@ -128,3 +128,26 @@ For skill-only changes run `tools/skills/catalog.py generate`, `check`,
 - The existing Box3D character motor exposes `stepCharacterOriented` and `Scene::moveCharacterOriented`: quaternion maps local +Y to actual support up. Local yaw/input, world-space state and pushes; rotate capsule, rays, collision planes and platform velocities through the same solver. Ordinary +Y API remains available. Caller owns tick, proxy synchronization and physics step.
 - `engine/world/TerraWeaveCavernsPlanetMotion.h` reads actual PHYSIS gravityAt in simulation-anchor coordinates, derives chart tangent basis, adapts existing Fixed stepMotion and existing ECS cave steering request. No Transform writer or second gravity solver. `stepCavePlanetCharacter` in the optional physics bridge checks region admission and uses the same oriented motor. Zero/near-zero gravity refuses grounded motor; existing host must select flight/swim/etc. mode. Rigid-body force bridge remains existing applyPhysisToBody (no double gravity).
 - Existing chart-Y pathfinding support is still conservative; 54v2 handles navigation. No automatic game-host motor wiring, no native tests run. Native API and source fixtures only.
+
+## Checked quantities at a deterministic boundary
+
+Use the shared header below for explicit unit conversion, including in projects without Box3D.
+Keep the authoritative value in the finest appropriate unit. Q47.16 rounds to the nearest
+raw step with ties away from zero, so a small volume can round to zero in cubic metres.
+A failed conversion indicates an invalid unit, dimension mismatch or overflow. Never
+substitute zero on failure. FixedMath consumes turns. Box3D still expects radians.
+
+```cpp
+#include "engine/core/PhysicalUnits.h"
+
+constexpr auto length = aiverse::units::convert(
+    {aiverse::Fixed::fromInt(1250), aiverse::units::Unit::Millimeter},
+    aiverse::units::Unit::Meter);
+static_assert(length && length->value == aiverse::Fixed::fromRatio(5, 4));
+```
+
+Store the signed 64-bit raw value losslessly with the case-sensitive ASCII symbol from
+`symbol(unit)`. Decode with `parseUnit` and `Fixed::fromRaw`. Reject unknown symbols.
+Never persist the enum ordinal. Celsius and Kelvin represent absolute readings, so use
+the same scale without an offset for differences. This converter does no domain validation.
+Build `aiverse_physical_units_test` and run CTest `^physical_units$`.

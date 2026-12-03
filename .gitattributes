@@ -9,3 +9,4 @@ tools/studio/wind_shots_mac.command text eol=lf
 studio_mac.command text eol=lf
 studio_windows.cmd text eol=crlf
 *.command text eol=lf
+docs/evidence/physical-units-mac.log.txt text eol=lf

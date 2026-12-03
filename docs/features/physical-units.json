@@ -10,7 +10,9 @@
     "docs/features/physical-units.json",
     "docs/medical-sdk-plan.md",
     "engine/core/PhysicalUnits.h",
-    "tests/physical_units_test.cpp"
+    "tests/physical_units_test.cpp",
+    "skills/gameplay/aiverse-physics/SKILL.md",
+    ".gitattributes"
   ],
   "traits": {
     "editable": false,
@@ -111,7 +113,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-physics"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
