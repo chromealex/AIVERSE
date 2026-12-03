@@ -42,6 +42,8 @@
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-rehab-mac.json",
     "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
     "docs/evidence/studio-plugin-manager-mac.json",
     "docs/evidence/studio-plugin-manager-mac.log.txt",
     "docs/features/anima-rig.json",
@@ -210,7 +212,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS.",
+      "note": "Lifecycle, macOS regression, host checks, client build and catalogs. See handoff for limits. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS.",
       "evidence": [
         "tests/medical_plugin.py",
         "apps/studio-web/tests/medicalPlugin.tsx",
@@ -218,7 +220,8 @@
         "docs/evidence/medical-plugin-host.txt",
         "docs/evidence/studio-plugin-manager-mac.log.txt",
         "docs/evidence/medical-motion-mac.log.txt",
-        "docs/evidence/medical-rehab-mac.log.txt"
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt"
       ]
     },
     "handoff": {
@@ -264,6 +267,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-rehab-mac.json"
+    "docs/evidence/medical-soft-body-mac.json"
   ]
 }

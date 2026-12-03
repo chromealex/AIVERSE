@@ -19,6 +19,8 @@
     "docs/evidence/medical-rehab-host.txt",
     "docs/evidence/medical-rehab-mac.json",
     "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -195,12 +197,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Paired cursor, range, symmetry, strict limits, dropout, exercise graph, save and reload.",
+      "note": "Paired cursor, range, symmetry, strict limits, dropout, exercise graph, save and reload. Rechecked with Soft Body Lab on macOS.",
       "evidence": [
         "tests/modeling/medical_motion.cpp",
         "apps/studio-web/tests/rehabLab.tsx",
         "docs/evidence/medical-rehab-mac.log.txt",
-        "docs/evidence/medical-rehab-host.txt"
+        "docs/evidence/medical-rehab-host.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt"
       ]
     },
     "handoff": {
@@ -243,6 +246,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-rehab-mac.json"
+    "docs/evidence/medical-soft-body-mac.json"
   ]
 }

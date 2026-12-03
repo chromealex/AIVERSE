@@ -45,6 +45,8 @@
     "docs/evidence/medical-plugin-mac.log.txt",
     "docs/evidence/medical-rehab-mac.json",
     "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
     "docs/evidence/medical-viewer-mac.json",
     "docs/evidence/medical-viewer-mac.log.txt",
     "docs/evidence/studio-plugin-manager-mac.json",
@@ -206,7 +208,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS.",
+      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS.",
       "evidence": [
         "tests/time_series_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -219,7 +221,8 @@
         "docs/evidence/medical-plugin-mac.log.txt",
         "docs/evidence/studio-plugin-manager-mac.log.txt",
         "docs/evidence/medical-motion-mac.log.txt",
-        "docs/evidence/medical-rehab-mac.log.txt"
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt"
       ]
     },
     "handoff": {
@@ -264,6 +267,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/medical-rehab-mac.json"
+    "docs/evidence/medical-soft-body-mac.json"
   ]
 }
