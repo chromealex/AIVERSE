@@ -69,7 +69,9 @@ def export_oak(directory):
             cached = json.loads(metadata.read_bytes())
             if cached.get("moss") and all((directory / image["uri"]).is_file() for image in doc["images"]):
                 return cached
-    tree = load_terra_tree("oak", detail="textured")
+    from terra_apple_geometry import separate_oak_blades
+    rows = separate_oak_blades(native_tree("oak")[4])
+    tree = load_terra_tree("oak", detail="textured", oak_rows=rows)
     scene = Scene()
     bark_tile = (.72, .90)
     scene.materials.extend(build_terra_tree_materials(directory, scene.tex, "oak", bark_tile=bark_tile))
@@ -93,7 +95,6 @@ def export_oak(directory):
         add(f"Oak wood {stage}", tree["bark"], faces, 0 if stage == 0 else int(stage) + len(ROLES))
     # Bound each native LOD decision to a spatial group of shoots. A single
     # canopy-sized bound would retain the finest level across the atrium.
-    rows = native_tree("oak")[4]
     lods = []
     for index, role in enumerate(ROLES, 1):
         leaf = scene.materials[index]

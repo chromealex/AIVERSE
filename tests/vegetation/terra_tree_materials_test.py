@@ -14,6 +14,13 @@ from terra_tree_materials import TREE_PROFILES, build_terra_tree_materials, leaf
 
 
 def check(out):
+    from terra_apple_geometry import native_tree, oak_neighbours, oak_contacts, separate_oak_blades
+    source = native_tree("oak")[4]
+    pairs = oak_neighbours(source)
+    resolved = separate_oak_blades(source)
+    assert np.array_equal(source["base"], resolved["base"])
+    assert np.array_equal(source["id"], resolved["id"])
+    assert not len(oak_contacts(resolved, *pairs)[0])
     registry = (ROOT/"engine/world/TerraWeaveTreePresets.h").read_text()
     entries = re.findall(r'add\(\d+,"(\w+)",CrownShape::\w+,[^;]*?"(\w+_bark)","(\w+_leaves)"',registry)
     assert [(s,p.bark,p.foliage) for s,p in TREE_PROFILES.items()] == entries

@@ -569,12 +569,111 @@ def textured_oak_blades(part, rows, profile, envelope, *, close=False):
     return 0, nv
 
 
-def load_terra_tree(species="apple", *, detail="hero"):
+def oak_neighbours(rows):
+    """Pairs within reach under any rotation around the petiole root."""
+    from itertools import product
+    roots = rows["base"].astype(float)
+    reach = np.hypot(rows["length"]+rows["petiole"], .5*rows["width"])+.001
+    grid = np.floor(roots/(2*reach.max())).astype(int)
+    buckets = {}
+    pairs = []
+    offsets = list(product((-1,0,1),repeat=3))
+    for i,(x,y,z) in enumerate(grid):
+        for dx,dy,dz in offsets:
+            pairs.extend((j,i) for j in buckets.get((x+dx,y+dy,z+dz),()))
+        buckets.setdefault((x,y,z),[]).append(i)
+    a,b = np.asarray(pairs,dtype=int).reshape(-1,2).T
+    close = np.linalg.norm(roots[a]-roots[b],axis=1) < reach[a]+reach[b]
+    return a[close],b[close]
+
+
+def oak_contacts(rows, a, b):
+    """Conservative separating planes for the two curved sheets, in metres."""
+    f = unit(rows["forward"].astype(float))
+    s = unit(rows["side"].astype(float))
+    n = unit(np.cross(s,f))
+    centre = rows["base"]+f*(rows["petiole"]+.5*rows["length"])[:,None]
+    delta = centre[b]-centre[a]
+    # Test blade against blade. The anchored stalk is narrower than the
+    # lamina. Enclose the arch and leave clearance for signed relief.
+    def radius(i,axis):
+        return (.5*rows["length"][i]*np.abs(np.sum(f[i]*axis,axis=1)) +
+                .5*rows["width"][i]*np.abs(np.sum(s[i]*axis,axis=1)) +
+                (.018*rows["length"][i]+.00025)*np.abs(np.sum(n[i]*axis,axis=1)))
+    for direction in (n,f,s):
+        for first in (True,False):
+            axis = direction[a if first else b]
+            overlap = np.abs(np.sum(delta*axis,axis=1)) <= radius(a,axis)+radius(b,axis)
+            a,b,delta = a[overlap],b[overlap],delta[overlap]
+    # Reject broad-box contacts at the narrow tip and around the
+    # petiole. The silhouette fits inside this tapered convex envelope.
+    for idx in (0,1):
+        i,j = (a,b) if idx == 0 else (b,a)
+        axis = n[i]
+        start = np.sum((rows["base"][j]-rows["base"][i])*axis,axis=1)
+        along = np.sum(f[j]*axis,axis=1)
+        side = rows["width"][j]*np.abs(np.sum(s[j]*axis,axis=1))
+        bend = rows["length"][j]*.018*np.sum(n[j]*axis,axis=1)
+        lo,hi = np.full(len(i),np.inf),np.full(len(i),-np.inf)
+        for t,width in ((0.,.04),(.20,.25),(.42,.45),(.62,.50),(.83,.50),(1.,.16)):
+            d = start+(rows["petiole"][j]+t*rows["length"][j])*along
+            lo = np.minimum(lo,d-width*side)
+            hi = np.maximum(hi,d+width*side)
+        mask = ((lo+np.minimum(bend,0) < .018*rows["length"][i]+.0005) &
+                (hi+np.maximum(bend,0) > -.0005))
+        a,b = a[mask],b[mask]
+    return a,b
+
+
+def separate_oak_blades(source):
+    """Choose a pose once for both LODs. Keep earlier accepted leaves fixed."""
+    rows = source.copy()
+    all_a,all_b = a,b = oak_neighbours(rows)
+    f = unit(source["forward"].astype(float))
+    s = unit(source["side"].astype(float))
+    n = unit(np.cross(s,f))
+    # Stagger retries by native ID to break symmetry on opposite shoots.
+    attempts = np.zeros(len(rows),int)
+    for step in range(720):
+        left,right = oak_contacts(rows,a,b)
+        if not len(right):
+            break
+        if step and step % 24 == 0:
+            # An obstructed root may lie beneath an earlier leaf. Let that
+            # neighbour yield too, then resume deterministic priority.
+            left,right = right,left
+        blocked = np.zeros(len(rows),bool)
+        blocked[right] = True
+        move = np.unique(right[~blocked[left]])
+        attempts[move] += 1
+        tries = attempts[move]
+        angle = tries*2.39996323 + (rows["id"][move]%97).astype(float)*.0648
+        tilt = np.deg2rad(np.where(tries<24,6+3*tries,22+(tries*17)%60))
+        radial = np.cos(angle)[:,None]*n[move]+np.sin(angle)[:,None]*s[move]
+        axis = np.cos(tilt)[:,None]*f[move]+np.sin(tilt)[:,None]*radial
+        rows["forward"][move] = axis
+        rows["side"][move] = unit(np.cross(axis,np.cross(s[move],axis)))
+        scale = np.clip(1.-.02*np.maximum(tries-18,0),.62,1.)
+        for key in ("length","width"):
+            rows[key][move] = source[key][move]*scale
+        # Keep every neighbour of a pending contact in the next broad phase.
+        active = np.zeros(len(rows),bool)
+        active[left] = active[right] = True
+        mask = active[all_a]|active[all_b]
+        a,b = all_a[mask],all_b[mask]
+    return rows
+
+
+def load_terra_tree(species="apple", *, detail="hero", oak_rows=None):
     from terra_tree_materials import TREE_PROFILES, leaf_half_width as envelope
     profile=TREE_PROFILES[species]
     textured = detail == "textured" and species == "oak"
     if not textured and detail not in ("hero","canopy"):raise ValueError("unsupported tree detail")
     v,wood,parents,shoots,rows,spray,cards,placements=native_tree(species,with_sprigs=True)
+    if oak_rows is not None:
+        if not textured or not np.array_equal(rows["id"],oak_rows["id"]):
+            raise ValueError("Oak placement must match the native textured canopy")
+        rows = oak_rows
     pos,n,uv=v[:,:3].astype(float),v[:,3:6].astype(float),v[:,6:8].astype(float)
     owner=v[:,8].view("<i4")
     if species=="apple":settle_root_flare(pos,n,owner==0)
