@@ -1,9 +1,6 @@
 // Stage 18B2b1: native material-cap, resident normal bake and portable
 // STRATA frontier acceptance. The old 18B1/18B2a tests remain independent.
 // Only production Model, Renderer3D, PRISMA and STRATA resource owners.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"

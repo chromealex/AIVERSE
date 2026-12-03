@@ -255,7 +255,7 @@ struct BenchStreaming {
                 item.instances = parseModelInstances(e, scale);
                 item.detailGrid.read(e);
                 item.estimate = estimateGltf(root, e.getStr("path"));
-                (*table)[item.key] = Source{e.getStr("path"), e.getStr("textureRoot"), false, {}};
+                (*table)[item.key] = Source{e.getStr("path"), e.getStr("textureRoot"), false, {}, {}};
                 d.resources.push_back(item.key);
                 content[item.key] = std::move(item);
             }

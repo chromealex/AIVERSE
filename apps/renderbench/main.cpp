@@ -8,7 +8,11 @@ std::string museumBundleScene();
 void museumMemorySample();
 #endif
 #include <chrono>
+#if defined(AIVERSE_MUSEUM_IOS) || defined(__EMSCRIPTEN__)
+int aiverseMain(int, char**) {
+#else
 int aiverseMain(int argc,char** argv) {
+#endif
     try {
 #ifdef AIVERSE_MUSEUM_IOS
         const std::string scene=museumBundleScene();

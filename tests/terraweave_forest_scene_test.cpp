@@ -3,7 +3,7 @@
 #include "engine/render/WindRigModel.h"
 #include <algorithm>
 #include <string>
-#include <cassert>
+#include "AlwaysCheck.h"
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -38,32 +38,32 @@ void manifestBotanical() {
     const auto manifest = aiverse::Json::parse(R"({"terraweaveForest":{"hierarchicalWind":true,
         "botanicalTextures":"tex","species":[{"id":5,"preset":"oak"},{"id":6,"shape":"conifer"}]}})");
     auto scene = aiverse::world::forestSceneFromManifest(manifest, reader);
-    assert(scene != nullptr);
+    AIVERSE_TEST_CHECK(scene != nullptr);
     const auto* oak = scene->adapter().prototype(5);
     const auto* plain = scene->adapter().prototype(6);
-    assert(oak && plain);
-    assert(oak->nodes.size() == 1 && plain->nodes.size() == 1);   // GPU wind -> merged
+    AIVERSE_TEST_CHECK(oak && plain);
+    AIVERSE_TEST_CHECK(oak->nodes.size() == 1 && plain->nodes.size() == 1);   // GPU wind -> merged
     // Wind-rig textures live in model images too: compare, do not expect 0.
-    assert(oak->images.size() >= plain->images.size() + 2);
-    assert(plain->materials[0].baseTex < 0 || plain->materials[0].baseTex >= int(plain->images.size()) ||
+    AIVERSE_TEST_CHECK(oak->images.size() >= plain->images.size() + 2);
+    AIVERSE_TEST_CHECK(plain->materials[0].baseTex < 0 || plain->materials[0].baseTex >= int(plain->images.size()) ||
            plain->images[size_t(plain->materials[0].baseTex)].name.rfind("tex/", 0) != 0);
-    assert(oak->materials[1].alpha == AlphaMode::Mask && oak->materials[1].baseTex >= 0);
-    assert(std::any_of(reads.begin(), reads.end(), [](const std::string& r) { return r == "tex/oak_leaves_basecolor.png"; }));
-    assert(findWindRig(*oak).has_value());
+    AIVERSE_TEST_CHECK(oak->materials[1].alpha == AlphaMode::Mask && oak->materials[1].baseTex >= 0);
+    AIVERSE_TEST_CHECK(std::any_of(reads.begin(), reads.end(), [](const std::string& r) { return r == "tex/oak_leaves_basecolor.png"; }));
+    AIVERSE_TEST_CHECK(findWindRig(*oak).has_value());
     // Impostor baked from the textured near tree: some opaque texels carry
     // the leaf texture colour (green > red).
     const auto* far = scene->adapter().billboardPrototype(5);
-    assert(far && !far->images.empty());
+    AIVERSE_TEST_CHECK(far && !far->images.empty());
     size_t green = 0;
     for (size_t i = 0; far && i + 3 < far->images[0].rgba.size(); i += 4)
         if (far->images[0].rgba[i + 3] && far->images[0].rgba[i + 1] > far->images[0].rgba[i]) ++green;
-    assert(green > 100);
+    AIVERSE_TEST_CHECK(green > 100);
     bool unknown = false;
     try {
         (void)aiverse::world::forestSceneFromManifest(aiverse::Json::parse(
             R"({"terraweaveForest":{"species":[{"id":1,"preset":"baobab"}]}})"));
     } catch (const std::exception&) { unknown = true; }
-    assert(unknown);
+    AIVERSE_TEST_CHECK(unknown);
 }
 }
 int main() {
@@ -96,43 +96,43 @@ int main() {
     });
     scene.streamAt({600, 600});
     const auto initial = flatten(scene);
-    assert(!initial.empty());
+    AIVERSE_TEST_CHECK(!initial.empty());
     const auto revision = scene.stats().revision;
     const auto presentation=scene.lumaPresentationRevision();
-    scene.setPresentationTick(1);assert(scene.lumaPresentationRevision()!=presentation);
+    scene.setPresentationTick(1);AIVERSE_TEST_CHECK(scene.lumaPresentationRevision()!=presentation);
     auto sample=initial.front();
     std::vector<FloraBatch> tier{{sample.speciesId,TreeLOD::Medium,{sample}}};
     size_t submitted=0;
     scene.adapter().forEachDraw(tier,{},[&](const aiverse::render::ModelDraw& d){
-        ++submitted;assert(d.hostSelectedRigidLod&&d.lodLevel==1);
+        ++submitted;AIVERSE_TEST_CHECK(d.hostSelectedRigidLod&&d.lodLevel==1);
     });
-    assert(submitted==1);
+    AIVERSE_TEST_CHECK(submitted==1);
     for (const auto& v : initial) {
-        assert(v.heightCm == 1234);
-        assert(v.xCm >= 600);
+        AIVERSE_TEST_CHECK(v.heightCm == 1234);
+        AIVERSE_TEST_CHECK(v.xCm >= 600);
     }
     scene.setHeightSource([](int64_t, int64_t) -> int32_t {
         return 4321;
     });
-    assert(scene.stats().revision > revision);
+    AIVERSE_TEST_CHECK(scene.stats().revision > revision);
     scene.streamAt({600, 600});
     const auto changed = flatten(scene);
-    assert(changed.size() == initial.size());
+    AIVERSE_TEST_CHECK(changed.size() == initial.size());
     for (size_t i = 0; i < initial.size(); ++i) {
-        assert(changed[i].key == initial[i].key);
-        assert(changed[i].xCm == initial[i].xCm);
-        assert(changed[i].zCm == initial[i].zCm);
-        assert(changed[i].heightCm == 4321);
+        AIVERSE_TEST_CHECK(changed[i].key == initial[i].key);
+        AIVERSE_TEST_CHECK(changed[i].xCm == initial[i].xCm);
+        AIVERSE_TEST_CHECK(changed[i].zCm == initial[i].zCm);
+        AIVERSE_TEST_CHECK(changed[i].heightCm == 4321);
     }
 
     scene.setPlacementFilter([](const FoliageInstance&) { return false; });
     scene.streamAt({600, 600});
-    assert(scene.stats().instances == 0);
-    assert(scene.visibleBatches().empty());
+    AIVERSE_TEST_CHECK(scene.stats().instances == 0);
+    AIVERSE_TEST_CHECK(scene.visibleBatches().empty());
 
     scene.setPlacementFilter({});
     scene.streamAt({600, 600});
-    assert(scene.stats().instances > 0);
+    AIVERSE_TEST_CHECK(scene.stats().instances > 0);
 
     scene.setHeightSource([](int64_t, int64_t) -> int32_t {
         return INT32_MAX;
@@ -140,5 +140,5 @@ int main() {
     bool threw = false;
     try { scene.streamAt({600, 600}); }
     catch (const std::out_of_range&) { threw = true; }
-    assert(threw);
+    AIVERSE_TEST_CHECK(threw);
 }

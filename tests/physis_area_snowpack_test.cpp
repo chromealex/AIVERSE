@@ -1,10 +1,7 @@
 // Standalone unequal-area numerical oracle; no ECS or runtime link.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/physis/PhysisAreaSnowpack.h"
 #include <array>
-#include <cassert>
+#include "AlwaysCheck.h"
 #include <cstdio>
 using namespace aiverse;
 using namespace aiverse::physis;
@@ -13,59 +10,59 @@ static uint64_t random64(uint64_t& state){
 }
 static void proportions(){
     const uint64_t m=std::numeric_limits<uint64_t>::max();
-    assert(snowVolumeProportion(m,m-1,m)==m-1);
-    assert(snowVolumeProportion(m,1,2)==m/2);
-    assert(snowVolumeProportion(m-2,m-4,m-3)==m-4);
-    assert(snowVolumeProportion(m,m,m)==m);
-    assert(snowVolumeProportion(m,0,m)==0);
+    AIVERSE_TEST_CHECK(snowVolumeProportion(m,m-1,m)==m-1);
+    AIVERSE_TEST_CHECK(snowVolumeProportion(m,1,2)==m/2);
+    AIVERSE_TEST_CHECK(snowVolumeProportion(m-2,m-4,m-3)==m-4);
+    AIVERSE_TEST_CHECK(snowVolumeProportion(m,m,m)==m);
+    AIVERSE_TEST_CHECK(snowVolumeProportion(m,0,m)==0);
 #if defined(__SIZEOF_INT128__)
     __extension__ typedef unsigned __int128 U128;
     uint64_t rng=0x75ee99251ull;
     for(int i=0;i<100000;++i){
         const uint64_t a=random64(rng),d=random64(rng)|uint64_t(1);
         const auto b=random64(rng)%d;
-        assert(snowVolumeProportion(a,b,d)==uint64_t(U128(a)*b/d));
+        AIVERSE_TEST_CHECK(snowVolumeProportion(a,b,d)==uint64_t(U128(a)*b/d));
     }
 #endif
 }
 static AreaSnowColumn hour(uint32_t hz){
     SnowpackConfig c;c.tickRate=hz;c.compactMmPerHour=c.driftMmPerHour=0;
-    AreaSnowColumn a;assert(makeAreaSnowColumn(1234567,{},c,a));
+    AreaSnowColumn a;AIVERSE_TEST_CHECK(makeAreaSnowColumn(1234567,{},c,a));
     for(uint32_t i=0;i<3600u*hz;++i){
         const auto before=a.water;
         (void)advanceAreaSnowColumn(a,{1_fx,Fixed::fromInt(-5),{}},c);
-        assert(a.water==before+a.accepted-a.melted&&validAreaSnowColumn(a,c));
+        AIVERSE_TEST_CHECK(a.water==before+a.accepted-a.melted&&validAreaSnowColumn(a,c));
     }
-    assert(a.water==a.areaCm2*uint64_t(8*Fixed::kOne/1000));
+    AIVERSE_TEST_CHECK(a.water==a.areaCm2*uint64_t(8*Fixed::kOne/1000));
     return a;
 }
 int main(){
     proportions();
-    auto a=hour(20),b=hour(60);assert(a.water==b.water&&a.bulk==b.bulk);
+    auto a=hour(20),b=hour(60);AIVERSE_TEST_CHECK(a.water==b.water&&a.bulk==b.bulk);
     SnowpackConfig c;c.tickRate=1;c.snowfallMmPerHour=0;c.meltMmPerHourPerC=100000;
     c.compactMmPerHour=100000;c.driftMmPerHour=0;
     AreaSnowColumn donor,receiver;
     const auto swe=Fixed::fromRatio(1,10);
-    assert(makeAreaSnowColumn(19,{swe,snowDepthFor(swe,c.freshDensityPermille)},c,donor));
-    assert(makeAreaSnowColumn(101,{},c,receiver));
+    AIVERSE_TEST_CHECK(makeAreaSnowColumn(19,{swe,snowDepthFor(swe,c.freshDensityPermille)},c,donor));
+    AIVERSE_TEST_CHECK(makeAreaSnowColumn(101,{},c,receiver));
     const auto before=donor.water;
     auto transfer=planAreaSnowTransfer(donor,receiver,1);
-    assert(transfer.water==1);applyAreaSnowTransfer(donor,receiver,transfer);
+    AIVERSE_TEST_CHECK(transfer.water==1);applyAreaSnowTransfer(donor,receiver,transfer);
     normalizeAreaSnowBulk(donor,c);normalizeAreaSnowBulk(receiver,c);
-    assert(donor.water+receiver.water==before&&receiver.water==1);
-    assert(areaSnowDepth(receiver.water,receiver.areaCm2).raw==1);
+    AIVERSE_TEST_CHECK(donor.water+receiver.water==before&&receiver.water==1);
+    AIVERSE_TEST_CHECK(areaSnowDepth(receiver.water,receiver.areaCm2).raw==1);
     (void)advanceAreaSnowColumn(receiver,{{},80_fx,{}},c);
-    assert(!receiver.water&&!receiver.bulk&&receiver.melted==1);
+    AIVERSE_TEST_CHECK(!receiver.water&&!receiver.bulk&&receiver.melted==1);
     const auto old=donor;
     (void)advanceAreaSnowColumn(donor,{{},Fixed::fromInt(-5),{}},c);
-    assert(donor.water==old.water&&donor.bulk<old.bulk);
+    AIVERSE_TEST_CHECK(donor.water==old.water&&donor.bulk<old.bulk);
     c.snowfallMmPerHour=c.driftMmPerHour=100000;c.compactMmPerHour=2500;c.meltMmPerHourPerC=8000;
     std::array<AreaSnowColumn,32> cols{};
     uint64_t rng=0x123456789abull;
     for(size_t i=0;i<cols.size();++i){
         const uint64_t area=i==0?snowMaxAreaCm2:1+random64(rng)%10000000000ull;
         const Fixed initial=i==0?snowpackMaxSWE:Fixed{};
-        assert(makeAreaSnowColumn(area,{initial,snowDepthFor(initial,c.freshDensityPermille)},c,cols[i]));
+        AIVERSE_TEST_CHECK(makeAreaSnowColumn(area,{initial,snowDepthFor(initial,c.freshDensityPermille)},c,cols[i]));
     }
     uint64_t moved=0,rejected=0;bool fractional=false;
     for(int t=0;t<5000;++t){
@@ -76,19 +73,19 @@ int main(){
             const auto temp=Fixed::fromInt(int(random64(rng)%25)-15);
             requests[i]=advanceAreaSnowColumn(col,{Fixed::fromRatio(random64(rng)%1001,1000),temp,Fixed::fromInt(random64(rng)%30)},c);
             accepted+=col.accepted;melted+=col.melted;rejected+=col.rejected;
-            assert(validAreaSnowColumn(col,c));
+            AIVERSE_TEST_CHECK(validAreaSnowColumn(col,c));
         }
         auto frozen=cols;
         for(size_t i=0;i<cols.size();++i){
             const auto j=(i+1)%cols.size();
             const auto f=planAreaSnowTransfer(frozen[i],cols[j],requests[i]);
-            assert(f.water<=frozen[i].water&&f.bulk<=frozen[i].bulk);
+            AIVERSE_TEST_CHECK(f.water<=frozen[i].water&&f.bulk<=frozen[i].bulk);
             fractional|=f.water%cols[j].areaCm2!=0;
             moved+=f.water;applyAreaSnowTransfer(cols[i],cols[j],f);
         }
-        for(auto& col:cols){normalizeAreaSnowBulk(col,c);after+=col.water;assert(validAreaSnowColumn(col,c));}
-        assert(after==beforeTick+accepted-melted);
+        for(auto& col:cols){normalizeAreaSnowBulk(col,c);after+=col.water;AIVERSE_TEST_CHECK(validAreaSnowColumn(col,c));}
+        AIVERSE_TEST_CHECK(after==beforeTick+accepted-melted);
     }
-    assert(moved&&rejected&&fractional);
+    AIVERSE_TEST_CHECK(moved&&rejected&&fractional);
     std::printf("Unequal snow volume PASS: 20/60 Hz hour parity, water=%llu bulk=%llu; 160000 randomized columns, exact volume conservation; sub-quantum melt; portable proportion\n",(unsigned long long)a.water,(unsigned long long)a.bulk);
 }

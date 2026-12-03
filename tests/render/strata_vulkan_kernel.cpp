@@ -1,9 +1,6 @@
 // STRATA Stage 16 Vulkan GLSL/SPIR-V contract and optional real GPU parity.
 // The test is authored in the feature branch; execution is deferred to the
 // owner's final native driver-enabled build. No success is presumed here.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
@@ -14,7 +11,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 
 #include <array>
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -41,38 +38,38 @@ void main() { if(gl_GlobalInvocationID.x==0) outputData.value+=params.value; }
     auto texture=device.createCompute({nullptr,textureAbi,"texture resource ABI"});
     auto buffer=device.createCompute({nullptr,bufferAbi,"buffer resource ABI",
                                       VulkanComputeLayout::BufferPushConstants});
-    assert(texture.valid() && buffer.valid());
+    AIVERSE_TEST_CHECK(texture.valid() && buffer.valid());
     BufferDesc desc{};
     desc.type=BufferType::Storage;desc.usage=Usage::Dynamic;desc.size=16;
     const auto output=device.createBuffer(desc);
-    assert(output.valid());
+    AIVERSE_TEST_CHECK(output.valid());
     device.beginFrame(64,64);
-    assert(device.beginCompute(texture));
+    AIVERSE_TEST_CHECK(device.beginCompute(texture));
     device.setComputeBuffer(0,output);
     const std::array<uint32_t,4> initial{{37,0,0,0}};
     device.setComputeUniforms(initial.data(),sizeof(initial));
-    assert(device.dispatchChecked(1,1));
+    AIVERSE_TEST_CHECK(device.dispatchChecked(1,1));
     device.endCompute();
-    assert(device.beginCompute(buffer));
+    AIVERSE_TEST_CHECK(device.beginCompute(buffer));
     device.setComputeBuffer(0,output);
     const uint32_t increment=5;
     device.setComputeUniforms(&increment,sizeof(increment));
-    assert(device.dispatchChecked(1,1));
+    AIVERSE_TEST_CHECK(device.dispatchChecked(1,1));
     // A rejected binding must prevent submission, not silently reuse slot zero.
     device.setComputeBuffer(8,output);
-    assert(!device.dispatchChecked(1,1));
+    AIVERSE_TEST_CHECK(!device.dispatchChecked(1,1));
     device.endCompute();
     bool ready=false;
-    assert(device.readBufferAsync(output,4,[&](std::vector<uint8_t> bytes) {
-        assert(bytes.size()==4);
+    AIVERSE_TEST_CHECK(device.readBufferAsync(output,4,[&](std::vector<uint8_t> bytes) {
+        AIVERSE_TEST_CHECK(bytes.size()==4);
         uint32_t value=0;std::memcpy(&value,bytes.data(),4);
-        assert(value==42);ready=true;
+        AIVERSE_TEST_CHECK(value==42);ready=true;
     }));
     device.endFrame();
     for(int i=0;i<12 && !ready;++i) {
         device.beginFrame(64,64);device.endFrame();
     }
-    assert(ready);
+    AIVERSE_TEST_CHECK(ready);
     device.destroyBuffer(output);
     device.destroyCompute(texture);device.destroyCompute(buffer);
 }
@@ -124,7 +121,7 @@ static void testVulkanTemporalParity(gfx::Device& device) {
     const ModelAsset model=temporalFixture();
     std::string error;
     std::vector<uint8_t> bytes;
-    assert(packGpuMetadata(model,bytes,&error));
+    AIVERSE_TEST_CHECK(packGpuMetadata(model,bytes,&error));
     GpuMetadataHeader header{};
     std::memcpy(&header,bytes.data(),sizeof(header));
     header.version=2;
@@ -141,7 +138,7 @@ static void testVulkanTemporalParity(gfx::Device& device) {
     description.size=bytes.size();
     description.data=bytes.data();
     const auto metadata=device.createBuffer(description);
-    assert(metadata.valid());
+    AIVERSE_TEST_CHECK(metadata.valid());
 
     const auto instance=makeGpuSceneInstance(mat4::identity(),0,919);
     GpuPassConfig pass{};
@@ -159,7 +156,7 @@ static void testVulkanTemporalParity(gfx::Device& device) {
         {bounds.max[0],bounds.max[1],bounds.max[2]},
         model.primitives[0].geometry.nodes[0].geometricError,
         pass.width,pass.height,pass.clipDepthZeroToOne);
-    assert(std::isfinite(errorPixels) && errorPixels>0.f);
+    AIVERSE_TEST_CHECK(std::isfinite(errorPixels) && errorPixels>0.f);
 
     // The GPU must see four CONSECUTIVE frame serials to retain history.
     // Never block between frames to read the previous temporal state; all
@@ -185,23 +182,23 @@ static void testVulkanTemporalParity(gfx::Device& device) {
         ViewConfig cpuView=cpuReferenceView(target.config,instance);
         if(!previous.empty())cpuView.previousRefined=&previous;
         ViewPlan reference{};
-        assert(planView(model.primitives[0].geometry,cpuView,reference,&error));
-        assert(reference.refinedNodes.size()==3);
-        assert(reference.ranges.size()==expectedRanges[index]);
+        AIVERSE_TEST_CHECK(planView(model.primitives[0].geometry,cpuView,reference,&error));
+        AIVERSE_TEST_CHECK(reference.refinedNodes.size()==3);
+        AIVERSE_TEST_CHECK(reference.ranges.size()==expectedRanges[index]);
         target.expectedCpuHistory=reference.refinedNodes;
         previous=reference.refinedNodes;
 
         device.beginFrame(64,64);
         GpuSelectionSubmission selection{};
-        assert(culling.dispatch(device,metadata,{instance},target.config,
+        AIVERSE_TEST_CHECK(culling.dispatch(device,metadata,{instance},target.config,
                                device.frameSerial(),selection));
-        assert(selection.temporalApplied && selection.temporalState.valid());
-        assert(culling.requestReadback(device,selection,
+        AIVERSE_TEST_CHECK(selection.temporalApplied && selection.temporalState.valid());
+        AIVERSE_TEST_CHECK(culling.requestReadback(device,selection,
             [&,index](GpuSelectionReadback read) {
                 frames[index].clusters=std::move(read);
                 frames[index].clustersReady=true;
             }));
-        assert(device.readBufferAsync(selection.temporalState,
+        AIVERSE_TEST_CHECK(device.readBufferAsync(selection.temporalState,
             3*sizeof(uint32_t),
             [&,index](std::vector<uint8_t> data) {
                 frames[index].historyBytes=std::move(data);
@@ -219,11 +216,11 @@ static void testVulkanTemporalParity(gfx::Device& device) {
     }
     for(size_t i=0;i<frames.size();++i){
         const auto& frame=frames[i];
-        assert(frame.clustersReady && frame.clusters.valid());
-        assert(frame.historyReady &&
+        AIVERSE_TEST_CHECK(frame.clustersReady && frame.clusters.valid());
+        AIVERSE_TEST_CHECK(frame.historyReady &&
                frame.historyBytes.size()==3*sizeof(uint32_t));
-        assert(frame.clusters.ranges.size()==expectedRanges[i]);
-        assert(compareGpuSelection(model,{instance},frame.config,400,
+        AIVERSE_TEST_CHECK(frame.clusters.ranges.size()==expectedRanges[i]);
+        AIVERSE_TEST_CHECK(compareGpuSelection(model,{instance},frame.config,400,
             frame.clusters,&error,
             frame.previousCpuHistory.empty()
                 ? nullptr:&frame.previousCpuHistory));
@@ -232,10 +229,10 @@ static void testVulkanTemporalParity(gfx::Device& device) {
             uint32_t flag=0;
             std::memcpy(&flag,
                 frame.historyBytes.data()+node*sizeof(flag),sizeof(flag));
-            assert(flag<=1);
+            AIVERSE_TEST_CHECK(flag<=1);
             observed[node]=uint8_t(flag);
         }
-        assert(observed==frame.expectedCpuHistory);
+        AIVERSE_TEST_CHECK(observed==frame.expectedCpuHistory);
     }
     culling.shutdown(device);
     device.destroyBuffer(metadata);
@@ -257,40 +254,40 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
     a.geometry.bounds[0]={{0,0,2},{2,2,2}};asset.sourceSeamsCertified=true;
     GpuMetadataScene metadata;GpuClusterCulling selector;
     dev.beginFrame(64,64);
-    assert(uploadModelToGeometryPool(dev,model));
-    assert(metadata.stage(dev,"vk-caster",model,asset));
+    AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,model));
+    AIVERSE_TEST_CHECK(metadata.stage(dev,"vk-caster",model,asset));
     GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;view.maxOutputClusters=8;
     GpuCasterFrontier frontier;
-    assert(prepareGpuCasterFrontier(dev,selector,metadata,"vk-caster",model,asset,0,
+    AIVERSE_TEST_CHECK(prepareGpuCasterFrontier(dev,selector,metadata,"vk-caster",model,asset,0,
                                    mat4::translate({100,0,0}),view,1,5,42,7,frontier));
     const std::array<GiGpuClusterCasterBatch,1> clusters{frontier.clusterCasterBatch()};
     const std::array<GiGpuBvhTri,1> prefix{{{{20,0,1,0},{21,0,1,0},{20,1,1,0},{}}}};
-    GiGpuCasterRefitTopology topology;assert(makeGiGpuCasterRefitTopology(6,topology));
-    GiGpuCasterStatusTail tail;assert(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),offsetof(GiGpuBvhNode,meta),tail));
+    GiGpuCasterRefitTopology topology;AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(6,topology));
+    GiGpuCasterStatusTail tail;AIVERSE_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),offsetof(GiGpuBvhNode,meta),tail));
     auto allocate=[&](size_t bytes){BufferDesc d{};d.type=BufferType::Storage;d.size=bytes;return dev.createBuffer(d);};
     GiGpuCasterCandidateBuffers dst{allocate(6*sizeof(GiGpuBvhTri)),allocate(tail.physicalNodes*sizeof(GiGpuBvhNode)),allocate(4)};
     const auto scan=dev.createCompute({nullptr,kGiGpuClusterCasterScanGlsl,"caster scan",VulkanComputeLayout::BufferPushConstants});
     const auto expand=dev.createCompute({nullptr,kGiGpuClusterCasterExpandGlsl,"caster expansion",VulkanComputeLayout::BufferPushConstants});
     const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"caster refit",VulkanComputeLayout::BufferPushConstants});
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrStatus,"caster status PBR"});
-    assert(scan.valid()&&expand.valid()&&refit.valid()&&pbr.valid());
+    AIVERSE_TEST_CHECK(scan.valid()&&expand.valid()&&refit.valid()&&pbr.valid());
     GiGpuCasterCandidateReceipt receipt;
-    assert(encodeGiGpuMixedCasterCandidate(dev,{{},refit,scan,expand},prefix,{},clusters,42,7,dst,receipt));
-    assert(receipt.encoded&&receipt.triangles==6&&receipt.nodes==topology.nodes.size());
+    AIVERSE_TEST_CHECK(encodeGiGpuMixedCasterCandidate(dev,{{},refit,scan,expand},prefix,{},clusters,42,7,dst,receipt));
+    AIVERSE_TEST_CHECK(receipt.encoded&&receipt.triangles==6&&receipt.nodes==topology.nodes.size());
     std::vector<uint8_t> triBytes,nodeBytes,statusBytes;
-    assert(dev.readBufferAsync(dst.triangles,6*sizeof(GiGpuBvhTri),[&](auto v){triBytes=std::move(v);}));
-    assert(dev.readBufferAsync(dst.nodes,tail.physicalNodes*sizeof(GiGpuBvhNode),[&](auto v){nodeBytes=std::move(v);}));
-    assert(dev.readBufferAsync(dst.status,4,[&](auto v){statusBytes=std::move(v);}));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(dst.triangles,6*sizeof(GiGpuBvhTri),[&](auto v){triBytes=std::move(v);}));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(dst.nodes,tail.physicalNodes*sizeof(GiGpuBvhNode),[&](auto v){nodeBytes=std::move(v);}));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(dst.status,4,[&](auto v){statusBytes=std::move(v);}));
     dev.endFrame();
     for(int i=0;i<12&&(triBytes.empty()||nodeBytes.empty()||statusBytes.empty());++i){dev.beginFrame(64,64);dev.endFrame();}
-    assert(triBytes.size()==6*sizeof(GiGpuBvhTri)&&nodeBytes.size()==tail.physicalNodes*sizeof(GiGpuBvhNode)&&statusBytes.size()==4);
+    AIVERSE_TEST_CHECK(triBytes.size()==6*sizeof(GiGpuBvhTri)&&nodeBytes.size()==tail.physicalNodes*sizeof(GiGpuBvhNode)&&statusBytes.size()==4);
     uint32_t status=0,mirror=0;std::memcpy(&status,statusBytes.data(),4);
     std::memcpy(&mirror,nodeBytes.data()+tail.statusOffset,4);
-    assert(giGpuCasterStatusAccepted(status)&&mirror==status);
+    AIVERSE_TEST_CHECK(giGpuCasterStatusAccepted(status)&&mirror==status);
     GiGpuBvhTri triangle{};std::memcpy(&triangle,triBytes.data()+sizeof(GiGpuBvhTri),sizeof(triangle));
-    assert(triangle.a.x==100.f&&triangle.b.x==102.f&&triangle.c.y==2.f&&triangle.a.z==2.f);
+    AIVERSE_TEST_CHECK(triangle.a.x==100.f&&triangle.b.x==102.f&&triangle.c.y==2.f&&triangle.a.z==2.f);
     GiGpuBvhNode root{};std::memcpy(&root,nodeBytes.data(),sizeof(root));
-    assert(root.lo.x==20.f&&root.hi.x==102.f); // padding cannot inflate to world zero
+    AIVERSE_TEST_CHECK(root.lo.x==20.f&&root.hi.x==102.f); // padding cannot inflate to world zero
     for(auto h:{scan,expand,refit,pbr})dev.destroyCompute(h);
     for(auto h:{dst.triangles,dst.nodes,dst.status})dev.destroyBuffer(h);
     selector.shutdown(dev);metadata.shutdown(dev);releaseModelGeometryPool(dev,model);
@@ -306,21 +303,21 @@ int main(int argc,char** argv) {
     }
     std::string error;
     std::vector<uint32_t> spirv;
-    assert(aiverse::gfx::vk::compileComputeProgram(
+    AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(
         kVulkanGpuCulling,spirv,&error));
-    assert(error.empty() && spirv.size()>20);
-    assert(spirv.front()==0x07230203u); // SPIR-V magic
+    AIVERSE_TEST_CHECK(error.empty() && spirv.size()>20);
+    AIVERSE_TEST_CHECK(spirv.front()==0x07230203u); // SPIR-V magic
     const auto saved=spirv;
-    assert(!aiverse::gfx::vk::compileComputeProgram(
+    AIVERSE_TEST_CHECK(!aiverse::gfx::vk::compileComputeProgram(
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
-    assert(!error.empty() && spirv==saved);
+    AIVERSE_TEST_CHECK(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
     for(const auto* source:{vulkanCompleteCasterCullingShader(),kGiGpuClusterCasterScanGlsl,
                              kGiGpuClusterCasterExpandGlsl,kGiGpuCasterRefitGlsl}){
-        assert(aiverse::gfx::vk::compileComputeProgram(source,spirv,&error));
-        assert(!spirv.empty()&&spirv.front()==0x07230203u);
+        AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(source,spirv,&error));
+        AIVERSE_TEST_CHECK(!spirv.empty()&&spirv.front()==0x07230203u);
     }
-    assert(aiverse::gfx::vk::compileComputeProgram(luma_vk::kDirectPbrStatus,spirv,error));
+    AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(luma_vk::kDirectPbrStatus,spirv,error));
     if(compileOnly)return 0;
 
     auto device=createVulkanDevice(VulkanWindow{},&error);
@@ -337,7 +334,7 @@ int main(int argc,char** argv) {
     testComputeLayouts(*device);
     const auto asset=sample();
     std::vector<uint8_t> metadata;
-    assert(packGpuMetadata(asset,metadata,&error));
+    AIVERSE_TEST_CHECK(packGpuMetadata(asset,metadata,&error));
     GpuMetadataHeader header{};
     std::memcpy(&header,metadata.data(),sizeof(header));
     header.version=2;
@@ -355,7 +352,7 @@ int main(int argc,char** argv) {
     desc.size=metadata.size();
     desc.label="strata Vulkan metadata validation fixture";
     const auto gpuMetadata=device->createBuffer(desc);
-    assert(gpuMetadata.valid());
+    AIVERSE_TEST_CHECK(gpuMetadata.valid());
 
     GpuClusterCulling culling;
     auto instance=makeGpuSceneInstance(mat4::identity(),0,121);
@@ -370,23 +367,23 @@ int main(int argc,char** argv) {
     device->beginFrame(64,64);
     GpuSelectionSubmission submission;
     const uint64_t serial=device->frameSerial();
-    assert(culling.dispatch(*device,gpuMetadata,{instance},
+    AIVERSE_TEST_CHECK(culling.dispatch(*device,gpuMetadata,{instance},
                             view,serial,submission));
-    assert(submission.valid() && submission.gpuIndirectPrepared());
-    assert(culling.requestReadback(*device,submission,
+    AIVERSE_TEST_CHECK(submission.valid() && submission.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(culling.requestReadback(*device,submission,
         [&](GpuSelectionReadback read){
             callbackCalled=true;
             result=std::move(read);
         }));
     bool commandsReady=false;
     std::vector<uint8_t> commands;
-    assert(device->readBufferAsync(submission.indirect,
+    AIVERSE_TEST_CHECK(device->readBufferAsync(submission.indirect,
         sizeof(gfx::DrawIndexedIndirectCommand)*view.maxOutputClusters,
         [&](std::vector<uint8_t> bytes){
             commands=std::move(bytes);
             commandsReady=true;
         }));
-    assert(!callbackCalled && !commandsReady);
+    AIVERSE_TEST_CHECK(!callbackCalled && !commandsReady);
     device->endFrame();
     // Frame slots are fence-guarded. Two subsequent submissions allow
     // async Vulkan readback callback to arrive when the originating slot
@@ -395,9 +392,9 @@ int main(int argc,char** argv) {
         device->beginFrame(64,64);
         device->endFrame();
     }
-    assert(callbackCalled && result.valid());
-    assert(result.counters.invalid==0 && result.counters.overflow==0);
-    assert(compareGpuSelection(asset,{instance},view,400,result,&error));
+    AIVERSE_TEST_CHECK(callbackCalled && result.valid());
+    AIVERSE_TEST_CHECK(result.counters.invalid==0 && result.counters.overflow==0);
+    AIVERSE_TEST_CHECK(compareGpuSelection(asset,{instance},view,400,result,&error));
     // Stage16.4c: real headless GPU selection on two *different* cameras
     // (spot-depth projection and mirrored planar view). No main-view
     // range or indirect buffer may be treated as their valid output.
@@ -412,10 +409,10 @@ int main(int argc,char** argv) {
         GpuSelectionReadback selected{};
         device->beginFrame(64,64);
         GpuSelectionSubmission submitted{};
-        assert(culling.dispatch(*device,gpuMetadata,{instance},perPass,
+        AIVERSE_TEST_CHECK(culling.dispatch(*device,gpuMetadata,{instance},perPass,
                                 device->frameSerial(),submitted));
-        assert(submitted.gpuIndirectPrepared());
-        assert(culling.requestReadback(*device,submitted,
+        AIVERSE_TEST_CHECK(submitted.gpuIndirectPrepared());
+        AIVERSE_TEST_CHECK(culling.requestReadback(*device,submitted,
             [&](GpuSelectionReadback read){
                 selected=std::move(read);
                 passReady=true;
@@ -425,34 +422,34 @@ int main(int argc,char** argv) {
             device->beginFrame(64,64);
             device->endFrame();
         }
-        assert(passReady && selected.valid());
-        assert(compareGpuSelection(asset,{instance},perPass,400,
+        AIVERSE_TEST_CHECK(passReady && selected.valid());
+        AIVERSE_TEST_CHECK(compareGpuSelection(asset,{instance},perPass,400,
                                    selected,&error));
     }
-    assert(commandsReady && commands.size()==
+    AIVERSE_TEST_CHECK(commandsReady && commands.size()==
            sizeof(gfx::DrawIndexedIndirectCommand)*view.maxOutputClusters);
     gfx::DrawIndexedIndirectCommand first{};
     std::memcpy(&first,commands.data(),sizeof(first));
-    assert(first.indexCount==3 && first.instanceCount==1);
-    assert(first.firstIndex==400 && first.baseVertex==7);
-    assert(first.firstInstance==0);
+    AIVERSE_TEST_CHECK(first.indexCount==3 && first.instanceCount==1);
+    AIVERSE_TEST_CHECK(first.firstIndex==400 && first.baseVertex==7);
+    AIVERSE_TEST_CHECK(first.firstInstance==0);
     for(uint32_t i=1;i<view.maxOutputClusters;++i){
         gfx::DrawIndexedIndirectCommand zero{};
         std::memcpy(&zero,commands.data()+
                     size_t(i)*sizeof(zero),sizeof(zero));
-        assert(zero.indexCount==0 && zero.instanceCount==0);
+        AIVERSE_TEST_CHECK(zero.indexCount==0 && zero.instanceCount==0);
     }
     // GPU-side overflow/invalid guard is independent of CPU readback:
     // malformed primitive references must zero every indirect command.
     const auto invalidInstance=makeGpuSceneInstance(mat4::identity(),99,121);
     device->beginFrame(64,64);
     GpuSelectionSubmission rejected;
-    assert(culling.dispatch(*device,gpuMetadata,{invalidInstance},view,
+    AIVERSE_TEST_CHECK(culling.dispatch(*device,gpuMetadata,{invalidInstance},view,
                             device->frameSerial(),rejected));
-    assert(rejected.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(rejected.gpuIndirectPrepared());
     std::vector<uint8_t> rejectedCommands;
     bool rejectedReady=false;
-    assert(device->readBufferAsync(rejected.indirect,
+    AIVERSE_TEST_CHECK(device->readBufferAsync(rejected.indirect,
         sizeof(gfx::DrawIndexedIndirectCommand)*view.maxOutputClusters,
         [&](std::vector<uint8_t> bytes){
             rejectedCommands=std::move(bytes);
@@ -463,12 +460,12 @@ int main(int argc,char** argv) {
         device->beginFrame(64,64);
         device->endFrame();
     }
-    assert(rejectedReady);
+    AIVERSE_TEST_CHECK(rejectedReady);
     for(uint32_t i=0;i<view.maxOutputClusters;++i){
         gfx::DrawIndexedIndirectCommand command{};
         std::memcpy(&command,rejectedCommands.data()+
                     size_t(i)*sizeof(command),sizeof(command));
-        assert(command.indexCount==0);
+        AIVERSE_TEST_CHECK(command.indexCount==0);
     }
     // With a strictly validated full-primitive fallback contract, invalid
     // GPU selection must submit ONE original source command instead of
@@ -481,12 +478,12 @@ int main(int argc,char** argv) {
     guarded.gpuFallbackBaseVertex=7;
     device->beginFrame(64,64);
     GpuSelectionSubmission fallback;
-    assert(culling.dispatch(*device,gpuMetadata,{invalidInstance},guarded,
+    AIVERSE_TEST_CHECK(culling.dispatch(*device,gpuMetadata,{invalidInstance},guarded,
                             device->frameSerial(),fallback));
-    assert(fallback.gpuIndirectPrepared());
+    AIVERSE_TEST_CHECK(fallback.gpuIndirectPrepared());
     bool fallbackReady=false;
     std::vector<uint8_t> fallbackCommands;
-    assert(device->readBufferAsync(fallback.indirect,
+    AIVERSE_TEST_CHECK(device->readBufferAsync(fallback.indirect,
         sizeof(gfx::DrawIndexedIndirectCommand)*guarded.maxOutputClusters,
         [&](std::vector<uint8_t> bytes){
             fallbackReady=true;
@@ -497,17 +494,17 @@ int main(int argc,char** argv) {
         device->beginFrame(64,64);
         device->endFrame();
     }
-    assert(fallbackReady && fallbackCommands.size()==
+    AIVERSE_TEST_CHECK(fallbackReady && fallbackCommands.size()==
            guarded.maxOutputClusters*sizeof(gfx::DrawIndexedIndirectCommand));
     gfx::DrawIndexedIndirectCommand original{};
     std::memcpy(&original,fallbackCommands.data(),sizeof(original));
-    assert(original.indexCount==3 && original.instanceCount==1);
-    assert(original.firstIndex==123 && original.baseVertex==7);
+    AIVERSE_TEST_CHECK(original.indexCount==3 && original.instanceCount==1);
+    AIVERSE_TEST_CHECK(original.firstIndex==123 && original.baseVertex==7);
     for(uint32_t i=1;i<guarded.maxOutputClusters;++i){
         gfx::DrawIndexedIndirectCommand empty{};
         std::memcpy(&empty,fallbackCommands.data()+
                     size_t(i)*sizeof(empty),sizeof(empty));
-        assert(empty.indexCount==0 && empty.instanceCount==0);
+        AIVERSE_TEST_CHECK(empty.indexCount==0 && empty.instanceCount==0);
     }
 
     culling.shutdown(*device);

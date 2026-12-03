@@ -1,12 +1,9 @@
 // Actual PlanetRenderer buffer publication with a fault-injecting recording
 // RHI. No hardware draw, shader or GameView acceptance claimed.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/view/game/GamePlanetRender.h"
 #include "engine/world/PlanetSnowFineMeshSet.h"
 #include "engine/render/MacroSnowDepthCoating.h"
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -46,7 +43,7 @@ public:
     void updateBuffer(gfx::BufferHandle handle, const void* data, size_t bytes,
                       size_t offset = 0) override {
         auto& b = buffers.at(handle.id);
-        assert(data && offset <= b.size() && bytes <= b.size()-offset);
+        AIVERSE_TEST_CHECK(data && offset <= b.size() && bytes <= b.size()-offset);
         std::memcpy(b.data()+offset, data, bytes);
     }
     bool updateSharedBufferChecked(gfx::BufferHandle handle,const void* data,
@@ -107,55 +104,55 @@ int aiverseMain(int, char**) {
         const auto up=cube.dirFromFace(0,3_fx+Fixed::fromRaw(u),3_fx+Fixed::fromRaw(v));
         const int64_t depth=(u&&v&&u<tw::planetSnowMeshOne&&v<tw::planetSnowMeshOne)?-Fixed::fromRatio(9,160).raw:0;
         return chord.sample(u,v,tw::planetSnowPoint(up),depth);
-    });assert(cell);
+    });AIVERSE_TEST_CHECK(cell);
     auto fine=std::make_shared<tw::PlanetSnowFineMeshSet>();fine->geometry=geometry;
     fine->triangleCount=cell->indices.size()/3;
     fine->bodies[0].emplace(tw::PlanetTrackKey{0,3,3},std::make_shared<const tw::PlanetSnowCellMesh>(std::move(*cell)));
-    assert(fine->valid());
+    AIVERSE_TEST_CHECK(fine->valid());
     RecordingDevice dev;game::PlanetRenderer renderer;game::TerrainLook look;look.smooth=false;
     renderer.init(dev,look,[](const std::string&,std::string&){return false;},"");
     auto world=game::planetWorldFromSim(geometry,{},{});
     world.bodies[0].style=0;renderer.setWorld(world);
     const auto exclusive=[](){return true;};
-    assert(!renderer.bindFineSnowMesh(fine,source,[]{return false;})&&dev.snowLive.empty());
-    assert(renderer.bindFineSnowMesh(fine,source,exclusive)&&renderer.fineSnowMeshMatches(fine));
-    assert(dev.snowLive.size()==12&&dev.snowUploads.size()==12);
+    AIVERSE_TEST_CHECK(!renderer.bindFineSnowMesh(fine,source,[]{return false;})&&dev.snowLive.empty());
+    AIVERSE_TEST_CHECK(renderer.bindFineSnowMesh(fine,source,exclusive)&&renderer.fineSnowMeshMatches(fine));
+    AIVERSE_TEST_CHECK(dev.snowLive.size()==12&&dev.snowUploads.size()==12);
     size_t triangles=0;
     for(int f=0;f<6;++f){
-        const auto mesh=tw::buildPlanetSnowSurfaceRegion(*fine,*source,0,{f,0,0,8,8});assert(mesh);
+        const auto mesh=tw::buildPlanetSnowSurfaceRegion(*fine,*source,0,{f,0,0,8,8});AIVERSE_TEST_CHECK(mesh);
         const auto& vb=dev.buffers.at(dev.snowUploads[size_t(2*f)]);
         const auto& ib=dev.buffers.at(dev.snowUploads[size_t(2*f+1)]);
-        assert(ib.size()==mesh->indices.size()*sizeof(uint32_t)&&
+        AIVERSE_TEST_CHECK(ib.size()==mesh->indices.size()*sizeof(uint32_t)&&
             std::memcmp(ib.data(),mesh->indices.data(),ib.size())==0);
-        const size_t stride=vb.size()/mesh->vertices.size();assert(stride>=12&&stride*mesh->vertices.size()==vb.size());
+        const size_t stride=vb.size()/mesh->vertices.size();AIVERSE_TEST_CHECK(stride>=12&&stride*mesh->vertices.size()==vb.size());
         for(size_t i=0;i<mesh->vertices.size();++i){
             float xyz[3];std::memcpy(xyz,vb.data()+i*stride,sizeof xyz);
-            for(size_t d=0;d<3;++d)assert(xyz[d]==float(Fixed::fromRaw(mesh->vertices[i].sample.position[d]).toDouble()));
+            for(size_t d=0;d<3;++d)AIVERSE_TEST_CHECK(xyz[d]==float(Fixed::fromRaw(mesh->vertices[i].sample.position[d]).toDouble()));
             uint32_t color=0;std::memcpy(&color,vb.data()+i*stride+2*sizeof(render::float3),sizeof color);
             uint8_t expected=0;
-            assert(render::macro::snowOpticalByteFromDepth(float(mesh->vertices[i].sample.depthRaw)/tw::planetSnowMeshOne,{},expected));
-            assert(uint8_t(color>>24)==expected);
+            AIVERSE_TEST_CHECK(render::macro::snowOpticalByteFromDepth(float(mesh->vertices[i].sample.depthRaw)/tw::planetSnowMeshOne,{},expected));
+            AIVERSE_TEST_CHECK(uint8_t(color>>24)==expected);
         }
         triangles+=mesh->indices.size()/3;
     }
-    assert(triangles==6*8*8*2-2+fine->triangleCount);
+    AIVERSE_TEST_CHECK(triangles==6*8*8*2-2+fine->triangleCount);
     const auto old=dev.snowLive;const auto uploads=dev.snowUploads.size();
-    assert(renderer.bindFineSnowMesh(fine,source,exclusive)&&dev.snowUploads.size()==uploads);
+    AIVERSE_TEST_CHECK(renderer.bindFineSnowMesh(fine,source,exclusive)&&dev.snowUploads.size()==uploads);
     auto next=std::make_shared<tw::PlanetSnowFineMeshSet>(*fine);
     dev.failAfter=3;
-    assert(!renderer.bindFineSnowMesh(next,source,exclusive)&&dev.snowLive==old&&renderer.fineSnowMeshMatches(fine));
+    AIVERSE_TEST_CHECK(!renderer.bindFineSnowMesh(next,source,exclusive)&&dev.snowLive==old&&renderer.fineSnowMeshMatches(fine));
     dev.failAfter=-1;
-    assert(renderer.bindFineSnowMesh(next,source,exclusive)&&renderer.fineSnowMeshMatches(next)&&dev.snowLive.size()==12);
-    for(auto id:old)assert(!dev.snowLive.contains(id));
+    AIVERSE_TEST_CHECK(renderer.bindFineSnowMesh(next,source,exclusive)&&renderer.fineSnowMeshMatches(next)&&dev.snowLive.size()==12);
+    for(auto id:old)AIVERSE_TEST_CHECK(!dev.snowLive.contains(id));
     renderer.bindSimSurface(source);
-    assert(!renderer.fineSnowMeshMatches(next)&&!renderer.bindFineSnowMesh(next,source,exclusive));
+    AIVERSE_TEST_CHECK(!renderer.fineSnowMeshMatches(next)&&!renderer.bindFineSnowMesh(next,source,exclusive));
     renderer.bindSimSurface(geometry);
-    assert(renderer.bindFineSnowMesh(next,source,exclusive)&&renderer.fineSnowMeshMatches(next));
+    AIVERSE_TEST_CHECK(renderer.bindFineSnowMesh(next,source,exclusive)&&renderer.fineSnowMeshMatches(next));
     dev.idle=false;
-    assert(!renderer.bindFineSnowMesh({},source,exclusive)&&dev.snowLive.size()==12);
+    AIVERSE_TEST_CHECK(!renderer.bindFineSnowMesh({},source,exclusive)&&dev.snowLive.size()==12);
     dev.idle=true;
-    assert(renderer.bindFineSnowMesh({},source,exclusive)&&renderer.fineSnowMeshMatches({})&&dev.snowLive.empty());
-    renderer.shutdown(dev);assert(dev.buffers.empty());
+    AIVERSE_TEST_CHECK(renderer.bindFineSnowMesh({},source,exclusive)&&renderer.fineSnowMeshMatches({})&&dev.snowLive.empty());
+    renderer.shutdown(dev);AIVERSE_TEST_CHECK(dev.buffers.empty());
     std::printf("Planet snow leaf publication: PASS (%zu source triangles, recorded uploads only)\n",triangles);
     return 0;
 }

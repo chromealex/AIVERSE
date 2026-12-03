@@ -1,7 +1,4 @@
 // Opt-in actual GPU parity. No mock device, no production CPU readback.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 #include "engine/render/MacroTileReplay.h"
 #include "engine/render/GiGpuBvh.h"
 #include "engine/render/MacroAnalytic.h"
@@ -18,7 +15,7 @@
 #endif
 #include <algorithm>
 #include <array>
-#include <cassert>
+#include "../AlwaysCheck.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -82,11 +79,11 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
               ScreenConfig config,uint32_t count,const char* label) {
     config.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
     ScreenGrid grid;
-    assert(makeScreenGrid(config,grid)&&grid.sampleCount>=count);
+    AIVERSE_TEST_CHECK(makeScreenGrid(config,grid)&&grid.sampleCount>=count);
     const auto first=grid.sampleCount-count;
     const auto matrix=mat4::identity();
     GpuScreenParams params;
-    assert(makeGpuScreenParams(grid,matrix,first,count,params));
+    AIVERSE_TEST_CHECK(makeGpuScreenParams(grid,matrix,first,count,params));
     std::vector<GpuScreenSurface> input(count);
     std::vector<GpuScreenPoint> expected(count);
     for(uint32_t i=0;i<count;++i){
@@ -97,7 +94,7 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         s.dPositionDy={0,.002f,0};
         s.uv={.01f*float(i),.3f};
         s.bitangent={0,i%2?-1.f:1.f,0};
-        assert(packGpuScreenSurface(s,{0,.6f,.8f},.005f*float(i%3),
+        AIVERSE_TEST_CHECK(packGpuScreenSurface(s,{0,.6f,.8f},.005f*float(i%3),
                  static_cast<DetailLevel>(1+i%3),input[i]));
     }
     // Hidden site, malformed tangent frame, out-of-frustum centre.
@@ -107,13 +104,13 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         input[2].positionDepth[0]=2.f;
     }
     for(uint32_t i=0;i<count;++i)
-        assert(evaluateGpuScreenPoint(params,i,input[i],expected[i]));
+        AIVERSE_TEST_CHECK(evaluateGpuScreenPoint(params,i,input[i],expected[i]));
     gfx::BufferDesc desc;
     desc.type=gfx::BufferType::Storage;desc.size=input.size()*sizeof(input[0]);
     desc.data=input.data();desc.label="MACRO parity surfaces";
-    const auto surfaces=dev.createBuffer(desc);assert(surfaces.valid());
+    const auto surfaces=dev.createBuffer(desc);AIVERSE_TEST_CHECK(surfaces.valid());
     desc.size=expected.size()*sizeof(expected[0]);desc.data=nullptr;desc.label="MACRO parity points";
-    const auto points=dev.createBuffer(desc);assert(points.valid());
+    const auto points=dev.createBuffer(desc);AIVERSE_TEST_CHECK(points.valid());
 
     GpuScreenBudget budget{count,1};
     GpuScreenSubmission submitted;
@@ -122,11 +119,11 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
     dev.beginFrame(16,16);
     if(!evaluator.dispatch(dev,grid,matrix,first,count,surfaces,points,budget,submitted)){
         std::fprintf(stderr,"[macro-gpu] dispatch rejected: %s\n",dev.lastError().c_str());
-        assert(false);
+        AIVERSE_TEST_CHECK(false);
     }
-    assert(submitted.valid()&&submitted.firstSample==first&&submitted.count==count);
-    assert(budget.remainingSamples==0&&budget.remainingDispatches==0);
-    assert(dev.readBufferAsync(points,desc.size,[&](std::vector<uint8_t> bytes){
+    AIVERSE_TEST_CHECK(submitted.valid()&&submitted.firstSample==first&&submitted.count==count);
+    AIVERSE_TEST_CHECK(budget.remainingSamples==0&&budget.remainingDispatches==0);
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(points,desc.size,[&](std::vector<uint8_t> bytes){
         result=std::move(bytes);ready=true;
     }));
     dev.endFrame();
@@ -134,16 +131,16 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         dev.beginFrame(16,16);dev.endFrame();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    assert(ready&&result.size()==desc.size&&dev.gpuHealthy());
+    AIVERSE_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
     for(uint32_t i=0;i<count;++i){
         GpuScreenPoint actual{};
         std::memcpy(&actual,result.data()+size_t(i)*sizeof(actual),sizeof(actual));
         if(!equalPoint(actual,expected[i])){
             std::fprintf(stderr,"[macro-gpu] %s mismatch at %u\n",label,i);
-            assert(false);
+            AIVERSE_TEST_CHECK(false);
         }
     }
-    assert(dev.waitForResourceIdle());
+    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
     dev.destroyBuffer(surfaces);dev.destroyBuffer(points);
     std::printf("[macro-gpu] PASS %s: %u records from %llu logical sites\n",
         label,count,static_cast<unsigned long long>(grid.sampleCount));
@@ -153,9 +150,9 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                      uint32_t tileId=UINT32_MAX){
     const bool tiled=tileId!=UINT32_MAX;
     ScreenConfig config;config.width=tiled?65:13;config.height=tiled?67:7;config.samplesPerAxis=rate;
-    ScreenGrid grid;assert(makeScreenGrid(config,grid));
+    ScreenGrid grid;AIVERSE_TEST_CHECK(makeScreenGrid(config,grid));
     ScreenTile tile;
-    if(tiled)assert(makeScreenTile(grid.width,grid.height,tileId,rate,tile));
+    if(tiled)AIVERSE_TEST_CHECK(makeScreenTile(grid.width,grid.height,tileId,rate,tile));
     const uint32_t pixels=tiled?uint32_t(tile.pixelCount()):67;
     const uint32_t n=rate*rate;
     const uint64_t first=tiled?uint64_t(tile.y)*grid.width+tile.x:uint64_t(grid.width)*grid.height-pixels;
@@ -163,7 +160,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     std::vector<ScreenResolvedPixel> expected(pixels);
     for(uint32_t p=0;p<pixels;++p)for(uint32_t i=0;i<n;++i){
         auto& s=input[size_t(p)*n+i];
-        uint64_t id=0;assert(tiled?screenTileSampleId(grid,tile,p,i,id):screenPixelSampleId(grid,first+p,i,id));
+        uint64_t id=0;AIVERSE_TEST_CHECK(tiled?screenTileSampleId(grid,tile,p,i,id):screenPixelSampleId(grid,first+p,i,id));
         s.sites[0]=s.sites[1]=uint32_t(id);
         s.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
         s.depths[0]=.6f;s.depths[1]=.4f;s.depths[2]=s.depths[3]=1.f;
@@ -181,35 +178,35 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         const std::span<const ScreenResolveSample> group(input.data()+size_t(p)*n,n);
         const bool ok=tiled?resolveScreenTilePixelAt(grid,tile,p,group,expected[p]):
                             resolveScreenPixelAt(grid,first+p,group,expected[p]);
-        assert(ok==(p<pixels-2));
+        AIVERSE_TEST_CHECK(ok==(p<pixels-2));
     }
     gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
     desc.size=input.size()*sizeof(input[0]);desc.data=input.data();desc.label="MACRO resolve parity samples";
-    const auto src=dev.createBuffer(desc);assert(src.valid());
+    const auto src=dev.createBuffer(desc);AIVERSE_TEST_CHECK(src.valid());
     desc.size=expected.size()*sizeof(expected[0]);desc.data=nullptr;desc.label="MACRO resolve parity pixels";
-    const auto dst=dev.createBuffer(desc);assert(dst.valid());
+    const auto dst=dev.createBuffer(desc);AIVERSE_TEST_CHECK(dst.valid());
     GpuScreenBudget budget{uint64_t(pixels)*n,1};GpuScreenResolveSubmission submitted;
     bool ready=false;std::vector<uint8_t> result;
     dev.beginFrame(16,16);
-    assert(tiled?evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted):
+    AIVERSE_TEST_CHECK(tiled?evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted):
                  evaluator.dispatchResolve(dev,grid,first,pixels,src,dst,budget,submitted));
-    assert(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n&&
+    AIVERSE_TEST_CHECK(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n&&
            submitted.rowPixels==(tiled?tile.width:0));
-    assert(!budget.remainingSamples&&!budget.remainingDispatches);
-    assert(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
+    AIVERSE_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
     dev.endFrame();
     for(unsigned frame=0;frame<120&&!ready;++frame){
         dev.beginFrame(16,16);dev.endFrame();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    assert(ready&&result.size()==desc.size&&dev.gpuHealthy());
+    AIVERSE_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
     for(uint32_t p=0;p<pixels;++p){
         ScreenResolvedPixel actual;
         std::memcpy(&actual,result.data()+size_t(p)*sizeof(actual),sizeof(actual));
-        assert(equalRow(actual.color,expected[p].color)&&equalRow(actual.depthRange,expected[p].depthRange));
-        for(unsigned i=0;i<4;++i)assert(actual.masks[i]==expected[p].masks[i]);
+        AIVERSE_TEST_CHECK(equalRow(actual.color,expected[p].color)&&equalRow(actual.depthRange,expected[p].depthRange));
+        for(unsigned i=0;i<4;++i)AIVERSE_TEST_CHECK(actual.masks[i]==expected[p].masks[i]);
     }
-    assert(dev.waitForResourceIdle());dev.destroyBuffer(src);dev.destroyBuffer(dst);
+    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());dev.destroyBuffer(src);dev.destroyBuffer(dst);
     std::printf("[macro-gpu] PASS resolve %ux%u: %u pixel groups\n",rate,rate,pixels);
 }
 
@@ -217,7 +214,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 // chain. They are fixtures, not a visibility/rasterization acceptance.
 void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top,bool localMeta=false,bool feather=false){
     ScreenGrid grid;ScreenTile tile;
-    assert(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
+    AIVERSE_TEST_CHECK(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
     const uint32_t n=rate*rate,pixels=uint32_t(tile.pixelCount());
     const uint32_t tw=tile.width*rate,th=tile.height*rate,count=tw*th;
     std::array<std::vector<std::array<float,4>>,4> data;
@@ -244,7 +241,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             data[0][texel][j]=b.color[j];data[1][texel][j]=b.metadata[j];
             data[2][texel][j]=c.color[j];data[3][texel][j]=c.metadata[j];
         }
-        assert(packTileRasterSample(grid,tile,p,lane,b,c,expected[i]));
+        AIVERSE_TEST_CHECK(packTileRasterSample(grid,tile,p,lane,b,c,expected[i]));
     }
     for(uint32_t p=0;p<pixels;++p)
         (void)resolveScreenTilePixelAt(grid,tile,p,
@@ -252,26 +249,26 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     gfx::TextureDesc td;td.width=int(tw);td.height=int(th);td.format=gfx::PixelFormat::RGBA32F;
     td.filter=gfx::Filter::Nearest;td.label="MACRO capture fixture";
     std::array<gfx::TextureHandle,4> textures{};
-    for(unsigned i=0;i<4;++i){td.data=data[i].data();textures[i]=dev.createTexture(td);assert(textures[i].valid());}
+    for(unsigned i=0;i<4;++i){td.data=data[i].data();textures[i]=dev.createTexture(td);AIVERSE_TEST_CHECK(textures[i].valid());}
     gfx::BufferDesc bd;bd.type=gfx::BufferType::Storage;
     bd.size=expected.size()*sizeof(expected[0]);const auto samples=dev.createBuffer(bd);
     bd.size=resolved.size()*sizeof(resolved[0]);const auto output=dev.createBuffer(bd);
-    assert(samples.valid()&&output.valid());
+    AIVERSE_TEST_CHECK(samples.valid()&&output.valid());
     const bool compose=dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
-    assert(compose); // full native fixture must exercise the HDR store, not just capture
+    AIVERSE_TEST_CHECK(compose); // full native fixture must exercise the HDR store, not just capture
     const bool nativeTop=dev.info().backend==gfx::Backend::Metal;
     const auto feathered=compose&&feather?dev.createBuffer(bd):gfx::BufferHandle{};
-    assert(!compose||!feather||feathered.valid());
+    AIVERSE_TEST_CHECK(!compose||!feather||feathered.valid());
     gfx::TextureHandle scene{},nativeMeta{},sceneDepth{};
     gfx::TextureReadbackResult sceneRead;
     bool readyScene=!compose;
     if(compose){
         gfx::TextureDesc sceneDesc;sceneDesc.width=65;sceneDesc.height=67;
         sceneDesc.format=gfx::PixelFormat::RGBA16F;sceneDesc.renderTarget=true;sceneDesc.storage=true;
-        scene=dev.createTexture(sceneDesc);assert(scene.valid());
+        scene=dev.createTexture(sceneDesc);AIVERSE_TEST_CHECK(scene.valid());
         gfx::TextureDesc depthDesc;depthDesc.width=65;depthDesc.height=67;
         depthDesc.format=gfx::PixelFormat::Depth;depthDesc.renderTarget=true;depthDesc.filter=gfx::Filter::Nearest;
-        sceneDepth=dev.createTexture(depthDesc);assert(sceneDepth.valid());
+        sceneDepth=dev.createTexture(depthDesc);AIVERSE_TEST_CHECK(sceneDepth.valid());
         const uint32_t mw=localMeta?tile.width:65u,mh=localMeta?tile.height:67u;
         const bool metaTop=localMeta?top:nativeTop;
         std::vector<std::array<float,4>> meta(size_t(mw)*mh);
@@ -282,7 +279,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         }
         gfx::TextureDesc metaDesc;metaDesc.width=int(mw);metaDesc.height=int(mh);
         metaDesc.format=gfx::PixelFormat::RGBA32F;metaDesc.filter=gfx::Filter::Nearest;metaDesc.data=meta.data();
-        nativeMeta=dev.createTexture(metaDesc);assert(nativeMeta.valid());
+        nativeMeta=dev.createTexture(metaDesc);AIVERSE_TEST_CHECK(nativeMeta.valid());
     }
     GpuScreenBudget budget{uint64_t(count)*2,2};GpuTileCaptureSubmission captured;
     GpuScreenResolveSubmission submitted;
@@ -292,60 +289,60 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     GpuTileRasterCapture base{key,textures[0],textures[1],top};
     GpuTileRasterCapture candidate{key,textures[2],textures[3],top};
     auto wrong=candidate;wrong.key.viewEpoch++;
-    assert(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    AIVERSE_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
     wrong=candidate;wrong.rowZeroTop=!top;
-    assert(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
-    assert(!captured.valid()&&budget.remainingSamples==uint64_t(count)*2);
-    assert(evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,samples,budget,captured));
+    AIVERSE_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    AIVERSE_TEST_CHECK(!captured.valid()&&budget.remainingSamples==uint64_t(count)*2);
+    AIVERSE_TEST_CHECK(evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,samples,budget,captured));
     auto stale=captured;stale.key.fence++;
-    assert(!evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,stale,output,budget,submitted));
-    assert(evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,output,budget,submitted));
-    assert(submitted.captureKey==key&&submitted.captureSamples==samples);
-    assert(!budget.remainingSamples&&!budget.remainingDispatches);
+    AIVERSE_TEST_CHECK(!evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,stale,output,budget,submitted));
+    AIVERSE_TEST_CHECK(evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,output,budget,submitted));
+    AIVERSE_TEST_CHECK(submitted.captureKey==key&&submitted.captureSamples==samples);
+    AIVERSE_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
     if(compose){
         gfx::RenderTargetPassDesc clear;
         clear.colorCount=1;clear.colors[0].texture=scene;
         clear.depth.texture=sceneDepth;clear.clearDepth=.75f;
         clear.colors[0].clearColor[0]=.25f;clear.colors[0].clearColor[1]=.5f;
         clear.colors[0].clearColor[2]=.75f;clear.colors[0].clearColor[3]=1.f;
-        assert(dev.beginRenderTargets(clear));dev.endPass();
+        AIVERSE_TEST_CHECK(dev.beginRenderTargets(clear));dev.endPass();
         GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top,sceneDepth};
         if(feather){target.featherPixels=4;target.featheredPixels=feathered;}
         GpuScreenBudget compositionBudget{uint64_t(pixels)*(feather?2u:1u),feather?2u:1u};
         if(feather){
             auto alias=target;alias.featheredPixels=output;
-            assert(!evaluator.dispatchTileComposition(dev,grid,tile,alias,submitted,compositionBudget));
+            AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,alias,submitted,compositionBudget));
             GpuScreenBudget shortBudget{pixels,1};
-            assert(!evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,shortBudget));
+            AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,shortBudget));
         }
         auto invalid=target;invalid.key.viewEpoch++;
-        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.nativeMetadata=scene;
-        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.sceneDepth={};
-        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.sceneDepth=scene;
-        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         auto unproven=submitted;unproven.captureKey={};unproven.captureSamples={};
-        assert(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
-        assert(compositionBudget.remainingSamples==uint64_t(pixels)*(feather?2u:1u)&&
+        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
+        AIVERSE_TEST_CHECK(compositionBudget.remainingSamples==uint64_t(pixels)*(feather?2u:1u)&&
                compositionBudget.remainingDispatches==(feather?2u:1u));
-        assert(evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,compositionBudget));
-        assert(!compositionBudget.remainingSamples&&!compositionBudget.remainingDispatches);
-        assert(dev.readTextureAsync(scene,{},[&](gfx::TextureReadbackResult r){
+        AIVERSE_TEST_CHECK(evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,compositionBudget));
+        AIVERSE_TEST_CHECK(!compositionBudget.remainingSamples&&!compositionBudget.remainingDispatches);
+        AIVERSE_TEST_CHECK(dev.readTextureAsync(scene,{},[&](gfx::TextureReadbackResult r){
             sceneRead=std::move(r);readyScene=true;
         }));
     }
-    assert(readFixtureBuffer(dev,samples,expected.size()*sizeof(expected[0]),sampleBytes,readySamples));
-    assert(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
+    AIVERSE_TEST_CHECK(readFixtureBuffer(dev,samples,expected.size()*sizeof(expected[0]),sampleBytes,readySamples));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
         pixelBytes=std::move(bytes);readyPixels=true;
     }));
     dev.endFrame();
     for(unsigned frame=0;frame<120&&(!readySamples||!readyPixels||!readyScene);++frame){
         dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    assert(readySamples&&readyPixels&&readyScene&&dev.gpuHealthy());
-    assert(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
+    AIVERSE_TEST_CHECK(readySamples&&readyPixels&&readyScene&&dev.gpuHealthy());
+    AIVERSE_TEST_CHECK(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
     // Preserve the full byte-for-byte oracle and identify the first
     // mismatching record if the real GPU capture differs.
     if(std::memcmp(sampleBytes.data(),expected.data(),sampleBytes.size())!=0){
@@ -356,16 +353,16 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                 break;
             }
         }
-        assert(false);
+        AIVERSE_TEST_CHECK(false);
     }
     for(uint32_t p=0;p<pixels;++p){
         ScreenResolvedPixel actual;
         std::memcpy(&actual,pixelBytes.data()+size_t(p)*sizeof(actual),sizeof actual);
-        assert(equalRow(actual.color,resolved[p].color)&&equalRow(actual.depthRange,resolved[p].depthRange));
-        for(unsigned i=0;i<4;++i)assert(actual.masks[i]==resolved[p].masks[i]);
+        AIVERSE_TEST_CHECK(equalRow(actual.color,resolved[p].color)&&equalRow(actual.depthRange,resolved[p].depthRange));
+        for(unsigned i=0;i<4;++i)AIVERSE_TEST_CHECK(actual.masks[i]==resolved[p].masks[i]);
     }
     if(compose){
-        assert(sceneRead.success()&&sceneRead.width==65&&sceneRead.height==67&&
+        AIVERSE_TEST_CHECK(sceneRead.success()&&sceneRead.width==65&&sceneRead.height==67&&
                sceneRead.format==gfx::PixelFormat::RGBA16F&&sceneRead.pixels.size()==65u*67u*8u);
         const std::array<uint16_t,4> untouched{0x3400,0x3800,0x3a00,0x3c00};
         const std::array<uint16_t,4> selected{0x4400,0x4000,0x3c00,0x3c00};
@@ -392,17 +389,17 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                              rate,tileId,unsigned(top),unsigned(localMeta),unsigned(feather),x,y,distance,
                              unsigned(actual[0]),unsigned(actual[1]),unsigned(actual[2]),unsigned(actual[3]),
                              unsigned(fades[distance][0]),unsigned(fades[distance][1]),unsigned(fades[distance][2]),unsigned(fades[distance][3]));
-                assert(false);
+                AIVERSE_TEST_CHECK(false);
             }
             changed+=uint32_t(distance!=0);partial+=uint32_t(distance>0&&distance<4);
         }
         if(feather){
-            assert(changed>0&&changed<(pixels+7u)/8u&&partial>0);
+            AIVERSE_TEST_CHECK(changed>0&&changed<(pixels+7u)/8u&&partial>0);
             std::puts("[macro-gpu] PASS spatial feather");
-        }else assert(changed==(pixels+7u)/8u);
+        }else AIVERSE_TEST_CHECK(changed==(pixels+7u)/8u);
         std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
-    assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
+    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
     if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);dev.destroyTexture(sceneDepth);}
     dev.destroyBuffer(samples);dev.destroyBuffer(output);
     if(feathered.valid())dev.destroyBuffer(feathered);
@@ -454,7 +451,7 @@ void main(){
         gfx::VulkanComputeLayout::BufferPushConstants});
 #endif
     if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
-    assert(compute.valid());
+    AIVERSE_TEST_CHECK(compute.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
@@ -501,32 +498,32 @@ void main(){
         const auto node=allocate(nodes.size()*sizeof(nodes[0]),nodes.data());
         const auto input=allocate(sizeof queries,queries.data());
         const auto output=allocate(6*sizeof(float),nullptr);
-        assert(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        AIVERSE_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
         bool ready=false;std::vector<uint8_t> result;
         dev.beginFrame(16,16);
-        assert(dev.beginCompute(compute));
+        AIVERSE_TEST_CHECK(dev.beginCompute(compute));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
         const std::array<uint32_t,4> params{1,0,0,0};
         dev.setComputeUniforms(params.data(),sizeof params);
-        assert(dev.dispatchChecked(6));
+        AIVERSE_TEST_CHECK(dev.dispatchChecked(6));
 #else
-        dev.dispatch(6);assert(dev.computeDispatchSucceeded());
+        dev.dispatch(6);AIVERSE_TEST_CHECK(dev.computeDispatchSucceeded());
 #endif
         dev.endCompute();
-        assert(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
+        AIVERSE_TEST_CHECK(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
         dev.endFrame();
         for(unsigned frame=0;frame<120&&!ready;++frame){
             dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        assert(ready&&result.size()==6*sizeof(float)&&dev.gpuHealthy());
+        AIVERSE_TEST_CHECK(ready&&result.size()==6*sizeof(float)&&dev.gpuHealthy());
         std::array<float,6> actual{};std::memcpy(actual.data(),result.data(),result.size());
-        assert(std::abs(actual[1]-(mixed?.97f:.98f))<1e-5f&&std::abs(actual[2]-1.f)<1e-5f&&
+        AIVERSE_TEST_CHECK(std::abs(actual[1]-(mixed?.97f:.98f))<1e-5f&&std::abs(actual[2]-1.f)<1e-5f&&
             std::abs(actual[4]-2.f)<1e-5f);
-        if(!composite)assert(std::abs(actual[0]-.96f)<1e-5f&&std::abs(actual[5]-.96f)<1e-5f);
-        else assert(std::abs(actual[3]-.95f)<1e-5f);
-        assert(dev.waitForResourceIdle());
+        if(!composite)AIVERSE_TEST_CHECK(std::abs(actual[0]-.96f)<1e-5f&&std::abs(actual[5]-.96f)<1e-5f);
+        else AIVERSE_TEST_CHECK(std::abs(actual[3]-.95f)<1e-5f);
+        AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     }
     dev.destroyCompute(compute);
@@ -537,13 +534,13 @@ void main(){
 #else
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
 #endif
-    assert(pbr.valid());dev.destroyCompute(pbr);
+    AIVERSE_TEST_CHECK(pbr.valid());dev.destroyCompute(pbr);
 #if defined(AIVERSE_MACRO_TEST_METAL)
     const auto statusPbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
 #else
     const auto statusPbr=dev.createCompute({nullptr,luma_vk::kDirectPbrReliefStatus,"MACRO ALR2 status PBR compile"});
 #endif
-    assert(statusPbr.valid());dev.destroyCompute(statusPbr);
+    AIVERSE_TEST_CHECK(statusPbr.valid());dev.destroyCompute(statusPbr);
     std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
 }
 void runTerrainReliefRayBatch(gfx::Device& dev){
@@ -596,10 +593,10 @@ void main(){
         gfx::VulkanComputeLayout::BufferPushConstants});
     const auto statusCompute=dev.createCompute({nullptr,statusSource,"MACRO ALR3 Vulkan status ray acceptance",
         gfx::VulkanComputeLayout::BufferPushConstants});
-    assert(statusCompute.valid());
+    AIVERSE_TEST_CHECK(statusCompute.valid());
 #endif
     if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
-    assert(compute.valid());
+    AIVERSE_TEST_CHECK(compute.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
@@ -608,7 +605,7 @@ void main(){
     const auto run=[&](Variant variant,gfx::ComputeHandle pipeline,bool statusGate=false,
                        uint32_t statusWord=0x80000000u,bool truncated=false){
         auto fixture=aiverse::render::test::makeTerrainRayFixture(variant);
-        assert(fixture.expected.size()==11u&&fixture.queries.size()==22u);
+        AIVERSE_TEST_CHECK(fixture.expected.size()==11u&&fixture.queries.size()==22u);
         if(statusGate){
             GiGpuBvhNode status{};status.meta[0]=statusWord;
             fixture.nodes.insert(fixture.nodes.begin()+1,status);
@@ -622,26 +619,26 @@ void main(){
         const auto node=allocate(fixture.nodes.size()*sizeof(GiGpuBvhNode),fixture.nodes.data());
         const auto input=allocate(fixture.queries.size()*sizeof(float4),fixture.queries.data());
         const auto output=allocate(fixture.expected.size()*sizeof(float),nullptr);
-        assert(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        AIVERSE_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
         bool ready=false;std::vector<uint8_t> result;
         dev.beginFrame(16,16);
-        assert(dev.beginCompute(pipeline));
+        AIVERSE_TEST_CHECK(dev.beginCompute(pipeline));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
         const std::array<uint32_t,4> params{1,0,0,0};
         dev.setComputeUniforms(params.data(),sizeof params);
-        assert(dev.dispatchChecked(uint32_t(fixture.expected.size())));
+        AIVERSE_TEST_CHECK(dev.dispatchChecked(uint32_t(fixture.expected.size())));
 #else
-        dev.dispatch(uint32_t(fixture.expected.size()));assert(dev.computeDispatchSucceeded());
+        dev.dispatch(uint32_t(fixture.expected.size()));AIVERSE_TEST_CHECK(dev.computeDispatchSucceeded());
 #endif
         dev.endCompute();
-        assert(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
+        AIVERSE_TEST_CHECK(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
         dev.endFrame();
         for(unsigned frame=0;frame<120&&!ready;++frame){
             dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        assert(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
+        AIVERSE_TEST_CHECK(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
         for(size_t i=0;i<fixture.expected.size();++i){
             float actual=0;std::memcpy(&actual,result.data()+i*sizeof(float),sizeof actual);
             // The complete bounded interval path deliberately accepts a
@@ -651,9 +648,9 @@ void main(){
                 std::fprintf(stderr,"[macro-gpu] ALR3 variant %u status gate %u status %08x truncated %u query %zu: %.9g != %.9g\n",
                     unsigned(variant),unsigned(statusGate),unsigned(statusWord),unsigned(truncated),i,
                     double(actual),double(fixture.expected[i]));
-            assert(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
+            AIVERSE_TEST_CHECK(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
         }
-        assert(dev.waitForResourceIdle());
+        AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     };
     for(auto variant:{Variant::Contrast,Variant::PaintOnly,Variant::MissingContrast,Variant::BadHeightOffset,Variant::BadMagic})
@@ -675,7 +672,7 @@ void main(){
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainRelief,"MACRO ALR3 PBR compile"});
     const auto status=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainReliefStatus,"MACRO ALR3 status PBR compile"});
 #endif
-    assert(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
+    AIVERSE_TEST_CHECK(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
     std::puts("[macro-gpu] native ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS");
 }
 } // namespace
@@ -729,21 +726,21 @@ int main(){
     c.width=c.height=maxScreenDimension;c.detail=DetailLevel::Macro3;
     c.samplesPerAxis=4;c.sampleBudget=maxScreenSamples;
     runBatch(*dev,evaluator,c,16,"uint32 maximum sample ID");
-    assert(evaluator.initResolve(*dev,life.lease()));
+    AIVERSE_TEST_CHECK(evaluator.initResolve(*dev,life.lease()));
     for(uint32_t rate:{1u,2u,4u})runResolveBatch(*dev,evaluator,rate);
     for(uint32_t rate:{2u,4u}){
         runResolveBatch(*dev,evaluator,rate,4); // 32x32 interior, row stride != width
         runResolveBatch(*dev,evaluator,rate,8); // clipped 1x3 edge
     }
-    assert(evaluator.initTileCapture(*dev,life.lease()));
-    assert(evaluator.initTileComposition(*dev,life.lease())&&evaluator.initTileFeather(*dev,life.lease()));
+    AIVERSE_TEST_CHECK(evaluator.initTileCapture(*dev,life.lease()));
+    AIVERSE_TEST_CHECK(evaluator.initTileComposition(*dev,life.lease())&&evaluator.initTileFeather(*dev,life.lease()));
     for(uint32_t rate:{2u,4u})for(bool top:{false,true}){
         runCaptureBatch(*dev,evaluator,rate,4,top);
         runCaptureBatch(*dev,evaluator,rate,8,top);
         runCaptureBatch(*dev,evaluator,rate,8,top,true); // clipped local native metadata, independent orientation
         runCaptureBatch(*dev,evaluator,rate,4,top,true,true); // exact native-colour spatial fade
     }
-    assert(evaluator.shutdown(*dev));life.retire();
+    AIVERSE_TEST_CHECK(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
     // All comparisons above are assertion-enabled even in Release.
     // Uploaded attachment/compute fixtures, NOT scene raster replay.
