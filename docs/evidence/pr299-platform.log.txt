@@ -1,0 +1,67 @@
+arm64 Android API 26 -DAIVERSE_WITH_VULKAN syntax OK
+arm64 Android API 26 -UAIVERSE_WITH_VULKAN syntax OK
+GeometryClipmap topology and multi-camera plans PASS
+GeometryClipmap GPU contract (mock RHI) PASS
+GeometryClipmap height cache and RHI descriptor PASS
+GeometryClipmap coverage routing PASS
+GeometryClipmap masked coverage and block tests PASS
+  CMAKE_OSX_DEPLOYMENT_TARGET="15.0"
+-- Generating done (0.0s)
+iOS 15 Xcode deployment target verified
+    Проект: /Volumes/KINGSTON/AIVERSE-builds/aiv292/android299proof/android/Iron_and_Gold  (можно открыть в Android Studio)
+
+Сборка завершена.
+Android explicit compile pool and link limit verified
+Coast export, shoreline, island extent and forest budget OK
+Validated 310 skills and isolated library mappings
+layer edges by debt id: {}
+layers: OK
+genre registry: 49 areas, {'core': 9, 'partial': 39, 'planned': 1}
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/aiv292/release299
+Test project /Volumes/KINGSTON/AIVERSE-builds/aiv292/release299
+    Start  30: macro_frustum_estimate
+1/5 Test  #30: macro_frustum_estimate ...........   Passed    0.61 sec
+    Start 167: splash_boot_steps
+2/5 Test #167: splash_boot_steps ................   Passed    0.35 sec
+    Start 220: geometry_clipmap_height
+3/5 Test #220: geometry_clipmap_height ..........   Passed    0.73 sec
+    Start 222: geometry_clipmap_coverage
+4/5 Test #222: geometry_clipmap_coverage ........   Passed    0.32 sec
+    Start 369: android_gpu_exit
+5/5 Test #369: android_gpu_exit .................   Passed    0.38 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+CPU           =   1.66 sec*proc (3 tests)
+MACRO         =   0.61 sec*proc (1 test)
+RHI           =   0.73 sec*proc (1 test)
+Renderer3D    =   1.66 sec*proc (3 tests)
+TerraWeave    =   1.05 sec*proc (2 tests)
+
+Total Test time (real) =   5.54 sec
+PASS cases=6144 matchedFaces=132096
+PASS cases=262144 exact owner and physical-range policy
+PASS layouts=512 traversalQueries=32768 expandedPoints=528384 prunedNodes=3920618
+Synthetic two-device fixture, Windows CRLF and aapt2.exe. No physical measurements.
+4 synthetic cases passed
+desktop UPLOAD round=0 legacyMs=71.095 checkedMs=172.950
+desktop UPLOAD round=1 legacyMs=65.825 checkedMs=166.410
+desktop UPLOAD round=2 legacyMs=62.635 checkedMs=170.250
+desktop PROBE touch=0 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+desktop size [ 1600, 960, 800, 480, 2 ]
+hybrid UPLOAD round=0 legacyMs=65.975 checkedMs=179.030
+hybrid UPLOAD round=1 legacyMs=64.215 checkedMs=170.890
+hybrid UPLOAD round=2 legacyMs=63.990 checkedMs=170.715
+hybrid PROBE touch=0 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+hybrid size [ 1600, 960, 800, 480, 2 ]
+mobile UPLOAD round=0 legacyMs=62.250 checkedMs=174.355
+mobile UPLOAD round=1 legacyMs=60.610 checkedMs=167.435
+mobile UPLOAD round=2 legacyMs=59.080 checkedMs=164.515
+mobile PROBE touch=1 weak=1 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+mobile size [ 900, 540, 800, 480, 2 ]
+private UPLOAD round=0 legacyMs=62.625 checkedMs=172.115
+private UPLOAD round=1 legacyMs=61.880 checkedMs=167.435
+private UPLOAD round=2 legacyMs=61.305 checkedMs=167.370
+private PROBE touch=1 weak=0 tex=1 legacy=0 checked=1 reads=4 invalid=0 buffer=1 failed=0
+private size [ 1200, 720, 800, 480, 2 ]
