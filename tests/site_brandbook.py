@@ -11,7 +11,12 @@ for lang in locales:
     root = out if lang == 'en' else out / lang
     for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
         page = (root / (name + '.html')).read_text(encoding='utf-8')
-        assert 'href="brand.html"' in page and 'class="wordmark"' in page, (lang, name)
+        footer = re.search(r'<footer\b[^>]*>.*?</footer>', page, re.S)
+        assert footer and 'href="brand.html"' in footer.group(), (lang, name)
+        # The current-language switcher and SEO alternates point to the brand page itself.
+        links = re.findall(r'<a\b(?![^>]*\bhreflang=)[^>]*\bhref="brand\.html"[^>]*>', page)
+        assert len(links) == 1 and links[0] in footer.group(), (lang, name, "brand link must be footer-only")
+        assert 'class="wordmark"' in page, (lang, name)
         assert '<span>AIVERSE</span>' not in page
         if name == 'index':
             assert re.search(r'<h1 id="engine-title"><img [^>]+wordmark-light.svg', page)

@@ -46,7 +46,10 @@
     "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
     "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
     "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json",
+    "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
     "docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
+    "docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
+    "docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
     "docs/devlog/systems.json",
     "docs/dynamic-gi.md",
     "docs/editor-windows.md",
@@ -149,6 +152,7 @@
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/bake/bake_tests.cpp",
     "tests/bake/metal_variants.mm",
+    "tests/site_brandbook.py",
     "tools/importers/unity_project/editor/AiverseLightmapExport.cs",
     "tools/site/build.py",
     "tools/site/render.py",
@@ -257,10 +261,12 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Synthetic fixtures tested. A real Unity/Bakery scene and updated visual example remain pending.",
+      "status": "pass",
+      "note": "Native Studio Scene clean export with both bake states at 1280 by 720. The fixed camera shows the ground, a static receiver and a moving receiver.",
       "evidence": [
-        "tests/bake/bake_tests.cpp"
+        "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+        "docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
+        "docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png"
       ]
     },
     "tests": {
@@ -289,11 +295,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Local site build verified in nine languages. Release publication and LightBake visual examples remain pending.",
+      "status": "pass",
+      "note": "Bilingual entry and actual before/after images are included. Nine-language site built and checked before deployment. All 720 pages with navigation link to brand guidelines only from the footer.",
       "evidence": [
-        "tools/site/build.py",
-        "tools/site/render.py"
+        "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+        "tests/site_brandbook.py",
+        "tools/site/build.py"
       ]
     }
   },
