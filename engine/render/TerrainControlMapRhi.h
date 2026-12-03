@@ -70,7 +70,9 @@ inline std::optional<TerrainControlBatch> prepareTerrainControlBatch(const Terra
     const auto& change=source.lastChange();
     const bool reusable=previous&&validTerrainControlWindow(*previous,source)&&previous->side==next.side&&
         (previous->stamp==next.stamp||(change&&change->before==previous->stamp&&change->after==next.stamp));
-    const auto dirty=reusable&&previous->stamp!=next.stamp?change->dirty:std::optional<terrain::TerrainControlRect>{};
+    const terrain::TerrainControlRect* dirty=nullptr;
+    if(reusable&&previous->stamp!=next.stamp&&change->dirty)
+        dirty=&*change->dirty;
     if(reusable&&previous->origin==next.origin&&!dirty)return out;
     const auto n=next.side;
     std::vector<uint8_t> mask(size_t(n)*n,0);
