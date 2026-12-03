@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-hair-geometry", "status": "in-progress", "date": "2026-12-04",
+          "title": "Геометрия причёсок VIVID", "titleEn": "VIVID hair geometry",
+          "text": "Подогнать пряди к форме головы, смягчить линию роста и разделить силуэты пяти причёсок.",
+          "textEn": "Fit locks to head shapes, soften the hairline and distinguish five styles."
+        },
+        {
           "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",
           "title": "Детализация портретов VIVID", "titleEn": "VIVID portrait detail",
           "text": "Сохранить структуру прядей, настроить кожу и радужку и сократить паузы при первой загрузке.",
