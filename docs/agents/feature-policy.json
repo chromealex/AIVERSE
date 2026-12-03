@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
     "linux-release-validation": {"requires": [], "roadmap": {"system": "build", "id": "linux-release-validation"}, "api_paths": []},
     "web-idbfs-flush": {"requires": [], "roadmap": {"system": "build", "id": "web-idbfs-flush"}, "api_paths": []},
