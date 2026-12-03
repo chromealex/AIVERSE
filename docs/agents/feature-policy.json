@@ -1,6 +1,11 @@
 {
   "schema": 1,
   "features": {
+    "sensor": {"requires": ["time-series", "medical-sdk-plugin"], "roadmap": {"system": "vivid", "id": "sensor"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
+    "body-tracking": {"requires": ["sensor"], "roadmap": {"system": "vivid", "id": "body-tracking"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
+    "kinetica": {"requires": ["body-tracking"], "roadmap": {"system": "vivid", "id": "kinetica"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
+    "body-mirror": {"requires": ["kinetica", "atlas"], "roadmap": {"system": "vivid", "id": "body-mirror"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
+    "multi-sensor": {"requires": ["sensor", "body-tracking"], "roadmap": {"system": "vivid", "id": "multi-sensor"}, "api_paths": ["tools/medical-sdk/Motion.h"]},
     "studio-plugin-manager": {"requires": ["medical-sdk-plugin"], "roadmap": {"system": "build", "id": "studio-plugin-manager"}, "api_paths": ["apps/editor/core/StudioPlugin.h"]},
     "medical-sdk-plugin": {"requires": ["atlas","chronos"], "roadmap": {"system": "build", "id": "medical-sdk-plugin"}, "api_paths": ["apps/editor/core/StudioPlugin.h"]},
     "anima": {"requires": ["measure"], "roadmap": {"system": "vivid", "id": "anima"}, "api_paths": ["tools/modeling/Anatomy.h"]},

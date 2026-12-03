@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "sensor",
+  "owner": "vivid",
+  "changed_paths": [
+    "tools/medical-sdk/Motion.h",
+    "tools/medical-sdk/Motion.cpp",
+    "apps/studio-web/src/medical-sdk/MotionLab.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verification follows implementation of all five motion capabilities.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
