@@ -33,3 +33,7 @@ af91779aa95c6ad23f514a20c7a045855f838cb1 incorporates 46aa2a080. Resolved docs/a
 
 ### Lift and interface integration
 05018b5a4bd9d6a3b4e9f42b60052ae6daa4d777 includes e9002c897. The only conflict was docs/agents/feature-policy.json. Compared all entries with both parents and preserved each value. Kept newer upstream registrations first to avoid repeated conflicts there. Recheck merged source, platform and site before squash.
+
+### Integrated evidence through e9002c897
+aecb1ffbfd011f6a2e1812521b9ebb139375d6cf records docs/evidence/pr299-lift-platform.json on 3b9c20f034e4e6971c981016ef7fc04d23150dd9. Same platform and authoring scope as above, 121 site entries with zero errors and all museum assets verified. Chrome touch and desktop each drew terrain on cold start, after exactly one requested context restore and on repeat. See docs/evidence/pr299-views/lift-*.png. Physical Android exit remains unverified.
+a00702c64d697458a2b8d1b6c7c22c3ad4bc2e9b records docs/evidence/pr299-linux-elf.json on d90ef109c20f562c9e73e6a97fc81ebbc5b24891. Cross-compiled the full Linux platform source and both affected test translation units for aarch64-linux-gnu and x86_64-linux-gnu. Linked each pair with ld.lld -r and verified unique main and aiverseMain definitions. CTest registration comparison confirms the EGL environment is restricted to hosted GLES. This tests the link conflict and CTest configuration, not native Linux driver execution or the full hosted toolchain. Next run strict compliance on the joined results.
