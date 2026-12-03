@@ -545,6 +545,12 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
 
 void startAfterStorage() {
     auto& S = state();
+    // Storage may finish while the initial context is unavailable. Let
+    // the restore path create the first device and initialise the app once.
+    if (g_contextLost || g_contextRestorePending) {
+        emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
+        return;
+    }
     g_device = gfx::createGLDevice(gfx::Backend::GLES3);
     if (!g_device) {
         emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2: unable to initialize graphics device");

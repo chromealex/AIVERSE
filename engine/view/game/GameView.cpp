@@ -722,6 +722,10 @@ void GameView::shutdown(gfx::Device& dev) {
     planetFlora_.shutdown(dev);
     planets_.shutdown(dev);
     overlays_.shutdown(dev);
+    // Release the binding only after every owner has shut down. A failed
+    // teardown must remain bound to its original device for a safe retry.
+    setGpuDeviceLease({});
+    dev_ = nullptr;
 }
 
 bool GameView::spriteHit(const Camera& cam, const SceneObject& o, const MapGrid& grid, float sx, float sy, float w, float h) const {

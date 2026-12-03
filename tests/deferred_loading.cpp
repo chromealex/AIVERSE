@@ -27,7 +27,8 @@ public:
     const std::string& lastError() const override { return err_; }
     // The fake device executes all commands synchronously and queues no GPU
     // work, so every submitted operation is already idle on return.
-    bool waitForResourceIdle() override { return true; }
+    bool idle = true;
+    bool waitForResourceIdle() override { return idle; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
     void beginPass(const aiverse::gfx::PassDesc&) override {}
@@ -155,7 +156,26 @@ int aiverseMain(int, char**) {
     view.loadType(1);
     check(view.typeLoaded(1) && reads["b.obj"]==bReads+1,
           "trimmed type must reload on demand");
-    view.shutdown(dev);
+    {
+        FakeDevice replacement;
+        auto rejectReplacement = [&] {
+            bool refused = false;
+            try { (void)view.init(replacement, rules, reader); }
+            catch (const std::logic_error&) { refused = true; }
+            check(refused, "a live view must reject a foreign device");
+        };
+        rejectReplacement();
+        dev.idle = false;
+        bool failed = false;
+        try { view.shutdown(dev); }
+        catch (const std::runtime_error&) { failed = true; }
+        check(failed, "shutdown requires a successful GPU idle barrier");
+        rejectReplacement();
+        dev.idle = true;
+        view.shutdown(dev);
+        check(view.init(replacement, rules, reader), "rebind after successful shutdown");
+        view.shutdown(replacement);
+    }
     // Deferred *type* loading must not reduce the number of model variants
     // available to the editor. Client streaming keeps its original default.
     rules.types[0].view = Json::parse(R"({"streaming":{"initialModels":1},"model":["a.obj",{"file":"a.obj","materials":{"*":{"color":[1,0,0]}}},"b.obj"]})");
