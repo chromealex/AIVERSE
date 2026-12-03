@@ -75,7 +75,8 @@
     "tools/medical-sdk/PatientFields.h",
     "tools/medical-sdk/PatientSignals.cpp",
     "tools/medical-sdk/catalog.json",
-    "tools/medical-sdk/package.py"
+    "tools/medical-sdk/package.py",
+    "apps/studio-web/src/medical-sdk/PatientCharacter.tsx"
   ],
   "traits": {
     "editable": true,
@@ -133,13 +134,9 @@
       ]
     },
     "studio": {
-      "status": "pass",
-      "note": "Clinical Workspace in the optional Modeling panel.",
-      "evidence": [
-        "apps/studio-web/src/medical-sdk/PatientLab.tsx",
-        "apps/studio-web/tests/patientLab.tsx",
-        "docs/evidence/medical-patient-host.txt"
-      ]
+      "status": "not_run",
+      "note": "Use project VIVID looks and Character Creator in the interview. Keep atlas surfaces in NEURON only.",
+      "evidence": []
     },
     "inspector": {
       "status": "pass",

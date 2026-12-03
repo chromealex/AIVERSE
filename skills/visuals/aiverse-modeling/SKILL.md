@@ -76,7 +76,7 @@ Open Modeling → Graph → Rehab Lab or call anatomy_atlas_preview with rehab:{
 
 ## Virtual Patient (optional Medical SDK 1.4)
 
-Open Modeling → Graph → Virtual Patient. Use anatomy_atlas_preview with patient:{} for a fictional case. Return patient.document with choose or fork. Use ticks and checkpoint to resume PULSE. NEURON references atlas structures. Recompute scores from branches. Export only de-identified cases with permitted voice data. See docs/medical-patient.md.
+Open Modeling → Graph → Virtual Patient. Use anatomy_atlas_preview with patient:{} for a fictional case. Return patient.document with choose or fork. Use ticks and checkpoint to resume PULSE. NEURON references atlas structures. Use Character for VIVID project presets. Optional case.character references a local look by name with optional guid, look and face. Interview starts with a still. Show 3D patient uses the native VIVID viewport for a case saved with a compatible model. The talk cycle is approximate. Recompute scores from branches. Export only de-identified cases with permitted voice data. See docs/medical-patient.md.
 
 ## Soft Body Lab (optional Medical SDK 1.3)
 

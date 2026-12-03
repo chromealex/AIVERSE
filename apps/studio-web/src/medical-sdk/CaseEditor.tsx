@@ -5,7 +5,7 @@ import {importVoice,type Network,type Edge} from './PatientView';
 
 type Choice={text:string;to:number;min:number;trust:number;credit:number};
 type Line={line:string;x:number;y:number;emotion:string;gesture:string;fact:number;voice:string;choices:Choice[]};
-export type Case={name:string;bio:string;facts:string[];trust:number;pass:number;criteria:{title:string;points:number}[];nodes:Line[];
+export type Case={character?:import('./PatientCharacter').PatientActor;name:string;bio:string;facts:string[];trust:number;pass:number;criteria:{title:string;points:number}[];nodes:Line[];
   pulse:{variables:{name:string;min:number;max:number;initial:number;drift:number}[];links:(Edge&{gain:number})[];inputs:number[][]};neuron:Network};
 type Props={draft:Case;change:(c:Case)=>void;index:number;select:(n:number)=>void;busy:boolean;fail:(s:string)=>void;apply:()=>void};
 const end=():Choice=>({text:'End interview',to:-1,min:0,trust:0,credit:-1});

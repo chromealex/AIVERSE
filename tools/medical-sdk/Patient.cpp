@@ -1,4 +1,6 @@
 #include "PatientFields.h"
+#include "engine/character/vivid/HumanAppearance.h"
+#include "engine/character/vivid/HumanFaceShape.h"
 #include "tools/modeling/AnatomyAtlas.h"
 #include "engine/mechanics/Narrative.h"
 #include "engine/sim/TimelinePrefix.h"
@@ -72,6 +74,14 @@ Json speech(const Json& node,const std::string& line){
 }
 story::Story compile(const Json& c){
     label(c["name"],100);label(c["bio"],1024);
+    if(c.has("character")){
+        const auto& actor=c["character"];
+        auto name=label(actor["name"],64);
+        require(name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"Invalid VIVID look name");
+        if(actor.has("guid"))label(actor["guid"],128);
+        if(actor.has("look"))(void)vivid::HumanAppearance::fromJson(actor["look"]);
+        if(actor.has("face"))(void)vivid::HumanFaceShape::fromJson(actor["face"]);
+    }
     int facts=count(c["facts"],1,32),criteria=count(c["criteria"],1,32);
     for(auto& v:c["facts"].items())label(v,512);
     int total=0;

@@ -5,8 +5,8 @@
     "darwin-arm64": {
       "version": "1.4.0",
       "archive": "MedicalSDK-macOS-arm64.zip",
-      "size": 7840512,
-      "sha256": "e3880ea6f3ed3993376eb163aefccd2b56ccea8c6ce5d1a5e9291da28252d283"
+      "size": 7942415,
+      "sha256": "f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f"
     }
   }
 }

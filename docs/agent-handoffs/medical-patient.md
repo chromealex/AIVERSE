@@ -2,6 +2,10 @@
 
 Branch feature/medical_sdk. Base 57471a128b481f871412f6c7634516550d5de82c after syncing origin/main. Registration 9f7747d8d458197291079633b3b6bb70c85e0f45. Tested implementation 4d592d2d255217a32f7632a8d1c456ba2e3cad29.
 
+## VIVID revision in progress
+
+Reuse project Character Creator looks, generator and portraits. Bind to case by name. Keep the anatomical surface in NEURON only. Verify after completing the revision.
+
 ## Acceptance
 
 - 8.1 PULSE. Integer network with simultaneous updates, signed gains, delays, clamps and recorded external deltas. Ten restores (including reordered dictionary keys) reproduce the reference trajectory through tick 80. WKWebView restored the 47 samples from tick 34. The adapter consumes recorded inputs, without invoking an external model during replay.

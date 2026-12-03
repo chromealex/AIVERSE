@@ -5,6 +5,7 @@ import {decodeSurfaces,type Surfaces} from '../panels/AnatomySurfaces';
 import {PatientView,playClip,type Visit,type Atlas} from './PatientView';
 import {CaseEditor,CaseGraph,type Case} from './CaseEditor';
 import {invoke} from './host';
+import {PatientCharacter,PatientPortrait} from './PatientCharacter';
 import './PatientLab.css';
 
 type Doc={version:1;case:Case;branches:number[][];active:number};
@@ -12,7 +13,7 @@ type Summary={ended:boolean;passed:boolean;score:number;trust:number};
 type Report=Summary&{document:Doc;choices:number[];history:{node:number;line:string;question?:string;trust:number}[];
   known:string[];criteria:{title:string;earned:boolean;points:number}[];summaries:Summary[];jaw:number[];
   atlas:Atlas;visits:Visit[];pulse:{rows:number[][];start:number;checkpoint:unknown}};
-const tabs=['Interview','PULSE','NEURON','Author','Review','Files'];
+const tabs=['Interview','Character','PULSE','NEURON','Author','Review','Files'];
 function Plot({r,tick}:{r:Report;tick:number}){
   const rows=r.pulse.rows,vars=r.document.case.pulse.variables;
   return <>{vars.map((v,i)=>{
@@ -37,9 +38,10 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
   const [pending,modify]=useState(''),[jaw,mouth]=useState(0);
   const meshes=useRef<Surfaces>(new Map()),guard=useRef(false),sound=useRef<AudioContext|null>(null);
   const source=useRef<AudioBufferSourceNode|null>(null),raf=useRef(0),speaking=useRef<SpeechSynthesisUtterance|null>(null);
+  const [talking,say]=useState(false);
   const doc=r?.document;
   function stop(){
-    cancelAnimationFrame(raf.current);mouth(0);
+    cancelAnimationFrame(raf.current);mouth(0);say(false);
     source.current?.stop();source.current=null;
     if(speaking.current){speechSynthesis.cancel();speaking.current=null}
   }
@@ -94,8 +96,8 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
         const u=new SpeechSynthesisUtterance(current.line);u.voice=local;u.lang=local.lang;speaking.current=u;
         u.onerror=()=>{if(speaking.current===u)fail('Local voice unavailable')};speechSynthesis.speak(u);
       }
-      const start=now();
-      const animate=()=>{const i=Math.floor((now()-start)*50);mouth(data.jaw[i]??0);if(i<data.jaw.length)raf.current=requestAnimationFrame(animate)};
+      const start=now();say(true);
+      const animate=()=>{const i=Math.floor((now()-start)*50);mouth(data.jaw[i]??0);if(i<data.jaw.length)raf.current=requestAnimationFrame(animate);else say(false)};
       animate();
     }catch(e){fail(String(e))}
   }
@@ -122,6 +124,8 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
       {!exam&&<Button disabled={doc.branches.length>=16} onClick={()=>run(doc,{fork:0},'exam')}>Start exam</Button>}
       {exam&&<small>Exam · finish the conversation to see your results.</small>}
     </>}
+    {tab==='Character'&&<><strong>{c.name}</strong><span>{c.bio}</span>
+      <small>Interview portrait</small><PatientPortrait key={c.character?.name} actor={c.character} jaw={0}/></>}
     {tab==='Author'&&<CaseEditor {...props}/>}
     {signals&&<>
       {tab==='PULSE'?<>
@@ -163,7 +167,9 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
     timeline={signals?<><Button onClick={()=>play(!playing)}>{playing?'Pause':'Play'}</Button>
       <Input type="range" aria-label="Signal tick" min="0" max={r.pulse.rows.length-1} value={tick} onChange={e=>{play(false);seek(+e.target.value)}}/>
       <span>Tick {tick} · {(tick/10).toFixed(1)} s</span></>:undefined}>
-    {tab==='Author'?<>
+    {tab==='Character'?<PatientCharacter actor={c.character} assign={async character=>{
+      const ok=await run({...doc,case:{...c,character}});if(ok)open('Interview');return ok;
+    }}/>:tab==='Author'?<>
       <div className="vp-row"><strong>Interview graph</strong><span>{draft.nodes.length} replies</span>
         <small>{draft===c?'Saved in session':'Unapplied changes'}</small></div>
       <CaseGraph {...props}/><small>Drag cards to arrange. Connect questions to replies or select a destination in the inspector.</small>
@@ -180,7 +186,8 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
       <div className="vp-row"><strong>{signals?'NEURON · directed signal':c.name}</strong>
         <small>{signals?'Illustrative paths · drag to rotate':exam?'Interview':node.emotion+' · '+node.gesture}</small></div>
       <div className={signals?'vp-map':'vp-interview'}>
-        <PatientView atlas={r.atlas} meshes={meshes.current} network={signals?c.neuron:undefined} visits={r.visits} tick={tick} jaw={jaw}/>
+        {signals?<PatientView atlas={r.atlas} meshes={meshes.current} network={c.neuron} visits={r.visits} tick={tick}/>:
+          <PatientPortrait key={c.character?.name} actor={c.character} jaw={jaw} emotion={active?node.emotion:undefined} talking={talking}/>}
         {!signals&&<div className="vp-dialog medical-fields">
           <div className="vp-card medical-fields"><strong>{row.line}</strong>
             <div className="vp-row"><Button disabled={busy} onClick={()=>speak(r)}>{node.voice?'Play recording':'Read aloud'}</Button>
@@ -191,7 +198,7 @@ export function PatientLab({projectPath,active}:{projectPath:string;active:boole
         </div>}
       </div>
       {signals&&c.neuron.links.map((e,i)=><small key={i}>{c.neuron.nodes[e.from]} → {c.neuron.nodes[e.to]} · {e.delay} ticks</small>)}
-      <small>{r.atlas.attribution}</small>
+      {signals&&<small>{r.atlas.attribution}</small>}
     </>}
   </ClinicalWorkspace>;
 }

@@ -1,0 +1,10 @@
+2026-12-03 · macOS arm64 · M3 Ultra · feature/medical_sdk
+Initial stage 8 host evidence is recorded in medical-patient-host.txt at 4d592d2d255217a32f7632a8d1c456ba2e3cad29. The candidate was withheld for the VIVID revision.
+After development, the new rejection test first used a const JSON accessor. Changed to member() and rebuilt the native test. New checks verify round-trip appearance data and rejection of invalid names, face and look. Focused CTest passed 5/5 including MCP and lifecycle.
+The first real camera capture framed the entire character. Moved face framing after the first Metal frame and repeated the test.
+Packaged ZIP 7942415 bytes, SHA-256 f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f, isolated upgrade from 1.3.0.
+WKWebView dev Studio loading the installed extension. apps/studio-web/tests/patientLab.tsx with project fixture content/MedicalAda/model.glb and appearance.json from the local museum test assets. No source character files in the plugin.
+PASS {"rendered":true,"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+VIVID generated look and blended face, native runtimeReady, saved and visually inspected 256x256 thumbnail in medical-patient-vivid.png. Switched to live 3D, waited for GPU readiness, chose the first question, checked VIVID smile mode, undid and returned to portrait. First frame slow under build load (4463 ms). No sustained frame-rate claim. No clinical validation.
+All seven tabs, 47-sample PULSE restore, NEURON arrival, authoring, exam, two branches and local file replay. Chrome 1320x960 with production plugin plus native MCP captured sample, graph and map. Repeated offline playback with 20868 samples. Browser console favicon unavailable.
+Site built 747 pages in nine locales. Localized plugin catalog tests passed for all nine.

@@ -41,6 +41,13 @@ int main(){
     AIVERSE_TEST_CHECK(rejects([&]{neuron(net,80);}));
     auto start=perform(doc);
     AIVERSE_TEST_CHECK(start["known"].size()==0&&start["choices"].size()==2&&start["atlas"]["response"].getStr("emotion")=="fear");
+    auto actor=doc;
+    actor.member("case").set("character",Json::parse(R"({"name":"Alex_1","guid":"project-model","look":{"version":1,"materials":{},"values":{"skin.freckles":0.3}}})"));
+    AIVERSE_TEST_CHECK(perform(actor,0)["document"]["case"]["character"]==actor["case"]["character"]);
+    for(auto bad:{R"({"name":"../look"})",R"({"name":"Test","look":false})",R"({"name":"Test","face":false})"}){
+        actor.member("case").set("character",Json::parse(bad));
+        AIVERSE_TEST_CHECK(rejects([&]{perform(actor);}));
+    }
     auto first=perform(doc,0);
     AIVERSE_TEST_CHECK(first["known"].size()==1&&first.getInt("trust")==60&&first["choices"].size()==2);
     auto second=perform(first["document"],0);

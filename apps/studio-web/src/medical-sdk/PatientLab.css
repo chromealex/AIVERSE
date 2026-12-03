@@ -17,3 +17,12 @@
 .patient-lab small { color:var(--au-text-muted); }
 .patient-lab button[aria-pressed=true] { background:var(--au-active); color:var(--au-accent); }
 .patient-lab :is(aside,.vp-dialog) button { white-space:normal; overflow-wrap:anywhere; height:auto; min-height:34px; max-width:100%; }
+.patient-lab .vp-human,.patient-lab .vp-human .character-viewport,.patient-lab .vp-human .asset-native-surface { position:relative; width:100%; height:clamp(240px,43vh,540px); min-width:0; }
+.patient-lab .vp-portrait { margin:0 auto; width:min(100%,48vh); display:grid; gap:10px; }
+.patient-lab .vp-portrait img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; }
+.patient-lab .vp-portrait figcaption { color:var(--au-text-muted); justify-content:space-between; overflow-wrap:anywhere; }
+.patient-lab .vp-portrait meter { width:60px; }
+.patient-lab .vp-gallery,.patient-lab .vp-sliders { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr)); gap:16px; }
+.patient-lab .vp-gallery button { display:grid; gap:10px; height:auto; white-space:normal; overflow-wrap:anywhere; padding:10px; }
+.patient-lab .vp-gallery img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; }
+.patient-lab .vp-sliders input,.patient-lab fieldset :is(select,input) { min-width:0; width:100%; accent-color:var(--au-accent); }

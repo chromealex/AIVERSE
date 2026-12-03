@@ -7,9 +7,9 @@ export type Edge={from:number;to:number;delay:number};
 export type Network={nodes:string[];links:Edge[];source:number;start:number};
 export type Atlas={structures:{id:string;layer:string}[];frame:Frame;response:{skin:number[];face:Record<string,number>};attribution:string};
 export type Visit={node:string;tick:number};
-type Props={atlas:Atlas;meshes:Surfaces;network?:Network;visits:Visit[];tick:number;jaw:number};
+type Props={atlas:Atlas;meshes:Surfaces;network:Network;visits:Visit[];tick:number};
 
-export function PatientView({atlas,meshes,network,visits,tick,jaw}:Props){
+export function PatientView({atlas,meshes,network,visits,tick}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),gpu=useRef<ReturnType<typeof renderer>|null>(null);
   const [error,fail]=useState(''),[yaw,rotate]=useState(0);
   const frame=useMemo(()=>{
@@ -18,58 +18,19 @@ export function PatientView({atlas,meshes,network,visits,tick,jaw}:Props){
     const body=present({...atlas.frame,parts},atlas.structures,meshes,'all',false,atlas.response.skin,0);
     const skin=new Set(atlas.structures.filter(s=>s.layer==='skin').map(s=>s.id));
     for(const part of body.parts){
-      if(network)part.alpha=network.nodes.includes(part.node)?1:skin.has(part.node)?.14:0;
-      else{
-        part.alpha=skin.has(part.node)||part.node.startsWith('eye.')?1:0;
-        if(part.node==='neck'||part.node==='torso'||part.node.startsWith('arm.')){
-          const skinTone=part.color.map(x=>x**(1/2.2));
-          part.color=[.035,.14,.18];
-          part.radialTint={center:[0,1.53,-.027],radius:.113,inner:.108,color:[.13,.32,.36],core:skinTone};
-        }
-        if(part.node.startsWith('eye.')&&part.surface&&part.world){
-          const v=part.surface.vertices,m=part.world;
-          const axis=m.slice(8,11),len=Math.hypot(...axis);
-          const front=axis.map(x=>x/len),center=part.min.map((x,i)=>(x+part.max[i])/2);
-          let depth=0;
-          for(let k=0;k<v.length;k+=6){
-            const z=front.reduce((s,a,j)=>s+a*(v[k+j]-center[j]),0);
-            depth=Math.max(depth,z);
-          }
-          part.color=[.62,.58,.53];part.gloss=.24;
-          part.radialTint={center:center.map((x,j)=>x+front[j]*depth),radius:.0058,inner:.0028,
-            color:[.24,.33,.31],core:[.025,.03,.04]};
-        }
-      }
+      part.alpha=network.nodes.includes(part.node)?1:skin.has(part.node)?.14:0;
     }
     return body;
   },[atlas,meshes,network]);
-  const head=frame.parts.find(p=>p.node==='scalp');
-  const focus=network?frame.parts.filter(p=>network.nodes.includes(p.node)):frame.parts.filter(p=>p.node==='scalp'||p.node==='torso');
-  const portrait=head&&{...head,min:[head.min[0],head.min[1]-.18,head.min[2]]};
-  const cam=camera(!network&&portrait?[portrait]:focus.length?focus:frame.parts,yaw,0,network ? .91:1.12);
-  const rest=useMemo(()=>head?.surface?.vertices.slice(),[head]);
+  const focus=frame.parts.filter(p=>network.nodes.includes(p.node));
+  const cam=camera(focus.length?focus:frame.parts,yaw,0,.91);
   useEffect(()=>{
     try{gpu.current=renderer(canvas.current!)}catch(e){fail(String(e))}
     return ()=>gpu.current?.dispose();
   },[]);
   useEffect(()=>{
-    if(network){
-      gpu.current?.draw(frame,cam,{fill:true});return;
-    }
-    // Apply VITAL expression and speech to lower face vertices in mesh space.
-    const mesh=meshes.get('scalp');
-    if(head?.surface&&rest&&mesh&&head.world){
-      const v=head.surface.vertices,m=head.world,b=mesh.bounds,face=atlas.response.face;
-      const smile=(face.mouthSmileLeft||0)-(face.mouthFrownLeft||0);
-      for(let k=0;k<v.length;k+=6){
-        const x=mesh.xyz[k/2]*b[3],y=mesh.xyz[k/2+1],z=mesh.xyz[k/2+2];
-        const w=Math.max(0,1-Math.abs(x)/.065)*Math.max(0,1-Math.abs(y+.53)/.42)*Math.max(0,z);
-        const dy=w*(smile*Math.min(1,Math.abs(x)/.025)*.009-Math.max(jaw,face.jawOpen||0)*.015);
-        for(let j=0;j<3;j++)v[k+j]=rest[k+j]+dy*m[4+j]/b[4];
-      }
-    }
     gpu.current?.draw(frame,cam,{fill:true});
-  },[frame,yaw,jaw,network,rest]);
+  },[frame,yaw]);
   const anchor=(id:string)=>{
     const p=atlas.frame.parts.find((p:Part)=>p.node===id)!;
     const [x,y]=cam.project(p.min.map((v,j)=>(v+p.max[j])/2));return [250+250*x,250-250*y];

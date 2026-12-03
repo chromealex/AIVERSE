@@ -9,10 +9,12 @@
   "summary": "Преподаватель задаёт реплики, факты и критерии, а студент сравнивает последствия собственных вопросов.",
   "summaryEn": "Teachers define replies, facts and criteria. Students compare the consequences of different questions.",
   "body": [
+    "В Character выберите модель проекта, создайте вариацию внешности и сохраните портрет. В интервью можно переключаться между снимком и 3D-моделью VIVID. В комплект входит статичный пример.",
     "Откройте Modeling → Graph → Virtual Patient. В первой беседе спросите, какой формат объяснения удобен пациенту. В Review создайте ветку перед первым вопросом и попробуйте закончить разговор раньше.",
     "В Author можно переставлять карточки, менять условия переходов и записывать в документ голосовые ответы. На вкладке PULSE доступно восстановление показателей, а NEURON показывает время прихода сигнала на анатомической модели."
   ],
   "bodyEn": [
+    "Choose a project model in Character, generate a variation and capture a portrait. Switch between the still and a live VIVID model during the interview. The bundled example is a still.",
     "Open Modeling → Graph → Virtual Patient. Ask how the patient would like information presented. In Review, fork before the first question and try ending the interview earlier.",
     "Author lets you move cards, adjust conditions and attach voice clips. PULSE restores recorded trajectories. NEURON shows arrival times on an anatomical model."
   ],
