@@ -3641,7 +3641,8 @@ endif()
 
 # Host authoring: shared by the editor, MCP and CPU tests.
 if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
-    add_library(aiverse_modeling STATIC tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
+    add_library(aiverse_modeling STATIC tools/modeling/Anatomy.cpp tools/modeling/TeachingBody.cpp
+        tools/modeling/VolumeComparison.cpp tools/modeling/VolumeRegistration.cpp tools/modeling/Segmentation.cpp tools/modeling/MedicalImport.cpp tools/modeling/VolumeRenderer.cpp tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
         tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
     target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
     target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3653,6 +3654,9 @@ if(TARGET aiverse_editor_core)
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
+    add_executable(aiverse_anatomy_test tests/modeling/anatomy.cpp)
+    target_link_libraries(aiverse_anatomy_test PRIVATE aiverse_modeling aiverse_zstd_dec)
+    add_test(NAME anatomy_catalog COMMAND aiverse_anatomy_test)
     add_executable(aiverse_volume_segmentation_test tests/modeling/volume_segmentation.cpp)
     target_link_libraries(aiverse_volume_segmentation_test PRIVATE aiverse_modeling)
     add_test(NAME volume_segmentation COMMAND aiverse_volume_segmentation_test)

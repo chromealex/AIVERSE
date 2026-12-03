@@ -3,9 +3,14 @@
   "id": "anima",
   "owner": "vivid",
   "changed_paths": [
-    "tools/modeling/Anatomy.h",
+    "CMakeLists.txt",
     "apps/editor/core/AnatomyAtlasOps.cpp",
-    "apps/studio-web/src/panels/AnatomyAtlas.tsx"
+    "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+    "docs/anatomy-atlas.md",
+    "tests/modeling/anatomy.cpp",
+    "tools/modeling/Anatomy.cpp",
+    "tools/modeling/Anatomy.h",
+    "tools/modeling/TeachingBody.cpp"
   ],
   "traits": {
     "editable": true,
