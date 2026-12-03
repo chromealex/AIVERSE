@@ -29,6 +29,8 @@
     "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-portrait-detail-mac.json",
+    "docs/evidence/vivid-portrait-detail-mac.log.txt",
     "docs/evidence/vivid-skin-host.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
@@ -231,7 +233,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID head library. Rechecked with the VIVID actor library.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividSkin.tsx",
@@ -239,7 +241,8 @@
         "docs/evidence/vivid-skin-host.txt",
         "apps/studio-web/tests/vividLibrary.tsx",
         "docs/evidence/vivid-heads-mac.log.txt",
-        "docs/evidence/vivid-actors-mac.log.txt"
+        "docs/evidence/vivid-actors-mac.log.txt",
+        "docs/evidence/vivid-portrait-detail-mac.log.txt"
       ]
     },
     "handoff": {
@@ -287,6 +290,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-actors-mac.json"
+    "docs/evidence/vivid-portrait-detail-mac.json"
   ]
 }
