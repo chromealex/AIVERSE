@@ -1,0 +1,33 @@
+#pragma once
+#include "Cloth.h"
+#include <string>
+
+namespace aiverse::gfx {class Device;}
+namespace aiverse::cloth {
+// Presentation samples in SI units. The host owns input history and the optional device.
+struct Layer {
+    float density=1000,youngPa=16000,viscosity=14,recovery=15,fiberRatio=1;
+    Vec fiber{1,0,0};
+};
+struct Lattice {
+    unsigned cells=2;
+    float side=.08f,bulkPa=400000;
+    Layer lower,upper;
+    bool pinBase=true,selfContact=true;
+};
+struct Probe { Vec center; float radius; };
+struct VolumeFrame {
+    std::vector<Vec> positions;
+    float reactionN=0,volumeRatio=1,minRatio=1,peakSpeed=0;
+    unsigned contacts=0,selfPairs=0;
+};
+struct VolumeRun {
+    std::vector<Vec> rest;
+    std::vector<std::array<unsigned,4>> tetrahedra;
+    std::vector<VolumeFrame> frames;
+};
+using SphereCorrection=Vec(*)(Vec position,Probe sphere);
+// One tick per probe, 120 Hz. A supplied device must run the compute path or throw.
+VolumeRun simulateVolume(const Lattice&,std::span<const Probe>,SphereCorrection,gfx::Device* device=nullptr,
+                         std::span<const Vec> initial={});
+}

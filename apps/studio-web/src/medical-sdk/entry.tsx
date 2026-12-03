@@ -1,6 +1,7 @@
 import './series.css';
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {SoftBodyLab} from './SoftBodyLab';
 import {RehabLab} from './RehabLab';
 import {MotionLab} from './MotionLab';
 import {connect} from './host';
@@ -14,21 +15,23 @@ import {TimeSeriesView} from '../panels/TimeSeriesView';
 export {default as demo} from '../graphs/inspectorDemo.json';
 
 function Tools({projectPath}:{projectPath:string}){
-  const [rehab,showRehab]=useState<boolean|null>(null);
-  const [motion,showMotion]=useState<boolean|null>(null);
-  const [atlas,showAtlas]=useState<boolean|null>(null);
-  const [medical,showMedical]=useState<boolean|null>(null);
+  const [active,show]=useState('');
+  const [opened,remember]=useState<string[]>([]);
+  const tools=['Medical Viewer','Anatomy Atlas','Motion Lab','Rehab Lab','Soft Body Lab'];
   return <>
     <div className="medical-fields"><div className="au-row" style={{flexWrap:'wrap'}}>
-      <StudioButton aria-expanded={medical??false} onClick={()=>{if(rehab)showRehab(false);showMedical(!medical);if(motion)showMotion(false);if(!medical&&atlas)showAtlas(false)}}>{medical?'Hide Medical Viewer':'Medical Viewer'}</StudioButton>
-      <StudioButton aria-expanded={atlas??false} onClick={()=>{if(rehab)showRehab(false);showAtlas(!atlas);if(motion)showMotion(false);if(!atlas&&medical)showMedical(false)}}>{atlas?'Hide Anatomy Atlas':'Anatomy Atlas'}</StudioButton>
-      <StudioButton aria-expanded={motion??false} onClick={()=>{if(rehab)showRehab(false);showMotion(!motion);if(atlas)showAtlas(false);if(medical)showMedical(false)}}>{motion?'Hide Motion Lab':'Motion Lab'}</StudioButton>
-      <StudioButton aria-expanded={rehab??false} onClick={()=>{showRehab(!rehab);if(motion)showMotion(false);if(atlas)showAtlas(false);if(medical)showMedical(false)}}>{rehab?'Hide Rehab Lab':'Rehab Lab'}</StudioButton>
+      {tools.map(name=><StudioButton key={name} aria-expanded={active===name} onClick={()=>{
+        if(!opened.includes(name))remember([...opened,name]);
+        show(active===name?'':name);
+      }}>{active===name?'Hide '+name:name}</StudioButton>)}
     </div></div>
-    {rehab!==null&&<div hidden={!rehab}><RehabLab key={projectPath} projectPath={projectPath} active={rehab}/></div>}
-    {motion!==null&&<div hidden={!motion}><MotionLab key={projectPath} projectPath={projectPath} active={motion}/></div>}
-    {atlas!==null&&<div hidden={!atlas}><AnatomyAtlas projectPath={projectPath} active={atlas}/></div>}
-    {medical!==null&&<div hidden={!medical}><MedicalViewer projectPath={projectPath}/></div>}
+    {opened.map(name=><div key={name} hidden={active!==name}>
+      {name==='Soft Body Lab'?<SoftBodyLab key={projectPath} projectPath={projectPath} active={active===name}/>:
+       name==='Rehab Lab'?<RehabLab key={projectPath} projectPath={projectPath} active={active===name}/>:
+       name==='Motion Lab'?<MotionLab key={projectPath} projectPath={projectPath} active={active===name}/>:
+       name==='Anatomy Atlas'?<AnatomyAtlas projectPath={projectPath} active={active===name}/>:
+       <MedicalViewer projectPath={projectPath}/>}
+    </div>)}
   </>;
 }
 

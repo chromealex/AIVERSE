@@ -74,6 +74,10 @@ See docs/anatomy-atlas.md.
 
 Open Modeling → Graph → Rehab Lab or call anatomy_atlas_preview with rehab:{}. Replay the returned workbook with rehab:{workbook}. Use phase for duration-normalized comparison or elapsed for original timing. Review missing samples, angle and COM estimates separately from instrument channels. Keep exercise bounds supplied by the author. A stop is terminal for this run. Export only de-identified local workbooks. See docs/medical-rehab.md and tests/modeling/medical_motion.cpp.
 
+## Soft Body Lab (optional Medical SDK 1.3)
+
+In Modeling → Graph open Soft Body Lab or request anatomy_atlas_preview with softBody:{}. Replay softBody.document, compareGpu on Metal, or supply anonymized packets. Use capture only on explicit request. Smartgloves track motion only. Never treat simulator channels as measured forces. See docs/medical-soft-body.md.
+
 ## Motion Lab (optional Medical SDK 1.1)
 
 In Modeling → Graph choose Motion Lab. Call anatomy_atlas_preview with motion:{} for a virtual session. Replay the returned session in motion.session. Set motion.render=false to omit avatar matrices, motion.exportSeries=true for AITS1 instrument channels. Only consume de-identified recordings. Inspect offsetUs, residualUs, missing joints and channel quality. Never substitute zero for an absent force or infer clinical loads. Save raw streams and settings together. See docs/medical-motion.md and tests/modeling/medical_motion.cpp.

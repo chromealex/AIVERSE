@@ -1,4 +1,5 @@
 #include "Cloth.h"
+#include "Xpbd.h"
 #include "engine/core/Hash.h"
 #include <bit>
 #include <cstring>
@@ -97,7 +98,7 @@ void Cloth::step(float dt,const Environment& env){
                 if(wa+wb==0)continue;
                 Vec d=p_[e.a]-p_[e.b];float l2=dot(d,d);if(l2<1e-16f)continue;
                 float len=std::sqrt(l2),alpha=e.compliance*alphaScale;
-                float dl=(-(len-e.rest)-alpha*lambda_[k])/(wa+wb+alpha);lambda_[k]+=dl;
+                float dl=multiplier(len-e.rest,alpha,wa+wb,lambda_[k]);lambda_[k]+=dl;
                 Vec correction=d*(dl/len);p_[e.a]=p_[e.a]+correction*wa;p_[e.b]=p_[e.b]-correction*wb;
             }
             for(size_t i=0;i<p_.size();++i){if(weights_[i]==0)continue;auto& p=p_[i];p.y=std::max(p.y,env.floor+s.thickness);

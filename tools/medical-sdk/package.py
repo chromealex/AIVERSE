@@ -11,7 +11,7 @@ import zipfile
 
 ID = "medical-sdk"
 ABI = "aiverse-medical-1"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 TARGET = platform.system().lower() + "-" + platform.machine().lower()
 FILES = {"medical.module": 256 << 20, "panel.js": 4 << 20, "panel.css": 1 << 20, "NOTICE.md": 65536}
 
@@ -50,12 +50,17 @@ def check(directory):
 def build(module, web, output):
     files = {"medical.module": module, "panel.js": web / "panel.js", "panel.css": web / "panel.css",
              "NOTICE.md": Path(__file__).resolve().parents[1] / "modeling/assets/NOTICE.md"}
+    notice = files["NOTICE.md"].read_bytes() + b"\n\n## Box3D\n\n" + (
+        Path(__file__).resolve().parents[2] / "third_party/box3d/LICENSE").read_bytes() + b"\n\n## LZ4\n\n" + (Path(__file__).with_name("LZ4-LICENSE")).read_bytes()
     info = dict(id=ID, abi=ABI, target=TARGET, version=VERSION,
-                files={key: digest(path.read_bytes()) for key, path in files.items()})
+                files={key: digest(notice if key == "NOTICE.md" else path.read_bytes()) for key, path in files.items()})
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, file in files.items():
-            archive.write(file, ID + "/" + name)
+            if name == "NOTICE.md":
+                archive.writestr(ID + "/" + name, notice)
+            else:
+                archive.write(file, ID + "/" + name)
         archive.writestr(ID + "/plugin.json", json.dumps(info, indent=2))
         archive.write(__file__, "package.py")
         archive.writestr("README.txt", "AIVERSE Medical SDK " + TARGET +

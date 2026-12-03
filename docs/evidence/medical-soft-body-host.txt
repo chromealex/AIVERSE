@@ -1,0 +1,18 @@
+2026-12-03 · macOS arm64 · Apple M3 Ultra · Medical SDK 1.3.0
+After all development, cmake -S . -B <KINGSTON>/debug, then focused builds.
+Initial make target unknown before regenerating the existing Makefiles. Regenerated and built successfully.
+aiverse_soft_body_test (CPU, mock sink, watchdog timeout, write failure, stale latch, invalid calibration, two synthetic JSON formats, deterministic replay, contact):
+cells=2 maxDriftPct=0.859684 peakSpeed=0.104697 peakN=8.93599 minRatio=0.863751
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322707 peakN=1.73879 minRatio=0.646241
+aiverse_soft_body_test --metal (all nodes, all ticks, Metal compute and readback):
+cells=2 maxDriftPct=0.859678 peakSpeed=0.104696 peakN=8.936 minRatio=0.863751 gpuMaxMm=3.9e-05
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322708 peakN=1.73879 minRatio=0.646241 gpuMaxMm=3.43e-05
+Probe reaction depends strongly on resolution. Compare materials at fixed resolution only.
+Then aiverse_soft_body_test --rokoko right, real right Smartgloves II only, 127.0.0.1:14053, LZ4, two seconds, replay identical:
+right samples=61 tracked=61 angle=7.26833..33.835 peakN=0.542291
+No raw packets persisted. The value in N is simulated. No actuator, physical force or vibration verification.
+9/9 focused CTest checks including five Cloth tests, plugin lifecycle, MCP, CPU and GPU.
+Updated 1.2.0 to 1.3.0 in an isolated profile. WKWebView dev harness with installed production plugin, apps/studio-web/tests/softBodyLab.tsx
+PASS {"documentBytes":349,"gap":8,"widths":[1180,300,240]}
+All five tabs, disconnect, undo, JSON import/export, AITS1, Metal compare, layers and reference.
+Chrome with installed extension and native MCP, fixture project at 1320x960. Screenshot sample.png. Only console error was the harness favicon 404.

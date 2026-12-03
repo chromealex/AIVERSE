@@ -1,0 +1,12 @@
+.soft-body-lab .clinical-body { margin-block:10px; }
+.soft-body-lab fieldset { border:0; padding:0; margin:0; min-inline-size:0; }
+.soft-body-lab label { display:grid; min-width:0; gap:8px; }
+.soft-body-lab aside :is(input,select,textarea) { width:100%; min-width:0; }
+.soft-body-lab .sb-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px; min-width:0; }
+.soft-body-lab .sb-view { background:var(--au-canvas); padding:12px; border-radius:8px; }
+.soft-body-lab canvas { width:min(100%,42vh); margin:auto; aspect-ratio:1; cursor:grab; touch-action:none; }
+.soft-body-lab .sb-view i { display:inline-block; width:64px; height:8px; border-radius:4px; background:linear-gradient(90deg,#1abac2,#fa6633); }
+.soft-body-lab .clinical-content > svg { display:block; width:100%; max-height:14vh; }
+.soft-body-lab strong { color:var(--au-accent); }
+.soft-body-lab small { color:var(--au-text-muted); }
+.soft-body-lab button[aria-pressed=true] { background:var(--au-active); color:var(--au-accent); }

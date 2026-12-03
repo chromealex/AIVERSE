@@ -2054,8 +2054,8 @@
     {
       "id": "physics",
       "roadmap": [
-        {"id": "tissue", "status": "in-progress", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "target": null},
-        {"id": "tissue-materials", "status": "in-progress", "title": "Слоистые материалы", "titleEn": "Layered materials", "target": null},
+        {"id": "tissue", "status": "done", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "date": "2026-12-03"},
+        {"id": "tissue-materials", "status": "done", "title": "Слоистые материалы", "titleEn": "Layered materials", "date": "2026-12-03"},
         {"id": "haptic", "status": "in-progress", "title": "Тактильные сигналы", "titleEn": "Haptic feedback", "target": null},
         {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
         {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},

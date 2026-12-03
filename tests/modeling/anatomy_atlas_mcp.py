@@ -27,6 +27,9 @@ def calls(project, cases):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp)/"fixture"
     shutil.copytree(Path(root)/"tests/checksums/games/triggerlab", project)
+    soft, invalid_soft = calls(project, [{"softBody": {"compact": True}}, {"softBody": {"document": {}}}])
+    assert soft["tetrahedra"] == 384 and len(soft["frames"]) == 120 and "points" not in soft["frames"][0]
+    assert isinstance(invalid_soft, str) and "version 1" in invalid_soft
     rehab, invalid_rehab = calls(project, [{"rehab": {}}, {"rehab": {"workbook": {}}}])
     assert rehab["durationRatio"] == 2 and rehab["rmsMm"] < .01 and rehab["outcome"] == "Complete"
     assert isinstance(invalid_rehab, str) and "workbook" in invalid_rehab
