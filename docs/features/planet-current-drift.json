@@ -51,7 +51,7 @@
       "note": "Planet skill documents the toggle, actors and collision limits. Catalog and audit passed.",
       "evidence": [
         "skills/world/aiverse-planets/SKILL.md",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "mcp": {
@@ -59,7 +59,7 @@
       "note": "Tested registered map_set handler with world.bodies[0].nereid and registry parity.",
       "evidence": [
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "studio": {
@@ -67,7 +67,7 @@
       "note": "Native Studio session serializes changes and restores them on undo.",
       "evidence": [
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "inspector": {
@@ -83,7 +83,7 @@
       "note": "Snapshot rollback and peer deserialize retain movement and checksums.",
       "evidence": [
         "tests/world_processes_gamecore_native_test.cpp",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "graphs": {
@@ -97,14 +97,14 @@
       "evidence": [
         "tests/ecs_nereid_sphere_water_test.cpp",
         "engine/world/nereid/NereidSphereDrift.h",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Apple Clang macOS Debug simulation tests and Release Studio passed. Other platforms unverified.",
       "evidence": [
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "dependencies": {
@@ -119,7 +119,7 @@
       "note": "Real GameCore fixture and NEREID numerical test both passed.",
       "evidence": [
         "tests/world_processes_gamecore_native_test.cpp",
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "examples": {
@@ -134,7 +134,7 @@
       "status": "pass",
       "note": "Two CTests, Studio planet-current, registry, skills and site verification passed.",
       "evidence": [
-        "docs/evidence/planet-drift-final-20261204.json"
+        "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
     "handoff": {
@@ -175,6 +175,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/planet-drift-final-20261204.json"
+    "docs/evidence/planet-drift-main-20261204.json"
   ]
 }
