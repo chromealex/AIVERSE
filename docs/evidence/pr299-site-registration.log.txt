@@ -1,0 +1,7 @@
+CTest registration only local terraweave_vulkan_forest []
+CTest registration only local terraweave_gles3_forest []
+CTest registration only hosted terraweave_vulkan_forest []
+CTest registration only hosted terraweave_gles3_forest [['EGL_PLATFORM=surfaceless']]
+Traceback (most recent call last):
+  File "<stdin>", line 6, in <module>
+AssertionError: index.html
