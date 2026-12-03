@@ -37,34 +37,26 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">детерминированная симуляция</span><span class="chip chip-ink">MCP, агенты</span><!--RELEASE_CHIP-->
-</div>
-<h1>Игру любого жанра <span class="mark">описывают</span>, а&nbsp;не&nbsp;пишут с&nbsp;нуля</h1>
-<div class="hero-row">
-<p>AIVERSE — движок, в котором игра — это папка данных, а ИИ-агент собирает её через MCP: правила, уровни, интерфейс, эффекты, баланс и сборку под шесть платформ.</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium-background.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">Игровой движок <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title">AIVERSE</h1>
+<p>Загляните в музей AIVERSE. От залитого солнцем атриума до прожилок на дубовом листе.</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">Собрать первую игру</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">Скачать движок ↓</a>
+<a class="btn btn-line-light" href="https://github.com/chromealex/AIVERSE/actions/runs/46942011212/artifacts/15640897884" aria-describedby="demo-platform">Скачать демо ↓</a>
 </div>
+<small id="demo-platform">Windows x64 · Нужен вход в GitHub</small>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="Город со сплайновыми дорогами и кварталами, собранный агентом в AIVERSE" width="1280" height="800"></figure>
-<div class="console" aria-label="Пример сессии агента">
-<div class="console-head"><span class="dot"></span>агент, aiversemcp, пример сессии</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 игрока, 128×128</i></div>
-<div><b>›</b> rules_lint <em>ok, 0 ошибок</em></div>
-<div><b>›</b> scenario_run <i>tutorial</i> <em>все проверки пройдены</em></div>
-<div><b>›</b> balance_matrix <i>матчи ботов</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>Внутри кроны дуба ↗</span></a>
+<button type="button" data-pause="Пауза" data-play="Воспроизвести" aria-label="Воспроизвести">▶</button>
 </div>
-</div>
-<p class="shot-caption">Город собрал агент навыками aiverse-roads и aiverse-city-blocks</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="Цифры">
 <div class="wrap">

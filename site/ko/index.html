@@ -37,34 +37,26 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">결정론적 시뮬레이션</span><span class="chip chip-ink">MCP, 에이전트</span><!--RELEASE_CHIP-->
-</div>
-<h1>모든 장르의 게임을 처음부터 짜지 않고 <span class="mark">기술합니다</span></h1>
-<div class="hero-row">
-<p>AIVERSE는 게임이 데이터 폴더이고 AI 에이전트가 MCP로 그것을 만드는 엔진입니다: 규칙, 레벨, UI, 이펙트, 밸런스, 그리고 6개 플랫폼용 빌드까지.</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/atrium-background.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">게임 엔진 <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title">AIVERSE</h1>
+<p>햇살이 비치는 아트리움부터 참나무 잎맥까지 AIVERSE 박물관을 둘러보세요.</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">첫 게임 만들기</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">엔진 다운로드 ↓</a>
+<a class="btn btn-line-light" href="https://github.com/chromealex/AIVERSE/actions/runs/46942011212/artifacts/15640897884" aria-describedby="demo-platform">데모 다운로드 ↓</a>
 </div>
+<small id="demo-platform">Windows x64 · GitHub 로그인 필요</small>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="AIVERSE에서 에이전트가 만든 스플라인 도로와 블록이 있는 도시" width="1280" height="800"></figure>
-<div class="console" aria-label="에이전트 세션 예시">
-<div class="console-head"><span class="dot"></span>에이전트, aiversemcp, 세션 예시</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>플레이어 2명, 128×128</i></div>
-<div><b>›</b> rules_lint <em>ok, 오류 0개</em></div>
-<div><b>›</b> scenario_run <i>튜토리얼</i> <em>모든 검사 통과</em></div>
-<div><b>›</b> balance_matrix <i>봇 대전</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>나무속으로 ↗</span></a>
+<button type="button" data-pause="일시 정지" data-play="재생" aria-label="재생">▶</button>
 </div>
-</div>
-<p class="shot-caption">aiverse-roads와 aiverse-city-blocks 스킬로 에이전트가 만든 도시</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="숫자로 보기">
 <div class="wrap">
