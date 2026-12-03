@@ -265,7 +265,10 @@ The mobile scene uses the authored procedural figures, a smaller terrain and GI 
 The scene preparation step binds native MACRO to the oak bark, the grass blades,
 the planter soil, and the outdoor meadow. The renderer selects detail by
 projected size. The authored oak has a curved, textured blade at each native
-petiole. The silhouette stays fixed while projected texel footprint fades
+petiole. All three oak blade variants share a tapering central rib, six
+pairs of curved laterals and smaller forks joining the fine vein network.
+The same pattern drives height, normal, pigment and optical thickness.
+The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
 blade maps. Each TerraWeave blade carries one central vein, uneven secondary veins and thinner translucent margins. The generator staggers 72 files of epidermal cells with varying lengths

@@ -130,6 +130,10 @@ def _blade(species, variant):
                 path = (v-dv*t)*p.length
                 ribs = np.maximum(ribs,np.exp(-(path/.00046)**2)*np.clip(1-t,0,1)**.4)
         number = {"birch":8,"oak":6,"maple":9,"willow":17,"poplar":5}[species]
+        if species == "oak":
+            branches = np.zeros_like(v)
+            # A denser, tapering rib connects continuously to the petiole.
+            ribs = np.exp(-(x/(.00013+.00039*(1-v)))**2)*(1-.36*v)
         for j in range(number):
             root = .035 + .82*j/number
             if species=="oak":
@@ -139,6 +143,24 @@ def _blade(species, variant):
             lateral=np.minimum(across,1)
             arc=lateral**1.45 if species in ("willow","poplar") else lateral**.85
             path = v-root-(end-root)*arc
+            if species == "oak":
+                # Work in the parent vein's coordinates so each fork starts
+                # on its ridge, even as the lobed margin changes width.
+                side = np.sign(x)
+                path += side*(.007 + .002*variant)*np.sin(2.7*j+variant)*lateral
+                width = .00016+.00023*(1-lateral)
+                ribs = np.maximum(ribs,.78*np.exp(-(path*p.length/width)**2)
+                                  *np.clip(1-across,0,1)**.32)
+                for k in range(5):
+                    start = .14+.15*k+.035*side*np.sin(j+2*k+variant)
+                    run = np.minimum(.34,1.-start)
+                    t = np.clip((lateral-start)/run,0.,1.)
+                    sign = 1 if (k+j)%2 else -1
+                    fork = path-sign*(.032+.024*(1.-start))*t*(1.34-.34*t)
+                    radius = .000125+.000102*(1.-t)
+                    ridge = np.exp(-(fork*p.length/radius)**2)*(1.-t*t)
+                    branches = np.maximum(branches,np.where(lateral>start,ridge,0.))
+                continue
             ribs = np.maximum(ribs,.66*np.exp(-(path*p.length/.00023)**2)
                               *np.clip(1-across,0,1)**.35)
         # Small reticulate veins connect adjacent laterals. Jitter their cell
@@ -160,9 +182,17 @@ def _blade(species, variant):
         tissue = .22+.46*ribs+.048*net+.08*patches+.035*fine
         pigment = .96+.19*patches+.055*fine+.14*ribs-.038*net
         thickness = .24+.60*ribs+.14*net+.08*patches
+        if species == "oak":
+            # One vascular field drives reflected pigment, surface slope
+            # and absorption. The thick ribs attenuate the moving backlight.
+            tissue = .18+.57*ribs+.20*branches+.082*net+.065*patches+.026*fine
+            pigment = .93+.15*patches+.042*fine+.38*ribs+.17*branches+.060*net
+            thickness = np.clip(.19+.98*ribs+.38*branches+.17*net+.06*patches,0.,1.)
         bound = .00024
     age = (1.,1.10,.88)[variant]
     color = np.clip(pigment[...,None]*np.asarray(p.pigment)*[1.04,age,.96],0,1)
+    if species == "oak":
+        color += (ribs+.45*branches+.12*net)[...,None]*np.array([.14,.078,-.018])
     if not p.needle:
         # Sparse marginal wear follows the veins and varies between growth stages.
         scars=np.zeros_like(v)
