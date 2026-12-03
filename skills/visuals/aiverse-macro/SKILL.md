@@ -14,7 +14,7 @@ displacement bound. Inspect those values before choosing a starter.
 
 For example, to make a material for woody scales:
 
-1. Select the `macro_bark` entry. Edit its graph if the fibre size or relief
+1. Select the "macro_bark" entry. Edit its graph if the fibre size or relief
    depth should differ. Pass the edited document to `texture_graph_validate`
    as `graph`. To keep the source editable, save it with `texture_graph_set`
    using a new name such as `cone_scale_source`.
