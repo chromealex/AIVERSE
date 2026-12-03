@@ -196,3 +196,7 @@ Stage f72de2fbb630a98adf47cbd1d458e6939b730d65. tools/renderbench/terra_tree_mat
 Follow-up — separate reflected oak vein contrast from optical thickness. Compare with the previous moving lamp take.
 
 Follow-up — split oak leaf LOD materials and isolate canopy capture shadows from the planter camera.
+
+### 2026-12-03 — Limit oak macro to close groups and retain atrium shadows
+
+Stage 3318a8329718d2ca93584fda8a535954770d9b82. tools/renderbench/{museum_oak,museum_macro,terra_tree_materials,verify_museum_macro}.py, tests/vegetation/terra_tree_materials_test.py, demos/museum/README.md, docs/{features/museum-macro.json,devlog/systems.json,evidence/museum-review-20261203/oak-distance.{json,jpg}}. Mac tree suite 10 species, two-pass verification, 624 Metal HDR frames passed. Isolated group first tried 10 samples then lacked scene lighting vectors. Valid 30-sample run per distance shows no macro at 60 cm or farther. Neither near-plane nor screen bounce changed wall variation. Full shadow bounds stabilized both patches. Next resolve intersecting foliage. No main gate, Windows or Web run.
