@@ -6,10 +6,61 @@
     "branch": "https://github.com/chromealex/AIVERSE/tree/builds"
   },
   "next": {
-    "version": "3.2.0",
+    "version": "3.3.0",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases)."
   },
   "releases": [
+    {
+      "version": "3.2.0",
+      "tag": "v3.2.0",
+      "date": "2026-12-03",
+      "commit": "e9f75527a",
+      "title": "Музей, отражения и процедурная архитектура",
+      "titleEn": "Museum, reflections and procedural architecture",
+      "summary": "В музее можно пройти от атриума до выставочных залов и посмотреть, как движок работает со светом и материалами. ARCHON создаёт здания с интерьерами и мосты. Studio показывает ход сборки и позволяет её остановить.",
+      "summaryEn": "Walk from the museum atrium into the galleries to see how the engine handles light and materials. ARCHON generates buildings with interiors and bridges. Studio shows build progress and lets you cancel a build.",
+      "highlights": [
+        {
+          "title": "Свет и отражения в музее",
+          "titleEn": "Museum lighting and reflections",
+          "text": "Линейные светильники освещают стены и ограждения. В отражениях с аппаратной трассировкой теперь видны анимированные персонажи, деревья и рельеф. Для других конфигураций есть экранные отражения и локальные пробы.",
+          "textEn": "Linear lights illuminate walls and railings. Hardware ray-traced reflections include animated characters, trees and terrain. Screen-space reflections and local probes are also available.",
+          "media": [
+            {
+              "src": "docs/evidence/museum-final-20261202/wall-and-rail-lit.jpg",
+              "caption": "Свет на стене и бортике пандуса у второго зала.",
+              "captionEn": "Light on the wall and kerb beside Hall 2."
+            }
+          ]
+        },
+        {
+          "title": "Здания и мосты ARCHON",
+          "titleEn": "ARCHON buildings and bridges",
+          "text": "Генератор строит фасады и внутренние помещения. Для мостов доступно 16 конструктивных схем. Параметры можно менять в Studio и через MCP.",
+          "textEn": "The generator builds façades and interior spaces. Bridges offer 16 structural designs. Parameters are available in Studio and through MCP.",
+          "media": [
+            {
+              "src": "docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hotel-renaissance.png",
+              "caption": "Отель: диагрид-остекление, криволинейные белые ленты и вечерняя подсветка окон",
+              "captionEn": "Hotel: diagrid glazing, curved white ribbons, and evening window lighting"
+            }
+          ]
+        },
+        {
+          "title": "Сборка в Studio",
+          "titleEn": "Building in Studio",
+          "text": "В строке состояния виден текущий этап. Отмена останавливает и дочерние процессы сборки. В Windows исправили возврат фокуса клавиатуры после переключения окон.",
+          "textEn": "The status bar shows the current stage. Cancellation also stops child processes. On Windows, Studio regains keyboard focus after switching windows.",
+          "media": []
+        },
+        {
+          "title": "Обновление подключений C++",
+          "titleEn": "Updating C++ includes",
+          "text": "Часть общих заголовков перенесена из libraries/include/aiverselib в engine. Для внешних проектов проверьте пути к VoxelNav, Railways и Senses.",
+          "textEn": "Shared headers moved from libraries/include/aiverselib to engine. External projects should check include paths for VoxelNav, Railways and Senses."
+        }
+      ]
+    },
     {
       "version": "3.1.0",
       "tag": "v3.1.0",
