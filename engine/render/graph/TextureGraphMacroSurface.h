@@ -39,6 +39,12 @@ inline int macroGraphPeriod(float tile,float feature){
         throw std::invalid_argument("MACRO feature extent must divide the metric tile into 1..256 whole periods");
     return int(rounded);
 }
+// Finite caps have radius < 0.5 pitches. A centre anywhere inside its
+// own cell still needs only the existing 3x3 search on CPU and GPU.
+// Keep the tighter bound for continuous ridges and nearest-pair fields.
+inline float macroJitterLimit(std::string_view op)noexcept{
+    return op=="macroGrains"||op=="macroPores"||op=="macroFlakes"?2.f:1.f;
+}
 inline MacroMorphSpec macroMorphSpec(std::string_view op,const Json& q){
     MacroMorphSpec s;s.kind=macroMorphId(op);
     if(s.kind<0)return s;
@@ -47,7 +53,7 @@ inline MacroMorphSpec macroMorphSpec(std::string_view op,const Json& q){
     s.periodU=macroGraphPeriod(s.tileU,macroGraphFinite(q,"featureMetresU",.001f,1e-6f,1e4f));
     s.periodV=macroGraphPeriod(s.tileV,macroGraphFinite(q,"featureMetresV",.001f,1e-6f,1e4f));
     s.width=macroGraphFinite(q,"width",.4f,.02f,.49f);
-    s.jitter=macroGraphFinite(q,"jitter",.6f,0.f,1.f);
+    s.jitter=macroGraphFinite(q,"jitter",.6f,0.f,macroJitterLimit(op));
     s.density=macroGraphFinite(q,"density",1.f,0.f,1.f);
     if(q.has("seed")){
         const auto& j=q["seed"];const double v=j.toDouble();

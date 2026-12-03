@@ -305,7 +305,7 @@ inline Json properties(const std::string& id){
         for(const auto* k:{"tileMetresU","tileMetresV"})field(k,"number",Json::number(.01),1e-5,1e4);
         for(const auto* k:{"featureMetresU","featureMetresV"})field(k,"number",Json::number(.001),1e-6,1e4);
         field("width","number",Json::number(.4),.02,.49);
-        field("jitter","number",Json::number(.6));field("density","number",Json::number(1.0));
+        field("jitter","number",Json::number(.6),0,macroJitterLimit(id));field("density","number",Json::number(1.0));
         field("seed","integer",Json::number(int64_t(1)),0,4294967295.0);options("axis","u",{"u","v"});
     }
     if(id=="macroHeight"){
