@@ -429,7 +429,7 @@ def check_releases():
     return errors
 
 
-from render import (Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
+from render import (Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
                     systems_html, core_html, fill_tokens, SITE_LANGS)
 
@@ -536,6 +536,18 @@ def cmd_build(args):
         shutil.copy2(f, dest)
         copied.add(rel)
 
+    plugins = manifest['studioPlugins']
+    for plugin in plugins:
+        copy_media(plugin['preview'])
+        catalog = json.loads(repo_file(plugin['catalog']).read_text(encoding='utf-8'))
+        if catalog['id'] != plugin['id'] or not re.fullmatch(r'[a-z0-9-]+', plugin['id']):
+            sys.exit('Invalid Studio plugin identifier')
+        plugin['builds'] = catalog['builds']
+        for target, item in plugin['builds'].items():
+            if (target not in plugin['platforms'] or not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', item['version'])
+                    or not re.fullmatch(r'[a-zA-Z0-9_.-]+[.]zip', item['archive'])
+                    or not re.fullmatch(r'[a-f0-9]{64}', item['sha256']) or item['size'] <= 0):
+                sys.exit(f'Invalid Studio plugin release for {target}')
     for rel in manifest.get('media', []):
         copy_media(rel)
     frame = json.loads(SHOWCASE.read_text(encoding='utf-8'))['frames'][0]
@@ -685,6 +697,10 @@ def cmd_build(args):
             layout, ctx, 'releases.html', T['relPageTitle'], T['relLead'],
             releases_page(rel_data, loc_entries, systems, ctx, manifest['repo']), nav='releases', script=rel_script),
             encoding='utf-8')
+        (d / 'plugins.html').write_text(render_page(
+            layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — AIVERSE', T['pluginPage']['lead'],
+            plugins_page(plugins, manifest['repo'], ctx), nav='catalog'), encoding='utf-8')
+        pages += 1
         cat = manifest['catalog']
         cat_cfg = {'index': cat['index'], 'lang': lang, 't': T['catJs'], 'cats': T['catNames'], 'kinds': T['catKinds']}
         cat_script = f'<script>window.CAT_CFG={json.dumps(cat_cfg, ensure_ascii=False)};</script>' + CATALOG_JS

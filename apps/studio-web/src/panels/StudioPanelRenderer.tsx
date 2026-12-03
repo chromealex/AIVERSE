@@ -76,6 +76,8 @@ import FeatureReadinessPanel from './FeatureReadinessPanel';
 import ProjectDataPanel from './generated/ProjectDataPanel';
 export type InspectorRecord = {kind:"block";key:string;index?:number} | {kind:"player";slot:number} | {kind:"wave"|"trigger";index:number} | {kind:"area"|"region"|"body";key:string};
 
+import PluginManagerPanel from './generated/PluginManagerPanel';
+
 export interface StudioPanelContext {
   snapshot: StudioSnapshot | null;
   busy: boolean;
@@ -243,6 +245,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
+      case 'plugin_manager': return <PluginManagerPanel/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;
       case 'animation': return <AnimationTimeline key={snapshot?.project.path} route={ctx.animationRoute} snapshot={snapshot} showPanel={ctx.showPanel}/>;

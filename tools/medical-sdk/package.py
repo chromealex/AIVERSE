@@ -11,6 +11,7 @@ import zipfile
 
 ID = "medical-sdk"
 ABI = "aiverse-medical-1"
+VERSION = "1.0.0"
 TARGET = platform.system().lower() + "-" + platform.machine().lower()
 FILES = {"medical.module": 256 << 20, "panel.js": 4 << 20, "panel.css": 1 << 20, "NOTICE.md": 65536}
 
@@ -49,7 +50,7 @@ def check(directory):
 def build(module, web, output):
     files = {"medical.module": module, "panel.js": web / "panel.js", "panel.css": web / "panel.css",
              "NOTICE.md": Path(__file__).resolve().parents[1] / "modeling/assets/NOTICE.md"}
-    info = dict(id=ID, abi=ABI, target=TARGET, version="1.0.0",
+    info = dict(id=ID, abi=ABI, target=TARGET, version=VERSION,
                 files={key: digest(path.read_bytes()) for key, path in files.items()})
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -66,10 +67,14 @@ def build(module, web, output):
                 item = zipfile.ZipInfo(action + ".command")
                 item.external_attr = 0o100755 << 16
                 archive.writestr(item, '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec python3 package.py ' + action + '\n')
-    print(output, digest(output.read_bytes()))
+    checksum = digest(output.read_bytes())
+    item = dict(version=VERSION, archive=output.name, size=output.stat().st_size, sha256=checksum)
+    catalog = dict(id=ID, abi=ABI, builds={TARGET: item})
+    output.with_suffix(".catalog.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+    print(output, checksum)
 
 
-def install(source):
+def install(source, *, expected_version=None, replace_version=None):
     root = home()
     root.mkdir(parents=True, exist_ok=True)
     target = root / ID
@@ -88,6 +93,8 @@ def install(source):
             for name in [*FILES, "plugin.json"]:
                 shutil.copyfile(source / name, stage / name)
         info = check(stage)
+        if expected_version is not None and info["version"] != expected_version:
+            raise ValueError("Catalog and plugin versions differ")
         (stage / "medical.module").chmod(0o755)
         if target.is_symlink():
             raise ValueError("Unexpected link in installation")
@@ -95,8 +102,23 @@ def install(source):
             if check(target) == info:
                 print("Already installed", target)
                 return
-            raise ValueError("Remove the previous version first")
-        stage.rename(target)
+            if replace_version is None or check(target)["version"] != replace_version:
+                raise ValueError("Remove the previous version first")
+            check_owned(target)
+            backup = root / (ID + ".previous")
+            if backup.exists() or backup.is_symlink():
+                raise ValueError("Previous installation needs recovery")
+            target.rename(backup)
+            try:
+                stage.rename(target)
+            except BaseException:
+                backup.rename(target)
+                raise
+            remove_owned(backup)
+        else:
+            if replace_version is not None:
+                raise ValueError("Installation changed during update")
+            stage.rename(target)
     print("Installed", target, "Restart Studio and MCP.")
 
 
@@ -105,16 +127,24 @@ def remove():
     if not target.exists():
         print("Not installed")
         return
+    remove_owned(target)
+    print("Removed", target, "Restart Studio and MCP.")
+
+
+def check_owned(target):
     # Never recursively delete a user-controlled directory or unrelated files.
     if target.is_symlink() or not target.is_dir():
         raise ValueError("Unexpected installation path")
     names = {*FILES, "plugin.json"}
     if any(f.name not in names or f.is_symlink() or not f.is_file() for f in target.iterdir()):
         raise ValueError("Unrecognized files in installation")
+
+
+def remove_owned(target):
+    check_owned(target)
     for name in ["medical.module", "panel.js", "panel.css", "NOTICE.md", "plugin.json"]:
         (target / name).unlink(missing_ok=True)
     target.rmdir()
-    print("Removed", target, "Restart Studio and MCP.")
 
 
 def main():

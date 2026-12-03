@@ -133,6 +133,16 @@
   "docsTranslated": "翻訳です。原文のほうが新しい場合があります：<a href=\"{href}\">原文</a>。",
   "coreMore": "詳しく見る →",
   "navCatalog": "カタログ",
+  "pluginPage": {
+    "manual": "Studio と MCP を終了し、ZIP の展開先でこのコマンドを実行します。プラグイン対応の Studio を再起動してください。",
+    "packages": "パッケージ",
+    "lead": "一度インストールすれば、すべての Studio プロジェクトで追加ツールを使えます。",
+    "medical-sdk": "3D で人体の構造を学び、医用ボリュームデータを調べ、タイムラインでシミュレーションを振り返れます。",
+    "medical-sdk-note": "教育用です。Mac 版は公証されていません。",
+    "open": "プラグイン対応の Studio でプロジェクトを開き、Window → Plugin Manager を選びます。",
+    "install": "Download and install をクリックし、Studio と MCP を再起動します。更新は Check for updates で確認できます。",
+    "release": "リリースノート"
+  },
   "catEyebrow": "パッケージカタログ",
   "catTitle": "カタログ",
   "catPageTitle": "パッケージカタログ — AIVERSE",

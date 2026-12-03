@@ -11,3 +11,7 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets and w
 4. Run `npm run build` and `npm run test:dock` in `apps/studio-web`. Open a project in the desktop HTML Studio, select the panel from the Window menu and verify its actions in docked and detached layouts. Capture the working window; verify persistence for document edits.
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.
+
+## Optional desktop plugins
+
+Use Window → Plugin Manager to check GitHub releases and manage Medical SDK. Read local versions using `studio_plugins_status`. Compare `installed` with `active` in the current process and restart Studio and MCP after changes. Keep install, update and confirmed removal in the desktop UI. Never select executable sources from project files. See docs/medical-sdk-plugin.md for versioned release assets and isolated profiles.

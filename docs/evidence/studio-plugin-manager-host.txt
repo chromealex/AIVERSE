@@ -1,0 +1,8 @@
+2026-12-03 · macOS arm64, AiverseStudioHTML5 debug WKWebView, isolated test profile
+apps/studio-web/tests/pluginManager.tsx in four fresh processes. Release download from GitHub. Local 1.1.0 fixture reuses module with test metadata.
+install PASS {"installed":"1.0.0","target":"darwin-arm64","latest":"1.0.0","source":"GitHub · chromealex/AIVERSE","size":7509775,"cached":true,"update":false,"warning":"","active":""}
+update PASS {"installed":"1.1.0","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.0.0"}
+remove PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.1.0"}
+clean PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":""}
+Playwright Chrome + Python 3.12 installer using system CA on Mac. 260 px panel width, 10 px vertical gap between wrapped actions.
+Site build: 9 languages, 747 pages. Opened catalog -> plugins. Chrome at 360, 1024 and 1440 px across all locales with SHA-256 expanded: no document overflow. ZIP and tag, hash, localization and images verified by tests/studio_plugin_site.py.

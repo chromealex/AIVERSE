@@ -5,7 +5,10 @@
   "changed_paths": [
     "apps/editor/core/StudioPlugin.h",
     "apps/studio-native/StudioHost.cpp",
-    "tools/medical-sdk/manager.py"
+    "tools/medical-sdk/manager.py",
+    "tools/site/render.py",
+    "tools/site/build.py",
+    "site/manifest.json"
   ],
   "traits": {
     "editable": true,

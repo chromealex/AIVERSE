@@ -609,7 +609,8 @@ export default function App() {
       const openPanels = STUDIO_PANELS.filter(isOpen).sort(byTitle);
       return [
       { id: 'find-window', label: 'Find Window…', onSelect: () => setPalette('/ ') },
-      ...openPanels.map(panel => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
+      { id: 'panel-plugin_manager', label: STUDIO_PANEL_TITLES.plugin_manager, onSelect: () => showPanel('plugin_manager') },
+      ...openPanels.filter(panel => panel !== 'plugin_manager').map(panel => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
         onSelect: () => showPanel(panel) })),
       { id: 'appearance', label: 'Appearance', onSelect: () => {}, children: [
         ...modes.map(mode => ({id: mode, label: mode === 'light' ? 'Light theme' : 'Dark theme',

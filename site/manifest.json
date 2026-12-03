@@ -13,6 +13,15 @@
     "repo": "https://github.com/chromealex/AIVERSE-PACKAGES",
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
+  "studioPlugins": [
+    {
+      "id": "medical-sdk",
+      "name": "Medical SDK",
+      "catalog": "tools/medical-sdk/catalog.json",
+      "preview": "docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-installed.png",
+      "platforms": {"darwin-arm64": "macOS · Apple Silicon"}
+    }
+  ],
   "webDemos": {
     "museum": {
       "THIRD_PARTY_NOTICES.txt": "476ba386514e7bd922e6769f57efb2d5233b71dfd9f776e62b486d53945be05d",

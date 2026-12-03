@@ -1,5 +1,9 @@
 #include "StudioPlugin.h"
 #include "Workspace.h"
+#include "PackageTool.h"
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include "engine/pack/Sha256.h"
 #include <cstdlib>
 #include <filesystem>
@@ -47,7 +51,7 @@ Json call(PluginRequest invoke, const std::string& op, const std::string& projec
 struct Package {
     PluginRequest invoke=nullptr;
     Json operations;
-    std::string script,style;
+    std::string script,style,version;
 };
 Package load() {
     auto root=pluginRoot();
@@ -66,6 +70,7 @@ Package load() {
         return bytes;
     };
     Package p;
+    p.version=info.getStr("version");
     p.script=verified("panel.js",4<<20);
     p.style=verified("panel.css",1<<20);
     verified("medical.module",256<<20);
@@ -104,6 +109,27 @@ void registerStudioPlugins(Workspace& ws) {
         }});
     }
 }
+Json manageStudioPlugins(const std::string& engineDir, const std::string& action) {
+    static const std::set<std::string> actions{"status","refresh","download","install","update","remove"};
+    if (!actions.count(action)) throw std::runtime_error("Unknown plugin action");
+    const std::string tool="tools/medical-sdk/manager.py";
+    fs::path root(engineDir), bundled;
+#ifdef __APPLE__
+    char path[4096];
+    uint32_t size=sizeof(path);
+    if (_NSGetExecutablePath(path,&size)==0)
+        bundled=fs::canonical(path).parent_path().parent_path()/"Resources";
+#elif defined(_WIN32)
+    wchar_t path[32768];
+    if (GetModuleFileNameW(nullptr,path,32768)) bundled=fs::path(path).parent_path();
+#endif
+    if (bundled.is_absolute() && fs::is_regular_file(bundled/tool)) root=bundled;
+    if (!root.is_absolute()) throw std::runtime_error("Missing Studio installation directory");
+    auto result=runPythonJsonTool(root.string(),tool,{action});
+    result.set("active",Json::string(installed().version));
+    return result;
+}
+
 const std::string& studioPluginScript(){return installed().script;}
 const std::string& studioPluginStyle(){return installed().style;}
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "engine/data/Json.h"
 
 namespace aiverse::editor {
 class Workspace;
@@ -7,6 +8,7 @@ class Workspace;
 // cross the module boundary. The receiver copies the reply before return.
 using PluginReply = void (*)(void*, int, const char*);
 using PluginRequest = void (*)(const char*, const char*, const char*, void*, PluginReply);
+Json manageStudioPlugins(const std::string& engineDir, const std::string& action);
 void registerStudioPlugins(Workspace&);
 const std::string& studioPluginScript();
 const std::string& studioPluginStyle();
