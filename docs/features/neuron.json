@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "neuron",
+  "owner": "vivid",
+  "changed_paths": [
+    "tools/medical-sdk/Patient.h",
+    "tools/medical-sdk/Patient.cpp",
+    "apps/studio-web/src/medical-sdk/PatientLab.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verify after implementing all four Virtual Patient capabilities.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
