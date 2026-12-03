@@ -122,6 +122,11 @@ mat4 checkedInverse(const mat4& m) {
 }
 std::optional<double> sampleAt(const Layer& layer,V mm) { return Sampler(layer).at(mm); }
 
+void withSampler(const Layer& layer,const std::function<void(const SampleFunction&)>& visit) {
+    const Sampler sampler(layer);
+    visit([&](float3 mm){return sampler.at(mm);});
+}
+
 Image project(const View& view,std::span<const Layer> layers,std::span<const Surface> surfaces) {
     require(!layers.empty()&&layers.size()<=8&&surfaces.size()<=8&&view.side>=2&&view.side<=1024&&
             view.steps>=2&&view.steps<=1024&&finite(view.cursorMm),"Invalid volume view");

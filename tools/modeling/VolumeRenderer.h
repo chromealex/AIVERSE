@@ -34,5 +34,8 @@ struct Image {
 mat4 voxelToMm(const volume::Layout& layout);
 mat4 checkedInverse(const mat4& affine);
 std::optional<double> sampleAt(const Layer& layer,float3 referenceMm);
+// Callback receives a reusable sampler valid for the duration of the visit.
+using SampleFunction=std::function<std::optional<double>(float3)>;
+void withSampler(const Layer& layer,const std::function<void(const SampleFunction&)>& visit);
 Image project(const View& view,std::span<const Layer> layers,std::span<const Surface> surfaces={});
 } // namespace aiverse::modeling::imaging
