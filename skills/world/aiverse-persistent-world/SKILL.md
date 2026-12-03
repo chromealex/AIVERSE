@@ -116,6 +116,13 @@ backups verify=false returns metadata, not recoverability. verify=true privately
 
 ## Background operator jobs (W1.26c)
 
+In Studio, pass the active project directory as `expectedProject` on the outer
+`studio.op` request for every world job, including discovery, polling, cancellation
+and release. After switching projects, discard outstanding requests from the old
+panel and rediscover the active slot. Check the project on the returned receipt
+before interpreting any results. A direct workspace MCP call uses its own
+connection context.
+
 Use `world_job_start` with {"operation":"world_save_status","params":{"world":"<uuid>","seed":"1"}} (or another registered world_save operation). The returned decimal-string id is a receipt of submission, not a durable result. Poll `world_job_status` with id, or omit id to discover the current Workspace slot. Status includes project, operation, phase, actual checkpoint bytes/total, accepted WAL bytes/frames/sequence and asset reads where available. Progress is phase-specific, not an estimated overall percentage.
 
 One outstanding job per Workspace, including terminal result. `world_job_cancel` requests cooperative cancellation only when cancelAllowed; once creation/checkpoint/fork/retention apply enters the irreversible barrier, cancellation is refused. A read-only backup scan can finish its current synchronous operation before cancellation is observed. `world_job_release` releases only a terminal result; inspect the result before releasing (retention apply can return ok=false and a partial removed list). A succeeded job means the callback returned, not that every nested operation succeeded. Do not repeat mutations after ambiguous transport errors; rediscover the slot instead.

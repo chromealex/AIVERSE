@@ -245,6 +245,24 @@ public:
                 }
             });
         }
+        // A native owner supplies a persisted unsigned tick and a pure update.
+        // The clock advances only after the owner accepts the staged value.
+        template<class T,class Tick,class Update>
+        bool addElapsed(std::string name,Tick T::*clock,Update update) {
+            static_assert(std::is_unsigned_v<Tick> && std::is_integral_v<Tick> &&
+                          !std::is_same_v<Tick,bool> && sizeof(Tick)<=sizeof(uint64_t));
+            if(!clock)return false;
+            return addAdvance<T>(std::move(name),
+                [clock](const T& value){return uint64_t(value.*clock);},
+                [clock,update=std::move(update)](T& value,RegionEntityId id,
+                                                 uint64_t from,uint64_t to) {
+                    if(to>std::numeric_limits<Tick>::max() ||
+                       !update(value,id,to-from))return false;
+                    value.*clock=static_cast<Tick>(to);
+                    return true;
+                });
+        }
+
         template<class T>
         bool addPaused(std::string name) {
             return insert(std::move(name),Entry{aiverse::detail::componentTypeId<T>(),{},{}});

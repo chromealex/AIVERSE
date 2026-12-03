@@ -1,0 +1,2 @@
+# W1 · 2026-12-03 · decision cadence
+Base fc6fa3aaf, codex/roadmap-completion-dec03. Retain the authoritative region and stable-ID rules. Avoid allocating observer lists per character. Check nearest observer, stable phases, interaction priority, paused and restored simulation, invalid input and real MCP settings. Verify the adjacent shared recurring budget with capped and uncapped workloads on the Mac host. No changes to live physics or save formats. Tests pending.

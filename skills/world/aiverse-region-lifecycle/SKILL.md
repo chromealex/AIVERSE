@@ -252,7 +252,10 @@ No live configuration migration is implied. Last-pass diagnostic counts are
 derived ECS resources, excluded from durable projection, cleared by the
 region restore hook. Read them through the live editor world_regions_status
 simulationLod field; absence is unavailable, not zero measured work.
-No build, test, performance measurement or cross-host parity has been run.
+For streamed queries use `SimulationLodObservers::observe` once per
+authoritative distance and call `decision` after the last observer. Start a
+fresh reduction for each entity and tick. The server regression exercises
+48 ticks, then compares 32 ticks after a save reload and snapshot rollback.
 
 ## W1.29a — explicit dormant-component catch-up (native source)
 
@@ -387,7 +390,31 @@ The native manual `stepGuarded` returns completed request count and can
 write a transient blocked reason; its budget is capped at 16. Use only
 the guarded path for guarded hosts. No new save field or persistent clock,
 no default host installation, no arbitrary NPC/vehicle parking, no
-automatic region residency selector. Native acceptance NOT RUN.
+automatic region residency selector.
+
+### Catch up a persisted component clock
+
+Use `ColdAdvancePlan::addElapsed` when a component owns an unsigned tick.
+The update receives a private value, its stable identity and the elapsed
+ticks. Return false if an update would exceed the owner's work or value
+limits. Never emit events or change other state inside this callback.
+
+```cpp
+guarded.plan.addElapsed("project.work", &Work::tick,
+    [](Work& work, world::RegionEntityId, uint64_t elapsed) {
+        if (elapsed > UINT32_MAX - work.completed) return false;
+        work.completed += uint32_t(elapsed);
+        return true;
+    });
+```
+
+Here `Work::completed` and `Work::tick` are persisted uint32_t fields.
+Check the registration result during setup. Run the lifecycle barrier before
+the live system, which consumes exactly one tick and records the next tick.
+A retry uses the original clock. An unrepresentable target or failed update
+leaves the group parked. Register physical motion as paused unless its owner
+provides a valid catch-up model. The native integration test exercises 100
+region crossings and five cold reloads with a vehicle and passenger.
 
 For cross-group links in live project components, register a read-only
 enumerator on the guarded policy before installation:
