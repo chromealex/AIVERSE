@@ -656,7 +656,7 @@
       "note": "Mac quick passed macro_material, macro_analytic, macro_scene, macro_appearance, macro_gpu_screen and related CPU tests. Three standalone fixtures passed with NDEBUG and warnings as errors. This does not establish full GPU visual parity.",
       "evidence": [
         "docs/evidence/aiv298-mac-ef18e0400.json",
-        "docs/evidence/aiv298-platform-0db49c954.json",
+        "docs/evidence/aiv298-platform-da0c5a2ca.json",
         "docs/agent-handoffs/aiv292-integration.md",
         "docs/evidence/macro-graph-paired-metal-demo-20261202.json"
       ]
@@ -716,6 +716,6 @@
   },
   "test_reports": [
     "docs/evidence/aiv298-mac-ef18e0400.json",
-    "docs/evidence/aiv298-platform-0db49c954.json"
+    "docs/evidence/aiv298-platform-da0c5a2ca.json"
   ]
 }
