@@ -50,6 +50,11 @@ def verify(args, fixture):
         raise ValueError("Missing assignment on the saved model")
 
     starters = invoke("macro_material_templates")["templates"]
+    expected = {"macro_" + name for name in (
+        "concrete", "brick", "asphalt", "plaster", "leather", "cork", "paper", "rubber")}
+    missing = expected - {row["name"] for row in starters}
+    if missing:
+        raise ValueError(f"Missing MACRO starters: {sorted(missing)}")
     bark = next(row for row in starters if row["name"] == "macro_bark")
     if len({row["name"] for row in starters}) != len(starters):
         raise ValueError("Duplicate MACRO starter")
