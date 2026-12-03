@@ -1,0 +1,88 @@
+{
+  "id": "2026-12-02-render-macro-field",
+  "date": "2026-12-02",
+  "system": "render",
+  "title": "От кварцевой тропы до чешуи шишки",
+  "titleEn": "From a quartz path to a cone scale",
+  "summary": "В одной сцене можно пройти по тропе, опустить камеру к отдельной песчинке и рассмотреть рельеф на шишке. В браузерном микроскопе можно выбрать масштаб и повернуть свет.",
+  "summaryEn": "Walk along the path, lower the camera to a single grain, then inspect a cone scale in the same scene. In the browser microscope you can choose the scale and turn the light yourself.",
+  "body": [
+    "Кварц и почва перемешиваются отдельными зёрнами. Когда камера отдаляется и зёрна перестают занимать целый пиксель, цвета материалов постепенно усредняются.",
+    "У еловых и сосновых шишек разная форма чешуи. На крупном плане рисунок материала задаёт цвет, нормали и высоту.",
+    "В веб-демо сравните песок, снежинки и пористый камень при ширине поля от 2 до 40 мм. Переключатель рельефа сохраняет тот же материал, свет и ракурс."
+  ],
+  "bodyEn": [
+    "Quartz and soil mix as individual grains. As the camera pulls back and grains become smaller than a pixel, the two materials converge to their average colour.",
+    "Spruce and pine cones have different scale shapes. At close range the material supplies colour, surface normals and height.",
+    "The web demo lets you compare sand, snowflakes and porous stone at field widths from 2 to 40 mm. Toggling relief keeps the material, light and camera position fixed."
+  ],
+  "status": "done",
+  "verified": "Сцена и шишки сняты в Metal на Mac. Веб-микроскоп использует исходные шейдеры MACRO и параметры материалов движка.",
+  "verifiedEn": "The outdoor scene and cones were captured with Metal on Mac. The browser microscope uses the engine’s MACRO shaders and packed material presets.",
+  "limits": "В браузере показаны три образца на плоской поверхности. Полная прогулка по сцене доступна в нативном демо.",
+  "limitsEn": "The browser shows three samples on a flat surface. The native demo contains the full walkable scene.",
+  "branch": "demo/macro-sand-grass-20261201",
+  "commit": "4f04b004e",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/trail.jpg",
+      "caption": "Кварцевая тропа в траве. На общем плане видны неглубокие бороздки.",
+      "captionEn": "Shallow furrows cross a quartz path through the grass."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/quartz.jpg",
+      "caption": "На крупном плане видны освещённые и теневые грани зёрен кварца.",
+      "captionEn": "At close range each visible quartz grain has lit and shaded facets."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/soil.jpg",
+      "caption": "На границе тропы кварц переходит в комочки почвы под травой.",
+      "captionEn": "Quartz gives way to soil aggregates at the edge of the path."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg",
+      "caption": "Солнечный свет проходит через травинку. Её край и середина пропускают разное количество света.",
+      "captionEn": "Sunlight passing through a grass blade reveals differences between its edge and centre."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/spruce.jpg",
+      "caption": "Еловая шишка на побеге в обычном масштабе.",
+      "captionEn": "A spruce cone attached to its shoot, seen at ordinary scale."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/spruce-scale.jpg",
+      "caption": "Поле шириной 4 мм. Карта высот приподнимает продольные гребни на поверхности еловой чешуи.",
+      "captionEn": "A 4 mm view of a spruce scale. Its height map raises the longitudinal ridges."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/pine-scale.jpg",
+      "caption": "Процедурный рисунок на чешуе сосновой шишки в том же макрорежиме.",
+      "captionEn": "Procedural surface detail on a pine cone scale at the same macro tier."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/fir-scale.jpg",
+      "caption": "Еловые и пихтовые шишки в сцене имеют разные силуэты. Здесь видна поверхность чешуи пихты.",
+      "captionEn": "Fir scale surface. The native fir and spruce cones also have distinct silhouettes."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-02-render-macro-field/larch-scale.jpg",
+      "caption": "Чешуя лиственницы крупным планом.",
+      "captionEn": "A larch cone scale at close range."
+    }
+  ],
+  "links": [
+    {
+      "title": "Material microscope · Браузерное демо",
+      "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
+    },
+    {
+      "title": "Native scene · Нативная сцена",
+      "href": "demos/macro-sand-grass/README.md"
+    },
+    {
+      "title": "MACRO",
+      "href": "docs/macro.md"
+    }
+  ],
+  "author": "AIVERSE"
+}

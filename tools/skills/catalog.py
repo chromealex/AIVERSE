@@ -184,6 +184,7 @@ WORKFLOWS=[
  ('aiverse-bunkerwars-skills','Convert Bunker Wars energy skills into rules player abilities','docs/bunkerwars-skills.md'),
  ('aiverse-flow-economy-warfare','Flow-economy wars: radar, jammers, reclaim, stockpiles and interceptors, wind, attack runs, TA import','docs/game-format.md'),
  ('aiverse-voxel-game','Minecraft-like game from the voxel packages and existing libraries: loop order, data, checks, gaps','docs/voxel.md'),
+ ('aiverse-macro','MACRO virtual material microgeometry, deterministic procedural grains, per-view LOD and budgets','docs/macro.md'),
  ('aiverse-strata','STRATA virtual geometry CPU authoring, MCP analysis, native routing and GPU verification','docs/strata.md'),
  ('aiverse-texture-rhi','Native texture dimensions, virtual pages, mip streaming, backend sampling and GPU acceptance','docs/texture-rhi.md'),
  ('aiverse-skill-authoring','Add or change a repository skill with its code, registration, catalog and audit','tools/skills/audit.py'),
@@ -212,6 +213,7 @@ WORKFLOW_ALIASES={
  'aiverse-lens':'lens camera cameras capture offscreen minimap камер захват линз',
  'aiverse-lens-native':'lens native camera replay snapshot gpu capture натив камер захват',
 
+ 'aiverse-macro':'macro microgeometry grains sand snow soil gravel surfel splat virtual material bark cone scale physical height MCP макро кора шишки микрогеометрия песок песчинки снег грунт гравий',
  'aiverse-strata':'strata страта virtual geometry meshlet streaming lod batching батчинг геометрия',
  'aiverse-physis-authoring':'physis authoring mcp map config validate weather wind gravity настройка погода карта',
  'aiverse-physis':'physis nature weather wind gust storms tornado hurricane gravity force physical fields ecs climate environment box3d diagnostics terra water природ природные явления ветер смерч ураган гравитац климат',

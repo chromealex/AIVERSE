@@ -7,6 +7,7 @@
 #include <emscripten/html5.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -205,7 +206,16 @@ bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
 }
 bool pointerLocked() { EmscriptenPointerlockChangeEvent status{}; return emscripten_get_pointerlock_status(&status) == EMSCRIPTEN_RESULT_SUCCESS && status.isActive; }
 bool setPointerLock(bool enabled) {
-    return (enabled ? emscripten_request_pointerlock("#canvas", EM_FALSE) : emscripten_exit_pointerlock()) == EMSCRIPTEN_RESULT_SUCCESS;
+    if (!enabled) return emscripten_exit_pointerlock() == EMSCRIPTEN_RESULT_SUCCESS;
+    return EM_ASM_INT({
+        const canvas = Module.canvas;
+        if (!document.hasFocus() || !canvas.requestPointerLock) return 0;
+        try {
+            const request = canvas.requestPointerLock();
+            if (request && request.catch) request.catch(() => {});
+            return 1;
+        } catch (_) { return 0; }
+    }) != 0;
 }
 
 using detail::state;
@@ -295,6 +305,11 @@ void updateSize() {
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
+    if (const char* limit = std::getenv("AIVERSE_WEB_MAX_PIXELS")) {
+        const double pixels = std::atof(limit);
+        if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
+            dpr = std::sqrt(pixels / (cssW * cssH));
+    }
     S.winW = float(cssW); S.winH = float(cssH); S.scale = float(dpr);
     S.fbW = int(cssW * dpr); S.fbH = int(cssH * dpr);
     emscripten_set_canvas_element_size(kCanvas, S.fbW, S.fbH);

@@ -38,7 +38,11 @@ layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 layout(std430,binding=0) readonly buffer Original {uint original[];};
 layout(std430,binding=1) readonly buffer Morphed {vec4 morphed[];};
 layout(std430,binding=2) writeonly buffer Result {uint result[];};
+#if defined(VIVID_VULKAN_PUSH)
+layout(push_constant,std430) uniform Uniforms {
+#else
 layout(std140,binding=8) uniform Uniforms {
+#endif
     uint vertexCount;
     uint reserved0;
     uint reserved1;

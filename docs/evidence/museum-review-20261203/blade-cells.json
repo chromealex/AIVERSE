@@ -1,0 +1,21 @@
+{
+  "capture": "Metal HDR, matched camera frame 390, centre crops at 1:1, previous on left, regenerated blade on right.",
+  "videos": {
+    "Museum-Macro-Final-79": {
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "24/1",
+      "duration": "34.000000",
+      "nb_read_frames": "816"
+    },
+    "Museum-Blade-79": {
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "24/1",
+      "duration": "15.000000",
+      "nb_read_frames": "360"
+    }
+  },
+  "device": "Metal Apple M3 Ultra",
+  "sourceFrames": 864
+}

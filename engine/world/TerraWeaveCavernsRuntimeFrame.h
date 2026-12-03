@@ -628,8 +628,31 @@ public:
         if(resolution!=chunkResolution_||spacingCm!=chunkSpacingCm_)
             throw std::logic_error("Caverns chunk dimensions fixed by frame constructor");
     }
+    // Opt in before opening/staging native flat-world cave resources.
+    void configureLumaCasterGeometry(bool enabled){
+        if(closed_||host_.sourceSnapshot())throw std::logic_error("Caverns Luma policy requires unopened world");
+        host_.configureLumaCasterGeometry(enabled);
+    }
+    bool lumaCasterSourcesCurrent()const{
+        if(closed_||restoring_||physicsBarrier_.status().recoveryRequired||
+           host_.rimPublicationBlocked()||navigationBus_.hasPending()||navDirty_||
+           !host_.geometry().lumaCasterSourcesCurrent())return false;
+        const auto s=host_.stats();
+        return s.requestedRevision&&s.committedRevision==s.requestedRevision&&
+               !s.dirty&&!s.workers&&!s.cpuReady&&!s.gpuPending;
+    }
     void drawCommitted(render::Renderer3D& renderer){
         if(!closed_&&!restoring_&&!physicsBarrier_.status().recoveryRequired)host_.draw(renderer);
+    }
+    void drawCommittedTranslated(render::Renderer3D& renderer,render::GeometryClipmapRenderOriginCm origin){
+        if(!closed_&&!restoring_&&!physicsBarrier_.status().recoveryRequired)host_.drawTranslated(renderer,origin);
+    }
+    bool drawCommittedWithLumaMixedCasters(render::Renderer3D& renderer,render::LumaMixedCasterRoster& roster,
+            render::GeometryClipmapRenderOriginCm origin){
+        if(!lumaCasterSourcesCurrent()){
+            roster.rejectOwner();drawCommittedTranslated(renderer,origin);return false;
+        }
+        return host_.drawWithLumaMixedCasters(renderer,roster,origin);
     }
     size_t collectGpuCompletedWithoutIdle(gfx::Device& device){
         return host_.collectGpuCompletedWithoutIdle(device);
@@ -677,6 +700,7 @@ public:
         return physicsBarrier_.status();
     }
     CaveGameplayEditHost& host()noexcept{return host_;}
+    const CaveGameplayEditHost& host()const noexcept{return host_;}
 private:
     CaveResidencyCheck makeResidencyCheck()const {
         // Only the committed native source catalog is eligible, never a

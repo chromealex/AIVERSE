@@ -1,0 +1,93 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "resolution": [
+    960,
+    540
+  ],
+  "route": {
+    "before": {
+      "cpuFrameMs": {
+        "median": 0.565229,
+        "p95": 1.6112711500000025,
+        "maximum": 35.012958,
+        "overBudget": 3
+      },
+      "gpuMs": {
+        "median": 4.6793335,
+        "p95": 14.6095229,
+        "maximum": 23.870459,
+        "overBudget": 10
+      },
+      "submissionIntervalMs": {
+        "median": 9.978,
+        "p95": 14.554799999999998,
+        "maximum": 41.79,
+        "overBudget": 12
+      },
+      "cameraModelTriangles": {
+        "median": 195398.5,
+        "p95": 247096.0,
+        "maximum": 274100.0,
+        "overBudget": null
+      },
+      "sunShadowModelTriangles": {
+        "median": 105710.0,
+        "p95": 105710.0,
+        "maximum": 105710.0,
+        "overBudget": null
+      }
+    },
+    "after": {
+      "cpuFrameMs": {
+        "median": 0.593437,
+        "p95": 1.7950191,
+        "maximum": 20.978667,
+        "overBudget": 3
+      },
+      "gpuMs": {
+        "median": 4.441083,
+        "p95": 12.70162675,
+        "maximum": 30.000333,
+        "overBudget": 7
+      },
+      "submissionIntervalMs": {
+        "median": 9.981,
+        "p95": 15.236799999999997,
+        "maximum": 29.833,
+        "overBudget": 15
+      },
+      "cameraModelTriangles": {
+        "median": 195398.5,
+        "p95": 247096.0,
+        "maximum": 274100.0,
+        "overBudget": null
+      },
+      "sunShadowModelTriangles": {
+        "median": 105710.0,
+        "p95": 105710.0,
+        "maximum": 105710.0,
+        "overBudget": null
+      }
+    }
+  },
+  "tipDetailDraws": {
+    "before": [
+      10,
+      14,
+      0,
+      3
+    ],
+    "after": [
+      10,
+      14,
+      0,
+      3
+    ],
+    "cap2": [
+      10,
+      14,
+      3,
+      0
+    ]
+  }
+}

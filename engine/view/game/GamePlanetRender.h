@@ -24,6 +24,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetBodyCut.h"
 #include <functional>
 
+namespace aiverse::terraweave { struct PlanetSnowFineMeshSet; }
 namespace aiverse::game {
 
 class PlanetRenderer {
@@ -32,7 +33,21 @@ public:
     void shutdown(gfx::Device& dev);
     void setWorld(const PlanetWorld& w);
     // Same topology only; used after owner height publication.
-    void bindSimSurface(std::shared_ptr<const Surface> surf) { world_.sim=std::move(surf); }
+    void bindSimSurface(std::shared_ptr<const Surface> surf) {
+        if(snowFine_&&world_.sim!=surf)snowFineDirty_=true;
+        world_.sim=std::move(surf);
+    }
+    // Exact, complete body leaf replacement from the committed physical mesh.
+    // Call at the existing serialized publication barrier, never in a pass.
+    bool bindFineSnowMesh(std::shared_ptr<const terraweave::PlanetSnowFineMeshSet> fine,
+        std::shared_ptr<const Surface> substrate,const std::function<bool()>& exclusive);
+    bool fineSnowMeshMatches(const std::shared_ptr<const terraweave::PlanetSnowFineMeshSet>& fine)const noexcept{
+        return !snowFineDirty_&&snowFine_==fine;
+    }
+    bool fineSnowMeshMatches(const std::shared_ptr<const terraweave::PlanetSnowFineMeshSet>& fine,
+        const std::shared_ptr<const Surface>& substrate)const noexcept{
+        return fineSnowMeshMatches(fine)&&(!fine||snowSubstrate_==substrate);
+    }
     const PlanetWorld& world() const { return world_; }
     bool active() const { return !world_.empty(); }
     const PlanetSurface* surface(int body) const { return body >= 0 && size_t(body) < bodies_.size() && bodies_[size_t(body)].surf ? &*bodies_[size_t(body)].surf : nullptr; }
@@ -92,6 +107,7 @@ public:
         for (const auto& body : bodies_) {
             counter.texture(body.vision);
             counter.texture(body.detailTex);
+            for(const auto& leaf:body.snowLeaves){counter.buffer(leaf.vb);counter.buffer(leaf.ib);}
             for (const auto& chunk : body.chunks) {
                 counter.buffer(chunk.vb);
                 counter.buffer(chunk.ib);
@@ -130,8 +146,16 @@ private:
         bool caveCut=false,caveDescendant=false;
         uint64_t caveRegion=0; // body-level leaf ownership while cut is active
     };
+    struct SnowLeaf {
+        gfx::BufferHandle vb,ib;
+        uint32_t indexCount=0;
+        render::float3 center{};
+        float boundR=0,minR=0,maxR=0;
+    };
     struct Body {
         std::unique_ptr<PlanetSurface> surf;
+        // Complete physical body leaf set; no ordinary CDLOD fallback.
+        std::vector<SnowLeaf> snowLeaves;
         std::vector<Chunk> chunks;          // [0..5]: face roots
         int levels = 1, grid = 16;
         uint64_t caveCutEpoch=0,caveCutWatermark=0;
@@ -156,6 +180,7 @@ private:
     void computeBounds(Body& b, Chunk& c);
     void buildChunk(gfx::Device& dev, const PlanetBody& pb, Body& b, Chunk& c);
     void freeChunk(gfx::Device& dev, Chunk& c);
+    void clearSnowFineBuffers(gfx::Device& dev);
     render::float3 cornerColor(const PlanetBody& pb, const PlanetSurface& s, int face, int i, int j, uint32_t& splat) const;
     gfx::PipelineHandle terrainPipe(gfx::Device& dev, int tier, bool ocean, bool detail = false);
     gfx::PipelineHandle terrainAoReplayPipe(gfx::Device& dev,int tier,bool detail);
@@ -184,6 +209,9 @@ private:
     std::vector<Body> bodies_;
     Stats stats_;
     uint64_t caveSurfaceRevision_=1;
+    std::shared_ptr<const terraweave::PlanetSnowFineMeshSet> snowFine_;
+    std::shared_ptr<const Surface> snowSubstrate_;
+    bool snowFineDirty_=false;
 };
 
 } // namespace aiverse::game

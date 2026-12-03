@@ -29,6 +29,11 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
     endif()
 endif()
 project(AIVERSE VERSION 3.2.0 LANGUAGES C CXX)
+if(EMSCRIPTEN AND AIVERSE_BUILD_RENDERBENCH)
+    # Museum model preparation, streaming and shadow baking use native background jobs.
+    add_compile_options(-pthread -fexceptions)
+    add_link_options(-pthread -fexceptions)
+endif()
 # Apple ld: the same static library listed twice in a link line is harmless (CMake repeats them for dependencies)
 if(APPLE)
     include(CheckLinkerFlag)
@@ -718,6 +723,65 @@ else()
 endif()
 # TextureCodec reads KTX2 with the same decoder target used by resource packs.
 target_link_libraries(aiverse_models PUBLIC aiverse_engine PRIVATE aiverse_zstd_dec)
+
+# MACRO virtual microgeometry: isolated portable presentation reference.
+# No runtime render path until the RHI integration and parity gates land.
+add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
+add_library(AIVERSE::macro ALIAS aiverse_macro)
+target_include_directories(aiverse_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(aiverse_macro PUBLIC cxx_std_20)
+# The glTF CPU importer may bake a normal-derived relief chart before upload.
+# The portable MACRO library has no dependency on aiverse_models.
+target_link_libraries(aiverse_models PRIVATE aiverse_macro)
+# Meshless GPU evaluator shared by the opt-in renderer tile path and fixtures.
+add_library(aiverse_macro_gpu STATIC engine/render/MacroGpuScreen.cpp)
+add_library(AIVERSE::macro_gpu ALIAS aiverse_macro_gpu)
+target_link_libraries(aiverse_macro_gpu PUBLIC aiverse_macro)
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_macro_tests tests/render/macro.cpp)
+    target_link_libraries(aiverse_macro_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_reference COMMAND aiverse_macro_tests)
+    set_tests_properties(macro_reference PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_material_tests tests/render/macro_material.cpp)
+    target_link_libraries(aiverse_macro_material_tests PRIVATE aiverse_macro aiverse_models aiverse_zstd_dec)
+    add_test(NAME macro_material COMMAND aiverse_macro_material_tests)
+    set_tests_properties(macro_material PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_review_ground_tests tests/render/macro_review_ground.cpp)
+    target_link_libraries(aiverse_macro_review_ground_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_review_ground COMMAND aiverse_macro_review_ground_tests)
+    add_executable(aiverse_macro_frustum_estimate_tests tests/render/macro_frustum_estimate.cpp)
+    target_link_libraries(aiverse_macro_frustum_estimate_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_frustum_estimate COMMAND aiverse_macro_frustum_estimate_tests)
+    set_tests_properties(macro_frustum_estimate PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_scene_tests tests/render/macro_scene.cpp)
+    target_link_libraries(aiverse_macro_scene_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_scene COMMAND aiverse_macro_scene_tests)
+    set_tests_properties(macro_scene PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_virtual_points_tests tests/render/macro_virtual_points.cpp)
+    target_link_libraries(aiverse_macro_virtual_points_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_virtual_points COMMAND aiverse_macro_virtual_points_tests)
+    set_tests_properties(macro_virtual_points PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_screen_tests tests/render/macro_screen.cpp)
+    target_link_libraries(aiverse_macro_screen_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_screen COMMAND aiverse_macro_screen_tests)
+    set_tests_properties(macro_screen PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_appearance_tests tests/render/macro_appearance.cpp)
+    target_link_libraries(aiverse_macro_appearance_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_appearance COMMAND aiverse_macro_appearance_tests)
+    set_tests_properties(macro_appearance PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_appearance_shaders_tests tests/render/macro_appearance_shaders.cpp)
+    target_link_libraries(aiverse_macro_appearance_shaders_tests PRIVATE aiverse_macro aiverse_models aiverse_zstd_dec)
+    add_test(NAME macro_appearance_shaders COMMAND aiverse_macro_appearance_shaders_tests)
+    set_tests_properties(macro_appearance_shaders PROPERTIES LABELS "MACRO;Renderer3D;CPU;SHADERS")
+    add_executable(aiverse_macro_analytic_tests tests/render/macro_analytic.cpp)
+    target_link_libraries(aiverse_macro_analytic_tests PRIVATE aiverse_macro aiverse_models aiverse_zstd_dec)
+    add_test(NAME macro_analytic COMMAND aiverse_macro_analytic_tests)
+    set_tests_properties(macro_analytic PROPERTIES LABELS "MACRO;Renderer3D;CPU;SHADERS")
+    add_executable(aiverse_macro_gpu_screen_tests tests/render/macro_gpu_screen.cpp)
+    target_link_libraries(aiverse_macro_gpu_screen_tests PRIVATE aiverse_macro_gpu)
+    add_test(NAME macro_gpu_screen COMMAND aiverse_macro_gpu_screen_tests)
+    set_tests_properties(macro_gpu_screen PROPERTIES LABELS "MACRO;Renderer3D;CPU;RHI")
+endif()
 
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(aiverse_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
@@ -1636,6 +1700,10 @@ if(AIVERSE_VULKAN)
 endif()
 target_link_libraries(aiverse_runtime PUBLIC aiverse_engine aiverse_models aiverse_imgui aiverse_pack aiverse_zstd_dec aiverse_plugins)
 target_link_libraries(aiverse_runtime PUBLIC aiverse_postfx_data aiverse_shader_graph)   # postfx agent
+# Renderer3D owns MACRO tile replay even when the optional path is off.
+# Keep the evaluator dependency on the runtime owner, not on individual
+# applications. The client archive forwards these PUBLIC link libraries.
+target_link_libraries(aiverse_runtime PUBLIC aiverse_macro_gpu)
 if(AIVERSE_WITH_DLSS)
     find_library(AIVERSE_NGX_LIBRARY NAMES nvsdk_ngx_d nvsdk_ngx_s
         PATHS "${AIVERSE_DLSS_SDK_DIR}/lib/Windows_x86_64/x64" "${AIVERSE_DLSS_SDK_DIR}/lib/Windows_x86_64/x86_64"
@@ -1797,6 +1865,13 @@ function(aiverse_package_app target)
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}/content"
                 COMMAND ${CMAKE_COMMAND} -E copy "${AIVERSE_CONTENT_PACK}" "${res_dir}/content/content.rpak"
                 COMMENT "Bundling content pack" VERBATIM)
+        elseif(IOS AND target STREQUAL "aiverse_renderbench" AND CMAKE_GENERATOR STREQUAL "Xcode")
+            # Xcode resolves the device/simulator suffix only at build time.
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} "-DPYTHON=${Python3_EXECUTABLE}" "-DSCENE=${AIVERSE_CONTENT_DIR}" "-DASSETS=${AIVERSE_ENGINE_ASSETS}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/demos/museum/BundleIOS.cmake"
+                VERBATIM)
         elseif(AIVERSE_CLIENT_BUNDLE_CONTENT)
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}"
@@ -2258,6 +2333,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_tests tests/tests.cpp)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_i18n aiverse_pack_writer aiverse_models)
     target_link_libraries(aiverse_tests PRIVATE aiverse_postfx_data)   # postfx agent
+    # This recording-RHI target compiles Renderer3D directly rather than
+    # inheriting the runtime target's evaluator dependency.
+    target_link_libraries(aiverse_tests PRIVATE aiverse_macro_gpu)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_game_audio aiverse_audiopack)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game_fx)
     target_link_libraries(aiverse_tests PRIVATE aiverse_net_city aiverse_net_city_meta)   # the city server (agent-gta2)
@@ -3183,8 +3261,41 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Review fixes 2026-11-21: TerraWeave resident tile rebuilds, dirty records, wind patch uploads.
     add_executable(aiverse_terraweave_review_fixes_test tests/terraweave_review_fixes_test.cpp)
     target_link_libraries(aiverse_terraweave_review_fixes_test PRIVATE
-        aiverse_world aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
+        aiverse_world aiverse_models aiverse_macro_gpu aiverse_zstd_dec AIVERSE::lib_nereid_water)
     add_test(NAME terraweave_review_fixes COMMAND aiverse_terraweave_review_fixes_test)
+
+    # Header-only, platform-independent geometry clipmap topology and plans.
+    add_executable(aiverse_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap COMMAND aiverse_geometry_clipmap_test)
+    set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_height COMMAND aiverse_geometry_clipmap_height_test)
+    set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_geometry_clipmap_gpu_test PRIVATE Threads::Threads aiverse_macro)
+    add_test(NAME geometry_clipmap_gpu_contract COMMAND aiverse_geometry_clipmap_gpu_test)
+    set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_coverage COMMAND aiverse_geometry_clipmap_coverage_test)
+    set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_masked COMMAND aiverse_geometry_clipmap_masked_test)
+    set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_terrain_control_map_test tests/terrain_control_map_test.cpp)
+    target_include_directories(aiverse_terrain_control_map_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_terrain_control_map_test PRIVATE Threads::Threads)
+    add_test(NAME terrain_control_map COMMAND aiverse_terrain_control_map_test)
+    set_tests_properties(terrain_control_map PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
@@ -4113,6 +4224,9 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_reinstance PRIVATE aiverse_engine)
     add_executable(aiverse_probe_visibility tools/renderbench/probe_visibility.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_probe_visibility PRIVATE aiverse_runtime)
+endif()
+
+if(AIVERSE_BUILD_RENDERBENCH AND (AIVERSE_DESKTOP OR IOS OR EMSCRIPTEN))
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime aiverse_splash)   # --walk loading screen (BenchSplash.h)
@@ -4134,6 +4248,23 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     if(TARGET aiverse_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
         target_link_libraries(aiverse_renderbench PRIVATE aiverse_vivid_human aiverse_vivid_render)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_VIVID=1)
+    endif()
+    if(EMSCRIPTEN)
+        if(NOT AIVERSE_ENABLE_PHYSICS OR NOT EXISTS "${AIVERSE_CONTENT_DIR}/scene.json")
+            message(FATAL_ERROR "The web museum requires physics and a portable museum scene")
+        endif()
+        target_link_options(aiverse_renderbench PRIVATE "-sPTHREAD_POOL_SIZE=12" "-sSTACK_SIZE=4MB"
+            "-sINITIAL_MEMORY=256MB" "-sMAXIMUM_MEMORY=4GB")
+        aiverse_package_app(aiverse_renderbench)
+    endif()
+    if(IOS)
+        if(NOT AIVERSE_ENABLE_PHYSICS OR NOT EXISTS "${AIVERSE_CONTENT_DIR}/scene.json")
+            message(FATAL_ERROR "iOS museum requires physics and a generated museum scene in AIVERSE_CONTENT_DIR")
+        endif()
+        target_sources(aiverse_renderbench PRIVATE apps/renderbench/MuseumIOS.mm)
+        target_link_libraries(aiverse_renderbench PRIVATE aiverse_game_view)
+        target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_MUSEUM_IOS=1)
+        aiverse_package_app(aiverse_renderbench)
     endif()
     if(AIVERSE_PLATFORM STREQUAL "macos")
         add_executable(aiverse_renderbench_gl apps/renderbench/gl_mac.mm engine/gfx/gl/GfxGL.cpp $<TARGET_OBJECTS:aiverse_runtime>)
@@ -4158,6 +4289,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME skill_catalog COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/catalog.py check)
     add_test(NAME skill_routing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/catalog_test.py)
     add_test(NAME skill_audit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/audit.py --strict)
+    add_test(NAME skill_audit_parser COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/audit_test.py)
     add_test(NAME genre_free_engine COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/genre/check_engine_genre_free.py ${CMAKE_CURRENT_SOURCE_DIR})   # NO GENRE SPLIT: no Rts/Fps names in engine code
     add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
@@ -4463,6 +4595,110 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
                     --backend metal)
         endif()
+    endif()
+endif()
+
+# MACRO native GPU parity uses the production backends, not recording RHI.
+option(AIVERSE_MACRO_GPU_TESTS "Build native Metal/Vulkan MACRO compute and renderer acceptance" OFF)
+if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
+    if(AIVERSE_PLATFORM STREQUAL "macos")
+        # Use the production runtime archive: MetalShaderAssets now needs
+        # PlatformCommon::readContentFile, with the platform/pack/plugin
+        # dependencies already owned by the runtime. Do not compile a
+        # duplicate GfxMetal.mm or provide a test-only content-reader stub.
+        add_executable(aiverse_macro_gpu_screen_metal tests/render/macro_gpu_screen_native.cpp)
+        target_compile_definitions(aiverse_macro_gpu_screen_metal PRIVATE AIVERSE_MACRO_TEST_METAL=1)
+        target_link_libraries(aiverse_macro_gpu_screen_metal PRIVATE
+            aiverse_macro_gpu aiverse_client_runtime Threads::Threads)
+        add_test(NAME macro_gpu_screen_metal COMMAND aiverse_macro_gpu_screen_metal)
+        set_tests_properties(macro_gpu_screen_metal PROPERTIES LABELS "MACRO;GPU;Metal" TIMEOUT 90)
+        # Production selected-geometry replay, separate from the uploaded
+        # attachment compute fixture. Native scene pixels + depth are read
+        # only for acceptance, not by the runtime MACRO implementation.
+        add_executable(aiverse_macro_renderer_metal tests/render/macro_renderer_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_metal PRIVATE aiverse_client_runtime Threads::Threads)
+        add_test(NAME macro_renderer_metal COMMAND aiverse_macro_renderer_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-metal-captures")
+        set_tests_properties(macro_renderer_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 180
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+        # No diagnostic image reads in the measured submissions. Native
+        # per-view timestamp scope + shared three-camera replay budget.
+        add_executable(aiverse_macro_renderer_multiview_metal tests/render/macro_renderer_multiview_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_multiview_metal PRIVATE aiverse_client_runtime Threads::Threads)
+        add_test(NAME macro_renderer_multiview_metal COMMAND aiverse_macro_renderer_multiview_metal)
+        set_tests_properties(macro_renderer_multiview_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;Performance" TIMEOUT 240
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_METAL_SCOPE_DIAGNOSTICS=1")
+        if(NOT TARGET aiverse_strata_portable)
+            message(FATAL_ERROR "MACRO native material/STRATA acceptance requires the existing portable STRATA target")
+        endif()
+        add_executable(aiverse_macro_renderer_materials_metal tests/render/macro_renderer_materials_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_materials_metal PRIVATE
+            aiverse_client_runtime aiverse_strata_portable Threads::Threads)
+        add_test(NAME macro_renderer_materials_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-metal-captures" dedicated)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME macro_particle_material_mix_metal
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/macro_particle_mix_native.py
+                    "${CMAKE_CURRENT_BINARY_DIR}/macro-particle-mix-captures" --native $<TARGET_FILE:aiverse_macro_renderer_materials_metal>)
+            add_test(NAME macro_explicit_grain_substrate_metal
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/macro_particle_mix_native.py
+                    "${CMAKE_CURRENT_BINARY_DIR}/macro-substrate-captures" --substrate --native $<TARGET_FILE:aiverse_macro_renderer_materials_metal>)
+            set_tests_properties(macro_particle_material_mix_metal macro_explicit_grain_substrate_metal PROPERTIES
+                LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 120
+                ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_METAL_CPU_MDI=0;AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_PRISMA_MACRO_FOCUS=0")
+        endif()
+        add_test(NAME macro_renderer_materials_pooled_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-pooled-metal-captures" pooled)
+        set_tests_properties(macro_renderer_materials_metal macro_renderer_materials_pooled_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;STRATA" TIMEOUT 240)
+        set_tests_properties(macro_renderer_materials_metal PROPERTIES ENVIRONMENT
+            "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        set_tests_properties(macro_renderer_materials_pooled_metal PROPERTIES ENVIRONMENT
+            "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        # Separate explicit GPU ICB acceptance: never enable experimental
+        # GPU ICB in the ordinary CPU-only material/STRATA controls.
+        add_test(NAME macro_renderer_icb_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-icb-metal-captures" pooled icb)
+        set_tests_properties(macro_renderer_icb_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;ICB" TIMEOUT 240 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_PRISMA_TEMPORAL=1;AIVERSE_PRISMA_JITTER=0;AIVERSE_MACRO_TEMPORAL_RECEIVERS=1;AIVERSE_MACRO_TEMPORAL_MRT=1;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_GPU_AUTHORED_DRAWS=1;AIVERSE_MACRO_GPU_ICB=1;AIVERSE_GPU_ICB_RIGID=0;AIVERSE_GPU_ICB_MIN_COMMANDS=2;AIVERSE_GPU_ICB_ADAPTIVE=0;AIVERSE_ADAPTIVE_DRAW_GROUPS=0;AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=0;AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT=0;AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR=0;AIVERSE_EXPERIMENTAL_ICB_MIXED_VT=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        add_test(NAME macro_renderer_gallery_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-gallery-metal-captures" dedicated gallery)
+        set_tests_properties(macro_renderer_gallery_metal PROPERTIES LABELS "MACRO;GPU;Metal;Renderer3D;Visual" TIMEOUT 900 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
+    endif()
+    if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
+        add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)
+        target_compile_definitions(aiverse_macro_gpu_screen_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_gpu_screen_vulkan PRIVATE aiverse_macro_gpu aiverse_gfx_vulkan Threads::Threads)
+        add_test(NAME macro_gpu_screen_vulkan COMMAND aiverse_macro_gpu_screen_vulkan)
+        set_tests_properties(macro_gpu_screen_vulkan PROPERTIES LABELS "MACRO;GPU;Vulkan" SKIP_RETURN_CODE 77 TIMEOUT 90)
+        # Compile the same strict scene/material fixtures as Metal; no
+        # substituted depth or compute-only acceptance on the Vulkan route.
+        if(NOT TARGET aiverse_strata_portable)
+            message(FATAL_ERROR "MACRO Vulkan material acceptance requires portable STRATA")
+        endif()
+        add_executable(aiverse_macro_renderer_vulkan tests/render/macro_renderer_metal.cpp)
+        target_compile_definitions(aiverse_macro_renderer_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_renderer_vulkan PRIVATE aiverse_client_runtime aiverse_gfx_vulkan Threads::Threads)
+        add_test(NAME macro_renderer_vulkan COMMAND aiverse_macro_renderer_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-vulkan-captures")
+        add_executable(aiverse_macro_renderer_materials_vulkan tests/render/macro_renderer_materials_metal.cpp)
+        target_compile_definitions(aiverse_macro_renderer_materials_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_renderer_materials_vulkan PRIVATE
+            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable
+            aiverse_strata_gpu_culling aiverse_strata_render_routing Threads::Threads)
+        add_test(NAME macro_renderer_materials_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
+        add_test(NAME macro_renderer_gallery_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-gallery-vulkan-captures" dedicated gallery)
+        set_tests_properties(macro_renderer_gallery_vulkan PROPERTIES LABELS "MACRO;GPU;Vulkan;Renderer3D;Visual" TIMEOUT 900 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
+        set_tests_properties(macro_renderer_vulkan macro_renderer_materials_vulkan PROPERTIES
+            LABELS "MACRO;GPU;Vulkan;Renderer3D;STRATA" SKIP_RETURN_CODE 77 TIMEOUT 600
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
     endif()
 endif()
 
@@ -4895,6 +5131,14 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
 endif()
 # Subsurface block on the CPU: presets, JSON, legacy packing, glTF extensions, graph outputs and every SUBSURFACE
 # shader permutation compiled as GLSL ES 3.00 / 3.30 / Vulkan SPIR-V (MSL twin checked as text).
+if(TARGET aiverse_macro_appearance_shaders_tests AND AIVERSE_VULKAN AND TARGET aiverse_glslang)
+    target_compile_definitions(aiverse_macro_appearance_shaders_tests PRIVATE AIVERSE_MACRO_GLSLANG=1)
+    target_link_libraries(aiverse_macro_appearance_shaders_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+endif()
+if(TARGET aiverse_macro_analytic_tests AND AIVERSE_VULKAN AND TARGET aiverse_glslang)
+    target_compile_definitions(aiverse_macro_analytic_tests PRIVATE AIVERSE_MACRO_GLSLANG=1)
+    target_link_libraries(aiverse_macro_analytic_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_VULKAN AND TARGET aiverse_glslang)
     add_executable(aiverse_subsurface_tests tests/render/subsurface_tests.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_include_directories(aiverse_subsurface_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -5041,6 +5285,83 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_physis_environment_test PRIVATE aiverse_engine)
     add_test(NAME physis_environment COMMAND aiverse_physis_environment_test)
     set_tests_properties(physis_environment PROPERTIES LABELS "PHYSIS")
+    add_executable(aiverse_physis_snowpack_test tests/physis_snowpack_test.cpp)
+    target_link_libraries(aiverse_physis_snowpack_test PRIVATE aiverse_engine)
+    add_test(NAME physis_snowpack COMMAND aiverse_physis_snowpack_test)
+    set_tests_properties(physis_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
+    add_executable(aiverse_physis_snowpack_model_test tests/physis_snowpack_model_test.cpp)
+    target_include_directories(aiverse_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_snowpack_model COMMAND aiverse_physis_snowpack_model_test)
+    set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
+    add_executable(aiverse_physis_area_snowpack_test tests/physis_area_snowpack_test.cpp)
+    target_include_directories(aiverse_physis_area_snowpack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_area_snowpack COMMAND aiverse_physis_area_snowpack_test)
+    set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
+    # Link the actual shared canonical sphere topology without a genre host.
+    add_executable(aiverse_physis_planet_snowpack_test tests/physis_planet_snowpack_test.cpp
+        engine/game/Sphere.cpp engine/game/Surface.cpp)
+    target_link_libraries(aiverse_physis_planet_snowpack_test PRIVATE aiverse_engine)
+    add_test(NAME physis_planet_snowpack COMMAND aiverse_physis_planet_snowpack_test)
+    set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
+    add_executable(aiverse_terraweave_snow_lattice_test tests/terraweave_snow_lattice_test.cpp)
+    target_include_directories(aiverse_terraweave_snow_lattice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_snow_lattice COMMAND aiverse_terraweave_snow_lattice_test)
+    set_tests_properties(terraweave_snow_lattice PROPERTIES LABELS "TerraWeave;MACRO")
+    add_executable(aiverse_physis_snow_contact_model_test tests/physis_snow_contact_model_test.cpp)
+    target_include_directories(aiverse_physis_snow_contact_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_snow_contact_model COMMAND aiverse_physis_snow_contact_model_test)
+    set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
+    add_executable(aiverse_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
+        engine/game/Sphere.cpp engine/game/Surface.cpp)
+    target_link_libraries(aiverse_physis_snow_contacts_test PRIVATE aiverse_engine)
+    add_test(NAME physis_snow_contacts COMMAND aiverse_physis_snow_contacts_test)
+    set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
+    add_executable(aiverse_physis_snow_native_policy_test tests/physis_snow_native_policy_test.cpp)
+    target_include_directories(aiverse_physis_snow_native_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_snow_native_policy COMMAND aiverse_physis_snow_native_policy_test)
+    set_tests_properties(physis_snow_native_policy PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
+    add_executable(aiverse_terraweave_snow_refinement_test tests/terraweave_snow_refinement_test.cpp)
+    target_include_directories(aiverse_terraweave_snow_refinement_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_snow_refinement COMMAND aiverse_terraweave_snow_refinement_test)
+    set_tests_properties(terraweave_snow_refinement PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
+    add_executable(aiverse_terraweave_planet_snow_tracks_test tests/terraweave_planet_snow_tracks_test.cpp)
+    target_include_directories(aiverse_terraweave_planet_snow_tracks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_planet_snow_tracks COMMAND aiverse_terraweave_planet_snow_tracks_test)
+    set_tests_properties(terraweave_planet_snow_tracks PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
+    add_executable(aiverse_terraweave_planet_snow_mesh_test tests/terraweave_planet_snow_mesh_test.cpp)
+    target_include_directories(aiverse_terraweave_planet_snow_mesh_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_planet_snow_mesh COMMAND aiverse_terraweave_planet_snow_mesh_test)
+    set_tests_properties(terraweave_planet_snow_mesh PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
+    add_executable(aiverse_terraweave_planet_snow_region_test tests/terraweave_planet_snow_region_test.cpp)
+    target_include_directories(aiverse_terraweave_planet_snow_region_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_planet_snow_region COMMAND aiverse_terraweave_planet_snow_region_test)
+    set_tests_properties(terraweave_planet_snow_region PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
+    add_executable(aiverse_planet_snow_optical_weight_test tests/planet_snow_optical_weight_test.cpp)
+    target_include_directories(aiverse_planet_snow_optical_weight_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME planet_snow_optical_weight COMMAND aiverse_planet_snow_optical_weight_test)
+    set_tests_properties(planet_snow_optical_weight PROPERTIES LABELS "TerraWeave;MACRO")
+    add_executable(aiverse_planet_snow_gi_publication_test tests/planet_snow_gi_publication_test.cpp)
+    target_link_libraries(aiverse_planet_snow_gi_publication_test PRIVATE aiverse_game aiverse_world)
+    add_test(NAME planet_snow_gi_publication COMMAND aiverse_planet_snow_gi_publication_test)
+    set_tests_properties(planet_snow_gi_publication PROPERTIES LABELS "TerraWeave;MACRO;LumaWeave")
+    add_executable(aiverse_planet_snow_leaf_publication tests/render/planet_snow_leaf_publication.cpp)
+    target_include_directories(aiverse_planet_snow_leaf_publication PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_planet_snow_leaf_publication PRIVATE aiverse_runtime aiverse_game_view aiverse_content_reader)
+    add_test(NAME planet_snow_leaf_publication COMMAND aiverse_planet_snow_leaf_publication)
+    set_tests_properties(planet_snow_leaf_publication PROPERTIES LABELS "TerraWeave;MACRO;Renderer3D;RHI")
+    if(TARGET AIVERSE::physics)
+        add_executable(aiverse_physis_snow_box3d_test tests/physis_snow_box3d_test.cpp
+            engine/game/Sphere.cpp engine/game/Surface.cpp)
+        target_link_libraries(aiverse_physis_snow_box3d_test PRIVATE aiverse_engine AIVERSE::physics)
+        add_test(NAME physis_snow_box3d COMMAND aiverse_physis_snow_box3d_test)
+        set_tests_properties(physis_snow_box3d PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO;Box3D")
+        add_executable(aiverse_terraweave_planet_snow_collision_test
+            tests/terraweave_planet_snow_collision_test.cpp engine/game/Sphere.cpp engine/game/Surface.cpp)
+        target_include_directories(aiverse_terraweave_planet_snow_collision_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(aiverse_terraweave_planet_snow_collision_test PRIVATE aiverse_engine AIVERSE::physics)
+        add_test(NAME terraweave_planet_snow_collision COMMAND aiverse_terraweave_planet_snow_collision_test)
+        set_tests_properties(terraweave_planet_snow_collision PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO;Box3D")
+    endif()
 endif()
 
 # PHYSIS Stage 4: deterministic disaster overlays, no game genre dependencies.
@@ -5803,6 +6124,51 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
     set_tests_properties(lumaweave_gles_pbr PROPERTIES
         SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU;PBR" TIMEOUT 90
         ENVIRONMENT "EGL_PLATFORM=surfaceless")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
+    target_include_directories(aiverse_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_rt_deform_visibility_caster_test PRIVATE aiverse_client_runtime)
+    add_test(NAME rt_deform_visibility_caster COMMAND aiverse_rt_deform_visibility_caster_test)
+    set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
+    if(AIVERSE_PLATFORM STREQUAL "macos" AND AIVERSE_BUILD_STRATA)
+        add_executable(aiverse_terraweave_mixed_luma_scene_metal_test tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+        target_compile_definitions(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE AIVERSE_TERRAIN_TEST_METAL=1)
+        target_include_directories(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(aiverse_terraweave_mixed_luma_scene_metal_test PRIVATE
+            aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu)
+        add_test(NAME terraweave_mixed_luma_scene_metal COMMAND aiverse_terraweave_mixed_luma_scene_metal_test)
+        set_tests_properties(terraweave_mixed_luma_scene_metal PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Metal;GPU")
+    endif()
+    if(AIVERSE_VULKAN)
+        add_executable(aiverse_rt_deform_visibility_vulkan_test tests/render/rt_deform_visibility_vulkan.cpp)
+        target_include_directories(aiverse_rt_deform_visibility_vulkan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_rt_deform_visibility_vulkan_test PRIVATE aiverse_runtime aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME rt_deform_visibility_vulkan_compile COMMAND aiverse_rt_deform_visibility_vulkan_test --compile-only)
+        add_test(NAME rt_deform_visibility_vulkan COMMAND aiverse_rt_deform_visibility_vulkan_test)
+        set_tests_properties(rt_deform_visibility_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Lighting;RtDeform;Vulkan;GPU")
+        add_executable(aiverse_vivid_vulkan_vertex_override_test tests/vivid/vulkan_vertex_override.cpp)
+        target_include_directories(aiverse_vivid_vulkan_vertex_override_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_vivid_vulkan_vertex_override_test PRIVATE aiverse_runtime aiverse_gfx_vulkan aiverse_glslang aiverse_vivid_actor)
+        add_test(NAME vivid_vulkan_vertex_override_compile COMMAND aiverse_vivid_vulkan_vertex_override_test --compile-only)
+        add_test(NAME vivid_vulkan_vertex_override COMMAND aiverse_vivid_vulkan_vertex_override_test)
+        set_tests_properties(vivid_vulkan_vertex_override PROPERTIES SKIP_RETURN_CODE 77 LABELS "VIVID;Lighting;Vulkan;GPU")
+        if(AIVERSE_BUILD_STRATA)
+            add_executable(aiverse_terraweave_mixed_luma_scene_vulkan_test
+                tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+            target_include_directories(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+            target_link_libraries(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_macro_gpu aiverse_gfx_vulkan)
+            add_test(NAME terraweave_mixed_luma_scene_vulkan
+                COMMAND aiverse_terraweave_mixed_luma_scene_vulkan_test)
+            set_tests_properties(terraweave_mixed_luma_scene_vulkan PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Vulkan;GPU")
+        endif()
+    endif()
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.

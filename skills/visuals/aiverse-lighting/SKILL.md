@@ -247,7 +247,7 @@ native-only correctness from counters or timing.
 
 Native AO acceptance: the CPU GPU-layout fixture covers native source and
 budget contracts and scoped adaptive timing transitions. On hardware Metal,
-the test run by `ctest -R ^studio_metal_lighting$` compiles eight native kernels and
+The CTest selected with `ctest -R ^studio_metal_lighting$` also compiles eight native kernels and
 checks same-snapshot BLAS/TLAS, controlled evidence and actual GPU decision
 counts, stale fence and malformed-index refusal. The scene-host verify
 script requires the native markers by default on Darwin. An explicit

@@ -76,6 +76,7 @@ public:
         // Configure before allocating GPU resources: failed settings do not
         // replace or partially initialize any backend.
         if(!scheduler_.configure(config.spawning) || !config.lod.validate() ||
+           !SpectraFxGpuBillboardRenderer::validAppearance(config.appearance) ||
            (config.gpuSortAlpha && (config.appearance.additive ||
                                     config.gpuIndirectCompaction))) {
             status_="Invalid SpectraFX GPU spawn settings";
@@ -91,12 +92,21 @@ public:
             cpu_=nullptr;
             return false;
         }
+        // Optional analytic program is admitted before draw, using the
+        // same renderer for GPU simulation and the packed CPU twin.
+        const auto prepareRenderer=[&]() -> SpectraFxGpuBillboardRenderer* {
+            if(sharedRenderer&&sharedRenderer->ready()&&
+               sharedRenderer->prepareAppearance(config_.appearance))return sharedRenderer;
+            if(renderer_.init(device)&&renderer_.prepareAppearance(config_.appearance))
+                return &renderer_;
+            renderer_.release();return nullptr;
+        };
+        const bool crystalIdentity=SpectraFxGpuBillboardRenderer::requiresCrystalIdentity(config_.appearance);
         if(decision_.backend==SpectraFxExecutionBackend::Gpu) {
             if(slots_.init(device,config_.backend.particles,
                            config_.environment.reportImpacts,
-                           sharedEvolution) &&
-               (sharedRenderer ? sharedRenderer->ready() : renderer_.init(device))) {
-                rendererOwner_=sharedRenderer ? sharedRenderer : &renderer_;
+                           sharedEvolution,false,crystalIdentity) &&
+               (rendererOwner_=prepareRenderer())!=nullptr) {
                 gpuDevice_=&device;
                 if(config_.gpuSortAlpha &&
                    !alphaSort_.init(device,config_.backend.particles,
@@ -133,10 +143,8 @@ public:
            config_.cpuEffect.empty()) {
             // Same authored asset, CPU twin of the compute kernel.
             if(slots_.init(device,config_.backend.particles,
-                           config_.environment.reportImpacts,{},true) &&
-               (sharedRenderer && sharedRenderer->ready() ? true : renderer_.init(device))) {
-                rendererOwner_=sharedRenderer && sharedRenderer->ready()
-                    ? sharedRenderer : &renderer_;
+                           config_.environment.reportImpacts,{},true,crystalIdentity) &&
+               (rendererOwner_=prepareRenderer())!=nullptr) {
                 gpuDevice_=&device;
                 twin_=true;
                 backend_=SpectraFxExecutionBackend::Cpu;

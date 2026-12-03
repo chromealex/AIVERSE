@@ -8,6 +8,7 @@
 #include "../render/AnimationGraph.h"
 #include "../render/graph/ShaderGraph.h"
 #include "../render/Subsurface.h"
+#include "../render/MacroMaterialAuthoring.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -161,6 +162,16 @@ public:
             mt.uvScale={num(uv[0],1),num(uv[1],1)};
         if(const Json& uv=o["uvOffset"];uv.size()==2)
             mt.uvOffset={num(uv[0],0),num(uv[1],0)};
+        // Project material authoring uses image paths rather than glTF texture indices.
+        // Missing key retains the imported profile; explicit off disables it.
+        // Resolve only after all ordinary material texture overrides are applied.
+        if(o.has("aiverseMacro")){
+            std::string error;
+            if(!render::macro::applyLibraryMacroProfile(mt,o["aiverseMacro"],texture,&error)){
+                mt.macro={};mt.macroDerivedHeightTex=-1;
+                if(warn)warn(error);
+            }
+        }
         // Universal subsurface block: a preset name or {"preset", ...overrides} (docs/subsurface.md).
         if(o.has("subsurface"))
             render::applySubsurfaceJson(mt.subsurface,o["subsurface"],warn,

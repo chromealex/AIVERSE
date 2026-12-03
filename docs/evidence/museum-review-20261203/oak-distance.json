@@ -1,0 +1,86 @@
+{
+  "measurement": "Metal M3 Ultra, isolated leaf-184, camera metres to target, 720p. First of 30 samples per distance.",
+  "samples": [
+    {
+      "distance": 4,
+      "tiers": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "lod": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "heroTriangles": 0
+    },
+    {
+      "distance": 1.2,
+      "tiers": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "lod": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "heroTriangles": 0
+    },
+    {
+      "distance": 0.6,
+      "tiers": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "lod": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "heroTriangles": 0
+    },
+    {
+      "distance": 0.3,
+      "tiers": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "lod": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "heroTriangles": 1260
+    },
+    {
+      "distance": 0.12,
+      "tiers": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "lod": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "heroTriangles": 1260
+    }
+  ],
+  "wall": "Mean absolute consecutive RGB mean delta in two 10px windows centred at (1308,916) and (1445,913), 32 frames from 20.5s at 24 fps. Original encoded clip 8.55 and 5.66, new source frames 0.11 and 0.11."
+}

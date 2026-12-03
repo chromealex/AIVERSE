@@ -1,0 +1,15 @@
+{
+  "sha": "442be539bebfa6e6dc3b48c963e15eb82e1e41f5",
+  "argv": [
+    "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3",
+    "tools/site/build.py",
+    "build",
+    "--out",
+    "/Volumes/KINGSTON/AIVERSE-builds/pr276-site/preview",
+    "--demo-root",
+    "/Volumes/KINGSTON/AIVERSE-builds/pr276-site/web-demos"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-site-rendered-20261202.log.txt",
+  "sha256": "e335dd3984c5c098ad8fa07a1a89e7410da3fcbcddb0d7a1384afe0ee6a1c245"
+}

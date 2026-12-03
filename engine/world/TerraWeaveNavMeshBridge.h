@@ -60,10 +60,11 @@ inline nav::Config earthworksNavMeshConfig(const EarthworksNavConfig& cfg) {
 class EarthworksNavSource final : public nav::Source {
 public:
     using Blocked=std::function<bool(int32_t,int32_t)>;
+    using HeightOffset=std::function<int32_t(int64_t,int64_t)>;
 
     EarthworksNavSource(const EarthworksLayer& earth,
-                        EarthworksNavConfig config,Blocked blocked={})
-        :earth_(earth),cfg_(config),blocked_(std::move(blocked)) {
+                        EarthworksNavConfig config,Blocked blocked={},HeightOffset offset={})
+        :earth_(earth),cfg_(config),blocked_(std::move(blocked)),offset_(std::move(offset)) {
         validateEarthworksNavConfig(cfg_);
         const int64_t pad=earth_.spacingCm();
         if(cfg_.originXcm<-kWorldLimitCm+pad ||
@@ -82,7 +83,11 @@ public:
         const auto prior=blocked_;
         return EarthworksNavSource(earth_,cfg_,[prior,extra=std::move(extra)](int32_t x,int32_t z){
             return (prior&&prior(x,z))||(extra&&extra(x,z));
-        });
+        },offset_);
+    }
+    EarthworksNavSource withHeightOffset(HeightOffset offset)const {
+        if(offset_)throw std::invalid_argument("TerraWeave nav height overlay already owned");
+        return EarthworksNavSource(earth_,cfg_,blocked_,std::move(offset));
     }
     int32_t height(int32_t x,int32_t z)const {
         if(x<0 || z<0 || x>=cfg_.width || z>=cfg_.depth)
@@ -91,7 +96,11 @@ public:
             int64_t(x)*cfg_.cellCm+cfg_.cellCm/2;
         const int64_t pz=cfg_.originZcm+
             int64_t(z)*cfg_.cellCm+cfg_.cellCm/2;
-        return earth_.sampleHeightCm(px,pz);
+        const auto ground=earth_.sampleHeightCm(px,pz);
+        if(!offset_)return ground;
+        const int64_t h=int64_t(ground)+offset_(px,pz);
+        if(h< -1000000||h>1000000)throw std::out_of_range("TerraWeave nav overlay height");
+        return int32_t(h);
     }
     bool walkable(int32_t x,int32_t z)const {
         return x>=0 && z>=0 && x<cfg_.width && z<cfg_.depth &&
@@ -118,6 +127,7 @@ private:
     const EarthworksLayer& earth_;
     EarthworksNavConfig cfg_;
     Blocked blocked_;
+    HeightOffset offset_;
 };
 
 // Exact half-open centimetre bounds -> inclusive column bounds. Includes a

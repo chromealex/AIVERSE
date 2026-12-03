@@ -53,7 +53,9 @@
     "tools/renderbench/museum_rooms/__init__.py",
     "tools/renderbench/museum_rooms/range__vivid_studio.py",
     "tools/renderbench/museum_showcase.py",
-    "tools/renderbench/museum_textures.py"
+    "tools/renderbench/museum_textures.py",
+    "tools/renderbench/museum_rooms/corridor.py",
+    "tools/renderbench/terra_ground_graph.py"
   ],
   "traits": {
     "editable": false,
@@ -66,7 +68,8 @@
       "status": "pass",
       "note": "SSR footprint fade + one SSR per pixel + G-buffer default, probe normalization, Luma composite uv fix, AE partial dark adaptation, museum content (floors, roof puddles, albedo, haze, night); Metal stills before/after in the handoff.",
       "evidence": [
-        "docs/handoffs/museum-shine-2026-11-30.md"
+        "docs/handoffs/museum-shine-2026-11-30.md",
+        "docs/evidence/museum-review-20261203/review.json"
       ]
     },
     "architecture": {

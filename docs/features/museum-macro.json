@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "id": "museum-macro",
+  "owner": "render",
+  "changed_paths": [
+    "engine/world/TerraWeaveArborMesh.h",
+    "engine/render/Shaders.h",
+    "tools/renderbench/museum_meadow.py",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Prisma.cpp",
+    "engine/render/PrismaShaders.h",
+    "engine/render/PrismaData.cpp",
+    "tools/renderbench/terra_apple_geometry.py",
+    "tools/renderbench/museum_rooms/range.py",
+    "tools/renderbench/museum_rooms/range__vivid.py",
+    "tools/renderbench/museum_rooms/lod_gallery.py",
+    "tools/renderbench/museum_rooms/corridor.py",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchTerra.h",
+    "apps/renderbench/ModelInstances.h",
+    "tests/render/macro_review_ground.cpp",
+    "apps/renderbench/SceneAssets.h",
+    "apps/renderbench/FocusRibbons.h",
+    "tools/renderbench/terra_bark_material.py",
+    "tools/renderbench/terra_tree_materials.py",
+    "tests/vegetation/terra_tree_materials_test.py",
+    "tools/renderbench/museum_oak.py",
+    "tools/renderbench/museum_soil.py",
+    "tools/renderbench/museum_grass.py",
+    "demos/museum/macro/specimens/grass_albedo.png",
+    "demos/museum/macro/specimens/grass_height.png",
+    "demos/museum/macro/specimens/grass_normal.png",
+    "demos/museum/macro/specimens/grass_orm.png",
+    "demos/museum/macro/specimens/grass_thickness.png",
+    "demos/museum/macro/specimens/soil_base_height.png",
+    "demos/museum/macro/specimens/soil_base_normal.png",
+    "demos/museum/macro/specimens/soil_transition_normal.png",
+    "demos/museum/macro/specimens/soil_albedo.png",
+    "demos/museum/macro/specimens/soil_normal.png",
+    "demos/museum/macro/specimens/soil_height.png",
+    "demos/museum/macro/specimens/soil_orm.png",
+    "demos/museum/run.command",
+    "apps/renderbench/WalkTree.h",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/BenchWebExhibits.h",
+    "apps/renderbench/main.cpp",
+    "engine/platform/web/PlatformWeb.cpp",
+    "demos/museum/README.md",
+    "demos/museum/homepage/atrium-background.mp4",
+    "demos/museum/homepage/atrium-loop.mp4",
+    "demos/museum/homepage/atrium.jpg",
+    "demos/museum/homepage/index.html",
+    "demos/museum/homepage/detail.jpg",
+    "demos/museum/macro/grass_height.png",
+    "demos/museum/macro/grass_normal.png",
+    "demos/museum/macro/oak_height.png",
+    "demos/museum/macro/oak_normal.png",
+    "demos/museum/macro/soil_albedo.png",
+    "demos/museum/macro/soil_height.png",
+    "demos/museum/macro/soil_normal.png",
+    "demos/museum/macro/soil_orm.png",
+    "demos/museum/prepare_ios.py",
+    "demos/museum/prepare_web.py",
+    "demos/museum/stage_website.py",
+    "demos/museum/web/isolation.js",
+    "demos/museum/web/start.js",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/render/DynamicGiHost.h",
+    "tools/renderbench/macro_sand_grass.py",
+    "tools/renderbench/macro_vegetation_profiles.py",
+    "tools/renderbench/museum_arch.py",
+    "tests/render/museum_coast.py",
+    "tools/renderbench/museum_macro.py",
+    "tools/renderbench/museum_prepare.py",
+    "tools/renderbench/museum_terra.py",
+    "tools/renderbench/verify_museum_macro.py",
+    "demos/museum/macro/specimens/soil-relief.bin",
+    "demos/museum/macro/specimens/soil-relief.gltf",
+    "demos/museum/macro/specimens/oak-leaf.gltf",
+    "demos/museum/macro/specimens/oak-leaf.bin",
+    "demos/museum/macro/specimens/oak_thickness.png",
+    "apps/renderbench/CameraTour.h",
+    "tests/render/CameraTour.cpp",
+    "tests/render/museum_retina_browser.cjs",
+    "tools/renderbench/museum_showcase.py",
+    "demos/museum/macro/specimens/meadow-blade.bin",
+    "demos/museum/macro/specimens/meadow-blade.gltf",
+    "demos/museum/macro/specimens/oak_height.png",
+    "demos/museum/macro/specimens/oak_pigment.png",
+    "demos/museum/macro/specimens/oak_veins.png",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Use profile-specific foliage and bark on all ten museum tree presets. Separate neighbouring oak blades at export without moving petiole roots. Use texture-only distant leaf LODs and full atrium shadow bounds in canopy takes. Keep oak veins subtle in reflection and retain their optical thickness in transmission. Resolve staggered blade cells and metric slopes. Shape clustered crumbs from the planter height field and restore close loam facets from the same filtered pigment and slope textures. Use compact planter maps and camera-local analytic grain intersections for physical depth. Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement and warm fractured plates with recessed seams shared across colour, normals and occlusion. A camera-local grid of fixed tiles covers the whole planter with UV-aligned loam. Reduce ribbon intersections across grass LODs, curve longitudinal fibres toward the midrib and limit grazing glare while retaining thin transmission and blend MACRO 1, 2 and 3 through a shared relief transition and match the filtered bed reflectance during continuous grass-to-soil descent. Keep the grouped relief altitude fade during fixed landings, subdivide the tapered fibre chart, continuously taper, roll and shade the macro sheath into the bed, bake tapered translucent margins and irregular vascular bundles, resolve blade contours and lock the shadow footprint to the subject during the grass descent. Soil uses slope-aware grain maps with a soft highlight roll-off. Mac walks cap near soil at 193 vertices per side and retain the 65-vertex distant grid. Target 60 Hz in Performance using PRISMA temporal reconstruction and measured output and internal dimensions. Walk recipes omit unreferenced generation buffers and use mapped blade relief with independent shadow LOD. The interactive performance recipe keeps granular soil and thin transmission while limiting blade material detail and mesh cost. The museum homepage illustrates the grass mesh thresholds and material detail tiers independently. The walk retains building-wide shadows and filtered LOD hall markings.",
+      "evidence": [
+        "docs/evidence/museum-review-20261203/blade-cells.json",
+        "docs/evidence/museum-review-20261203/oak-distance.json",
+        "docs/evidence/museum-review-20261203/oak-distance.jpg",
+        "docs/evidence/museum-review-20261203/oak-veins.jpg",
+        "docs/evidence/museum-review-20261203/blade-cells.jpg",
+        "docs/evidence/museum-review-20261203/soil-crumbs.json",
+        "docs/evidence/museum-review-20261203/soil-crumbs.jpg",
+        "docs/evidence/museum-review-20261203/soil-facets.json",
+        "docs/evidence/museum-review-20261203/soil-facets.jpg",
+        "docs/evidence/museum-macro-metal.json",
+        "docs/evidence/museum-review-20261203/review.json",
+        "docs/evidence/museum-review-20261203/gallery-edit.json",
+        "docs/evidence/museum-review-20261203/macro-display-cut.jpg",
+        "docs/evidence/museum-review-20261203/atrium-macro-tour.json",
+        "docs/evidence/museum-review-20261203/atrium-macro-tour.jpg",
+        "docs/evidence/museum-review-20261203/gallery-camera-motion.json",
+        "docs/evidence/museum-review-20261203/planter-retake.json",
+        "docs/evidence/museum-review-20261203/planter-grid.json",
+        "docs/evidence/museum-review-20261203/grass-descent.json",
+        "docs/evidence/museum-review-20261203/ground-stability-v18.json",
+        "docs/evidence/museum-review-20261203/grass-performance-v20.json",
+        "docs/evidence/museum-review-20261203/walk-macro-budgets.json",
+        "docs/evidence/museum-review-20261203/planter-focus.json",
+        "docs/evidence/museum-review-20261203/planter-focus.jpg",
+        "docs/evidence/museum-review-20261203/planter-corridor-v13.json",
+        "docs/evidence/museum-review-20261203/grass-fibres-v14.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Same TerraWeave instances, ordinary glTF materials and distance-dependent MACRO renderer.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Native import and automatic draw tier exercised on three museum surfaces.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verify shared grass transmission and a single soil surface in native capture.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Validated packaged glTF material counts and texture references.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Actual mesh and material data from the packaged museum.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Repeated binding is byte-identical. Metal rendered all three authored surface classes and recorded draw tiers.",
+      "evidence": [
+        "docs/evidence/museum-macro-metal.json"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Museum scene integration pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/museum-oak-density-metal-final.json"
+  ]
+}

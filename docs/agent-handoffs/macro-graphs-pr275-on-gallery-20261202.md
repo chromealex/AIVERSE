@@ -1,0 +1,11 @@
+# PR #275 graph history on the PR #276 gallery
+
+The combined native test source is 077dee6da. It includes the seed-cone gallery fddc19908 and the earlier crystal branch 040e09518. The integration keeps the checked Terra receiver and its caster fence, custom selected-command ordinal, portable alias invalidation, particle shader layout key, and the graph source and residency receipt.
+
+The 16-face compact patch produced six changed pixels on four faces. The 128-face virtual BVH patch produced seven changed pixels on five faces, including a face outside the compact sixteen. Each change passed the independent CPU oracle for the selected chart, both native depth samples and previous-frame coordinates. The two independent graph sources both produced positive history. The fixture also exercises native jitter, STRATA parent/leaf replay, instancing and CPU MDI in their existing modes.
+
+The Apple Metal compiler previously rejected a reused variable name in the virtual traversal. Inlining the full stack of sparse history, neighbour queries and a 64-node visit loop then exceeded the 240 s fixture limit. The validated shader separates the node texel address from the metric ray offset and bounds Metal code generation without changing the decision rule or visit budget.
+
+The anchored material control now uses a metric depth window preserving its pixel footprint. The original 1.2 km orthographic depth range concealed the difference between a protruding fibre and its positive-height substrate. The snowflake and its grain-shadow control sample a measured shoulder so the total displacement cap leaves space for a solid. The optics control pins the display-dither phase using static, zero-strength film grain, retaining the exact foreground-byte comparison.
+
+The canonical [report](../evidence/macro-graph-paired-metal-demo-20261202.json) and its [full CTest log](../evidence/macro-graph-paired-metal-demo-20261202.log.txt) recorded 4/4 PASS. The dedicated Metal test took 157.81 s, pooled Metal 83.21 s, CPU material 0.38 s, and CPU scene 0.16 s. Vulkan, publication of a web example, the main-branch Mac quick gate and the entire umbrella MACRO feature's eighteen unverified release checks are outside these results. The aggregate feature manifest still has its original outstanding obligations.

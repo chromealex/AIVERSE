@@ -1,0 +1,11 @@
+{
+  "sha": "7cf4e4b6b6f37372405ddc673e97e9b8958c5e8e",
+  "argv": [
+    "bash",
+    "-ec",
+    "/opt/homebrew/bin/python3.11 tools/genre/check_registry.py && /opt/homebrew/bin/python3.11 tools/macro/test_verify_ctest.py && c++ -std=c++20 -O2 -Wall -Wextra -I . tests/terraweave_arbor_test.cpp -o \"$TMPDIR/arbor-publication-acceptance\" && \"$TMPDIR/arbor-publication-acceptance\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-publication-native-contracts-20261202.log.txt",
+  "sha256": "54ec07b4612c5dd1d590f160f665b2fa99dba1944be5e4735f175dad41573d3d"
+}

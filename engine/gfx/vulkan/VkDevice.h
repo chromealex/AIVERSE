@@ -106,6 +106,7 @@ struct VTexture {
     int samples = 1; // multisampled render-only images cannot be bound as sampled textures
     TextureDimension dimension = TextureDimension::Texture2D;
     bool depth = false, renderTarget = false, generateMips = false, compressed = false, storage = false;
+    bool depthReadback = false; // exact D32 transfer-source usage was admitted
 };
 
 struct VCompute {
@@ -114,6 +115,7 @@ struct VCompute {
     VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
+    bool writesVertexInput=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
     uint32_t sampledBindings = 8;
@@ -250,10 +252,16 @@ public:
         gpuProps_.limits.maxComputeWorkGroupSize[0] >= 64; }
     bool supportsStorageTexture(PixelFormat,TextureDimension) const override;
     bool supportsStorageUniformCompute(uint32_t slots) const override;
+    bool supportsBufferPushConstantCompute(uint32_t slots) const override;
     ComputeHandle createCompute(const ComputeDesc&) override;
     void destroyCompute(ComputeHandle) override;
     bool beginCompute(ComputeHandle) override;
     void setComputeBuffer(int,BufferHandle) override;
+    bool supportsComputeGeometryRead() const override;
+    bool computeGeometryReadable(BufferHandle) const override;
+    bool computeVertexStreamReadable(BufferHandle) const override;
+    bool computeIndexStreamReadable(BufferHandle) const override;
+    bool bindComputeGeometryRead(int,BufferHandle) override;
     void setComputeTexture(int,TextureHandle) override;
     bool bindComputeStorageTexture(int,TextureHandle) override;
     void setComputeUniforms(const void*,size_t) override;
@@ -321,6 +329,7 @@ public:
     void setPipelineCacheDirectory(const std::string& dir) { cacheDir_ = dir; }
     bool copyColor(TextureHandle from, TextureHandle to) override;
     bool readTextureAsync(TextureHandle, TextureReadbackDesc, TextureReadFn) override;
+    bool readDepthTextureAsync(TextureHandle, DepthReadFn) override;
     bool gpuHealthy() const override { return healthy_; }
     bool waitIdle() override;
     bool beginGpuScope(uint64_t tag) override;
@@ -365,6 +374,7 @@ public:
     void setViewport(const Rect& r) override;
     void setScissor(const Rect& r) override;
     void setPipeline(PipelineHandle p) override;
+    bool setPipelineChecked(PipelineHandle p) override;
     void setVertexBuffer(BufferHandle b, size_t offset) override;
     void setIndexBuffer(BufferHandle b, size_t offset) override;
     void setTexture(int slot, TextureHandle t) override;
@@ -373,6 +383,7 @@ public:
     void drawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instanceCount) override;
     void drawIndexedCanonical(uint32_t indexCount, uint32_t firstIndex,
                               int32_t baseVertex, uint32_t instanceCount) override;
+    bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) override;
     bool supportsMultiDrawIndirect() const override { return multiDrawIndirect_; }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset,
                              uint32_t drawCount, uint32_t stride) override;
@@ -714,6 +725,7 @@ private:
     std::array<TextureHandle,4> computeStorage_{};
     std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
+    std::array<bool,32> computeGeometryReads_{};
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;
 };

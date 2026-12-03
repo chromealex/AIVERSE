@@ -46,6 +46,7 @@ inline bool configureModelVirtualFallback(
         maxDimension < 4 || maxDimension > 1024)
         return fail("invalid image, archive or reduced fallback dimension");
     Image& image = model.images[imageIndex];
+    if(image.macroNormalRelief)return fail("derived MACRO height is not a base colour image");
     if (image.tex.valid() || image.virtualAlphaMask.valid() ||
         image.borrowedTexture || image.textureLease ||
         image.virtualFallbackMaxDimension > 0)
@@ -71,7 +72,9 @@ inline bool configureModelVirtualFallback(
         const auto idx = int(imageIndex);
         if (material.mrTex == idx || material.normalTex == idx ||
             material.occlusionTex == idx || material.emissiveTex == idx ||
-            material.teamTex == idx)
+            material.teamTex == idx ||
+            (material.macro.heightTex>=0&&material.macro.heightTex==idx)||
+            material.macroDerivedHeightTex==idx)
             return fail("image also supplies a non-base material texture");
         for (int graphIndex : material.graphTextures)
             if (graphIndex == idx)

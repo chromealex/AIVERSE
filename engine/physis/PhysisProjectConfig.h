@@ -69,6 +69,37 @@ inline std::optional<InstallOptions> optionsFromMap(const Json& map) {
     options.enableWindZones = readFlag("enableWindZones");
     options.enableGravityFields = readFlag("enableGravityFields");
     options.enableForces = readFlag("enableForces");
+    // Explicit planar snowpack opt-in. The current native grid has no
+    // canonical planetary body/face links or area-aware mass accounting.
+    if(const Json& snow=config["snowpack"];!snow.isNull()){
+        if(!snow.isObject()||!snow["topology"].isString()||
+           snow["topology"].str()!="plane"||map["world"]["bodies"].size()!=0)
+            throw std::invalid_argument("PHYSIS snowpack currently requires explicit planar topology");
+        for(const auto& item:snow.members()){
+            const auto& key=item.first;
+            if(key!="topology"&&key!="snowfallMmPerHour"&&key!="meltMmPerHourPerC"&&
+               key!="compactMmPerHour"&&key!="driftMmPerHour"&&
+               key!="freshDensityPermille"&&key!="packedDensityPermille"&&
+               key!="windStartMps"&&key!="windFullMps")
+                throw std::invalid_argument("PHYSIS unknown snowpack field "+key);
+        }
+        const auto read=[&](const char* key,uint32_t& dst,int64_t low,int64_t high){
+            if(snow.has(key))dst=uint32_t(integer(snow,key,low,high));
+        };
+        auto& c=options.snowpack;
+        read("snowfallMmPerHour",c.snowfallMmPerHour,0,100000);
+        read("meltMmPerHourPerC",c.meltMmPerHourPerC,0,100000);
+        read("compactMmPerHour",c.compactMmPerHour,0,100000);
+        read("driftMmPerHour",c.driftMmPerHour,0,100000);
+        read("freshDensityPermille",c.freshDensityPermille,50,899);
+        read("packedDensityPermille",c.packedDensityPermille,51,900);
+        read("windStartMps",c.windStartMps,0,99);
+        read("windFullMps",c.windFullMps,1,100);
+        if(!validSnowpackConfig(c)||
+           int64_t(options.climate.width)*options.climate.height>snowpackMaxCells)
+            throw std::invalid_argument("PHYSIS snowpack invalid density, wind or grid budget");
+        options.enableSnowpack=true;
+    }
     // A non-empty "tornadoes" array turns on the tornado systems and their
     // persistence (and storms, which they are). Maps without it are unchanged.
     if (const Json& tornadoes = config["tornadoes"]; !tornadoes.isNull()) {

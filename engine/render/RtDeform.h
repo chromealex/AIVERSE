@@ -22,6 +22,7 @@
 #include "PrismaGpuRetirement.h"
 #include <cstdint>
 #include <string>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -62,8 +63,17 @@ struct RtDeformStats {
     uint64_t totalDispatches = 0;
 };
 
+// The checked visibility route is explicit and independent of hardware RT.
+// It uses one reusable model-relative scratch pose and the same deformation
+// kernel, with checked Metal/Vulkan bounds/status handling. Do not mix purposes.
+enum class RtDeformPurpose : uint8_t { HardwareRt, CheckedVisibility };
+inline constexpr uint32_t kRtDeformVisibilityMaxVertices=262144;
+
 class RtDeform {
 public:
+    explicit RtDeform(RtDeformPurpose purpose=RtDeformPurpose::HardwareRt):purpose_(purpose){}
+    RtDeform(const RtDeform&)=delete;
+    RtDeform& operator=(const RtDeform&)=delete;
     ~RtDeform();
     // Frame: clear the jobs (Renderer3D::beginScene), then add while drawing.
     void beginFrame();
@@ -79,6 +89,20 @@ public:
     gfx::BufferHandle existingPose(uint64_t poseKey, uint32_t vertices);
     // Encodes the job (inside a frame, outside passes). False = unsupported / refused.
     bool dispatch(gfx::Device& dev, uint32_t jobIndex, bool checkedUpload = false);
+    // Encode one checked primitive into the existing owner's single scratch
+    // pose, then consume it immediately in the SAME ordered GPU submission
+    // before another pose dispatch. Status is caller-owned, initialized once
+    // for the whole candidate; invalid GPU input ORs its error bit.
+    // Success means encoded, NOT complete or valid for shading.
+    gfx::BufferHandle dispatchVisibilityPose(gfx::Device& dev,const RtDeformJob& job,
+        std::span<const float> params,uint32_t paletteCount,gfx::BufferHandle status,
+        gfx::BufferHandle excludedDestination={});
+    RtDeformPurpose purpose()const noexcept{return purpose_;}
+    // Checked-only resources may be released only after the actual GPU fence.
+    bool visibilityReleaseReady(const gfx::Device& dev)const noexcept;
+    bool visibilityCompatible(const gfx::Device& dev)const noexcept;
+    // Include retired scratch capacities, which must not become live source aliases.
+    bool visibilityUsesBuffer(gfx::BufferHandle h)const noexcept;
     // Drops pose buffers unused for `frames` frames (retired through the GPU fence).
     void collect(gfx::Device& dev, uint64_t frame, uint32_t frames);
     void releaseAll(gfx::Device& dev);
@@ -94,8 +118,14 @@ private:
         size_t charged = 0;
         uint64_t lastUsed = 0;
     };
-    bool ensurePipeline(gfx::Device& dev, bool storageSource);
-    bool uploadParams(gfx::Device& dev, bool checkedUpload);
+    bool ensurePipeline(gfx::Device& dev, bool storageSource=false);
+    bool uploadParams(gfx::Device& dev, bool checkedUpload=false);
+    bool encodeJob(gfx::Device& dev,const RtDeformJob& job,gfx::BufferHandle pose,
+                   gfx::BufferHandle status={},uint32_t paletteCount=0);
+    RtDeformPurpose purpose_=RtDeformPurpose::HardwareRt;
+    gfx::Device* visibilityDevice_=nullptr; // borrowed; explicit idle release
+    uint64_t visibilityFence_=0;
+    static constexpr uint64_t kVisibilityScratchKey=1;
     void retire(gfx::Device& dev, Pose& p);
     std::vector<RtDeformJob> jobs_;
     std::vector<float> params_;
@@ -117,5 +147,7 @@ private:
 const char* rtDeformKernelGlsl();
 const char* rtDeformKernelMsl();
 const char* rtDeformStorageKernelGlsl();
+const char* rtDeformVisibilityKernelMsl();
+const char* rtDeformVisibilityKernelGlsl();
 
 } // namespace aiverse::render

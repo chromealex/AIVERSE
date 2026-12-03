@@ -101,9 +101,7 @@ void paletteMatrices(const Model& m, const Skin& skin, const Primitive& prim, co
     out.resize(prim.jointPalette.size());
     for (size_t i = 0; i < prim.jointPalette.size(); ++i) {
         const size_t j = prim.jointPalette[i];
-        if (j >= skin.joints.size()) { out[i] = mat4{}; continue; }
-        const int node = skin.joints[j];
-        out[i] = (node >= 0 && size_t(node) < world.size() ? world[size_t(node)] : mat4{}) * skin.inverseBind[j];
+        out[i] = modelSkinJointMatrix(skin,j,world);
     }
     (void)m;
 }

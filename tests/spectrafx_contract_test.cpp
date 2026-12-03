@@ -43,6 +43,78 @@ int main() {
                  "gpuSortAlpha":true,"gpuIndirectCompaction":true})JSON",
         emitter,&error), "sorting and compaction mutually exclusive");
 
+
+    // The authored crystal shape is independent of CPU/GPU simulation and
+    // uses the same normalized MACRO solid; malformed edits are transactional.
+    {
+        using Shape=SpectraFxGpuBillboardRenderer::Shape;
+        SpectraFxHybridEmitter::Config crystal;
+        expect(emitter.appearance.shape==Shape::Billboard,"legacy shape remains billboard");
+        expect(SpectraFxGpuEmitterAsset::readText(
+            R"JSON({"version":1,"particles":128,"appearance":{"shape":"snowflake","radius":0.001,"crystalThicknessRatio":0.08,"crystalNormal":[0,1,1]}})JSON",crystal,&error),
+            "snowflake emitter accepts metric radius and orientation");
+        expect(crystal.appearance.shape==Shape::Snowflake&&crystal.appearance.radius==.001f&&
+            crystal.appearance.crystalThicknessRatio==.08f&&crystal.appearance.crystalNormal.y==1.f,"crystal fields parsed");
+        for(const auto* invalid:{
+            R"({"version":1,"particles":128,"appearance":{"shape":"unknown"}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":9}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalThicknessRatio":0}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalThicknessRatio":1.1}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalNormal":[0,0,0]}})"})
+            expect(!SpectraFxGpuEmitterAsset::readText(invalid,crystal,&error)&&
+                crystal.appearance.shape==Shape::Snowflake,"invalid crystal asset retains previous config");
+        auto a=crystal.appearance;a.shape=static_cast<Shape>(7);
+        expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"invalid native shape rejected");
+        a=crystal.appearance;a.crystalNormal={0,0,0};
+        expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"degenerate native crystal orientation rejected");
+        expect(gpu_render_shaders::kCrystalParticleFS.find("macroCrystalShapeHit")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleFS.find("gl_FragDepth=s.depth")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleMetal.find("[[depth(any)]]")!=std::string::npos,
+               "shared normalized ray kernel and native resolved depth output");
+        expect(gpu_render_shaders::kCrystalParticleFS.find("if(!(detail>0.0))return o;")!=std::string::npos,
+               "unresolved crystal skips analytical intersection");
+    }
+
+    // Birth IDs are exact across the entire uint32 range, not float-cast
+    // slot IDs. A zero ID marks dormant particles. The hash is independent
+    // of camera, draw order and normalized lifetime.
+    {
+        using R=SpectraFxGpuBillboardRenderer;
+        for(uint32_t id:{0u,1u,255u,256u,65535u,65536u,16777217u,0xdeadbeefu,0xffffffffu})
+            expect(unpackCrystalIdentity(packCrystalIdentity(id))==id,"exact RGBA8 birth ID round trip");
+        uint32_t serial=0;
+        expect(nextCrystalIdentity(serial)==1u&&nextCrystalIdentity(serial)==2u,"new birth increments identity");
+        serial=0xffffffffu;
+        expect(nextCrystalIdentity(serial)==1u,"birth serial reserves zero on wrap");
+        const auto r=crystalIdentityRandom(123u,42u,3u);
+        expect(r>=0.f&&r<=1.f&&r==crystalIdentityRandom(123u,42u,3u)&&
+               r!=crystalIdentityRandom(124u,42u,3u)&&r!=crystalIdentityRandom(123u,43u,3u),
+               "birth/salt variation is deterministic and independent");
+        SpectraFxHybridEmitter::Config cfg;
+        expect(SpectraFxGpuEmitterAsset::readText(
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalVariation":0.8,"crystalTumbleTurns":2.5,"crystalEdgeAA":true,"crystalSeed":16777215}})",cfg,&error),
+            "animated crystal fields parsed");
+        expect(R::requiresCrystalIdentity(cfg.appearance)&&cfg.appearance.crystalVariation==.8f&&
+               cfg.appearance.crystalTumbleTurns==2.5f&&cfg.appearance.crystalEdgeAA&&
+               cfg.appearance.crystalSeed==16777215u,"animated crystal config and opt-in allocation");
+        for(const auto* invalid:{
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalVariation":1.1}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalTumbleTurns":-1}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalTumbleTurns":9}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalSeed":16777216}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"snowflake","crystalEdgeAA":1}})"})
+            expect(!SpectraFxGpuEmitterAsset::readText(invalid,cfg,&error)&&
+                   cfg.appearance.crystalSeed==16777215u,"invalid animated crystal preserves config");
+        auto a=cfg.appearance;a.shape=R::Shape::Billboard;
+        expect(!R::requiresCrystalIdentity(a),"legacy billboard requires no identity texture");
+        a.shape=R::Shape::Snowflake;a.crystalVariation=0.f;a.crystalTumbleTurns=0.f;
+        expect(!R::requiresCrystalIdentity(a),"fixed crystal with AA requires no identity texture");
+        expect(std::string(gpu_render_shaders::kCrystalParticleVS).find("crystalBirthId(texelFetch(tex2,address,0))")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleMetal.find("crystalBirthId(tex2.read(address))")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleFS.find("int taps=edgeAA?4:1;")!=std::string::npos,
+               "birth identity fetched by remapped address; bounded optional AA");
+    }
+
     // Cached GPU emitter assets are served without file IO on every Play;
     // only an explicit invalidate re-reads (and bumps the revision only
     // when the authored bytes changed).

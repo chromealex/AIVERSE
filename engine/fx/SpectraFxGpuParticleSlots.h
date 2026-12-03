@@ -22,10 +22,10 @@ public:
     bool init(gfx::Device& device,uint32_t capacity,
               bool enableImpactEvents=false,
               gfx::ComputeHandle sharedCompute={},
-              bool cpuTwin=false) {
+              bool cpuTwin=false,bool crystalIdentity=false) {
         shutdown();
         if(!evolution_.initCapacity(device,capacity,enableImpactEvents,
-                                    sharedCompute,cpuTwin))
+                                    sharedCompute,cpuTwin,crystalIdentity))
             return false;
         slots_.assign(capacity,{});
         free_.clear();

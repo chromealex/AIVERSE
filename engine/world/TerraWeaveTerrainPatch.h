@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/world/TerraWeaveEarthworks.h"
 #include "engine/world/SpatialWorld.h"
+#include "engine/world/TerraWeaveSnowRefinement.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,14 @@ struct TerrainPatch {
     bool clippedSurface=false;
     uint64_t surfaceEpoch=0;
     std::vector<RectCm> surfaceHoles; // conservative X/Z nav exclusion bounds
+    // Optional optical snow depth at the SAME physical height vertices.
+    // Empty for every legacy/non-snow patch. Not serialized soil state.
+    std::vector<uint16_t> snowDepthCm;
+    // Refined full-height snow patch, not a cavity or visual-only LOD.
+    // 0 = original uniform topology; otherwise the nested grid has
+    // canonical coarse or fine edge segments as specified by this mask.
+    uint32_t snowBaseResolution=0;
+    uint8_t snowFineEdges=0;
 };
 
 inline TerrainPatch bakeEarthworksTerrainPatch(
@@ -104,9 +113,79 @@ inline TerrainPatch bakeEarthworksTerrainPatch(
 
 inline bool validTerrainPatchTopology(const TerrainPatch& patch) {
     if(patch.resolution<2||patch.resolution>129)return false;
+    if(!patch.snowDepthCm.empty()&&
+       (!patch.surfaceEpoch||patch.clippedSurface||patch.presentationOnly||
+        patch.snowDepthCm.size()!=size_t(patch.resolution)*patch.resolution||
+        std::any_of(patch.snowDepthCm.begin(),patch.snowDepthCm.end(),[](auto d){return d>20000;})))return false;
+    if(patch.snowBaseResolution){
+        const auto count=snowNestedTriangleCount(patch.snowBaseResolution,
+                                                patch.resolution,patch.snowFineEdges);
+        return count&&patch.surfaceEpoch&&!patch.clippedSurface&&!patch.presentationOnly&&
+            patch.surfaceHoles.empty()&&patch.snowDepthCm.size()==size_t(patch.resolution)*patch.resolution&&
+            patch.heightsCm.size()==patch.snowDepthCm.size()&&patch.collision.size()==count;
+    }
+    if(patch.snowFineEdges)return false;
     if(patch.clippedSurface)return patch.surfaceEpoch&&!patch.presentationOnly&&
         !patch.surfaceHoles.empty()&&patch.collision.size()<=65534;
     return patch.surfaceHoles.empty()&&patch.collision.size()==size_t(patch.resolution-1)*size_t(patch.resolution-1)*2;
+}
+
+// Compose a full-height derived layer on the existing fixed terrain grid.
+// The substrate is never edited. Exactly the same heights and diagonal
+// become the render model and the native collision triangles. A clipped
+// patch has a different topology owner and cannot enter this path.
+template<class Offset>
+inline TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch,uint64_t epoch,
+                                               Offset&& offsetCm,bool snowAppearance=false,
+                                               uint32_t snowBase=0,uint8_t snowEdges=0){
+    if(!epoch||patch.surfaceEpoch||patch.clippedSurface||patch.presentationOnly||
+       !validTerrainPatchTopology(patch)||
+       patch.heightsCm.size()!=size_t(patch.resolution)*patch.resolution||
+       patch.cell.y!=0||patch.cellSizeMetres<16||patch.cellSizeMetres>4096)
+        throw std::invalid_argument("TerraWeave height overlay needs a full substrate patch");
+    if((snowBase&&(!snowAppearance||!validSnowNestedGrid(snowBase,patch.resolution,snowEdges)))||
+       (!snowBase&&snowEdges))
+        throw std::invalid_argument("TerraWeave invalid nested snow topology");
+    const int64_t span=int64_t(patch.cellSizeMetres)*100;
+    const int64_t ox=int64_t(patch.cell.x)*span,oz=int64_t(patch.cell.z)*span;
+    if(ox< -100000000||oz< -100000000||ox>100000000-span||oz>100000000-span)
+        throw std::out_of_range("TerraWeave height overlay collision extent");
+    const auto n=patch.resolution;
+    const auto denom=int64_t(n)-1;
+    const auto local=[&](uint32_t i){return Fixed::fromRatio(int64_t(i)*patch.cellSizeMetres,denom);};
+    const auto cm=[](Fixed v){return (v.raw*100+Fixed::kOne/2)/Fixed::kOne;};
+    if(snowAppearance)patch.snowDepthCm.resize(size_t(n)*n);
+    for(uint32_t z=0;z<n;++z)for(uint32_t x=0;x<n;++x){
+        const size_t i=size_t(z)*n+x;
+        const int64_t offset=offsetCm(ox+cm(local(x)),oz+cm(local(z)));
+        if(snowAppearance){
+            if(offset<0||offset>20000)throw std::out_of_range("TerraWeave snow appearance depth");
+            patch.snowDepthCm[i]=uint16_t(offset);
+        }
+        const int64_t h=int64_t(patch.heightsCm[i])+offset;
+        if(h< -1000000||h>1000000)throw std::out_of_range("TerraWeave derived terrain height");
+        patch.heightsCm[i]=int32_t(h);
+    }
+    const Vec3 origin{Fixed::fromInt(int64_t(patch.cell.x)*patch.cellSizeMetres),{},
+                      Fixed::fromInt(int64_t(patch.cell.z)*patch.cellSizeMetres)};
+    const auto p=[&](uint32_t x,uint32_t z){return origin+Vec3{
+        local(x),Fixed::fromRatio(patch.heightsCm[size_t(z)*n+x],100),local(z)};};
+    if(snowBase){
+        patch.collision.clear();
+        patch.collision.reserve(snowNestedTriangleCount(snowBase,n,snowEdges));
+        const auto point=[&](uint32_t i){return p(i%n,i/n);};
+        if(!visitSnowNestedTriangles(snowBase,n,snowEdges,[&](SnowGridTriangle t){
+            patch.collision.push_back({point(t.a),point(t.b),point(t.c)});
+        }))throw std::logic_error("TerraWeave nested snow topology construction failed");
+        patch.snowBaseResolution=snowBase;patch.snowFineEdges=snowEdges;
+    }else{
+        size_t i=0;
+        for(uint32_t z=0;z+1<n;++z)for(uint32_t x=0;x+1<n;++x){
+            const auto a=p(x,z),b=p(x+1,z),c=p(x+1,z+1),d=p(x,z+1);
+            patch.collision[i++]={a,c,b};patch.collision[i++]={a,d,c};
+        }
+    }
+    patch.surfaceEpoch=epoch;return patch;
 }
 
 struct TerrainCollisionRange {
@@ -116,6 +195,7 @@ struct TerrainCollisionRange {
     uint64_t revision=0;
     std::vector<uint64_t> generations;
     bool clippedSurface=false;
+    uint64_t surfaceEpoch=0;
 };
 
 // Transactionally replace the terrain triangles owned by this adapter.
@@ -166,7 +246,7 @@ public:
                 throw std::invalid_argument("TerraWeave collision triangle rejected");
         auto next=active_;
         auto& lease=next.insert_or_assign(patch.cell,TerrainCollisionRange{
-            patch.cell,firstId,uint32_t(count),patch.sourceRevision,{},patch.clippedSurface}).first->second;
+            patch.cell,firstId,uint32_t(count),patch.sourceRevision,{},patch.clippedSurface,patch.surfaceEpoch}).first->second;
         lease.generations.resize(count);
         const auto install=[&](world::SpatialWorld& target){
             if(old!=active_.end())for(size_t i=0;i<old->second.count;++i)
@@ -182,7 +262,8 @@ public:
         // Topology changes can alter the count/range. Stage in an isolated
         // copy and conditionally exchange the canonical world; caller holds
         // reader exclusion. Ordinary terrain preserves its existing path.
-        if(patch.clippedSurface||(old!=active_.end()&&old->second.clippedSurface)){
+        if(patch.surfaceEpoch||patch.clippedSurface||
+           (old!=active_.end()&&(old->second.clippedSurface||old->second.surfaceEpoch))){
             const auto version=spatial.mutationVersion();
             auto candidate=spatial;
             install(candidate);
@@ -196,7 +277,7 @@ public:
         if(it==active_.end())return;
         if(owner_!=&spatial||!owns(spatial,it->second))throw std::logic_error("TerraWeave retire lease changed");
         const auto& lease=it->second;
-        if(lease.clippedSurface){
+        if(lease.clippedSurface||lease.surfaceEpoch){
             const auto version=spatial.mutationVersion();auto candidate=spatial;
             for(size_t i=0;i<lease.count;++i)
                 if(!candidate.removeIfGeneration(lease.firstId+uint32_t(i),lease.generations[i]))

@@ -221,6 +221,13 @@
       "manifest.webmanifest": "7ac5afc51829bbfe1fada9f739bde9d37d497ba39b80a621e97c62061c3ab7ee",
       "size-report.json": "30cd0d7076663c9e3b50684c4b168d827ff4da12644d557d9a792b1f4445926d",
       "size-report.txt": "017b99465e418050ba80f6e095c6e7c65f2062224f7bcca870af22418f99c308"
+    },
+    "macro-materials": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "a62e69d123bcc6a1cd6b84b499385b43d9250c17ca8d46f99075c10dc923319c",
+      "engine.wasm": "6600dbcb54474bcc80fb09ff451163b73206d28111a1d221c26984d2bc10158b",
+      "index.html": "dc636458acfee3d138f6a45371287def42fc9eecbcae4f5708fe906d93c2f4ea",
+      "viewer.js": "ecda945ed69767a35588a101e1d52033acbf2eddf4a8293a4ecf654ee6365d63"
     }
   }
 }

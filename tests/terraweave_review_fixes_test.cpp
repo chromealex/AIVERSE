@@ -7,11 +7,16 @@
 //  - forest canopy index never throws on an overcrowded bucket;
 //  - forest ecology cursor / first-seen tick are stable across recruitment.
 #include "engine/world/TerraWeaveTerrainRuntime.h"
+#include "engine/world/TerraWeaveSnowTerrainBinding.h"
+#include "engine/physis/PhysisSnowContactFootprint.h"
+#include "engine/world/TerraWeaveClipmapHybrid.h"
 #include "engine/world/GiTerraWeaveResidentBridge.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/render/TerraWeaveHorizonWindPatch.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
+#include <array>
+#include <set>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -27,7 +32,8 @@ struct Device final : gfx::Device {
     gfx::DeviceInfo inf{};
     std::string err;
     uint32_t serial=1;
-    bool refuseShared=false;
+    bool refuseShared=false,refuseIdle=false;
+    bool waitForResourceIdle() override{return !refuseIdle;}
     size_t sharedWrites=0;
     const gfx::DeviceInfo& info() const override{return inf;}
     const std::string& lastError() const override{return err;}
@@ -107,6 +113,255 @@ void residentTileRequeuedAfterBriefAbsence() {
     CHECK(terrain.takeTerrainDirty().empty());
     terrain.shutdown(device,spatial);
     CHECK(spatial.colliders().empty());
+}
+
+void snowTerrainPublishesChangedTiles() {
+    EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,3);
+    Device device;world::SpatialWorld spatial;
+    World climate;physis::Settings settings;settings.width=settings.height=1;
+    settings.cellSizeMeters=16;physis::initialize(climate,settings);
+    physis::SnowpackConfig config;config.tickRate=1;
+    config.snowfallMmPerHour=config.meltMmPerHourPerC=100000;
+    config.compactMmPerHour=config.driftMmPerHour=0;
+    physis::initializeSnowpack(climate,config);
+    const World dry=climate;
+    const auto e=physis::cellAt(climate,0,0);
+    SnowTerrainBinding snow;bool exclusive=true;
+    const auto proof=[&](){return exclusive;};
+    const world::Cell left{-1,0,0},center{0,0,0},right{1,0,0},far{4,0,0};
+    const std::vector<world::Cell> pins{left,center,right,far};
+    std::map<world::Cell,TerrainPatch> published;
+    terrain.addPatchListener({[&](const auto&,const TerrainPatch& p){published.insert_or_assign(p.cell,p);},{}});
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==4);
+    CHECK(snow.ready(terrain));
+    const auto epoch=snow.epoch(),soil=earth.revision();
+    const auto farGeneration=spatial.colliderGeneration(ids(far));
+    const auto bareGeneration=spatial.colliderGeneration(ids(center));
+    (void)terrain.takeTerrainDirty();
+    auto step=[&](Fixed temperature,Fixed snowfall){
+        auto& air=climate.get<physis::Atmosphere>(e);
+        air.temperature=temperature;air.snow=snowfall;
+        physis::advanceSurface(climate,[](const physis::Cell&){return physis::SurfaceParameters{};});
+        ++climate.resource<physis::State>()->tick;
+    };
+    step(Fixed::fromInt(-5),1_fx);
+    CHECK(snow.reconcile(climate,terrain,proof)&&snow.epoch()==epoch+1);
+    CHECK(terrain.pendingTiles()==3&&!snow.ready(terrain));
+    exclusive=false;bool rejected=false;
+    try{(void)terrain.publishVisible(device,spatial,pins,8,ids);}
+    catch(const std::logic_error&){rejected=true;}
+    CHECK(rejected);exclusive=true;
+    device.refuseIdle=true;
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==0);
+    CHECK(spatial.colliderGeneration(ids(center))==bareGeneration);
+    device.refuseIdle=false;
+    CHECK(terrain.publishVisible(device,spatial,pins,1,ids)==1&&!snow.ready(terrain));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==2&&snow.ready(terrain));
+    CHECK(earth.revision()==soil&&earth.sampleHeightCm(800,800)==0);
+    CHECK(spatial.colliderGeneration(ids(far))==farGeneration);
+    const auto& a=published.at(left);const auto& b=published.at(center);const auto& c=published.at(right);
+    CHECK(b.heightsCm[4]>0&&b.surfaceEpoch==snow.epoch());
+    for(size_t row=0;row<3;++row){
+        CHECK(a.heightsCm[row*3+2]==b.heightsCm[row*3]);
+        CHECK(b.heightsCm[row*3+2]==c.heightsCm[row*3]);
+    }
+    const auto hit=spatial.cast({8_fx,10_fx,8_fx},{Fixed{},Fixed::fromInt(-20),Fixed{}});
+    CHECK(hit.hit&&hit.fraction<Fixed::fromRatio(1,2));
+    const auto dirty=terrain.takeTerrainDirty();
+    CHECK(dirty.size()==3);
+    for(const auto& region:dirty)CHECK(region.surfaceEpoch==snow.epoch()&&region.sourceRevision==soil);
+    CHECK(snow.reconcile(climate,terrain,proof)&&terrain.pendingTiles()==0);
+    step(80_fx,Fixed{});
+    CHECK(snow.reconcile(climate,terrain,proof)&&terrain.pendingTiles()==3);
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
+    CHECK(published.at(center).heightsCm[4]==0&&spatial.colliderGeneration(ids(far))==farGeneration);
+    CHECK(snow.reconcile(dry,terrain,proof,true)&&terrain.pendingTiles()==4);
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==4&&snow.ready(terrain));
+    terrain.shutdown(device,spatial);CHECK(spatial.colliders().empty());
+}
+
+void fineSnowContactRebuildsUnchangedCoarseHeight() {
+    EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,9);
+    Device device;world::SpatialWorld spatial;
+    World climate;physis::Settings settings;settings.width=settings.height=1;
+    settings.cellSizeMeters=16;physis::initialize(climate,settings);
+    const auto column=physis::cellAt(climate,0,0);
+    const auto mass=Fixed::fromRatio(1,10);
+    climate.get<physis::Surface>(column).snowpack=mass;
+    physis::SnowpackConfig config;config.tickRate=1;
+    config.snowfallMmPerHour=100000;
+    config.meltMmPerHourPerC=config.compactMmPerHour=config.driftMmPerHour=0;
+    physis::initializeSnowpack(climate,config);
+    physis::SnowContactConfig contacts;contacts.tickRate=1;
+    CHECK(physis::initializePlanarSnowContacts(climate,contacts));
+    SnowTerrainBinding snow;const auto proof=[](){return true;};
+    const std::vector<world::Cell> pins{{0,0,0}};
+    const auto colliderIds=[](world::Cell){return uint32_t(1000);};
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.publishVisible(device,spatial,pins,1,colliderIds)==1&&snow.ready(terrain));
+    const auto before=snow.field();const auto epoch=snow.epoch();
+    const auto ray=[&](){return spatial.cast({8_fx,10_fx,8_fx},{Fixed{},Fixed::fromInt(-20),Fixed{}});};
+    const auto bare=ray();CHECK(bare.hit);
+    const auto area=physis::planarSnowContactArea(*climate.resourceConst<physis::State>());
+    const auto bin=physis::snowContactBinArea(area,contacts.subdivisions,31,31);
+    const physis::SnowContactRectangle rect{column,31*1024,31*1024,33*1024,33*1024,
+                                           uint64_t(contacts.fullPa)*4*bin/10};
+    const auto footprint=physis::rasterizeSnowContactRectangle(rect,area,1,contacts);
+    CHECK(footprint&&footprint->size()==4);
+    std::vector<Entity> slots;
+    for(size_t i=0;i<footprint->size();++i){auto e=climate.create();climate.add<physis::SnowLoadContact>(e);slots.push_back(e);}
+    CHECK(physis::publishSnowContactSamples(climate,1,slots,*footprint));
+    auto& air=climate.get<physis::Atmosphere>(column);air.temperature=Fixed::fromInt(-5);air.snow={};air.wind={};
+    physis::advanceSurface(climate,[](const physis::Cell&){return physis::SurfaceParameters{};});
+    ++climate.resource<physis::State>()->tick;
+    CHECK(physis::advancePlanarSnowContacts(climate,1));
+    CHECK(climate.tryGetConst<physis::Surface>(column)->snowpack==mass);
+    CHECK(snow.reconcile(climate,terrain,proof)&&snow.epoch()==epoch+1);
+    CHECK(snow.field()->depthsCm==before->depthsCm); // sub-centimetre mean loss
+    CHECK(snow.field()->offsetCm(800,800)<before->offsetCm(800,800));
+    CHECK(terrain.pendingTiles()==1&&!snow.ready(terrain));
+    CHECK(terrain.publishVisible(device,spatial,pins,1,colliderIds)==1&&snow.ready(terrain));
+    const auto marked=ray();CHECK(marked.hit&&marked.fraction>bare.fraction);
+    CHECK(earth.sampleHeightCm(800,800)==0);
+    terrain.shutdown(device,spatial);
+}
+
+void snowVisualVariantsAndBurial() {
+    EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
+    const auto bare=bakeEarthworksTerrainPatch(earth,{0,0,0},16,3);
+    const auto snow=composeTerrainHeightOverlay(bare,1,
+        [](int64_t x,int64_t){return x<800?0:x==800?1:25;},true);
+    CHECK(snow.snowDepthCm.size()==9&&snow.sourceRevision==bare.sourceRevision);
+    auto dry=makeEarthworksTerrainModel(bare);
+    auto coated=makeEarthworksTerrainModel(snow);
+    CHECK(dry&&coated&&dry->materials.size()==1&&coated->materials.size()>1&&coated->materials.size()<=6);
+    CHECK(coated->indices.size()==snow.collision.size()*3&&coated->meshes.front().primitives.size()<=6);
+    CHECK(earth.sampleHeightCm(1600,0)==0);
+    // Actual model copy retains the active normal-mapped MACRO profile.
+    render::Model source;render::Image normal;normal.tex={1};source.images.push_back(normal);
+    render::Material material;material.name="ground";
+    material.normalTex=0;material.macro=render::macro::microstructurePreset(render::macro::MicrostructurePreset::Stone);
+    source.materials.push_back(material);
+    const auto variant=terrainSnowMaterial(source,material,3);
+    CHECK(variant&&variant->macro.coating.kind==render::macro::CoatingKind::Snow);
+    CHECK(variant->normalTex==0&&variant->macro.coating.coverage==1.f);
+    CHECK(material.macro.coating.kind==render::macro::CoatingKind::None);
+    CHECK(!terrainSnowMaterial(source,material,0));
+    const auto restored=makeEarthworksTerrainModel(composeTerrainHeightOverlay(bare,2,
+        [](int64_t,int64_t){return 0;},true));
+    CHECK(restored&&restored->materials.size()==1&&restored->indices==dry->indices);
+    GrassPatch grass;grass.key=7;grass.bounds={0,0,800,800};grass.maximumBlades=64;grass.seed=19;
+    GrassRenderQuality quality;quality.maxBladesPerPatch=64;quality.bladeHeightCm=20;
+    const auto ground=[](int64_t,int64_t){return int32_t(0);};
+    auto visible=makeGrassPatchModel(grass,ground,quality);
+    CHECK(visible&&!visible->vertices.empty());
+    GrassPresentationOptions look;look.snowDepth=[](int64_t,int64_t){return int32_t(200);};
+    CHECK(!makeGrassPatchModel(grass,ground,quality,{},&look));
+    look.snowDepth=[](int64_t,int64_t){return int32_t(0);};
+    auto uncovered=makeGrassPatchModel(grass,ground,quality,{},&look);
+    CHECK(uncovered&&uncovered->vertices.size()==visible->vertices.size()&&uncovered->indices==visible->indices);
+    CHECK(grass.coveragePermille==1000);
+}
+
+void snowRefinementUsesPhysicalSeamAndReservations() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,9);
+    Device device;world::SpatialWorld spatial;
+    World climate;physis::Settings settings;settings.width=3;settings.height=1;
+    settings.cellSizeMeters=16;physis::initialize(climate,settings);
+    const auto left=physis::cellAt(climate,0,0),right=physis::cellAt(climate,1,0);
+    const auto mass=Fixed::fromRatio(1,10);
+    for(auto e:climate.resourceConst<physis::State>()->cells)
+        climate.get<physis::Surface>(e).snowpack=mass;
+    physis::SnowpackConfig config;config.tickRate=1;
+    config.snowfallMmPerHour=config.meltMmPerHourPerC=config.compactMmPerHour=config.driftMmPerHour=0;
+    physis::initializeSnowpack(climate,config);
+    physis::SnowContactConfig contacts;contacts.tickRate=1;
+    CHECK(physis::initializePlanarSnowContacts(climate,contacts));
+    const World before=climate;
+    SnowRefinementConfig refine;refine.factor=4;refine.reservedIdsPerTile=2048;
+    SnowTerrainBinding snow(refine);const auto proof=[](){return true;};
+    const world::Cell a{0,0,0},b{1,0,0},c{2,0,0};
+    const std::vector<world::Cell> pins{a,b,c};
+    const auto ids=[](world::Cell tile){return 1000u+uint32_t(tile.x)*4096u;};
+    std::map<world::Cell,TerrainPatch> published;
+    terrain.addPatchListener({[&](const auto&,const TerrainPatch& p){published.insert_or_assign(p.cell,p);},{}});
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.snowColliderReservation()==2048);
+    bool rejected=false;
+    try{(void)terrain.publishVisible(device,spatial,pins,8,[](world::Cell){return 1000u;});}
+    catch(const std::invalid_argument&){rejected=true;}
+    CHECK(rejected&&spatial.colliders().empty()&&published.empty());
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
+    CHECK(published.at(a).resolution==9&&published.at(b).resolution==9&&published.at(c).resolution==9);
+    const auto farGeneration=spatial.colliderGeneration(ids(c));
+    const auto area=physis::planarSnowContactArea(*climate.resourceConst<physis::State>());
+    const auto la=physis::snowContactBinArea(area,contacts.subdivisions,63,31);
+    const auto ra=physis::snowContactBinArea(area,contacts.subdivisions,0,31);
+    const std::array<physis::SnowLoadContact,2> samples{{
+        {{left,63,31},1,uint64_t(contacts.fullPa)*la/10,la,true},
+        {{right,0,31},1,uint64_t(contacts.fullPa)*ra/10,ra,true}}};
+    std::array<Entity,2> slots{};
+    for(auto& e:slots){e=climate.create();climate.add<physis::SnowLoadContact>(e);}
+    CHECK(physis::publishSnowContactSamples(climate,1,slots,samples));
+    for(auto e:climate.resourceConst<physis::State>()->cells){
+        auto& air=climate.get<physis::Atmosphere>(e);air.temperature=Fixed::fromInt(-5);air.snow={};air.wind={};
+    }
+    physis::advanceSurface(climate,[](const physis::Cell&){return physis::SurfaceParameters{};});
+    ++climate.resource<physis::State>()->tick;
+    CHECK(physis::advancePlanarSnowContacts(climate,1));
+    CHECK(climate.tryGetConst<physis::Surface>(left)->snowpack==mass&&
+          climate.tryGetConst<physis::Surface>(right)->snowpack==mass);
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.snowTileSpec(a).resolution==33&&terrain.snowTileSpec(b).resolution==33);
+    CHECK(terrain.snowTileSpec(a).fineEdges==snowEdgeEast&&terrain.snowTileSpec(b).fineEdges==snowEdgeWest);
+    CHECK(terrain.snowTileSpec(c).resolution==9);
+    // A foreign actor in the unused part of a reserved range is caught
+    // before ANY resident model or collision replacement.
+    const auto foreign=ids(a)+1500;
+    CHECK(spatial.add({foreign,{{0_fx,0_fx,0_fx},{1_fx,1_fx,1_fx}}}));
+    const auto version=spatial.mutationVersion();
+    rejected=false;
+    try{(void)terrain.publishVisible(device,spatial,pins,8,ids);}
+    catch(const std::invalid_argument&){rejected=true;}
+    CHECK(rejected&&spatial.mutationVersion()==version&&published.at(a).resolution==9);
+    spatial.remove(foreign);
+    CHECK(terrain.publishVisible(device,spatial,pins,1,ids)==1&&!snow.ready(terrain));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==1&&snow.ready(terrain));
+    CHECK(spatial.colliderGeneration(ids(c))==farGeneration);
+    using Vertex=std::array<int64_t,3>;
+    using Edge=std::pair<Vertex,Vertex>;
+    const auto seam=[](const TerrainPatch& patch,Fixed x){
+        std::set<Edge> out;
+        const auto key=[](Vec3 v){return Vertex{v.x.raw,v.y.raw,v.z.raw};};
+        for(const auto& t:patch.collision){
+            for(const auto& e:{std::pair{t.a,t.b},std::pair{t.b,t.c},std::pair{t.c,t.a}}){
+                if(e.first.x!=x||e.second.x!=x)continue;
+                const auto p=key(e.first),q=key(e.second);
+                out.emplace(std::min(p,q),std::max(p,q));
+            }
+        }
+        return out;
+    };
+    CHECK(seam(published.at(a),16_fx)==seam(published.at(b),16_fx));
+    CHECK(seam(published.at(a),16_fx).size()==32);
+    CHECK(seam(published.at(b),32_fx)==seam(published.at(c),32_fx));
+    CHECK(seam(published.at(b),32_fx).size()==8);
+    const auto model=makeEarthworksTerrainModel(published.at(a));
+    CHECK(model&&model->indices.size()==published.at(a).collision.size()*3);
+    CHECK(validTerrainPatchTopology(published.at(a))&&validTerrainPatchTopology(published.at(b)));
+    render::GiGeometryScene gi;
+    CHECK(world::GiWorldGeometryBridge::replaceTerraWeavePatch(gi,published.at(a))==
+          published.at(a).collision.size());
+    CHECK(gi.chunkCount()==1);
+    CHECK(snow.reconcile(before,terrain,proof,true));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
+    CHECK(published.at(a).resolution==9&&published.at(b).resolution==9);
+    CHECK(seam(published.at(a),16_fx)==seam(published.at(b),16_fx));
+    terrain.shutdown(device,spatial);CHECK(spatial.colliders().empty());
 }
 
 void dirtyRecordsCoalescedPerTile() {
@@ -298,15 +553,89 @@ void terrainTilesFeedDynamicGi() {
     CHECK(gi.committedCount()==0 && target.scene->chunkCount()==0);
 }
 
+void clipmapRosterUsesActualResidentGeometry() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,3);
+    SparseTerrainAuthoring occupancy(earth,kTileMetres);
+    const world::Cell a{0,0,0},missing{-1,0,0};
+    CHECK(occupancy.ensure(100,100));
+    CHECK(occupancy.ensure(-100,100));
+    Device device;
+    world::SpatialWorld spatial;
+    const std::vector<world::Cell> visible{a};
+    CHECK(terrain.publishVisible(device,spatial,visible,1,ids)==1);
+    const auto count=spatial.colliders().size();
+    CHECK(terrain.canSuppressClipmapPresentation(visible,earth.revision()));
+    const render::GeometryClipmapHeightStamp stamp{1,earth.revision()};
+    const render::GeometryClipmapHeightWindow window{
+        render::planGeometryClipmap({4,2,100},0,0),stamp};
+    const auto roster=extractTerraWeaveClipmapCoverage(terrain,occupancy,window,stamp);
+    CHECK(roster.has_value());
+    const auto lookup=[&](world::Cell cell)->const render::GeometryClipmapCoverageTile&{
+        const auto it=std::find_if(roster->begin(),roster->end(),[&](const auto& t){
+            return t.key.x==cell.x&&t.key.z==cell.z;
+        });
+        if(it==roster->end())throw std::runtime_error("missing clipmap roster tile");
+        return *it;
+    };
+    const auto& actual=lookup(a);
+    CHECK(actual.ready&&actual.kind==render::GeometryClipmapSurfaceKind::Heightfield);
+    CHECK(actual.triangles==8&&actual.edges[0].size()==3);
+    CHECK(!lookup(missing).ready&&lookup(missing).kind==render::GeometryClipmapSurfaceKind::Unknown);
+    const world::Cell empty{-1,0,-1};
+    CHECK(lookup(empty).ready&&lookup(empty).kind==render::GeometryClipmapSurfaceKind::Empty);
+    EarthworksLayer other(100,[](int64_t,int64_t){return 0;});
+    SparseTerrainAuthoring foreign(other,kTileMetres);
+    CHECK(!extractTerraWeaveClipmapCoverage(terrain,foreign,window,stamp));
+    CHECK(spatial.colliders().size()==count);
+    terrain.shutdown(device,spatial);
+    CHECK(spatial.colliders().empty());
+}
+
+void maskedLumaFallbackUsesActualResidentSelection() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,3);
+    terrain.setLumaCasterGeometryRetention(true);
+    Device device;world::SpatialWorld spatial;
+    const world::Cell a{0,0,0},b{1,0,0};
+    const std::vector<world::Cell> visible{a,b},suppressed{a};
+    CHECK(terrain.publishVisible(device,spatial,visible,2,ids)==2);
+    const auto soil=terrain.soilRevision(),visual=terrain.lumaPresentationRevision();
+    CHECK(terrain.lumaFallbackRosterCurrent(visible,soil,0,visual));
+    CHECK(!terrain.lumaFallbackRosterCurrent(suppressed,soil,0,visual));
+    render::Renderer3D renderer;renderer.setModelLodEnabled(false);
+    std::vector<render::GeometryClipmapLumaSceneCaster> out;
+    CHECK(terrain.appendMaskedLumaFallbackCasters(renderer,{},suppressed,soil,false,out,8));
+    CHECK(out.size()==8);
+    for(const auto& c:out){
+        CHECK(c.fallbackHeightfieldTile.has_value());
+        CHECK(c.fallbackHeightfieldTile->x==b.x&&c.fallbackHeightfieldTile->z==b.z);
+        CHECK(c.triangle.a.x>=16.f&&c.triangle.b.x>=16.f&&c.triangle.c.x>=16.f);
+    }
+    CHECK(!terrain.appendMaskedLumaFallbackCasters(renderer,{},suppressed,soil,false,out,15)&&out.size()==8);
+    const std::vector<world::Cell> duplicate{a,a};
+    CHECK(!terrain.appendMaskedLumaFallbackCasters(renderer,{},duplicate,soil,false,out,16)&&out.size()==8);
+    CHECK(terrain.publishVisible(device,spatial,suppressed,1,ids)==0);
+    CHECK(!terrain.lumaFallbackRosterCurrent(visible,soil,0,visual));
+    CHECK(terrain.lumaPresentationRevision()!=visual);
+    terrain.shutdown(device,spatial);
+}
+
 int main() {
     try {
         residentTileRequeuedAfterBriefAbsence();
+        snowTerrainPublishesChangedTiles();
+        fineSnowContactRebuildsUnchangedCoarseHeight();
+        snowVisualVariantsAndBurial();
+        snowRefinementUsesPhysicalSeamAndReservations();
         dirtyRecordsCoalescedPerTile();
         collisionPublishStaysTransactional();
         windOverlayNeedsCheckedWrites();
         canopyBucketOvercrowdingDoesNotThrow();
         ecologyFirstSeenAndCursor();
         terrainTilesFeedDynamicGi();
+        clipmapRosterUsesActualResidentGeometry();
+        maskedLumaFallbackUsesActualResidentSelection();
     } catch(const std::exception& e) {
         std::printf("TerraWeave review fixes: FAIL %s\n",e.what());
         return 1;

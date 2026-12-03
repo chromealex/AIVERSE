@@ -5,7 +5,9 @@
 #undef NDEBUG
 #endif
 #include "engine/render/StrataPortableRender.h"
+#include "engine/render/LumaStrataCasterSource.h"
 #include "engine/render/Geometry.h"
+#include "engine/render/MacroReliefGpu.h"
 
 #include <cassert>
 #include <cmath>
@@ -183,10 +185,33 @@ static void testBackend(gfx::Backend backend,bool mdi){
     assert(renderModel.meshes.size()==1);
     assert(renderModel.meshes[0].primitives.size()==2);
     assert(renderModel.materials.size()==original.materials.size());
+    {
+        const auto fineIndices=staged.preparedCpuIndices(renderModel,0,0);
+        assert(fineIndices.size()==3&&fineIndices.data()==asset.primitives[0].geometry.indices.data()+6);
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        const auto placement=mat4::translate({10,20,30});
+        assert(appendLumaPortableStrataCasters(staged,renderModel,placement,casters,2));
+        assert(casters.size()==2&&casters[0].triangle.a.x==9.5f&&casters[0].triangle.a.y==19.5f);
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,3)&&casters.size()==2);
+        // No second selection and no borrowing from an unrelated GPU buffer.
+        auto saved=renderModel.ib;renderModel.ib={saved.id+999};
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,4)&&casters.size()==2);
+        renderModel.ib=saved;
+    }
     assert(staged.prepareModel(mat4::identity(),{coarse},false,
                                renderModel,&error));
     assert(renderModel.meshes[0].primitives.size()==1);
     assert(renderModel.meshes[0].primitives[0].indexCount==6);
+    {
+        const auto coarseIndices=staged.preparedCpuIndices(renderModel,0,0);
+        assert(coarseIndices.size()==6&&coarseIndices.data()==asset.primitives[0].geometry.indices.data());
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        assert(appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,2)&&casters.size()==2);
+        auto& p=renderModel.meshes[0].primitives[0];const auto saved=p.firstIndex;
+        p.firstIndex=uint32_t(asset.primitives[0].geometry.indices.size()-3);
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,4)&&casters.size()==2);
+        p.firstIndex=saved;
+    }
     assert(staged.prepareModel(mat4::identity(),{},true,
                                renderModel,&error));
     assert(renderModel.meshes[0].primitives.size()==2);
@@ -284,6 +309,10 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
             assert(merged.meshes[0].primitives.size()==1);
             assert(merged.meshes[0].primitives[0].firstIndex==first);
             assert(merged.meshes[0].primitives[0].indexCount==total);
+            const auto indices=staged.preparedCpuIndices(merged,0,0);
+            assert(indices.size()==total);
+            std::vector<GeometryClipmapLumaSceneCaster> casters;
+            assert(appendLumaPortableStrataCasters(staged,merged,mat4::identity(),casters,total/3)&&casters.size()==total/3);
         }else{
             assert(merged.meshes[0].primitives.size()==2);
         }
@@ -320,7 +349,12 @@ static void testStreamedPortable(gfx::Backend backend) {
     assert(staged.stats().residentIndexBytes==24);
     const auto rootBuffer=staged.indexBuffer();
     Model alias;
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    PortableCpuIndexCapture capture;
+    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    assert(capture.valid()&&capture.indexCount()==6);
+    std::vector<GeometryClipmapLumaSceneCaster> casters;
+    assert(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2));
+    assert(casters.size()==2);
     assert(alias.meshes[0].primitives.size()==1);
     assert(alias.meshes[0].primitives[0].indexCount==6);
     std::vector<IndexDemand> demands;
@@ -335,7 +369,11 @@ static void testStreamedPortable(gfx::Backend backend) {
     assert(staged.updateResidency(demands,&error));
     assert(staged.indexBuffer()!=rootBuffer);
     assert(staged.stats().residentIndexBytes==48);
-    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    casters.clear();
+    assert(!appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.empty());
+    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    assert(capture.valid()&&capture.indexCount()==6);
+    assert(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.size()==2);
     assert(alias.meshes[0].primitives.size()==2);
     assert(alias.ib==staged.indexBuffer());
     assert(alias.vb==source.vb);
@@ -390,6 +428,11 @@ static void testIncrementalPortable(gfx::Backend backend) {
     assert(alias.meshes[0].primitives.size()==2);
     assert(alias.meshes[0].primitives[0].firstIndex==6);
     assert(alias.meshes[0].primitives[1].firstIndex==9);
+    PortableCpuIndexCapture captured;
+    assert(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
+    assert(captured.valid());
+    const auto leaf=staged.capturedCpuIndices(alias,mat4::identity(),captured,0,1);
+    assert(leaf.size()==3&&leaf[0]==1&&leaf[1]==3&&leaf[2]==2);
     // Unknown frame serial: keep GPU-visible children resident.
     assert(staged.updateResidency({},&error));
     assert(staged.residencyStats()->activeBytes==48);
@@ -584,7 +627,95 @@ static void testStreamingFrameTelemetryDelta() {
     assert(delta.promotions==2 && delta.evictions==1);
 }
 
+static void testPortableReliefProvenance(){
+    Recorder dev(gfx::Backend::Metal,false),foreign(gfx::Backend::Metal,false);
+    auto source=std::make_unique<Model>(makeModel());
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=source->vertices.size()*sizeof(ModelVertex);bd.data=source->vertices.data();
+    source->vb=dev.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=source->indices.size()*sizeof(uint32_t);bd.data=source->indices.data();
+    source->ib=dev.createBuffer(bd);
+    auto& mat=source->materials[0];mat.normalTex=0;mat.macroDerivedHeightTex=1;
+    mat.macro.mode=macro::MaterialMode::Normal;mat.macro.maxDetail=2;
+    auto pixels=std::make_shared<const std::vector<uint8_t>>(16,128);
+    source->images.resize(2);auto& normal=source->images[0];auto& height=source->images[1];
+    normal.width=normal.height=height.width=height.height=2;
+    normal.tex={101};height.tex={102};normal.sourcePixelGeneration=pixels;height.nearest=true;
+    height.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        normal.sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,mat.macro.tileMetresV,mat.macro.maxDisplacementMetres});
+    const auto asset=makeAsset();PortableSource portable;std::string error;
+    const PortablePassView pass{mat4::identity(),128,128,true,1000.f};Model alias;
+    assert(portable.stage(dev,*source,asset,&error));
+    assert(portable.prepareModel(mat4::identity(),{pass},false,alias,&error));
+    assert(macro::resolvedHeightReliefTexture(alias,mat,&dev).id==102);
+    assert(!macro::resolvedHeightReliefTexture(alias,mat,&foreign).valid());
+    Model fake;fake.images=alias.images;
+    assert(!macro::resolvedHeightReliefTexture(fake,mat,&dev).valid());
+    Model changed=alias;changed.images[1].width=3;
+    assert(!macro::resolvedHeightReliefTexture(changed,mat,&dev).valid());
+    // Source copies cannot keep the original address epoch alive.
+    Model copy=*source;const auto savedMat=mat;
+    assert(!copy.hasPortableImageAlias());
+    const auto retainedProof=alias.portableImageAliasProof.lock();
+    assert(retainedProof&&retainedProof->source(&dev)==source.get());
+    portable.shutdown(dev);
+    assert(!retainedProof->source(&dev));
+    assert(!macro::resolvedHeightReliefTexture(alias,savedMat,&dev).valid());
+    assert(portable.stage(dev,*source,asset,&error));
+    Model current;assert(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    assert(macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    source->markMaterialChanged();assert(!portable.validFor(*source));
+    assert(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    portable.shutdown(dev);assert(portable.stage(dev,*source,asset,&error));
+    assert(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    // Diagnostic CPU-only source destruction: manually retire the fake RHI
+    // buffers after sidecar shutdown; do not draw from an invalid source.
+    const auto vb=source->vb,ib=source->ib;source.reset();
+    assert(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    assert(!portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    portable.shutdown(dev);dev.destroyBuffer(vb);dev.destroyBuffer(ib);
+    assert(dev.data_.empty());
+}
+
+static void testCompactedCasterCapture(){
+    Recorder dev(gfx::Backend::Metal,false);
+    Model source=makeModel();auto asset=makeAsset();
+    gfx::BufferDesc desc{};desc.type=gfx::BufferType::Vertex;
+    desc.size=source.vertices.size()*sizeof(ModelVertex);desc.data=source.vertices.data();
+    source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
+    desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
+    source.ib=dev.createBuffer(desc);
+    PortableSource staged;staged.setCompactSelection(true);
+    std::string error;assert(staged.stage(dev,source,asset,&error));
+    assert(staged.compactSelection());
+    // The compressed immutable store is the actual compact upload source.
+    asset.primitives[0].geometry.indices.clear();
+    PortableCompactBuffer compact;
+    PortableCpuIndexCapture captured;
+    Model alias;
+    const PortablePassView fine{mat4::identity(),800,600,true,.01f};
+    const auto world=mat4::translate({1,0,0});
+    assert(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    assert(captured.valid()&&captured.indexCount()==6&&compact.uploads==1);
+    const auto idx=staged.capturedCpuIndices(alias,world,captured,0,0);
+    assert(idx.size()==6&&idx[0]==0&&idx[4]==3);
+    std::vector<GeometryClipmapLumaSceneCaster> casters;
+    assert(appendLumaPortableStrataCasters(staged,alias,world,captured,casters,2)&&casters.size()==2);
+    assert(staged.capturedCpuVertices(alias,mat4::identity(),captured).empty());
+    assert(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    assert(captured.valid()&&compact.uploads==1&&compact.reuses==1);
+    // Deliberately invalidate the exact comparison despite same signature.
+    compact.verifiedCpuIndices[0]=3;
+    assert(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    assert(captured.valid()&&compact.uploads==2);
+    PortableCpuIndexCapture tooSmall(3);
+    assert(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&tooSmall));
+    assert(!tooSmall.valid()&&staged.capturedCpuVertices(alias,world,captured).empty());
+    alias=Model{};compact.release(dev);staged.shutdown(dev);
+    dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
+    assert(dev.data_.empty());
+}
 int main(){
+    testCompactedCasterCapture();
+    testPortableReliefProvenance();
     testStreamingFrameTelemetryDelta();
     testStreamedTemporalDemands();
     testPortableTemporalHysteresis(gfx::Backend::Metal);

@@ -1462,3 +1462,1308 @@ both tiers, so choose outside-band views to measure one tier. Do not infer a
 broken LOD or FPS gain from summed asset triangles. Check `terraweave_model` and
 `tests/terrain/check_landscape_export.py`; backend and editor picking parity
 still need their own verification.
+
+### Stage 20I1 — PHYSIS authoritative snow columns and terrain/MACRO adapters
+
+Native opt-in: `physis::InstallOptions::enableSnowpack=true`, with `SnowpackConfig` rates in integer mm/hour (snowfall SWE at normalized intensity 1, melt SWE per positive Celsius degree, geometrical compaction depth, mobile SWE drift), density in permille relative to water, wind thresholds in m/s. Native install binds the actual Simulation tick rate; standalone World users call `initializeSnowpack(world,config)` before the first tick and use the existing PHYSIS advance path once per committed tick. A map opts in via `physis.snowpack` with explicit `topology:"plane"`:
+
+```json
+{"topology":"plane","snowfallMmPerHour":8,"meltMmPerHourPerC":2,
+ "compactMmPerHour":1,"driftMmPerHour":15,"freshDensityPermille":120,
+ "packedDensityPermille":600,"windStartMps":5,"windFullMps":20}
+```
+
+`Surface::snowpack` remains the single authoritative SWE value. Optional `SnowpackLayer` stores physical depth, four rational sub-quantum rate carries, accepted/rejected snowfall, actual melt SWE, completed layer tick. Separate version-1 component/resource schemas are registered only when enabled; the existing Surface codec and default manifest stay unchanged. Restore validator checks configured tick rate/parameters, layer ownership, depth/mass/carry/tick consistency. The old per-material accumulation/melt rates are replaced only in the opt-in model; material freezing point, legacy wetness/ice and atmosphere remain. Local mass ledger is exact in Q47.16: after = before + accepted snowfall - melted SWE; wind redistributes that mass between equal-area cells, using the dominant local atmospheric wind component, cold/density mobility and one cardinal outgoing edge per donor. No same-tick cascading; inactive/destroyed/boundary edges closed. Deterministic row-major capacity contention; maximum 10 m SWE/cell, 262,144 cells; transient per-grid work is allocated for the serial snow pass. Compaction changes depth without adding/removing SWE. This is a bounded degree-day and density proxy, not a thermodynamic or avalanche solver. No local wind-zone/shelter gust, slope/footstep/vehicle compaction, sublimation or NEREID water-body modification; melt is tick-stamped input available to a later water-owner adapter.
+
+`physis::snowSurfaceAt` returns committed SWE, physical depth, density and current-tick melt, distinguishing stale dormant layers. `terraweave::sampleSnowTerrainSurface` composes actual owner-provided substrate height (signed cm) + depth (Fixed m); no write to soil/terrain, no replacement of authored height, no automatic mesh/collider update. `render::macro::applySnowpackCoating` copies an explicitly active authored compatible material and replaces its single optical layer with a snow coating when present; defaults full nominal coverage at 2 cm physical depth, patch scale 5 cm, optical thickness capped at 5 cm, zero snow restores immutable authored base. Does not enable Off or change active slab transmission; no physical snow depth is written into MACRO displacement. Host must explicitly consume the adapters; live terrain mesh/collider/renderer material publication and per-surface masks remain pending. The native adapter is planar-only (planet maps rejected); pure column/transfer policy is coordinate-neutral but unequal-area planet flux and seam/body-aware topology require the next integration. No render time, particle count or camera-dependent physics.
+
+Verification: exact repository Fixed.h, PhysisSnowpack.h and retained standalone oracle compiled in Linux Clang C++20 with warnings-as-errors and UBSan, both native and portable Fixed multiplication PASS. One simulated hour at 20/60 Hz identical (SWE raw 524, depth raw 4367); 160,000 random column updates per variant, exact integer mass conservation. 15 source/identity checks PASS. Authored native `physis_snowpack` fixture for ECS COW/replay, save/load validation, closed streaming, parser and read-only adapters; full engine/CMake CTest, native Mac, Studio, catalog, geometry/visual acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i1-2026-12-01.md`.
+
+### Stage 20I2 — canonical planetary snow columns
+
+Planetary hosts explicitly install `physis::installPlanetSnowpack` (`engine/world/PhysisPlanetSnowIntegration.h`) with immutable sparse `PlanetSnowSeed` coverage (body ID, face, x, y), a canonical Surface provider and a deterministic weather provider. Native scheduling uses the Simulation tick rate and completed tick. `initializePlanetSnowpack` / `advancePlanetSnowpack` are also available at serialized World barriers. No automatic map opt-in; the old planar map snowpack block continues to reject planet maps. Existing planar PHYSIS and its save schema are unchanged. `readMappedPlanetSnowWeather` can consume a committed, active PHYSIS atmosphere cell explicitly associated with the requested planet site by its host; the host supplies body-local 3D wind. No automatic XZ projection, new atmosphere solver or implicit body association.
+
+`PlanetSnowCell` owns exact integer water-equivalent volume and geometric bulk volume, in units of cm² × Q47.16 metres (one unit = 1/(10000 × 65536) m³). Area comes from two canonical CubeSphere reference-shell chord triangles, vertices quantized to mm and area rounded to cm². It is an approximate reference footprint, not exact curved or terrain-slope area; stable under terrain edits. Bounded coverage: 1..4096 sparse cells, reference radius <=1500 simulation metres, positive area <=100000000000 cm² per cell, total <=1000000000000 cm², 10 m SWE capacity. Existing local snow rate/temperature/density policies and rational carries operate on exact volumes, retaining incoming fractions smaller than one SWE depth quantum. Bulk compaction changes volume/height, not mass. Portable overflow-safe proportional transfer and exact water ledger (after = before + accepted - melted); one frozen donor budget and deterministic ordering; canonical cardinal seam neighbors and body-local tangent wind, no cross-body transfer or same-tick cascading. Missing sparse cells are closed. Bulk is normalized to authored density bounds after transport; exact mass conservation is for the quantized water volume, not bulk or analytic sphere area.
+
+Separate opt-in component/resource schemas `physis.planet_snow_cell` / `physis.planet_snowpack_state` v1 persist columns, rates, coverage and tick. Staged load validates authored keys, config, reference radius/resolution/area and bounds; scheduler rejects mismatched completed ticks. A rejected snow batch publishes no snow writes (not a rollback of unrelated earlier systems). World staging/copy, transient planning arrays and sparse lookup require performance profiling. `samplePlanetSnowpack` exposes committed rounded SWE/depth, exact water/melt volume and radial snow top at the cell centre. `terraweave::samplePlanetSnowTerrain` samples the existing canonical ground at a supplied grounded point in the same body/cell and adds snow along radial up. MACRO's existing `applySnowpackCoating` consumes the returned snow sample without becoming simulation authority. Terrain corners/colliders remain unchanged. No live geometry/collision update, seam-blended mesh, automatic Studio authoring, contact compaction or NEREID meltwater delivery yet.
+
+Verification: exact area kernel and standalone oracle Git blobs built with Linux Clang C++20, warnings-as-errors and UBSan, default and portable Fixed multiplication PASS. Each variant: 100000 full-width proportional transfer comparisons to a 128-bit reference, 160000 randomized unequal-area columns with exact water conservation, sub-quantum melt, compaction, 20/60 Hz hour parity (water=646913108, bulk=5390942567). 15 source/identity checks PASS, legacy planar core files unchanged. Native `physis_planet_snowpack` fixture authored for all six faces, reciprocal seams, unequal area, two bodies, stale/wrong-site weather rejection, no cascade, radial sampling, edited substrate, COW/replay/save/restore; full engine/CMake CTest, native topology fixture, Metal/Vulkan, Studio, catalog, geometry/visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i2-2026-12-01.md` / `docs/handoffs/macro-stage20i2-planet-snow-2026-12-01.md`.
+
+### Stage 20I3 — dynamic planar and planetary snow-top publication
+
+PHYSIS remains the only snow authority. No snowfall/rate/SWE/planet volume schema or canonical Earthworks/Surface mutation was added. `TerraWeaveSnowLattice.h` is a standalone centimetre-depth, Q16 cell-centre bilinear sampler with zero outside coverage. `freezeSnowHeightField` captures validated committed PHYSIS physical depth (not SWE or optical thickness), including dormant depth, into a compact immutable grid. `SnowTerrainBinding::reconcile` compares quantized content (not camera, wall time or tick alone); unchanged geometry skips reuploads. Changed row runs include the full interpolation halo; changed topology, restore-force or >4096 runs conservatively invalidate all resident tiles.
+
+Opt-in native host: pass a persistent `SnowTerrainBinding*` and a long-lived reader-exclusion proof to `publishNativeTerraWeaveFrame` / Auto. `TerrainMutationCoordinator::setHeightOverlay` queues only affected resident tiles after initial activation, then `composeTerrainHeightOverlay` adds offsets to the existing full-resolution substrate patch and recreates its matching visible and SpatialWorld triangle geometry, preserving soil revision. A separate monotonic surface epoch tags dirty notifications, collision and existing GI/Box3D listeners. Derived collision publication uses the existing checked SpatialWorld copy/commit path; GPU replacements require the existing real idle barrier. No readers/steps/draws during partially published batches, and downstream Box3D/GI owners must independently confirm readiness. Existing NavMesh source samples the same frozen height offset at column centres (not exact triangle contacts). Existing adaptive visual LOD is disabled while this full-height owner is active; a cut/cavern owner cannot be combined implicitly. Zero snow restores exact substrate heights, not the disabled/adaptive mode. No automatic foliage/grass/Horizon snow geometry or dynamic MACRO material publication. Native caller must explicitly install/use this path; the default driver is unchanged.
+
+Planet: `freezePlanetSnowSurface` derives a separate immutable Surface from the committed sparse PHYSIS planet columns and current substrate. Each canonical CubeSphere corner averages the incident cell depths (zero for unregistered cells); all 2/3 seam aliases get the same 1/16m radial offset. The derived mesh is geometric smoothing, not exact mass-volume reconstruction. Source Surface and its corners remain untouched; topology tables shared, identical offsets + substrate reuse geometry identity, complete melt returns the original substrate pointer. Copy bounded to 8,000,000 source corners. `GameView::bindPlanetSnowSurface` uses existing height/chunk invalidation and retains the bound snapshot through ordinary draw sync; stale substrate/failed publication quarantines drawing. Changed bodies require coarse corner terrain (no independently synthesized/authored detail or cave cuts). Collision uses the host's EXISTING body-local `PlanetTerrainCollision` publishers via `PlanetSnowTerrainPublication` with monotonic owner epoch and complete pin sets (including previously snowy bodies on melt). Exclusive readers must stay stopped until ready; per-owner publication reuses existing transactional creation, multi-body/render failures are retry/quarantine, not global rollback. GameCore movement, authoritative terrain queries and soil are unchanged; coarse LOD and vegetation are not contact-exact. No implicit weather/host setup or second overlapping physics scene.
+
+Verification: exact standalone lattice header and retained oracle compiled on Linux Clang and GCC C++20 with warnings-as-errors and UBSan. Each PASS: 400000 randomized points, 90349 changed points covered by dirty halo, negative seams, melt, extreme extents, fragmentation. Total 800000 samples. 20 source/identity checks PASS; PHYSIS and canonical Surface source files absent from diff. Native mock-RHI/SpatialWorld regression added to `terraweave_review_fixes`, corner seam/melt fixture added to `physis_planet_snowpack`, optional real Box3D raycast/retry fixture `terraweave_planet_snow_collision` authored (renderer callback is a test oracle only). Full engine build, CMake CTest, actual Mac/Metal/Vulkan/Box3D/GameView/Studio, skill catalog and live visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i3-2026-12-01.md`. Next: pressure/contact-driven compaction and footprints, live snow materials/vegetation/LOD, NEREID meltwater delivery.
+
+### Stage 20I4 — pressure contacts and sparse fine snow imprints
+
+PHYSIS still owns the water-equivalent mass; snow contact changes geometric bulk/depth only. Opt-in native host calls `installPlanarSnowContacts` or `installPlanetSnowContacts` after existing snow/climate and actual contact producers, before persistence seals; explicit standalone initialize/advance APIs are also available. One shared `SnowLoadContact` ECS input per preallocated sample entity, with canonical snow-column Entity generation, local sub-bin u/v, completed tick, actual normal load in mN, covered area in cm² and active flag. No automatic contacts from actor Transform, camera, wheel visuals or particles. The producer owns real support/contact geometry, distributes load among feet/wheels/pads and splits footprints at coarse-cell/planet chart boundaries. `locatePlanarSnowContact` and `locatePlanetSnowContact` map actual supplied positions, the planet path also requires expected stable body ID. `rasterizeSnowContactRectangle` resolves a bounded half-open Q16 local rectangle to <=256 occupied bins, quantizes covered area to cm² and preserves its integer normal load exactly via prefix differences. `publishSnowContactSamples` writes existing sample slots and disables unused ones. Repeated real contacts form tracks; no guessed path across an airborne gap. Arbitrary rotated/mesh contact rasterization and automatic physics producers are not included.
+
+`SnowContactConfig`: default 64 subdivisions per side (2..1024, sparse), yield 5 kPa, full response 120 kPa, indentation rate 150 mm/s, cap 250 mm, fillPermille 1000; native fixed tick rate bound to snow owner. These are authored response coefficients, not a measured constitutive snow model. Pressure = normalLoadMilliN * 10 / coveredAreaCm2 in Pa, scaled by fraction of bin covered. Multiple same-bin samples combine loads once per tick with capped covered area (approximate union for overlap). Sub-bin integer areas partition each parent area exactly; planet uses uniform parametric subareas of the existing approximate reference footprint. Limits: 4096 sample entities, 32768 sparse track records, 4096 touched parent columns, parent area <=1e11 cm² with >=1 cm² per bin. No dense per-cell fine allocation. The fixed-point indentation kernel retains fractional rate carries and caps bulk loss by existing packed-density floor; actual SWE/water volume is unchanged. Planet writes exact existing AreaSnowColumn.bulk only; plane writes ceil Q16 SnowpackLayer.depth and persists a bounded fractional geometric-loss remainder (not a second water ledger). Climate still operates on rounded planar depth; exact conservation is water mass, not a full physical fine-volume reconstruction. Local shape recovery uses actual accepted fresh snowfall, clamps on shrinking/fully melted snow and does not restore physical bulk. Inactive planar chunks retain their traces without new contact compaction. Stale input ignored; future/bad current samples reject the batch; stable sorted planning and staged World publication. No automatic eviction at caps.
+
+Separate opt-in schemas `physis.snow_load_contact` / `physis.snow_contact_state` v1 serialize bounded track/remainder state, configuration and tick; staged load validates owner identity, sites and area bounds. Existing PHYSIS climate/plane/planet snow schemas are unchanged when disabled. Planar immutable `SnowHeightField` now captures same-tick sparse fine residual. Global cell-centre bilinear interpolation across negative coordinates, climate and tile boundaries, approximate area-weighted mean correction (coarse depth already includes compaction) and nonnegative clamp. Fine and mean changes/removals enter existing dirty halos even when coarse centimetre samples are unchanged. Existing mesh/SpatialWorld collision publication consumes identical offset samples; actual track visibility/contact resolution depends on terrain tessellation (not automatic adaptive subdivision). Planet exact bulk compaction reaches existing coarse snow-top geometry; `samplePlanetSnowTrackRelief` exposes fine residual inside canonical cell with a zero-at-edge taper. Fine planetary mesh/collision and continuous across-face footprint reconstruction are still pending. IMPRINT gameplay traces remain a separate mechanic, no duplicate snow authority.
+
+Verification: exact standalone pressure kernel, sparse track lattice and retained oracle compiled on Linux Clang C++20 with UBSan and GCC C++20/portable Fixed multiply with UBSan, warnings-as-errors. Both PASS with identical output: 20/60 Hz indentation=9830 Q16 raw, 100000 randomized bounded bulk updates (94497 compacted), unchanged SWE, 400000 relief samples (201115 changed covered by dirty halo) per variant. 19 source/identity checks PASS; canonical snow/Surface files unchanged. Native `physis_snow_contacts` and extended `terraweave_review_fixes` fixtures authored for ECS sample/rectangle, replay/save, stale/future guard, fill/melt, same-body planet compaction and actual mock-RHI/SpatialWorld fine-only invalidation. Full engine/CMake CTest, real native contacts/Box3D, GPU, Studio, catalog, visual/performance acceptance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i4-2026-12-01.md` / `docs/handoffs/macro-stage20i4-snow-contacts-2026-12-01.md`.
+
+### Stage 20I5A — native contact loads, snow materials and grass burial
+
+Opt-in single-authority `engine/physics/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
+
+The planar native SnowTerrainBinding now enables snow optics and grass burial using the same immutable height offset. TerrainPatch retains optional centimetre depths at its existing physical vertices; classify each original triangle into six buckets (0..5 cm), emit it once into a bounded material group. Compatible active normal-mapped opaque MACRO materials use shared `applySnowDepthCoating` on a copy of the authored profile; no invented SWE or new shader. Ordinary opaque PBR can use an explicitly approximate untextured factor proxy, unsupported graph/transparent/slab/team materials remain unchanged. Dry restores the authored material, and uniform flat quads remain indexed. Native frame/auto driver accepts an optional authored material provider. Grass samples the same frozen snow offset, keeps roots at original substrate, omits conservatively fully buried blades/heads at existing LODs, preserves fire/wind and authoritative coverage, dirties only intersecting patches. Partial burial relies on terrain occlusion; no plant mortality/canopy snow or new fine tessellation. Existing PHYSIS SWE and planetary water/bulk owners unchanged.
+
+Exact standalone C++20 policies compiled and run on Linux Clang and GCC (portable Fixed on GCC), warnings-as-errors and UBSan: both PASS, identical 100000 area allocations, 1649666 bins, 91785 clipped requests, 2848500 triangle buckets per variant; load unit and burial checks. 20 source/identity checks PASS. Authored optional real `physis_snow_box3d` fixture and extended `terraweave_review_fixes` material/burial regressions; native CTest, full build, actual renderer/Box3D, Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. Fine planar tessellation, planet fine seam tracks/material rendering, sleeping/load policy and automatic native app wiring remain. See `docs/agent-handoffs/physis-snowpack-stage20i5a-2026-12-02.md` / `docs/handoffs/macro-stage20i5a-snow-native-2026-12-02.md`.
+
+### Stage 20I5B1 — physically triggered nested snow terrain
+
+Opt-in `SnowTerrainBinding(SnowRefinementConfig)` derives a complete immutable `SnowRefinementPlan` from the committed, centimetre-quantized sparse snow-track depressions and their conservative interpolation support. No camera, distance, visual LOD, or current pin set participates in the physical resolution decision. Default factor=1 retains the previous uniform geometry. Explicit factor=2..8 uses nested resolution (base-1)*factor+1 <=129, maxMarkedTiles <=4096, and a caller-reserved stable disjoint collider-ID block per tile at least 2*(fine-1)^2 and <=65534. Example: 16m tile, base 33, factor 4 -> fine 129 and reserve >=32768 IDs per tile. Reject incompatible base/factor or coverage budget overflow rather than silently choose view-dependent precision.
+
+Fine tiles whose track support touches a common edge request identical fine segments on both sides; a fine/coarse edge retains precisely the coarse vertices/segments. `visitSnowNestedTriangles` collapses unused fine boundary vertices to canonical coarse indices and omits zero-area triangles, preserving +Y winding and complete projected coverage. Compose physical heights from existing Earthworks and snow offset, emit one actual triangle list for model, SpatialWorld, existing Box3D publisher and LumaWeave GI. MACRO material buckets use the same stitched vertex indices, not a second tessellator. Existing uniform/non-snow/cave paths remain unchanged; no implicit cave composition. Coarse vs refined geometry remains an approximation of the continuous depth field. Fine geometry is whole marked tiles, not per-blade or arbitrary sub-tile tessellation; actual resolution is capped by configured base/factor and may still undersample very narrow marks. Existing NavMesh samples the continuous frozen height offset; it is not exact triangle contacts.
+
+Runtime preflights all physical pin reservations, retained leases, unused reserved ID space and old/new triangle high-water (<=4M) before publishing any tile in this call. Reservation and nested grid policy remain immutable for coordinator lifetime; host must hold reader exclusion across partial publication, allocate unique stable blocks for gameplay pins and keep original terrain owner disabled. Changes to track halo or edge mask queue affected resident replacements; no track means base resolution; restore-force rehydrates. Native frame driver uses the existing binding argument. Per-tile copy/commit and RHI idle gates remain correctness-first; no measured performance claim or automatic app enablement. No new authoritative snow mass/state.
+
+Exact standalone C++20 topology kernel and oracle compiled with Linux Clang and GCC -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all; both PASS: 736 stitched meshes, 3709504 triangles, 2000 randomized plans each, exact boundary segment multiplicity, +Y projected winding, projected area and symmetric seam flags. 17 source/identity checks PASS. Native review fixture authored for real PHYSIS pressure contacts, 3D fine/fine and fine/coarse edges, reserved range refusal, matching mesh/GI triangle counts and rollback. Full native/CTest, Box3D, Metal/Vulkan, Studio, catalog, actual visual/performance NOT RUN. Planet fine seam tracks/material rendering, tree/canopy cover, sleeping support and meltwater owner routing remain. See docs/agent-handoffs/physis-snowpack-stage20i5b1-2026-12-02.md.
+
+
+### Stage 20I5B2a — seam-continuous planetary contact relief
+Opt-in `engine/world/TerraWeavePlanetSnowTrackField.h` freezes the same-tick committed planetary snow/contact ECS into immutable sparse per-body depressions and area-weighted mean corrections in Q16 metres. `PlanetTrackChart` uses the actual `game::kSphereFaces` basis, integer half-grid nodes averaging incident physical bins (two at an edge midpoint, three at a cube vertex, four at an ordinary bin corner), and bilinear interpolation; exact shared chart coordinates match across rotated/reversed face seams. No dense fine sphere, invented diagonal through a cube corner, new persisted state, or camera/genre-dependent physics. Missing bins are zero. `PlanetSnowTrackField::snowDepth` applies a bounded residual to owner-supplied coarse depth; positive correction is limited by existing depth, so dry surfaces remain dry. Derived geometric smoothing is not exact fine-volume reconstruction. `PlanetTrackChart::plan` marks all parent cells touched by depression or mean support including face seams, returns reciprocal fine-edge masks, and rejects invalid input or more than 4096 marked cells across the entire field. Existing tapered PHYSIS query is unchanged for compatibility. Live fine mesh, collision, GI and MACRO material publication remain pending in 20I5B2b; this source does not install a runtime owner. Standalone exact C++20 kernel and test blobs: Linux Clang/GCC UBSan both PASS, each 144961 seam alias comparisons, 41760 boundary nodes, 4814 exact representable bin centres and 20 plans. Native PHYSIS contact regression and CTest target authored, full native/engine/GPU/Studio/catalog/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2a-2026-12-02.md`.
+
+
+### Stage 20I5B2b1 — shared physical planetary snow triangles and Box3D source
+Opt-in `freezePlanetSnowFineSurface(world,substrate,PlanetSnowFineConfig,previous)` captures the existing committed coarse snow and contact field at the same tick. Default physical factor 16; explicit powers of two 2..128, maximum 4096 marked cells and 4M fine triangles across bodies. No camera dependence. The shared nested chart kernel keeps the old planar ratio limit of 8. Fine vertices interpolate the actual existing coarse chord triangles with the original diagonal, apply the bounded radial contact residual and retain Q16 physical depth and cell UV; unrefined edges collapse to coarse vertices. Exact rational CubeSphere alias selection and all shared sampled boundary positions/depths checked before returning a snapshot; corners shared with unmarked cells must stay coarse. Reject inverted/degenerate geometry and out-of-range vertices. Immutable per-cell meshes are reused when identical. The existing coarse 1/16m snow corner quantization remains the baseline, so very shallow or undersampled tracks may not affect geometry; this is not exact fine mass reconstruction or a curved replacement terrain authority.
+`PlanetTerrainCollision::publish` optionally consumes the snapshot's `PlanetSnowFineMeshSet`. Replace (not overlay) existing cell triangles within the same tile owner, weld exact body-local positions, keep untouched tile handles and reject over 65536 vertices/131072 triangles per tile or float-degenerate triangles before native writes. Existing per-body transactional creation and old handle retirement preserved; no overlapping second physics scene. `PlanetSnowTerrainPublication::publish` requires explicit fine-consumer opt-in, tracks fine identity with the monotonic epoch, requires affected and previously affected body pins, and passes the same immutable snapshot to the render callback. **GameView currently rejects/quarantines fine snapshots**: actual renderer/GI/MACRO material binding must consume this geometry in 20I5B2b2 before a game enables fine publication. No claim of live rendering or complete cross-system acceptance.
+Exact standalone Linux Clang and GCC C++20 with warnings-as-errors and UBSan: both mesh oracles PASS, each 672 stitched meshes, 4146624 triangles, 3132 shared synthetic cube edge segments. Both original planar topology oracles rerun PASS after refactor, each 736 meshes, 3709504 triangles, 2000 randomized plans. Authored optional real Box3D contact-seam/raycast/rollback fixture; full native/engine/CMake, actual CubeSphere+ECS adapter, GameView, GPU, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b1-2026-12-02.md`.
+
+
+### Stage 20I5B2b2a — exact planetary snow leaf render publication
+`PlanetSnowRegionMesh.h` / `buildPlanetSnowSurfaceRegion` project the immutable fine set and existing coarse Surface into bounded chart regions (up to 16x16 cells). Fine cells replace coarse triangles, exact Q16 positions/depth are welded by chart coordinate; mismatched samples, invalid triangles and region caps (65536 vertices, 131072 triangles) reject. Complete six-face coverage is checked, including rejection of missing odd-size quadtree strips. `PlanetRenderer::bindFineSnowMesh(fine,substrate,exclusive)` stages all physical leaves of each affected body, compares actual boundary segments and depth/position across canonical CubeSphere aliases, converts the exact body-local positions to float as Box3D does, preserves the existing terrain color/splat/fog attributes, computes area-weighted normals from the actual triangles, and uploads indices without skirts or geomorph. Explicit aggregate 4096 leaves, 4M total triangles, 256 MiB candidate GPU buffers and 262144 unmatched boundary-segment cap; old+candidate fine buffers may coexist until commit. On any failure discard staged allocations, keep old leases; on success replace after exclusive resource-idle proof. No reuse across changed complete fine identity yet. Same immutable identity/substrate avoids reuploads; physical edits mark stale, shutdown/world reset retire buffers, cave selection/capture/cut and authored/synthesized detail composition refused. Affected body draw uses only its physical leaf buffers with conservative frustum bounds and no parent/far-sphere/horizon fallback, ocean projection consumes the same buffers. Ordinary bodies retain old CDLOD. `GameView::bindPlanetSnowSurface` now accepts the fine snapshot through the existing barrier, validates geometry/substrate identity, invalidates pending frame leases, and quarantines failure/stale bindings; clearing fine restores ordinary render. Host still must opt in to fine collision publication with exclusive readers. Whole-body leaf rendering is correctness-first and can be costly or refused on large/odd topologies. Existing material shading is unchanged; normals may differ between leaves, and camera/picking/vegetation queries still use coarse PlanetSurface. Actual MACRO optical shader/material buckets and LumaWeave geometry publication remain pending 20I5B2b2b. No actual native draw/visual or end-to-end physics/render proof yet.
+Exact standalone region helper/test built and run on Linux Clang and GCC C++20 with -O2 warnings-as-errors and UBSan: both PASS, each 600 mixed regions, 1692484 exact source triangle comparisons and 851642 welded vertices, coverage holes/duplicates and malformed/budget refusal. Previous nested grid and cell mesh dependency hashes matched. Authored `planet_snow_leaf_publication` recording-RHI native fixture for actual upload bytes, identity reuse, failed allocation rollback, stale geometry/idle refusal and clearing. Native fixture and full engine compile, CMake/CTest, real GameView/Box3D/Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2a-2026-12-02.md`.
+
+
+### Stage 20I5B2b2b1 — physical planetary snow GI and optical proxy
+`engine/world/PlanetSnowGiPublication.h` replaces explicit existing host-owned terrain GI chunk IDs through the existing GiGeometryScene and CPU/GPU target publication API. The host supplies complete six-face region covers, ownership/no-overlap proof, frozen body-local -> GI projection, actual linear substrate albedo per triangle, and reader/target/frame proof. Uses the identical fixed physical region triangles (fine replaces coarse), caps aggregate work (default 1M triangles, max 4M, 4096 regions), rejects malformed geometry/IDs, conflicting epoch and foreign chunk identity, and stages the existing scene before target acknowledgement. Unrelated chunks retain identities; target refusal leaves the live GI scene unchanged. Frame revision changes require explicit host reprojection of unrelated sources and full probe invalidation. Dry/current snapshots rebuild existing slots rather than restoring stale baseline. Scope is fixed for adapter lifetime; host owns initial baseline and retirement. `PlanetSnowTerrainPublication::publish` adds optional GI callback receiving the same snapshot and epoch after collision/renderer. Once opted in it cannot be omitted, including melt; readers must remain excluded until global readiness (no multi-owner rollback).
+`MacroSnowOpticalWeight.h` shares the existing bounded far-opacity approximation from MACRO coating depth. Fine planet vertices carry quantized opacity in the existing color alpha byte; existing GLSL/MSL planet shading blends a linear snow tint after authored triplanar shading, only on exact fine bodies and never on ocean/ordinary terrain. No vertex/uniform size change. GI uses the mean of the three exact alpha bytes for diffuse color with the same tint and supplied substrate albedo. Planar PBR fallback reuses the helper. This is an optical proxy, NOT real MACRO grain replay or BRDF; coarse-only planetary appearance remains legacy. Exact picking/ground queries still pending. Native host must explicitly bind GI; no automatic application wiring or live probe proof. Existing `CavePlanetGiViewFrame::capture(...).projector()` can supply the actual LENS/body transform without another projection implementation.
+Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples and all 16777216 alpha triplets, monotonicity, quantization bound, mean/permutation, invalid input and dry preservation. Exact Git blobs verified. Authored native GI scene/BVH target-refusal/rebase/melt/lease fixture, recording-RHI alpha check and optional Box3D multi-owner GI acknowledgement regression, **NOT RUN**. Full engine, native CTest, actual GI/Metal/Vulkan shaders, Studio, catalog, visual/performance NOT RUN. See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2b1-2026-12-02.md`.
+## Geometry clipmap (stage 1, presentation topology)
+
+For camera-centred heightfield presentation reuse `engine/render/GeometryClipmap.h`; see `docs/terrain/geometry-clipmap.md`. Construct `GeometryClipmapTemplates(quarterCells)` once per geometry configuration and build an independent allocation-free `planGeometryClipmap(settings, cameraXcm, cameraZcm)` for each LENS observer. Consume the shared integer lattice and the selected index variant. Camera plans do not own collision, soil, cave topology or gameplay residency. Keep the existing terrain renderer enabled until a revisioned GPU height cache, draw path, height seam parity and hybrid exclusion policy are integrated. CPU CTest `geometry_clipmap` is authored but NOT RUN; there is no native GPU or visual acceptance at this stage.
+
+## Geometry clipmap height cache (stage 2)
+
+Reuse GeometryClipmapHeightPages once per world via
+`makeEarthworksClipmapHeightPages(earth)` and
+`advanceEarthworksClipmapHeights` at the committed source barrier. The epoch
+must change on any rollback/restore/base replacement. Supply gap-free
+EarthworkChange records for partial invalidation, otherwise refresh fully.
+Keep a separate GeometryClipmapHeightWindow per camera and its dedicated
+R32F array texture. Prepare with `prepareGeometryClipmapHeights`; consume
+the checked upload batch through `publishGeometryClipmapHeightTexture` only
+after actual exclusive GPU/capture access is established. Reset publication
+on replacement/failure; draw the existing terrain fallback when not ready.
+Do not block the GPU per camera move or alter ECS/collision residency.
+See docs/terrain/geometry-clipmap.md for the precise contract. CPU CTest
+`geometry_clipmap_height` authored, NOT RUN; shader draw, GPU resource
+owner, material control maps and acceptance remain pending.
+
+## Geometry clipmap GPU presentation (stage 3a)
+
+Use `GeometryClipmapGpuRenderer` from engine/render/GeometryClipmapGpuRenderer.h.
+One world/configuration owner shares immutable lattice and index buffers
+across cameras. Initialize and prepare before passes inside a recording GPU
+frame. Use a stable nonzero observer ID and the existing Earthworks page
+cache. Keep the returned immutable lease for every draw/capture; do not
+mutate or free its atlas independently. The bounded owner uses actual
+Device GPU fences plus CPU lease lifetime and the shared allocation budget.
+On a deferred or failed prepare keep the established terrain fallback.
+Never wait on the GPU per frame.
+
+`GeometryClipmapDrawData.h` defines integer X/Z rebasing and spatial
+parent-triangle morph uniforms; both colour/depth vertex paths share these.
+`GeometryClipmapRenderer3DBridge.h` submits diagnostic opaque and sun
+depth callbacks only, with the correct pass format and origin. This is not
+a production replacement: PBR/shadow receiving, other pass parity, temporal
+transitions, hybrid coverage, Caverns exclusions and native visual tests
+are still pending. Shutdown only between frames after callbacks/captures
+release their leases and GPU work completes. See docs/terrain/geometry-clipmap.md.
+Mock CTest geometry_clipmap_gpu_contract authored, NOT RUN; independent
+JS seam oracle is not actual GPU evidence.
+
+## Geometry clipmap GPU rendering (stage 3)
+
+Reuse GeometryClipmapGpuRenderer for immutable shared mesh buffers and a
+bounded pool of per-observer R32F height atlases. Call initialize/prepare at
+the graphics owner boundary in a recording frame before the pass; require
+an actual submission/completion fence. Retain the immutable view lease
+across opaque/sun depth draws, and never overwrite a leased or GPU-live
+atlas. If no lease, retain the canonical fallback. Explicit shutdown must
+succeed before Device destruction. Diagnostic Renderer3D integration uses
+submitGeometryClipmapDiagnostic, not a second scene renderer. This path
+has no production PBR/GI/RT/motion or validated capture replay yet. See
+docs/terrain/geometry-clipmap.md. The mock-RHI CTest source
+geometry_clipmap_gpu_contract is authored; native and hardware NOT RUN.
+
+## Geometry clipmap hybrid routing (stage 4)
+
+Use GeometryClipmapCoverage.h for whole-cell coverage/cost selection.
+Supply a current explicit occupancy roster, including the exterior collar
+and actual stitched visual boundary profiles. Unknown cells are not empty.
+Do not replace flat quads, authored/STRATA meshes or cave-cut surfaces inside
+the rectangle. A failed selection suppresses nothing. PreferClipmap cannot
+override geometry safety. Native drawTerraWeaveClipmapDiagnostic is opt-in
+and requires same Earthworks identity, current revisions and explicit
+exclusive diagnostic scene ownership; it preserves grass and existing
+physics/collision and does not change global replacement rosters. It cannot
+yet render arbitrary excluded holes inside rings, and production PBR,
+GI/RT/motion/capture parity and automatic roster generation are pending.
+See docs/terrain/geometry-clipmap.md. Coverage/height CTest authored, NOT RUN.
+
+## Geometry clipmap masked blocks (stage 4b)
+
+Reuse GeometryClipmapBlockTemplates and planGeometryClipmapMaskedCoverage;
+never create a competing geometry buffer per camera or tile. A mask can
+suppress only complete regular terrain cells with exact original triangle
+area and compatible exposed visual profiles. Missing/incompatible/flat/
+clipped/STRATA/authored regions retain their original owners. Masked draws
+use unmorphed heights; do not apply the full-ring spatial morph to a mask.
+drawMasked reuses the same five GPU index buffers and atlas lease, trimming
+runs with per-pass block bounds. Use extractTerraWeaveClipmapCoverage only
+with authoritative complete sparse occupancy and at the current owner
+barrier. For native diagnostic submission use
+drawTerraWeaveSparseMaskedClipmapDiagnostic or the explicit-roster variant.
+Certified Caverns groups need explicit host proof of current rims/volumes
+and pass ownership; never suppress clipped terrain. Source validation,
+C++/hardware acceptance, mismatched-boundary transition strips and
+production PBR/pass parity remain pending. See docs/terrain/geometry-clipmap.md.
+
+## Geometry clipmap seam transitions (stage 4c)
+
+For diagnostic masked terrain, opt into settings.transition.enabled and
+set maxHeightDeltaCm/maxTransitionTriangles. Reuse the actual fallback
+visual edge profiles: corrections require complete profiles, equal
+corners, bounded height differences, and exact whole-tile ownership.
+GeometryClipmapSeamTransition.h splits the affected original triangle
+edges at every target knot; corrected blocks replace rather than overlay
+the immutable ranges. Unknown or invalid profiles and budget failures
+keep fallback. The compatible masked path supports transition.morphCells
+with a smooth band pinned at every tile border and parent-lattice sample.
+If any CPU transition geometry is needed, morph is deliberately disabled
+for that mask until CPU/GPU morph parity is certified. This is spatial
+morph, not temporal camera-snap smoothing. Renderer3D submission must
+prepareMasked before suppressing terrain. Transition allocations are
+bounded, charged to the shared Device budget and guarded by fences and
+capture leases. Native and hardware acceptance NOT RUN. See
+docs/terrain/geometry-clipmap.md.
+
+## Terrain Control Map (stage 5a)
+
+Use engine/world/TerrainControlMap.h for opt-in fixed-spacing material
+authoring: stable 32-slot material palette, 32-bit words, expected-stamp
+transactions, dirty bounds and versioned snapshots. Keep soil elevation,
+collision and Caverns ownership separate. Never mip-filter packed IDs.
+TerrainControlMapRhi.h and TerrainControlAtlasPool.h provide dedicated
+linear RGBA8 nearest one-mip toroidal windows and fence/lease-safe partial
+uploads. On missing/failed publication keep an explicit material fallback.
+Resolve existing terrain-pbr assets using TerrainControlMaterial.h, not a
+second asset registry; use TerrainControlSamplingShaders.h for direct-array
+height blend/detiling and rebased gradients. Production Clipmap PBR/VT
+binding, phase table, Studio/MCP and actual persistence remain pending.
+Native terrain_control_map CTest authored, NOT RUN. See
+docs/terrain/geometry-clipmap.md.
+
+## Clipmap direct-array PBR (stage 5b)
+
+Reuse TerrainControlPbrBinding.h: prepare a current control atlas lease,
+a shared TerrainControlPhasePool, and a publication from the existing PBR
+texture asset owner (stable resolved layers, retained immutable data,
+repeat sampler certification and actual fence markUsed). Prepare the
+material lease for the same observer and integer render origin as the
+geometry. GeometryClipmapGpuRenderer::preparePbr preflights color
+variants before diagnostic callback registration/fallback suppression.
+Pass TerrainControlPbrLease to the existing whole or masked diagnostic
+bridge; depth uses the original geometry path. PBR shader source uses
+canonical GGX, Renderer3D sun shadow and scene output helpers, not a
+second lighting system. Seven texture slots, U0/U1/U2; 384x32 RGBA32F
+phase atlas with fence-safe leases. Default word outside the local
+control atlas, coarse mip fade for subpixel/large local UV. Keep legacy
+terrain default until native acceptance; VT, GI/RT/motion/spot/capture,
+asset loader, Studio/MCP and actual persistence remain pending.
+See docs/terrain/geometry-clipmap.md.
+
+## Clipmap virtual materials / feedback (stage 5c)
+
+Reuse TerrainControlVirtualBinding.h and the existing file streamers.
+The three material domains use indexed mip page tables and linear RGBA8
+repeat-gutter pages; stable palette slots independently resolve base/AO,
+normal/roughness and height logical layers or -1 direct fallback.
+Direct/Auto/Virtual mode is on TerrainControlPbrAssets. Validate actual
+Device metadata, streamer resource epochs, retained asset lifetime and
+real markUsed/canPump ownership barriers. The optional 13-slot color
+variant uses canonical VirtualTextureSampling trilinear functions.
+TerrainControlVirtualFeedbackSession uses existing depth-tested RGBA8
+feedback passes, async readback, prefetch and file-streamer pump. Pass
+TerrainControlFeedbackCapture to the current diagnostic scene bridge
+only at a pre-pass frame barrier; updateStreaming requires the shared
+stream owner mutation barrier. Feedback samples the same geometry and
+detile taps, one channel/selection per accepted capture, but does not
+replay other scene occluders. Shutdown at real completion. Far painted
+control pages, full production integration and native acceptance remain
+pending. Never filter packed material IDs as colors. See
+docs/terrain/geometry-clipmap.md.
+
+## Far categorical control pages (stage 5d)
+
+Use TerrainControlFarPages.h and TerrainControlFarPool.h for optional
+far material control residency, not ordinary filtered material VT.
+32x32 exact packed-word pages, 4x4 per level, 1..24 levels; choose a
+sufficient level count with terrainControlFarRequiredLevels for actual
+coverage. Coarse reduction counts exact original words including default
+cells; ties default then lowest original word. Never average bits.
+The local exact-resolution atlas wins, then finest covering published
+far level, then explicit default. Dirty/entering pages update under
+bounded work/upload budgets; missing history/restore/failure refreshes.
+Retain the same source/revision/observer far and near leases through
+prepareTerrainControlPbr; never use untracked handles or overwrite
+live GPU/capture resources. Direct/feedback uses far tex7, virtual color
+tex13, shared U4. Auto can retain far with direct arrays under slot
+pressure. Source scan costs and native GPU/visual acceptance remain
+unmeasured; small paint features can disappear at categorical coarse
+levels. Keep existing renderer default. See docs/terrain/geometry-clipmap.md.
+
+## Clipmap material displacement / MACRO source (stage 6a)
+
+Use TerrainControlDisplacement.h with immutable host-provided linear
+height mips of the same PBR material publication. Blend signed metric
+offsets from canonical control fields, use world UV/height blend/detile,
+fade unresolved detail with lattice spacing. Pin all ring and tile
+boundaries and near-control window edges. Pass the optional displacement
+lease to the existing GeometryClipmapGpuRenderer::prepare; it combines
+a complete canonical R32F upload, not a second authored mesh or physics
+source. Full refresh on displaced/ordinary switch; same immutable
+snapshot reuse only. All regular color/depth/feedback use the same
+atlas, spatial morph disabled, corrected transition meshes rejected,
+conservative cull expansion. Keep ordinary terrain on preflight failure.
+GeometryClipmapSurfaceSource.h visits actual selected triangles with
+current cache/lease checks and bounded work, and projects into the
+existing MACRO ScreenSurfaceVertex-compatible contract using caller
+material UVs. CPU reference is not frontmost GPU visibility. MACRO's
+canonical implementation lives on feature/macro-microgeometry-20261130;
+reuse it after integration, do not fork microgeometry or point storage.
+Native and real GPU acceptance NOT RUN. See docs/terrain/geometry-clipmap.md.
+
+## Stage 6b canonical MACRO integration
+
+Use integration/terraweave-macro-20261130 for joint terrain/MACRO work.
+Pinned parents: TerraWeave 3c8786c8 and MACRO bba31435; merge 126c8bdf.
+TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
+NormalHeightTile at asset time, never create a second normal solver or
+profile. Optional TerrainControlPbrAssets::macroPalette and per-view
+detail cap publish 32 canonical appearance records in U5. Use
+GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+for direct/VT/near/far/seam color; original depth/feedback unchanged.
+TerrainControlMacroSampling.h uses actual selected triangle references,
+canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
+normal relief, per-sample controls and mixed/detiled material inputs.
+This is an ephemeral CPU candidate, not native scene visibility.
+Never bypass SelectedOpaqueBlocker::CustomOpaque; actual complete
+custom terrain raster replay/point/analytic depth remains pending.
+No main merge, native tests and GPU acceptance NOT RUN.
+
+## Stage 6c1 — exact selected Clipmap occluder replay
+
+On the isolated TerraWeave+MACRO integration branch, use the canonical
+SelectedOpaqueCommands custom source kind and
+Renderer3D::drawCustomOpaqueReplayable. Register before the main draw
+with the MACRO tile hook already armed. Only actual indexed ranges are
+recorded; customOrdinal is a binding index, not an owner ID. Keep
+unknown custom sources and all other incomplete-scene blockers.
+GeometryClipmapMacroReplayCapture retains the exact view/mask/material
+lease and U0/U1/route, using the existing canonical replay helper to
+issue draws. U7 crop preserves clip Z/W and original shadow sampling
+coordinates. Native/base state 1, candidate state 0: terrain is an
+ordinary occluder, not an analytic MACRO hit. Never mark it eligible
+until a real same-ray relief candidate path is present. No separate
+mesh, point cloud, recull or automatic tile callback. Native/Metal
+acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
+
+## Stage 6c2a — terrain grain shader source contract
+
+Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
+and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+with the existing U5 fixed chart. Never bind an analytic replay mode
+unless the actual main native mode was selected. Per-fragment near
+single-slot, flat, neutral, non-detiled chart admission and categorical
+boundary/precision guards are mandatory. Candidate state 1 requires
+complete canonical grain hit; miss preserves ordinary depth. Baked relief,
+already displaced base and mixed controls need the canonical composite/
+residual path. Source-only staging: no production eligibility/demand
+change, no native/Metal acceptance. See stage 6c2a handoff.
+
+## Stage 6c2b — optional native grain route
+
+GeometryClipmapGpuRenderer::prepareMacroGrains publishes a frame-local
+immutable view/material/projection/fence U6 lease. Prewarm all four grain
+phases (main/native-centre/base/candidate) for each possible selected
+direct/VT and regular/seam route. The optional final draw argument is
+admitted only on the matching actual route with all phases ready.
+GeometryClipmapReplayDraw retains the actual main pipeline and grain flag;
+bindMacroReplay must use the exact matching lease/U0/U1 and distinct
+phase pipeline. Never upgrade an ordinary draw to analytic replay.
+Renderer3D enables native depth only inside the armed negotiated HDR
+opaque route with no known blocker or incompatible receiver/MRT/debug
+request. The capture submits broad near-control demand only after actual
+grain draws; existing shared tile budgets apply. No extra geometry or
+uploads. Grain-only charts with U5 appearance remain the initial scope;
+mixed/detiled/height substrate and displaced-base residual relief are
+pending. Host scratch ownership and real native acceptance NOT RUN.
+See the stage 6c2b handoff.
+
+## Stage 6c3a — canonical continuous terrain relief
+
+TerrainControlMacroRelief.h packs existing canonical NormalHeightTile
+charts into a bounded signed RG16-in-RGBA8 mip-0 array, preserving
+heterogeneous logical extents and zero padding. Existing material owner
+allocates/unpublished-upload/publishes macroRelief and retains/marks
+actual resource usage; no per-frame bake or second texture owner.
+The relief-capable U6 retains 32 canonical records; nonzero keys.w is
+one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
+GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+in canonical height traversal, using actual terrain phase UV/gradients.
+Single near non-detiled neutral-scale detailed charts only, rotation
+and mild metric slopes allowed; complete actual hits certify candidates.
+Main/native/candidate share the field; base keeps depth. Keep authored
+normal shading for continuous relief. Slot 14, 15 texture slots; 64
+grain/relief phase keys; exact original lease and pipeline in replay.
+U5 chart independent of albedo strength; optional uniform/array/warmup
+failure preserves ordinary or supported grain-only path. Continuous
+demand 2x2, grain-only up to 4x4, existing budgets. Mixed/detiled/scale,
+composite grains over height, displaced residual, importer and default
+scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
+
+## Stage 6c3b — certified combined relief
+
+Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+height array/phase table and terrainVirtualTap hash, quarter turns and
+smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
+retain fixed explicit gradients at the final hit. No averaging of
+separate depth hits. Asset upload publishes conservative periodic RG16
+partial derivative bounds (logical extents, wrap edges, rounded outward).
+Existing U6 relief grain.yz carries slopeUv and shape.w the certified
+normalized height extent. No new resource, geometry or draw-time upload.
+Host sets macroHeightBlendLinearCertified only for certified normalized
+R8/RGBA8 repeat linear/trilinear height sampling; actual max extent
+16384. Nonzero contrast on VT and missing active-slot relief are refused.
+Paint-only blend, detile, rotation and UV scale supported on qualified
+near charts. World-Y combined relief over selected plane: require
+normal.y>0.99, finite chart/boundary envelope and strict monotonicity
+rise > 1.1 * L * length(toward.xz). Bracket unique positive root,
+18 bisections, conservative farther endpoint. Unsupported/nonmonotone
+or incomplete rays keep ordinary depth. Single-chart exact quadratic
+solver and grain route remain. Base never traces; main/native/candidate
+share field/projection and certify only a complete actual hit. No
+normal slope duplication. Nonmonotone nearest-root search, VT continuity,
+composite grains, displaced residual, host/importer/scratch owner and
+real GPU acceptance remain pending. See stage 6c3b handoff.
+
+## Stage 6c4a — pinned MACRO dependency and anchored terrain composite
+
+Merge MACRO source 4fa5bd81 into isolated terrain integration (two-parent
+3d5c8081). Do not modify the source agent's branch. Terrain custom replay
+adapts to canonical automatic FP32 scratch; explicit FP16 remains,
+actual sample format retained in frame lease and verified against
+replay context. Native centre FP32, main HDR FP16. Checked native
+pipeline and draw encoding before recording. Earlier opt-in registration
+uses the same AIVERSE_MACRO_LOCAL_TILES environment flag; no separate
+scratch owner or default activation. Complete-scene blockers retained.
+
+Composite Macro3 slots reuse the canonical anchored-grain union over
+signed height substrate; stable world X/Z grain lattice separate from
+actual periodic height UV. U6 112-byte record unchanged: composite tag
+pigment.z=1, pigment.w blend extent, detail.xy logical size, detail.zw
+UV slopes; keys.w array layer. U5 retains appearance. Recover the exact
+continuous record for unsupported composite charts. Flat neutral single
+near material only for anchored grains; mixed/detiled/scaled charts
+retain existing bounded continuous field. Use the same height cap, keep
+complete substrate on bounded grain refusal, rotate mapped normal only
+on real grain hit. Existing resource/budget/ownership contracts.
+Displaced-base residual relief, general slopes, nonmonotone and VT
+contrast continuity remain pending. See stage 6c4a handoff. Native
+compile/CTest/Metal/Vulkan acceptance NOT RUN.
+
+## Stage 6c4b — exact displaced-base residual
+
+Use certifyTerrainDisplacementResidual once per immutable displacement
+asset publication. Require same explicit NormalHeight source, dimensions,
+physical amplitude and every actual level-zero red byte matching the
+canonical signed bake; retain exact asset and relief leases. Pass proof
+to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
+The existing R32F atlas optionally retains ONE extra original finest
+height slice (plan.count), charged to the same budget/fence/slot.
+No new mesh or texture slot; ordinary displaced fallback if unavailable.
+GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+height anchor and unchanged vertex/clip position. Interpolate original
+Y and grid; subtract actual displacement D and affine gradD in the
+bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
+No second full height addition. U0 mask.w=original slice, U6 pigment.z=2,
+pigment.w=strength, shape.w=pin width. Finest regular fully pinned
+same-word cell, single explicit slot/no detile, actual UV rotation and
+scale, both normals y>0.6 and finite front/monotonicity/triangle/control
+clearance guards. Up to 18 bisections, positive complete hit only;
+negative/incomplete preserves existing depth. Exact proof and atlas
+lease in all phases, base ordinary displaced depth. CPU oracle reuses
+MacroCombinedReliefRay. Both original parents merged including MACRO
+16B2 at a09fd260. Host certificate/importer, mixed/detiled/composite
+residual, arbitrary slope/multi-root, receiver parity and real GPU QA
+pending. See stage 6c4b handoff.
+
+## Stage 6c5a — stable grain identity and local pigment
+
+Use splitTerrainMacroGrainAxis for integer-cm chart delta divided by
+the exact binary32 cell width; mathematical floor modulo 2^32 and
+local phase [0,1) in cell units. Do not reconstruct a large global
+float grain coordinate. U6 terrain-only prefix remains 3584 bytes,
+append 32 x 16-byte chart records at offset 3584 (total 4096 bytes).
+Pack actual origin for grain-only and promoted composite slots.
+Use geometryClipmapMacroDetailShaderSource as the final analytical
+terrain shader builder; lower-level builders are staging sources.
+Canonical grain body uses local lattice and unsigned origin+local
+cell for hashing, unchanged height anchor and geometry. Preserve
+actual immutable U6 in all phases and refuse collapsed local
+position offsets. Reuse macroGrainAlbedo on actual complete grain
+hits in Main/Candidate with existing chart-colour and raw PBR base
+before chart refinement. U5 owns appearance controls, U6 owns actual
+grain seed/cell/local metric/footprint. No double chart refinement
+or new pigment algorithm; general model MACRO ABI unchanged.
+Coarse U5 chart precision fade, mixed/steep composite limitations
+and camera-local raster/depth precision remain. Canonical hash
+period is 2^32 cells. Isolated split C++20 and source checks PASS;
+full native/Metal acceptance NOT RUN. See stage 6c5a handoff.
+
+## Stage 6c5b — bounded nonmonotone and exact mixed residual
+
+Retain the strict monotone path. MacroBoundedReliefSearch and its shared
+GLSL/MSL helper traverse a complete certified positive-ray envelope
+right-first, with endpoint Lipschitz exclusion, 24 pending intervals
+and 128 visits. Require a positive witness and bounded rightmost root
+envelope; clipped, invalid or incomplete results keep ordinary depth.
+A negative initial residual is not a miss for a nonmonotone field.
+
+For the displaced residual, require both participating explicit-height
+slots to certify the actual level-zero red bytes and physical amplitude.
+Reconstruct UNORM8 from normalized RG16 before periodic bilinear
+filtering; certificate requires at most one RG16 code error per texel
+so existing two-code slope headroom covers recovered edges. Reuse
+canonical four detile taps, rotation/scale and height-contrast blend.
+Subtract the actual interpolated displacement and affine gradient,
+never add full displacement again. Preserve exact original slice,
+proof/lease, finest regular pinned same-word triangle, control clearance,
+native/replay and base depth rules. No new resource or ABI.
+Direct combined height contrast retains its existing source certificate;
+VT combined height contrast, arbitrary slopes, residual composite grains,
+automatic importer/proof publication and full GPU acceptance pending.
+Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
+(88549 hit, 9208 miss, 2243 safe incomplete). Canonical source adapter
+checks and 3840 binary32 red-recovery cases PASS. Repository native
+CTest, shaders, hardware, visual/performance and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
+
+## Stage 6c6a — imported terrain MACRO asset publication
+
+Use TerrainControlMacroAssetImport.h at the asset/worker barrier:
+buildTerrainMacroImport consumes the exact immutable original PBR
+publication, terrain palette and decoded source records tied to that
+generation and its resolved layers. Preserve authored metric; require
+actual explicit height source match, canonical linear normal pixels,
+complete certified red mip chain for displacement. Canonical normal/
+height bake and padded relief budget; per-slot refusal retains other
+materials and ordinary PBR. Never infer displacement strength.
+
+At render-owner asset commit, publishTerrainMacroAssets validates
+live array dimensions/layers/mips/format and exact plan/source evidence.
+TerrainMacroReliefPool owns only optional signed relief arrays under
+the shared Device ledger; reuse exact immutable palette, evict only
+completed/unretained slots, quarantine failed partial transfers.
+Compose original asset markUsed with exact relief fence, retain original
+base/VT owners. Rebind displacement to the enriched publication and
+certify residual source once at commit. Keep asset lease; never rebake,
+upload signed array or scan proof per frame. Explicit pool shutdown
+after all view/material leases and GPU work are released.
+
+prepareGeometryClipmapImportedView consumes the asset publication and
+existing atlas/phase owners, prepares optional displacement/canonical
+geometry and reuses an exact unchanged previous view. Optional failure
+keeps ordinary geometry when healthy. drawTerraWeaveImportedClipmapDiagnostic
+delegates to the existing sparse masked ownership barrier, not default
+production activation. Actual host decoded-source loader and production
+switch, VT continuity and receiver/pass parity remain pending.
+Exact isolated C++20 pool/validator bodies with test doubles:
+46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
+contract checks PASS. Repository/native GPU and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
+
+## Stage 6c6b — stable MACRO height source with VT color/normal
+
+VT gutters alone do not certify a continuous streamed height field:
+different resident mips/parent fallback may disagree across pages.
+TerrainControlPbrAssets::macroStableDirectHeightMask is an immutable
+per-slot policy (default zero for legacy materials). Apply only with
+the actual owner's linear/repeat certificate and normalized live
+R8/RGBA8 direct array extent <=16384. Reuse shared
+terrainControlMacroBlendExtent for the existing U6 slope contract.
+Imported MACRO plans default stableHeightBlend=true, can opt out;
+choose planned relief slots independent of optional allocation success
+or view detail cap. Original asset mappings are not mutated.
+Use existing U3 height layer -1; keep color/normal VT bindings, U3
+640 bytes and U6 4096 bytes. No extra texture, resource or owner.
+Combined nonzero height contrast reads both ACTUAL direct height
+sentinels from the bound U3 (direct shader uses true); require both
+slope certificates. Naturally direct VT height also works. Retain
+same tex5 explicit gradients at the final hit. Actual virtual height
+fields remain refused for contrast rays until continuity is proven.
+Guarantee concerns residency independence at fixed UV/gradients,
+not invariant mip choice across cameras or raster sampling rates.
+Feedback session identity includes exact logical routes and stable
+mask; retire stale session before changing routes. Skip inactive
+channels in canonical 48-entry cycle without dropping active
+overlay/tap/mip selections or advancing on refused capture.
+Exact isolated C++20 routing/metadata and scheduler tests PASS:
+10000 masks, 11560000 slot pairs, 60000 identities, 46092 metadata,
+1152 schedule cases and 336 cycles. All 32 final relief source
+variants PASS. Full native/visual/performance/catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
+
+
+## Stage 6c7a — explicit material/surface receiver diagnostic
+
+Use GeometryClipmapGpuRenderer::prepareReceivers before suppressing terrain
+tiles. GeometryClipmapReceiverShaders.h derives ordinary linear dielectric
+base/metallic and signed world normal/roughness RGBA16F outputs from the exact
+PBR material prefix and vertex source. Same mask/seam ranges and displacement
+atlas; no additional geometry or target owner. Existing Renderer3D custom
+receiver callbacks are opt-in. Admit explicit Virtual or immutable direct
+routes; refuse Auto with a VT lease, pending pipelines or incompatible post
+pass scope. Set opaqueSunAndReceiversOnly and receiverPost only when the host
+certifies the actual post object and absence of other required passes. Native
+analytical MACRO depth is excluded. No production activation; full repository,
+native GPU and catalog QA NOT RUN. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md`.
+
+
+## Stage 6c7b — checked spot caster and planar mirror colour
+
+Explicit auxiliary-only diagnostic scope adds the existing spot depth and
+planar mirror colour callbacks. Same immutable terrain window/mask and
+materials, pass-specific matrices, checked encoding on Metal/Vulkan, no
+second geometry/target owner. Spot failure disables that shadow for the
+frame; mirror failure suppresses its publication. No local-light receiver,
+water/probe/RT/motion or analytical fragment-depth parity. Host certifies
+exact post and scene scope. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7b.md`; full native QA NOT RUN.
+
+
+## Stage 6c7c — static terrain camera reprojection
+
+Use the explicit opaqueSunAndStaticTemporalOnly diagnostic scope with the
+exact canonical HDR PRISMA post owner. Checked ordinary direct PBR geometry
+uses existing scene-depth camera motion. Exact weak resource identities and
+bounded CPU mask/coverage/origin words reset only the affected viewport on
+changes, incomplete encoding or departure. Rebuilt equal masks are stable;
+ring snap, rebase or height/material change conservatively reseed history.
+No strong previous GPU lease, no new velocity texture, no fake motion.
+VT, external temporal owners, analytic depth and other passes are excluded.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7c.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7d — ordinary terrain local-light receiving
+
+Use explicit opaqueSunAndLocalLightsOnly with compatible canonical PRISMA
+or no post, optional existing spot caster and planar mirror. The existing
+LightSystem supplies current-view light map/static grid and exact LightU
+(1328 bytes); U6 and texture 7/8 or 13/14 are reserved for this ordinary PBR
+route. All 16 source variants preserve direct/VT/far/MACRO appearance,
+regular/seam geometry and normal sampling. Diffuse/specular, cloud shadows
+and existing ambient visibility evaluate before fog; spot receiving is the
+canonical projected light map, not a new exact dynamic shadow implementation.
+Checked preflight refuses unstable Auto VT and unsupported resource capacity.
+No independent Luma/temporal/RT owner or analytic MACRO replay is admitted.
+No extra geometry or light-map owner, no production default change.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7d.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7e — checked LumaWeave HDR receiver group
+
+Use explicit opaqueSunAndLumaReceiversOnly with receiverPost and the actual
+published lumaOccluderRevision. The host certifies the matching terrain
+occluder BVH, begins the nonzero view token and publishes Luma inputs before
+terrain submission. Fixed High/Ultra/Exact PBR tier; no legacy point/spot
+lights or static grid. Checked colour, material and surface share the exact
+ordinary lattice/seam/material route; all three must succeed for Luma
+composition. Refuse missing targets, wrong view/post, stale revision, diffuse
+substitution and prior output. Strict Luma history is invalidated every
+frame and on departure (pending fences remain owned). No analytic-depth,
+indirect GI, automatic BVH generation or production activation.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7e.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7f — bounded Clipmap visibility BVH extraction
+
+Use extractGeometryClipmapMaskedOccluders with the exact current height cache,
+masked plan and presentation origin. It extracts every selected regular block
+and replacement seam (including off-camera casters), with exact tile-area
+and count checks. Displaced R32F heights use the existing immutable physical
+offset array; undisplaced nonzero spatial morph is refused until native
+precision parity is proven. Build the combined visibility-only packet with
+buildGeometryClipmapLumaOccluders, supplying a complete host-certified remaining
+scene roster, tagged fallback heightfield tiles and the same origin. Only
+suppressed fallback heightfield casters are removed; protected and other
+casters must remain. The existing 8192-triangle Luma BVH limit applies to
+the entire packet; no partial success or new GPU geometry owner.
+Publish a fresh nonzero monotonically increasing geometry revision with
+LumaWeavePostProcess::publishFreshCheckedGeometry after beginView and source
+publication, then use the exact same mask in the checked receiver route.
+A freshly published replacement BVH is permanently checked-only until a
+newer ordinary BVH is successfully published. Failed registration, missing
+receiver completion or departure suppress Luma composition; the host can
+restore fallback lighting by publishing a newer matching fallback BVH. No automatic host transaction, indirect albedo,
+whole-ring extraction, hardware RT or production activation yet.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7f.md; repository CTest/native QA NOT RUN.
+
+## Stage 6c7g — masked-route Luma BVH transaction
+
+For automatic BVH publication within the explicit diagnostic route, use
+`scope.opaqueSunAndLumaReceiversOnly`, the exact `scope.receiverPost`, a fresh
+`scope.lumaOccluderRevision` and `scope.automaticLuma` containing the typed
+Luma post, the actual prepared height pages, complete scene caster roster,
+explicit scene token and triangle cap. Begin the Luma view, publish sources
+and settle earlier GPU work first. The same sparse/masked/imported helper
+now plans coverage, checks terrain suppression, prewarms actual draw resources,
+builds/publishes the bounded caster BVH from that exact immutable mask, checks
+the published revision again, registers checked receiver draws, and only then
+suppresses fallback ground. No second plan, callback-owned roster or terrain
+owner. Failed publication keeps fallback; after publication any later refusal
+withholds Luma using the existing checked-only protection. Restore a fresh
+matching ordinary BVH before ordinary Luma lighting. Legacy manual publication
+remains unchanged; whole-ring automatic publication is refused. Host completeness,
+8192-triangle cap, nonzero undisplaced morph, native acceptance, analytic
+MACRO, indirect GI, paged BVH and production default routing remain unresolved.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7g.md`.
+
+## Stage 6c7h1 — expanded paged Luma caster packet
+
+An explicit host-owned GiGpuPagedCasterPacket in scope.automaticLuma.paged
+allows a live triangle cap up to 65536 (set maxTriangles explicitly).
+The legacy flat route and other GI consumers retain 8192; individual BLAS
+are still bounded by 8192. The actual selected mask plus filtered scene
+caster stream is divided into stable ordered 2048-triangle CPU pages.
+Unchanged exact input pages share their source/BLAS and arena addresses;
+no hash certificate. Changed pages are prepared transactionally using the
+existing GiGpuChunkBvhCache/GiGpuPagedBvhArena, validated, and committed only
+after the existing Luma producer accepts the complete GPU upload. Refusal
+keeps the previous CPU cache and Luma checked ownership. No shader ABI change.
+This is a larger bounded paged CPU packet, NOT GPU sparse uploads or unlimited
+world streaming: Luma still uploads complete buffers and native timing is
+unverified. WorldScene automatic caster extraction and ownership certification
+remain separate work. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h1.md.
+
+## Stage 6c7h2 — actual WorldScene and fallback caster source
+
+Opt in to retained CPU geometry before streaming: WorldScene manifest
+`retainLumaCasterGeometry: true`, TerrainMutationCoordinator
+`setLumaCasterGeometryRetention(true)` before any resident publication.
+Use the existing model upload geometry-retention path (no new terrain mesh,
+opaque decoded textures still release). Disable Renderer3D model LOD for
+this exact rigid base-model diagnostic. Bind
+`scope.automaticLuma->additionalCasters = makeTerraWeaveWorldLumaCasterSource(...)`
+from TerraWeaveLumaWorldCasters.h. It enumerates the real resident WorldScene
+models and current visual runtime fallback models, not collision proxies;
+uses the exact draw transform/origin, requires the authored-ground suppression
+roster to match runtime replacements, and skips the actual masked fallback
+tiles before packing. Fixed duplicate-ground detection now uses the real
+terrain-model presence even without forest/Horizon. The host-provided caster
+roster must exclude these automatically collected owners and still cover all
+other casters (vegetation, buildings, caves, dynamic ECS etc.). Both rosters
+charge the same bounded budget. Unsupported skin/morph/alpha/graph/MACRO depth,
+missing CPU geometry, mismatched origin or owner selection refuse publication.
+Opt-in only; CPU retention and collection cost must be measured, native GPU
+acceptance not run. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h2.md.
+
+## Stage 6c7i1 — transactional sparse GPU caster upload
+
+The explicit expanded paged Luma route now uses LumaWeavePagedGeometryUpload:
+two grow-only, bounded storage-buffer pairs owned by the existing producer,
+per-slot real submission fences, exact byte comparisons, and the canonical
+GiGpuSparsePatch planner. An identical active packet writes zero bytes. A
+changed packet writes only differing ranges relative to the fenced inactive
+slot; cold/growing/dirty slots or fragmented deltas use full active-range
+copies. Checked storage uploads must all succeed before switching the active
+pair; a failed prefix dirties/quarantines only the inactive slot. Both compute
+bindings use the accepted pair. No shader ABI change. Legacy flat uploads are
+unchanged. This trades an additional bounded replica (up to approximately
+20.4 MiB total expanded buffer capacity, plus the small legacy pair) for
+transactional safety; the CPU comparison and slot warmup cost remain. See
+`docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i1.md`.
+
+## Stage 6c7i2 — exact selected portable STRATA caster source
+
+GeometryScene can explicitly retain original CPU model data using
+`retainLumaCasterGeometry: true` before load. For this diagnostic, use
+`setRuntimeOptions(false,false,false,cache)`, disable Renderer3D model LOD,
+and use fully resident portable STRATA (no streamed/disk/compacted index
+route or GPU-only selection). The retained path keeps contiguous merge but
+turns off compacted index submission; the old default is unchanged.
+`GeometryScene::drawWithLumaRigidCasters` registers its normal draw exactly
+once and atomically appends the complete ordinary/portable rigid caster
+roster. Call before terrain publication; pass the resulting roster as part
+of the other Luma casters only if collection succeeded. Actual final alias
+index ranges, including merged clusters and shared alias reuse, resolve
+against the exact retained source indices/vertices; no re-selection or
+LOD0 substitution. False means no new caster roster, but draw is already
+registered; do not draw a second time. Partial/streamed/compacted/GPU-only
+STRATA and missing retained source fail closed. No new GPU owner.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i2.md`.
+
+## Stage 6c7j1 — selected streamed/compacted STRATA caster capture
+
+An optional bounded PortableCpuIndexCapture on prepareModel copies the actual
+selected CPU index ranges at the same alias preparation barrier. It maps
+streamed GPU page spans back to the selected source cluster, supports merged
+ranges, and reads compacted bytes from the existing compressed index store.
+Compacted capture verifies reuse by exact gathered bytes, not only a hash;
+streamed archive reads are compared with retained CPU data when present.
+Disk-streamed capture still requires retained CPU indices; no blocking IO or
+readback. Receipts match alias, transform, buffer identities, source revision
+and preparation/residency epoch. GeometryScene uses the actual per-instance
+alias for capture (no hash-only shared-alias reuse) and keeps compacted STRATA
+available. Budget or missing source invalidates the capture, not the normal
+draw. GPU-only selection, partial sources, and arbitrary dynamic draws remain
+outside this route. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j1.md.
+
+## Stage 6c7j2 — dynamic rigid ModelDraw / ECS caster capture
+
+Use LumaModelDrawCasterSource.h captureLumaRigidModelDraws to wrap the actual
+submission of additional rigid model owners before the masked terrain
+publication. It chains/restores the existing Renderer3D ModelPacketTap and
+copies current posed rigid node and instance transforms, live material
+selection, material/node filters and view-layer admission synchronously.
+EcsLumaModelRender.h exposes drawEcsStaticModelsWithLumaCasters using the
+existing universal hierarchy-derived ECS ModelDraw path. Retain the source
+CPU geometry before upload. The host must not duplicate owners already in
+WorldScene/terrain/GeometryScene rosters, and must certify the combined
+caster domain. Collection refusal leaves the output unchanged, but ordinary
+submission already happened exactly once. Auto LOD with a live chain,
+GPU-selected indices, vertex overrides, skin/morph, nonordinary coverage
+and unsupported material techniques still refuse. No new ECS component or
+GPU mesh; GPU-driven selection remains a separate publication problem.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j2.md.
+
+## Stage 6c7k1 — retained CPU pose casters (skin + morph)
+
+`captureLumaModelDraws` / `appendLumaModelDrawCasters` extend the existing
+synchronous ModelDraw source to retained current CPU node matrices and
+morph weights. Shared ModelCpuPosePrimitive implements sparse morph before
+normalized skin rows and instance transform, using the same joint matrix
+operation as Animation::paletteMatrices and the offline GI model source.
+Active morphs require matching uploaded texture identity/range and retained
+position deltas, including exact index-only aliases. Invalid palette, pose,
+weight, range or missing retained data refuses the entire caster append.
+The original strict rigid API is unchanged. No new GPU mesh or ECS state.
+GPU-only vertex overrides, baked-only poses and GPU-authored selection still
+refuse; automatic LOD chains still require an actual selected range. CPU
+shader-equivalent math is not evidence of native bit/pixel parity. See
+`docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k1.md`.
+
+## Stage 6c7k2 — GPU-only rigid override caster candidate
+
+GiGpuCasterRefitTopology / GiGpuCasterRefitMetal provide a bounded native
+candidate builder using the exact current ModelDraw vertexOverride and source
+index buffer (dedicated Metal rigid draws). A CPU prefix of ordinary/terrain
+triangles can share the same 64B triangle and 48B node ABI. Compute expands
+actual 60B vertex positions, records invalid index/nonfinite GPU data in a
+status word, and refits deterministic fixed topology bottom-up via separate
+ordered encoders. Caller supplies fenced inactive storage and pipeline handles;
+no extra GPU geometry owner or readback. The receipt certifies encoding only,
+NOT execution or status=0. This candidate is not yet a checked Luma publication:
+the status-aware live consumer and native Metal evidence are still required.
+GPU-only skinning/baked deformation, Vulkan and frustum-culled GPU STRATA
+commands remain unintegrated. The main-view GPU STRATA cut alone is not a
+complete offscreen shadow caster roster. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k2.md.
+
+
+## Stage 6c7k3 — checked same-submission GPU caster publication
+
+Metal-only explicit checked receiver route: supply disjoint, complete,
+already rebased GPU override ranges in GeometryClipmapLumaPublicationRequest
+(gpuCasters, gpuCastersDisjoint). Reserve their triangles from the SAME
+whole-scene budget; no CPU paged cache simultaneously. The existing Luma
+two-slot owner provides inactive triangle/node/status buffers, preserves
+the active packet on refusal, fences failed writes and invalidates the CPU
+sparse mirror. Source streams must remain immutable through submission.
+Expansion sets an error bit; root refit sets the complete bit. The separate
+PBR shader variant checks the exact complete word before any BVH ray read
+and emits zero RGBA on invalid/partial status. No diffuse substitution or
+temporal/confirmed-history reuse. Frame/fence/scene/revision must match the
+publication. Same-frame composition is GPU-gated; the CPU records
+gpuCasterCompositionEncoded separately from composited success. Optional
+asynchronous four-byte status readback reports completion/status, with
+unknown status on readback refusal; a fence alone is NOT geometry success.
+No GPU mesh owner, vertex/index readback, production activation, Vulkan,
+GPU-only skin/STRATA selection, analytical MACRO or indirect GI parity.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k3.md; repository build, CTest and native Metal NOT RUN.
+
+
+## Stage 6c7k4a — GPU complete STRATA caster frontier
+Explicit Metal-only one-rigid-primitive diagnostic. The existing GPU selector
+disables frustum culling and temporal hysteresis, uses checked transfers and
+dedicated fenced range/counter/prefix slots. Actual staged metadata identity,
+shared pooled VB/IB, primitive range, source revisions, current scene and GPU
+fence are checked. The GPU scan refuses invalid/overflow/mismatched ranges and
+reserves no more than the caller's fixed triangle budget. Parallel expansion
+reads actual pooled indices and positions with the original baseVertex,
+validates indices and finite positions, initializes all reserved slots (unused
+slots are degenerate padding), and ORs the shared error word. No CPU selection
+or vertex/index readback; no duplicate GPU mesh. This stage encodes a candidate
+only; it does not mark status complete, refit or publish the STRATA ranges
+inside live Luma. Next stage must combine exact CPU/override/STRATA reserves
+and fence-owned status in the existing Luma producer. Off-camera per-primitive
+coverage, not certified whole-scene ownership or main-raster LOD equality.
+No Vulkan/native parity, skin, indirect GI or production activation.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4a.md; CTest/native QA NOT RUN.
+
+
+## Stage 6c7k4b — combined checked GPU caster BVH
+The STRATA complete-frontier receipt exports a generic GiGpuClusterCasterBatch
+with the same current selection buffers, source/owner/frame/fence/scene/revision
+validation and reserved triangle count. Luma has no direct STRATA link
+dependency. The explicit checked masked request accepts gpuClusters alongside
+gpuCasters and the real CPU terrain/other caster prefix. All reserves share
+one bounded 65536-triangle capacity; duplicate selection receipts, cross-source
+scratch/destination aliases and stale source publications refuse before writes.
+The existing two Luma slots and producer-owned fixed scan/expand/refit pipelines
+encode one status reset, CPU prefix, all override and cluster expansions, then
+one bottom-up refit; only the last root writes the complete bit. GPU-only
+empty subtrees (coincident/degenerate padding) use inverted bounds and the
+shared Metal ray query skips them, preventing world-origin box inflation.
+The same status-gated PBR and no-history rules from 6c7k3 apply. No CPU selected
+index readback, extra mesh or GPU BVH owner. Host must provide the complete,
+disjoint, rebased roster, exact source generations and reserve limits.
+No automatic whole-scene enumeration, GPU skin, streamed GPU STRATA residency,
+Vulkan, analytic MACRO, indirect GI or native parity yet.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4b.md; CTest/native QA NOT RUN.
+
+
+## Stage 6c7k5a — checked RtDeform software visibility caster adapter
+Explicit Metal-only RtDeformPurpose::CheckedVisibility does not require hardware
+RT. Same deformation kernel (morph first, then skin or baked rows); CPU checks
+all parameter/texture/source spans, Metal validates per-vertex palette slots
+and final positions and ORs the shared candidate error word. One grow-only
+model-relative scratch pose in the existing RtDeform owner, consumed immediately
+by the existing indexed GPU triangle expansion. Dedicated ModelDraw sources,
+including VIVID override plus skin, capture current actual pose, material/filter
+and index inputs, with exact frame/fence/scene/revision admission. No CPU vertex
+readback, new animation kernel, LOD re-selection or second mesh. This stage is
+standalone: host supplies the private inactive candidate status/triangle
+buffers and explicit idle lifetime; it does not mark the candidate complete or
+publish into Luma. Next stage wires these primitive batches into the existing
+mixed BVH publication/refit. Automatic LOD, pooled posed sources, unsupported
+materials, concurrent hardware RT, Vulkan, native parity and production remain
+unadmitted. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5a.md; build/CTest/native GPU NOT RUN.
+
+
+## Stage 6c7k5b — mixed checked deformed caster publication
+The RtDeform source adapter exports a sealed GiGpuDeformedCasterBatch, with
+immutable actual draw inputs, capture identity, exact device/frame/fence/
+scene/revision and source generation checks. Borrow one explicit checked
+RtDeform owner for the entire candidate; its scratch and parameter buffers
+are checked against every source and inactive BVH destination. The mixed
+packet accepts CPU prefix, override, cluster and deformed casters in one
+65536-triangle budget, with at most 1024 posed primitives and 1048576
+dispatched posed vertices per packet. Duplicate copied captures and multiple
+deformation owners refuse. Deform -> immediate indexed expansion repeats
+before the one shared root refit and status-gated PBR pass. No vertex/index
+readback, new mesh, second animation kernel or hard RtDeform link dependency
+in header-only Luma users. Optional captureLumaRtDeformCasters wraps the
+explicit disjoint ModelDraw owners once. Host must keep source/owner resources
+alive and release RtDeform only after actual GPU completion. No automatic
+whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,
+analytic MACRO, indirect GI or production switch. Native QA pending.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5b.md.
+
+
+## Stage 6c7k6a — Vulkan pooled STRATA GPU caster path
+Explicit checked Metal/Vulkan cluster frontier and existing mixed BVH owner.
+Vulkan uses a four-buffer no-frustum/no-history/no-indirect specialization
+of the existing STRATA traversal, then six-buffer scan/expand and shared
+logical BVH topology refit. Requires six storage descriptors, 128-byte
+push constants, checked storage transfers and existing pooled geometry.
+No extra vertex/index owner or geometry readback. The Vulkan PBR layout
+retains four storage buffers: after root refit, ordered checked GPU copy
+mirrors the status word into meta.x of one reserved physical tail node;
+logical node count excludes this record. The PBR variant accepts only the
+exact complete word before any ray read, rejects inverted empty subtrees
+and keeps prior history disabled. Failed status copy/encode quarantines
+the inactive slot. Dedicated override and deformed ranges remain refused
+on Vulkan (current raster/storage contracts differ). No automatic scene
+enumeration, production activation or native parity claim. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6a.md.
+
+
+## Stage 6c7k6b — Vulkan checked dedicated software-deformed casters
+Vulkan can explicitly bind immutable Vertex/Index/Storage sources through
+the readonly geometry descriptor path (trusted readonly shader declaration,
+not an arbitrary writable storage binding), with storage usage and actual
+maxStorageBufferRange checks. Existing setComputeBuffer still refuses
+dedicated geometry. The RtDeform GLSL specialization removes the hardware RT
+buffer-address extension/lookup, uses existing four TextureResources
+buffers (pose, params, original source, status), and validates GPU joint
+slots before reads and final positions. The same indexed expansion GLSL
+reads the original IB and the existing reusable scratch pose, then uses
+the existing mixed BVH, status-tail copy, PBR gate and GPU fence. Actual
+dedicated raster skin, morph, baked and copy-mode primitives are admitted;
+raw Vulkan ModelDraw.vertexOverride (including VIVID) remains refused
+because Renderer3D rejects that route. No new mesh, CPU geometry readback,
+hardware RT requirement or descriptor ABI. Pooled posed/automatic LOD,
+whole-scene enumeration and native parity remain unverified. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6b.md.
+
+
+## Stage 6c7k6c — Vulkan dedicated GPU vertex override and VIVID
+The same explicit modelVertexOverrideGpuReady gate now controls Renderer3D,
+the raw indexed caster adapter, the RtDeform adapter and VIVID attachment.
+Vulkan checks an immutable Storage vertex stream (existing vertex+storage
+usage), typed original Index/Storage source, model-relative extents, same
+device/submission and actual buffer sizes. Static/baked/pooled/independent
+GPU indexed overrides remain refused. Existing raster uses the same override
+handle for model passes, no new geometry owner or pose stream duplication.
+VIVID uses the original CSR morph and 60B packing GLSL bodies with a Vulkan
+push-constant specialization; immutable checked Vulkan weights and checked
+dispatches do not mark a refused output fresh. Per-actor outputs, sharing
+and current-frame attachment remain unchanged. Opt-in writesVertexInput
+barrier orders previous graphics vertex/index reads before a reused stream
+is overwritten. Raw override and skin-after-override now enter the same
+Vulkan checked BVH and status-gated Luma. No automatic scene enumeration,
+pooled deformed streams, unsupported materials, native pixel/shadow parity
+or production activation. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6c.md.
+
+
+## Stage 6c7k7a — automatic disjoint ModelDraw caster routing
+Frame-scoped LumaMixedCasterRoster consumes the real pre-cull ModelDraw
+tap once, chooses exactly one retained CPU / raw GPU override / checked
+RtDeform source route, and never retries a refused GPU input as bind pose.
+One global bounded triangle/work budget; exact Model::order, view policy,
+frame/fence/scene/revision, origin and owner admission. Existing taps
+remain chained and raster still submits on refusal. Explicit complete CPU
+and STRATA cluster owner appenders preserve terrain fallback tags and
+reject duplicate cluster selection receipts. Sealing still requires host
+certification of complete disjoint external owners. The optional checked
+mask request binds the sealed spans and verifies source identity and
+current submission before publication. No independent scene traversal or
+GPU BVH owner. GeometryScene's actual GPU-selected route, world owner
+enumeration, non-ModelDraw casters and production activation remain next
+steps. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k7a.md; native tests NOT RUN.
+
+### Stage 6c7k7b — explicit GeometryScene mixed owner
+
+`GeometryScene::drawWithLumaMixedCasters(renderer, roster, origin)` captures the actual once-submitted, visible-layer rigid and selected portable/streamed/compacted STRATA sources. The scene must retain CPU caster geometry, with automatic model LOD, HLOD, legacy geometry substitution, surface proxies and inset disabled. Partial material sources refuse. GPU-indexed Vulkan raster selections enqueue exact accepted source/primitive/world/instance descriptors; after ordinary scene submission, the existing STRATA selector dispatches complete off-camera caster frontiers (no frustum or temporal selection), conservatively reserving all logical archived triangles. The roster charges CPU, GPU and other owners together and rejects duplicate named owners, stale policy/origin, unsupported data or incomplete preparation. Scene/model/selector resources must stay alive and immutable through checked publication and submitted GPU work. An exhausted shared selector or reserve refuses publication; it is not a new raster fallback. The path is diagnostic/explicit, not a production switch; later draws/views sharing selector slots need budget validation. WorldScene/TerraWeave masked owner integration and whole-world/native acceptance remain pending.
+
+### Stage 6c7k7c — WorldScene and mask-bound terrain owner
+
+Call `drawTerraWeaveWorldWithLumaMixedCasters(world, terrain, renderer, originCell, originCellSize, roster, otherOwnersComplete, allowCertifiedSurfaceGroup)` instead of ordinary `WorldScene::draw` for this explicit route. Actual authored chunk ModelDraws enter the roster during their normal submission; no duplicate world enumeration. The world replacement cells must exactly match the runtime residents. A single named, borrowed masked CPU owner is registered before `seal(true)`; the host separately certifies all vegetation/Horizon, grass, water, Caverns, buildings, and other custom/dynamic providers. Do not wrap the same world draw in the generic tap or mix legacy `additionalCasters` with a sealed mixed roster. Bind the roster to the existing masked Luma request; after actual mask certification, only unsuppressed current visual patch triangles are collected through the same filter as fallback rendering, with tags only for replaceable regular heightfields. Both the original roster remaining budget and the actual mask residual budget apply; sealed spans remain immutable. Current scene/renderer, rebase, soil/surface epoch and visual publication identity (including adaptive same-soil changes), authored residency/replacement generation and exact cell roster are rechecked. Refusal preserves ordinary raster submission and blocks incomplete Luma publication. No new scene/BVH owner, no production activation; full host integration and native verification remain pending.
+
+### Stage 6c7k7d1 — explicit mixed scene host transaction
+
+`engine/world/TerraWeaveMixedLumaScene.h` exposes
+`drawTerraWeaveMixedLumaScene` as a synchronous opt-in replacement for the
+normal world, GeometryScene, external owner and runtime terrain submissions.
+Pass the existing active renderer/post, prepared sparse clipmap view, pages,
+exact world cell origin, scene/revision, one triangle budget and immutable
+named owners. Each owner selects ModelDraw capture, an explicit receipt
+append, or certified non-caster. `makeEcsStaticModelLumaOwner` borrows the
+existing universal ECS presentation traversal and uses the transaction
+rebase. The named plan is bounded (64 owners including world/terrain/
+optional GeometryScene) and rejects malformed/duplicate identities before
+any draw; submitted=false means the caller may use its normal route.
+Valid plans submit each ordinary owner once even on diagnostic refusal.
+The mandatory pure host certificate covers embedded/absent providers,
+GeometryScene lifetime and complete disjoint source coverage; each named
+owner also supplies a current-generation proof. The roster rechecks it at
+seal, bind and publication (including after mask collection). The same
+existing sparse masked bridge alone publishes/registers/suppresses terrain.
+False rosterBound or terrain Fallback is not a GPU execution result;
+rosterBound only reports CPU binding. No extra scene, traversal, mesh, BVH
+or implicit production activation. Other vegetation/Horizon, Caverns,
+grass, water, building and custom casters still need real disjoint receipts
+or valid non-caster proof; no automatic whole-world parity. Real combined
+portable/GPU GeometryScene, ECS/WorldScene/terrain and cross-view selector
+acceptance remains pending. Build, CTest, catalog and native QA NOT RUN.
+
+### Stage 6c7k7d2a — native mixed-scene integration fixture and preflight
+
+The explicit host now refuses diagnostic collection before consuming shared
+selector/caster work if the active post cannot publish the fresh exact
+revision, the real height owner or stamp differs, or the prepared stable PBR
+material does not match the same observer/rebase. Ordinary draw submission
+is preserved. Existing publication-time gates remain authoritative.
+
+Added the opt-in driver-backed CTest
+`terraweave_mixed_luma_scene_vulkan` (Vulkan + STRATA build). It loads two
+real hashed WorldScene chunks, two real prepared STRATA instances including
+one outside the camera, a hierarchy-derived ECS model, and two resident
+runtime terrain patches, with a nonzero common rebase. Separate portable
+and GPU STRATA configurations exercise the actual mixed host, exact mask,
+checked HDR receiver passes and native Luma completion. Rejected proof,
+mid-submission stale owner, insufficient shared budget and insufficient
+mask residual cases assert once-only ordinary submission; the later-view
+stress uses the existing GeometryScene selector in the same RHI frame.
+The test-only parity gate is not a production certificate. Use
+`--require-device` for a no-skip native acceptance run. This source is
+authored, NOT compiled or executed here. No pixel parity, real LENS
+scheduler integration, Metal execution, or native acceptance claim.
+
+### Stage 6c7k7d2b — checked view demand and early refusal
+
+The mixed host declares an explicit checked-only Luma demand before capture.
+Even if the mask, owner proof, budget or GPU preflight refuses before a new
+BVH is published, the current view cannot composite an old ordinary BVH
+or confirmed direct history. A demand is exact to the requested geometry
+revision, idempotent for the same revision, sticky-invalid on conflicting
+or zero revisions, and reset at beginView/resolve/shutdown. Legacy callers
+which never declare the demand retain their ordinary route.
+The host also refuses pending terrain or uncertified surface groups before
+mixed capture. Ordinary raster registration remains unchanged. The native
+combined fixture now renders the very first refused view with a previous
+ordinary geometry packet already published; it requires no direct composite,
+dispatch or history reuse, followed by a fresh successful checked view.
+Native fixture authored, not run; no pixel or whole-world parity claim.
+
+### Stage 6c7k8a — embedded buildings and grass
+
+The mixed host accepts explicit `TerraWeaveMixedLumaEmbeddedOwners{buildings,
+grass}` switches (default false for existing manually certified callers).
+Opted-in WorldScene building owners are captured via the actual named
+shell/aperture/lift ModelDraw submission; a failed provider refuses the whole
+roster, even if it submitted some geometry. Duplicate attachment uses the
+existing WorldScene deduplication, and an external plan reusing the exact
+embedded identity is rejected before drawing. Attachment/elapsed policy is
+rechecked through the existing masked world guard. The host still freezes
+building simulation/presentation sources through submission and GPU lifetime.
+Opted-in grass is submitted once before seal; the existing masked bridge
+skips only that already-submitted grass in success and ordinary fallback.
+Legacy grass no-shadow draws cost no triangles. For shadow-casting grass,
+opt into GrassPatchRenderer::setLumaCasterGeometryRetention before upload;
+the actual retained CPU mesh is eligible with ordinary opaque coverage,
+model LOD disabled and no shader vertex deformation. RT-only foliage
+classification does not change CPU visibility. Grass publication/wind/
+presentation generation is rechecked. Unsupported graph/animated coverage
+refuses, never approximates with bind pose. No additional mesh, ECS or BVH.
+Forest/Horizon, cave/custom/analytical coverage and native acceptance remain
+open. Existing ordinary draw behavior and production settings are unchanged.
+
+### Stage 6c7k8b — exact rigid Forest tiers and embedded capture
+
+`ModelDraw::hostSelectedRigidLod` is a universal opt-in authored rigid detail
+route. It uses the existing forcedModelLod clamp in Renderer3D and retained
+caster extraction even with automatic model LOD disabled. Static packet
+replay, independent shadow LOD and GPU screen-size LOD substitution are
+excluded for explicit draws. No alias mesh, extra GPU allocation or new
+selector. The selected primitive keeps its actual node/instance matrix,
+including borrowed CPU branch poses; invalid explicit requests stay at
+base geometry in the ordinary raster but refuse checked publication.
+Forest manifest `retainLumaCasterGeometry` (defaults to the world retention
+setting) keeps real uploaded prototype and exposed-root CPU geometry.
+`explicitRigidLod: true` independently selects existing Flora High/Medium/Low
+tiers for merged or per-branch rigid meshes; default false preserves old
+raster policy. The mixed host's third embedded switch, forest, captures
+the actual named WorldScene forest submission once, never a second scatter.
+Revision covers residency, presentation tick, wind/season, roots, plant
+condition, hidden/recruited/regrowth state and upload. Pending root uploads,
+vertical origin mismatch and debug skeleton mode refuse the diagnostic
+route. CPU opaque geometry and existing rigid transforms only: active GPU
+wind graph, cutout/impostor coverage and independent auto LOD remain
+unadmitted. Host still certifies the full presentation domain, including
+other non-forest providers. Native QA pending.
+
+### Stage 6c7k8c1 — canonical rigid canopy vertex motion
+
+The checked CPU reference evaluates the actual built-in canopy wind graph
+using retained vertex position/RGBA8 alpha, pre-offset rebased world
+position, actual node/instance matrix and borrowed rigid draw parameters.
+Object-space offset is applied before the same world transform, not a
+second forest mesh or collision proxy. Only the canonical graph identity
+is admitted; arbitrary ShaderGraph, skin/morph, baked/lightmap parameter
+aliasing and alpha coverage still refuse. Explicit rigid LOD may now
+retain its authored selection with this known topology-preserving graph.
+The mixed roster only enables the reference while capturing the actual
+Renderer3D ModelDraw, with a live Metal/Vulkan graph sampler route and
+no competing baked GI, dynamic GI or environment. The borrowed renderer
+proof is rechecked at seal/publication. Direct collectors default to
+strict refusal. Parameter/coordinate ranges are bounded; native GPU
+floating-point position parity is NOT yet verified. Hierarchical packed
+WindRig, Horizon spatial/field graphs and alpha coverage remain pending.
+
+### Stage 6c7k8c2 — texture-free spatial and exact-field vertex motion
+
+The existing canonical rigid CPU position reference now admits the engine-owned spatial and exact-field Horizon wind program identities in addition to canopy/grass. It decodes the submitted RGBA8 vertex payload and actual I.anim rather than querying or resampling the wind field, and applies the same object-space offset before the node/instance transform. The same renderer proof (Metal/Vulkan, graph sampler budget, no baked/dynamic GI or environment) now also excludes RT and wind debug and rechecks renderer policy at publication. The existing named roster and rigid LOD contract are reused. Unknown graphs, alpha coverage, lightmap/skin/morph aliasing and unavailable graph routes refuse. Horizon owner capture and exact CPU retention of mutable GPU-updated vertex generations are still separate pending work; no claim that all Horizon cards are representable. Texture-backed hierarchical WindRig remains pending. Authored reference cases, not driver parity; full build/CTest/catalog/native GPU NOT RUN.
+
+### Stage 6c7k8c3 — checked hierarchical packed WindRig
+
+The existing canonical rigid caster route now evaluates the first-party WindRig graph using its actual resolved rig/atlas RGBA8 texture bindings, retained uploaded pixel generations, authored vertex node/flutter payload, submitted I.anim and the shader's cofactor/transpose normal convention. It reuses PackedWindRig rather than generating a second hierarchy. The reference checks dimensions, header, each bounded parent/mask path, live RHI metadata and finite affine transforms. Existing retention opt-in preserves only the required shared table/atlas CPU pixels; ordinary upload behavior is unchanged. Up to 256 unique source receipts are checked again at seal/publication against model revisions, exact image generation/handle and renderer two-slot admission. Missing generation (including uncertified pre-borrowed atlases), invalid data, unknown graph, lightmap/skin/morph/alpha coverage and unavailable native sampler routes refuse rather than approximating. CPU/reference only: no native shader position/raster parity claimed. No second mesh, ECS or BVH owner. Native build, CTest and catalog NOT RUN.
+
+### Stage 6c7k8d1 — bounded nearest-mask caster coverage
+
+The checked retained caster path can represent clamp-addressed nearest RGBA8 alpha masks with the existing 64-byte BVH triangle ABI. It clips original deformed triangles in barycentric space against the opaque texel-cell runs, using actual transformed UVs, base alpha, cutoff and the certified uploaded pixel generation. Transparent holes contribute no triangles. Raster ModelDraw and GPU meshes remain unchanged; generated triangles belong only to the existing checked BVH packet. All examined cells, including empty cells, charge the shared inspection budget, and emitted triangles charge the existing global triangle budget. Pixel-generation/handle/model revision receipts are capped and rechecked at publication. Ordinary direct collectors remain strict by default. UV rotations and clamp edges are handled; nearest boundary ties and native precision still require acceptance. Linear/mipmapped, repeat, VT, compressed, procedural, hair/eye and differing vertex-alpha/shadow coverage remain explicitly unadmitted. Standard foliage/impostor textures are often linear/mipmapped and are NOT claimed supported by this stage. Native build, CTest, catalog and GPU parity NOT RUN.
+
+
+### Stage 6c7k8d2 — CPU UV-aware filtered visibility reference
+
+`GiCpuAlphaVisibility` builds exactly one original triangle per input, reuses the existing BVH topology and keeps an immutable UV/material sidecar reordered with the BVH source permutation. A rejected alpha intersection does not shorten traversal; the next opaque hit, including another triangle at the same distance, remains eligible. It supports explicit nearest or bilinear base-level sampling, explicit trilinear mip chains (including supplied coverage-preserving alpha bytes), independent clamp/repeat addressing, interpolated vertex alpha, base alpha and cutoff. Ray-wide LOD is an explicit input, not a raster derivative. Caps: 65,536 triangles, 256 images, 64 MiB retained single-channel alpha and 4096x4096 per base level; malformed sources/rays refuse. The legacy 64-byte GPU triangle ABI and 8192 legacy BLAS cap are unchanged. This is a CPU reference, **not** an admitted native Luma/RT caster packet: no upload provenance, live material capture, ray-footprint policy, GPU sidecar binding, native shader parity or production activation yet. Authored regression cases in the existing visibility caster test; full build, CTest, catalog and native GPU NOT RUN.
+
+
+### Stage 6c7k8d3 — checked retained ModelDraw alpha capture
+
+Actual successful uncompressed RGBA8 uploads can retain immutable one-channel alpha levels: nearest base level and explicitly uploaded alpha-coverage mip chains only. The existing keepPickingGeometry mask path opts in before upload; shared cache borrow/promotion copies the actual handle-bound generation, and release drops the model lease. Failed explicit mip uploads, driver-generated mips, compressed/VT/procedural sources and uncertified pre-resident textures do not acquire a receipt. The explicit CPU-only `LumaCpuAlphaDrawCapture` reuses the actual retained ModelDraw selection/pose/wind/UV path, existing renderer tap and shared inspection/triangle limits. Image generations are shared without copying alpha bytes per instance; original triangles and transformed UV/cutoff sidecars are sealed into the immutable reference after host completeness/lifetime proof, frame/fence, model revision and texture checks. The public legacy/native adapter cannot opt in and still refuses filtered coverage. Different colour/shadow vertex-alpha coverage, draw fade, unsupported geometry or native sampler policy remain unadmitted. No native sidecar binding, raster LOD parity, scene-wide mixed-owner integration or production activation yet. Recording regressions authored for actual Model upload, fallback refusal, transformed material overrides, stale revision, frame and budget refusal, and immutable lifetime. Build, CTest, catalog and native GPU NOT RUN.
+
+
+### Stage 6c7k8d4 — native UV-aware direct shadow candidate
+
+The existing Luma producer has an explicit checked CPU-authored alpha geometry route on Metal and Vulkan. It packs one UV/material sidecar per original BVH triangle (in sorted order), image/mip descriptors and four alpha bytes per uint into the meta lanes of physical nodes after the logical traversal prefix. This reuses the existing two fence-protected paged slots, 64-byte triangle/48-byte node ABI and four Vulkan storage bindings; no extra scene/GPU geometry owner. Native alpha bytes cap is 16 MiB (CPU reference remains 64 MiB), and physical node storage is separately bounded. A dedicated PBR compute variant continues traversal after transparent intersections and samples nearest/bilinear/trilinear clamp/repeat alpha. Explicit per-hit ray-cone policy uses receiver pixel footprint, light source radius, world-plane UV gradients and bounded oblique projection; it is not raster derivative equivalence. CPU-authored data is validated and uploaded transactionally; failed writes preserve the previous active slot. Frame/fence/scene/revision, checked receiver publication, no diffuse substitution and no persistent/temporal history are enforced. Ordinary opaque and status-gated GPU-refit routes remain distinct. The mixed GPU-only refit/STRATA/RtDeform and terrain-mask integration still need an index-corresponding alpha sidecar tail and status proof; this stage does NOT admit those filtered casters or activate production. Recording tests authored for packing, ordering, both backend publication, failure/expiry/legacy transition; native shader compilation, CTest, catalog and GPU parity NOT RUN.
+
+
+### Stage 6c7k8d5 — fixed-order mixed GPU alpha publication
+
+The real mixed caster roster now has explicit `enableAlphaVisibility()` before owner capture. It shares the existing inspection/triangle budget and retained ModelDraw adapter, requires a live host completeness proof, checks actual retained image generations, and never exposes alpha-blind CPU spans to legacy callers. External strict opaque/already-clipped owners remain unchanged. The actual mask/suppression publication barrier preserves surviving CPU sidecar order, appends opaque masked terrain/owner coverage, and builds either the sorted CPU packet or a fixed-order tail for the existing mixed GPU refit. The fixed tail has exactly one sidecar per original prefix/reserved triangle; existing strict override, STRATA cluster reservations and RtDeform suffix are opaque, including empty reservations. The same inactive slot encodes tail upload before expansion/refit, with status mirror at the original Vulkan offset and alpha header following it; Metal uses its original separate status buffer. Combined PBR variants gate on the exact GPU status before UV-aware traversal. No extra BVH owner or ordinary fallback; frame/scene/revision, host/image proof and no temporal history remain enforced. No support is claimed for **filtered GPU-only** source vertices or material coverage not certified by the retained path, and production remains opt-in. Recording regressions authored for fixed order, wrong count rejection, combined publication, stale source and hidden legacy span. Native shader compile/build/CTest/catalog/actual combined scene GPU parity NOT RUN.
+
+### Checked mixed host alpha opt-in (6c7k8d6)
+
+`TerraWeaveMixedLumaEmbeddedOwners::alphaVisibility` explicitly enables the UV-aware mixed host path before capture. The retained forest/grass sources must already satisfy the same live image/geometry proof; the legacy CPU paged cache cannot be supplied in this mode. Public request casters are empty/incomplete, and only the checked publication borrows the aligned CPU source. `alphaVisibilityBound` indicates binding, not GPU acceptance. Build/CTest/catalog/native parity NOT RUN. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d6.md`.
+
+### Stage 6c7k9 — retained Horizon and real Arbor impostor caster integration
+
+The existing Horizon runtime gains a pre-stream `lumaForestCasters` policy. Only its real forest cards become shadow casters; distant ground stays a non-caster. The actual worker model requests explicit alpha-coverage mips, preserves original vertex/index arrays and the uploaded alpha generation; active/cache/transition ownership moves the same Model. The opt-in disables the legacy unchecked atlas/terrain in-place patch, using the existing full region upload instead. Checked sparse wind writes mirror EACH accepted range into the retained Model, including partial refusal, with geometry revision advancement and mirror preflight. The ordinary patch/streaming/crossfade behaviour remains unchanged when disabled; existing blended transition draws remain non-casters (no invented opaque shadow). No duplicate GPU mesh/atlas. A separate `terraweaveForest.lumaImpostorCasters` option requires retained geometry and enables real bark/leaf mask casters in every authored azimuth override before upload; seasonal blended leaf noncasters remain unchanged. The actual WorldScene and masked host gain a trailing `embedded.horizon` switch and live revision/mirror checks; enabled Horizon/impostor casters require the actual embedded owner and alpha route. Missing or stale mip/geometry proof refuses checked lighting, preserving ordinary raster. Existing finite triangle and alpha atlas budgets still apply, and card shadows represent authored proxies, not original near tree volumes. Recording fixtures authored for real generated Horizon and trimmed Arbor impostor sources, uploaded mip receipt, partial wind retry, native packet build, and noncaster policy. Full build, CTest, catalog, native Metal/Vulkan and actual visual/performance acceptance NOT RUN. Production remains opt-in.
+
+### Stage 6c7k10 — checked flat-world Caverns visibility integration
+
+The actual native Caverns owner can opt into retained source geometry before opening/staging. The existing shard GeometryScene instances retain the same raster Model bytes, including ordinary and portable STRATA paths. A translation-only non-HLOD GeometryScene draw carries one parent translation through ordinary draw, residency demands, portable selection, GPU frontier transforms and debug output; no world instance or simulation coordinate mutation. Caverns uses these actual committed shards, not a reconstruction from collision or SDF, and refuses catalog-only/external ownership, pending graphics stages, uncommitted edits, closed rim barriers, restore/recovery or stale revisions. Existing ordinary draw remains available. The mixed host gains a CheckedGeometry owner route that claims one composite identity and submits each actual disjoint child once, sharing the existing global roster budget. For a nonzero terrain surface epoch, the host now requires exactly one current typed surface-group proof, not only the old scope boolean. makeCaveLumaSceneOwner binds the identical immutable native rim group and terrain binding, actual committed volume revision/physics leases, soil revision, terrain residency and protected cut-tile classification; only terrain fallback owns surface rim triangles, and volume/collar geometry remains untagged. Existing suppression cannot replace cut tiles with a full heightfield. All proofs are borrowed for one synchronous view; the existing renderer/physics/GPU retirement owners remain authoritative. No independent cave scene or ray solver, no gameplay schema changes, no implicit default-client or planetary activation. Authored recording regression checks composite route shape, exact epoch/soil, duplicate and stale proof, catalog-only refusal, retention policy and signed rebase. Full build, CTest, catalog, native Metal/Vulkan, portal lighting/pixel parity and performance NOT RUN.
+
+### Stage 6c7k11a — standalone MACRO3 direct ray grain visibility
+
+Opt-in ray-only diagnostic for actual retained opaque rigid base ModelDraw charts. Reuses the existing MACRO seed, cell jitter, density, ellipsoid dimensions, metric UV transform and bounded 3x3 intersection/fade. A grain-tagged sidecar in the existing alpha packet carries metric UV and compact parameters, not another mesh or persistent point cloud. Flat and mixed GPU-refit publications retain original triangle/node ABIs and four Vulkan storage bindings. The maximum positive ray correction is bounded by two grain heights and the 0.6 direction admission; traversal visits base intersections up to best+padding, then updates best only for an accepted closer positive hit. CPU oracle, MSL and GLSL implement the same projected-footprint policy. Grain chart/normal/precision and normal texture binding proof are checked; a fixed refit tail must match actual grain prefix triangles byte-for-byte, and GPU-only suffix remains strict. Shared global limits plus a maximum of 8192 grain triangles. Model capture, GeometryScene's actual retained base route and TerraWeave host explicitly opt in, sharing existing alpha publication lifetime and opaque fallback rules. Material/geometry revision or source changes refuse publication. This is not a continuous height-field or composite grain-on-height implementation, not a fully displaced receiver, and not a general solid (base footprint clipping, front-facing and steep-ray restrictions remain). Luma's existing 20 mm receiver bias and 1 mm hit cutoff remain unchanged; this does not prove micrometre self-shadowing. Checked terrain analytic palette/combined height, nonplanar or nonmetric charts, alpha+grain, GPU-only MACRO and displaced receiver parity remain excluded. No production activation. Authored recording/CPU regressions for positive hits beyond base segment, nearest ordering, footprint fade, chart refusal, exact fixed prefix matching, both backend publication and actual retained ModelDraw. Full build, CTest, catalog, shader compilation, real GPU rendering/performance NOT RUN.
+
+### Clipmap selected spatial morph reference
+
+Stage 6c7k11b shares the existing masked seam height math with the actual
+selected triangle source. Explicit allowReferenceMorph is CPU-reference
+only; heightReferenceOnly identifies non-invariant interpolation. Checked
+Luma BVH extraction allows nonzero spatial morph only when every selected
+height is independent of native interpolation rounding. Existing displaced
+atlas still forces zero morph; no mixed seam replacement or new geometry
+owner. General native parity, temporal snap continuity and QA remain open.
+
+
+### Stage 6c7k11c — masked baked spatial morph
+
+Stage 6c7k11c: explicit masked baked morph R32F publication shares exact uploaded heights with Luma and selected-surface CPU readers; ordinary native shader morph remains strict, full host activation/native acceptance pending.
+
+Use the existing GPU owner's optional baked morph settings only for a matching selected mask without displacement or seam replacement. Retain the exact uploaded R32F array for checked visibility/selected surface; do not evaluate native morph twice. All legacy routes are unchanged. No production activation or native parity claim; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k11d — selected-mask host baked morph
+
+Stage 6c7k11d: explicit selected-mask host bake budget, same upgraded atlas lease through real mixed Luma publication and masked raster/receiver registration; zero/no-parent fast path, strict fallback and native fixture authored.
+
+Use `TerraWeaveClipmapDiagnosticScope::bakedMorphMaxTexels` only for explicit masked diagnostics. The final accepted mask controls the bake, not the initial settings; carry the upgraded immutable view through the actual fresh Luma and raster publication barrier. Zero means cache-only/no-active-morph. Active morph and displacement are incompatible; an externally published Luma BVH must not be rebound. Imported materials share the same masked path. Existing bounded atlas capacity/fences and ordinary terrain fallback remain authoritative. New baked upload/draw counters. Native and mock fixtures authored, full build/CTest/catalog/GPU NOT RUN; no production activation.
+
+
+### Stage 6c7k12a — continuous/composite MACRO CPU ray visibility
+
+Stage 6c7k12a: bounded continuous/composite MACRO ray CPU visibility adapter through the existing BVH sidecar and immutable authored height tiles; native packet admission deliberately refused pending uploaded-byte proof and shaders.
+
+Use the existing GiCpuAlphaVisibility sidecar and immutable authored CPU height tiles only for calibrated normalized UV charts. Preserve the existing base footprint, positive total material displacement cap and bounded 64-cell/64-grain search; never sum substrate and grain heights or generate a new mesh. Native packet publication refuses the CPU-only tag. Native height-byte receipts and backend tracing remain separate work. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12b — exact uploaded MACRO height resource receipts
+
+Stage 6c7k12b: actual ordinary Model RGBA8 upload receipts retain compact R/RG height bytes, exact native encoding CPU decode and current material/resource checks; no native relief packet or live caster admission yet.
+
+Use the existing Model upload owner's explicit retained height generation, not original unquantized solver values or a later file decode. Red UNORM8 and signed RG16 use actual level-zero bytes. Revalidate the live resource and original material/normal provenance before publication; cached or resident resources without a receipt refuse. Height-only CPU decode supplies no shading-normal or native parity proof. Build/CTest/catalog/native GPU NOT RUN; live native caster admission is still blocked.
+
+
+### Stage 6c7k12c — staged ALR2 native relief packet
+
+Stage 6c7k12c: staged ALR2 native relief packet with exact retained R/RG bytes, shared per-source descriptors and sorted/fixed mixed BVH tails; intentionally distinct nonpublishable candidate type pending Metal/Vulkan consumers.
+
+Use staged ALR2 candidates only with current uploaded-height receipts. Keep alpha/grain sidecar offsets intact and share one raw height descriptor per source; verify fixed procedural prefix bytes and leave GPU-only reservations opaque. Do not feed ALR2 to an ALPH uploader or shader. Native consumers, admission and acceptance remain separate work. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12d — explicit Metal ALR2 ray visibility
+
+Stage 6c7k12d: explicit Metal ALR2 sorted CPU caster publication, shared bounded continuous/composite ray traversal and checked PBR permutation; fixed GPU-refit/Vulkan/live ModelDraw still pending.
+
+Use the explicit checked post/producer API only with complete CPU-sorted caster coverage and current uploaded height receipts. Keep ALPH and ALR2 pipelines distinct, reuse existing paged slots, and reject stale/unsupported views. Bounded height and anchored grain traces preserve base/substrate on incomplete searches. Native fixture authored but not executed; no Vulkan/fixed-refit or automatic host/production activation. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12e — Vulkan ALR2 checked ray visibility
+
+Stage 6c7k12e: sorted ALR2 checked PBR publication and bounded continuous/composite ray visibility on Vulkan, sharing existing four SSBO bindings and native Metal/Vulkan fixture; fixed GPU-refit and automatic ModelDraw remain pending.
+
+Use the explicit sorted checked ALR2 route on Metal/Vulkan only with current exact uploaded-height receipts. Keep ALPH and ALR2 magic distinct; share the GLSL BVH source with the native ray test, keep the four SSBO bindings and existing budgets. Fixed GPU-refit and automatic scene capture are not enabled. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12f — mixed ALR2 status-gated GPU refit
+
+Stage 6c7k12f: status-gated mixed ALR2 fixed GPU refit publication on Metal/Vulkan, exact full CPU prefix and device/frame/fence/scene/revision admission; GPU-only suffix remains opaque; automatic ModelDraw/terrain relief provenance pending.
+
+Use explicit mixed ALR2 host publication with complete retained CPU prefix, exact uploaded-height receipts and ordinary GPU-only suffix. Rebuild the stamped fixed tail within the synchronous barrier; never encode diagnostic/unstamped tails or combine ALPH and ALR2. Preserve logical node count and the Vulkan status service-node offset, inactive slot/fence semantics and exact accepted status before tracing. Native and recording fixtures authored; build/CTest/catalog/native GPU NOT RUN. Automatic host relief capture and production remain disabled.
+
+
+### Stage 6c7k12g — retained ModelDraw ALR2 integration
+
+Stage 6c7k12g: explicit retained ModelDraw ALR2 relief capture, shared current material receipts and automatic checked sorted/mixed-refit publication through the real TerraWeave mixed host; terrain palette and displaced receiver parity remain separate.
+
+Use the explicit mixed roster relief opt-in and actual retained ModelDraw selections only. Preserve normalized transformed UV, metric chart/planar normal admission, copied selected material and immutable uploaded height identity; the host certifies complete frozen owner state. Choose sorted ALR2 or fixed GPU-refit ALR2 at the existing masked publication barrier, never alpha-blind fallback. Keep terrain/other opaque owners unchanged pending exact palette provenance. Ray-only admission is not displaced receiver parity. Build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h1 — terrain MACRO2/MACRO3 visibility reference
+
+Stage 6c7k12h1: selected terrain MACRO2/MACRO3 CPU ray reference with retained native RG16 height, actual control/phase palette, combined detile/paint/height-contrast field and world-split standalone/anchored grain union. Native terrain ALR2 and displaced receiver integration are not yet enabled.
+
+Retain actual signed RG16 bytes at asset publication, use the same immutable direct normalized height mip generation for height contrast, and trace the exact selected masked lattice. Preserve categorical control boundaries, actual phase/rotation/scale/detile and world-split grain keys; use a union, not additive substrate plus grains. Combined terrain remains continuous-only; no inference for VT/far/residual/fallback material owners. Native terrain packet/traversal and checked receiver activation are still pending. Build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h2 — staged ALR3 terrain visibility packet
+
+Stage 6c7k12h2: staged ALR3 terrain MACRO2/MACRO3 wire packet preserving ALPH/ALR2 ModelDraw rows, exact selected terrain source order, control/phase tables, logical RG16, normalized contrast mips and split grain keys; sorted/fixed candidate only, no native terrain upload or shader admission yet.
+
+Keep ALR3 separate from existing ALPH/ALR2 uploaders until matching Metal/Vulkan consumers exist. Reuse the canonical selected terrain source permutation; validate exact surviving scene prefix and tag only terrain rows. Preserve compact original RG16, direct contrast mips and exact phase/split grain keys; charge shared image and physical node budgets including metadata. Fixed suffix remains opaque. Native packet admission, fallback terrain and displaced receiver parity pending. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h3 — Metal ALR3 terrain ray consumer
+
+Stage 6c7k12h3: staged Metal ALR3 terrain MACRO2/MACRO3 ray consumer, shared ALR2 height and bounded interval solver, direct contrast/detile and world-split anchored grain union; separate PBR/status permutations and native ray fixture, no live uploader admission.
+
+Use the separate ALR3 Metal variant, not ALPH/ALR2; preserve the same bounded height/search kernels, control/detile/contrast sampling and split world grain hash. Keep the existing logical node count and status gate; no new GPU resources. Invalid/unsupported terrain retains base, incomplete grain retains complete substrate. Native ray fixture authored, not executed. Vulkan and live checked publication pending; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h4 — Vulkan ALR3 terrain ray consumer
+
+Stage 6c7k12h4: staged Vulkan GLSL ALR3 terrain MACRO2/MACRO3 ray consumer, same retained control/phase/height/contrast and world-split grain union as Metal; physical SSBO/status admission and shared native fixture; live uploader/host not yet enabled.
+
+Keep the same ALR3 wire format and exact Metal/GLSL field policy; use existing normalized repeat mip decoder and bounded interval solver. Validate actual SSBO extent and exact refit status before ray access, with header after the Vulkan service node. Preserve split grain identities and incomplete-search base/substrate behavior. Shared native fixture and Vulkan compile-only acceptance authored, not executed; no live ALR3 owner, production activation or receiver parity. Build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h5 — checked ALR3 terrain GPU integration
+
+Stage 6c7k12h5: explicit checked ALR3 terrain MACRO2/MACRO3 publication on Metal/Vulkan, same sorted/paged and status-gated mixed refit slots, exact masked terrain and retained ModelDraw sidecars, frame/fence/scene/revision and live source proof; ordinary receiver depth and fallback material owners remain separate.
+
+Only mint a native ALR3 candidate at the actual same-view mixed masked barrier from the exact selected terrain/material U6 and complete current retained ModelDraw roster. Never stamp cached diagnostic bytes; preserve sorted/fixed order, physical budgets, existing two-slot/status/fence transaction and no stale checked composition. The optional terrain setting does not enable ModelDraw relief implicitly. Keep base receiver depth and existing opaque fallback owners until separate displaced receiver/provenance acceptance. Recording/native Vulkan fixtures authored; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12i1 — selected terrain displaced receiver group
+
+Stage 6c7k12i1: selected masked terrain MACRO2/MACRO3 checked displaced colour/material/surface receiver group, reusing one canonical main shader depth/hit/normal/pigment source and exact camera/U6/geometry lease; explicit opt-in, ModelDraw displaced receivers and measured pixel parity remain pending.
+
+Use the explicit ALR3 displacedReceivers option only for current direct near selected terrain with undisplaced base. Derive receiver output from the canonical main MACRO shader (never another hit/material path), keep exact fragment depth, selected geometry and same actual camera/U6/texture generation through all three checked callbacks. Prewarm main and both receivers including transition; late failure must not silently substitute base-depth receivers. ModelDraw and directional caster parity remain separate. Full build/CTest/catalog/native GPU and pixel readback NOT RUN.
+
+
+### Stage 6c7k12i2 — checked ModelDraw displaced receivers
+
+Stage 6c7k12i2: explicit retained rigid ModelDraw MACRO2/standalone/composite MACRO3 displaced receivers, exact selected direct ModelItems and same camera/U6/geometry/material proof across colour/albedo/normal, shared roughness AA, checked group failure gate; native pixel parity and production activation pending.
+
+Use the explicit modelDisplacedReceivers switch only with complete retained alpha/grain/relief ModelDraw roster. Match exact selected material and original rigid ModelItem, prewarm and freeze the same analytical mode/U6/current camera and resource state, encode direct checked draws for the three HDR passes. Reuse the canonical MACRO source; receiver outputs follow shared roughness AA. Fail closed on stale/late/unrepresented procedural items or incomplete encoding, leave unrelated renderer paths unchanged. Do not equate source/route parity with measured native pixel parity. Build/CTest/catalog/native GPU NOT RUN; production off.

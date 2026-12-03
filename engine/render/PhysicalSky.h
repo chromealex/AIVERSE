@@ -1,5 +1,6 @@
 // Presentation only. PHYSIS remains the owner of authoritative weather.
 #pragma once
+#include <array>
 #include "Math3D.h"
 #include "../data/Json.h"
 #include "../gfx/Gfx.h"
@@ -133,6 +134,12 @@ public:
 private:
     gfx::ShaderHandle shader_;
     gfx::PipelineHandle pipe_;
+    gfx::TextureHandle shaftLight_,shaftDepth_;
+    gfx::TextureHandle cloudLight_,cloudDepth_;
+    int cloudWidth_=0,cloudHeight_=0;
+    float2 shaftCenter_{};
+    std::array<float,9> shaftKey_{};
+    bool shaftReady_=false,shaftUnavailable_=false;
     bool failed_=false;
     std::string error_;
 };

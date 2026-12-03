@@ -82,7 +82,8 @@ private:
     gfx::BufferHandle weightsBuffer_{}, morphOutput_{}, packedOutput_{};
     std::vector<float> weights_;
     std::uint64_t lastAttemptedFrame_ = 0;
-    std::uint64_t lastCompletedFrame_ = 0;
+    std::uint64_t lastCompletedFrame_ = 0; // both compute dispatches encoded
+    std::uint64_t lastEncodedFence_ = 0;
     std::string error_;
 };
 

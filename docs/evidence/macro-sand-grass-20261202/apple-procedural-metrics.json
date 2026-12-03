@@ -1,0 +1,17 @@
+{
+  "transmitted": {
+    "meanAbs": 2.5930754886831275,
+    "darkerOver5": 0.06669560185185185
+  },
+  "leaf": {
+    "meanAbs": 13.324130015432099,
+    "darkerOver5": 0.4477218364197531
+  },
+  "bark": {
+    "meanAbs": 16.055019290123457,
+    "darkerOver5": 0.39010416666666664
+  },
+  "scene": "scene-tree-review.json",
+  "individualLeaves": 1920,
+  "weldedPetioles": 1920
+}
