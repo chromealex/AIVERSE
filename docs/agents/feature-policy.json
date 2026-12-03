@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "features": {
+    "medical-synthetic": {"requires": ["hospital-flow", "coordinate-frames"], "roadmap": {"system": "lens", "id": "medical-synthetic"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
+    "simulation-lab": {"requires": ["hospital-flow"], "roadmap": {"system": "world", "id": "simulation-lab"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
+    "hospital-flow": {"requires": ["hospital"], "roadmap": {"system": "world", "id": "hospital-flow"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
+    "hospital": {"requires": ["medical-sdk-plugin", "physical-units"], "roadmap": {"system": "world", "id": "hospital"}, "api_paths": ["tools/medical-sdk/Hospital.h"]},
     "tissue": {"requires": ["physical-units", "medical-sdk-plugin"], "roadmap": {"system": "physics", "id": "tissue"}, "api_paths": ["engine/cloth/Volume.h"]},
     "tissue-materials": {"requires": ["tissue"], "roadmap": {"system": "physics", "id": "tissue-materials"}, "api_paths": ["engine/cloth/Volume.h"]},
     "haptic": {"requires": ["tissue", "time-series"], "roadmap": {"system": "physics", "id": "haptic"}, "api_paths": ["tools/medical-sdk/SoftBody.h"]},
