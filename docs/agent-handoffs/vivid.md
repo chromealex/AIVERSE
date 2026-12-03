@@ -3655,3 +3655,116 @@ Paths
 - tests/vivid/portrait_mcp.py
 - tools/vivid-dna-import/HEADS-LICENSE.txt
 - tools/vivid-dna-import/build_head_library.py
+
+## 2026-12-04 · VIVID Actors · feature/medical_sdk
+
+Main sync 2f1e73e5a. Registered 269be9c3e. Tested implementation ac813a782598223f6e37d3d40596034bd2a83253.
+The merge retained both skill sections, both roadmap blocks and both eye and
+appearance material exports. Reused the existing VIVID appearance, human
+preview, MotionWeave walking, glTF, MCP and Studio owners.
+
+| Scope | Status | Remaining work |
+| --- | --- | --- |
+| Bind skeleton, two body templates and seam | implemented in source | Additional proportions and hand articulation |
+| Walking, poses and four expression channels | implemented in source | More facial channels and eyelid tuning |
+| Skin, eye and hair profile | partial | Hairline gaps, up-close detail and load stalls |
+| Dynamic cloth and strand physics | not implemented | Future work outside this pack |
+
+Mac arm64 Metal. Native Studio run ActorQA_1796335091021 passed nine captures.
+Full view originally clipped the shoes. Corrected camera framing and checked
+the new images. The initial MCP assertion included a save-only summary and
+was corrected to check persisted values. Host observations and archive hash
+in docs/evidence/vivid-actors-host.txt. See docs/evidence/vivid-actors-mac.json and docs/evidence/vivid-actors-mac.log.txt for commands, cache reuse and regression results.
+Passed 50 CTests, 332 web and 55 Studio Python tests, two ZIPs, MCP, nine locales.
+This was a focused build with cached supplemental test executables. No merged-tree
+quick gate, main merge, plugin or website release. Distribute VividActors separately.
+Next address hairline coverage and profile cold shader creation before broader rollout.
+
+Paths
+- apps/studio-native/StudioFacialGpuPreview.cpp
+- apps/studio-native/StudioScene.cpp
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-actors-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-actors.json
+- docs/devlog/media/2026-12-04-vivid-actors/ama_curls_torso.png
+- docs/devlog/media/2026-12-04-vivid-actors/iris_waves_face.png
+- docs/devlog/media/2026-12-04-vivid-actors/ren_bare_portrait.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-actors-host.txt
+- docs/evidence/vivid-actors-mac.json
+- docs/evidence/vivid-actors-mac.log.txt
+- docs/evidence/vivid-actors/ama_curls_torso.png
+- docs/evidence/vivid-actors/ama_mix_face.png
+- docs/evidence/vivid-actors/iris_waves_face.png
+- docs/evidence/vivid-actors/iris_waves_full.png
+- docs/evidence/vivid-actors/luca_short_face.png
+- docs/evidence/vivid-actors/luca_short_full.png
+- docs/evidence/vivid-actors/luca_short_t_pose.png
+- docs/evidence/vivid-actors/luca_short_walk.png
+- docs/evidence/vivid-actors/ren_bare_portrait.png
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/handoff/studio-html5/vivid-actors.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanFaceShape.cpp
+- engine/character/vivid/HumanFaceShape.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/head_library.py
+- tests/vivid/human_face_shape.cpp
+- tests/vivid/portrait_mcp.py
+- tools/vivid-dna-import/HEADS-LICENSE.txt
+- tools/vivid-dna-import/actor_rig.py
+- tools/vivid-dna-import/build_head_library.py

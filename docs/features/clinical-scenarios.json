@@ -29,6 +29,8 @@
     "docs/evidence/medical-patient-vivid-mac.json",
     "docs/evidence/medical-patient-vivid-mac.log.txt",
     "docs/evidence/medical-patient-vivid.png",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-portrait-mac.json",
@@ -228,7 +230,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library.",
+      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library.",
       "evidence": [
         "tests/modeling/patient.cpp",
         "apps/studio-web/tests/patientLab.tsx",
@@ -238,7 +240,8 @@
         "docs/evidence/vivid-portrait-mac.log.txt",
         "docs/evidence/vivid-shape-mac.log.txt",
         "docs/evidence/vivid-skin-mac.log.txt",
-        "docs/evidence/vivid-heads-mac.log.txt"
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-actors-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-heads-mac.json"
+    "docs/evidence/vivid-actors-mac.json"
   ]
 }

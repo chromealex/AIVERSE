@@ -23,6 +23,8 @@
     "docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
     "docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-heads-host.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
@@ -237,13 +239,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID actor library.",
       "evidence": [
         "tests/vivid/human_face_shape.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
         "docs/evidence/vivid-heads-mac.log.txt",
         "docs/evidence/vivid-heads-host.txt",
-        "tests/vivid/head_library.py"
+        "tests/vivid/head_library.py",
+        "docs/evidence/vivid-actors-mac.log.txt"
       ]
     },
     "handoff": {
@@ -291,6 +294,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-heads-mac.json"
+    "docs/evidence/vivid-actors-mac.json"
   ]
 }
