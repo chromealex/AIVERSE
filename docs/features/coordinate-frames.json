@@ -10,6 +10,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/coordinate-frames-mac.json",
     "docs/evidence/coordinate-frames-mac.log.txt",
+    "docs/evidence/timeline-mac.json",
+    "docs/evidence/timeline-mac.log.txt",
     "docs/features/coordinate-frames.json",
     "docs/medical-sdk-plan.md",
     "engine/core/CoordinateFrames.h",
@@ -133,7 +135,8 @@
         "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/clinical-workspace-docs.log.txt",
         "docs/evidence/clinical-workspace-mac.log.txt",
-        "docs/evidence/clinical-sizing.log.txt"
+        "docs/evidence/clinical-sizing.log.txt",
+        "docs/evidence/timeline-mac.log.txt"
       ]
     },
     "handoff": {
@@ -167,6 +170,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/clinical-sizing.json"
+    "docs/evidence/timeline-mac.json"
   ]
 }

@@ -42,6 +42,8 @@
     "docs/evidence/time-series-stage-zero-serial.json",
     "docs/evidence/time-series-stage-zero-serial.log.txt",
     "docs/evidence/time-series-wkwebview.txt",
+    "docs/evidence/timeline-mac.json",
+    "docs/evidence/timeline-mac.log.txt",
     "docs/features/annotate.json",
     "docs/features/measure.json",
     "docs/features/section.json",
@@ -198,7 +200,8 @@
         "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/clinical-workspace-docs.log.txt",
         "docs/evidence/clinical-workspace-mac.log.txt",
-        "docs/evidence/clinical-sizing.log.txt"
+        "docs/evidence/clinical-sizing.log.txt",
+        "docs/evidence/timeline-mac.log.txt"
       ]
     },
     "handoff": {
@@ -243,6 +246,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/clinical-sizing.json"
+    "docs/evidence/timeline-mac.json"
   ]
 }

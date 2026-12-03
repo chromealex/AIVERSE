@@ -3,9 +3,45 @@
   "id": "checkpoint",
   "owner": "physics",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/ScenarioOps.cpp",
+    "apps/editor/core/TimelinePreview.inc",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/ScenarioTimeline.css",
     "apps/studio-web/src/panels/ScenarioTimeline.tsx",
-    "engine/sim/ScenarioTimeline.h"
+    "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
+    "apps/studio-web/tests/scenarioTimeline.ts",
+    "docs/agent-handoffs/checkpoint-initial.md",
+    "docs/agent-handoffs/debrief-initial.md",
+    "docs/agent-handoffs/timebranch-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-timeline.json",
+    "docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
+    "docs/devlog/systems.json",
+    "docs/ecs-agent-handoff.md",
+    "docs/evidence/timeline-host.txt",
+    "docs/evidence/timeline-mac.json",
+    "docs/evidence/timeline-mac.log.txt",
+    "docs/features/annotate.json",
+    "docs/features/checkpoint.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/measure.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/scenario-timeline.md",
+    "docs/medical-sdk-plan.md",
+    "docs/scenario-timeline.md",
+    "engine/sim/ScenarioTimeline.cpp",
+    "engine/sim/ScenarioTimeline.h",
+    "skills/verification/aiverse-play-scenarios/SKILL.md",
+    "tests/scenario_timeline_mcp.py",
+    "tests/scenario_timeline_test.cpp",
+    "tools/mcp/audit_registry.py"
   ],
   "traits": {
     "editable": true,
@@ -15,101 +51,177 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Full and delta groups, retained byte budget, pending inputs, RNG, asynchronous sink and transactional ATB1 restore.",
+      "status": "pass",
+      "evidence": [
+        "engine/sim/ScenarioTimeline.h",
+        "engine/sim/ScenarioTimeline.cpp",
+        "apps/editor/core/TimelinePreview.inc",
+        "apps/studio-web/src/panels/ScenarioTimeline.tsx"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "One Simulation authority, detached restores, existing Replay and SnapshotDelta. No ECS scheduler changes.",
+      "status": "pass",
+      "evidence": [
+        "engine/sim/ScenarioTimeline.cpp",
+        "docs/ecs-agent-handoff.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Branch and Cursor backed by the host factory and normal commands.",
+      "status": "pass",
+      "evidence": [
+        "engine/sim/ScenarioTimeline.h",
+        "tests/scenario_timeline_test.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Play scenarios workflow and verified catalog.",
+      "status": "pass",
+      "evidence": [
+        "skills/verification/aiverse-play-scenarios/SKILL.md",
+        "docs/evidence/timeline-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Registered and tested via stdio with a copied project.",
+      "status": "pass",
+      "evidence": [
+        "apps/editor/core/TimelinePreview.inc",
+        "apps/editor/core/ScenarioOps.cpp",
+        "tests/scenario_timeline_mcp.py",
+        "docs/evidence/timeline-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Clinical Workspace through studio.op on macOS. Discovery and restore verified.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/ScenarioTimeline.tsx",
+        "apps/studio-native/StudioTools.h",
+        "docs/evidence/timeline-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Review panel with notes, fork and report controls. Seven widths with 8 px minimum gap.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/ScenarioTimeline.tsx",
+        "apps/studio-web/tests/scenarioTimeline.ts",
+        "docs/evidence/timeline-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "ATB1 binary round trip, broken archive rejection and versioned report reopen.",
+      "status": "pass",
+      "evidence": [
+        "tests/scenario_timeline_test.cpp",
+        "tests/scenario_timeline_mcp.py",
+        "apps/studio-web/tests/scenarioTimeline.ts",
+        "docs/evidence/timeline-host.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Time tracks are projections of a simulation journal. No editable node graph.",
+      "status": "not_applicable",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Timed native three-way counter test with 16 ticks, per-tick seek and 40-step eviction loop. Timing and peak RSS in log. No throughput guarantee.",
+      "status": "pass",
+      "evidence": [
+        "tests/scenario_timeline_test.cpp",
+        "docs/evidence/timeline-mac.log.txt"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "macOS arm64 Debug, Chrome and development WKWebView. Windows and Linux untested.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/timeline-host.txt",
+        "docs/evidence/timeline-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Existing Simulation, SnapshotDelta, Replay and Play Scenarios. Standard C++ worker.",
+      "status": "pass",
+      "evidence": [
+        "engine/sim/ScenarioTimeline.cpp",
+        "apps/editor/core/TimelinePreview.inc",
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native fixture and repeated requests through real MCP.",
+      "status": "pass",
+      "evidence": [
+        "tests/scenario_timeline_test.cpp",
+        "tests/scenario_timeline_mcp.py",
+        "docs/evidence/timeline-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Studio Run example, documented API and repeatable two-player fixture.",
+      "status": "pass",
+      "evidence": [
+        "docs/scenario-timeline.md",
+        "apps/studio-web/src/panels/ScenarioTimeline.tsx",
+        "tests/scenario_timeline_mcp.py"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Focused regression and Studio web suite. See logs for counts and skipped checks.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/timeline-mac.log.txt",
+        "docs/evidence/timeline-host.txt",
+        "tests/scenario_timeline_test.cpp",
+        "tests/scenario_timeline_mcp.py",
+        "apps/studio-web/tests/scenarioTimeline.ts"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Implementation SHA, paths, tests, scope and next step.",
+      "status": "pass",
+      "evidence": [
+        "docs/agent-handoffs/checkpoint-initial.md",
+        "docs/handoff/studio-html5/scenario-timeline.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "API, limits, replay semantics, example and project prerequisites.",
+      "status": "pass",
+      "evidence": [
+        "docs/scenario-timeline.md",
+        "docs/medical-sdk-plan.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Interactive Studio demo requires native project. Bilingual devlog and real Chrome captures. MAIN owns release.",
+      "status": "pass",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-physics-timeline.json",
+        "docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
+        "docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-play-scenarios"
+    ],
+    "mcp_tools": [
+      "scenario_timeline_preview"
+    ],
+    "studio_panels": [
+      "simulation_profiler"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/timeline-mac.json"
+  ]
 }
