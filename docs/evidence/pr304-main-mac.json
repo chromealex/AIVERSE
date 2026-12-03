@@ -1,0 +1,11 @@
+{
+  "sha": "34658b521191a0d8c17d9cea3598aabd458a5dbd",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\ntest \"$(git rev-parse HEAD)\" = 34658b521191a0d8c17d9cea3598aabd458a5dbd\ncmake --build \"$B/all-tests\" --parallel 7 --target aiverse_macro_material_tests aiversemcp aiverse_editor aiverse_macro_renderer_materials_metal >\"$B/304-merged-build.log\" 2>&1 || { tail -15 \"$B/304-merged-build.log\"|cut -c1-174;exit 1; }\n( \nset -eo pipefail\ntest -x \"$B/all-tests/AiverseEditor.app/Contents/MacOS/AiverseEditor\"\necho \"Native editor executable present\"\nctest --test-dir \"$B/all-tests\" --no-tests=error --output-on-failure -R '^macro_(material|renderer_materials(_pooled)?_metal|renderer_icb_metal)$'\npython3 tools/mcp/audit_registry.py \"$B/all-tests/aiversemcp\" --engine \"$PWD\"\npython3 tools/macro/check_material_authoring.py \"$B/all-tests/aiversemcp\" \"$PWD\" \"$HOME/.aiverse/packages/templates/showcase\" \"$B/tmp\"\n) 2>&1 |tee \"$B/304-merged-metal.log\"\ngrep 'Built target' \"$B/304-merged-build.log\" |tail -5\ncmake -S . -B \"$B/all-tests\" -DAIVERSE_MACRO_GPU_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF >\"$B/304-default.log\" 2>&1\nset -o pipefail\n./run-tests.sh --quick --build-dir \"$B/all-tests\" --jobs 8 --ctest-jobs 4 >\"$B/gate304.log\" 2>&1 || { grep -E 'error:|Failed|FAILED|Exception:' \"$B/gate304.log\" | tail -20; tail -20 \"$B/gate304.log\"; exit 1; }\nhead -1 \"$B/gate304.log\"\ngrep -E 'tests passed|Test time|\\(Skipped\\)|^PASS ' \"$B/gate304.log\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr304-main-mac.log.txt",
+  "sha256": "df5b28b4ef697dc8a773882cb25b40679f4bfd11b4011a324f1894d20abfdf32"
+}

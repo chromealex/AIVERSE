@@ -1,0 +1,11 @@
+{
+  "sha": "34658b521191a0d8c17d9cea3598aabd458a5dbd",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\n\"$PY\" - <<'PY'\nimport json,os,pathlib,sys,shutil\nsys.path.insert(0,'tools/renderbench')\nfrom museum_meadow import bind_field\ns=pathlib.Path(os.environ['B'])/'scene299'\nr=json.load(open(s/'scene.json'))\nassert len([m for m in r[\"models\"] if m.get(\"id\")==\"terra-coast\"])==1\nold=s/'coast'\nif not (s/'coast-before-pr304').exists(): shutil.copytree(old,s/'coast-before-pr304')\nr[\"models\"]=[];r[\"streaming\"]={\"enabled\":False,\"cells\":[]}\nbind_field(s,r)\nd=json.load(open(s/'coast/field.gltf'))\nassert d[\"materials\"][0][\"name\"]==\"TerraWeave Coastal Grass\"\nprint('New coast instances',len(d[\"scenes\"][0][\"nodes\"]))\nPY\nset -eo pipefail\n\"$B/all-tests/aiverse_macro_material_tests\"\n\"$PY\" tests/render/museum_coast.py\n\"$PY\" tools/renderbench/verify_museum_macro.py \"$B/scene299\" \"$B/scene299\"\npython3 tools/skills/catalog.py check\npython3 tools/agents/check_contracts.py\npython3 tools/macro/showcase/capture.py \"$B/all-tests\" --frames 1\nffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames -of csv=p=0 \"$B/all-tests/showcase/comparison-1.mp4\" |tee \"$B/304-frames.txt\"\ngrep -qx '1920,1080,17' \"$B/304-frames.txt\"\ntest \"$(wc -l < \"$B/all-tests/showcase/catalog.txt\" |tr -d ' ')\" = 17\ntest \"$(awk '{print $1}' \"$B/all-tests/showcase/catalog.txt\"|sort -u|wc -l|tr -d ' ')\" = 16\necho '16 unique graphs and 17 frames at 1920x1080 verified'\nset -eo pipefail\npython3 tools/mcp/audit_registry.py \"$B/all-tests/aiversemcp\" --engine \"$PWD\"\npython3 tools/macro/check_material_authoring.py \"$B/all-tests/aiversemcp\" \"$PWD\" \"$HOME/.aiverse/packages/templates/showcase\" \"$B/tmp\"\nnode --test apps/studio-web/tests/materialSchema.test.mjs apps/studio-web/tests/graphFramework.test.mjs\npython3 tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pr304-main-authoring.log.txt",
+  "sha256": "478914aa3223c42cf3f47b19f5a7bc39be19e5fa14d2a54b9db198cf34a1b5e7"
+}

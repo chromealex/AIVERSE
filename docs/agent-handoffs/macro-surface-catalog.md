@@ -90,3 +90,18 @@ assertions with the new binder exclusion in tools/renderbench/verify_museum_macr
 The owner requested integration without tests after approving a one-time
 readiness exception for PR 304. No test result is claimed for this resolution.
 Next step is a fresh quick suite and platform verification on main.
+
+## Verification on main after #304, 2026-12-04
+
+53aaf571d02431b64a4218565eb02a85d3f1fbe9 records docs/evidence/pr304-main-authoring.json and its log against 34658b521191a0d8c17d9cea3598aabd458a5dbd. Verified all 16 metric starters and 33 source hashes, the dedicated Metal comparison with 17 frames at 1920x1080 (two wood views), the 1,673-instance regenerated coastal field, nine distinct planter patches, three earlier render readbacks, MCP registry and guarded editing, 31 Studio tests, 310 skills and 121 site entries. See docs/evidence/pr304-comparison.jpg for the offline chapters. This comparison is a standalone illustration. The packaged scene verifier reused earlier camera captures. No new production publication or Android driver claim.
+
+The strict MACRO check initially rejected a pending implementation field and two obsolete reports on a pre-squash branch. Replace only the active report list after the merged Mac run and retain the older evidence as history. GitHub job 144610741731 for the Android SDK plugin build received HTTP 429 while resolving Gradle dependencies. The local native suite does not cover this download.
+
+### Mac and Metal results
+4ba7d1a6a6e6b9e598ceb8e51d6795d952829323 records docs/evidence/pr304-main-mac.json and log for main 34658b521191a0d8c17d9cea3598aabd458a5dbd. Built aiversemcp, aiverse_editor, aiverse_macro_material_tests and aiverse_macro_renderer_materials_metal. Four focused CTests including dedicated, pooled and GPU ICB passed on Metal, followed by tools/list and mcp_registry parity, guarded authoring and baking. The standard ./run-tests.sh --quick --build-dir /Volumes/KINGSTON/AIVERSE-builds/aiv292/all-tests --jobs 8 --ctest-jobs 4 passed 623 of 629 tests in 1144.08 seconds with zero failures. Six skips were museum_range_assets, material_technique_frame, model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame. Review the active reports and strict MACRO gate next.
+
+### Manifest verification
+0dc72257e48fbd2a33c522280413b03f6fcca216 updates docs/features/macro-microgeometry.json from the two merged receipts, includes the new MCP tools and retains the previous material history. Next run check_feature.py --ready and audit_compliance.py against the merged main commit.
+
+### Final readiness
+At af39a89e060a67ebe203f28a99dbf3bf5d507fe1, python3 tools/agents/check_feature.py docs/features/macro-microgeometry.json --ready and python3 tools/agents/audit_compliance.py --base 34658b521 both passed with one manifest and zero errors. This follow-up contains only the two reports, their logs, comparison sheet, feature manifest and handoff.

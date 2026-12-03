@@ -1,0 +1,310 @@
+New coast instances 1673
+Coast export, shoreline, island extent and forest budget OK
+Museum material bindings and texture references verified: {'Soil': 1, 'Meadow': 1, 'Terra oak bark': 1, 'Terra oak leaf lamina': 1, 'Terra oak leaf sunlit growth': 1, 'Terra oak leaf mature': 1, 'Terra oak branch bark': 1, 'Terra oak shoot bark': 1, 'TerraWeave Meadow Grass': 9}
+oak MACRO 2 Metal Apple M3 Ultra
+grass MACRO 2 Metal Apple M3 Ultra
+soil MACRO 3 Metal Apple M3 Ultra
+Validated 310 skills and isolated library mappings
+Agent contract routing: 0 error(s)
+macro_leaf
+macro_grass
+macro_bark
+macro_wood
+macro_sand
+macro_stone
+macro_brushed_metal
+macro_fabric
+macro_concrete
+macro_brick
+macro_asphalt
+macro_plaster
+macro_leather
+macro_cork
+macro_paper
+macro_rubber
+/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/codex/pr299-linux-gate/tools/macro/showcase/render.mm:428:163: warning: bitwise operation between different enumeration types ('CGImageAlphaInfo' and '(unnamed enum at /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/CoreGraphics.framework/Headers/CGImage.h:69:9)') is deprecated [-Wdeprecated-anon-enum-enum-conversion]
+  428 | memset(overlay.contents,0,W*H*4);auto cs=CGColorSpaceCreateDeviceRGB();auto ctx=CGBitmapContextCreate(overlay.contents,W,H,8,W*4,cs,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+      |                                                                                                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.
+01 macro_leaf
+02 macro_grass
+03 macro_bark
+04 macro_wood
+05 macro_sand
+06 macro_stone
+07 macro_brushed_metal
+08 macro_fabric
+09 macro_concrete
+10 macro_brick
+11 macro_asphalt
+12 macro_plaster
+13 macro_leather
+14 macro_cork
+15 macro_paper
+16 macro_rubber
+17 macro_wood
+1920,1080,17
+16 unique graphs and 17 frames at 1920x1080 verified
+registered=502, required_families=19
+PASS macro: macro_material_templates, macro_surface_validate, macro_surface_save, texture_graph_get, texture_graph_bake_set, texture_graph_material_variant, material_apply
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+{
+  "starters": [
+    "macro_leaf",
+    "macro_grass",
+    "macro_bark",
+    "macro_wood",
+    "macro_sand",
+    "macro_stone",
+    "macro_brushed_metal",
+    "macro_fabric",
+    "macro_concrete",
+    "macro_brick",
+    "macro_asphalt",
+    "macro_plaster",
+    "macro_leather",
+    "macro_cork",
+    "macro_paper",
+    "macro_rubber"
+  ],
+  "materialTileMetres": [
+    0.009,
+    0.012
+  ],
+  "assignment": {
+    "Turret": "qa_cone_scale"
+  },
+  "bakedMaterial": {
+    "base": "qa_cone_scale",
+    "normalMap": "content/textures/qa_bark_graph/normal.png",
+    "aiverseMacro": {
+      "version": 1,
+      "mode": "normalHeight",
+      "maxDetail": 2,
+      "tileMetres": [
+        0.03999999910593033,
+        0.03999999910593033
+      ],
+      "maxDisplacementMetres": 0.003000000026077032,
+      "heightTexture": "content/textures/qa_bark_graph/height.png"
+    },
+    "normalScale": 1
+  }
+}
+TAP version 13
+# Subtest: graph policy allows animation loops but rejects dataflow cycles
+ok 1 - graph policy allows animation loops but rejects dataflow cycles
+  ---
+  duration_ms: 1.517875
+  type: 'test'
+  ...
+# Subtest: topology detects dangling ports and multiple single-port links
+ok 2 - topology detects dangling ports and multiple single-port links
+  ---
+  duration_ms: 0.09575
+  type: 'test'
+  ...
+# Subtest: typed compatibility is policy-owned
+ok 3 - typed compatibility is policy-owned
+  ---
+  duration_ms: 0.234083
+  type: 'test'
+  ...
+# Subtest: registry rejects duplicate domains and history clears redo on edit
+ok 4 - registry rejects duplicate domains and history clears redo on edit
+  ---
+  duration_ms: 0.176417
+  type: 'test'
+  ...
+# Subtest: selection rectangle and modifiers are deterministic
+ok 5 - selection rectangle and modifiers are deterministic
+  ---
+  duration_ms: 0.148958
+  type: 'test'
+  ...
+# Subtest: group movement clamps without distorting relative spacing
+ok 6 - group movement clamps without distorting relative spacing
+  ---
+  duration_ms: 0.09775
+  type: 'test'
+  ...
+# Subtest: multiple named output ports have distinct anchors and follow preview positions
+ok 7 - multiple named output ports have distinct anchors and follow preview positions
+  ---
+  duration_ms: 0.226042
+  type: 'test'
+  ...
+# Subtest: texture DAG layout orders dependencies and has bounded nonoverlapping positions
+ok 8 - texture DAG layout orders dependencies and has bounded nonoverlapping positions
+  ---
+  duration_ms: 0.433708
+  type: 'test'
+  ...
+# Subtest: texture duplicate preserves source connections but never rebinds outputs
+ok 9 - texture duplicate preserves source connections but never rebinds outputs
+  ---
+  duration_ms: 0.443125
+  type: 'test'
+  ...
+# Subtest: texture preview key ignores coordinates but includes parameters and output
+ok 10 - texture preview key ignores coordinates but includes parameters and output
+  ---
+  duration_ms: 0.346625
+  type: 'test'
+  ...
+# Subtest: thumbnail geometry reserves an extra 72 pixels without moving ports
+ok 11 - thumbnail geometry reserves an extra 72 pixels without moving ports
+  ---
+  duration_ms: 0.12075
+  type: 'test'
+  ...
+# Subtest: saved texture graphs instantiate independent IDs and parameter bindings
+ok 12 - saved texture graphs instantiate independent IDs and parameter bindings
+  ---
+  duration_ms: 0.387041
+  type: 'test'
+  ...
+# Subtest: saved texture graph insertion rejects dangling references and exceeded budgets atomically
+ok 13 - saved texture graph insertion rejects dangling references and exceeded budgets atomically
+  ---
+  duration_ms: 0.244958
+  type: 'test'
+  ...
+# Subtest: selected texture nodes form a typed reusable function with local parameters
+ok 14 - selected texture nodes form a typed reusable function with local parameters
+  ---
+  duration_ms: 0.5295
+  type: 'test'
+  ...
+# Subtest: function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+ok 15 - function clipboard drafts cannot reference a deleted definition or bypass expanded limits
+  ---
+  duration_ms: 0.876875
+  type: 'test'
+  ...
+# Subtest: standalone function assets link pinned snapshots and refresh compatible revisions
+ok 16 - standalone function assets link pinned snapshots and refresh compatible revisions
+  ---
+  duration_ms: 0.8785
+  type: 'test'
+  ...
+# Subtest: PBR field metadata exactly matches native allowlist
+ok 17 - PBR field metadata exactly matches native allowlist
+  ---
+  duration_ms: 2.334833
+  type: 'test'
+  ...
+# Subtest: draft values override material without mutating source
+ok 18 - draft values override material without mutating source
+  ---
+  duration_ms: 0.181
+  type: 'test'
+  ...
+# Subtest: invalid library entries are excluded
+ok 19 - invalid library entries are excluded
+  ---
+  duration_ms: 16.0285
+  type: 'test'
+  ...
+# Subtest: color swatch clamps invalid channels
+ok 20 - color swatch clamps invalid channels
+  ---
+  duration_ms: 0.13925
+  type: 'test'
+  ...
+# Subtest: patch output strips unsupported fields
+ok 21 - patch output strips unsupported fields
+  ---
+  duration_ms: 0.178791
+  type: 'test'
+  ...
+# Subtest: creation preset registry stays within native whitelist
+ok 22 - creation preset registry stays within native whitelist
+  ---
+  duration_ms: 0.050083
+  type: 'test'
+  ...
+# Subtest: receiver shadow diffusion defaults to zero and survives authoring patches
+ok 23 - receiver shadow diffusion defaults to zero and survives authoring patches
+  ---
+  duration_ms: 0.229917
+  type: 'test'
+  ...
+# Subtest: subsurface controls default off and retain linear RGB
+ok 24 - subsurface controls default off and retain linear RGB
+  ---
+  duration_ms: 0.208541
+  type: 'test'
+  ...
+# Subtest: texture reference slots share typed asset picker and have string defaults
+ok 25 - texture reference slots share typed asset picker and have string defaults
+  ---
+  duration_ms: 0.476459
+  type: 'test'
+  ...
+# Subtest: thin transmission remains independent of the SSS draft
+ok 26 - thin transmission remains independent of the SSS draft
+  ---
+  duration_ms: 0.955667
+  type: 'test'
+  ...
+# Subtest: additive material modes can be selected and retained in a draft
+ok 27 - additive material modes can be selected and retained in a draft
+  ---
+  duration_ms: 0.52675
+  type: 'test'
+  ...
+# Subtest: universal subsurface block: preset list and nested field reads
+ok 28 - universal subsurface block: preset list and nested field reads
+  ---
+  duration_ms: 0.217333
+  type: 'test'
+  ...
+# Subtest: MACRO is off by default and has grouped conditional fields
+ok 29 - MACRO is off by default and has grouped conditional fields
+  ---
+  duration_ms: 2.135459
+  type: 'test'
+  ...
+# Subtest: MACRO preserves exact uint64 seed and nearest inherited block
+ok 30 - MACRO preserves exact uint64 seed and nearest inherited block
+  ---
+  duration_ms: 0.591
+  type: 'test'
+  ...
+# Subtest: MACRO mode changes remove only incompatible pending height reference
+ok 31 - MACRO mode changes remove only incompatible pending height reference
+  ---
+  duration_ms: 0.327417
+  type: 'test'
+  ...
+1..31
+# tests 31
+# suites 0
+# pass 31
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 174.238583
+121 entries, 0 errors
