@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-actors", "status": "in-progress", "date": "2026-12-04",
+          "title": "Персонажи VIVID в полный рост", "titleEn": "Full-body VIVID characters",
+          "text": "Соединить портреты с анимированным телом, одеждой и материалами глаз, кожи и волос.",
+          "textEn": "Fit portrait shapes to a clothed animated body and tune eyes, skin and hair."
+        },
+        {
           "id": "vivid-heads",
           "status": "done",
           "date": "2026-12-04",
