@@ -5,7 +5,11 @@
   "changed_paths": [
     "apps/editor/core/MedicalViewerOps.cpp",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
-    "tools/modeling/VolumeRenderer.h"
+    "tools/modeling/VolumeRenderer.h",
+    "CMakeLists.txt",
+    "tools/modeling/VolumeRenderer.cpp",
+    "tests/modeling/volume_renderer.cpp",
+    "docs/volume-fields.md"
   ],
   "traits": {
     "editable": true,
@@ -16,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "CPU reference projection in Modeling. Studio, GPU integration and MCP still pending.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +90,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "volume_renderer registered. NOT RUN until stage 3.6.",
       "evidence": []
     },
     "handoff": {
