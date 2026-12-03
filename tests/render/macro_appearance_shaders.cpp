@@ -190,6 +190,8 @@ int main(){
                 if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
                 if(mode==3)assert(injectHeightReliefShaders(fragment,mslBody));
                 if(mode==4)assert(injectCompositeReliefShaders(fragment,mslBody));
+                assert((fragment.find("loamFootprint")!=std::string::npos)==(mode==4));
+                assert((mslBody.find("loamFootprint")!=std::string::npos)==(mode==4));
                 const auto originalVertex=vertex,originalFragment=fragment,originalMetal=mslBody;
                 auto invalid=mslBody;invalid+="\nstruct MacroTileU {};\n";
                 auto untouchedVertex=vertex,untouchedFragment=fragment;

@@ -173,6 +173,9 @@ def bake(out):
     # Taper its height and slope radially into the main disc. The inner edge
     # samples the same coarse vertices as both neighbouring mesh LODs.
     middle = copy.deepcopy(scene.materials[0])
+    # Only the close material resolves secondary strata of the same chart.
+    # Leave the filtered base and transition ring at their previous contrast.
+    profile["appearance"]["strength"] = .81
     middle["name"] = "Planter continuous height"
     middle["extras"]["aiverseMacro"]["maxDetail"] = 2
     # Height tracing requires a matched normal/height pair on the same grid.

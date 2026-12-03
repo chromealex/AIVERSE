@@ -291,7 +291,10 @@ bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Ea
 193×193 near grid, a 129×129 middle grid and a 33×33 distant mesh with
 matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 512×512 maps hold the substrate. MACRO 3 intersects the
 procedural grain shapes in the shader and computes hit depth, surface normal,
-pigment and micro-shadows without storing one mesh per grain. Specular highlights are limited
+pigment and micro-shadows without storing one mesh per grain. On dense dark
+sediment the close shader also samples the same pigment and slope textures at
+5× and 13× frequency. Integer chart rotations preserve tile boundaries.
+The detail fades as the projected footprint grows. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
 span 75–218 micrometres with at most 55 micrometres of height.
 The native oak groups leaves spatially and switches between 105 and 24 blade

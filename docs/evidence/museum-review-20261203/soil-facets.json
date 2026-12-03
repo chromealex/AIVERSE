@@ -1,0 +1,8 @@
+{
+  "protocol": "M3 Ultra Metal, Performance 960x540 reconstructed to 1920x1080, 36s camera track, 25 warmup. GPU timings, not presentation FPS.",
+  "samples": 2161,
+  "median": 5.482208,
+  "p95": 13.069125,
+  "overBudget": 16,
+  "capture": "Top: previous 720p at frame 816, bottom: 1080p frame 216 of the last 11 seconds scaled to 720p. Same camera, separate moving-light takes. Full HDR film, 24 fps, 264 frames."
+}

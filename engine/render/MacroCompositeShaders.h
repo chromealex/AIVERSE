@@ -66,6 +66,62 @@ MacroRayHit macroTraceComposite(float3 position,float3 normal,float2 uv,
 }
 )MSL";
 
+// Reuse the calibrated pigment and tangent slopes below a chart texel.
+// Integer rotations keep both bands periodic across repeated charts. The
+// wider sample removes the large-scale pigment already in the substrate.
+inline std::string sedimentFacetSource(bool metal) {
+    std::string source=metal?R"MSL(
+#define LOAM2 float2
+#define LOAM3 float3
+#define LOAM_SAMPLE(T,S,U,X,Y) T.sample(S,U,gradient2d(X,Y))
+#define LOAM_KEYS macroAppearance.keys
+#define LOAM_GAIN macroAppearance.detail.x
+#define LOAM_TAN in.tan
+)MSL":R"GLSL(
+#define LOAM2 vec2
+#define LOAM3 vec3
+#define LOAM_SAMPLE(T,S,U,X,Y) textureGrad(T,U,X,Y)
+#define LOAM_KEYS macro_keys
+#define LOAM_GAIN macro_detail.x
+#define LOAM_TAN v_tan
+)GLSL";
+    source+=R"SHADER(
+    if((LOAM_KEYS.w&255u)==10u && ((LOAM_KEYS.y>>8u)&255u)==6u && LOAM_GAIN>0.0){
+        float loamFootprint=max(length(macroUvDx),length(macroUvDy));
+        float loamGain=LOAM_GAIN*(1.0-smoothstep(0.00035,0.0016,loamFootprint));
+        if(loamGain>0.0){
+            LOAM2 slope=LOAM2(0.0);
+            float contrast=0.0;
+            for(int band=0;band<2;++band){
+                LOAM2 u=band==0?LOAM2(4.0,3.0):LOAM2(5.0,-12.0);
+                LOAM2 v=LOAM2(-u.y,u.x);
+                LOAM2 p=LOAM2(dot(u,macroHit.uv),dot(v,macroHit.uv));
+                LOAM2 dx=LOAM2(dot(u,macroUvDx),dot(v,macroUvDx));
+                LOAM2 dy=LOAM2(dot(u,macroUvDy),dot(v,macroUvDy));
+                float weight=band==0?1.0:0.72*(1.0-smoothstep(0.00014,0.00055,loamFootprint));
+                float tone=LOAM_SAMPLE(tex1,s1,p,dx,dy).r;
+                float mean=LOAM_SAMPLE(tex1,s1,p,dx*6.0,dy*6.0).r;
+                contrast+=weight*(tone-mean)/max(mean,0.035);
+                LOAM2 xy=LOAM_SAMPLE(tex3,s3,p,dx,dy).xy*2.0-1.0;
+                slope+=weight*(u*xy.x+v*xy.y)/length(u);
+            }
+            LOAM3 tangent=LOAM_TAN.xyz-shadowNormal*dot(shadowNormal,LOAM_TAN.xyz);
+            tangent/=sqrt(max(dot(tangent,tangent),1e-8));
+            LOAM3 offset=tangent*slope.x+cross(shadowNormal,tangent)*LOAM_TAN.w*slope.y;
+            n=normalize(n+(offset-n*dot(n,offset))*(1.9*loamGain));
+            base.rgb=clamp(base.rgb*exp2(loamGain*clamp(4.5*contrast,-2.2,2.7)),0.0,1.0);
+        }
+    }
+#undef LOAM2
+#undef LOAM3
+#undef LOAM_SAMPLE
+#undef LOAM_KEYS
+#undef LOAM_GAIN
+#undef LOAM_TAN
+)SHADER";
+    return source;
+}
+
 inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
     std::string g=fs,m=msl;
     if(!injectAnalyticShaders(g,m))return false;
@@ -87,6 +143,10 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
            "if(macroHit.grainHit) n=macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,v_tan,macroHit.supportTangent),macroHit.normal);")||
        !replaceAppearanceAnchor(m,"if(macroHit.hit) n=macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,in.tan,macroHit.supportTangent),macroHit.normal);",
            "if(macroHit.grainHit) n=macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,in.tan,macroHit.supportTangent),macroHit.normal);"))return false;
+    constexpr auto glMetallic="    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;";
+    constexpr auto msMetallic="    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;";
+    if(!replaceAppearanceAnchor(g,glMetallic,sedimentFacetSource(false)+glMetallic)||
+       !replaceAppearanceAnchor(m,msMetallic,sedimentFacetSource(true)+msMetallic))return false;
     // CPU ICB uses the ordinary model PBR argument table at buffer 8.
     // The direct texture declaration is excluded in that permutation.
     m.insert(0,"#define AIVERSE_MACRO_MDI_HEIGHT 1\n");
