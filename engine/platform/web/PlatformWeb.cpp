@@ -437,6 +437,14 @@ EM_BOOL onResize(int, const EmscriptenUiEvent*, void*) {
 void frame(void*) {
     auto& S = state();
     double dt = g_clock.tick(emscripten_get_now() / 1000.0);
+    // Browser-owned objects are already invalid during loss. Release the
+    // old generation on the main loop before its deletes can reach a new
+    // context. A hidden tab may receive both events between two frames.
+    if (g_contextLost && !g_contextRestorePending && g_initialized) {
+        g_initialized = false;
+        if (S.cb.shutdown) S.cb.shutdown();
+        g_device.reset();
+    }
     if(g_contextRestorePending) {
         // Run callbacks on the main loop, not in a browser event callback.
         // Legacy GPU handles and textures must not survive context recovery.
@@ -446,7 +454,8 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: make-current failed");
             return;
         }
-        if(g_initialized && S.cb.shutdown) S.cb.shutdown();
+        if (g_initialized && S.cb.shutdown) S.cb.shutdown();
+        g_initialized = false;
         g_device.reset();
         g_device = gfx::createGLDevice(gfx::Backend::GLES3);
         if(!g_device) {
@@ -501,6 +510,12 @@ struct WebPluginBackend : plugins::detail::Backend {
 
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
+    // Never dispatch input into a client between shutdown and re-init.
+    if (cb.event) {
+        cb.event = [event = std::move(cb.event)](const Event& e) {
+            if (g_initialized && !g_contextLost) event(e);
+        };
+    }
     S.cfg = cfg; S.cb = std::move(cb);
     S.contentRoot = "/content";
     S.userDir = "/user";
