@@ -6,6 +6,7 @@
 #include "PlanetTerrainWater.h"
 #include "PlanetSeaVolume.h"
 #include "PlanetSeaGrid.h"
+#include "engine/world/nereid/NereidSphereDrift.h"
 #include "engine/core/FixedMath.h"
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include <algorithm>
@@ -294,6 +295,16 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
     // NEREID seas (opt-in per body, "nereid": true | {...}): one WaterSphereComponent entity per sea, so
     // probes on units (native modules, scripts) get radial depth, buoyancy and the current. Maps without the
     // key register nothing (saves and checksums unchanged).
+    std::vector<uint8_t> drift(items.size());
+    bool anyDrift = false;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& sea = items[i]["nereid"];
+        if (!sea.isObject() || !sea.has("drift")) continue;
+        if (sea["drift"].type() != Json::Type::Bool)
+            throw std::runtime_error("map world body nereid.drift must be boolean");
+        drift[i] = sea.getBool("drift");
+        anyDrift |= drift[i] != 0;
+    }
     bool nereid = false, conservedSea = false;
     for (size_t bi = 0; bi < surf->bodies.size(); ++bi) {
         const Json& nj = items[bi]["nereid"];
@@ -306,6 +317,45 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
             nw::registerNereidWaterPersistence(sim);
             nw::registerNereidBuoyancyPersistence(sim);
             nw::registerNereidSphereWaterPersistence(sim);
+            if (anyDrift) {
+                sim.registerPersistentComponent<nw::WaterDrifterComponent>("nereid.water_drifter", 1);
+                // Immutable map choice. Read the live sea and restored terrain each tick,
+                // before updating probes, so a wake observes the advected position.
+                sim.addSystem("nereid.sphere.drift", [this, drift](Simulation& s) {
+                    auto& world = s.world();
+                    const auto& gs = state(s);
+                    const auto& surface = *gs.surface;
+                    const auto& grid = gs.grid;
+                    const Fixed seconds = s.dt() * Fixed::fromInt(s.tick());
+                    auto advance = [&](Transform& tr) {
+                        const int b = planetWaterBody(surface, tr.pos);
+                        if (b < 0 || size_t(b) >= drift.size() || !drift[size_t(b)]) return;
+                        const auto center = Surface::anchor(b);
+                        const int from = grid.cellOf(tr.pos);
+                        if (from < 0 || !grid.passable(from % grid.w, from / grid.w, kLayerNaval)) return;
+                        auto sample = [&](Vec3 p) {
+                            return grid.hf ? samplePlanetTerrainWater(world, surface, p, seconds)
+                                           : nw::sampleSphereWaterFiltered(world, p, seconds, &center);
+                        };
+                        const auto water = sample(tr.pos);
+                        tr.pos = nw::advectSphereCurrent(tr.pos, center, water, s.dt(), [&](Vec3 next) {
+                            if (planetWaterBody(surface, next) != b) return false;
+                            const int to = grid.cellOf(next);
+                            if (to < 0 || !grid.canMoveCells(from, to, kLayerNaval)) return false;
+                            const auto dest = sample(next);
+                            return dest.found && dest.body == water.body && dest.floorRadius < dest.surfaceRadius;
+                        });
+                    };
+                    world.each<Mobile, Unit, Transform>([&](Entity, Mobile&, Unit& u, Transform& tr) {
+                        if (u.hp <= Fixed{} || (u.flags & (kUnitOffMap | kUnitInTransit | kUnitPossessed |
+                            kUnitUnderConstruction)) || rules_.types[u.type].layer != kLayerNaval) return;
+                        advance(tr);
+                    });
+                    world.each<nw::WaterDrifterComponent, Transform>([&](Entity e, nw::WaterDrifterComponent& d, Transform& tr) {
+                        if (d.enabled && !world.has<Unit>(e)) advance(tr);
+                    });
+                });
+            }
             nw::addWaterProbeFromTransformSystem(sim, "nereid.sphere.probe");
             // Heightfield planets sample the live canonical terrain after
             // each edit/rollback. Non-heightfield and standalone hosts keep
