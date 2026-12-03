@@ -3,6 +3,7 @@
   "id": "museum-macro",
   "owner": "render",
   "changed_paths": [
+    "engine/render/Renderer3DModels.cpp",
     "engine/render/Prisma.cpp",
     "engine/render/PrismaShaders.h",
     "engine/render/PrismaData.cpp",
@@ -39,6 +40,7 @@
     "apps/renderbench/BenchStreaming.h",
     "apps/renderbench/BenchWebExhibits.h",
     "apps/renderbench/main.cpp",
+    "engine/platform/web/PlatformWeb.cpp",
     "demos/museum/README.md",
     "demos/museum/homepage/atrium-background.mp4",
     "demos/museum/homepage/atrium-loop.mp4",
@@ -74,6 +76,7 @@
     "demos/museum/macro/specimens/oak_thickness.png",
     "apps/renderbench/CameraTour.h",
     "tests/render/CameraTour.cpp",
+    "tests/render/museum_retina_browser.cjs",
     "tools/renderbench/museum_showcase.py",
     "demos/museum/macro/specimens/meadow-blade.bin",
     "demos/museum/macro/specimens/meadow-blade.gltf",

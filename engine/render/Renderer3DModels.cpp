@@ -1,3 +1,6 @@
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 // Renderer3D: models (PBR materials, GPU skinning, alpha modes) — shader permutations, culling,
 // sorting and the per-draw uniform blocks. See ModelShaders.h for the uniform layouts.
 #include "RtMaterials.h"
@@ -614,7 +617,18 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // can still run there under its original admission policy.
     const bool macroBaseSurface=it.nodeIndex<it.model->nodes.size()&&
         it.model->nodes[it.nodeIndex].mesh==int(it.meshIndex);
-    const bool macroDepthEligible=macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
+    // WebKit can lose the entire context during first draw of the combined
+    // height/grain shader. Keep the colour variant and ordinary PBR resources
+    // for both streamed and resident models, including pipeline warm-up.
+#ifdef __EMSCRIPTEN__
+    static const bool webkitColourOnly=EM_ASM_INT({
+        return /AppleWebKit/.test(navigator.userAgent) &&
+            !/Chrome|Chromium|Edg/.test(navigator.userAgent) ? 1 : 0;
+    })!=0;
+#else
+    constexpr bool webkitColourOnly=false;
+#endif
+    const bool macroDepthEligible=!webkitColourOnly&&macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
         !materialPalette&&!gbufferMrt&&!rtReflectionsFrame_&&!lightmap&&!probes&&
         !(it.flags&kDrawActorReveal)&&it.dissolve<=0&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan||

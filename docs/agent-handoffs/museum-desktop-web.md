@@ -216,3 +216,5 @@ Stage 56124475f144953c6ac7d4a5f86d86b78c06ba6e. tools/renderbench/museum_terra.p
 ### 2026-12-03 — Register missing museum dependencies and specimen ownership
 
 Stage ca33a586d0324bcdbea10ed97c31fb1308f17c21. docs/agents/feature-policy.json, docs/features/museum-macro.json and docs/devlog/systems.json now describe the five previously uncovered files and three museum dependencies. Python 3.12 site check passed for 111 entries. Strict API and evidence review remains open.
+
+WebKit Retina regression in progress. Published WebGL 2 walk lost context in frame warmup at 4036x2472 on a 2018x1236 CSS viewport. Check cold and repeat launches, focus and loss handling.

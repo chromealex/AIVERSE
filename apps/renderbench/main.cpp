@@ -26,6 +26,8 @@ int aiverseMain(int argc,char** argv) {
         setenv("AIVERSE_PRISMA_AUTO_EXPOSURE","1",0);
         setenv("AIVERSE_RENDER_SCALE","0.25",0);
 #elif defined(__EMSCRIPTEN__)
+        // Bound the full HDR attachment set independently of Retina backing resolution.
+        setenv("AIVERSE_WEB_MAX_PIXELS","1440000",0);
         const char* args[]={"Museum","--scene","/content/scene.json","--walk","--profile","hdr","--output","/tmp/museum.json"};
         auto options=aiverse::bench::Options::parse(8,args);
 #else
