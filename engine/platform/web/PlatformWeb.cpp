@@ -2,6 +2,8 @@
 #include "../PlatformCommon.h"
 #include "../Plugins.h"
 #include "../../gfx/Gfx.h"
+#include "../../gfx/GpuTier.h"
+#include <algorithm>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -300,11 +302,22 @@ uint8_t modsOf(bool shift, bool ctrl, bool alt, bool meta) {
     return uint8_t((shift ? kModShift : 0) | (ctrl ? kModCtrl : 0) | (alt ? kModAlt : 0) | (meta ? kModSuper : 0));
 }
 
+bool mobileCanvas = false;
 void updateSize() {
     auto& S = state();
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
+    // CSS coordinates stay unchanged. Explicit scale overrides the automatic
+    // mobile short-side limit, while the host pixel budget remains an upper bound.
+    const char* scale = std::getenv("AIVERSE_RENDER_SCALE");
+    const double requested = scale ? std::atof(scale) : 0;
+    if (std::isfinite(requested) && requested > 0) {
+        dpr *= std::clamp(requested, 0.25, 1.0);
+    } else if (mobileCanvas && cssW > 0 && cssH > 0) {
+        const bool weak = g_device && gfx::isWeakMobileGpu(g_device->info().name);
+        dpr = std::min(dpr, (weak ? 540.0 : 720.0) / std::min(cssW, cssH));
+    }
     if (const char* limit = std::getenv("AIVERSE_WEB_MAX_PIXELS")) {
         const double pixels = std::atof(limit);
         if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
@@ -441,6 +454,7 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: device recreation failed");
             return;
         }
+        updateSize();
         if(S.cb.init) S.cb.init(*g_device);
         g_initialized = true;
         g_contextLost = false;
@@ -494,6 +508,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
     if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0; }))
         S.touch = true;
+    mobileCanvas = S.touch;
     updateSize();
     aiverse_web_clipboard_init();
     aiverse_web_plugins_init();
@@ -535,6 +550,7 @@ void startAfterStorage() {
         emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2: unable to initialize graphics device");
         return;
     }
+    if (mobileCanvas) updateSize();
     if (S.cb.init) S.cb.init(*g_device);
     g_initialized = true;
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)

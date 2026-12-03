@@ -9,6 +9,12 @@
 namespace aiverse::splash {
 
 void Boot::init(gfx::Device& dev, const Json& splash, Mode mode, SplashScreen::ReadFn read, Hooks hooks) {
+    // A restored device reuses the same Boot. Never dispatch a game frame
+    // until the new device has completed all initialization steps.
+    phase_ = Phase::Loading;
+    step_ = -1;
+    fade_ = 1;
+    error_.clear();
     hooks_ = std::move(hooks);
     mode_ = mode;
     Choice choice;

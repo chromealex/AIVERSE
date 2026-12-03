@@ -41,6 +41,12 @@ SplashScreen::SplashScreen() = default;
 SplashScreen::~SplashScreen() { shutdown(); }
 
 bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
+    shutdown();
+    nextImage_ = 0;
+    elapsed_ = timeline_ = progress_ = shown_ = 0;
+    skipped_ = false;
+    warnings_.clear();
+    error_.clear();
     dev_ = &dev;
     read_ = std::move(read);
     try {

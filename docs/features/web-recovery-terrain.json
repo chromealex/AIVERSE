@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "id": "web-recovery-terrain",
+  "owner": "render",
+  "changed_paths": [
+    "engine/platform/web/PlatformWeb.cpp",
+    "apps/client/ClientLoading.cpp",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/splash/SplashBoot.cpp",
+    "engine/splash/SplashScreen.cpp",
+    "tests/splash/boot_steps.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Boot and splash reset on reuse. GL terrain variants require successful links before publication. Non-streaming Web maps submit model warmups while loading. Mobile Web uses a short-side limit.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing Boot, SplashScreen, GLDevice, TerrainRenderer and GameClient remain owners. No simulation or asset schema changes.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "ShaderDesc::requireLinkedProgram defaults to false. Terrain opts into link validation. AIVERSE_RENDER_SCALE provides the existing Android override on Web.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification of WebGL recovery, mobile sizing and pipeline loading.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification of WebGL recovery, mobile sizing and pipeline loading.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing mobile GPU list, Emscripten WebGL extension API and renderer warmup. No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification of WebGL recovery, mobile sizing and pipeline loading.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification of WebGL recovery, mobile sizing and pipeline loading.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The integration note covers scope, defaults, evidence and remaining work.",
+      "evidence": [
+        "docs/agent-handoffs/web-recovery-terrain.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

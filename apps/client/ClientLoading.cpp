@@ -9,6 +9,15 @@
 
 namespace aiverse::client {
 namespace {
+bool warmDuringLoad(float radius) {
+#if defined(__EMSCRIPTEN__)
+    // A non-streaming Web build also needs to submit programs before the first map draw.
+    (void)radius;
+    return true;
+#else
+    return radius > 0;
+#endif
+}
 uint16_t appearanceType(const game::SceneObject& o,const game::Rules& rules) {
     if(!o.isProjectile)return o.modelType();
     return o.shooterType<rules.types.size() && rules.types[o.shooterType].view.has("projectiles") ?
@@ -150,7 +159,7 @@ void GameClient::beginMapLoading() {
         if (!view_.typeLoaded(uint16_t(type))) {
             if (required) loadingTypes_.push_back(uint16_t(type));
             else backgroundTypes_.push_back(uint16_t(type));
-        } else if (required && initialAssetRadius_ > 0) {
+        } else if (required && warmDuringLoad(initialAssetRadius_)) {
             // A cancelled loading screen may leave models uploaded but compilation pending.
             warmingTypes_.push_back(uint16_t(type));
         }
@@ -185,7 +194,7 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
             ++loadingCursor_;
             const auto started = std::chrono::steady_clock::now();
             view_.loadType(type);
-            if (initialAssetRadius_ > 0) warmingTypes_.push_back(type);
+            if (warmDuringLoad(initialAssetRadius_)) warmingTypes_.push_back(type);
             if (typeAssetLoader_) typeAssetLoader_(type);
             if (std::getenv("AIVERSE_LOAD_TRACE")) {
                 const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
@@ -194,6 +203,18 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
             if (std::chrono::steady_clock::now() >= deadline) break;
         }
     }
+#if defined(__EMSCRIPTEN__)
+    if (initialAssetRadius_ <= 0) {
+        // Submit each type once within the loading budget. Normal draw owns completion
+        // and fallback, so a rejected optional variant cannot pin the loading screen.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+        while (!warmingTypes_.empty()) {
+            view_.warmPipelines(r3d_, warmingTypes_.back());
+            warmingTypes_.pop_back();
+            if (std::chrono::steady_clock::now() >= until) break;
+        }
+    } else
+#endif
     warmingTypes_.erase(std::remove_if(warmingTypes_.begin(),warmingTypes_.end(),
         [&](uint16_t type) { return view_.warmPipelines(r3d_,type); }),warmingTypes_.end());
     const bool shadersReady=warmingTypes_.empty();

@@ -3893,6 +3893,16 @@
           "textEn": "Read the real GPU name on WebGL."
         },
         {
+          "id": "web-recovery-terrain",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Восстановление WebGL и загрузка ландшафта",
+          "titleEn": "WebGL recovery and terrain loading",
+          "text": "Повторная инициализация клиента, проверка шейдеров и масштаб кадра на мобильных устройствах.",
+          "textEn": "Restart client initialization, verify terrain links and size the mobile framebuffer."
+        },
+        {
           "id": "web-touch-at-start",
           "status": "in-progress",
           "date": "2026-12-03",

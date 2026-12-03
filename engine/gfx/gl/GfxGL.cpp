@@ -248,6 +248,12 @@ public:
 #endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
+#if defined(__EMSCRIPTEN__)
+        // Restoring a context disables extensions, even when still advertised.
+        const auto ctx = emscripten_webgl_get_current_context();
+        anisotropy_ = anisotropy_ && emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
+        parallelCompile_ = parallelCompile_ && emscripten_webgl_enable_extension(ctx, "KHR_parallel_shader_compile");
+#endif
         if (anisotropy_) {
             GLfloat maxAniso = 1.0f;
             glGetFloatv(kGL_MAX_ANISOTROPY, &maxAniso);
@@ -1372,7 +1378,7 @@ public:
         s.vs = d.glslVertex; s.fs = d.glslFragment; s.prelude = glslPrelude_;
         if (d.label) s.label = d.label;
         s.textures = d.textureSlots; s.uniforms = d.uniformSlots; s.linear = d.linearTarget;
-        if (!deferredBuild_ && !finishBuild(s)) return {};
+        if ((!deferredBuild_ || d.requireLinkedProgram) && !finishBuild(s)) return {};
         return {shaders_.add(std::move(s))};
     }
     void destroyShader(ShaderHandle h) override {
