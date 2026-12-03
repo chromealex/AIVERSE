@@ -259,3 +259,6 @@ f8bfb50e624c5b58ac41bba52f6c86ef6805dd77 updates tests/render/macro_renderer_mat
 
 ### Opt-in Metal validation
 8e113b4c523c381f4367610c4c5de6bde8e4ef5a records docs/evidence/pr299-metal-joined.json and its log. The nine opt-in tests, including pooled CPU commands, GPU ICB and gallery, passed. Return to the default configuration for the complete Mac quick suite.
+
+### Standard Mac suite
+9e3b3af932dc7d9390c73386e916646e62da82be records docs/evidence/pr299-mac-joined.json and .log.txt. Command ./run-tests.sh --quick --build-dir "$B/all-tests" --jobs 8 --ctest-jobs 4 on the integrated source. See recorded skip list. Next recheck the owner cases and merged manifests.
