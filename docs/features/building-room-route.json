@@ -10,7 +10,8 @@
     "engine/systems/BuildingRouteExecutor.h",
     "engine/systems/BuildingCirculationRuntime.h",
     "tests/libraries/building_structure_graph_tests.cpp",
-    "skills/world/aiverse-building-gen/SKILL.md"
+    "skills/world/aiverse-building-gen/SKILL.md",
+    "docs/agent-handoffs/building-transfer-2026-12-03.md"
   ],
   "traits": {
     "editable": false,
@@ -20,93 +21,119 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Check connected rooms and preserve an occupied lift reservation.",
+      "evidence": [
+        "engine/systems/BuildingRouteExecutor.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing graph, controller and movement acknowledgements remain authoritative.",
+      "evidence": [
+        "engine/systems/BuildingRouteExecutor.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "BuildingRouteExecutor begin and pump retain the existing signatures.",
+      "evidence": [
+        "engine/systems/BuildingRouteExecutor.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Documents the shared route sequence.",
+      "evidence": [
+        "skills/world/aiverse-building-gen/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
+      "status": "not_applicable",
+      "note": "Validation of transient route commands only. No new editable field, panel, graph format or visual asset.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
+      "status": "not_applicable",
+      "note": "Validation of transient route commands only. No new editable field, panel, graph format or visual asset.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
+      "status": "not_applicable",
+      "note": "Validation of transient route commands only. No new editable field, panel, graph format or visual asset.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "No serialized state changes. The executor validates transient requests before use.",
+      "evidence": [
+        "engine/systems/BuildingRouteExecutor.h"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
+      "status": "not_applicable",
+      "note": "Validation of transient route commands only. No new editable field, panel, graph format or visual asset.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "The optimized full graph test took 0.23 seconds on this Mac. Validation runs at route creation.",
+      "evidence": [
+        "docs/evidence/building-route-20261203.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Portable C++20 compiled with Apple Clang in default and optimized configurations. Other platforms unverified.",
+      "evidence": [
+        "docs/evidence/building-route-20261203.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new library or platform dependency.",
+      "evidence": [
+        "engine/systems/BuildingRouteExecutor.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three-storey graph and lift controller run without rendering.",
+      "evidence": [
+        "tests/libraries/building_structure_graph_tests.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both directions through a forced middle-floor transfer.",
+      "evidence": [
+        "tests/libraries/building_structure_graph_tests.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Debug and optimized standalone graph checks passed.",
+      "evidence": [
+        "docs/evidence/building-route-20261203.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scope and physical movement limits.",
+      "evidence": [
+        "docs/agent-handoffs/building-transfer-2026-12-03.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Describes acknowledgement and rerouting constraints.",
+      "evidence": [
+        "docs/building-runtime-circulation.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending focused checks.",
+      "status": "not_applicable",
+      "note": "Validation of transient route commands only. No new editable field, panel, graph format or visual asset.",
       "evidence": []
     }
   },
@@ -118,5 +145,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/building-route-20261203.json"
+  ]
 }
