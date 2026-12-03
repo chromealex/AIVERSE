@@ -1,0 +1,174 @@
+PASS WKWebView StudioSession discovery, load, two traces, playback gap and rewind
+2026-12-03 15:48:28.708 AiverseStudioHTML5[52983:2447049] [studio-web] top-level navigation finished: http://127.0.0.1:4173/
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"count":32,"min":8}}
+Inspector dimensions, topology, clipping, shell restoration and pose anchors passed
+        0.16 real         0.14 user         0.01 sys
+            36814848  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2378  page reclaims
+                 111  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 289  involuntary context switches
+          1794265083  instructions retired
+           540748405  cycles elapsed
+            20940672  peak memory footprint
+registered=497, required_families=18
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "pass", "id": "time-series", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["time_series_preview"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+AIVERSE tests | commit=0e52feff5 | build=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug | report=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-130701-64255
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug --build-config Debug --no-tests=error --output-on-failure --parallel 2 --output-junit /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-130701-64255/ctest.xml -R \^\(physical_units\|coordinate_frames\|time_series\|time_series_mcp\|studio_session\|model_inspector\|model_inspector_mcp\|modeling_authoring\)\$
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+Test project /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+    Start 635: studio_session
+    Start 286: model_inspector_mcp
+1/8 Test #286: model_inspector_mcp ..............   Passed    1.78 sec
+    Start 287: modeling_authoring
+2/8 Test #287: modeling_authoring ...............   Passed    0.85 sec
+    Start 170: time_series_mcp
+3/8 Test #170: time_series_mcp ..................   Passed    0.37 sec
+    Start 285: model_inspector
+4/8 Test #285: model_inspector ..................   Passed    0.15 sec
+    Start   2: coordinate_frames
+5/8 Test   #2: coordinate_frames ................   Passed    0.03 sec
+    Start   3: time_series
+6/8 Test   #3: time_series ......................   Passed    0.05 sec
+    Start   1: physical_units
+7/8 Test   #1: physical_units ...................   Passed    0.01 sec
+8/8 Test #635: studio_session ...................   Passed   26.91 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+EDITOR    =  26.91 sec*proc (1 test)
+
+Total Test time (real) =  26.94 sec
+PASS ctest
+
+========== SUMMARY ==========
+Passed stages: 1 | Failed stages: 0
+Logs: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261203-130701-64255
+PASS: all selected test stages
+Two rates, clock offsets, 1003 replay positions, gaps, exact import and 65536 samples passed
+Physical units: 12 dimensions, 30 symbols, reference conversions and bounds passed
+289 oblique round trips, worst error 5 Q16 steps. Frame mapping, bounds and transactional history passed.
+Validated 309 skills and isolated library mappings
+Validated 162 catalog entries
+Skill routing, ownership and dependency validation passed
+Skill audit multiline registration regression passed
+112 entries, 0 errors
+................................................s......
+----------------------------------------------------------------------
+Ran 55 tests in 0.043s
+
+OK (skipped=1)
+
+> @aiverse/studio-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @aiverse/studio-web@0.1.0 build
+> tsc --noEmit && vite build --outDir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/final-dist --emptyOutDir
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1971 modules transformed.
+rendering chunks...
+computing gzip size...
+../../../final-dist/index.html                          2.29 kB │ gzip:   1.08 kB
+../../../final-dist/assets/sky-storm-BQB4hRNS.jpg      14.77 kB
+../../../final-dist/assets/mark-D12d3ouS.png           23.01 kB
+../../../final-dist/assets/sky-day-CwNvmNJ_.jpg        27.81 kB
+../../../final-dist/assets/sky-dawn-CPkS8XPJ.jpg       43.49 kB
+../../../final-dist/assets/sky-golden-S5uHUIjB.jpg     48.32 kB
+../../../final-dist/assets/sky-dusk-Dp3AnNGr.jpg      102.83 kB
+../../../final-dist/assets/index-CvovHsk8.css         300.98 kB │ gzip:  52.53 kB
+../../../final-dist/assets/index-C6ZZyR1E.js        1,887.44 kB │ gzip: 567.61 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.24s
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# tests 63
+# pass 63
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 12
+# pass 12
+# fail 0
+# skipped 0
+# tests 115
+# pass 115
+# fail 0
+# skipped 0
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# tests 16
+# pass 16
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0

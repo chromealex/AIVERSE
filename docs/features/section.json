@@ -3,8 +3,49 @@
   "id": "section",
   "owner": "physics",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/graphs/Inspector.css",
     "apps/studio-web/src/graphs/Inspector.tsx",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/graphs/inspectorDemo.json",
+    "apps/studio-web/src/graphs/inspectorView.ts",
+    "apps/studio-web/src/panels/TimeSeriesView.tsx",
+    "apps/studio-web/src/ui/MedicalFields.css",
+    "apps/studio-web/tests/medicalFieldSpacing.ts",
+    "apps/studio-web/tests/modelInspector.test.mjs",
+    "apps/studio-web/tests/modelInspectorGPU.ts",
+    "docs/agent-handoffs/annotate-initial.md",
+    "docs/agent-handoffs/measure-initial.md",
+    "docs/agent-handoffs/section-initial.md",
+    "docs/agent-handoffs/xray-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-inspector.json",
+    "docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
+    "docs/devlog/media/2026-12-03-physics-inspector/inspect-spacing.png",
+    "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/inspector-mac.json",
+    "docs/evidence/inspector-mac.log.txt",
+    "docs/evidence/inspector-wkwebview.txt",
+    "docs/features/annotate.json",
+    "docs/features/measure.json",
+    "docs/features/section.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/model-inspector.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-sdk-windows.md",
+    "docs/model-inspector.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/inspector.cpp",
+    "tests/modeling/inspector_mcp.py",
+    "tools/mcp/audit_registry.py",
+    "tools/modeling/Document.cpp",
+    "tools/modeling/Inspector.cpp",
     "tools/modeling/Inspector.h"
   ],
   "traits": {
@@ -15,101 +56,181 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Swept planes, box half-spaces, extracted contours and trimmed caps, WebGL2 clipping and readback.",
+      "evidence": [
+        "tools/modeling/Inspector.cpp",
+        "apps/studio-web/src/graphs/Inspector.tsx",
+        "apps/studio-web/src/graphs/inspectorView.ts",
+        "tests/modeling/inspector.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Host-only posing through Modeling and existing animation palettes. No new simulation state.",
+      "evidence": [
+        "tools/modeling/Inspector.cpp",
+        "tools/modeling/Document.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "inspectModel accepts the CPU model, inspector settings and a sample request.",
+      "evidence": [
+        "tools/modeling/Inspector.h",
+        "tools/modeling/Inspector.cpp",
+        "tests/modeling/inspector.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling workflow, demo and persistence instructions. Catalog verified.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Preview via actual stdio MCP. Existing revision transactions verified through standalone Workspace CLI.",
+      "evidence": [
+        "tests/modeling/inspector_mcp.py",
+        "apps/editor/core/ModelingOps.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Project-guarded studio.op, Mac WKWebView host and Chrome component exercised.",
+      "evidence": [
+        "apps/studio-web/src/graphs/Inspector.tsx",
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/inspector-wkwebview.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modeling draft tools and shared minimum spacing tested in narrow and wide docks.",
+      "evidence": [
+        "apps/studio-web/src/graphs/Inspector.tsx",
+        "apps/studio-web/src/ui/MedicalFields.css",
+        "apps/studio-web/tests/medicalFieldSpacing.ts",
+        "docs/evidence/inspector-wkwebview.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Authoring document reload, stale revision, undo and redo exercised in separate processes.",
+      "evidence": [
+        "tests/modeling/inspector_mcp.py",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing source graph draft, clip selection and undo history.",
+      "evidence": [
+        "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+        "docs/evidence/inspector-wkwebview.txt"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded geometry, span and mark counts. Mac fixture executable took 0.16 s wall time and 36814848 bytes maximum RSS. No interactive throughput claim.",
+      "evidence": [
+        "docs/evidence/inspector-mac.log.txt",
+        "tools/modeling/Inspector.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac arm64 Debug, Chrome and development WKWebView WebGL2 verified. Windows and Linux untested.",
+      "evidence": [
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/inspector-wkwebview.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing Modeling geometry, CPU pose, metres and Studio bridge. No new dependencies.",
+      "evidence": [
+        "tools/modeling/Inspector.h",
+        "CMakeLists.txt",
+        "docs/model-inspector.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Matching posed output over MCP and standalone Modeling CLI.",
+      "evidence": [
+        "tests/modeling/inspector_mcp.py",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Create inspector demo provides two shells and animated joint with moving plane.",
+      "evidence": [
+        "apps/studio-web/src/graphs/inspectorDemo.json",
+        "docs/model-inspector.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "8 focused CTests, 320 web tests, native WebGL2 boundary checks, Studio Python suite with one skip.",
+      "evidence": [
+        "tests/modeling/inspector.cpp",
+        "tests/modeling/inspector_mcp.py",
+        "apps/studio-web/tests/modelInspectorGPU.ts",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exact implementation commit, evidence and next step.",
+      "evidence": [
+        "docs/agent-handoffs/section-initial.md",
+        "docs/handoff/studio-html5/model-inspector.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Wire format, UI, geometry limits and package window rules.",
+      "evidence": [
+        "docs/model-inspector.md",
+        "docs/medical-sdk-plan.md",
+        "docs/medical-sdk-windows.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Interactive Studio demonstration and bilingual devlog with real browser frames. Editor tool requires native project. Release belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-physics-inspector.json",
+        "docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
+        "docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "modeling_inspector_preview",
+      "modeling_edit",
+      "modeling_get"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/inspector-mac.json"
+  ]
 }

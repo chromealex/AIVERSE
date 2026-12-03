@@ -28,7 +28,7 @@
       "note": "Checked scaling and affine temperature conversion with signed rounding and overflow rejection.",
       "evidence": [
         "engine/core/PhysicalUnits.h",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "architecture": {
@@ -44,7 +44,7 @@
       "evidence": [
         "engine/core/PhysicalUnits.h",
         "tests/physical_units_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "skill": {
@@ -52,7 +52,7 @@
       "note": "Extended the existing physics recipe with a compiled conversion example and precision limits. Catalog and routing passed.",
       "evidence": [
         "skills/gameplay/aiverse-physics/SKILL.md",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "mcp": {
@@ -76,7 +76,7 @@
       "evidence": [
         "engine/core/PhysicalUnits.h",
         "tests/physical_units_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "graphs": {
@@ -90,14 +90,14 @@
       "evidence": [
         "engine/core/PhysicalUnits.h",
         "tests/physical_units_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "macOS arm64 Debug and optimized UBSan passed. Other platforms untested.",
       "evidence": [
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "dependencies": {
@@ -106,14 +106,14 @@
       "evidence": [
         "engine/core/PhysicalUnits.h",
         "CMakeLists.txt",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "Ran standalone CTest with the game client disabled.",
       "evidence": [
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "examples": {
@@ -129,7 +129,7 @@
       "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS.",
       "evidence": [
         "tests/physical_units_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "handoff": {
@@ -163,6 +163,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/time-series-stage-zero-serial.json"
+    "docs/evidence/inspector-mac.json"
   ]
 }

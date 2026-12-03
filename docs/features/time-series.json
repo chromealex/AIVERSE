@@ -47,7 +47,7 @@
       "evidence": [
         "engine/core/TimeSeries.h",
         "tests/time_series_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "architecture": {
@@ -65,7 +65,7 @@
       "evidence": [
         "engine/core/TimeSeries.h",
         "tests/time_series_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "skill": {
@@ -73,7 +73,7 @@
       "note": "The existing math skill links to a native recording recipe. Skill routing and catalogs passed.",
       "evidence": [
         "skills/core/aiverse-math/SKILL.md",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "mcp": {
@@ -83,7 +83,7 @@
         "apps/editor/core/Workspace.cpp",
         "apps/editor/core/TimeSeriesPreview.h",
         "tests/time_series_mcp.py",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "studio": {
@@ -94,7 +94,7 @@
         "apps/studio-native/StudioTools.h",
         "apps/studio-native/tests/StudioSessionTests.cpp",
         "docs/devlog/media/2026-12-03-physics-time-series/series.png",
-        "docs/evidence/time-series-stage-zero-serial.log.txt",
+        "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/time-series-wkwebview.txt"
       ]
     },
@@ -108,7 +108,7 @@
       "note": "AITS1 round trips through 65536 samples, preserves large raw integers and rejects invalid imports transactionally.",
       "evidence": [
         "tests/time_series_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "graphs": {
@@ -123,14 +123,14 @@
         "engine/core/TimeSeries.h",
         "apps/editor/core/TimeSeriesPreview.h",
         "tests/time_series_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "macOS arm64 AppleClang Debug and optimized UBSan, Chrome, StudioSession and Vite passed. Other platforms untested. Native macOS WKWebView development harness passed playback, gap and rewind.",
       "evidence": [
-        "docs/evidence/time-series-stage-zero-serial.log.txt",
+        "docs/evidence/inspector-mac.log.txt",
         "docs/devlog/media/2026-12-03-physics-time-series/series.png",
         "docs/evidence/time-series-wkwebview.txt"
       ]
@@ -150,7 +150,7 @@
       "evidence": [
         "tests/time_series_test.cpp",
         "tests/time_series_mcp.py",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "examples": {
@@ -167,7 +167,7 @@
       "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped.",
       "evidence": [
         "tests/time_series_test.cpp",
-        "docs/evidence/time-series-stage-zero-serial.log.txt"
+        "docs/evidence/inspector-mac.log.txt"
       ]
     },
     "handoff": {
@@ -211,6 +211,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/time-series-stage-zero-serial.json"
+    "docs/evidence/inspector-mac.json"
   ]
 }
