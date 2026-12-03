@@ -86,17 +86,22 @@ moving through each exhibit and macro close-up. Connected segments share velocit
 at matching poses, and each cut starts with its own camera velocity. The site loop
 uses consecutive frames from a single atrium take at its closing and opening cut.
 
-Mac walks default to balanced. The nine near tiles use 193×193 vertices each,
-falling to 65×65 at 105 projected pixels. Both interactive presets keep
+Mac walks default to balanced. The nine near tiles use 129×129 vertices each,
+falling to 33×33 at 105 projected pixels. Both interactive presets keep
 MACRO 3 grains and the curved, translucent grass mesh with mapped normals
 and MACRO 1 pigment. They skip blade height tracing and omit unused
-generation buffers. Offline video keeps full blade relief and a 961×961 near grid. Set
+generation buffers. Offline video keeps full blade relief and a 193×193 near grid. Set
 `AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
 `AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
 In both walk presets the highest grass mesh is limited to nearby patches
 (0.4 m from patch bounds). Shadows can use a separate mesh tier. The
 12M rigid hero triangle budget also applies to other eligible models.
-Balanced preserves the scene shadow cadence. Performance refreshes the far sun cascade every eighth frame. Alternate descriptors
+Balanced preserves the scene shadow cadence. Performance refreshes the far sun cascade every eighth frame and uses PRISMA
+temporal reconstruction at half width and height. It ranks whole ribbons
+against the tilt-shift focus band with hysteresis, drawing up to three
+rolled blades across the scene. Other blades retain the sheath or a lower
+LOD. The per-frame `focusedRibbons` counter records the selection. Both
+meshes remain resident. The selection saves drawing work, not upload memory. Alternate descriptors
 share the original buffers and images. Rebuild them for an existing scene
 with `python3 tools/renderbench/museum_macro.py scene.json --performance`.
 
@@ -276,16 +281,19 @@ in the distance chain. Across the nine patches the new highest tier contains
 A pair of buried vertices extends each sheath 2–5 mm
 below the bed. The blade widens above the ground at a varying height. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter surface. Its 4.3 m radius disc
-shares all four maps with the relief. The recipe's `detailGrid` uses the
+uses a filtered 64×64 normal and height pair derived from the same 40 mm
+chart as the 512×512 transition ring. This keeps displacement visible for
+pixel footprints larger than a fine height texel. The recipe's `detailGrid` uses the
 model translation as the lattice origin. Within 20 cm of soil level, up to
 nine 40 mm tiles around the eye supply MACRO 3 grains. Their grouped model
-includes a MACRO 2 height field whose relief tapers radially into the MACRO 1
+includes a MACRO 2 height field whose relief tapers radially into the height-mapped
 bed between radii of 86 and 216 mm. The full group moves by whole UV repeats. Each film tile has a
-961×961 near grid, a 193×193 middle grid and a 65×65 distant mesh with
-matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 4096² base colour and normal maps sample a
-3D grain field along the surface to preserve detail on steep clods. Specular highlights are limited
+193×193 near grid, a 129×129 middle grid and a 33×33 distant mesh with
+matching boundaries. Vertical relief grows smoothly from 20 to 8 cm above the bed. The 512×512 maps hold the substrate. MACRO 3 intersects the
+procedural grain shapes in the shader and computes hit depth, surface normal,
+pigment and micro-shadows without storing one mesh per grain. Specular highlights are limited
 by a dry roughness floor of 0.96 in the base map. Dense analytic grains
-span 75–218 micrometres with at most 39 micrometres of height.
+span 75–218 micrometres with at most 55 micrometres of height.
 The native oak groups leaves spatially and switches between 105 and 24 blade
 stations using the renderer’s projected-size LOD transition.
 The mature oak maps one warped bark scan across 72 × 90 cm.

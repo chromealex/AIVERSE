@@ -6,6 +6,7 @@
 #include "engine/render/graph/ShaderGraph.h"
 #include <map>
 #include "ShadowGeometry.h"
+#include "FocusRibbons.h"
 #include "ModelInstances.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
@@ -20,6 +21,7 @@ struct SceneAsset {
     Pose pose;
     std::vector<mat4> world;
     mat4 transform;
+    FocusRibbons ribbons;
     DetailGrid detailGrid;
     std::vector<ModelInstance> instances;   // entry "instances": several draws of one model
     bool animated=false,lightingCaster=true;
@@ -211,6 +213,15 @@ struct SceneAssets {
                 if(a.instances.empty())appendCollisionGeometry(collisionGeometry,*a.model,a.transform);
                 else for(const auto& i:a.instances)appendCollisionGeometry(collisionGeometry,*a.model,i.world);
             }
+            if(entry.getBool("focusRibbons",false)){
+                if(a.animated || !a.instances.empty() || a.detailGrid.step)
+                    throw std::runtime_error("Focus ribbons require a single static draw");
+                float focus=.5f,width=.37f;
+                for(const auto& fx:config["postfx"]["effects"].items())if(fx.getStr("type")=="tiltShift"){
+                    focus=float(fx["focus"].toDouble(focus));width=float(fx["width"].toDouble(width));
+                }
+                a.ribbons.load(*a.model,a.transform,focus,width);
+            }
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
         }
@@ -253,9 +264,15 @@ struct SceneAssets {
         }
         preparedSeconds=seconds;
     }
+    int focusedRibbons=0;
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
         prepareAnimation(seconds);
+        FocusRibbons::Picks picks{};
+        for(const auto& a:assets)a.ribbons.rank(r.camera(),picks);
+        focusedRibbons=0;
         for(auto& a:assets) {
+            a.ribbons.apply(*a.model,picks);
+            focusedRibbons+=a.ribbons.count;
             if(a.detailGrid.step){a.detailGrid.draw(r,*a.model);continue;}
             if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;

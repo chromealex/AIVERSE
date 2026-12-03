@@ -13,57 +13,6 @@ from museum_showcase import Scene
 from soil_surface import soil_surface
 
 
-def slope_maps(height, color, micro, cavity, loose, tile, rng):
-    """Sample a fixed 3D pore field on steep faces instead of stretching a top projection."""
-    size = 4096
-    pitch = tile / size
-    volume = rng.standard_normal((96, 96, 96)).astype("f")
-    def expand(a):
-        return np.asarray(Image.fromarray(a.astype("f")).resize((size,size), Image.Resampling.BICUBIC))
-
-    y = expand(height)
-    pigment = np.stack([expand(c) for c in color.transpose(2,0,1)],axis=-1)
-    relief = expand(micro).copy()
-    dz_map,dx_map = np.gradient(y,pitch)
-    for start in range(0,size,128):
-        rows = slice(start,start+128)
-        z,x = np.mgrid[rows, :size]
-        h = y[rows]
-        dz,dx = dz_map[rows],dx_map[rows]
-        slope = np.clip((np.hypot(dx,dz)-.20)/.85, 0., 1.)
-        # Integrate height as a third metric coordinate. A cliff can cross
-        # several grain boundaries within a single projected texel.
-        field = np.zeros_like(h)
-        for spacing, amplitude in ((.000084,.82),(.000039,.68),(.000019,.36)):
-            xyz = (x*pitch/spacing, h/spacing, z*pitch/spacing)
-            ix,iy,iz = [np.floor(a).astype(int) for a in xyz]
-            u,v,w = [a%1 for a in xyz]
-            def plane(j):
-                def line(k):
-                    return volume[j%96,k%96,ix%96]*(1-u) + volume[j%96,k%96,(ix+1)%96]*u
-                return line(iy)*(1-v) + line(iy+1)*v
-            field += amplitude*(plane(iz)*(1-w) + plane(iz+1)*w)
-        # Break the long highlights on steep flanks with recessed grain seams.
-        seam = np.exp(-((field + .08)/.24)**2)
-        weight = (.09 + .91*slope)*np.clip(field - .85*seam,-1.6,1.2)
-        pigment[rows] *= np.exp(1.15*weight[...,None])
-        relief[rows] += .000016*weight
-    # Roll off sunlit mineral flecks in linear reflectance. Scale all three
-    # channels together so the warm hue and dark cavities stay intact.
-    # Dark soil lodged between crumbs receives less diffuse light.
-    pigment *= (.84 - .32*expand(cavity))[..., None]
-    peak = pigment.max(axis=-1)
-    excess = np.maximum(peak - .011, 0.)
-    shoulder = .024
-    compressed = .011 + excess / (1. + excess / shoulder)
-    pigment *= np.minimum(1., compressed / np.maximum(peak, 1e-8))[..., None]
-    # Small lit facets stand out against the dark, porous bed. Keep the
-    # contribution local so an entire clod cannot turn into a bright patch.
-    facets = np.clip((expand(micro) - .000002)/.000008, 0., 1.)
-    pigment += (facets**2 * expand(1. - cavity) * expand(loose))[..., None] * np.array([.115, .054, .020])
-    return srgb(np.maximum(0, pigment)), normal_map(relief, (tile, tile))
-
-
 def bake(out):
     tile = .040
     color, height, rough = soil_surface(512, SOIL_RELIEF)
@@ -119,40 +68,30 @@ def bake(out):
     pigment = np.clip(.86 - .47*fissure + .29*aggregate + .27*pore + .10*bank, .19, 1.7)
     color = color * np.array([.96, .595, .37]) * (pigment*occlusion*tint)[..., None]
     rough = np.clip(.98 + .025*(rough-.9) + .012*pore, .96, 1.)
-    # Keep the large clods continuous. In their surface, smaller crumbs
-    # share a recessed boundary, with finer pores concentrated in hollows.
+    # Filter the broad chart in linear space. Grain facets, depth, pigment
+    # variation and their shadows are evaluated by MACRO at the ray hit.
     def resample(values, n):
         return np.asarray(Image.fromarray(values.astype("f")).resize((n,n), Image.Resampling.BICUBIC))
 
-    def fine_field(cells):
-        return resample(rng.standard_normal((cells,cells)), 2048)
+    def box(values):
+        return values.reshape(512,2,512,2,*values.shape[2:]).mean((1,3))
 
-    crumbs = .75*fine_field(272) + .55*fine_field(525) + .33*fine_field(987)
-    pores = fine_field(1381)
-    cavity = np.exp(-((crumbs + .13*pores)/.31)**2)
-    grain = np.tanh(1.4*crumbs) - .94*cavity
-    # Tiny crumbs should not form a continuous ridge along every boundary.
-    detail = .000021*grain + .000004*pores
-    # Sparse curved strands of plant matter embedded in the top layer.
-    fibres = np.zeros_like(detail)
-    for _ in range(108):
-        x,y = rng.uniform(0,2048,2)
-        a = rng.uniform(0,2*np.pi)
-        length = rng.uniform(19,121)
-        bend = rng.uniform(-.28,.28)
-        k = int(length*.8)+4
-        patch = np.s_[max(int(y)-k,0):int(y)+k,max(int(x)-k,0):int(x)+k]
-        v,u = np.mgrid[max(int(y)-k,0):min(int(y)+k,2048),max(int(x)-k,0):min(int(x)+k,2048)]
-        t = ((u-x)*np.cos(a)+(v-y)*np.sin(a))/length
-        dist = (v-y)*np.cos(a)-(u-x)*np.sin(a)-length*bend*np.sin(3.5*t)
-        strand = np.exp(-(dist/rng.uniform(.8,2.1))**2)*np.clip(4*(.5-abs(t)),0.,1.)
-        fibres[patch] = np.maximum(fibres[patch],strand)
-    detail += .000046*fibres
-    visibility = np.clip(.88 + .65*grain + .34*pores, .05, 1.9)
-    color = np.stack([resample(c,2048) for c in color.transpose(2,0,1)], axis=-1)
-    color = np.maximum(color,0) * (visibility**1.65)[...,None]
-    color += fibres[...,None]*np.array([.12,.063,.024])
-    occlusion = np.clip(occlusion - .39*cavity.reshape(1024,2,1024,2).mean((1,3)), .1, 1.)
+    # Short-range occlusion survives mip filtering when a clod is smaller
+    # than a screen pixel. Measure the surrounding horizon on the periodic
+    # substrate without baking a sun direction or painting fake grain edges.
+    horizon = np.zeros_like(height)
+    for axis in (0,1):
+        for direction in (-1,1):
+            slope = np.maximum.reduce([(np.roll(height,direction*r,axis=axis)-height)
+                                       / (r*tile/len(height)) for r in (6,14,28,56)])
+            horizon += np.arctan(np.maximum(0., slope))*.25
+    cavities = np.exp(-1.65*horizon)
+    occlusion *= cavities
+    pigment = box(np.maximum(color, 0)*cavities[...,None])
+    peak = pigment.max(axis=-1)
+    excess = np.maximum(peak-.011, 0.)
+    pigment *= np.minimum(1., (.011 + excess/(1.+excess/.024))/np.maximum(peak, 1e-8))[...,None]
+    albedo = srgb(pigment)
     q = np.rint(np.clip(.5 + .5 * height / SOIL_RELIEF, 0, 1) * 255) / 255
     h = (2*q - 1) * SOIL_RELIEF
     scene = Scene()
@@ -165,25 +104,31 @@ def bake(out):
         return scene.tex(name)
 
     # MACRO analytic height accepts at most 512 texels on each axis.
-    # The mesh and tangent normals retain the full resolution source.
-    bounded = q.reshape(512, 2, 512, 2).mean(axis=(1, 3))
+    # All material inputs use the same bounded chart.
+    bounded = box(q)
+    # A 512-wide chart has 78 µm texels. Ordinary grass shots cover several
+    # such texels per pixel, fading height tracing out. Use the same low-pass
+    # field for both channels at 625 µm pitch on the flat base mesh.
+    broad = bounded.reshape(64,8,64,8).mean(axis=(1,3))
+    def save_rgb(key, values):
+        Image.fromarray(np.uint8(np.clip(values,0,1)*255+.5)).save(out / ("soil_"+key+".png"))
+    save_rgb("base_height", np.repeat(broad[...,None],3,axis=2))
+    save_rgb("base_normal", normal_map((2*broad-1)*SOIL_RELIEF, (tile,tile)))
     profile = soil_profile(texture("height", bounded))
     profile["tileMetres"] = [tile, tile]
     # Dense analytic grains sit on the continuous substrate. The relief
     # envelope only covers unresolved detail, not the mesh height again.
-    profile.update(density=.80, maxDisplacementMetres=.00014)
+    profile.update(density=.94, maxDisplacementMetres=.00014)
     profile["grain"].update(layoutVersion=10, cellMetres=.00012, minDiameter=.000075,
-                            maxDiameter=.000218, maxHeight=.000039, minAspect=.61,
+                            maxDiameter=.000218, maxHeight=.000055, minAspect=.61,
                             microShadowStrength=.68)
-    profile["appearance"].update(grainMix=.66, grainTint=.35)
+    profile["appearance"].update(grainMix=.86, grainTint=.46)
     profile["appearance"].update(roughnessVariation=.015, dielectricIor=1.17, diffuseCoupling=.15)
-    # The coarse slope is already present on the mesh. Only unresolved
-    # pores belong in the normal map, or the same ridge catches light twice.
-    low = Image.fromarray(h.astype("f")).resize((512,512), Image.Resampling.BOX)
-    residual = h - np.asarray(low.resize((1024,1024), Image.Resampling.BICUBIC))
-    micro = resample(.4*residual,2048) + .62*(detail-resample(resample(detail,1024),2048))
-    orm = np.stack((occlusion, rough, np.zeros_like(rough)), axis=-1)
-    albedo, normals = slope_maps(resample(h,2048)+detail, color, micro, cavity, loose, tile, rng)
+    # Avoid applying the mesh slope twice. Leave only the residual between
+    # the substrate and the 512-wide chart in tangent space.
+    chart = (2*bounded-1)*SOIL_RELIEF
+    normals = normal_map(.45*(chart-resample(resample(chart,193),512)), (tile,tile))
+    orm = box(np.stack((occlusion, rough, np.zeros_like(rough)), axis=-1))
     pbr = dict(baseColorTexture=texture("albedo", albedo), metallicFactor=0,
                metallicRoughnessTexture=texture("orm", orm), roughnessFactor=1)
     scene.materials.append(dict(name="Planter soil relief", pbrMetallicRoughness=pbr,
@@ -192,7 +137,8 @@ def bake(out):
                                 extras={"aiverseMacro": profile}))
     # Both LODs meet on the same piecewise linear boundary. Preserve the
     # height of the bed there instead of sinking each tile into the disc.
-    coarse = resample(h, 65).copy()
+    intervals = 32
+    coarse = resample(h, intervals+1).copy()
     coarse[:, 0] = coarse[:, -1] = .5*(coarse[:, 0] + coarse[:, -1])
     coarse[0] = coarse[-1] = .5*(coarse[0] + coarse[-1])
     def surface(coords, elevation, name):
@@ -220,12 +166,12 @@ def bake(out):
                   n=normals.reshape(-1,3), uv=np.stack((u,v),-1).reshape(-1,2),
                   i=indices.ravel().tolist()), 0)
 
-    surface(np.linspace(0,1,961), resample(resample(h,2048)+detail,961), "soil-relief")
-    surface(np.linspace(0,1,65), coarse, "soil-distance")
-    surface(np.linspace(0,1,193), resample(h,193), "soil-middle")
+    surface(np.linspace(0,1,193), resample(h,193), "soil-relief")
+    surface(np.linspace(0,1,intervals+1), coarse, "soil-distance")
+    surface(np.linspace(0,1,129), resample(h,129), "soil-middle")
     # MACRO 2 retains the continuous chart outside the nine grain tiles.
-    # Taper its height and slope radially into MACRO 1. The inner edge
-    # samples the same 65 vertices as both neighbouring mesh LODs.
+    # Taper its height and slope radially into the main disc. The inner edge
+    # samples the same coarse vertices as both neighbouring mesh LODs.
     middle = copy.deepcopy(scene.materials[0])
     middle["name"] = "Planter continuous height"
     middle["extras"]["aiverseMacro"]["maxDetail"] = 2
@@ -233,19 +179,19 @@ def bake(out):
     middle["normalTexture"] = texture("transition_normal", normal_map(
         (2*bounded-1)*SOIL_RELIEF, (tile,tile)))
     scene.materials.append(middle)
-    half = 352  # 5.5 repeats of 64 intervals
+    half = 11*intervals//2
     z,x = np.mgrid[-half:half+1,-half:half+1]
-    u,v = x/64., z/64.
+    u,v = x/intervals, z/intervals
     distance = np.hypot(u,v)
     a = np.clip((distance-2.15)/3.25, 0., 1.)
     weight = 1.-a*a*(3.-2.*a)
-    level = coarse[(z+32)%64,(x+32)%64]
+    level = coarse[(z+intervals//2)%intervals,(x+intervals//2)%intervals]
     y = (.00056 + 1.17*level)*weight - .00008
-    dz,dx = np.gradient(y, tile/64.)
+    dz,dx = np.gradient(y, tile/intervals)
     n = np.stack((-dx,np.ones_like(y),-dz),-1)
     side = 2*half+1
     cells = np.arange(side*side).reshape(side,side)[:-1,:-1]
-    keep = (np.maximum(abs(x[:-1,:-1]+.5),abs(z[:-1,:-1]+.5))>96) & (distance[:-1,:-1]<5.46)
+    keep = (np.maximum(abs(x[:-1,:-1]+.5),abs(z[:-1,:-1]+.5))>1.5*intervals) & (distance[:-1,:-1]<5.46)
     i = cells[keep]
     idx = np.stack((i,i+side,i+side+1,i,i+side+1,i+1),-1)
     scene.add("soil-transition", SimpleNamespace(p=np.stack((u*tile,y,v*tile),-1).reshape(-1,3),

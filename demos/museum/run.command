@@ -152,6 +152,11 @@ case "$MACRO_PRESET" in
   full) ;;
   *) echo "Unknown macro preset: $MACRO_PRESET" >&2; exit 1 ;;
 esac
+if [ "$MACRO_PRESET" = performance ]; then
+  export AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1}
+  export AIVERSE_PRISMA_JITTER=${AIVERSE_PRISMA_JITTER:-1}
+  export AIVERSE_PRISMA_UPSCALE=${AIVERSE_PRISMA_UPSCALE:-1}
+fi
 run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$RECIPE" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
 # Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.

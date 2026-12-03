@@ -1847,8 +1847,12 @@ struct Bench {
         {auto s=stalls.scope("scene.submit/beginScene");
         // HDR-only profile has no initialized screen-lighting wrapper.
         // PRISMA is the canonical temporal owner for the MACRO recipe.
-        renderer.beginScene(config.has("macroMode")&&options.profile=="hdr"
-            ?post.jitteredCamera(camera,width,height):screen.jittered(camera,width,height),width,height);}
+        // Keep the swapchain, HUD and input at display resolution. Only the
+        // 3D camera and scene targets use the size negotiated by PRISMA.
+        const auto [rw,rh]=!luma.enabled && post.canonicalTemporalRequested()
+            ?post.renderSizeForOutput(width,height):std::pair{width,height};
+        renderer.beginScene(options.profile=="hdr"
+            ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
         if(config.has("modelWindRig"))modelWindRig.apply(renderer,
@@ -1922,7 +1926,7 @@ struct Bench {
             settings.set("lightAttenuation",Json::string(renderer.lights.staticPointLightsActive()?"3D finite-radius attenuation / (1 + distance squared); linear RGB; unshadowed":"RTS finite-radius approximation; not photometric glTF"));
             settings.set("staticPointLightGrid",Json::fromBool(renderer.lights.staticPointLightsActive()));
             settings.set("pointLightBudget",Json::number(int64_t(options.profile=="low"?0:renderer.lights.staticPointLightsActive()?additions.lights.size():std::min(additions.lights.size(),LightSystem::kMaxLights))));settings.set("rayTracing",Json::fromBool(renderer.rayTracingSceneEnabled()));
-            settings.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));settings.set("ssr",Json::fromBool(renderer.ssrActive() && renderer.traceActive()));settings.set("dynamicResolution",Json::fromBool(false));
+            settings.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));settings.set("ssr",Json::fromBool(renderer.ssrActive() && renderer.traceActive()));settings.set("dynamicResolution",Json::fromBool(post.stats().adaptiveResolution));
             settings.set("modelOptimization",config["modelOptimization"]);
             settings.set("validationMotionYawPerFrame",Json::number(double(options.motionYaw),8));
             settings.set("validationFreezeTime",Json::number(double(options.freezeTime)));
@@ -2015,6 +2019,12 @@ struct Bench {
                 r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
                 r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
                 r.set("windRigEnabled",Json::fromBool(renderer.sceneWind().enabled()&&modelWindRig.enabled));
+                r.set("focusedRibbons",Json::number(int64_t(additions.focusedRibbons)));
+                r.set("renderWidth",Json::number(int64_t(post.stats().width)));
+                r.set("renderHeight",Json::number(int64_t(post.stats().height)));
+                r.set("outputWidth",Json::number(int64_t(post.stats().outputWidth)));
+                r.set("outputHeight",Json::number(int64_t(post.stats().outputHeight)));
+                r.set("temporalUpscaled",Json::fromBool(post.stats().temporalUpscaled));
                 r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
                 r.set("macroFocusEncoded",Json::fromBool(post.stats().macroFocusEncoded));
                 r.set("macroFocusMeterEncoded",Json::fromBool(post.stats().macroFocusMeterEncoded));

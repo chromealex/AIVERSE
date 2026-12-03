@@ -147,9 +147,11 @@ def verify(scene, captures):
     wood = bark["extras"]["aiverseMacro"]
     assert wood["mode"] == "normalHeight" and wood["maxDisplacementMetres"] == .010
     assert bark["normalTexture"]["index"] != wood["heightTexture"]["index"]
-    for channel in ("albedo", "normal"):
+    for channel in ("albedo", "normal", "height", "orm", "transition_normal"):
         with Image.open(scene / f"specimens/soil_{channel}.png") as image:
-            assert image.size == (4096, 4096)
+            assert image.size == (512, 512)
+    near = soil["meshes"][0]["primitives"][0]
+    assert soil["accessors"][near["attributes"]["POSITION"]]["count"] <= 193**2
     layer, = [m for m in recipe["models"] if m.get("id") == "macro-soil-relief"]
     grid = layer["detailGrid"]
     assert grid["grouped"] and len(soil["nodes"]) == 10
@@ -175,7 +177,12 @@ def verify(scene, captures):
         descriptors = [path.read_bytes() for path in paths]
         fast = performance_scene(root, recipe)
         assert fast["look"]["sunShadowCascadeRefresh"] == 8
-        assert fast["models"] == balanced["models"]
+        selected = [m for m in fast["models"] if m.get("focusRibbons")]
+        assert len(selected) == 9 and all(m["id"].startswith("terra-grass-") for m in selected)
+        assert [{k: v for k, v in m.items() if k != "focusRibbons"}
+                for m in fast["models"]] == balanced["models"]
+        temporal, = [e for e in fast["postfx"]["effects"] if e["type"] == "temporalResolve"]
+        assert temporal["renderScale"] == .5
         assert descriptors == [path.read_bytes() for path in paths]
         assert fast == performance_scene(root, recipe)
         originals = {m.get("id"): m["path"] for m in recipe["models"]}
@@ -242,7 +249,8 @@ def verify(scene, captures):
     assert profile["tileMetres"] == [grid["step"]]*2
     primary = json.loads(models[0].read_bytes())
     bed, = [m for m in primary["materials"] if m["name"] == "Soil"]
-    assert bed["extras"]["aiverseMacro"]["maxDetail"] == 1
+    assert bed["extras"]["aiverseMacro"]["maxDetail"] == 2
+    assert bed["normalTexture"]["extensions"] == bed["pbrMetallicRoughness"]["baseColorTexture"]["extensions"]
     base = bed["pbrMetallicRoughness"]["baseColorTexture"]
     transform = base["extensions"]["KHR_texture_transform"]
     from macro_vegetation_profiles import SAND_TILE
@@ -276,13 +284,17 @@ def verify(scene, captures):
         macro = material["extras"]["aiverseMacro"]
         assert macro["grain"] == profile["grain"]
         for ref, suffix in ((maps["baseColorTexture"], "albedo"), (maps["metallicRoughnessTexture"], "orm"),
-                            (material["normalTexture"], "normal"), (macro["heightTexture"], "height")):
+                            (material["normalTexture"], "base_normal" if model is primary else "normal"),
+                            (macro["heightTexture"], "base_height" if model is primary else "height")):
             prefix = "specimens/" if model is primary else ""
             assert image_path(model, ref) == prefix + "soil_" + suffix + ".png"
+    for channel in ("normal", "height"):
+        with Image.open(scene / f"specimens/soil_base_{channel}.png") as im:
+            assert im.size == (64, 64) and ImageStat.Stat(im).stddev[0] > 2
     grain = profile["grain"]
     assert profile["mode"] == "granular" and grain["layoutVersion"] == 10
     assert 0 < grain["minDiameter"] < grain["maxDiameter"] <= 2*grain["cellMetres"]
-    assert 0 < grain["maxHeight"] <= .000039 <= profile["maxDisplacementMetres"]
+    assert 0 < grain["maxHeight"] <= .000055 <= profile["maxDisplacementMetres"]
     for model in (oak, soil):
         active = {node["mesh"] for node in model["nodes"] if "mesh" in node}
         assert active

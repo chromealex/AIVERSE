@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-from macro_vegetation_profiles import LEAF_TILE, SAND_TILE, grass_profile, soil_profile
+from macro_vegetation_profiles import LEAF_TILE, SAND_TILE, SOIL_RELIEF, grass_profile, soil_profile
 
 PLANTER_CENTER = (-3.382, .30, .620)
 
@@ -34,12 +34,10 @@ def bind_soil(doc, directory, assets, mat):
     """Share the insert's material and align its centre to the planter fan UVs."""
     src = assets / "specimens"
     bed = json.loads((src / "soil-relief.gltf").read_bytes())
-    source = bed["materials"][0]
+    # The disc has no displaced vertex normals. Match the ring's chart
+    # phase, with a lower frequency height/normal pair for larger footprints.
+    source, = [m for m in bed["materials"] if m["name"] == "Planter continuous height"]
     profile = copy.deepcopy(source["extras"]["aiverseMacro"])
-    # The flat fan otherwise reflects an uninterrupted sky across the bed.
-    # Retain its filtered colour and leave height and grains to the closer levels.
-    profile["maxDetail"] = 1
-    profile["appearance"].update(dielectricIor=1.17, diffuseCoupling=.15)
     tile = profile["tileMetres"]
     transform = dict(scale=[a/b for a, b in zip(SAND_TILE, tile)],
                      offset=[round((.5-x/b) % 1, 9) for x, b in zip(PLANTER_CENTER[::2], tile)])
@@ -47,8 +45,11 @@ def bind_soil(doc, directory, assets, mat):
     dest.mkdir(exist_ok=True)
 
     def shared(info, transform_uv=True):
-        image = bed["textures"][info["index"]]["source"]
-        name = bed["images"][image]["uri"]
+        if isinstance(info, str):
+            name = info
+        else:
+            image = bed["textures"][info["index"]]["source"]
+            name = bed["images"][image]["uri"]
         target = dest / name
         if not target.exists() or not filecmp.cmp(src / name, target, shallow=False):
             shutil.copy2(src / name, target)
@@ -60,11 +61,12 @@ def bind_soil(doc, directory, assets, mat):
     used = doc.setdefault("extensionsUsed", [])
     if "KHR_texture_transform" not in used:
         used.append("KHR_texture_transform")
-    profile["heightTexture"] = shared(profile["heightTexture"], False)
+    profile["heightTexture"] = shared("soil_base_height.png", False)
+    profile["maxDisplacementMetres"] = SOIL_RELIEF
     pbr = dict(source["pbrMetallicRoughness"])
     for key in ("baseColorTexture", "metallicRoughnessTexture"):
         pbr[key] = shared(pbr[key])
-    mat.update(pbrMetallicRoughness=pbr, normalTexture=shared(source["normalTexture"]),
+    mat.update(pbrMetallicRoughness=pbr, normalTexture=dict(shared("soil_base_normal.png"), scale=1.65),
                occlusionTexture=shared(source["occlusionTexture"]))
     return profile
 
@@ -618,6 +620,8 @@ def performance_scene(directory, source, *, balanced=False):
                 if node.get("mesh") == meshes["soil-relief"]:
                     node["mesh"] = meshes["soil-middle"]
         else:
+            if not balanced:
+                model["focusRibbons"] = True
             compact_grass_buffers(doc)
             # Preserve the rolled mesh, mapped normals, thin SSS and albedo.
             # Avoid per-fragment height traversal on overlapping ribbons.
@@ -631,7 +635,17 @@ def performance_scene(directory, source, *, balanced=False):
     scene.setdefault("modelOptimization", {}).update(
         rigidHeroTriangleBudget=12000000, rigidHeroRadiusMetres=.40)
     if not balanced:
-        scene.setdefault("look", {})["sunShadowCascadeRefresh"] = 8
+        scene.setdefault("look", {}).update(sunShadowCascadeRefresh=8,
+            shadowMapSize=2048, sunShadowCascadeSize=2048, screenBounce=False)
+        scene["modelReflections"] = False
+        if "volumetricLight" in scene:
+            scene["volumetricLight"]["steps"] = min(8, scene["volumetricLight"].get("steps", 16))
+        # One temporal reconstruction pass owns both antialiasing and sharpening.
+        effects = scene.setdefault("postfx", {}).setdefault("effects", [])
+        effects[:] = [e for e in effects if e["type"] not in
+                      ("sharpen", "smaa", "fxaa", "temporalResolve")]
+        effects.append(dict(type="temporalResolve", historyWeight=.78,
+                            renderScale=.5, reconstructionSharpness=.28))
     return scene
 
 
