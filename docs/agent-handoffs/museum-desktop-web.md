@@ -206,3 +206,5 @@ Follow-up — resolve intersections before both oak leaf LODs are created. Verif
 ### 2026-12-03 — Separate oak blades before building both canopy levels
 
 Stage 5d514b803809dac8cfa35125743b078678acde48. tools/renderbench/museum_oak.py and terra_apple_geometry.py share poses. Native seed 2718 preserved 13125 anchors and removed 5139 potential lamina contacts in check86.py. verify86.py passed twice-staged materials and Metal oak86 completed on KINGSTON. Retest tests/vegetation/terra_tree_materials_test.py with other species.
+
+Extend the mature canopy exporter to the ten registered profiles. Check cached and uncached assets and both levels.
