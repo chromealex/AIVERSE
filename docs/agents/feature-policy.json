@@ -1,6 +1,8 @@
 {
   "schema": 1,
   "features": {
+    "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},
+    "world-authoritative-simulation-lod": {"requires": [], "roadmap": {"system": "world", "id": "world-authoritative-simulation-lod"}, "api_paths": ["engine/world/SimulationLod.h"]},
     "world-cold-component-advancement": {"requires": [], "roadmap": {"system": "world", "id": "world-cold-component-advancement"}, "api_paths": ["engine/world/RegionColdStore.h"]},
     "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
     "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},

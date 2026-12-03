@@ -49,6 +49,66 @@ wd::Cell owner(const Simulation& sim,Entity e) {
     AIVERSE_TEST_CHECK(rec && rec->live);
     return rec->owner;
 }
+void testDecisionCadence() {
+    const wd::SimulationLodConfig cfg{true,1,3,4,16};
+    const std::array observers{wd::Cell{-100,0,0},wd::Cell{3,0,0}};
+    wd::SimulationLodObservers reduction;
+    AIVERSE_TEST_CHECK(reduction.decision(cfg,19,1).tier==wd::SimulationLodTier::Hot);
+    reduction.observe(100);
+    unsigned count=0;
+    for(uint32_t tick=1;tick<=64;++tick){
+        auto d=reduction.decision(cfg,19,tick);
+        AIVERSE_TEST_CHECK(d.tier==wd::SimulationLodTier::Cold && d.period==16);
+        if(d.due)++count;
+    }
+    AIVERSE_TEST_CHECK(count==4);
+    reduction.observe(3);
+    for(uint32_t t=1;t<=16;++t){
+        const auto d=wd::simulationLodDecision(cfg,{},observers,19,t);
+        AIVERSE_TEST_CHECK(d.tier==wd::SimulationLodTier::Warm && d.period==4);
+        AIVERSE_TEST_CHECK(d.due==(t%4==3) && d.due==reduction.decision(cfg,19,t).due);
+        AIVERSE_TEST_CHECK(reduction.decision(cfg,19,t,true).tier==wd::SimulationLodTier::Hot);
+    }
+    AIVERSE_TEST_CHECK(reduction.decision(cfg,0,6).due && reduction.decision(cfg,19,0).due);
+    AIVERSE_TEST_CHECK(reduction.decision({},19,1).tier==wd::SimulationLodTier::Hot);
+    AIVERSE_TEST_CHECK(wd::cellDistance({INT32_MIN,0,0},{INT32_MAX,0,0})==UINT32_MAX);
+    reduction.observe(1);
+    AIVERSE_TEST_CHECK(reduction.decision(cfg,19,1).tier==wd::SimulationLodTier::Hot);
+
+    auto setup=[](){
+        auto rules=Json::parse(R"({"actor":{"tickRate":60,"maxPlayers":2,
+          "mode":"deathmatch","bots":{}},"regionOwnership":{},
+          "simulationLod":{"hotCells":1,"warmCells":3,"warmTicks":4,"coldTicks":16}})");
+        auto map=Json::parse(R"({"players":[{"team":1},{"team":2,"bot":true}],
+          "spawns":[[4,2,4],[1024,2,4]],"colliders":[]})");
+        auto sim=std::make_unique<Simulation>(SimConfig{43,60,0,true},std::make_unique<game::GameCore>());
+        sim->setup(rules,map);
+        return sim;
+    };
+    auto sim=setup();
+    uint32_t deferred=0,executed=0;
+    for(int i=0;i<48;++i){
+        sim->step();
+        const auto* d=sim->world().resourceConst<wd::SimulationLodDiagnostics>();
+        AIVERSE_TEST_CHECK(d && d->tick==uint32_t(i) && d->executed+d->deferred==1);
+        deferred+=d->deferred;
+        executed+=d->executed;
+    }
+    AIVERSE_TEST_CHECK(deferred>0 && executed>0);
+    auto peer=setup();
+    std::string error;
+    AIVERSE_TEST_CHECK(peer->deserialize(sim->serialize(),&error));
+    sim->world().enableCowSnapshots();
+    SimSnapshot snapshot;
+    sim->saveState(snapshot);
+    for(int i=0;i<32;++i){
+        peer->step();sim->step();
+        AIVERSE_TEST_CHECK(peer->checksum()==sim->checksum());
+    }
+    sim->loadState(snapshot);
+    for(int i=0;i<32;++i)sim->step();
+    AIVERSE_TEST_CHECK(peer->checksum()==sim->checksum());
+}
 void testAutomaticTickAndLegacy() {
     auto a=make(true),b=make(true);
     auto one=actors(*a),two=actors(*b);
@@ -291,6 +351,7 @@ void testDynamicSpawnRetireAndRecycledIds() {
 }
 }
 int main() {
+    testDecisionCadence();
     testAutomaticTickAndLegacy();
     testVehicleGroupAndCrossings();
     testOrphanedVehicleReference();

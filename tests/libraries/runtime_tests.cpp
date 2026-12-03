@@ -31,6 +31,21 @@ int main(){
     std::array<bool,12> visited{};
     for(int i=0;i<12;++i)visited[*nextRecurringIndex(12,recurringCursor)]=true;
     for(bool value:visited)CHECK(value);
+    // The advertised revisit bound must cover every index even across cursor wrap.
+    for(std::uint32_t count=1;count<=64;++count){
+        for(auto period:{1u,3u,17u,UINT32_MAX})for(auto cap:{0u,1u,7u,UINT32_MAX}){
+            const auto plan=planRecurringWork(count,period,cap);
+            CHECK(plan.valid&&plan.visitsPerTick&&(!cap||plan.visitsPerTick<=cap));
+            CHECK(plan.meetsPeriod==(plan.maxRevisitTicks<=period));
+            CHECK(plan.maxRevisitTicks>0&&plan.maxRevisitTicks<=count);
+            std::uint32_t cursor=UINT32_MAX-count/2;
+            const auto start=cursor%count;
+            for(std::uint32_t step=0;step<count;++step)
+                CHECK(nextRecurringIndex(count,cursor)==(start+step)%count);
+            CHECK((plan.maxRevisitTicks-1)*plan.visitsPerTick<count);
+            CHECK(plan.maxRevisitTicks*plan.visitsPerTick>=count);
+        }
+    }
     WorkItem jobs[]={{1,3,0},{2,2,0}};WorkCursor cursor;std::vector<std::uint64_t> order;
     auto step=[&](auto id,auto){order.push_back(id);return true;};CHECK(runBudget(jobs,cursor,3,step).operations==3);CHECK((order==std::vector<std::uint64_t>{1,2,1}));
     auto saved=cursor;auto j0=jobs[0],j1=jobs[1];CHECK(runBudget(jobs,cursor,10,step).operations==2);CHECK(jobs[0].completed==3&&jobs[1].completed==2);

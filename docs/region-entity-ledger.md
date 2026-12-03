@@ -1413,3 +1413,16 @@ A retry uses the original clock. An unrepresentable target or failed update
 leaves the group parked. Register physical motion as paused unless its owner
 provides a valid catch-up model. The native integration test exercises 100
 region crossings and five cold reloads with a vehicle and passenger.
+
+## Scheduling background decisions
+
+Use a fresh `SimulationLodObservers` for each entity on each tick. Feed it
+the cell distance to each authoritative observer. The nearest observer sets
+the interval. An empty set, an unknown identity or a critical interaction
+requires an immediate update. A camera change cannot change this schedule.
+
+For example, with warm and cold intervals of 4 and 16 ticks, identity 19
+runs on ticks 3, 7, 11 and 15 in a warm region and on tick 3 in a cold
+region during ticks 1 through 16. The phase follows from the identity and
+tick, so restoring a snapshot needs no extra timer. Physics still runs
+every tick. Save simulation settings before starting the world.

@@ -115,10 +115,10 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Merged-tree acceptance pending. See the owner handoff for implementation scope and prior verification.",
+      "status": "pass",
+      "note": "Runtime package tests passed on macOS x86_64 and iOS 18.3 Simulator arm64. Linked Android API 26 arm64, no device run. The simulator covers the scheduler, not the traffic host.",
       "evidence": [
-        "docs/agent-handoffs/world-simulation-stage01-recurring-budget-2026-11-24.md"
+        "tests/libraries/runtime_tests.cpp"
       ]
     },
     "dependencies": {

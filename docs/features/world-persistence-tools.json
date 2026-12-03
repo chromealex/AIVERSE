@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "id": "world-persistence-tools",
+  "owner": "World Studio maintenance",
+  "changed_paths": [
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/agent-handoffs/world-persistence-tools-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/handoff/studio-html5/world-maintenance-2026-12-03.md",
+    "skills/world/aiverse-persistent-world/SKILL.md",
+    "tools/studio/test_world_persistence_panel.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Require the active project on every maintenance job request.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Studio dispatch invokes the same workspace and offline storage operations as MCP.",
+      "evidence": [
+        "apps/editor/core/WorldPersistenceOps.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Project-bound StudioSession dispatch keeps one workspace job slot.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Rediscover the active job after switching projects.",
+      "evidence": [
+        "skills/world/aiverse-persistent-world/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Check backup, fork, preview and exact maintenance confirmation via stdio.",
+      "evidence": [
+        "tests/world/world_persistence_mcp_test.py"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Inspect paged records, generation, recoverability and planned deletions.",
+      "evidence": [
+        "apps/studio-web/src/panels/WorldPersistencePanel.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph asset, node type or evaluator changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The guard compares project strings before dispatch. Existing bounded job slot and record paging remain in place.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp",
+        "apps/editor/core/WorldPersistenceOps.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "macOS native test coverage only for this integration. No change to platform-specific interfaces.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new package or toolchain dependencies.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Offline operations run without an editor window over stdio.",
+      "evidence": [
+        "tests/world/world_persistence_mcp_test.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Temporary saved project exercises a backup and fork.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending clean checkout evidence for the integrated tests.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Scope, verification and compatibility record.",
+      "evidence": [
+        "docs/agent-handoffs/world-persistence-tools-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Updated usage and compatibility notes.",
+      "evidence": [
+        "skills/world/aiverse-persistent-world/SKILL.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Backend changes reuse the existing panel with no visible changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-persistent-world"
+    ],
+    "mcp_tools": [
+      "world_job_start",
+      "world_job_status",
+      "world_job_cancel",
+      "world_job_release",
+      "world_save_backups",
+      "world_save_fork",
+      "world_save_retention_preview",
+      "world_save_retention_apply"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

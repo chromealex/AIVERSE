@@ -252,7 +252,10 @@ No live configuration migration is implied. Last-pass diagnostic counts are
 derived ECS resources, excluded from durable projection, cleared by the
 region restore hook. Read them through the live editor world_regions_status
 simulationLod field; absence is unavailable, not zero measured work.
-No build, test, performance measurement or cross-host parity has been run.
+For streamed queries use `SimulationLodObservers::observe` once per
+authoritative distance and call `decision` after the last observer. Start a
+fresh reduction for each entity and tick. The server regression exercises
+48 ticks, then compares 32 ticks after a save reload and snapshot rollback.
 
 ## W1.29a — explicit dormant-component catch-up (native source)
 
