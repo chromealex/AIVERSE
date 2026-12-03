@@ -3,8 +3,11 @@
   "id": "fusion",
   "owner": "physics",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/MedicalViewerOps.cpp",
     "apps/studio-web/src/panels/MedicalViewer.tsx",
+    "tests/modeling/volume_registration.cpp",
+    "tools/modeling/VolumeRegistration.cpp",
     "tools/modeling/VolumeRegistration.h"
   ],
   "traits": {
@@ -16,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Align calibrated volumes using manual and rigid landmark transforms. Shared UI and MCP pending.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +89,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Native fixture registered. NOT RUN until stage 3.6.",
       "evidence": []
     },
     "handoff": {
