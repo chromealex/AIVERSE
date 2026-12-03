@@ -1044,7 +1044,6 @@ struct IcbPbrTextures {
     sampler s11 [[id(23)]];
     depth2d<float> tex12 [[id(24)]];
     sampler s12 [[id(25)]];
-    depth2d<float> tex24 [[id(48)]];   // far sun cascade (Renderer3D::kSunFarShadowSlot)
 #if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
     texture2d<float> tex13 [[id(26)]];
 #endif
@@ -1097,6 +1096,7 @@ struct IcbPbrTextures {
     sampler s15 [[id(31)]];
 #endif
 #endif
+    depth2d<float> tex24 [[id(48)]];   // far sun cascade (Renderer3D::kSunFarShadowSlot)
 };
 #endif
 

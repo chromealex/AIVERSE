@@ -34,3 +34,7 @@ and complete the outstanding platform and authoring checks before squash.
 ## Combined stage 6237050d0b059de63511fa26abba3b34f85412b5
 
 Synced main 587126223. On M3 Ultra both runs of tests/render/macro_renderer_materials_metal.cpp failed the dual planar accumulation assertion. The original 3 mm crop produced 0 and 2 changed samples in a diagnostic run. An 8 mm crop covers four grain periods. Preserve the exact owner, root, depth, colour and shared budget assertions and verify both allocation modes.
+
+## Stage 74c2dc837eaeb72fce0044fd18d10349f6cd78d2
+
+tests/render/macro_renderer_materials_metal.cpp verified on Metal with the identical diagnostic copy in both modes, 1844 scheduled sites, 2 changed samples for each owner. Dedicated completed. Pooled failed the next 16-command MDI assertion. With AIVERSE_ICB_TRACE=1, Metal rejected argument buffer ID 26 after 48. Fix the field order without moving any runtime bindings, add a regression and rerun.

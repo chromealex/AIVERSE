@@ -236,6 +236,17 @@ int main(){
         const auto v=vertex;
         assert(gfx::gpuIcbMacroShaderMode(mslBody)==mode);
         assert(mslBody.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string::npos);
+        // Metal assigns argument IDs in declaration order. The far cascade
+        // must follow every optional graph, height and virtual texture field.
+        const auto tableStart=mslBody.find("struct IcbPbrTextures {");
+        assert(tableStart!=std::string::npos);
+        const auto tableEnd=mslBody.find("};",tableStart);
+        assert(tableEnd!=std::string::npos);
+        const auto table=mslBody.substr(tableStart,tableEnd-tableStart);
+        const auto farShadow=table.find("tex24 [[id(48)]]");
+        assert(farShadow!=std::string::npos);
+        assert(table.find("tex13 [[id(26)]]")<farShadow);
+        assert(table.rfind("[[id(")==table.find("[[id(48)]]"));
         assert(mslBody.find("constant IcbPbrTextures& icbTextures [[buffer(8)]]")!=std::string::npos);
         assert((mslBody.find("[[depth(any)]]")!=std::string::npos)==(mode>=2));
         assert((mslBody.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)==(mode>=3));
