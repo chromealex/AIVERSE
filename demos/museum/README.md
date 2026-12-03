@@ -235,10 +235,12 @@ projected size. The authored oak has a curved, textured blade at each native
 petiole. The silhouette stays fixed while projected texel footprint fades
 height relief into the filtered base maps. Growth animation uses the sprig atlas.
 Run `python3 tools/renderbench/museum_grass.py` to rebuild the five 512²
-blade maps. The TerraWeave material repeats the cell pattern ten times along
-each ribbon. Scene preparation bends neighbouring blades together, keeps their
-root positions and derives normals from the deformed ribbon winding for thin
-transmission. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
+blade maps. Each TerraWeave blade carries one central vein. Its epidermal cells
+repeat every 16 mm along the curved centreline. The dry roughness map is used
+at full strength. Scene preparation bends neighbouring blades together, keeps
+their horizontal root positions and derives normals from the ribbon winding
+for thin transmission. A pair of buried vertices extends each sheath 2–5 mm
+below the bed. The blade widens above the ground at a varying height. This reduces intersections without a runtime collision pass. Run `python3 tools/renderbench/museum_soil.py`
 from the source root to rebuild the planter surface. Its 4.3 m radius disc
 shares all four maps with the relief. The recipe's `detailGrid` uses the
 model translation as the lattice origin. Within 20 cm of soil level, up to

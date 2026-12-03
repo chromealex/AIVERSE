@@ -5,17 +5,34 @@ import hashlib
 import json
 from pathlib import Path
 
+from PIL import Image
+
 from museum_macro import bind_scene, vertex_array
 
 
-def verify_ribbons(doc, path, attrs):
+def verify_ribbons(doc, path, primitive):
     import numpy as np
+    attrs = primitive["attributes"]
+
     def read(key, width):
         return vertex_array(doc, path, doc["accessors"][attrs[key]], width)
     points, normals, uv = read("POSITION", 3), read("NORMAL", 3), read("TEXCOORD_0", 2)
     assert np.isfinite(points).all() and np.isfinite(normals).all()
     roots = np.flatnonzero((uv == 0).all(axis=1))
     assert len(roots)
+    assert np.all(points[roots, 1] < points[roots+2, 1])
+    assert np.max(np.linalg.norm(points[roots]-points[roots+1], axis=1)) < .0041
+    # Every ribbon must terminate at its own tip with no links to adjacent roots.
+    index = doc["accessors"][primitive["indices"]]
+    view = doc["bufferViews"][index["bufferView"]]
+    assert index["componentType"] == 5125 and index["count"] == 3*(len(points)-2*len(roots))
+    triangles = np.fromfile(path.parent / doc["buffers"][view["buffer"]]["uri"], dtype="<u4",
+                            offset=view["byteOffset"], count=index["count"]).reshape(-1, 3)
+    owner = np.cumsum((uv == 0).all(axis=1))
+    assert np.all(owner[triangles] == owner[triangles[:, :1]])
+    ends = np.r_[roots[1:], len(points)] - 1
+    distance = np.linalg.norm(points[ends] - .5*(points[roots] + points[roots+1]), axis=1)
+    assert np.all(uv[ends, 1]*.016 >= distance - 1e-5)
     faces = np.cross(points[roots+1]-points[roots], points[roots+2]-points[roots])
     assert (np.sum(faces * normals[roots], axis=1) >= -1e-10).all()
 
@@ -46,8 +63,14 @@ def verify(scene, captures):
                 assert profile and profile["mode"] == "normalHeight"
                 transmission = mat["extras"]["aiverseSubsurface"]
                 assert transmission["localLights"] and transmission["thinTransmission"] > 0
-                base = mat["pbrMetallicRoughness"]["baseColorTexture"]
-                assert base["extensions"]["KHR_texture_transform"]["scale"] == [1., 10.]
+                pbr = mat["pbrMetallicRoughness"]
+                assert pbr["roughnessFactor"] == 1 and pbr["metallicFactor"] == 0
+                assert 1 < profile["appearance"]["dielectricIor"] <= 1.1
+                texture = doc["textures"][pbr["metallicRoughnessTexture"]["index"]]
+                with Image.open(path.parent / doc["images"][texture["source"]]["uri"]) as orm:
+                    assert orm.size == (512, 512) and orm.getextrema()[1][0] >= 237
+                base = pbr["baseColorTexture"]
+                assert "KHR_texture_transform" not in base.get("extensions", {})
                 assert transmission["strength"] > 0 and transmission["backlight"] > 0
                 assert all(doc["materials"][primitive["material"]] == mat
                            for mesh in doc["meshes"] for primitive in mesh["primitives"])
@@ -55,8 +78,9 @@ def verify(scene, captures):
                     for primitive in mesh["primitives"]:
                         attrs = primitive["attributes"]
                         assert "TANGENT" not in attrs
-                        verify_ribbons(doc, path, attrs)
+                        verify_ribbons(doc, path, primitive)
                         for key, label in (("POSITION", "Museum blade positions"),
+                                           ("TEXCOORD_0", "Museum sheath UV"),
                                            ("COLOR_0", "Museum blade pigment"), ("NORMAL", None)):
                             accessor = doc["accessors"][attrs[key]]
                             assert accessor.get("name") == label
@@ -80,7 +104,6 @@ def verify(scene, captures):
     wood = bark["extras"]["aiverseMacro"]
     assert wood["mode"] == "normalHeight" and wood["maxDisplacementMetres"] == .010
     assert bark["normalTexture"]["index"] != wood["heightTexture"]["index"]
-    from PIL import Image
     for channel in ("albedo", "normal"):
         with Image.open(scene / f"specimens/soil_{channel}.png") as image:
             assert image.size == (4096, 4096)

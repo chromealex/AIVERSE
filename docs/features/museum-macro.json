@@ -10,6 +10,7 @@
     "tools/renderbench/museum_rooms/range.py",
     "tools/renderbench/museum_rooms/range__vivid.py",
     "tools/renderbench/museum_rooms/lod_gallery.py",
+    "tools/renderbench/museum_rooms/corridor.py",
     "apps/renderbench/Bench.h",
     "apps/renderbench/ModelInstances.h",
     "tests/render/macro_review_ground.cpp",
@@ -78,7 +79,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement and coarse plate crevices. A camera-local grid of fixed tiles covers the whole planter with UV-aligned loam. Reduce ribbon intersections across grass LODs, tune blade reflectance and blend MACRO 1, 2 and 3 through a shared relief transition and match the filtered bed reflectance during continuous grass-to-soil descent. Soil uses slope-aware grain maps with a soft highlight roll-off. The walk retains building-wide shadows and filtered LOD hall markings.",
+      "note": "Museum preparation binds the existing native glTF importer to oak, meadow blades, planter soil and outdoor ground. Mature bark uses signed displacement and coarse plate crevices. A camera-local grid of fixed tiles covers the whole planter with UV-aligned loam. Reduce ribbon intersections across grass LODs, limit grazing glare while retaining thin transmission and blend MACRO 1, 2 and 3 through a shared relief transition and match the filtered bed reflectance during continuous grass-to-soil descent. Soil uses slope-aware grain maps with a soft highlight roll-off. The walk retains building-wide shadows and filtered LOD hall markings.",
       "evidence": [
         "docs/evidence/museum-macro-metal.json",
         "docs/evidence/museum-review-20261203/review.json",
@@ -89,7 +90,8 @@
         "docs/evidence/museum-review-20261203/gallery-camera-motion.json",
         "docs/evidence/museum-review-20261203/planter-retake.json",
         "docs/evidence/museum-review-20261203/planter-grid.json",
-        "docs/evidence/museum-review-20261203/grass-descent.json"
+        "docs/evidence/museum-review-20261203/grass-descent.json",
+        "docs/evidence/museum-review-20261203/planter-corridor-v13.json"
       ]
     },
     "architecture": {

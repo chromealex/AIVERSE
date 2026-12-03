@@ -23,14 +23,14 @@ def bake(out):
     cells = field(168, 53)
     pores = field(336, 287)
     flecks = field(89, 34)**5
-    hue = field(31, 7)
+    hue = field(51, 2)
     relief = (.06 + .34*midrib + .17*bundles + .10*strands +
               .18*cells + .08*pores + .07*flecks)
-    pigment = (.13*bundles + .12*strands + .36*cells + .13*pores +
-               .36*hue + .35*flecks)
+    pigment = (.33*bundles + .22*strands + .18*cells + .06*pores +
+               .16 + .17*hue + .08*flecks)
     rgb = (np.array([.015, .039, .007]) + pigment[..., None]*[.069, .155, .038]
            + midrib[..., None]*[.031, .045, .009])
-    rough = .59+.16*hue+.09*pores
+    rough = .93+.045*hue+.025*pores
     maps = dict(albedo=srgb(rgb), height=relief, normal=normal_map(relief*.00004, LEAF_TILE),
                 thickness=.24+.53*midrib+.13*bundles+.09*cells,
                 orm=np.stack((np.ones_like(rough), rough, np.zeros_like(rough)), -1))
