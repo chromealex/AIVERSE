@@ -1,0 +1,23 @@
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+streamed terrain height fine=0 coarse=0 maxError=0.000153184
+streamed terrain height fine=0 coarse=32 maxError=0.000153184
+streamed terrain height fine=0 coarse=32 maxError=0.000153184
+streamed terrain height fine=8 coarse=32 maxError=0.000153184
+streamed terrain height fine=32 coarse=32 maxError=0.000153184
+[render] slow frame: 954.8 ms CPU in render/resolve: luma.materialReceiver 484.4 | luma.surfaceReceiver 468.7 | post 1.2
+[render] slow frame: 199.8 ms CPU in render/resolve: post.motion 5.3 | post 193.6
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+receiver pixels terrain=2 model=1 hits=12954 depthMismatch=0 maxD32=0 signedNegative=12835 authoredTerrain=12597 authoredModel=66 pigmentSpan=0.0644531
+[render] slow frame: 991.5 ms CPU in render/resolve: luma.materialReceiver 504.3 | luma.surfaceReceiver 486.8
+receiver pixels terrain=0 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13119 authoredTerrain=13261 authoredModel=63 pigmentSpan=0
+receiver pixels terrain=3 model=1 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+receiver pixels terrain=2 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+receiver pixels terrain=3 model=0 hits=13386 depthMismatch=0 maxD32=0 signedNegative=13230 authoredTerrain=13012 authoredModel=63 pigmentSpan=0.0644531
+[metal-assets] libraries=0 sourceMisses=50 pipelines=54 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[mixed-luma-scene] portable STRATA checked scene registration/receiver/status and refusal cases PASS
+PASS: native clipmap MCP, validation, undo/redo, save, reopen, stale map and removal
+PASS typed MCP/Studio sky fields: game save, map overrides, invalid patch, reset, reopen in fresh process
+Inspector with simulated host [{"expectedMap":"maps/valley.json","mode":"preferClipmap"},{"expectedMap":"maps/valley.json","quarterCells":8},{"expectedMap":"maps/valley.json","levels":3},{"expectedMap":"maps/valley.json","baseSpacingCm":25},{"expectedMap":"maps/valley.json","clear":true}]
+Validated 310 skills and isolated library mappings
+Agent contract routing: 0 error(s)
+117 entries, 0 errors

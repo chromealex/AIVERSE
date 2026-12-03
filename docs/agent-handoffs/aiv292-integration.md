@@ -213,3 +213,6 @@ PR 300 (496a9d1b0) and draft 303 (f554d6dd7) appeared during testing. They indep
 ## Readiness follow-up
 
 8c928f94a52e55e11879c72de2789e3d6a3f1543 recorded the initial museum check. The old packaged scene still included macro-meadow-blade. Standard rebinding removed the old model, but the old grass meshes lacked the current fibre tier. Re-export the vegetation on a private scene copy. The current CMake build on KINGSTON tests298 includes the native renderbench. Its source worktree f045f4e0b and the PR differ only in docs. The new docs/evidence/pr299-owner-tests.json records 112 focused CTests, 4 more cases repeated three times with AIVERSE_COMPARE_PALM_BOUNDS and 16 graph tests, all passing. Next run clipmap receiver readback, MCP and inspector checks.
+
+### Metal terrain and authoring, Dec 3
+Tested df06a1c7eec3714c2fb8807591bbba44316c2648 after the owner suite. See docs/evidence/pr299-clipmap.json and its log. M3 Ultra hardware terrain readbacks, clipmap and sky stdio save/reopen, catalog, routing and site checks passed. The real Studio inspector sent all five expected patches to a simulated host in Chromium (docs/evidence/pr299-inspector.png, pr299-inspect.tsx.txt and pr299-browser.cjs.txt). Native persistence was tested separately through MCP. Next validate museum material bindings and device shutdown.
