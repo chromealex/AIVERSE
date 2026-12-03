@@ -2608,11 +2608,12 @@
         },
         {
           "id": "world-cold-component-advancement",
+          "date": "2026-12-03",
           "title": "Симуляция временно выгруженных объектов",
           "titleEn": "Simulation of parked objects",
-          "text": "Для временно выгруженных компонентов можно рассчитать изменения за пропущенные такты. Остаётся проверить совместное восстановление персонажей и транспорта.",
-          "textEn": "Parked components can advance over elapsed ticks. Joint recovery of characters and vehicles still needs verification.",
-          "status": "in-progress"
+          "text": "Фоновая работа учитывает пропущенные такты. При загрузке пассажир и транспорт восстанавливаются вместе. Если обновление невозможно, вся группа сохраняет прежнее состояние.",
+          "textEn": "Background work catches up on elapsed ticks. Passengers and vehicles resume together after loading. If an update fails, the entire group keeps its previous state.",
+          "status": "done"
         },
         {
           "id": "world-authoritative-simulation-lod",

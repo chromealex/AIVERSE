@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "id": "world-cold-component-advancement",
+  "owner": "World region lifecycle",
+  "changed_paths": [
+    "docs/region-entity-ledger.md",
+    "engine/world/RegionColdStore.h",
+    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "tests/world/region_cold_store_test.cpp",
+    "tests/world/region_gamecore_integration_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Clock representability and successful staged updates precede clock writes.",
+      "evidence": [
+        "engine/world/RegionColdStore.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Uses the existing authoritative tick, stable IDs and staged group transaction.",
+      "evidence": [
+        "engine/world/RegionColdStore.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "ColdAdvancePlan::addElapsed is opt-in and uses the existing codec.",
+      "evidence": [
+        "engine/world/RegionColdStore.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Region lifecycle skill includes a checked elapsed update.",
+      "evidence": [
+        "skills/world/aiverse-region-lifecycle/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The update is a trusted compiled callback with no external command.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new authored data or project settings.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The callback is registered by a native owner, no editable component schema.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain or graph asset is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new targets, libraries, persistence keys or dependencies.",
+      "evidence": [
+        "engine/world/RegionColdStore.h"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Native GameCore module combines clocked work with paused seats and motion.",
+      "evidence": [
+        "tests/world/region_gamecore_integration_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Registration, time boundary and failure semantics documented.",
+      "evidence": [
+        "docs/region-entity-ledger.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Headless clock handling changes no visual output.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-region-lifecycle"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

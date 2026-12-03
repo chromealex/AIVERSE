@@ -23,8 +23,9 @@ namespace fixture {
 struct Brain {
     int32_t alert=0;
     std::string task;
+    uint32_t tick=0;
 };
-inline void io(Archive& a,Brain& v) {a(v.alert,v.task);}
+inline void io(Archive& a,Brain& v) {a(v.alert,v.task,v.tick);}
 struct Engine {
     int32_t wear=0;
     std::vector<int32_t> gearHistory;
@@ -56,7 +57,7 @@ struct Host final: GameModule {
             w.add<Transform>(members[i],Transform{placed,placed,Fixed{}});
             AIVERSE_TEST_CHECK(RegionEcsBridge::bindNew(
                 w,ledger,members[i],100+uint64_t(i),home));
-            w.add<Brain>(members[i],Brain{int32_t(20+i),i?"passenger":"driving"});
+            w.add<Brain>(members[i],Brain{int32_t(20+i),i?"passenger":"driving",0});
             w.add<Engine>(members[i],Engine{int32_t(i),{1,2,3,int32_t(i)}});
         }
     }
@@ -117,6 +118,76 @@ void rejectPartialAndInvalidSave() {
     const auto originalHash=clean->checksum();
     AIVERSE_TEST_CHECK(!clean->deserialize(inconsistent,&error));
     AIVERSE_TEST_CHECK(clean->checksum()==originalHash);
+}
+
+void clockedGroup() {
+    auto sim=makeSim();
+    auto actors=members(*sim);
+    std::swap(actors[0],actors[1]);
+    auto& world=sim->world();
+    auto policy=controller();
+    const auto& ledger=*world.resourceConst<RegionEntityLedger>();
+    auto& cold=*world.resource<RegionColdStore>();
+    RegionDormancyController::ColdAdvancePlan plan;
+    bool refuse=true;
+    std::vector<uint64_t> calls;
+    const auto update=[&](Brain& brain,RegionEntityId id,uint64_t elapsed){
+        calls.push_back(id);
+        if((refuse && id==101) || elapsed>1000)return false;
+        brain.alert+=int32_t(elapsed);
+        return true;
+    };
+    AIVERSE_TEST_CHECK(!plan.addElapsed("sample.brain",static_cast<uint32_t Brain::*>(nullptr),update));
+    AIVERSE_TEST_CHECK(plan.addElapsed("sample.brain",&Brain::tick,update));
+    AIVERSE_TEST_CHECK(!policy.validateCompletePlan(plan));
+    AIVERSE_TEST_CHECK(plan.addPaused<Engine>("sample.engine"));
+    AIVERSE_TEST_CHECK(policy.validateCompletePlan(plan));
+    auto admit=[](const World&,Cell,std::span<const Entity>){return true;};
+    AIVERSE_TEST_CHECK(!policy.parkGroupGuarded(world,ledger,cold,actors,home,1,plan,admit));
+    AIVERSE_TEST_CHECK(policy.parkGroupGuarded(world,ledger,cold,actors,home,0,plan,admit));
+    const auto before=sim->serialize();
+    AIVERSE_TEST_CHECK(!policy.advanceGroup(world,ledger,cold,actors,home,10,plan));
+    AIVERSE_TEST_CHECK(calls==std::vector<uint64_t>({100,101}));
+    AIVERSE_TEST_CHECK(before==sim->serialize());
+    refuse=false;
+    calls.clear();
+    const std::array duplicate{actors[0],actors[0]};
+    AIVERSE_TEST_CHECK(!policy.advanceGroup(world,ledger,cold,duplicate,home,1,plan));
+    AIVERSE_TEST_CHECK(!policy.advanceGroup(world,ledger,cold,actors,home,uint64_t(UINT32_MAX)+1,plan));
+    AIVERSE_TEST_CHECK(calls.empty() && before==sim->serialize());
+    AIVERSE_TEST_CHECK(policy.advanceGroup(world,ledger,cold,actors,home,10,plan));
+    const auto parked=sim->serialize();
+    AIVERSE_TEST_CHECK(parked!=before);
+    calls.clear();
+    AIVERSE_TEST_CHECK(policy.advanceGroup(world,ledger,cold,actors,home,10,plan));
+    AIVERSE_TEST_CHECK(!policy.advanceGroup(world,ledger,cold,actors,home,9,plan));
+    AIVERSE_TEST_CHECK(!policy.advanceAndWakeGroup(world,ledger,cold,actors,home,13,plan,
+        [](const World&,Cell,std::span<const Entity>){return false;}));
+    AIVERSE_TEST_CHECK(calls.empty() && parked==sim->serialize());
+    auto restored=makeSim();
+    std::string error;
+    AIVERSE_TEST_CHECK(restored->deserialize(parked,&error));
+    world.enableCowSnapshots();
+    SimSnapshot snap;
+    sim->saveState(snap);
+    const auto wake=[&](Simulation& source){
+        auto& w=source.world();
+        AIVERSE_TEST_CHECK(policy.advanceAndWakeGroup(w,*w.resourceConst<RegionEntityLedger>(),
+            *w.resource<RegionColdStore>(),actors,home,13,plan,admit));
+        for(Entity actor:actors){
+            const auto id=w.get<RegionStableIdentity>(actor).id;
+            AIVERSE_TEST_CHECK(w.get<Brain>(actor).tick==13);
+            AIVERSE_TEST_CHECK(w.get<Brain>(actor).alert==33+int32_t(id-100));
+            AIVERSE_TEST_CHECK(w.get<Engine>(actor).wear==int32_t(id-100));
+        }
+    };
+    wake(*sim);
+    wake(*restored);
+    AIVERSE_TEST_CHECK(sim->checksum()==restored->checksum());
+    sim->loadState(snap);
+    AIVERSE_TEST_CHECK(sim->serialize()==parked);
+    wake(*sim);
+    AIVERSE_TEST_CHECK(sim->serialize()==restored->serialize());
 }
 
 void regionWideActivation() {
@@ -289,6 +360,7 @@ void rollbackAndRetirement() {
 } // namespace
 
 int main() {
+    clockedGroup();
     regionWideActivation();
     rejectPartialAndInvalidSave();
     basicRoundtrip();
