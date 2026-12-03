@@ -4,9 +4,13 @@
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/engine-release-320.json",
+    "docs/evidence/engine-release-320-mapped.log.txt",
     "docs/features/engine-release-320.json",
     "docs/agent-handoffs/release-3.2.0-integration.md",
-    "docs/evidence/engine-release-320.json",
+    "docs/evidence/engine-release-320-mapped.json",
     "docs/evidence/engine-release-320.log.txt"
   ],
   "traits": {
@@ -96,7 +100,7 @@
       "status": "pass",
       "note": "Build-index fixture passed. Desktop packages and the full gate are tracked independently.",
       "evidence": [
-        "docs/evidence/engine-release-320.json"
+        "docs/evidence/engine-release-320-mapped.json"
       ]
     },
     "handoff": {
@@ -126,6 +130,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/engine-release-320.json"
+    "docs/evidence/engine-release-320-mapped.json"
   ]
 }
