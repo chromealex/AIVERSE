@@ -47,6 +47,7 @@ def displace_bark(mesh, height_path, bound):
 
 def export_oak(directory):
     from museum_showcase import Scene
+    from arbor_moss import add_moss, tint_fissures
     from terra_apple_geometry import load_terra_tree, ROLES, native_tree, textured_oak_blades
     from terra_tree_materials import TREE_PROFILES, leaf_half_width
     from terra_bark_material import BARK_TILE, build_shoot_materials
@@ -59,12 +60,13 @@ def export_oak(directory):
     modules = Path(__file__).parent
     sources = [Path(__file__), modules / "assets/terra-oak-2718.bin.gz",
                modules / "terra_apple_geometry.py", modules / "terra_tree_materials.py",
-               modules / "terra_bark_material.py"]
+               modules / "terra_bark_material.py", modules / "arbor_moss.py", modules / "bark_specimens.py"]
     if output.exists() and metadata.exists() and output.with_suffix(".bin").exists():
         if all(source.stat().st_mtime < metadata.stat().st_mtime for source in sources):
             doc = json.loads(output.read_bytes())
-            if all((directory / image["uri"]).is_file() for image in doc["images"]):
-                return json.loads(metadata.read_bytes())
+            cached = json.loads(metadata.read_bytes())
+            if cached.get("moss") and all((directory / image["uri"]).is_file() for image in doc["images"]):
+                return cached
     tree = load_terra_tree("oak", detail="textured")
     scene = Scene()
     bark_tile = (.72, .90)
@@ -115,18 +117,26 @@ def export_oak(directory):
         scene.materials[index]["doubleSided"] = True
         scene.materials[index]["extras"]["aiverseSubsurface"]["localLights"] = True
     scene.materials.append(build_terra_sprig_material(directory, scene.tex, "oak"))
+    wood = next(mesh for name, mesh, *_ in scene.objects if name == "Oak wood 0")
+    tint_fissures(wood, directory / "textures/terra_oak_bark_height.png")
+    moss_chains, moss = add_moss(scene, wood, [
+        ("cushion", (-.038, .788), 2718), ("creeping", (-.006, .827), 2731),
+        ("turf", (.022, .785), 2777)])
     scene.write(output)
     doc = json.loads(output.read_bytes())
     hidden = set()
     for base, threshold in lods:
         doc["meshes"][base]["extras"] = {"aiverseLods": [{"mesh": base+1, "maxPixels": threshold}]}
         hidden.add(base+1)
+    for base, levels in moss_chains:
+        doc["meshes"][base]["extras"] = {"aiverseLods": levels}
+        hidden.update(level["mesh"] for level in levels)
     doc["nodes"] = [node for node in doc["nodes"] if node["mesh"] not in hidden]
     doc["scenes"][0]["nodes"] = list(range(len(doc["nodes"])))
     output.write_text(json.dumps(doc, separators=(",", ":")))
     near_triangles = sum(doc["accessors"][prim["indices"]]["count"] // 3
                          for node in doc["nodes"] for prim in doc["meshes"][node["mesh"]]["primitives"])
-    result = dict(lodGroups=len(lods), leaves=tree["leafCount"], shoots=tree["shootCount"],
-                  triangles=near_triangles, distantTriangles=tree["triangles"], cameras=tree["cameras"])
+    result = dict(moss=moss, lodGroups=len(lods), leaves=tree["leafCount"], shoots=tree["shootCount"],
+                  triangles=near_triangles, distantTriangles=tree["triangles"] + sum(m["triangles"][-1] for m in moss.values()), cameras=tree["cameras"])
     metadata.write_text(json.dumps(result))
     return result

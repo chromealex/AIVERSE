@@ -5,7 +5,17 @@
   "changed_paths": [
     "tools/renderbench/arbor_moss.py",
     "tools/renderbench/museum_oak.py",
-    "tools/renderbench/verify_arbor_moss.py"
+    "tools/renderbench/verify_arbor_moss.py",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "tests/extra-test-suites.txt",
+    "docs/agent-handoffs/museum-oak-moss-initial.md",
+    "docs/evidence/museum-oak-moss-profile.json",
+    "docs/devlog/entries/2026-12-03-terraweave-oak-moss.json",
+    "docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
+    "docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
+    "docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
+    "docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg"
   ],
   "traits": {
     "editable": false,
@@ -15,94 +25,121 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three morphologies and low-trunk pigment on the displaced mature oak.",
+      "evidence": [
+        "tools/renderbench/arbor_moss.py",
+        "tools/renderbench/museum_oak.py"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded offline presentation meshes on one tree with native projected LODs.",
+      "evidence": [
+        "tools/renderbench/arbor_moss.py",
+        "tools/renderbench/museum_oak.py"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline presentation assets consumed by the existing native glTF loader.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Uses the existing Terra vegetation workflow and adds no authoring interface.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editor operation or mutable state.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No authoring panel or Studio mutation.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new entity fields.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Generated visual mesh only, no save state.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph domain or nodes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Six poses on Metal, 40 samples each for automatic, full, bare and in-museum controls. Includes geometry and CPU/GPU medians and P95. Asset and VRAM totals remain separate.",
+      "evidence": [
+        "docs/evidence/museum-oak-moss-profile.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Measured on macOS Metal only. Windows and browser checks pending.",
+      "evidence": [
+        "docs/evidence/museum-oak-moss-profile.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses the existing NumPy, Pillow, Arbor mesh helpers and museum Scene writer.",
+      "evidence": [
+        "tools/renderbench/arbor_moss.py",
+        "tools/renderbench/museum_oak.py"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No server or simulation code.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Rendered all forms and their combined pose in the museum.",
+      "evidence": [
+        "docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
+        "docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
+        "docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
+        "docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Focused geometry, contact and staging checks ran. Clean-commit provenance remains pending.",
+      "evidence": [
+        "tools/renderbench/verify_arbor_moss.py"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scope, source ownership and dependency review.",
+      "evidence": [
+        "docs/agent-handoffs/museum-oak-moss-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual development entry and reproducible camera positions.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-terraweave-oak-moss.json",
+        "docs/evidence/museum-oak-moss-profile.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Local captures only. Browser delivery and site publication remain pending.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-terraweave-oak-moss.json"
+      ]
     }
   },
   "integrations": {
