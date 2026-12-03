@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T15:49:42+00:00",
+ "generated": "2026-12-03T16:41:14+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -193,6 +193,39 @@
     {
      "title": "LightBake",
      "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-build-engine-splash",
+   "date": "2026-12-03",
+   "system": "build",
+   "status": "done",
+   "commit": "f17ea0f21",
+   "title": "The AIVERSE ENGINE splash screen",
+   "summary": "Three blades settle around a diamond, then move left to reveal the engine name.",
+   "body": [
+    "ENGINE appears below AIVERSE to distinguish the engine credit from the game title.",
+    "Drag the slider in the demo to inspect how each letter appears."
+   ],
+   "verified": "Frames captured on macOS using Metal. Demo tested in Chrome.",
+   "limits": "The demo loads no game and omits the progress bar.",
+   "links": [
+    {
+     "label": "Посмотреть анимацию",
+     "labelEn": "Play the animation",
+     "href": "https://chromealex.github.io/AIVERSE/demos/engine-splash/index.html",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/title.png",
+     "caption": "The complete engine credit."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
+     "caption": "The first letters appear."
     }
    ]
   },

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03T15:49:42+00:00",
+ "generated": "2026-12-03T16:41:14+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -193,6 +193,39 @@
     {
      "title": "LightBake",
      "href": "https://chromealex.github.io/AIVERSE/ru/docs-lightbake.html"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-build-engine-splash",
+   "date": "2026-12-03",
+   "system": "build",
+   "status": "done",
+   "commit": "f17ea0f21",
+   "title": "Заставка AIVERSE ENGINE",
+   "summary": "При запуске игры три части знака сходятся вокруг ромба. Знак смещается влево, освобождая место для названия движка.",
+   "body": [
+    "Под словом AIVERSE появляется подпись ENGINE. Она помогает отличить заставку движка от титульного экрана игры.",
+    "В демо можно остановить анимацию в любой момент и посмотреть, как собираются буквы."
+   ],
+   "verified": "Кадры сняты на Mac с Metal. Демо проверено в Chrome.",
+   "limits": "В демо нет загрузки игры, поэтому полоса прогресса скрыта.",
+   "links": [
+    {
+     "label": "Посмотреть анимацию",
+     "labelEn": "Play the animation",
+     "href": "https://chromealex.github.io/AIVERSE/demos/engine-splash/index.html",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/title.png",
+     "caption": "Название движка после сборки знака."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
+     "caption": "Появляются первые буквы."
     }
    ]
   },
