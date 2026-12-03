@@ -1,0 +1,603 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "resolution": [
+    1280,
+    720
+  ],
+  "fps": 24,
+  "trimStartFrames": 48,
+  "frames": 816,
+  "tour": {
+    "continuousMotion": true,
+    "minDistanceMetres": 0.001,
+    "shots": [
+      {
+        "duration": 2,
+        "from": {
+          "eye": [
+            -4.48,
+            0.77,
+            0.638
+          ],
+          "target": [
+            -3.38,
+            0.438,
+            0.742
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -4.27,
+            0.7050000000000001,
+            0.656
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.44,
+            0.72
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 5,
+        "from": {
+          "eye": [
+            -4.27,
+            0.7050000000000001,
+            0.656
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.44,
+            0.72
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.7359999999999998,
+            0.526,
+            0.693
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.443,
+            0.72
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 4,
+        "from": {
+          "eye": [
+            -3.7359999999999998,
+            0.526,
+            0.693
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.443,
+            0.72
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.537,
+            0.45699999999999996,
+            0.718
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.433,
+            0.72
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 4,
+        "from": {
+          "eye": [
+            -3.537,
+            0.45699999999999996,
+            0.718
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.433,
+            0.72
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.492,
+            0.434,
+            0.718
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.424,
+            0.721
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 4,
+        "from": {
+          "eye": [
+            -3.492,
+            0.434,
+            0.718
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.424,
+            0.721
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.4819999999999998,
+            0.413,
+            0.721
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.4,
+            0.723
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 3,
+        "from": {
+          "eye": [
+            -3.4819999999999998,
+            0.413,
+            0.721
+          ],
+          "target": [
+            -3.4459999999999997,
+            0.4,
+            0.723
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.479,
+            0.382,
+            0.723
+          ],
+          "target": [
+            -3.445,
+            0.367,
+            0.725
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 3,
+        "from": {
+          "eye": [
+            -3.479,
+            0.382,
+            0.723
+          ],
+          "target": [
+            -3.445,
+            0.367,
+            0.725
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.476,
+            0.349,
+            0.726
+          ],
+          "target": [
+            -3.441,
+            0.328,
+            0.729
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 3,
+        "from": {
+          "eye": [
+            -3.476,
+            0.349,
+            0.726
+          ],
+          "target": [
+            -3.441,
+            0.328,
+            0.729
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.4739999999999998,
+            0.32999999999999996,
+            0.727
+          ],
+          "target": [
+            -3.4419999999999997,
+            0.308,
+            0.73
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 2,
+        "from": {
+          "eye": [
+            -3.4739999999999998,
+            0.32999999999999996,
+            0.727
+          ],
+          "target": [
+            -3.4419999999999997,
+            0.308,
+            0.73
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.471,
+            0.318,
+            0.728
+          ],
+          "target": [
+            -3.447,
+            0.3014,
+            0.73
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 2,
+        "from": {
+          "eye": [
+            -3.471,
+            0.318,
+            0.728
+          ],
+          "target": [
+            -3.447,
+            0.3014,
+            0.73
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.467,
+            0.311,
+            0.729
+          ],
+          "target": [
+            -3.448,
+            0.301,
+            0.73
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 2,
+        "from": {
+          "eye": [
+            -3.467,
+            0.311,
+            0.729
+          ],
+          "target": [
+            -3.448,
+            0.301,
+            0.73
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.46,
+            0.3072,
+            0.73
+          ],
+          "target": [
+            -3.448,
+            0.301,
+            0.73
+          ],
+          "fovYDegrees": 33
+        }
+      },
+      {
+        "duration": 2,
+        "from": {
+          "eye": [
+            -3.46,
+            0.3072,
+            0.73
+          ],
+          "target": [
+            -3.448,
+            0.301,
+            0.73
+          ],
+          "fovYDegrees": 33
+        },
+        "to": {
+          "eye": [
+            -3.455,
+            0.3045,
+            0.731
+          ],
+          "target": [
+            -3.448,
+            0.301,
+            0.73
+          ],
+          "fovYDegrees": 33
+        }
+      }
+    ]
+  },
+  "movingLights": [
+    {
+      "namespace": 778899,
+      "region": {
+        "min": [
+          -4.4399999999999995,
+          -0.7,
+          -0.27
+        ],
+        "max": [
+          -2.44,
+          1.3,
+          1.73
+        ]
+      },
+      "groups": [
+        {
+          "type": "lane",
+          "count": 1,
+          "from": [
+            -3.418,
+            0.453,
+            0.578
+          ],
+          "to": [
+            -3.418,
+            0.398,
+            0.902
+          ],
+          "speed": 0.0097,
+          "fade": 0.005,
+          "radius": 0.073,
+          "sourceRadius": 0.004,
+          "intensity": 9.0,
+          "colors": [
+            [
+              1,
+              0.87,
+              0.64
+            ]
+          ],
+          "halo": 0.0
+        }
+      ]
+    }
+  ],
+  "forwardMovingPointLights": true,
+  "fill": {
+    "position": [
+      -3.501,
+      0.321,
+      0.695
+    ],
+    "color": [
+      1,
+      0.9,
+      0.74
+    ],
+    "intensity": 0.13,
+    "radius": 0.18,
+    "sourceRadius": 0.008
+  },
+  "post": [
+    {
+      "type": "autoExposure",
+      "keyValue": 0.18,
+      "minEV": -2.0,
+      "maxEV": 3.5,
+      "speedUp": 0.9,
+      "speedDown": 2.2,
+      "compensation": -0.3,
+      "centerWeight": 0.4,
+      "centerRadius": 0.45,
+      "highlightRejection": 0.3,
+      "darkAdaptation": 0.6,
+      "darkEV": 3.0,
+      "meterInterval": 2,
+      "manualExposure": true,
+      "manualEV": 1.27
+    },
+    {
+      "type": "colorGrade",
+      "contrast": 1.14,
+      "saturation": 1.02,
+      "temperature": 0.02
+    },
+    {
+      "type": "tiltShift",
+      "focus": 0.47,
+      "width": 0.37,
+      "falloff": 0.27,
+      "blur": 0.48
+    },
+    {
+      "type": "sharpen",
+      "amount": 0.34
+    }
+  ],
+  "near": 0.00035,
+  "sunIntensity": 4.5,
+  "shadowRadius": 1.25,
+  "shadowPrecision": {
+    "lateralMetres": 0.1,
+    "nearMetres": 12.0,
+    "farMetres": 3.0,
+    "biasTexels": 0.35
+  },
+  "grass": {
+    "patches": 9,
+    "intersectionMethod": "Strict segment vs triangle interiors above y=0.302 m. Unique pairs of distinct UV ribbons including short basal leaves. Checked same root centres and vertex counts across all three levels.",
+    "triangles": [
+      236684,
+      43524,
+      8248
+    ],
+    "pairsBefore": [
+      306793,
+      102846,
+      56673
+    ],
+    "pairsAfter": [
+      90292,
+      35926,
+      32602
+    ],
+    "transmissionTest": {
+      "timeSeconds": 15,
+      "pose": "shots[3].to",
+      "roiXYWH": [
+        570,
+        260,
+        140,
+        200
+      ],
+      "meanRGB8": {
+        "off": [
+          29.7,
+          30.83,
+          22.57
+        ],
+        "on": [
+          125.27,
+          204.25,
+          27.28
+        ]
+      },
+      "control": "Remove only grass aiverseSubsurface. Same lamp and exposure."
+    }
+  },
+  "preview": {
+    "freezeTime": 4,
+    "samples": 360,
+    "warnings": [],
+    "medianGpuMsConcurrent": 111.30158349999999,
+    "note": "Whole-scene counters include the exterior meadow. Static samples at tour endpoints, not a time series.",
+    "granularDrawsByTier": [
+      [
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        0,
+        1,
+        1,
+        4
+      ],
+      [
+        0,
+        1,
+        1,
+        6
+      ],
+      [
+        0,
+        1,
+        1,
+        6
+      ],
+      [
+        0,
+        1,
+        1,
+        6
+      ],
+      [
+        0,
+        1,
+        1,
+        5
+      ],
+      [
+        0,
+        1,
+        1,
+        4
+      ]
+    ]
+  },
+  "descentComparison": {
+    "method": "FFmpeg gray 320x180, rows 105:160, 14 to 22 seconds at 24 fps. Absolute change between consecutive frame means, 8-bit. Same camera, lighting and materials also changed. Not an isolated LOD metric.",
+    "peakBefore": 5.99,
+    "peakAfter": 0.9,
+    "p95Before": 2.8,
+    "p95After": 0.68,
+    "meanAbsolutePixelChangeP95Before": 6.22,
+    "meanAbsolutePixelChangeP95After": 8.66
+  }
+}

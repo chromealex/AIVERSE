@@ -26,6 +26,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bench", required=True, type=Path)
     ap.add_argument("--scene", required=True, type=Path)
+    ap.add_argument("--recipe", type=Path, help="Prepared scene JSON for the selected walk preset")
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--load-only", action="store_true", help="exit after the loading screen (no walk through the halls)")
     ap.add_argument("--log", type=Path)
@@ -45,7 +46,7 @@ def main():
         env["AIVERSE_BENCH_EXIT_AFTER_LOAD"] = "1"
     else:
         env["AIVERSE_WALK_AUTOPILOT_SWEEP"] = "3"
-    command = [str(args.bench.resolve()), "--scene", str(scene / "scene.json"), "--profile", "full", "--walk",
+    command = [str(args.bench.resolve()), "--scene", str(args.recipe.resolve() if args.recipe else scene / "scene.json"), "--profile", "full", "--walk",
                "--warmup", "2", "--samples", "30", "--output", str(log.with_suffix(".json"))]
     start = time.time()
     try:

@@ -50,6 +50,21 @@ inline const char* kUp = R"(
 inline const char* kBlur = R"(
     vec2 uv = TUV(s);
     vec2 d = px.xy * p0.xy;
+    if (p0.z > 0.0) {
+        float scale = -0.5 / (p0.z * p0.z);
+        vec3 sum = TEX0(uv).rgb;
+        float total = 1.0;
+        for (int i = 1; i <= 25; i += 2) {
+            float x = float(i);
+            if (x > 3.0 * p0.z) break;
+            float a = exp(scale * x * x);
+            float b = exp(scale * (x + 1.0) * (x + 1.0));
+            vec2 delta = d * (x + b / (a + b));
+            sum += (TEX0(uv + delta).rgb + TEX0(uv - delta).rgb) * (a + b);
+            total += 2.0 * (a + b);
+        }
+        RETURN(vec4(sum / total, 1.0));
+    }
     vec3 c = TEX0(uv).rgb * 0.2270270 +
              (TEX0(uv + d * 1.3846154).rgb + TEX0(uv - d * 1.3846154).rgb) * 0.3162162 +
              (TEX0(uv + d * 3.2307692).rgb + TEX0(uv - d * 3.2307692).rgb) * 0.0702703;
@@ -434,7 +449,10 @@ inline const char* kMotionBlur = R"(
 // p0.w = reactive rejection. sun.x = depth threshold, sun.y = motion attenuation,
 // sun.z = valid reactive mask, sun.w = confidence rejection (0..1).
 // jitter.xy = current projection jitter UV, jitter.zw = prior projection
-// jitter UV; inputPx.xy=1/internal render width/height, inputPx.z=sharpness. Jitter is intentionally removed from previous history lookup:
+// jitter UV; inputPx.xy=1/internal render width/height, inputPx.z=sharpness.
+// inputPx.w: exclusive moving MACRO depth mapping; do not rescue previous
+// background or mismatched depth using the current-camera neighborhood.
+// Jitter is intentionally removed from previous history lookup:
 // input pixels are sampled in jittered projection space, while history is
 // stored on the stable output pixel grid. History is NEVER sampled as RT.
 inline const char* kTemporalResolveHelpers = R"(
@@ -506,7 +524,8 @@ inline const char* kTemporalResolve = R"(
                     // Jittered frames: a sub-pixel edge (LED strip, leaf, horizon) changes the
                     // receiver between phases. A history depth inside the current 3x3 depth range
                     // is the same surface set; the colour clamp below still rejects ghosts.
-                    if(jitteredFrame && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
+                    if(jitteredFrame && inputPx.w<0.5 && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
+                    if(inputPx.w>0.5 && (previous.a>=0.99999 || expected<0.0 || expected>=0.99999))keep=0.0;
                     float wx=x==0?1.0-fraction.x:fraction.x;
                     float wy=y==0?1.0-fraction.y:fraction.y;
                     float w=keep*wx*wy;

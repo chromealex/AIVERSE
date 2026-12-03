@@ -16,6 +16,54 @@ inline Json templates(){
         if(std::string(recipe.name)=="brick"){nodes.at(1).set("op",Json::string("patternMask"));nodes.at(1).set("properties",Json::parse(R"({"pattern":"brick","scale":8,"seed":1})"));nodes.at(0).member("properties").set("scale",Json::number(int64_t(8)));nodes.push(Json::parse(R"({"id":"brickRelief","op":"invert","inputs":["height"]})"));nodes.at(2).set("inputs",Json::parse(R"(["brickRelief"])"));g.member("outputs").set("height",Json::string("brickRelief"));}
         compile(g);Json row=Json::object();row.set("name",Json::string(recipe.name));row.set("graph",g);out.push(row);
     }
+    // Starter graphs are ordinary editable Texture Graph documents. Each
+    // layer uses the SAME physical signed height bound, not a second solver.
+    struct MacroLayerRecipe {const char* op;double u,v,width,jitter,density,amplitude;const char* axis;};
+    struct MacroRecipe {const char* name;double u,v,bound;std::vector<MacroLayerRecipe> layers;};
+    const MacroRecipe macroRecipes[]={
+        {"macro_leaf",.004,.004,.00008,{{"macroCells",.00025,.00025,.22,.85,1,.000025,"u"},{"macroVeins",.001,.002,.22,.4,1,.00004,"v"},{"macroPores",.000125,.000125,.4,.7,.75,-.00001,"u"}}},
+        {"macro_grass",.002,.008,.00006,{{"macroFibres",.000125,.002,.4,.45,1,.000035,"v"},{"macroPores",.00025,.0005,.35,.75,.7,-.000012,"v"}}},
+        {"macro_bark",.04,.04,.003,{{"macroFlakes",.005,.01,.46,.85,.85,.0014,"v"},{"macroCracks",.004,.01,.14,.8,1,-.0012,"v"},{"macroFibres",.00125,.01,.4,.5,.9,.00025,"v"}}},
+        {"macro_wood",.008,.008,.00025,{{"macroFibres",.004,.00025,.38,.55,1,.00012,"u"},{"macroPores",.001,.0005,.42,.8,.8,-.00008,"u"}}},
+        {"macro_sand",.008,.008,.00035,{{"macroGrains",.0005,.0005,.43,.85,.95,.0003,"u"},{"macroPores",.001,.001,.34,.7,.6,-.00004,"u"}}},
+        {"macro_stone",.016,.016,.001,{{"macroFlakes",.002,.002,.46,.9,.95,.0007,"u"},{"macroCracks",.004,.004,.12,.9,1,-.0002,"u"}}},
+        {"macro_brushed_metal",.004,.004,.00002,{{"macroScratches",.001,.000125,.35,.8,.8,-.000012,"u"}}},
+        {"macro_fabric",.008,.008,.0004,{{"macroFibres",.004,.0005,.42,.1,1,.00017,"u"},{"macroFibres",.0005,.004,.42,.1,1,.00017,"v"}}}
+    };
+    for(const auto& recipe:macroRecipes){
+        Json g=Json::object(),nodes=Json::array(),outputs=Json::object();
+        g.set("version",Json::number(int64_t(1)));g.set("size",Json::number(int64_t(256)));
+        auto node=[&](std::string id,const char* op,Json props,std::initializer_list<std::string> input){
+            Json q=Json::object(),ins=Json::array();for(const auto& v:input)ins.push(Json::string(v));
+            q.set("id",Json::string(id));q.set("op",Json::string(op));q.set("inputs",std::move(ins));q.set("properties",std::move(props));nodes.push(std::move(q));
+        };
+        std::string accumulated;
+        for(size_t i=0;i<recipe.layers.size();++i){
+            const auto& layer=recipe.layers[i];const auto key=std::to_string(i);
+            Json p=Json::object();
+            for(auto [k,v]:std::initializer_list<std::pair<const char*,double>>{
+                {"tileMetresU",recipe.u},{"tileMetresV",recipe.v},{"featureMetresU",layer.u},{"featureMetresV",layer.v},
+                {"width",layer.width},{"jitter",layer.jitter},{"density",layer.density}})
+                p.set(k,Json::number(v,12));
+            p.set("seed",Json::number(int64_t(i+1)));p.set("axis",Json::string(layer.axis));
+            node("structure"+key,layer.op,std::move(p),{});
+            Json h=Json::object();h.set("amplitudeMetres",Json::number(layer.amplitude,12));h.set("reliefBoundMetres",Json::number(recipe.bound,12));
+            node("height"+key,"macroHeight",std::move(h),{"structure"+key});
+            if(accumulated.empty())accumulated="height"+key;
+            else{
+                node("layer"+key,"macroLayer",Json::object(),{accumulated,"height"+key});
+                accumulated="layer"+key;
+            }
+        }
+        Json normal=Json::object();
+        normal.set("normalMetric",Json::string("physical"));
+        normal.set("tileMetresU",Json::number(recipe.u,12));normal.set("tileMetresV",Json::number(recipe.v,12));
+        normal.set("reliefBoundMetres",Json::number(recipe.bound,12));
+        node("normal","normal",std::move(normal),{accumulated});
+        outputs.set("height",Json::string(accumulated));outputs.set("normal",Json::string("normal"));
+        g.set("nodes",std::move(nodes));g.set("outputs",std::move(outputs));
+        compile(g);Json row=Json::object();row.set("name",Json::string(recipe.name));row.set("graph",std::move(g));out.push(std::move(row));
+    }
     {
         const auto g=Json::parse(R"({"version":1,"size":256,"nodes":[
           {"id":"u","op":"gradient","inputs":[],"properties":{"axis":"x"}},

@@ -1,0 +1,389 @@
+{
+  "authoring": "ebb0972b22a0c2f9324aeb1667e88b3189a55ce1",
+  "nearField": "82f4431f6c8fb7703da4d84a0c47ba41dabfcadb",
+  "physical": {
+    "tileMetres": [
+      0.03125,
+      0.03125
+    ],
+    "measuredHeightRangeMicrometres": [
+      -18.117647,
+      28.0
+    ],
+    "macroGrainHeightMicrometres": 220,
+    "maximumCombinedDisplacementMicrometres": 420,
+    "mapHashes": {
+      "height": "6d66f890a7d937ef954bae80e22b5ce96737fdfcc66ac085cb592c9b712a1a59",
+      "normal": "9c23c7c7b1f3dcfe6adad5e2714d636429213e347fa2197234ecab54d2e372eb",
+      "albedo": "d16279d8b362a56282fe7246b56ca70e307982f386bf35f6010563319cd19589",
+      "orm": "9466560e785e554ca7db09126ed74d17bf5915db83c28ea5d92b6cda5d02416c"
+    }
+  },
+  "device": "Metal, Apple M3 Ultra, 1920x1080",
+  "pairedCaptureSettings": {
+    "freezeTime": 0,
+    "profile": "hdr",
+    "warmup": 50,
+    "samples": 30,
+    "centreRoi": [
+      720,
+      380,
+      1240,
+      790
+    ]
+  },
+  "captures": {
+    "quartz2": {
+      "camera": {
+        "name": "quartz2",
+        "eye": [
+          0,
+          0.002,
+          0.1007
+        ],
+        "target": [
+          0,
+          0,
+          0.1
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.36667448405253283,
+        "meanAbsRgb": 2.711984052532833
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          -0.5233818011257035,
+          -0.6155816135084428,
+          -0.7325093808630394
+        ],
+        "edgeStrengthRatio": 1.0052452896176105,
+        "darkContourCoverage": [
+          0.21247185741088181,
+          0.21043621013133207
+        ]
+      }
+    },
+    "quartz8": {
+      "camera": {
+        "name": "quartz8",
+        "eye": [
+          0,
+          0.008,
+          0.103
+        ],
+        "target": [
+          0,
+          0,
+          0.1
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.3977204502814259,
+        "meanAbsRgb": 4.724618511569731
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          0.3767448405253283,
+          0.2567917448405253,
+          0.0726313320825516
+        ],
+        "edgeStrengthRatio": 0.9951353002517459,
+        "darkContourCoverage": [
+          0.1728986866791745,
+          0.1703048780487805
+        ]
+      }
+    },
+    "grazing": {
+      "camera": {
+        "name": "grazing",
+        "eye": [
+          0.04,
+          0.0012,
+          0.103
+        ],
+        "target": [
+          0,
+          0,
+          0.045
+        ],
+        "near": 3.5e-05,
+        "fovYDegrees": 38
+      },
+      "normalAndAlbedoFixedWithFlatHeight": {
+        "changedPixelFraction": 0.0,
+        "meanAbsRgb": 0.0
+      },
+      "againstPreviousPureM3": {
+        "meanRgbDifference": [
+          0.016862101313320825,
+          0.08421669793621013,
+          0.15366791744840524
+        ],
+        "edgeStrengthRatio": 0.957063680358253,
+        "darkContourCoverage": [
+          0.29892589118198876,
+          0.30073170731707316
+        ]
+      }
+    }
+  },
+  "performance": {
+    "method": "same terrain, only quartz profile/height toggled, ABBA, 50 warmup + 60 sampled frames, median and p95 in milliseconds",
+    "initial2x2": {
+      "legacy-flat": [
+        [
+          7.47,
+          8.12
+        ],
+        [
+          7.42,
+          8.188
+        ]
+      ],
+      "sediment-flat": [
+        [
+          18.068,
+          20.454
+        ],
+        [
+          18.062,
+          20.644
+        ]
+      ],
+      "legacy-height": [
+        [
+          24.306,
+          27.299
+        ],
+        [
+          23.667,
+          27.052
+        ]
+      ],
+      "sediment-height": [
+        [
+          28.878,
+          32.062
+        ],
+        [
+          28.512,
+          32.784
+        ]
+      ]
+    },
+    "filtered2x2": {
+      "legacy-flat": [
+        [
+          7.123,
+          7.749
+        ],
+        [
+          7.725,
+          8.526
+        ]
+      ],
+      "sediment-flat": [
+        [
+          5.788,
+          6.397
+        ],
+        [
+          6.038,
+          6.695
+        ]
+      ],
+      "legacy-height": [
+        [
+          22.941,
+          26.204
+        ],
+        [
+          23.429,
+          26.486
+        ]
+      ],
+      "sediment-height": [
+        [
+          20.141,
+          22.467
+        ],
+        [
+          19.84,
+          21.599
+        ]
+      ]
+    }
+  },
+  "integrated": {
+    "revision": "5c00977a43dde48d8188fcb9db16a620b15a0774",
+    "binarySha256": "5a6daf33182347fab9660d76b2c51a5bd2a1f4cba8d3c2a375ac1fc3ac6076c3",
+    "framesPerRun": 60,
+    "warmup": 50,
+    "order": [
+      "before",
+      "after",
+      "after",
+      "before"
+    ],
+    "gpuMsPercentiles": [
+      "p50",
+      "p95"
+    ],
+    "centreRoi": {
+      "quartz2": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            -0.43689998984336853,
+            -0.4138999879360199,
+            -0.3749000132083893
+          ],
+          "meanAbsRgb": 2.6039,
+          "changedPixels": 0.38721,
+          "edgeStrengthRatio": 1.01519
+        },
+        "previousMaterial": {
+          "meanRgbDifference": [
+            -0.42989999055862427,
+            -0.4221999943256378,
+            -0.4009000062942505
+          ],
+          "meanAbsRgb": 3.8165,
+          "changedPixels": 0.8348,
+          "edgeStrengthRatio": 1.01521
+        }
+      },
+      "quartz8": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            -0.03150000050663948,
+            -0.00570000009611249,
+            -0.008999999612569809
+          ],
+          "meanAbsRgb": 4.7335,
+          "changedPixels": 0.47122,
+          "edgeStrengthRatio": 0.99943
+        },
+        "previousMaterial": {
+          "meanRgbDifference": [
+            0.06360000371932983,
+            0.09369999915361404,
+            0.09880000352859497
+          ],
+          "meanAbsRgb": 5.6966,
+          "changedPixels": 0.83471,
+          "edgeStrengthRatio": 0.99974
+        }
+      },
+      "grazing": {
+        "flatHeight": {
+          "meanRgbDifference": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "meanAbsRgb": 0.0,
+          "changedPixels": 0.0,
+          "edgeStrengthRatio": 1.0
+        }
+      }
+    },
+    "firstRunWithOverlappingTest": {
+      "quartz2": {
+        "before": [
+          [
+            8.987,
+            11.923
+          ],
+          [
+            16.233,
+            17.711
+          ]
+        ],
+        "after": [
+          [
+            8.23,
+            9.439
+          ],
+          [
+            8.054,
+            9.232
+          ]
+        ]
+      },
+      "quartz8": {
+        "before": [
+          [
+            15.905,
+            18.086
+          ],
+          [
+            16.365,
+            18.131
+          ]
+        ],
+        "after": [
+          [
+            17.822,
+            21.213
+          ],
+          [
+            18.573,
+            21.906
+          ]
+        ]
+      }
+    },
+    "isolatedRepeat": {
+      "quartz2": {
+        "before": [
+          [
+            14.661,
+            16.892
+          ],
+          [
+            14.247,
+            16.289
+          ]
+        ],
+        "after": [
+          [
+            7.979,
+            9.41
+          ],
+          [
+            7.736,
+            8.53
+          ]
+        ]
+      },
+      "quartz8": {
+        "before": [
+          [
+            16.447,
+            17.861
+          ],
+          [
+            16.584,
+            18.49
+          ]
+        ],
+        "after": [
+          [
+            17.624,
+            20.713
+          ],
+          [
+            18.821,
+            20.79
+          ]
+        ]
+      }
+    }
+  }
+}

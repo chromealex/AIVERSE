@@ -77,6 +77,7 @@ int main() {
     settings.terrain.baseHeightCm = 0;
     settings.terrain.reliefCm = 0;
 
+    settings.retainLumaCasterGeometry=true;settings.explicitRigidLod=true;
     TerraWeaveForestScene scene(settings);
     TreeProfile profile;
     profile.speciesId = 77;
@@ -97,6 +98,15 @@ int main() {
     const auto initial = flatten(scene);
     assert(!initial.empty());
     const auto revision = scene.stats().revision;
+    const auto presentation=scene.lumaPresentationRevision();
+    scene.setPresentationTick(1);assert(scene.lumaPresentationRevision()!=presentation);
+    auto sample=initial.front();
+    std::vector<FloraBatch> tier{{sample.speciesId,TreeLOD::Medium,{sample}}};
+    size_t submitted=0;
+    scene.adapter().forEachDraw(tier,{},[&](const aiverse::render::ModelDraw& d){
+        ++submitted;assert(d.hostSelectedRigidLod&&d.lodLevel==1);
+    });
+    assert(submitted==1);
     for (const auto& v : initial) {
         assert(v.heightCm == 1234);
         assert(v.xCm >= 600);

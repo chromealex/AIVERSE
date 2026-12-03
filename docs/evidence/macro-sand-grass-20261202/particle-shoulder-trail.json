@@ -1,0 +1,116 @@
+{
+  "authoringStage": "abc29eacb",
+  "hudAndMetricScale": "4c1f840c8",
+  "runtimeCommit": "b133f686862dbca9c9b062c6665ab946c828811f",
+  "finalControl": {
+    "quartzFraction": 0.48960463493981404,
+    "soilFraction": 0.49237977472905986,
+    "adjacentDisagreement": 0.021778305353004353,
+    "distantDisagreement": 0.4831372369982912
+  },
+  "cellMetres": 0.0002,
+  "camera": {
+    "name": "hero-three-quarter",
+    "eye": [
+      0.625,
+      0.009,
+      0.113
+    ],
+    "target": [
+      0.616,
+      0.002,
+      0.1
+    ],
+    "fovYDegrees": 43,
+    "near": 0.00012
+  },
+  "format": "native 1920x1080",
+  "pairedSeam": {
+    "before": {
+      "-10": {
+        "meanRgbStep": [
+          -0.958,
+          -0.694,
+          -0.041
+        ],
+        "medianRgbDistance": 12.134
+      },
+      "0": {
+        "meanRgbStep": [
+          -26.43,
+          -13.972,
+          3.98
+        ],
+        "medianRgbDistance": 32.474
+      },
+      "10": {
+        "meanRgbStep": [
+          -3.757,
+          -2.973,
+          -1.851
+        ],
+        "medianRgbDistance": 19.146
+      }
+    },
+    "after": {
+      "-10": {
+        "meanRgbStep": [
+          5.311,
+          6.661,
+          7.288
+        ],
+        "medianRgbDistance": 17.528
+      },
+      "0": {
+        "meanRgbStep": [
+          -3.443,
+          -4.183,
+          -4.999
+        ],
+        "medianRgbDistance": 15.846
+      },
+      "10": {
+        "meanRgbStep": [
+          -3.757,
+          -2.973,
+          -1.851
+        ],
+        "medianRgbDistance": 19.146
+      }
+    }
+  },
+  "centrePresets": {
+    "2mm": {
+      "width": 1920,
+      "height": 1080,
+      "maxRgbDelta": 0,
+      "sandDraws": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "8mm": {
+      "width": 1920,
+      "height": 1080,
+      "maxRgbDelta": 0,
+      "sandDraws": [
+        0,
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  "sourceTopology": {
+    "lod0Triangles": 1190980,
+    "bladeRoots": 39413,
+    "joinedSectionEnds": 980
+  },
+  "hudEstimates": {
+    "pure-sand": 5271.803,
+    "mixture": 2624.81,
+    "pure-soil": 0
+  }
+}

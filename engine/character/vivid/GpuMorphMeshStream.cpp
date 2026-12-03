@@ -1,5 +1,6 @@
 #include "GpuMorphMeshStream.h"
 #include "GpuMorphMeshShaders.h"
+#include "VividComputePipeline.h"
 
 #include <limits>
 #include <type_traits>
@@ -27,8 +28,8 @@ bool GpuMorphMeshStream::initialize(
         return false;
     }
     device_ = &device;
-    compute_ = device.createCompute({kVividMeshStreamMSL, kVividMeshStreamGLSL,
-                                     "VIVID ModelVertex stream packing"});
+    compute_ = createVividCompute(device,kVividMeshStreamMSL,kVividMeshStreamGLSL,
+                                     "VIVID ModelVertex stream packing",4,true);
     if (!compute_.valid()) {
         error_ = "VIVID mesh stream: createCompute failed: " + device.lastError();
         release();
@@ -42,7 +43,7 @@ bool GpuMorphMeshStream::initialize(
     input.size = bytes;
     input.data = vertices.data();
     input.label = "VIVID original 60B ModelVertex stream";
-    original_ = device.createBuffer(input);
+    original_ = allocateVividComputeBuffer(device,input);
     if (!original_.valid()) {
         error_ = "VIVID mesh stream: original buffer allocation failed: " + device.lastError();
         release();
@@ -53,7 +54,7 @@ bool GpuMorphMeshStream::initialize(
     output.usage = gfx::Usage::Immutable;
     output.size = bytes;
     output.label = "VIVID packed 60B ModelVertex output";
-    output_ = device.createBuffer(output);
+    output_ = allocateVividComputeBuffer(device,output);
     if (!output_.valid()) {
         error_ = "VIVID mesh stream: output buffer allocation failed: " + device.lastError();
         release();
@@ -67,7 +68,8 @@ bool GpuMorphMeshStream::initialize(
 bool GpuMorphMeshStream::dispatch(gfx::BufferHandle deformed,
                                   std::size_t deformedVertexCount) {
     if (!ready() || !deformed.valid() || deformedVertexCount != vertexCount_ ||
-        deformed == original_ || deformed == output_) {
+        deformed == original_ || deformed == output_ ||
+        !vividComputeBufferFits(*device_,deformed,vertexCount_*sizeof(GpuMorphVertex))) {
         error_ = "VIVID mesh stream: invalid deformer buffer or vertex count";
         return false;
     }
@@ -83,8 +85,9 @@ bool GpuMorphMeshStream::dispatch(gfx::BufferHandle deformed,
     device_->setComputeBuffer(1, deformed);
     device_->setComputeBuffer(2, output_);
     device_->setComputeUniforms(&params_, sizeof(params_));
-    device_->dispatch(static_cast<std::uint32_t>(vertexCount_));
+    const bool encoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount_));
     device_->endCompute();
+    if(!encoded||!device_->gpuHealthy()){error_="VIVID mesh stream: packing refused";return false;}
     error_.clear();
     return true;
 }

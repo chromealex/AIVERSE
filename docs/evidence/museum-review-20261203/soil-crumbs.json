@@ -1,0 +1,23 @@
+{
+  "capture": "Metal HDR, same last camera segment, earlier 11 s take frame 248 above, full 36 s take frame 848 below. Independent light timing.",
+  "videos": {
+    "Museum-Macro3-Breakdown": {
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "24/1",
+      "duration": "34.000000",
+      "nb_read_frames": "816"
+    },
+    "Museum-Soil-Macro3-v3": {
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "24/1",
+      "duration": "11.000000",
+      "nb_read_frames": "264"
+    }
+  },
+  "device": "Metal Apple M3 Ultra",
+  "sourceFrames": 864,
+  "nearVertices": 36991,
+  "previousNearVertices": 37249
+}

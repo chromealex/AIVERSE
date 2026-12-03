@@ -148,6 +148,11 @@ int aiverseMain(int argc, char** argv) {
         check(thin.mode == SubsurfaceMode::Thin && !thin.localLights && !thin.ambientTransmission, "legacy thin = thin sheet, sun only");
         const Subsurface vol = legacySubsurface(0.35f, 0.6f, {1, 0.4f, 0.2f}, 0.8f, 0.06f);
         check(vol.mode == SubsurfaceMode::Volume && vol.occlusionAffectsScatter && near(vol.backlight, 0.4f), "legacy depth = volume");
+        Subsurface mapped=thin;
+        mapped.thickness=.00024f;mapped.mfp={.00012f,.00024f,.00006f};
+        const auto sheet=gpuPackSubsurface(mapped,1),plain=gpuPackSubsurface(mapped,0);
+        check(sheet.v[2][0]==2.f && sheet.v[2][1]==1.f && sheet.v[2][2]>2.f &&
+              sheet.v[2][3]==0.f && plain.v[2][0]==0.f, "mapped thin sheet optical depth without volume scattering");
         const auto rows = gpuPackSubsurface(vol);
         const float packed = std::round(0.35f * 255.0f) + 0.06f;
         check(rows.v[3][0] == std::round(0.35f * 255.0f), "thin stored as the former integer");

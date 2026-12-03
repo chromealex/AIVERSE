@@ -232,6 +232,7 @@ bool GpuMetadataScene::stage(gfx::Device& dev, const std::string& sourceKey,
     record.metadata = h;
     record.indices = std::move(span);
     record.source = &model;
+    record.asset = &asset;
     record.sourceRevision = model.geometryRevision;
     record.sourceVb = model.vb;
     record.sourceIb = model.ib;
@@ -255,6 +256,12 @@ gfx::BufferHandle GpuMetadataScene::find(const std::string& key,
            model.vb.valid() && model.ib.valid() &&
            auxiliaryGeometryIndicesValidFor(e.indices, model)
            ? e.metadata : gfx::BufferHandle{};
+}
+
+gfx::BufferHandle GpuMetadataScene::findCasterMetadata(const std::string& key,
+        const Model& model,const ModelAsset& asset)const {
+    const auto it=entries_.find(key);
+    return it!=entries_.end()&&it->second.asset==&asset?find(key,model):gfx::BufferHandle{};
 }
 
 bool GpuMetadataScene::indexBinding(const std::string& key,

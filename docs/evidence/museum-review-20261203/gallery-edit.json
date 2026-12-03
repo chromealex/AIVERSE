@@ -1,0 +1,190 @@
+{
+  "width": 1280,
+  "height": 720,
+  "fps": 24,
+  "frames": 4540,
+  "shots": [
+    {
+      "clip": "half-speed-camera/atrium/opening.mp4",
+      "startFrame": 0,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/leaf/leaf.mp4",
+      "startFrame": 240,
+      "frames": 576
+    },
+    {
+      "clip": "half-speed-camera/grass/grass.mp4",
+      "startFrame": 816,
+      "frames": 484
+    },
+    {
+      "clip": "half-speed-camera/soil/soil.mp4",
+      "startFrame": 1300,
+      "frames": 312
+    },
+    {
+      "clip": "half-speed-camera/rooms0/Hall1-Materials.mp4",
+      "startFrame": 1612,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms0/Corridor-Lights.mp4",
+      "startFrame": 1852,
+      "frames": 288
+    },
+    {
+      "clip": "half-speed-camera/rooms2/DarkRoom.mp4",
+      "startFrame": 2140,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms2/Hall2-Luma.mp4",
+      "startFrame": 2380,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms4/Hall3-GI.mp4",
+      "startFrame": 2620,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms4/Hall4-Glass.mp4",
+      "startFrame": 2860,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms6/Hall5-STRATA.mp4",
+      "startFrame": 3100,
+      "frames": 240
+    },
+    {
+      "clip": "half-speed-camera/rooms6/Hall5-LOD.mp4",
+      "startFrame": 3340,
+      "frames": 192
+    },
+    {
+      "clip": "half-speed-camera/rooms8/Hall6-VIVID-Portraits.mp4",
+      "startFrame": 3532,
+      "frames": 192
+    },
+    {
+      "clip": "half-speed-camera/rooms8/Hall6-Range.mp4",
+      "startFrame": 3724,
+      "frames": 288
+    },
+    {
+      "clip": "half-speed-camera/weapons/weapons.mp4",
+      "startFrame": 4012,
+      "frames": 336
+    },
+    {
+      "clip": "half-speed-camera/atrium/return.mp4",
+      "startFrame": 4348,
+      "frames": 192
+    }
+  ],
+  "openingCamera": {
+    "tour": {
+      "continuousMotion": true,
+      "minDistanceMetres": 0.001,
+      "shots": [
+        {
+          "duration": 3.0,
+          "from": {
+            "eye": [
+              5.702,
+              3.0869999999999997,
+              4.006
+            ],
+            "target": [
+              0.0,
+              4.5409999999999995,
+              0.0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              5.45,
+              3.15,
+              4.15
+            ],
+            "target": [
+              0,
+              4.55,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        },
+        {
+          "name": "return",
+          "duration": 8,
+          "from": {
+            "eye": [
+              5.45,
+              3.15,
+              4.15
+            ],
+            "target": [
+              0,
+              4.55,
+              0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              4.05,
+              3.5,
+              4.95
+            ],
+            "target": [
+              0,
+              4.6,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        },
+        {
+          "name": "opening",
+          "duration": 10,
+          "from": {
+            "eye": [
+              4.05,
+              3.5,
+              4.95
+            ],
+            "target": [
+              0,
+              4.6,
+              0
+            ],
+            "fovYDegrees": 66
+          },
+          "to": {
+            "eye": [
+              2.4,
+              3.75,
+              5.5
+            ],
+            "target": [
+              0,
+              4.68,
+              0
+            ],
+            "fovYDegrees": 66
+          }
+        }
+      ]
+    },
+    "minimumSampledClearanceToWelcomeSignMetres": 1.6528100995055408,
+    "loopJoinSourceFrames": [
+      263,
+      264
+    ]
+  }
+}

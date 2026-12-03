@@ -58,7 +58,9 @@
       "evidence": [
         "apps/renderbench/WalkRange.h",
         "apps/renderbench/Bench.h",
-        "docs/agent-handoffs/museum-final-integration-20261202.md"
+        "docs/agent-handoffs/museum-final-integration-20261202.md",
+        "docs/evidence/museum-review-20261203/gallery-edit.json",
+        "docs/evidence/museum-review-20261203/macro-display-cut.jpg"
       ]
     },
     "architecture": {

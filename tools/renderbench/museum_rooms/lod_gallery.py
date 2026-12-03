@@ -342,7 +342,7 @@ def add_sign(ctx, name, png, u, y, v, extra_yaw, w, h):
     # Dark frame just behind the panel (local -Z of the panel after the same yaw).
     e = math.radians(extra_yaw)
     du, dv = -0.03 * math.sin(e), -0.03 * math.cos(e)
-    ctx.add(f"SignFrame_{name}", ctx.box(w + 0.1, h + 0.1, 0.04), "dark", u + du, y, v + dv, extra_yaw, collide=False)
+    ctx.add(f"SignFrame_{name}", ctx.arch.sign_frame(w, h, .05, .04), "dark", u + du, y, v + dv, extra_yaw, collide=False)
 
 
 # ----------------------------------------------------------------------------------- hall content
@@ -357,6 +357,27 @@ def plan_distances(depth):
         if not out or d > out[-1] + 1.5:
             out.append(round(d, 2))
     return out
+
+
+def row_marking(ctx, half, observation=False):
+    """Filter stripe coverage in a wide transparent margin at grazing angles."""
+    from PIL import Image
+    tex = Path(ctx.textures) / "lod_marking.png"
+    # A 1/32 duty cycle preserves the 30/60 mm paint widths after mipmapping.
+    rgba = np.full((4, 256, 4), 255, dtype=np.uint8)
+    rgba[..., 3] = 0
+    rgba[:, 124:132, 3] = 255
+    Image.fromarray(rgba).save(tex)
+    w, z = (.96 if observation else .48), half-.2
+    mesh = ctx.Tris()
+    mesh.quad([-w,0,-z], [-w,0,z], [w,0,z], [w,0,-z], [0,1,0],
+              ((0,0),(0,1),(1,1),(1,0)))
+    mat = dict(name="LodObservationLine" if observation else "LodRowLine",
+               albedo="textures/lod_marking.png", blend=True,
+               color=(.4,.3,.05) if observation else (.3,.3,.3), metal=0., rough=.8,
+               emissive=[1.,.75,.15] if observation else [.6,.6,.65],
+               strength=3. if observation else 1.5)
+    return mesh, mat
 
 
 def build(hall, ctx):
@@ -385,16 +406,14 @@ def build(hall, ctx):
         png = tex / f"lod_dist_{row}.png"
         sign_png(png, f"{dist:g} m", [], (240, 200, 60), size=(600, 300))
         add_sign(ctx, f"dist{row}", f"textures/{png.name}", u, 1.25, -half + 0.35, -90.0, 0.6, 0.3)
-        ctx.add(f"RowLine_{row}", ctx.box(0.03, 0.006, 2 * half - 0.4), {"name": "LodRowLine", "color": (0.3, 0.3, 0.3),
-                "metal": 0.0, "rough": 0.8, "emissive": [0.6, 0.6, 0.65], "strength": 1.5}, u - 0.75, 0.003, 0.0, 0.0,
+        ctx.add(f"RowLine_{row}", *row_marking(ctx, half), u-.75, .006, 0., 0.,
                 collide=False, emissive=True)
     kinds = {asset: kind for _, asset, kind, _ in COLUMNS if kind != "strata"}   # statue: autolod (STRATA copies use strata.json)
     for asset, inst in instances.items():
         ctx.model({"id": f"lod-{asset}", "path": f"lod/{asset}.gltf", "bake": False, "instances": inst,
                    "lodGallery": {"source": f"lod/{asset}.gltf", "kind": kinds[asset]}})
     # Observation line (yellow) and the signs.
-    ctx.add("ObservationLine", ctx.box(0.06, 0.006, 2 * half - 0.4), {"name": "LodObservationLine", "color": (0.4, 0.3, 0.05),
-            "metal": 0.0, "rough": 0.8, "emissive": [1.0, 0.75, 0.15], "strength": 3.0}, OBSERVATION_U, 0.003, 0.0, 0.0,
+    ctx.add("ObservationLine", *row_marking(ctx, half, True), OBSERVATION_U, .006, 0., 0.,
             collide=False, emissive=True)
     sign_png(tex / "sign_lod_gallery.png", "LOD and AutoLOD Gallery",
              ["Identical models stand " + ", ".join(f"{d:g}" for d in distances[:-1]) + f" and {distances[-1]:g} m from the yellow line.",

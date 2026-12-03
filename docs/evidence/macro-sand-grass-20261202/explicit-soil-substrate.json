@@ -1,0 +1,55 @@
+{
+  "backend": "Apple M3 Ultra, native HDR + D32",
+  "pixelCount": 65536,
+  "material": "Exposed meadow earth, 31.25 mm metric tile, 14\u201333 micrometre rounded grains, 10 micrometre maximum grain height. Identical normal, albedo, ORM, UV, seed and grains in the full and flat captures; change only the red-channel height PNG to uniform 128.",
+  "protrusion": "M3 D32 is strictly nearer than M2 D32 at the same camera pixel. Quartiles sort native M2 D32 from low to high substrate. This statistic is projected pixel coverage, not grain counts.",
+  "cpuAndShaders": "19c7470d4b0d7055ec53906f742f30fbe1d51f89",
+  "before1mm": {
+    "differentFromFlatD32byTier": {
+      "2": 34317,
+      "3": 34317
+    },
+    "closerThanSubstrateD32": {
+      "authored": 6999,
+      "uniform128": 10008
+    },
+    "closerThanSubstratePerDepthQuartile": [
+      0,
+      175,
+      3469,
+      3355
+    ]
+  },
+  "after1mm": {
+    "differentFromFlatD32byTier": {
+      "2": 65536,
+      "3": 65536
+    },
+    "closerThanSubstrateD32": {
+      "authored": 13808,
+      "uniform128": 19138
+    },
+    "closerThanSubstratePerDepthQuartile": [
+      3062,
+      3737,
+      3578,
+      3431
+    ]
+  },
+  "after3mm": {
+    "differentFromFlatD32byTier": {
+      "2": 65536,
+      "3": 65536
+    },
+    "closerThanSubstrateD32": {
+      "authored": 14319,
+      "uniform128": 19847
+    },
+    "closerThanSubstratePerDepthQuartile": [
+      3715,
+      3921,
+      3178,
+      3505
+    ]
+  }
+}

@@ -73,6 +73,10 @@ inline std::vector<StudioAssetReference> studioCollectAssetReferences(
         if (!material.isObject()) continue;
         for (const char* field : kStudioTextureFields)
             append("materials.json", name, field, material[field], true);
+        // Keep dormant height-map references too: they remain authored
+        // dependencies when a material is temporarily disabled.
+        append("materials.json",name,"aiverseMacro.heightTexture",
+               material["aiverseMacro"]["heightTexture"],true);
     }
     // Actual rules schema: types.<type>.view.model may be string,
     // string-array, or entries with a "file" string. The runtime uses
@@ -121,6 +125,15 @@ inline std::size_t studioRemapMaterialReferences(
             candidate.set(field, Json::string(match->second));
             ++updated;
             changed = true;
+        }
+        if(candidate["aiverseMacro"].isObject()){
+            Json block=candidate["aiverseMacro"];
+            const auto match=relocated.find(block.getStr("heightTexture"));
+            if(block["heightTexture"].isString()&&match!=relocated.end()){
+                block.set("heightTexture",Json::string(match->second));
+                candidate.set("aiverseMacro",std::move(block));
+                ++updated;changed=true;
+            }
         }
         if (changed) edits.emplace_back(name, std::move(candidate));
     }
@@ -705,6 +718,17 @@ inline std::vector<editor::ProjectFileEdit> studioPlanGltfRepairs(const std::fil
                 if(target==source)continue;
                 material.set(key,Json::string(target));
                 changed=true;
+            }
+            if(material["aiverseMacro"].isObject()){
+                Json block=material["aiverseMacro"];
+                const auto source=block.getStr("heightTexture");
+                if(!source.empty()){
+                    const auto target=studioRelocatedReferencePath(source,moves);
+                    if(target!=source){
+                        block.set("heightTexture",Json::string(target));
+                        material.set("aiverseMacro",std::move(block));changed=true;
+                    }
+                }
             }
             if(!changed)continue;
             auto after=material.dump(2)+"\n";

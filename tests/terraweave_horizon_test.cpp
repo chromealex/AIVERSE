@@ -381,6 +381,13 @@ int main() {
     // an initialized graphics device. Actual GPU upload has a separate test.
     TerraWeaveHorizonScene scene(terrain,climate,settings);
     assert(!scene.ready());
+    assert(!scene.lumaForestCastersEnabled()&&!scene.lumaForestCasterReady());
+    const auto lumaRevision=scene.lumaPresentationRevision();
+    scene.configureLumaForestCasters(true);
+    assert(scene.lumaForestCastersEnabled()&&!scene.lumaForestCasterReady()&&scene.lumaPresentationRevision()!=lumaRevision);
+    const auto windRevision=scene.lumaPresentationRevision();
+    scene.setPresentationTick(42);
+    assert(scene.lumaPresentationRevision()!=windRevision);
     assert(scene.clusterCount()==0);
     const auto uninitialized=scene.runtimeStats();
     assert(uninitialized.clusters==0);

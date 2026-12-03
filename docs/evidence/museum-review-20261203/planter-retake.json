@@ -1,0 +1,229 @@
+{
+  "device": "Metal Apple M3 Ultra",
+  "soilTour": {
+    "continuousMotion": true,
+    "minDistanceMetres": 0.001,
+    "shots": [
+      {
+        "from": {
+          "eye": [
+            -3.3940000000000006,
+            0.30700000000000005,
+            0.6135200000000001
+          ],
+          "target": [
+            -3.3820000000000006,
+            0.30145000000000005,
+            0.616112
+          ],
+          "fovYDegrees": 39
+        },
+        "to": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.614
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6164
+          ],
+          "fovYDegrees": 39
+        },
+        "duration": 2
+      },
+      {
+        "from": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.614
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6164
+          ],
+          "fovYDegrees": 39
+        },
+        "to": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.618
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6188
+          ],
+          "fovYDegrees": 39
+        },
+        "duration": 4
+      },
+      {
+        "from": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.618
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6188
+          ],
+          "fovYDegrees": 39
+        },
+        "to": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.622
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6212
+          ],
+          "fovYDegrees": 39
+        },
+        "duration": 4
+      },
+      {
+        "from": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.622
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6212
+          ],
+          "fovYDegrees": 39
+        },
+        "to": {
+          "eye": [
+            -3.394,
+            0.307,
+            0.626
+          ],
+          "target": [
+            -3.382,
+            0.30145,
+            0.6236
+          ],
+          "fovYDegrees": 39
+        },
+        "duration": 4
+      }
+    ]
+  },
+  "postfx": [
+    {
+      "type": "autoExposure",
+      "keyValue": 0.18,
+      "minEV": -2.0,
+      "maxEV": 3.5,
+      "speedUp": 0.9,
+      "speedDown": 2.2,
+      "compensation": -0.3,
+      "centerWeight": 0.4,
+      "centerRadius": 0.45,
+      "highlightRejection": 0.3,
+      "darkAdaptation": 0.6,
+      "darkEV": 3.0,
+      "meterInterval": 2,
+      "manualExposure": true,
+      "manualEV": 1.35
+    },
+    {
+      "type": "colorGrade",
+      "contrast": 1.14,
+      "saturation": 1.02,
+      "temperature": 0.02
+    },
+    {
+      "type": "tiltShift",
+      "focus": 0.51,
+      "width": 0.14,
+      "falloff": 0.18,
+      "blur": 0.72
+    },
+    {
+      "type": "sharpen",
+      "amount": 0.34
+    }
+  ],
+  "lamp": {
+    "position": [
+      -3.4370000000000003,
+      0.318,
+      0.58
+    ],
+    "color": [
+      1,
+      0.9,
+      0.74
+    ],
+    "intensity": 0.13,
+    "radius": 0.18,
+    "sourceRadius": 0.008
+  },
+  "captures": {
+    "cycle21/report": {
+      "frames": 744,
+      "warnings": [],
+      "device": "Metal Apple M3 Ultra"
+    },
+    "bark21/preview": {
+      "frames": null,
+      "warnings": [],
+      "device": "Metal Apple M3 Ultra"
+    },
+    "hall20/report": {
+      "frames": 264,
+      "warnings": [],
+      "device": "Metal Apple M3 Ultra"
+    },
+    "soil26/preview": {
+      "frames": null,
+      "warnings": [],
+      "device": "Metal Apple M3 Ultra"
+    }
+  },
+  "wall": {
+    "method": "Maximum adjacent change in average grayscale, 640x360 x313:327 y152:172 over 192 frames",
+    "before": 89.03,
+    "after": 1.22
+  },
+  "line": {
+    "method": "99th percentile adjacent change in maximum row contrast (two-row offsets), 1280x720 x610:670 y425:590 over 192 frames. Proxy includes camera motion.",
+    "before": 98.26,
+    "after": 15.68
+  },
+  "grayPercentiles": {
+    "method": "Luminance p10, p50, p95, p99 in y=46\u201366% of frame. Framing and material both changed.",
+    "soil22": [
+      12.0,
+      40.0,
+      138.0,
+      183.0
+    ],
+    "soil24": [
+      12.0,
+      35.0,
+      82.0,
+      95.0
+    ],
+    "soil26": [
+      9.0,
+      33.0,
+      94.0,
+      138.0
+    ]
+  }
+}

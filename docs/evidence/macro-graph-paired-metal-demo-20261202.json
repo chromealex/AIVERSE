@@ -1,0 +1,14 @@
+{
+  "sha": "077dee6dadd0be906e63b12db4d49c3453ccae95",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/build",
+    "-R",
+    "^macro_(material|scene|renderer_materials(_pooled)?_metal)$",
+    "-V"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/macro-graph-paired-metal-demo-20261202.log.txt",
+  "sha256": "6e435e3ccf9af989f91478a46b4d83fab17e5641e35df7d0faebf92d827b7355"
+}

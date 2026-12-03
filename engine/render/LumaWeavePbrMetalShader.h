@@ -61,17 +61,26 @@
     "\n" \
     AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static bool lumaShadowVisibleAt(float3 target,float3 world,float3 N,\n" \
-    "                                device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
+    "                                device const Tri* triangles,device const Node* nodes,uint nodeCount,float2 cone) {\n" \
     "    const float3 origin=world+N*.02f;\n" \
     "    const float3 ray=target-origin;\n" \
     "    const float distance=length(ray);\n" \
     "    if(distance<=.05f)return true;\n" \
     "    const float limit=distance-.03f;\n" \
-    "    return !(traceBvh(origin,ray/distance,limit,triangles,nodes,nodeCount).distance<limit);\n" \
+    "    return !(traceBvh(origin,ray/distance,limit,triangles,nodes,nodeCount\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                      ,cone\n" \
+    "#endif\n" \
+    "                      ).distance<limit);\n" \
     "}\n" \
     "static bool lumaShadowVisible(LumaLight light,float3 world,float3 N,thread uint& rng,\n" \
-    "                              device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
-    "    return lumaShadowVisibleAt(lumaShadowTarget(light,world+N*.02f,rng),world,N,triangles,nodes,nodeCount);\n" \
+    "                              device const Tri* triangles,device const Node* nodes,uint nodeCount,float2 cone) {\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    float3 target=lumaLightPoint(light,world+N*.02f);\n" \
+    "#else\n" \
+    "    float3 target=lumaShadowTarget(light,world+N*.02f,rng);\n" \
+    "#endif\n" \
+    "    return lumaShadowVisibleAt(target,world,N,triangles,nodes,nodeCount,cone);\n" \
     "}\n" \
     "kernel void cs_main(\n" \
     "    uint i [[thread_position_in_grid]],\n" \
@@ -80,6 +89,9 @@
     "    device const uint* candidates [[buffer(2)]],\n" \
     "    device const Tri* triangles [[buffer(3)]],\n" \
     "    device const Node* nodes [[buffer(4)]],\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    device atomic_uint* casterStatus [[buffer(5)]],\n" \
+    "#endif\n" \
     "    constant LumaScreenParams& p [[buffer(8)]],\n" \
     "    texture2d<float,access::write> output [[texture(0)]],\n" \
     "    depth2d<float> sceneDepth [[texture(1)]],\n" \
@@ -89,6 +101,22 @@
     "    texture2d<float> shadowRatio [[texture(5)]]) {\n" \
     "    if(i>=p.limits.z)return;\n" \
     "    uint2 pixel=uint2(i%p.control.z,i/p.control.z);\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    if(atomic_load_explicit(casterStatus,memory_order_relaxed)!=0x80000000u){\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(!lumaTerrainPacketValid(nodes,p.control.x)){\n" \
+    "#elif defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5232u){\n" \
+    "#else\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5048u){\n" \
+    "#endif\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
     "    const uint shadowMode=p.limits.w==0u?p.limits.y:0u;\n" \
     "    const uint2 outPixel=pixel;\n" \
     "    if(shadowMode==1u)pixel=min(pixel*2u+lumaShadowOffset(p),uint2(p.resolution.xy)-1u);\n" \
@@ -116,6 +144,13 @@
     "    const float metallic=clamp(material.a,0.0f,1.0f);\n" \
     "    const float rough=clamp(surface.w,.045f,1.0f);\n" \
     "    const float3 world=lumaWorld(uv,sceneZ,p);\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    const float pixelRadius=.5f*max(length(lumaWorld(uv+float2(1.0f/p.resolution.x,0),sceneZ,p)-world),\n" \
+    "                                    length(lumaWorld(uv+float2(0,1.0f/p.resolution.y),sceneZ,p)-world));\n" \
+    "    if(!isfinite(pixelRadius)){output.write(float4(0),outPixel);return;}\n" \
+    "#else\n" \
+    "    const float pixelRadius=0.f;\n" \
+    "#endif\n" \
     "    float3 V=p.eye.xyz-world;\n" \
     "    const float v2=dot(V,V);\n" \
     "    if(v2<1e-8f) {\n" \
@@ -158,7 +193,7 @@
     "                if(!(w>0.0f))continue;\n" \
     "                total+=w;\n" \
     "                const float3 u=fract(offset+lumaR2(frame+id*7u));\n" \
-    "                if(lumaShadowVisibleAt(lumaShadowTargetU(light,world+N*.02f,u),world,N,triangles,nodes,p.control.x))lit+=w;\n" \
+    "                if(lumaShadowVisibleAt(lumaShadowTargetU(light,world+N*.02f,u),world,N,triangles,nodes,p.control.x,float2(pixelRadius,lumaSourceRadius(light))))lit+=w;\n" \
     "            }\n" \
     "            float ratio=total>0.0f?lit/total:-1.0f;\n" \
     "            if(ratio>=0.0f && p.prevEye.w>.5f) {   // reprojected history at the same surface point\n" \
@@ -186,7 +221,7 @@
     "            if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
     "            if(light.settings.z>.5f && p.control.x!=0u) {\n" \
     "                if(split){shadowed+=rgb;continue;}\n" \
-    "                if(!lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))continue;\n" \
+    "                if(!lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x,float2(pixelRadius,lumaSourceRadius(light))))continue;\n" \
     "            }\n" \
     "            exact+=rgb;\n" \
     "        }\n" \
@@ -200,7 +235,7 @@
     "                if(!(light.settings.z>.5f))continue;\n" \
     "                const float3 rgb=lumaPbrReflected(light,world,N,V,base,metallic,rough);\n" \
     "                if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
-    "                if(lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))exact+=rgb;\n" \
+    "                if(lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x,float2(pixelRadius,lumaSourceRadius(light))))exact+=rgb;\n" \
     "            }\n" \
     "        }\n" \
     "        output.write(float4(clamp(exact,float3(0),float3(65504)),sceneZ),outPixel);\n" \
@@ -252,7 +287,11 @@
     "            if(distance>.05f) {\n" \
     "                const float limit=distance-.03f;\n" \
     "                occluded=traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                  nodes,p.control.x).distance<limit;\n" \
+    "                                  nodes,p.control.x\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                                  ,float2(pixelRadius,lumaSourceRadius(selected))\n" \
+    "#endif\n" \
+    "                                  ).distance<limit;\n" \
     "            }\n" \
     "        }\n" \
     "        if(!occluded)direct+=contribution*(totalWeight/selectedWeight);\n" \
@@ -261,3 +300,34 @@
     "    direct=clamp(direct,float3(0),float3(65504));\n" \
     "    output.write(float4(direct,sceneZ),outPixel);\n" \
     "}\n"
+
+// GPU-produced caster packets are admitted only through this explicit variant.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA \
+    "\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+
+// Distinct ALR2 consumers. Status-gated refit reads the same existing
+// Metal atomic status before the ALR2 header at the logical node count.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
+    "\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+
+// Distinct staged ALR3 Metal PBR consumers; no current host admits them.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF \
+    "\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF
