@@ -45,16 +45,22 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
     if(detail>0)fold+=s.folds*.55f*h*(2*sheetNoise(q*3.7f+phase,adv*2.7f,.45f*t)-1);
     if(detail>1)fold+=s.folds*.22f*h*(2*sheetNoise(q*8.1f+phase,adv*5.2f,.57f*t)-1);
     if(detail>2)fold+=s.folds*.09f*h*(2*sheetNoise(q*17.f+phase,adv*11.f,.7f*t)-1);
-    const float band=std::abs(v-fold)/(s.thickness*(1-.5f*h));
+    // Finite-width reaction front: erode and pinch the band rather than
+    // multiplying a uniformly glowing surface. The root stays connected.
+    const float tear=detail>0?s.breakup*sheetSmooth((h-.16f)*1.5f):0.f;
+    float coverage=1,thin=1;
+    if(tear>0){
+        const float pattern=sheetNoise(q*3.4f+phase,adv*3.2f,1.3f+t*.3f);
+        const float fine=detail>1?sheetNoise(q*8.2f+phase,adv*6.4f,2.1f+t*.5f):.5f;
+        const float front=.75f*pattern+.25f*fine;
+        const float cut=sheetSmooth((front-.43f)*5.f);
+        coverage=std::max(0.f,1-tear*1.65f*cut);
+        thin=1-.65f*tear*cut;
+    }
+    const float band=std::abs(v-fold)/(s.thickness*(1-.5f*h)*thin);
     if(band>=1)return 0;
     const float edge=sheetSmooth((1-std::abs(q))*4);
     const float axial=sheetSmooth(h*12)*sheetSmooth((1-h)*5);
-    float holes=1;
-    if(detail>0&&s.breakup>0){
-        const float pattern=sheetNoise(q*3.4f+phase,adv*3.2f,1.3f+t*.3f);
-        const float tip=sheetSmooth((h-.18f)*1.4f);
-        holes=1-s.breakup*tip*sheetSmooth((pattern-.33f)*3.2f);
-    }
-    return sheetSmooth(1-band)*edge*axial*holes;
+    return sheetSmooth(1-band)*edge*axial*coverage;
 }
 } // namespace aiverse::spectra::functional
