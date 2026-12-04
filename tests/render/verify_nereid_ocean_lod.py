@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab] [--capture-transfer-ab] [--capture-demand-ab]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab] [--capture-transfer-ab] [--capture-transfer-profile] [--capture-demand-ab]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -338,6 +338,64 @@ def self_test_capture_demand():
     print('PASS capture-demand counter validation (synthetic data)')
 
 
+def capture_timing_metrics(frames):
+    """Missing/zero/disjoint values invalidate the entire GPU sample set."""
+    def distribution(key):
+        values = [f.get(key) for f in frames]
+        if not values or not all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in values):
+            return None
+        values.sort()
+        return dict(samples=len(values), p50Ms=statistics.median(values),
+                    p90Ms=values[math.ceil(.9*len(values))-1])
+    cpu, gpu = distribution('cpuFrameMs'), distribution('gpuMs')
+    return dict(cpuFrameMs=cpu['p50Ms'] if cpu else None,
+                gpuFrameMs=gpu['p50Ms'] if gpu else None,
+                cpuDistribution=cpu, gpuDistribution=gpu,
+                cpuSections=cpu_section_medians(frames),
+                drawCalls=[f['drawCalls'] for f in frames])
+
+
+def capture_profile_pair(native, shader):
+    # Compare identical executable, driver, rendering profile, presentation,
+    # and query semantics. A null sample is never replaced with CPU time.
+    keys = ('revision', 'build', 'binaryArchitecture', 'device', 'profile',
+            'gpuTimer', 'presentation', 'samplesPerCamera', 'warmupPerCamera')
+    if not all(k in native and k in shader and native[k] == shader[k] and native[k] not in (None, '') for k in keys):
+        return None
+    if not str(native['device']).startswith('GLES3 ') or 'EXT_disjoint_timer_query' not in native['gpuTimer']:
+        return None
+    if native.get('gpuTimingSupported') is not True or shader.get('gpuTimingSupported') is not True:
+        return None
+    a, b = (capture_timing_metrics(r['frames']) for r in (native, shader))
+    if not a['gpuDistribution'] or not b['gpuDistribution'] or not a['cpuDistribution'] or not b['cpuDistribution']:
+        return None
+    if a['gpuDistribution']['samples'] != b['gpuDistribution']['samples']:
+        return None
+    return dict(identity={k:native[k] for k in keys},
+                native=a, shader=b,
+                gpuP50SavedMs=b['gpuFrameMs']-a['gpuFrameMs'],
+                gpuP50SavedPercent=100*(1-a['gpuFrameMs']/b['gpuFrameMs']),
+                gpuP90SavedMs=b['gpuDistribution']['p90Ms']-a['gpuDistribution']['p90Ms'])
+
+
+def self_test_capture_profile():
+    common=dict(revision='test', build='Release', binaryArchitecture='arm64', device='GLES3 test / ES 3.2',
+                profile='low', gpuTimer='EXT_disjoint_timer_query', presentation='offscreen',
+                samplesPerCamera=3, warmupPerCamera=10, gpuTimingSupported=True)
+    def report(gpu):
+        return dict(common, frames=[dict(cpuFrameMs=3., gpuMs=v, drawCalls=5) for v in gpu])
+    a,b=report([1.,2.,3.]),report([3.,4.,5.])
+    p=capture_profile_pair(a,b)
+    assert p['gpuP50SavedMs']==2 and p['gpuP50SavedPercent']==50 and p['gpuP90SavedMs']==2
+    for bad in (None,0.,-1.,True,float('nan'),float('inf')):
+        assert capture_profile_pair(report([1.,bad,3.]),b) is None
+    for key in ('revision','device','gpuTimer','presentation','profile'):
+        assert capture_profile_pair(dict(a, **{key:'other'}),b) is None
+    assert capture_profile_pair(dict(a,gpuTimingSupported=False),b) is None
+    assert capture_profile_pair(a,report([3.,4.])) is None
+    print('PASS capture profile metrics (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
@@ -346,20 +404,24 @@ def main():
         self_test_range_batching()
         self_test_capture_transfer()
         self_test_capture_demand()
+        self_test_capture_profile()
         return
     args = sys.argv[1:]
     capture_control = '--capture-control' in args
     range_ab = '--range-culling-ab' in args
     batch_ab = '--range-batching-ab' in args
-    transfer_ab = '--capture-transfer-ab' in args
+    transfer_profile = '--capture-transfer-profile' in args
+    transfer_ab = '--capture-transfer-ab' in args or transfer_profile
     demand_ab = '--capture-demand-ab' in args
-    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab', '--capture-transfer-ab', '--capture-demand-ab')]
+    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab', '--capture-transfer-ab', '--capture-transfer-profile', '--capture-demand-ab')]
     if len(args) not in (2, 3):
         raise SystemExit(__doc__)
     binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
     runs = int(args[2]) if len(args) > 2 else 3
     if runs < 1:
         raise SystemExit('runs must be positive')
+    if transfer_profile and runs < 3:
+        raise SystemExit('capture transfer profiling requires at least three paired runs')
     out.mkdir(parents=True, exist_ok=True)
     # Small island behind the start position: the bench needs a model.
     v = [OX-1500, 1, OZ-30, OX-1440, 1, OZ-30, OX-1440, 1, OZ+30, OX-1500, 1, OZ+30]
@@ -408,6 +470,8 @@ def main():
         env['AIVERSE_NEREID_CAPTURE_OPT'] = '1' if transfer is not None or demand is not None else '0'
         env['AIVERSE_NEREID_WAVE_LOD'] = '0'
         env['AIVERSE_NEREID_OPTICS_LOD'] = '0'
+        if transfer is not None:
+            env['AIVERSE_GLES_GPU_TIMING'] = '1' if transfer_profile else '0'
         with (out/(name+'.log')).open('w') as log:
             rc = subprocess.run([str(binary), '--scene', str(out/(name+'.scene.json')), '--output', str(out/(name+'.json')),
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),
@@ -545,11 +609,12 @@ def main():
         for ci, cam in enumerate(cameras):
             pairs = []
             for run in range(runs):
-                rows, captures = {}, {}
+                rows, captures, reports = {}, {}, {}
                 for native in ([True, False] if run % 2 == 0 else [False, True]):
                     label = 'native' if native else 'shader'
                     rep, captures[label] = render(f'transfer-{cam["name"]}-{run}-{label}',
                         variants['rings6000'], ci, transfer=native)
+                    reports[label] = rep
                     rows[label] = rep['frames']
                     assert len(rows[label]) == 30 and all(f['camera'] == cam['name'] for f in rows[label])
                 assert validate_capture_transfer(rows['native'], rows['shader']), ('native transfer unsupported, fell back, or changed geometry', cam['name'], run)
@@ -557,16 +622,19 @@ def main():
                 # from same-format attachment copy semantics.
                 delta = mean_diff(captures['native'], captures['shader'])
                 assert captures['native'] == captures['shader'], ('native transfer changed fixed-time pixels', cam['name'], run, delta)
-                def metrics(frames):
-                    gpu = [f.get('gpuMs') for f in frames]
-                    return dict(cpuFrameMs=statistics.median(f['cpuFrameMs'] for f in frames),
-                                gpuFrameMs=statistics.median(gpu)
-                                    if all(type(v) in (float,int) and math.isfinite(v) and v >= 0 for v in gpu) else None,
-                                cpuSections=cpu_section_medians(frames),
-                                drawCalls=[f['drawCalls'] for f in frames])
-                pairs.append(dict(native=metrics(rows['native']), shader=metrics(rows['shader']), pixelExact=True))
+                profile = capture_profile_pair(reports['native'], reports['shader'])
+                if transfer_profile:
+                    assert profile is not None, ('missing, disjoint or incomparable GLES GPU timing', cam['name'], run)
+                pairs.append(dict(native=capture_timing_metrics(rows['native']),
+                                  shader=capture_timing_metrics(rows['shader']),
+                                  profile=profile, pixelExact=True))
             transfer_comparisons[cam['name']] = pairs
         print('CAPTURE TRANSFER A/B (fixed-time pixels equal)', transfer_comparisons, flush=True)
+        if transfer_profile:
+            for camera, pairs in transfer_comparisons.items():
+                values = [p['profile']['gpuP50SavedPercent'] for p in pairs]
+                print('GPU PROFILE', camera, 'paired median saving %', statistics.median(values),
+                      'range', min(values), max(values), 'whole render interval, not copy-only', flush=True)
     if demand_ab:
         # Tilt upward > the half-FOV: the entire flat ocean is outside view,
         # but its resident packets still exist for independent LENS replay.

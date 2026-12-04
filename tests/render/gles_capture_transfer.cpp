@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -306,12 +307,35 @@ void run(Device& d,int w,int h,PixelFormat format) {
 }
 }
 int main() {
+    setenv("AIVERSE_GLES_GPU_TIMING","1",1);
     Context ctx;
     if(!ctx.init()){std::fprintf(stderr,"FAIL: EGL ES3 context unavailable\n");return 2;}
     try {
         GLint version=0;glGetIntegerv(GL_MAJOR_VERSION,&version);
         require(version>=3,"expected ES3");
         auto dev=createGLDevice(Backend::GLES3); require(bool(dev),"create production GLDevice");
+        // Two independent tagged intervals. Missing extension is explicit;
+        // a driver that accepts the query must deliver its tag, even on disjoint.
+        bool timerAvailable=false;
+        for(uint64_t tag:{101u,102u}){
+            dev->beginFrame(16,16);
+            const bool accepted=dev->timeGpuFrame(tag);
+            if(accepted){
+                timerAvailable=true;
+                require(!dev->timeGpuFrame(tag+1000),"nested timer rejection");
+                PassDesc p{};dev->beginPass(p);dev->endPass();
+                require(dev->takeGpuTimings().empty(),"no result while timer active");
+            }
+            dev->endFrame();require(dev->waitForSubmittedGpuWork(),"timer frame completion");
+            if(accepted){
+                auto samples=dev->takeGpuTimings();
+                require(samples.size()==1&&samples.front().tag==tag,"completed timer identity");
+                const auto& t=samples.front();
+                require(!t.valid||(std::isfinite(t.milliseconds)&&t.milliseconds>0),"valid GPU sample is positive");
+                std::printf("GLES timer tag=%llu valid=%d ms=%.6f\\n",static_cast<unsigned long long>(tag),t.valid,t.milliseconds);
+            }
+        }
+        if(!timerAvailable)std::puts("OPTIONAL SKIP GLES elapsed timer: unavailable");
         for(const auto& size:std::array<std::array<int,2>,3>{{{17,13},{127,65},{1200,540}}}) {
             run(*dev,size[0],size[1],PixelFormat::RGBA8);
             if(dev->supports(PixelFormat::RGBA16F)) run(*dev,size[0],size[1],PixelFormat::RGBA16F);

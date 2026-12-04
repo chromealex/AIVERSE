@@ -246,6 +246,11 @@ public:
         resolveBaseVertexDraws(flavor, has);
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         compute_.initialize(flavor);
+#if !defined(_WIN32)
+        if(const char* on=std::getenv("AIVERSE_GLES_GPU_TIMING");on&&std::strcmp(on,"1")==0&&
+           flavor==Backend::GLES3&&(" "+ext+" ").find(" GL_EXT_disjoint_timer_query ")!=std::string::npos)
+            initGlesTimer();
+#endif
 #endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
@@ -362,6 +367,9 @@ public:
         if (queryActive_ || scopeActive_) glEndQuery(GL_TIME_ELAPSED);
         for (const auto& t:timedQueries_) glDeleteQueries(1,&t.query);
         for (const auto& t:scopedQueries_) glDeleteQueries(1,&t.query);
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        if(glesTimerActive_) endGlesTimer();
+        for(const auto& t:glesTimed_)glesDelete_(1,&t.query);
 #endif
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
         glDeleteBuffers(kMaxUniformSlots, slotUbos_);
@@ -1519,6 +1527,98 @@ public:
         }
         return out;
     }
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+    // Native ES opt-in. Extension entry points are resolved on the current
+    // EGL context; never assume desktop timer functions exist on mobile.
+    static constexpr GLenum kElapsedExt=0x88BF,kDisjointExt=0x8FBB,
+        kCounterBitsExt=0x8864,kResultExt=0x8866,kAvailableExt=0x8867;
+    using GenTimerFn=void(APIENTRY*)(GLsizei,GLuint*);
+    using DeleteTimerFn=void(APIENTRY*)(GLsizei,const GLuint*);
+    using BeginTimerFn=void(APIENTRY*)(GLenum,GLuint);
+    using EndTimerFn=void(APIENTRY*)(GLenum);
+    using GetTimerFn=void(APIENTRY*)(GLenum,GLenum,GLint*);
+    using TimerReadyFn=void(APIENTRY*)(GLuint,GLenum,GLuint*);
+    using TimerResultFn=void(APIENTRY*)(GLuint,GLenum,GLuint64*);
+    GenTimerFn glesGen_=nullptr;
+    DeleteTimerFn glesDelete_=nullptr;
+    BeginTimerFn glesBegin_=nullptr;
+    EndTimerFn glesEnd_=nullptr;
+    GetTimerFn glesGet_=nullptr;
+    TimerReadyFn glesReady_=nullptr;
+    TimerResultFn glesResult_=nullptr;
+    struct GlesTimed {uint64_t tag;GLuint query;bool valid=true;};
+    std::vector<GlesTimed> glesTimed_;
+    bool glesTimerEnabled_=false,glesTimerActive_=false,glesTimerFault_=false;
+    void initGlesTimer(){
+        glesGen_=reinterpret_cast<GenTimerFn>(eglGetProcAddress("glGenQueriesEXT"));
+        glesDelete_=reinterpret_cast<DeleteTimerFn>(eglGetProcAddress("glDeleteQueriesEXT"));
+        glesBegin_=reinterpret_cast<BeginTimerFn>(eglGetProcAddress("glBeginQueryEXT"));
+        glesEnd_=reinterpret_cast<EndTimerFn>(eglGetProcAddress("glEndQueryEXT"));
+        glesGet_=reinterpret_cast<GetTimerFn>(eglGetProcAddress("glGetQueryivEXT"));
+        glesReady_=reinterpret_cast<TimerReadyFn>(eglGetProcAddress("glGetQueryObjectuivEXT"));
+        glesResult_=reinterpret_cast<TimerResultFn>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+        if(!glesGen_||!glesDelete_||!glesBegin_||!glesEnd_||!glesGet_||!glesReady_||!glesResult_)return;
+        drainPendingGlErrors();
+        GLint bits=0;glesGet_(kElapsedExt,kCounterBitsExt,&bits);
+        glesTimerEnabled_=glesTimerCheck()&&bits>0;
+    }
+    void invalidateGlesTimers(){for(auto& t:glesTimed_)t.valid=false;}
+    bool glesTimerCheck(){
+        const auto e=glGetError();
+        if(e==GL_NO_ERROR)return true;
+        if(e==0x0507)gpuTimelineFailed_=true;
+        glesTimerFault_=true;invalidateGlesTimers();return false;
+    }
+    bool checkGlesDisjoint(){
+        GLint disjoint=0;glGetIntegerv(kDisjointExt,&disjoint);
+        const bool ok=glesTimerCheck();
+        if(!ok||disjoint)invalidateGlesTimers();
+        return ok&&!disjoint;
+    }
+    bool timeGpuFrame(uint64_t tag) override {
+        if(!glesTimerEnabled_||glesTimerFault_||!frameActive_||inPass_||
+           !gpuHealthy()||glesTimerActive_||glesTimed_.size()>=64)return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        // A disjoint before this interval invalidates earlier outstanding
+        // samples. Do not start a new interval until a clean request.
+        if(!checkGlesDisjoint())return false;
+        GLuint q=0;glesGen_(1,&q);
+        if(!glesTimerCheck()||!q){if(q)glesDelete_(1,&q);return false;}
+        glesBegin_(kElapsedExt,q);
+        if(!glesTimerCheck()){glesDelete_(1,&q);return false;}
+        glesTimed_.push_back({tag,q,true});glesTimerActive_=true;return true;
+    }
+    void endGlesTimer(){
+        if(!glesTimerActive_)return;
+        glesEnd_(kElapsedExt);glesTimerActive_=false;
+        (void)glesTimerCheck();
+    }
+    std::vector<GpuTiming> takeGpuTimings() override {
+        std::vector<GpuTiming> out;
+        if(!glesTimerEnabled_||glesTimerActive_||glesTimed_.empty())return out;
+        // Never block waiting for a query. An invalid interval still returns
+        // its original tag so subscribers do not hang on missing evidence.
+        if(!glesTimerFault_)(void)checkGlesDisjoint();
+        for(size_t i=0;i<glesTimed_.size();){
+            auto& t=glesTimed_[i];GLuint ready=0;GLuint64 ns=0;
+            if(t.valid&&!glesTimerFault_){
+                glesReady_(t.query,kAvailableExt,&ready);
+                if(glesTimerCheck()&&!ready){++i;continue;}
+                if(t.valid&&!glesTimerFault_){
+                    glesResult_(t.query,kResultExt,&ns);(void)glesTimerCheck();
+                }
+            }
+            const bool valid=t.valid&&!glesTimerFault_&&ns>0;
+            out.push_back({t.tag,valid?double(ns)/1000000.0:0.0,valid});
+            glesDelete_(1,&t.query);glesTimed_.erase(glesTimed_.begin()+i);
+            (void)glesTimerCheck();
+        }
+        // Disjoint can occur while results are being collected. Invalidate
+        // all values from this poll as well as still-pending intervals.
+        if(glesTimerFault_||!checkGlesDisjoint())
+            for(auto& t:out){t.valid=false;t.milliseconds=0;}
+        return out;
+    }
 #endif
 #if defined(__APPLE__) || defined(_WIN32)
     // Desktop GL33 can measure one bounded region using the native elapsed
@@ -1640,6 +1740,8 @@ public:
 #if defined(__APPLE__) || defined(_WIN32)
         if (scopeActive_) endGpuScope();
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        endGlesTimer();
 #endif
         if (uboPool_) poolEndFrame();
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)

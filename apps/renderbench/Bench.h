@@ -1349,7 +1349,8 @@ struct Bench {
         if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
         report.set("hardware",Json::string(hardware));
         report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
-            d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+            d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":
+            d.info().backend==gfx::Backend::GLES3?"EXT_disjoint_timer_query (opt-in); may include CPU submission gaps":"GL_TIME_ELAPSED; may include CPU submission gaps"));
         report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
         report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
         report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
