@@ -11,6 +11,7 @@
 #include "SpectraFunctionAssets.h"
 #include "SpectraSdfBinary.h"
 #include "SpectraVolumeAsset.h"
+#include "SpectraFunctionalVolume.h"
 #include "SpectraVolumeGraph.h"
 #include "SpectraGpuVolumeGrid.h"
 #include "SpectraGpuVolumeRenderer.h"
