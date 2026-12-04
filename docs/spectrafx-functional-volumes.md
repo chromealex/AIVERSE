@@ -437,3 +437,37 @@ camera-driven microdetail, Studio, GLES and A05s NOT RUN or not implemented.
 No main merge or publication. Next: verify native shader variants and
 sampling convergence; improve connected turbulent reaction surfaces
 and camera-adaptive detail, asset/graph/scene integration and mobile budget.
+
+## Stage 3L — turbulent scalar iso-fronts (partial)
+
+Generic PartShape::IsoFront evaluates a finite-width band around a time-varying
+3D scalar isosurface. The scalar combines tapered radial support with
+advected multiscale noise; bounded centreline displacement, local thickness,
+axial fades and breakup govern the emissive front. This is not a mesh,
+an exact signed distance field or a reaction chemistry solver. All
+supports are bounded by 1+bend horizontally and 1 vertically. The packed
+128-byte GPU record reuses existing shape lanes; the thin-feature estimate
+is heuristic, not a distance bound. The common GPU sampler source mirrors
+the CPU implementation; existing shapes remain available.
+
+examples::fireIso replaces twelve sheet/branch functions with five IsoFront
+functions; 13 active authored parts instead of 20, including unchanged
+roots, hot plumes and smoke. Legacy fire() remains as regression reference.
+The preview defaults to fireIso; optional seventh argument 0 selects old
+preset: ./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 0.
+The new preset is not an isolated shape-only A/B; heights, gains and
+positions were authored for the alternative.
+
+Four changed C++ blob hashes matched GitHub after final tuning. Standalone
+preview compiled g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror with
+existing minimal math/volume-helper subset. Independent -O2 probe:
+9001692 support samples over 3 bends, 3 warp values, 4 tiers, 3 times;
+92891 occupied, 92769 changed from zero warp; 86700 full Field samples;
+finite bounded support, density/scatter bounds, ground mask, preset
+and atomic invalid edit PASS. Three 128x160 stills (legacy/new yaw .3,
+new yaw 1.65) and six 96x120 frames at t=1.7+i*.12 from Field::march.
+The new flame remains too smooth; no visual acceptance. Native fixture
+updated, not executed. Full CMake/CTest, MSL/GLSL compile, GPU, Studio,
+camera-adaptive microdetail, GLES and A05s measurement not run/implemented.
+Next: native verification and sampling convergence, more irregular
+reaction geometry, camera-adaptive detail and mobile integration.
