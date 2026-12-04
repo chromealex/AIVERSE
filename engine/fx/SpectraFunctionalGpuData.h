@@ -32,6 +32,7 @@ struct GpuProgram {
     uint32_t count=0,maskCount=0,globalMaskBits=0,detail=0;
     float time=0,globalStrength=0;
     float3 lo{},hi{};
+    render::float4 transportOrigin{},transportFlow{},transportReaction{};
     float minFeature=0; // conservative feature scale hint, not an error bound
 };
 // Resolve the common transform and temporal envelopes once, outside ray marching.
@@ -43,6 +44,9 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
     p.time=t;p.detail=detail;p.globalStrength=d.strength.at(t/d.envelopeDuration);
     p.globalMaskBits=d.globalMaskBits;p.maskCount=uint32_t(d.maskCount);
     const auto origin=d.origin+d.drift*t;
+    p.transportOrigin={origin.x,origin.y,origin.z,d.scale};
+    p.transportFlow={d.transport.amplitude,d.transport.frequency,d.transport.rise,d.transport.coupling};
+    p.transportReaction={d.transport.transitionHeight,d.transport.transitionWidth,d.transport.sootYield,0};
     for(size_t i=0;i<d.maskCount;++i){
         const auto& m=d.masks[i];
         float age=t-m.start;
@@ -90,6 +94,11 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.sheet0={f.shape==PartShape::Plume?f.sheet.twist:f.sheet.yaw,f.sheet.thickness,f.shape==PartShape::Plume?f.plumeEdge:f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
         dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
+    }
+    if(p.count&&detail>0&&d.transport.amplitude>0){
+        const float pad=d.transport.amplitude*d.scale;
+        p.lo=p.lo-float3{pad,0,pad};p.hi=p.hi+float3{pad,0,pad};
+        if(!volume::bounded(p.lo,1e7f)||!volume::bounded(p.hi,1e7f))return false;
     }
     out=p;return true;
 }
