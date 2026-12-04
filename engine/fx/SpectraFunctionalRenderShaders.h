@@ -1,6 +1,6 @@
 // Metal/GLSL shared analytic field sampler. Buffer slots 0 and 1 contain
 // packed float4 records, not gas cells. Header: count, masks, global bits, time;
-// second vector: detail. Part stride 8 float4, mask stride 3 float4.
+// second vector: detail, tight world extent.xyz. Part stride 8 float4, mask stride 3 float4.
 #pragma once
 namespace aiverse::spectra::volume::render_shaders {
 inline constexpr const char* kFunctionalSampler=R"VOL(
@@ -67,11 +67,11 @@ float4 functionalAt(float3 p FIELD_ARG){
     if(global<=0.0f)return result;
     for(uint i=0u;i<count;++i){
         uint b=2u+i*8u;
-        float4 c=cells[b],r=cells[b+1u],o=cells[b+2u],e=cells[b+3u],m=cells[b+4u];
-        float4 s=cells[b+5u],v=cells[b+6u];
+        float4 c=cells[b],r=cells[b+1u],flags=cells[b+7u];
         float3 n=(p-c.xyz)/r.xyz;
-        float expand=c.w>1.5f?3.0f:1.0f+m.y+m.z;
-        if(abs(n.y)>=1.0f||abs(n.x)>=expand||abs(n.z)>=expand)continue;
+        if(abs(n.y)>=1.0f||abs(n.x)>=flags.y||abs(n.z)>=flags.z)continue;
+        float4 o=cells[b+2u],e=cells[b+3u],m=cells[b+4u];
+        float4 s=cells[b+5u],v=cells[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
         if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,detail);
         else if(c.w>0.5f){
@@ -94,7 +94,7 @@ float4 functionalAt(float3 p FIELD_ARG){
             if(detail>=3u)noise=0.85f*noise+0.15f*volumeNoise(np*4.3f);
             weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
-        weight*=maskWeight(p,uint(cells[b+7u].x),mc FIELD_PASS);
+        weight*=maskWeight(p,uint(flags.x),mc FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h);
         float3 emission=e.xyz;
         if(o.z>0.0f)emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat);
