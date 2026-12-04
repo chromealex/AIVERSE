@@ -8,17 +8,27 @@
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage5-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
     "docs/evidence/universal-ai-stage3-policy-20261204.md",
     "docs/evidence/universal-ai-stage4-policy-20261204.md",
+    "docs/evidence/universal-ai-stage5-schema-20261204.md",
     "docs/genre-mechanics-roadmap.md",
+    "docs/schemas/ai-authoring.schema.json",
+    "examples/libraries/behavior/README.md",
+    "examples/libraries/behavior/dataset.json",
+    "examples/libraries/behavior/director.json",
+    "examples/libraries/behavior/environment.json",
+    "examples/libraries/behavior/model.json",
+    "examples/libraries/behavior/planning.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/BehaviorAdaptive.h",
     "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
     "libraries/include/aiverselib/BehaviorBlackboardEcs.h",
     "libraries/include/aiverselib/BehaviorContext.h",
+    "libraries/include/aiverselib/BehaviorData.h",
     "libraries/include/aiverselib/BehaviorEcs.h",
     "libraries/include/aiverselib/BehaviorEnvironmentEcs.h",
     "libraries/include/aiverselib/BehaviorHtn.h",
@@ -35,9 +45,13 @@
     "tests/ecs_ai_runtime_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/behavior_adaptive_tests.cpp",
+    "tests/libraries/behavior_cli.cmake",
     "tests/libraries/behavior_context_tests.cpp",
+    "tests/libraries/behavior_data_tests.cpp",
     "tests/libraries/behavior_planning_tests.cpp",
-    "tests/libraries/behavior_runtime_tests.cpp"
+    "tests/libraries/behavior_runtime_tests.cpp",
+    "tests/tools/behavior_schema_test.py",
+    "tools/ai/behavior_main.cpp"
   ],
   "traits": {
     "editable": true,
@@ -48,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared GOAP/HTN/BT planning runtime, recurring credits and revision dispatch added. Remaining authoring, other channel/owner integration and complete acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared planning runtime and authored graph/model/dataset tooling added. Other channel/owner integration, gameplay capture, Studio/MCP and full acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -58,7 +72,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pure planning, context, adaptive/social and unified runtime APIs tested; native ECS integration NOT RUN.",
+      "note": "Prior focused policy evidence recorded; stage 5 C++ authoring and all native integration NOT RUN.",
       "evidence": []
     },
     "skill": {
@@ -88,7 +102,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Versioned planning graph schema, reader and canonical writer added; structural schema preflight passed, C++ reader and Studio graph acceptance NOT RUN.",
       "evidence": []
     },
     "performance": {
@@ -113,34 +127,36 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Five authored data fixtures and native setup example added; structural validation PASS, native/CLI demo NOT RUN.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused exact-blob GCC, Clang and ASan/UBSan PASS for stage 4 runtime policies; full CTest, native and Mac gates NOT RUN.",
+      "note": "Stage 5 exact-blob Python schema preflight PASS (5 valid, 16 malformed); C++ loader/CLI, native and Mac gates NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
         "docs/evidence/universal-ai-stage3-policy-20261204.md",
-        "docs/evidence/universal-ai-stage4-policy-20261204.md"
+        "docs/evidence/universal-ai-stage4-policy-20261204.md",
+        "docs/evidence/universal-ai-stage5-schema-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 4 handoffs record exact commits, focused evidence and limitations.",
+      "note": "Stages 1 through 5 handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
         "docs/agent-handoffs/universal-ai-stage3-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage4-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage4-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage5-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 4 docs updated; full block documentation incomplete.",
+      "note": "Stages 1 through 5 docs updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage4-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage5-20261204.md",
         "docs/ecs-mechanic-composition.md"
       ]
     },
