@@ -349,6 +349,22 @@ int main(){
     for(size_t j=0;j<isoFire.count;++j)if(isoFire.parts[j].shape==PartShape::IsoFront)++isoCount;
     check(isoFire.valid()&&isoFire.count==13&&isoCount==5&&f.compile(isoFire));
     check(f.sample({0,-.05f,0},2.1f,3,s)&&s.density==0);
-    check(kFunctionalMetalSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail)")!=std::string::npos);
-    check(kHybridGLSLSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail,s.x)")!=std::string::npos);
+    check(kHybridGLSLSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail,s.x)")!=std::string::npos);
+    auto networkFire=examples::fireNetwork();
+    check(networkFire.valid()&&networkFire.count==isoFire.count);
+    iso.parts[0].isoNetwork=.65f;
+    check(compileGpuProgram(iso,2.1f,3,program)&&program.parts[0].sheet0.x==.65f);
+    iso.parts[0].isoNetwork=1.1f;check(!compileGpuProgram(iso,2.1f,3,program));
+    size_t networkChanged=0;
+    for(unsigned tier=0;tier<4;++tier)for(int y=-9;y<=9;++y)for(int z=-15;z<=15;++z)for(int x=-15;x<=15;++x){
+        const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+        const float old=isoFrontSupport(xx,yy,zz,2.1f,13,.7f,.5f,.9f,isoPart.sheet,tier);
+        const float now=isoFrontSupport(xx,yy,zz,2.1f,13,.7f,.5f,.9f,isoPart.sheet,tier,.65f);
+        check(std::isfinite(now)&&now>=0&&now<=1.00001f);
+        if(tier==0)check(old==now);
+        if(now>0)check(std::abs(xx)<=1.5f&&std::abs(zz)<=1.5f);
+        networkChanged+=old!=now;
+    }
+    check(networkChanged>0);
 }
