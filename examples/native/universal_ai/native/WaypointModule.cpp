@@ -30,7 +30,7 @@ class Waypoints final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config) const override {
         using namespace ai_data;
-        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel","livingWorld"});
+        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning"});
         if (game.systems() || !game.rules().scriptedAI)
             throw std::invalid_argument("Waypoint demo requires the existing order capability and exclusive scripted AI seats");
         auto authored=readAiPlanning(required(config,"waypoints","planning"));
@@ -53,6 +53,11 @@ public:
             }
         }
         const bool hasLearned=config.has("learnedModel");
+        if(config.has("onlineLearning")&&config["onlineLearning"].type()!=Json::Type::Bool)
+            fail("waypoints.onlineLearning","expected boolean");
+        const bool online=config.getBool("onlineLearning");
+        if(online&&(!hasLearned||authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Learned)]<aiOnlineInferenceCredits))
+            fail("waypoints.onlineLearning","pinned model and learned cap >= 512 required");
         if(hasLearned){
             keys(config["learnedModel"],"waypoints.learnedModel",{"model","modelHash"});
             if(!config["learnedModel"]["modelHash"].isString()||
@@ -140,9 +145,10 @@ public:
         sim.registerPersistentComponent<RouteProgress>("demo.ai.route-progress",1);
         registerAiMemoryComponent(sim);
         registerAiPersonalityComponent(sim);
+        if(online)registerAiOnlineLearningComponent(sim);
         // All bindings are immutable, reconstructed from mapPlaced at setup;
         // native module config participates in GameCore's save/hash identity.
-        sim.addSystem("demo.ai.observe",[bindings,model,collective,&game](Simulation& current){
+        sim.addSystem("demo.ai.observe",[bindings,model,collective,online,&game](Simulation& current){
             auto& w=current.world();const World& read=w;
             if(collective.group!=kNullEntity){
                 auto* p=w.tryGet<AiBudgetParticipant>(collective.group);
@@ -173,6 +179,29 @@ public:
                         observerDistance(read,b.actor,collective.observer),b.actor.packed()+1,!idle);
                 const bool arrived=lane&&p.visited<2 &&
                     (tr->pos-lane->points[p.visited]).xz().length()<=Fixed::fromRatio(3,4);
+                // Reward the prior accepted movement only when its actual
+                // outcome is observable at the existing route owner barrier.
+                if(online&&b.learned){
+                    if(const auto* learner=read.tryGetConst<AiOnlineLearningComponent>(b.actor);
+                       learner&&learner->learning.pending.active){
+                        const auto trial=learner->learning.pending;
+                        const auto revision=learner->learning.revision;
+                        if(idle&&p.visited<2&&trial.action==ai_waypoint_demo::desiredAction(p)){
+                            const auto reward=arrived?1000:-500;
+                            (void)recordAiLearningOutcome(current,b.actor,revision,trial.receipt,reward,
+                                [&](const World& snapshot,Entity actor,std::uint32_t tick,const AiLearningTrial& pending,std::int32_t value){
+                                    const auto* route=snapshot.tryGetConst<RouteProgress>(actor);
+                                    const auto* position=snapshot.tryGetConst<Transform>(actor);
+                                    if(actor!=b.actor||tick<=pending.acceptedTick||!route||!position||
+                                        !aiGameOrderActor(game,current,actor,b.owner)||!aiGameOrderIdle(snapshot,actor)||
+                                        route->progress.visited>=2||pending.action!=ai_waypoint_demo::desiredAction(route->progress))return false;
+                                    const bool reached=(position->pos-b.points[route->progress.visited]).xz().length()<=Fixed::fromRatio(3,4);
+                                    return value==(reached?1000:-500);
+                                });
+                        }
+                        (void)expireAiLearningTrial(current,b.actor);
+                    }
+                }
                 const auto* stamp=read.tryGetConst<AiDispatchComponent>(b.actor);
                 const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p.revision;
                 if (!ai_waypoint_demo::observe(p,true,idle,arrived,current.tick(),consumed)) continue;
@@ -224,6 +253,7 @@ public:
             w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)|
                 (member?aiChannelBit(AiChannel::Motivation):0u)});
             if(b.learned){
+                if(online)w.add<AiOnlineLearningComponent>(b.actor,AiOnlineLearningComponent{model,{}});
                 w.add<AiLearnedInputComponent>(b.actor,AiLearnedInputComponent{model});
                 w.add<AiLearnedIntentComponent>(b.actor);
             }else{
@@ -233,7 +263,7 @@ public:
             w.add<AiDispatchComponent>(b.actor);
         }
         if(hasLearned)addAiLearnedSystem(sim,"ai.learned");
-        sim.addSystem("demo.ai.command",[bindings,collective,&game,capture](Simulation& current){
+        sim.addSystem("demo.ai.command",[bindings,collective,&game,capture,online](Simulation& current){
             for (std::size_t index=0;index<bindings.size();++index) {
                 const auto& b=bindings[index];
                 if (!eligible(game,current,b)) continue;
@@ -266,6 +296,14 @@ public:
                     // Receipt means accepted route request, NOT arrival. The
                     // project's topic 1 and joy impulse describe anticipation.
                     const auto& receipt=*delivery.receipt;
+                    if(online&&b.learned){
+                        const auto* learner=read.tryGetConst<AiOnlineLearningComponent>(b.actor);
+                        if(learner)(void)recordAiLearningTrial(current,b.actor,learner->learning.revision,receipt.revision,receipt.action,
+                            [&](const World& snapshot,Entity actor,std::uint32_t tick,std::uint64_t revision,std::uint32_t action,const AiFeatures& observed){
+                                return revision==receipt.revision&&action==receipt.action&&observed==features&&
+                                    verifyAiGameOrderReceipt(snapshot,actor,tick,receipt);
+                            });
+                    }
                     const auto* memory=read.tryGetConst<AiMemoryComponent>(b.actor);
                     const auto* personality=read.tryGetConst<AiPersonalityComponent>(b.actor);
                     if(memory&&personality){
