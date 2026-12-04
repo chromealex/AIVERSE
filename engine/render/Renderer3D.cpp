@@ -118,11 +118,16 @@ bool Renderer3D::init(gfx::Device& dev) {
             waveLodDecision_=chooseNereidWaveLodForDevice(
                 parseNereidWaveLodMode(waveLod?waveLod:""),
                 dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
+            const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
+            opticsLodDecision_=chooseNereidOpticsLodForDevice(
+                parseNereidWaveLodMode(opticsLod?opticsLod:""),
+                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
             if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline.
-                const auto tryMobile=[&](bool waveLod) {
+                const auto tryMobile=[&](bool waveLod,bool opticsLod) {
                     const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
-                        (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+ls.glslFragment;
+                        (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (opticsLod?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;
                     desc.glslFragment=fs.c_str();
                     desc.requireLinkedProgram=true;
@@ -137,12 +142,14 @@ bool Renderer3D::init(gfx::Device& dev) {
                     mobileBlendShader_={};
                     return false;
                 };
-                const bool requested=waveLodDecision_.requestProgram;
-                mobileWaveLod_=requested&&tryMobile(true);
-                if(!mobileWaveLod_){
-                    if(requested)std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using ordinary shader\n");
-                    tryMobile(false);
-                }
+                const auto selected=selectNereidMobileLodProgram(
+                    waveLodDecision_.requestProgram,opticsLodDecision_.requestProgram,tryMobile);
+                mobileWaveLod_=selected.wave;
+                mobileOpticsLod_=selected.optics;
+                if(waveLodDecision_.requestProgram&&!mobileWaveLod_)
+                    std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
+                if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
+                    std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
             }
 
             gfx::PipelineDesc sp;
@@ -403,8 +410,8 @@ void Renderer3D::shutdown() {
         if(s.valid())dev_->destroyShader(s);
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
-    mobileWaveLod_=false;
-    waveLodDecision_={};
+    mobileWaveLod_=mobileOpticsLod_=false;
+    waveLodDecision_={};opticsLodDecision_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -2629,7 +2636,7 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     // Fractional tags retain the original reflection/cascade thresholds.
     // Only the opt-in GLES low-shadow shader interprets the extra marker.
     if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
-       it.waterIndexCount && it.color.w<0.99f && nereidWaveLodActive())
+       it.waterIndexCount && it.color.w<0.99f && (nereidWaveLodActive()||nereidOpticsLodActive()))
         u.params[0]-=0.25f;
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;

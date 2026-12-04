@@ -50,6 +50,27 @@ inline NereidWaveLodDecision chooseNereidWaveLodForDevice(NereidWaveLodMode mode
     return chooseNereidWaveLod(mode,gles,diagnostic,gfx::isWeakMobileGpu(device),
                               nereidWaveLodAccepted(device));
 }
+// Separate acceptance evidence: approving filtered waves is not approval
+// of reduced optical detail, and promoting both requires combined A/B.
+inline constexpr std::array<NereidWaveLodApproval,0> kNereidOpticsLodApprovals{};
+inline NereidWaveLodDecision chooseNereidOpticsLodForDevice(NereidWaveLodMode mode,
+        bool gles,bool diagnostic,const std::string& device) {
+    bool accepted=false;
+    for(const auto& item:kNereidOpticsLodApprovals)
+        if(!item.device.empty()&&!item.evidence.empty()&&item.device==device)accepted=true;
+    return chooseNereidWaveLod(mode,gles,diagnostic,gfx::isWeakMobileGpu(device),accepted);
+}
+struct NereidMobileLodSelection { bool wave=false,optics=false; };
+// At most one successful program is retained. If the combined candidate
+// fails, preserve an independently requested feature when possible.
+template<class TryProgram>
+NereidMobileLodSelection selectNereidMobileLodProgram(bool wave,bool optics,TryProgram&& attempt) {
+    if(wave&&optics&&attempt(true,true))return {true,true};
+    if(wave&&attempt(true,false))return {true,false};
+    if(optics&&attempt(false,true))return {false,true};
+    (void)attempt(false,false);
+    return {};
+}
 inline const char* nereidWaveLodModeName(NereidWaveLodMode mode) {
     switch(mode){
         case NereidWaveLodMode::Auto:return "auto";

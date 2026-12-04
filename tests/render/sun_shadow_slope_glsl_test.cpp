@@ -122,6 +122,10 @@ int main() {
         ok = compile("single compare lit", es + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID wave LOD", es +
                      "#define AIVERSE_NEREID_WAVE_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
+        ok = compile("single compare NEREID optics LOD", es +
+                     "#define AIVERSE_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
+        ok = compile("single compare NEREID combined LOD", es +
+                     "#define AIVERSE_NEREID_WAVE_LOD 1\n#define AIVERSE_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID transmission", es +
                      "#define AIVERSE_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare terrain", es + "#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n" +

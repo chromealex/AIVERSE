@@ -27,6 +27,30 @@ struct WaterTestDevice final:FakeDevice {
 int main() {
     {
         using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        check(render::chooseNereidOpticsLodForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"optics approval separate from wave");
+        check(render::chooseNereidOpticsLodForDevice(M::ForceOn,true,false,"Adreno (TM) 610").requestProgram,
+              "optics diagnostic request");
+        check(!render::chooseNereidOpticsLodForDevice(M::ForceOn,false,false,"Adreno (TM) 610").requestProgram,
+              "optics backend gate");
+        for(unsigned request=0;request<4;++request)for(unsigned succeeds=0;succeeds<16;++succeeds){
+            unsigned seen=0,calls=0;
+            auto result=render::selectNereidMobileLodProgram(bool(request&1),bool(request&2),
+                [&](bool wave,bool optics){
+                    const unsigned bits=unsigned(wave)+2u*unsigned(optics);
+                    check((bits&~request)==0,"never request disabled LOD feature");
+                    check(!(seen&(1u<<bits)),"never retry same program");
+                    seen|=1u<<bits;++calls;
+                    return bool(succeeds&(1u<<bits));
+                });
+            unsigned want=0;
+            for(unsigned bits:{3u,1u,2u})if((bits&request)==bits&&(succeeds&(1u<<bits))){want=bits;break;}
+            check(unsigned(result.wave)+2u*unsigned(result.optics)==want,"combined fallback priority");
+            check(calls>=1&&calls<=4,"bounded startup compilation attempts");
+        }
+    }
+    {
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
         using render::chooseNereidWaveLod;
         check(render::parseNereidWaveLodMode("")==M::Auto&&
               render::parseNereidWaveLodMode("auto")==M::Auto,"automatic default");

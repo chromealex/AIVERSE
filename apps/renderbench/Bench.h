@@ -2067,6 +2067,11 @@ struct Bench {
             r.set("nereidWaveLodRequested",Json::fromBool(renderer.nereidWaveLodDecision().requestProgram));
             r.set("nereidWaveLodReason",Json::string(nereidWaveLodReasonName(renderer.nereidWaveLodDecision().reason)));
             r.set("nereidWaveLodStatus",Json::string(renderer.nereidWaveLodStatusName()));
+            r.set("nereidOpticsLodProgramActive",Json::fromBool(renderer.nereidOpticsLodActive()));
+            r.set("nereidOpticsLodMode",Json::string(nereidWaveLodModeName(renderer.nereidOpticsLodDecision().mode)));
+            r.set("nereidOpticsLodRequested",Json::fromBool(renderer.nereidOpticsLodDecision().requestProgram));
+            r.set("nereidOpticsLodReason",Json::string(nereidWaveLodReasonName(renderer.nereidOpticsLodDecision().reason)));
+            r.set("nereidOpticsLodStatus",Json::string(renderer.nereidOpticsLodStatusName()));
             r.set("cpuCaptureBeginMs",sectionMs("main.captureBegin"));
             r.set("cpuCaptureReplayMs",sectionMs("main.captureReplay"));
             r.set("cpuCaptureRestoreMs",sectionMs("main.captureRestore"));

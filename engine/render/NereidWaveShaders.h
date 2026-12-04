@@ -78,13 +78,15 @@
     "}\n"
 
 #define AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS \
-    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)\n" \
+    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && (defined(AIVERSE_NEREID_WAVE_LOD) || defined(AIVERSE_NEREID_OPTICS_LOD))\n" \
     "// Experimental footprint filter: angular phase change in radians/pixel.\n" \
     "float nereidWaveFootprint(vec2 worldXZ,float distanceToEye) {\n" \
     "    float pixel=max(length(dFdx(worldXZ)),length(dFdy(worldXZ)));\n" \
     "    if(isnan(pixel)||isinf(pixel)||isnan(distanceToEye)||isinf(distanceToEye))return 0.0;\n" \
     "    return pixel*smoothstep(24.0,64.0,distanceToEye);\n" \
     "}\n" \
+    "#endif\n" \
+    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)\n" \
     "vec2 nereidWaveGradientLod(vec2 p,float intrinsicTime,bool tagged,float footprint) {\n" \
     "    // All bands have weight one at <=0.1 m/pixel. Keep the exact near path.\n" \
     "    if(footprint<=0.1)return nereidWaveGradient(p,intrinsicTime,tagged);\n" \

@@ -745,6 +745,12 @@ public:
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
     const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
+    bool nereidOpticsLodActive() const { return mobileOpticsLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidOpticsLodDecision() const { return opticsLodDecision_; }
+    const char* nereidOpticsLodStatusName() const {
+        return nereidWaveLodStatus(opticsLodDecision_,mobileOpticsLod_&&mobileBlendPipe_.valid(),
+                                   nereidOpticsLodActive());
+    }
     const char* nereidWaveLodStatusName() const {
         return nereidWaveLodStatus(waveLodDecision_,mobileWaveLod_&&mobileBlendPipe_.valid(),
                                    nereidWaveLodActive());
@@ -2623,8 +2629,8 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
-    bool mobileWaveLod_=false;
-    NereidWaveLodDecision waveLodDecision_{};
+    bool mobileWaveLod_=false,mobileOpticsLod_=false;
+    NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;

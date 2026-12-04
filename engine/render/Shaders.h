@@ -909,12 +909,18 @@ float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     return field;
 }
 void main() {
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && (defined(AIVERSE_NEREID_WAVE_LOD) || defined(AIVERSE_NEREID_OPTICS_LOD))
     // The marker is uniform for a draw, so derivatives run before any
     // fragment-dependent branches. Only tiled ring packets receive it.
     float waveFootprint=0.0;
     if(u_params.x==-1.25 || u_params.x==-2.25)
         waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos));
+#endif
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+    // Preserve resolved shoreline coverage and optical absorption.
+    float opticsDistortionWeight=1.0-smoothstep(0.8,2.0,waveFootprint);
+    float opticsWakeWeight=1.0-smoothstep(0.4,1.6,waveFootprint);
+    float opticsBreakupWeight=1.0-smoothstep(0.35,1.1,waveFootprint);
 #endif
     // Studio draw-call visualizer bypasses all PBR, shadows and texture shading.
     if (u_params.x > 9.5) {
@@ -1100,13 +1106,27 @@ void main() {
         vec4 projected = u_viewProj * vec4(v_wpos, 1.0);
         if (projected.w > 0.0) {
             vec2 screen = projected.xy / projected.w * 0.5 + 0.5;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+            bool haveShoreDepth=false;
+            float cachedShoreDepth=1.0;
+            vec3 cachedShorePos=vec3(0.0);
+#endif
             // Contact coverage uses undistorted depth: refraction must not move
             // the actual shoreline or expose the water mesh perimeter.
             if(u_params.x > -2.5 && all(greaterThan(screen,vec2(0.001))) && all(lessThan(screen,vec2(0.999)))){
                 vec2 shoreUV=u_shadow.x>0.5?vec2(screen.x,1.0-screen.y):screen;
                 float shoreDepth=texture(tex5,shoreUV).r;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+                haveShoreDepth=true;
+                cachedShoreDepth=shoreDepth;
+#endif
                 if(shoreDepth<0.9999){
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+                    cachedShorePos=ssrUnproject(screen,shoreDepth);
+                    float depth=v_wpos.y-cachedShorePos.y;
+#else
                     float depth=v_wpos.y-ssrUnproject(screen,shoreDepth).y;
+#endif
 #if AIVERSE_NEREID_DIAGNOSTIC == 1
                     diagnosticDepth=depth;
 #endif
@@ -1119,7 +1139,11 @@ void main() {
                         vec2 currentDir=waterFlow.xy/max(speed,0.001);
                         float wakeFoam=0.0;
                         int tapCount=u_waterRapidColor.a>1.5?16:(u_waterRapidColor.a>0.5?8:4);
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+                        if(speed>0.01 && opticsWakeWeight>0.0)for(int tap=0;tap<16;++tap){
+#else
                         if(speed>0.01)for(int tap=0;tap<16;++tap){
+#endif
                             if(tap>=tapCount)break;
                             float tail=float(tap)/float(tapCount-1);
                             float reach=0.2+1.4*tail;
@@ -1141,18 +1165,36 @@ void main() {
                             float taper=1.0-smoothstep(tailWidth*0.3,tailWidth,crossDistance);
                             wakeFoam+=obstacle*taper*(0.70-0.50*tail);
                         }
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+                        contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6)*opticsWakeWeight);
+#else
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6));
+#endif
                     }
                 }
             }
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+            // At zero distortion reuse the exact same captured depth and
+            // reconstructed position, including the sky rejection.
+            bool reuseShoreDepth=opticsDistortionWeight==0.0 && haveShoreDepth;
+            vec2 distorted=opticsDistortionWeight==0.0 ? screen :
+                screen + n.xz * (0.009 * u_params.w * clamp(albedo.a,0.0,1.0) * opticsDistortionWeight);
+#else
             vec2 distorted = screen + n.xz * (0.009 * u_params.w * clamp(albedo.a,0.0,1.0));
+#endif
             if (all(greaterThan(distorted, vec2(0.005))) &&
                 all(lessThan(distorted, vec2(0.995)))) {
                 vec2 sampleUV = u_shadow.x > 0.5 ?
                     vec2(distorted.x, 1.0 - distorted.y) : distorted;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+                float sampledDepth=reuseShoreDepth?cachedShoreDepth:texture(tex5,sampleUV).r;
+                if (sampledDepth < 0.9999) {
+                    vec3 opaquePos=reuseShoreDepth?cachedShorePos:ssrUnproject(distorted,sampledDepth);
+#else
                 float sampledDepth = texture(tex5, sampleUV).r;
                 if (sampledDepth < 0.9999) {
                     vec3 opaquePos = ssrUnproject(distorted, sampledDepth);
+#endif
                     float thickness = v_wpos.y - opaquePos.y;
                     if (thickness > 0.02 && thickness < 1000.0) {
                         vec3 background = texture(tex4, sampleUV).rgb;
@@ -1178,13 +1220,24 @@ void main() {
         }
     }
     if(contactFoam>0.0){
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+        float breakup=0.65; // mean of the existing sinusoidal breakup
+        if(opticsBreakupWeight>0.0){
+            vec2 foamPoint=v_wpos.xz-waterFlow.xy*currentTime0;
+            breakup=0.65+0.35*sin(dot(foamPoint,vec2(2.7,4.1))+sin(dot(foamPoint,vec2(-3.3,1.9))));
+#else
         vec2 foamPoint=v_wpos.xz-waterFlow.xy*currentTime0;
         float breakup=0.65+0.35*sin(dot(foamPoint,vec2(2.7,4.1))+sin(dot(foamPoint,vec2(-3.3,1.9))));
+#endif
         if(boundedCurrent){
             vec2 other=v_wpos.xz-waterFlow.xy*currentTime1;
             float otherBreakup=0.65+0.35*sin(dot(other,vec2(2.7,4.1))+sin(dot(other,vec2(-3.3,1.9))));
             breakup=mix(breakup,otherBreakup,currentBlend);
         }
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+            if(opticsBreakupWeight<1.0)breakup=mix(0.65,breakup,opticsBreakupWeight);
+        }
+#endif
         outc=mix(outc,vec3(0.82,0.91,0.92),clamp(contactFoam*breakup*0.72*clamp(albedo.a,0.0,1.0),0.0,0.72));
     }
 #if AIVERSE_NEREID_DIAGNOSTIC == 1
