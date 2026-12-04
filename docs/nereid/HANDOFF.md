@@ -4524,3 +4524,8 @@ Implementation 532056cb7634cbca2beb5f6f333f2f2f5593ee41. Changed demos/planet-sw
 First Emscripten build hit an ambiguous remainder symbol. Renamed it and linked the AIVERSE web client libraries successfully. Headless Chrome WebGL 2 SwiftShader, 1120x810 cold and 375x770 repeat, passed 10 samples each, nonzero planet draws and triangles, pause image equality, scrub, zero and 2 m amplitude, resume and overflow checks. Maximum absolute difference 0.006 mm between fixed sample and SwellFrame calculation. Reviewed screenshots and disabled the optional atmosphere that intersected the crest, then rebuilt and repeated both passes successfully.
 
 Same URL and controls. Second value now describes renderer inputs, not GPU readback. No library, persistence, shader or Studio interface change. Next verify combined tree on Mac and check deployed demo.
+
+
+## 2026-12-04 — Character map contacts
+
+Implementation 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. [Changed paths, verification, compatibility and next step](../agent-handoffs/locomotion-map-contacts-2026-12-04.md). Movement sanitizer tests passed. Studio and MCP acceptance pending.

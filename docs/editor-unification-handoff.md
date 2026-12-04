@@ -2117,3 +2117,8 @@ coverage remains unrun. Exact commands and integration decisions: `docs/agent-ha
 Commit 275cc902e4947a90ca0f6869f9cd20aa29ae28fd adds the native Studio host adapter in apps/fps/HostedActorClient.h and apps/fps/client.cpp, saved-map selection in engine/actor/Project.h, and the StudioGameLaunch and StudioGameSurface integration. Studio reads the same authority server simulation as the standalone loopback client. The first native run observed two materialized identities in two regions, a stable paused tick, one-step advancement, restart and stop. The exact run scope, capture and follow-up are in docs/agent-handoffs/studio-actor-g1-2026-11-25.md.
 
 Inspector type block templates a7c3bafe051f7a87142ca2ed8163d2f14bcbc49a. apps/editor/core/type-blocks.json supplies the same 36 default values and legacy hints as the original InspectorWindow.cpp (all compared). CMake embeds it for the legacy target; its Inspector object compiled on Mac. ProjectPanel.tsx imports it for new and existing type drafts. Detached macOS Project rejected insertion in invalid JSON, omitted existing health, staged energy/tags/capture without changing disk, saved and reopened all three. Full rules comparison preserved all other fields. Evidence docs/evidence/studio-type-block-desktop.json. TypeScript, Vite and 294 web tests passed. Windows visual and broader editor parity remain open.
+
+
+## 2026-12-04 — Character map contacts
+
+Implementation 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. [Changed paths, verification, compatibility and next step](agent-handoffs/locomotion-map-contacts-2026-12-04.md). Movement sanitizer tests passed. Studio and MCP acceptance pending.
