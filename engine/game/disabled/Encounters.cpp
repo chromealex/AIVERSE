@@ -19,7 +19,7 @@ EncounterRules Encounters::parse(const Json& j, const Rules&, uint32_t) {
     if (j.isObject()) missingModule();
     return {};
 }
-void Encounters::setup(Simulation&, GameCore& m, const Json& rulesJson, const Json&) {
+void Encounters::setup(Simulation&, GameHost& m, const Json& rulesJson, const Json&) {
     m_ = &m;
     if (rulesJson["encounters"].isObject()) missingModule();
 }
