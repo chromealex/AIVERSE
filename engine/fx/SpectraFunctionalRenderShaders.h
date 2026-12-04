@@ -1,0 +1,106 @@
+// Metal/GLSL shared analytic field sampler. Buffer slots 0 and 1 contain
+// packed float4 records, not gas cells. Header: count, masks, global bits, time;
+// second vector: detail. Part stride 8 float4, mask stride 3 float4.
+#pragma once
+namespace aiverse::spectra::volume::render_shaders {
+inline constexpr const char* kFunctionalSampler=R"VOL(
+float smooth01(float x){x=clamp(x,0.0f,1.0f);return x*x*(3.0f-2.0f*x);}
+uint sheetHash(int3 p){
+    uint n=uint(p.x)*73856093u ^ uint(p.y)*19349663u ^ uint(p.z)*83492791u;
+    n^=n>>16u;n*=0x7feb352du;n^=n>>15u;n*=0x846ca68bu;n^=n>>16u;
+    return n&0xffffffu;
+}
+float sheetNoise(float3 p){
+    int3 b=int3(floor(p));float3 f=p-float3(b);f=f*f*(3.0f-2.0f*f);
+    float a=mix(mix(float(sheetHash(b)),float(sheetHash(b+int3(1,0,0))),f.x),
+                mix(float(sheetHash(b+int3(0,1,0))),float(sheetHash(b+int3(1,1,0))),f.x),f.y);
+    float c=mix(mix(float(sheetHash(b+int3(0,0,1))),float(sheetHash(b+int3(1,0,1))),f.x),
+                mix(float(sheetHash(b+int3(0,1,1))),float(sheetHash(b+int3(1,1,1))),f.x),f.y);
+    return mix(a,c,f.z)*(1.0f/16777215.0f);
+}
+float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,uint detail){
+    float h=0.5f*(n.y+1.0f),w=1.0f-taper*h;
+    float cs=cos(s.x),sn=sin(s.x);
+    float u=cs*n.x+sn*n.z,v=-sn*n.x+cs*n.z,t=time*rise,adv=h*3.4f-t*0.75f;
+    float q=(u-0.24f*h*(2.0f*sheetNoise(float3(seed,adv,0))-1.0f))/w;
+    if(abs(q)>=1.0f)return 0.0f;
+    float fold=s.z*(0.35f+0.65f*h)*(2.0f*sheetNoise(float3(q*1.6f+seed,adv,0.31f*t))-1.0f);
+    if(detail>0u)fold+=s.z*0.55f*h*(2.0f*sheetNoise(float3(q*3.7f+seed,adv*2.7f,0.45f*t))-1.0f);
+    if(detail>1u)fold+=s.z*0.22f*h*(2.0f*sheetNoise(float3(q*8.1f+seed,adv*5.2f,0.57f*t))-1.0f);
+    if(detail>2u)fold+=s.z*0.09f*h*(2.0f*sheetNoise(float3(q*17.0f+seed,adv*11.0f,0.7f*t))-1.0f);
+    float tear=detail>0u?s.w*smooth01((h-0.16f)*1.5f):0.0f,coverage=1.0f,thin=1.0f;
+    if(tear>0.0f){
+        float pattern=sheetNoise(float3(q*3.4f+seed,adv*3.2f,1.3f+t*0.3f));
+        float fine=detail>1u?sheetNoise(float3(q*8.2f+seed,adv*6.4f,2.1f+t*0.5f)):0.5f;
+        float cut=smooth01((0.75f*pattern+0.25f*fine-0.43f)*5.0f);
+        coverage=max(0.0f,1.0f-tear*1.65f*cut);thin=1.0f-0.65f*tear*cut;
+    }
+    float band=abs(v-fold)/(s.y*(1.0f-0.5f*h)*thin);
+    if(band>=1.0f)return 0.0f;
+    return smooth01(1.0f-band)*smooth01((1.0f-abs(q))*4.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
+}
+float3 thermalTint(float k){
+    if(k<=1000.0f)return mix(float3(0.12f,0.001f,0),float3(1,0.035f,0.002f),clamp((k-650.0f)/350.0f,0.0f,1.0f));
+    if(k<=1600.0f)return mix(float3(1,0.035f,0.002f),float3(1,0.29f,0.025f),(k-1000.0f)/600.0f);
+    if(k<=2400.0f)return mix(float3(1,0.29f,0.025f),float3(1,0.75f,0.36f),(k-1600.0f)/800.0f);
+    return mix(float3(1,0.75f,0.36f),float3(1),clamp((k-2400.0f)/1600.0f,0.0f,1.0f));
+}
+float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
+    float weight=1.0f;
+    for(uint i=0u;i<count&&bits!=0u;++i,bits>>=1u){
+        if((bits&1u)==0u)continue;
+        float4 c=solid[i*3u],r=solid[i*3u+1u],a=solid[i*3u+2u];
+        float3 n=(p-c.xyz)/r.xyz;
+        float distance=c.w>0.5f?max(max(abs(n.x),abs(n.y)),abs(n.z)):length(n);
+        float coverage=r.w>0.0f?smooth01((1.0f-distance)/r.w):(distance<1.0f?1.0f:0.0f);
+        if(a.y>0.5f)coverage=1.0f-coverage;
+        weight*=1.0f-a.x*(1.0f-coverage);
+        if(weight<=0.0f)break;
+    }
+    return weight;
+}
+// x = density, yzw = authored scene-linear emissive source.
+float4 functionalAt(float3 p FIELD_ARG){
+    float4 header=cells[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(cells[1].x);
+    float time=header.w,global=maskWeight(p,uint(header.z),mc FIELD_PASS);
+    float4 result=float4(0.0f);
+    if(global<=0.0f)return result;
+    for(uint i=0u;i<count;++i){
+        uint b=2u+i*8u;
+        float4 c=cells[b],r=cells[b+1u],o=cells[b+2u],e=cells[b+3u],m=cells[b+4u];
+        float4 s=cells[b+5u],v=cells[b+6u];
+        float3 n=(p-c.xyz)/r.xyz;
+        float expand=c.w>1.5f?3.0f:1.0f+m.y+m.z;
+        if(abs(n.y)>=1.0f||abs(n.x)>=expand||abs(n.z)>=expand)continue;
+        float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
+        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,detail);
+        else if(c.w>0.5f){
+            float phase=seed+h*5.2f-time*4.2f;
+            n.x-=m.y*h*sin(phase);n.z-=m.y*h*cos(phase*0.83f);
+            if(m.z>0.0f&&detail>0u){
+                float3 wp=float3(n.x*1.7f+seed,n.y*3.1f-time*2.7f,n.z*1.7f);
+                n.x-=m.z*h*(2.0f*volumeNoise(wp)-1.0f);
+                n.z-=m.z*h*(2.0f*volumeNoise(wp+float3(19,7,3))-1.0f);
+            }
+            float width=1.0f-m.x*h;
+            support=max(0.0f,1.0f-(n.x*n.x+n.z*n.z)/(width*width))*clamp(4.0f*h,0.0f,1.0f)*clamp(6.0f*(1.0f-h),0.0f,1.0f);
+        }else support=max(0.0f,1.0f-dot(n,n));
+        if(support<=0.0f)continue;
+        float weight=pow(support,m.w)*r.w*global;
+        if(v.y>0.0f&&detail>0u){
+            float3 np=n*v.z+float3(seed,seed*0.73f-time*2.7f,seed*0.31f);
+            float noise=volumeNoise(np);
+            if(detail>=2u)noise=0.7f*noise+0.3f*volumeNoise(np*2.1f);
+            if(detail>=3u)noise=0.85f*noise+0.15f*volumeNoise(np*4.3f);
+            weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
+        }
+        weight*=maskWeight(p,uint(cells[b+7u].x),mc FIELD_PASS);
+        float heat=max(0.0f,1.0f-e.w*h);
+        float3 emission=e.xyz;
+        if(o.z>0.0f)emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat);
+        result+=float4(o.x,emission)*weight;
+    }
+    return result;
+}
+)VOL";
+}
