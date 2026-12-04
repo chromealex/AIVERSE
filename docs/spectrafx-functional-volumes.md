@@ -87,3 +87,32 @@ selection. Exact-source compilation, shader compilation, GPU readback,
 native visual acceptance and frame-time measurements NOT RUN. Next:
 compile/validate both variants, exercise real GPU with old gas path as a
 regression, add scene/graph source selection and adaptive GLES path.
+
+## Stage 3B.1 — bounded persistent uploads and analytic sampling
+
+The shared GpuVolumeRenderer lazily allocates up to three immutable-storage
+slots per renderer. Each has fixed capacity 8992 bytes (32 header + 64 x
+128 parts + 16 x 48 masks), so maximum resident logical slot allocation is
+26976 bytes, excluding HDR target, RHI overhead and transient upload staging.
+Slots use existing checked storage writes, GPU submission/completed fences
+and the device allocation ledger; no blocking waits. On pressure or all slots
+busy, return a failure rather than overwrite or silently change quality.
+Counters expose successful uploads and busy rejections. Fence/retirement and
+backend staging behavior need actual RHI testing.
+
+GPU program packing now computes conservative oriented sheet bounds,
+per-part horizontal bounds and a feature-scale hint. The common shader
+clips camera and shadow rays against the tight world AABB rather than a cube,
+culls individual parts before reading expensive parameters and uses the
+feature-scale hint for the camera ray step count (still capped by settings).
+This is not a BVH or a guarantee against aliasing of very thin structures;
+all parts are still checked per sample. Gas path retains original cube
+bounds and step policy. Masks, timed activation, existing renderer and
+physical gas solver preserved.
+
+Local independent Python check of rotated envelope math: 100000 random cases
+passed; not native engine test. Added CPU fixture source assertions for
+actual sheet support containment at each detail tier. Exact-source native
+build, CTest, shader compilation, GPU readback, image quality and A05s FPS
+NOT RUN. Next: GPU verification, hybrid sampling and scene/graph authoring,
+then mobile GLES backend and measured quality policy. No main merge.
