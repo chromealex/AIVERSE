@@ -56,3 +56,20 @@ runtime. This stage does not install a Studio graph editor or MCP endpoint.
 
 Acceptance targets: `library_behavior_data`, `library_behavior_cli`,
 `ecs_ai_runtime_test`. See the stage 5 handoff for actual verification.
+
+## Authored shared runtime example (stage 7b)
+
+`shared-planning.json` adds optional `sharedBudget` caps for seven decision channels and a `capture` label vocabulary to the same planning document. The sum reserves 9121 declared credits per actor; this is not CPU time. Legacy planning files omit both fields and keep standalone planning/no recording.
+
+Native setup after the observation and SOCIETY stages:
+
+~~~cpp
+#include <aiverselib/BehaviorAuthoredEcs.h>
+auto authored = aiverse::lib::readAiPlanning(aiJson);
+// Only an explicitly authorized project command owner may pass true:
+aiverse::lib::installAiAuthoredRuntime(sim, std::move(authored), true);
+~~~
+
+Register remaining decision channels afterward; attach participating entities and refresh observation revisions before the shared budget stage. Capture configuration is not a recording hook; only authorized accepted commands with verified receipts may record samples. No training of live models.
+
+The `ecs_ai_shared_channels_test` now reads this authored asset and exercises the explicit authorization gate, all seven channels and capture replay. The C++ test is registered but NOT RUN. Studio/MCP saves do not automatically install definitions.
