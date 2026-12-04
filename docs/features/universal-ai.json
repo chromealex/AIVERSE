@@ -41,6 +41,7 @@
     "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage9a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage9b-trace-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/encounters.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
@@ -146,7 +147,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending.",
       "evidence": []
     },
     "architecture": {
@@ -186,7 +187,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Existing-file native Studio AI graph replacement uses shared Asset History checkpoint and coordinator. Creation/standalone headless writes not reversible here; graph execution tracing pending.",
+      "note": "Existing-file native Studio AI graph replacement uses shared Asset History checkpoint and coordinator. Creation/standalone headless writes not reversible here; graph execution tracing pending. Native planner trace source added; live selection, transport and breakpoints pending.",
       "evidence": []
     },
     "performance": {
@@ -216,7 +217,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -234,7 +235,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 9a handoffs record exact commits, evidence and limitations.",
+      "note": "Stage 9b native trace handoff added; prior acceptance limits retained.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -248,7 +249,8 @@
         "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage9a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage9a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage9b-trace-20261204.md"
       ]
     },
     "documentation": {
@@ -256,7 +258,8 @@
       "note": "Stages 1 through 9a docs updated; full block documentation incomplete.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage9a-20261204.md",
-        "docs/ecs-mechanic-composition.md"
+        "docs/ecs-mechanic-composition.md",
+        "docs/agent-handoffs/universal-ai-stage9b-trace-20261204.md"
       ]
     },
     "publishing": {

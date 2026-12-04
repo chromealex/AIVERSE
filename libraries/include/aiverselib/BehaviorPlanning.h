@@ -15,6 +15,39 @@ namespace aiverse::lib {
 // Pure policy. The ECS owner supplies facts, stores selected intents and executes
 // them via its validated command path. No action side effects during search.
 using AiFacts = std::uint64_t;
+
+// Optional, caller-owned diagnostic output. No allocation, callbacks or
+// simulation state. A full buffer truncates observation, never planner work.
+enum class AiTraceKind : std::uint8_t {
+    Definition, Decision, GoapState, GoapActionRejected, GoapActionQueued,
+    HtnTask, HtnPrimitiveRejected, HtnPrimitiveChosen, HtnMethodRejected,
+    HtnMethodChosen, HtnMethodReturned, TreeEnter, TreeExit
+};
+struct AiTraceEvent {
+    AiTraceKind kind{};
+    std::uint32_t id{}, related{}, status{};
+    AiFacts facts{};
+    std::uint64_t cost{};
+};
+class AiTraceBuffer {
+public:
+    explicit AiTraceBuffer(std::span<AiTraceEvent> storage) noexcept:
+        storage_(storage.first(std::min<std::size_t>(storage.size(),4096))) {}
+    void reset() noexcept {size_=0;truncated_=false;}
+    void push(AiTraceEvent event) noexcept {
+        if(size_<storage_.size()) storage_[size_++]=event;
+        else truncated_=true;
+    }
+    std::span<const AiTraceEvent> events() const noexcept {return storage_.first(size_);}
+    bool truncated() const noexcept {return truncated_;}
+private:
+    std::span<AiTraceEvent> storage_;
+    std::size_t size_{};
+    bool truncated_{};
+};
+inline void recordAiTrace(AiTraceBuffer* trace,AiTraceEvent event) noexcept {
+    if(trace) trace->push(event);
+}
 struct AiCondition {
     AiFacts yes{}, no{};
     constexpr bool valid() const { return (yes & no) == 0; }
@@ -38,7 +71,8 @@ struct AiPlan {
 // first-discovered equal-cost paths and a hard unique-state/work bound.
 inline AiPlan planActions(AiFacts initial, AiCondition goal,
                           std::span<const AiAction> actions,
-                          std::size_t stateBudget, std::size_t workBudget) {
+                          std::size_t stateBudget, std::size_t workBudget,
+                          AiTraceBuffer* trace=nullptr) {
     if (!goal.valid() || stateBudget == 0 || stateBudget > 65536 ||
         workBudget == 0 || workBudget > 16777216 || actions.size() > 1024)
         return {};
@@ -65,6 +99,7 @@ inline AiPlan planActions(AiFacts initial, AiCondition goal,
         const auto entry = open.top();
         open.pop();
         if (records.at(entry.facts).cost != entry.cost) continue;
+        recordAiTrace(trace,{AiTraceKind::GoapState,0,0,0,entry.facts,entry.cost});
         if (goal.matches(entry.facts)) {
             AiPlan result{AiPlanStatus::Found, entry.cost, {}};
             auto at = entry.facts;
@@ -79,7 +114,10 @@ inline AiPlan planActions(AiFacts initial, AiCondition goal,
         for (const auto& a : sorted) {
             if (work == workBudget) return {AiPlanStatus::BudgetExceeded, 0, {}};
             ++work;
-            if (!a.requiresFacts.matches(entry.facts)) continue;
+            if (!a.requiresFacts.matches(entry.facts)) {
+                recordAiTrace(trace,{AiTraceKind::GoapActionRejected,a.id,0,0,entry.facts,entry.cost});
+                continue;
+            }
             const auto next = (entry.facts | a.set) & ~a.clear;
             if (next == entry.facts) continue;
             const auto cost = entry.cost + a.cost;
@@ -89,6 +127,7 @@ inline AiPlan planActions(AiFacts initial, AiCondition goal,
                 return {AiPlanStatus::BudgetExceeded, 0, {}};
             records.insert_or_assign(next, Record{cost, entry.facts, a.id});
             open.push({cost, next});
+            recordAiTrace(trace,{AiTraceKind::GoapActionQueued,a.id,0,0,next,cost});
         }
     }
     return {AiPlanStatus::Unreachable, 0, {}};
@@ -144,27 +183,34 @@ inline bool validateAiTree(std::span<const AiNode> nodes,
 template<class ReadIntent>
 AiTreeResult evaluateAiTree(std::span<const AiNode> nodes,
                             std::span<const std::uint32_t> edges,
-                            AiFacts facts, std::size_t budget, ReadIntent readIntent) {
+                            AiFacts facts, std::size_t budget, ReadIntent readIntent,
+                            AiTraceBuffer* trace=nullptr) {
     if (!validateAiTree(nodes, edges)) return {};
     const auto visit = [&](auto&& self, std::uint32_t id) -> AiTreeResult {
-        if (budget == 0) return {AiTreeStatus::BudgetExceeded, 0};
+        recordAiTrace(trace,{AiTraceKind::TreeEnter,id,0,0,facts,0});
+        const auto finish=[&](AiTreeResult result) {
+            recordAiTrace(trace,{AiTraceKind::TreeExit,id,result.intent,
+                static_cast<std::uint32_t>(result.status),facts,0});
+            return result;
+        };
+        if (budget == 0) return finish({AiTreeStatus::BudgetExceeded, 0});
         --budget;
         const auto& n = nodes[id];
         if (n.kind == AiNodeKind::Condition)
-            return {n.condition.matches(facts) ? AiTreeStatus::Success : AiTreeStatus::Failure, 0};
+            return finish({n.condition.matches(facts) ? AiTreeStatus::Success : AiTreeStatus::Failure, 0});
         if (n.kind == AiNodeKind::Intent) {
             const auto status = readIntent(n.intent);
-            if (status == AiTreeStatus::Running) return {status, n.intent};
+            if (status == AiTreeStatus::Running) return finish({status, n.intent});
             if (status == AiTreeStatus::Success || status == AiTreeStatus::Failure)
-                return {status, 0};
-            return {};
+                return finish({status, 0});
+            return finish({});
         }
         const auto pass = n.kind == AiNodeKind::Sequence ? AiTreeStatus::Success : AiTreeStatus::Failure;
         for (std::size_t i = n.first; i < std::size_t(n.first)+n.count; ++i) {
             const auto r = self(self, edges[i]);
-            if (r.status != pass) return r;
+            if (r.status != pass) return finish(r);
         }
-        return {pass, 0};
+        return finish({pass, 0});
     };
     return visit(visit, 0);
 }

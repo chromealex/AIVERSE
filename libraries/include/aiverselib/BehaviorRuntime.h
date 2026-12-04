@@ -65,8 +65,8 @@ inline bool validAiDefinition(const AiPlanningDefinition& d) {
 // One pure decision, shared by every host. HTN is reactive decomposition from
 // fresh facts, not a long-lived task cursor. Active actions never issue a
 // second proposal. The command owner supplies completion/failure feedback.
-inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFacts facts,
-    AiCondition goal,std::span<const AiFeedback> feedback) {
+inline AiRuntimeDecision evaluateAiDefinitionImpl(const AiPlanningDefinition& d,AiFacts facts,
+    AiCondition goal,std::span<const AiFeedback> feedback,AiTraceBuffer* trace) {
     if (!validAiDefinition(d) || !goal.valid() || !validAiFeedback(feedback)) return {};
     if (d.kind==AiPlannerKind::Tree) {
         const auto result=evaluateAiTree(d.nodes,d.edges,facts,d.workBudget,[&](auto id){
@@ -80,7 +80,7 @@ inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFa
                 return AiTreeStatus::Invalid;
             default:return AiTreeStatus::Invalid;
             }
-        });
+        },trace);
         switch(result.status) {
         case AiTreeStatus::Success:return {AiPlanStatus::Found,0,0,false};
         case AiTreeStatus::Failure:return {AiPlanStatus::Unreachable,0,0,false};
@@ -97,8 +97,8 @@ inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFa
         }
     }
     const auto plan=d.kind==AiPlannerKind::Goap?
-        planActions(facts,goal,d.actions,d.stateBudget,d.workBudget):
-        planHierarchical(facts,d.root,d.actions,d.methods,d.workBudget);
+        planActions(facts,goal,d.actions,d.stateBudget,d.workBudget,trace):
+        planHierarchical(facts,d.root,d.actions,d.methods,d.workBudget,trace);
     if (plan.status!=AiPlanStatus::Found || plan.actions.empty())
         return {plan.status,0,0,false};
     const auto action=plan.actions.front();
@@ -107,6 +107,15 @@ inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFa
     if (aiFeedback(feedback,action)==AiActionFeedback::Failure)
         return {AiPlanStatus::Unreachable,0,0,false};
     return {AiPlanStatus::Found,action,plan.cost,false};
+}
+
+inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFacts facts,
+    AiCondition goal,std::span<const AiFeedback> feedback,AiTraceBuffer* trace=nullptr) {
+    recordAiTrace(trace,{AiTraceKind::Definition,d.id,static_cast<std::uint32_t>(d.kind),0,facts,0});
+    const auto result=evaluateAiDefinitionImpl(d,facts,goal,feedback,trace);
+    recordAiTrace(trace,{AiTraceKind::Decision,d.id,result.action,
+        static_cast<std::uint32_t>(result.status),facts,result.cost});
+    return result;
 }
 
 struct AiVisitCursor {std::uint64_t last{};bool initialized{};};
