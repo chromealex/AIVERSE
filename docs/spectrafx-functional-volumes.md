@@ -404,3 +404,36 @@ Two 96x120 A/B stills at t=2.1, yaw .3, side-lit mode, and another view at
 yaw 1.65; six 80x100 animation frames. Actual CPU Field::march, not native
 GPU or hybrid capture. Smoke darker but image remains stylized. Full native
 build/CTest, MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN.
+
+## Stage 3K — bounded bifurcating reaction sheets (partial)
+
+Generic PartShape::BranchSheet extends the existing finite-thickness sheet
+support. A single time-dependent vertical stretch (0.83..1) is shared by
+both branches; normalized lateral displacement increases above h=.28 and
+is bounded by .48. Above the fork the two shifted sheets share seed,
+folds and timing. Their union takes max rather than summing overlapping
+support. Optional neck visibility attenuation modulates the secondary
+branch. Tier zero evaluates only the primary; existing other shapes
+unchanged. This is a procedural bifurcation, not a graph of physically
+connected surfaces, a topology solver or persistent fragment simulation.
+The CPU and shared Metal/GLSL source use corresponding formulas; no
+new GPU record fields or extra renderer. Packing uses existing sheet lanes
+and conservative circumscribed disk + .48 horizontal bound. Preset remains
+20 parts, of which eight are branching sheets. Heights and gains also
+changed, so the visual comparison is not an isolated branching A/B.
+
+Local exact Git hashes matched for Sheet, Field and fire preset.
+Standalone C++ preview g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror
+against the existing minimal dependency subset. Independent -O2 probe:
+6787368 samples over three yaws, three twists, two warp values and four
+tiers; 59114 occupied, 36529 tier-dependent above fork height. Finite
+bounded support, stem equivalence with same stretch, valid 20-part preset,
+ground mask and atomic invalid edit PASS. Native fixture adds packed shape,
+twist and bounds assertions; not executed. Prior and new 128x160 stills
+at t=2.1/yaw .3, side yaw 1.65, eight 96x120 frames t=1.7+i*.1.
+Actual Field::march with same side lighting and exposure. Flame remains
+ribbon-like. Native shader compilation, full CMake/CTest, GPU execution,
+camera-driven microdetail, Studio, GLES and A05s NOT RUN or not implemented.
+No main merge or publication. Next: verify native shader variants and
+sampling convergence; improve connected turbulent reaction surfaces
+and camera-adaptive detail, asset/graph/scene integration and mobile budget.
