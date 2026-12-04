@@ -4593,3 +4593,7 @@ Source a6cba760ac7ce735bfdc7e0ae71b148b5f67859a. Tiled outer ocean rings partiti
 ## 2026-12-04 • Adjacent visible range batching
 
 Source 8327e8e874b26b39cb1537b978b0cdfc859ff457. Main translucent NEREID pass coalesces consecutive surviving indexed ranges with exact state/lease compatibility; no gaps filled, no packet mutation. Stats retain source ranges and additionally report encoded draw/triangle counts; debug IDs bypass batching. Isolated copied header C++20 ASan/UBSan: 100000 randomized interval comparisons (41822 valid), five fixed interval and 12 state/lease checks PASS; copied Python A/B validator PASS. Native engine build, CTest, full script, GPU image parity and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-range-batching-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Experimental mobile screen-space wave LOD
+
+Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit AIVERSE_NEREID_WAVE_LOD=1 requests GLES low-shadow ring-wave filtering, default unchanged. Shared legacy GLSL expansion and MSL verified byte-identical; numerical sweep of 10001 footprint values and 21 isolated GLSL gradient readback comparisons on actual Mesa EGL/llvmpipe passed. Near/unmarked exact; distant marked changes expected. Full production lit shader, physical device, performance and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-wave-lod-2026-12-04.md). Roadmap stays in progress.

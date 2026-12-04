@@ -44,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
@@ -60,7 +60,9 @@
         "engine/render/CameraModelSnapshot.h",
         "engine/world/nereid/NereidWaterSurfaceMesh.h",
         "tests/ecs_nereid_ocean_lod_test.cpp",
-        "engine/render/NereidRangeBatch.h"
+        "engine/render/NereidRangeBatch.h",
+        "tests/render/nereid_gles_parity.cpp",
+        "tests/render/sun_shadow_slope_glsl_test.cpp"
       ]
     },
     "architecture": {
@@ -118,14 +120,15 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Experiment: opt-in GLES ring-water wave filtering by screen-space footprint and distance; full shader stays default. Require near parity and visual/performance evaluation on device.",
+      "note": "Isolated GLES gradient filtering verified on software renderer; physical-device timing and final-scene visual quality pending. Default stays full quality.",
       "evidence": [
+        "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Historical Adreno 610 acceptance predates culling, sectorization and batching. Native GPU parity pending.",
+      "note": "Historical Adreno 610 acceptance predates culling, sectorization, batching and wave LOD. Isolated llvmpipe gradient verified; real native/mobile pipeline validation pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "tests/render/nereid_gles_parity.cpp"
@@ -150,17 +153,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Copied helper C++20 ASan/UBSan harness passed 100000 randomized interval checks and fixed state cases; copied Python validator passed. Full repository compile, CTest, GPU A/B and Mac gate not run.",
+      "note": "Remote macro expansion comparison, 10001-value numeric sweep and copied GLSL gradient compile/link plus 21 software EGL readbacks passed. Full-lit fixture, native build, CTest and integrated gates not run.",
       "evidence": [
-        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
+        "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Separate stage handoff records source, executed isolated checks and pending native validation.",
+      "note": "Separate stage handoff records source, actual isolated verification, limitations and required native checks.",
       "evidence": [
-        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
+        "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
