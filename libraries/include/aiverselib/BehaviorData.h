@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorRuntime.h>
 #include <aiverselib/BehaviorAdaptive.h>
+#include <aiverselib/BehaviorContext.h>
 #include "engine/data/Json.h"
 #include <charconv>
 #include <initializer_list>
@@ -235,6 +236,56 @@ inline std::vector<AiTrainingSample> readAiDataset(const Json& j,const AiFrozenP
     std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     if (std::adjacent_find(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id==b.id;})!=out.end())
         fail(p+".samples","duplicate sample ID");
+    return out;
+}
+
+inline Json writeAiDataset(std::span<const AiTrainingSample> samples,const AiFrozenPolicy& model) {
+    using namespace ai_data;
+    if (samples.empty() || samples.size()>4096 || !validFrozenPolicy(model))
+        fail("dataset","invalid training set or reference model");
+    auto sorted=std::vector<AiTrainingSample>(samples.begin(),samples.end());
+    std::sort(sorted.begin(),sorted.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    auto rows=Json::array();
+    std::uint64_t previous=0;
+    for (const auto& s:sorted) {
+        if (s.id<=previous || !validFeatures(s.features) ||
+            std::none_of(model.actions.begin(),model.actions.end(),[&](const auto& a){return a.id==s.demonstrated;}))
+            fail("dataset.samples","invalid or duplicate sample");
+        previous=s.id;
+        auto row=Json::object();row.set("id",Json::string(std::to_string(s.id)));
+        row.set("features",vector8Json(s.features));row.set("action",number(s.demonstrated));
+        rows.push(std::move(row));
+    }
+    auto out=Json::object();out.set("schema",number(1));out.set("samples",std::move(rows));return out;
+}
+inline AiDirectorConfig readAiDirectorConfig(const Json& j) {
+    using namespace ai_data;
+    const std::string p="director";
+    keys(j,p,{"schema","minimum","maximum","target","deadband","slew","restAt","challengeAt","interval","cooldown"});
+    version(j,p);AiDirectorConfig out;
+    const auto read=[&](const char* key,std::int32_t& v){
+        if (j.has(key)) v=integer(j[key],std::int32_t{0},std::int32_t{1000},p+"."+key);
+    };
+    read("minimum",out.minimum);read("maximum",out.maximum);read("target",out.target);
+    read("deadband",out.deadband);read("slew",out.slew);read("restAt",out.restAt);read("challengeAt",out.challengeAt);
+    if (j.has("interval")) out.interval=field(j,p,"interval");
+    if (j.has("cooldown")) out.cooldown=field(j,p,"cooldown");
+    if (!validDirectorConfig(out)) fail(p,"invalid thresholds or interval");
+    return out;
+}
+inline AiQueryConfig readAiQueryConfig(const Json& j) {
+    using namespace ai_data;
+    const std::string p="environment";
+    keys(j,p,{"schema","requiredTags","excludedTags","maxPathCost","maxExposure","pathWeight","exposureWeight","utilityWeight"});
+    version(j,p);AiQueryConfig out;
+    if (j.has("requiredTags")) out.requiredTags=mask(j["requiredTags"],p+".requiredTags");
+    if (j.has("excludedTags")) out.excludedTags=mask(j["excludedTags"],p+".excludedTags");
+    const auto read=[&](const char* key,std::int32_t& v){
+        if (j.has(key)) v=integer(j[key],std::int32_t{0},std::int32_t{1000000},p+"."+key);
+    };
+    read("maxPathCost",out.maxPathCost);read("maxExposure",out.maxExposure);
+    read("pathWeight",out.pathWeight);read("exposureWeight",out.exposureWeight);read("utilityWeight",out.utilityWeight);
+    if (rankEnvironment({},out,1,1).status!=AiQueryStatus::Complete) fail(p,"invalid query policy");
     return out;
 }
 
