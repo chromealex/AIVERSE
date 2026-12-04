@@ -669,8 +669,11 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 const auto delta=sub(uv,center);
                 const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
                 const auto arch=sub(y,mul(mul(x,x),c(1.8f)));
-                const auto shade=mix(c(.28f),c(1),smooth(-.081f,.023f,arch));
-                color=mul(color,mix(c(1),shade,c(value("eyes.lidShadow"))));
+                const auto shade=mix(c(.17f),c(1),smooth(-.076f,.037f,arch));
+                // Fade the exposed sclera into the socket around both canthi.
+                // The margin starts outside the iris and follows its edited size.
+                const auto corners=mix(c(1),c(.47f),smooth(ir*1.06f,ir*1.95f,radius));
+                color=mul(color,mix(c(1),mul(shade,corners),c(value("eyes.lidShadow"))));
             }
         }
         m.roughness=rough;

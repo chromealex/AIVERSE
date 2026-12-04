@@ -714,9 +714,10 @@ void main() {
         if (m_eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
             float footprint = max(length(dFdx(n)), length(dFdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
 #if AIVERSE_Q >= 1
@@ -733,7 +734,8 @@ void main() {
                     float cone=smoothstep(l_spot[i].w,l_col[i].w,dot(-eyeL,l_spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=l_col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -749,14 +751,13 @@ void main() {
                 vec2 ed = (v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
                 vec3 Lk; vec3 Ck = keyLight(v_wpos, on, Lk);
                 vec2 ls = vec2(dot(L, ot), dot(L, ob)), lk = vec2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0, 0.75, eyeR) * smoothstep(0.15, 0.4, eyeR);
+                float iris = (1.0 - smoothstep(0.75, 1.0, eyeR)) * smoothstep(0.15, 0.4, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0, 1.0) * max(dot(on, L), 0.0) +
                            Ck * clamp(-dot(lk, ed), 0.0, 1.0) * max(dot(on, Lk), 0.0)) * iris * 1.4;
             }
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) { // hair: Marschner R / TRT / TT lobes + Kajiya-Kay diffuse along the strand
         vec3 strandT = normalize(v_tan.xyz);
@@ -1589,9 +1590,10 @@ inline const char* kModelMSLPart2 =
         if (m.eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
             float footprint = max(length(dfdx(n)), length(dfdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
 #if AIVERSE_Q >= 1
@@ -1608,7 +1610,8 @@ inline const char* kModelMSLPart2 =
                     float cone=smoothstep(lu.spot[i].w,lu.col[i].w,dot(-eyeL,lu.spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=lu.col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -1623,14 +1626,13 @@ inline const char* kModelMSLPart2 =
                 float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
                 float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, on, Lk);
                 float2 ls = float2(dot(L, ot), dot(L, ob)), lk = float2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0f, 0.75f, eyeR) * smoothstep(0.15f, 0.4f, eyeR);
+                float iris = (1.0f - smoothstep(0.75f, 1.0f, eyeR)) * smoothstep(0.15f, 0.4f, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0f, 1.0f) * max(dot(on, L), 0.0f) +
                            Ck * clamp(-dot(lk, ed), 0.0f, 1.0f) * max(dot(on, Lk), 0.0f)) * iris * 1.4f;
             }
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) {   // hair: same lobes as GLSL
         float3 strandT = normalize(in.tan.xyz);

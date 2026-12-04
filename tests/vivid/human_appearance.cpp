@@ -167,6 +167,8 @@ void test() {
         const auto shaded=pixels(eyes);
         const auto upper=4*(40*64+18),lower=4*(49*64+18);
         expect(shaded.at(upper)<iris.at(upper) && shaded.at(lower)==iris.at(lower),"Eye shadow orientation");
+        const auto corner=4*(45*64+31);
+        expect(shaded.at(corner)<iris.at(corner),"Missing eye socket falloff");
         eyes.values.erase("eyes.lidShadow");
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
@@ -1212,6 +1214,10 @@ void test() {
         const std::string glsl=render::shaders::kModelFS;
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
+            expect(shader.find("1.0 / filmPower + footprint * footprint * 0.25")!=std::string::npos &&
+                   shader.find("glint + coatDs) * coatFresnel")!=std::string::npos &&
+                   shader.find("ds * max(coatFresnel")==std::string::npos,
+                   "Wet eye lobe must filter coverage and count finite lights once");
             expect(shader.find("coatFresnel")!=std::string::npos &&
                    shader.find("vividHair(")!=std::string::npos &&       // R / TRT / TT strand lobes
                    shader.find("vividHairDiffuse(")!=std::string::npos,

@@ -10,11 +10,13 @@
   "summaryEn": "Adjust iris colour, pupil size and wetness on library portraits.",
   "body": [
     "Выберите текстурированную голову и откройте «Глаза». На новом актёре включите анимацию лица, чтобы увидеть короткие движения взгляда.",
-    "В Virtual Patient можно перенести внешность из VIVID вместе со смесью двух голов."
+    "В Virtual Patient можно перенести внешность из VIVID вместе со смесью двух голов.",
+    "Поверните лицо на 45° и смените нейтральное освещение на контрастное. Блик следует форме роговицы, а у уголков глаз белок темнеет."
   ],
   "bodyEn": [
     "Pick a textured head and open Eyes. Enable facial idle on an updated actor to see brief shifts of gaze.",
-    "Virtual Patient can now import the current VIVID appearance including blended identities."
+    "Virtual Patient can now import the current VIVID appearance including blended identities.",
+    "Turn the face 45° and switch from neutral to dramatic light. Highlights follow the corneal surface and the sclera darkens near the corners."
   ],
   "verified": "Проверили оба архива и сохранение настроек в Studio на Metal.",
   "verifiedEn": "Checked both archives and saved looks in Studio on Metal.",

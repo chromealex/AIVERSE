@@ -59,6 +59,28 @@ int main(){try{
    check(std::abs(v[0].uv.x-v[2].uv.x)<1e-5f && std::abs(v[0].uv.y-v[2].uv.y)<1e-5f &&
          v[1].uv.x==.93f && v[1].uv.y==.93f,"paired iris or cornea UV");
   }
+  {
+   auto eye=m;
+   auto& part=eye.meshes[0].primitives[0];
+   eye.meshes[0].name="VividHead";eye.materials[0].name="Eyes";part.material=0;
+   part.firstIndex=0;part.indexCount=3;eye.indices={0,1,2};
+   auto& v=eye.vertices;
+   for(int i=0;i<3;++i){
+    v[i].pos={.02f+.02f*(i==1),.02f*(i==2),.02f};
+    v[i].uv={.935f,.932f};v[i].nrm={.6f,0,.8f};v[i].tangent={1,0,0,1};
+   }
+   v[3].pos={.025f,.005f,.017f};v[3].uv={.32f,.703f};
+   v[3].nrm={-.6f,0,.8f};v[3].tangent={.8f,0,.6f,-1};
+   v[4]=v[3];v[4].pos.z=.023f;
+   v[5]=v[3];v[5].uv={.5f,.703f};
+   auto selected=saved;selected.meshes={"VividHead"};
+   vivid::applyHumanFaceShape(eye,selected);
+   const auto& p=eye.vertices[3];
+   check(std::abs(p.nrm.x-.6f)<1e-5f && p.tangent.w==-1 &&
+         std::abs(p.tangent.x*p.nrm.x+p.tangent.z*p.nrm.z)<1e-5f,"Corneal projection or tangent frame");
+   check(eye.vertices[4].nrm.x<0 && eye.vertices[5].nrm.x<0 &&
+         std::abs(p.pos.z-.017f)<1e-6f,"Cornea moved geometry or changed unrelated surface");
+  }
   const auto before=m.vertices.front().pos;
   vivid::applyHumanFaceShape(m,saved);
   auto delta=m.vertices.front().pos-before;

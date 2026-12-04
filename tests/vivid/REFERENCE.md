@@ -47,3 +47,7 @@ includes capture buffers. The smile commands run on the web clock, so compare
 their visible onset and return before comparing frame indices between runs.
 
 Pass `--blink` instead of `--sequence` to record a single 120-frame idle burst per actor immediately after the paused portrait setup. This keeps the first blink near 1.7 seconds within the capture window at normal playback speed. Inspect both lids in the actual frames. The animation phase can advance during asset loading, so a successful capture alone does not guarantee closure.
+
+## Eye reflections
+
+Pass `--eyes` as the third argument for 18 unretouched native PNGs. The harness pauses the three actors in relaxed pose, sets normalized camera distance 0.32, then captures 0°, 45° and 90° under neutral and dramatic light. Compare the position and width of the highlights against the pupil, the sclera near each corner and the silhouette of the near lid. Use `--blink` separately at portrait distance to inspect temporal behaviour. Compare matching cameras and light settings. A still comparison cannot establish contact through an entire blink.

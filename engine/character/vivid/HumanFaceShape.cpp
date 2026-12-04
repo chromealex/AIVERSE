@@ -115,6 +115,51 @@ Json HumanLookPreset::result(const std::string& name) const {
     return out;
 }
 namespace {
+// The generated eye has a recessed iris and a clear, alpha-masked outer
+// shell. Project the shell's smooth normal onto the visible iris along the
+// local optical axis. Both layers are rigidly attached to the same eye joint.
+void projectCornea(const Model& model,const Primitive& part,std::vector<ModelVertex>& vertices) {
+ if(size_t(part.firstIndex)+part.indexCount>model.indices.size())return;
+ const auto begin=size_t(part.firstVertex),end=begin+part.vertexCount;
+ auto shell=[&](size_t i){
+  return i>=begin && i<end && vertices[i].uv.x>.9f && vertices[i].uv.y>.9f &&
+         vertices[i].nrm.z>.35f;
+ };
+ struct Triangle {size_t a,b,c;float inv;};
+ std::vector<Triangle> triangles;
+ for(size_t k=part.firstIndex;k+2<size_t(part.firstIndex)+part.indexCount;k+=3){
+  const auto a=model.indices[k],b=model.indices[k+1],c=model.indices[k+2];
+  if(!shell(a)||!shell(b)||!shell(c))continue;
+  const auto u=vertices[b].pos-vertices[a].pos,v=vertices[c].pos-vertices[a].pos;
+  const float det=u.x*v.y-u.y*v.x;
+  if(std::abs(det)>1e-12f)triangles.push_back({a,b,c,1.f/det});
+ }
+ if(triangles.empty())return;
+ for(size_t i=begin;i<end;++i){
+  auto& p=vertices[i];
+  const float x=p.uv.x-.294f,y=p.uv.y-.703f;
+  const float r=std::sqrt(x*x+y*y);
+  if(r>=.15f || p.nrm.z<=0)continue;
+  for(const auto& tri:triangles){
+   const auto& a=vertices[tri.a];const auto& b=vertices[tri.b];const auto& c=vertices[tri.c];
+   const auto u=b.pos-a.pos,v=c.pos-a.pos,q=p.pos-a.pos;
+   const float b1=(q.x*v.y-q.y*v.x)*tri.inv,b2=(u.x*q.y-u.y*q.x)*tri.inv;
+   if(b1<0 || b2<0 || b1+b2>1 || q.z>=b1*u.z+b2*v.z)continue;
+   const auto outer=normalize(a.nrm*(1-b1-b2)+b.nrm*b1+c.nrm*b2);
+   const float t=std::clamp((.15f-r)/.05f,0.f,1.f);
+   const auto normal=normalize(p.nrm+(outer-p.nrm)*(t*t*(3-2*t)));
+   const float3 axis{p.tangent.x,p.tangent.y,p.tangent.z};
+   const auto tangent=axis-normal*dot(axis,normal);
+   if(dot(tangent,tangent)>1e-12f){
+    const auto unit=normalize(tangent);
+    p.tangent={unit.x,unit.y,unit.z,p.tangent.w};
+    p.nrm=normal;
+   }
+   break;
+  }
+ }
+}
+
 void applyIdentities(Model& model,const HumanFaceShape& shape) {
  // Resolve all targets and vertex ranges before publishing a single change.
  std::set<int> levels;
@@ -173,6 +218,8 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
     t=t-vertex.nrm*dot(vertex.nrm,t);
     if(dot(t,t)>1e-12f){t=normalize(t);vertex.tangent={t.x,t.y,t.z,vertex.tangent.w};}
    }
+   if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
+      model.materials[part.material].name=="Eyes")projectCornea(model,part,vertices);
   }
  }
  model.vertices.swap(vertices);

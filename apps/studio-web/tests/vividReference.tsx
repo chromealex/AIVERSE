@@ -5,7 +5,7 @@ import HumanCreatorPanel from '../src/panels/generated/HumanCreatorPanel';
 import {headRecipe} from '../src/panels/headLibrary';
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false,sequence=false,blink=false){
+export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false,sequence=false,blink=false,eyes=false){
   const snapshot=await invoke('studio.snapshot',{});
   const files=(await invoke('studio.assets',{})).files;
   const actors=[
@@ -45,6 +45,18 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
     await sleep(700);
     // Match the two face camera distances using StudioScene's exponential dolly.
     if(id==='ada')await invoke('studio.viewportInput',{surface:'character',kind:'zoom',amount:Math.log(.85/.58)/.035});
+    if(eyes){
+      await invoke('studio.viewportInput',{surface:'character',kind:'zoom',amount:Math.log(.58/.32)/.035});
+      for(const angle of [0,45,90]){
+        if(angle)await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:-Math.PI/4/.007,dy:0});
+        for(const preset of ['neutral','dramatic']){
+          await invoke('studio.humanStudioLighting',{settings:{preset,rotation:0,gain:1,backdrop:true}});
+          await sleep(420);
+          await capture(id+'-eyes-'+preset+'-'+angle);
+        }
+      }
+      continue;
+    }
     if(blink){
       // Start from the paused pose before speech advances the six-second loop.
       await invoke('studio.humanPreviewAnimation',{settings:{pose:'relaxed',faceIdle:true,
