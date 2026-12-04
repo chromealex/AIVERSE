@@ -129,7 +129,7 @@ private:
             const auto prior=settings.screenQualityState?*settings.screenQualityState:functional::ScreenQualityState{};
             if(!functional::chooseScreenQuality(settings.screenQuality,pixels,detail,settings.steps,settings.shadowSteps,prior,quality))
                 return fail("Invalid screen-space volume quality");
-            if(quality.tier!=detail&&!functional::compileGpuProgram(definition,seconds,quality.tier,program))
+            if(quality.detailLevel!=float(detail)&&!functional::compileGpuProgramContinuous(definition,seconds,quality.detailLevel,program))
                 return fail("Screen-space functional program rejected");
             effective.steps=quality.steps;effective.shadowSteps=quality.shadowSteps;
         }
@@ -159,7 +159,7 @@ private:
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
-        packed[1]={float(program.detail),size.x,size.y,size.z};
+        packed[1]={program.detailLevel,size.x,size.y,size.z};
         if(gas){
             packed[2]={gas->origin.x,gas->origin.y,gas->origin.z,gas->cellSize};
             packed[3]={float(gas->dimension),hybrid.gasDensity,hybrid.gasEmission,hybrid.functionDensity};
