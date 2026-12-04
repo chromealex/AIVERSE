@@ -21,10 +21,11 @@ struct RenderSettings {
     uint32_t steps=64,shadowSteps=4;
     float maxDistance=1000,ambient=.4f,shadowDistance=30,anisotropy=.2f;
     std::vector<PointLight> pointLights;
+    float scatterFill=0; // artistic volume-light visibility remap
     bool valid()const{
         if(!steps||steps>128||shadowSteps>8||pointLights.size()>4||
            !between(maxDistance,.01f,1e5f)||!between(ambient,0,10)||
-           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f))return false;
+           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1))return false;
         for(const auto& light:pointLights)if(!light.valid())return false;
         return true;
     }
@@ -177,7 +178,7 @@ private:
            !between(f.lighting.sunIntensity,0,100))return fail("Invalid scene sun");
         u.meta={uint32_t(f.width),uint32_t(f.height),view.dimension,settings.steps};
         u.domain={view.origin.x,view.origin.y,view.origin.z,view.cellSize};
-        u.camera={d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f,settings.maxDistance,0};
+        u.camera={d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f,settings.maxDistance,settings.scatterFill};
         u.smoke={material.smokeColor.x,material.smokeColor.y,material.smokeColor.z,material.extinction};
         u.fire={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
         const auto offset=material.smokeDetailVelocity*seconds;
