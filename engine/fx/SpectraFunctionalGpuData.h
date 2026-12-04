@@ -85,7 +85,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.motion={f.taper,f.bend,f.warp,f.edgePower};
         dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
-        dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,0};
+        dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
     }
     out=p;return true;
 }
