@@ -670,8 +670,8 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     mods.shift=(f & NSEventModifierFlagShift)!=0; mods.ctrl=(f & NSEventModifierFlagControl)!=0;
     mods.alt=(f & NSEventModifierFlagOption)!=0; mods.command=(f & NSEventModifierFlagCommand)!=0;
     // WASD/QE fly only while the right button is held; arrows always move.
-    const bool flying=([NSEvent pressedMouseButtons] & (1u<<1))!=0;
-    if (key!=K::Other && [self core] && [self core]->sceneKey(key,true,mods,flying)) return;
+    const unsigned buttons=unsigned([NSEvent pressedMouseButtons])&7u;
+    if (key!=K::Other && [self core] && [self core]->sceneKey(key,true,mods,buttons)) return;
     [super keyDown:event];
 }
 - (void)scrollWheel:(NSEvent*)event {

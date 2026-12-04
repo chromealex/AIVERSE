@@ -31,6 +31,23 @@ private:
         case GDK_KEY_s: return K::S;
         case GDK_KEY_v: return K::V;
         case GDK_KEY_w: return K::W;
+        case GDK_KEY_b: return K::B;
+        case GDK_KEY_c: return K::C;
+        case GDK_KEY_g: return K::G;
+        case GDK_KEY_h: return K::H;
+        case GDK_KEY_i: return K::I;
+        case GDK_KEY_j: return K::J;
+        case GDK_KEY_k: return K::K;
+        case GDK_KEY_l: return K::L;
+        case GDK_KEY_m: return K::M;
+        case GDK_KEY_n: return K::N;
+        case GDK_KEY_o: return K::O;
+        case GDK_KEY_p: return K::P;
+        case GDK_KEY_t: return K::T;
+        case GDK_KEY_u: return K::U;
+        case GDK_KEY_x: return K::X;
+        case GDK_KEY_y: return K::Y;
+        case GDK_KEY_z: return K::Z;
         case GDK_KEY_Left: return K::Left;
         case GDK_KEY_Right: return K::Right;
         case GDK_KEY_Up: return K::Up;
@@ -88,7 +105,7 @@ private:
                     g_free(symbols);
                 }
             }
-            return key != StudioSceneKey::Other && host_.sceneKey(key, event->type == GDK_KEY_PRESS, mods, held_ == 1);
+            return key != StudioSceneKey::Other && host_.sceneKey(key, event->type == GDK_KEY_PRESS, mods, held_>=0?1u<<held_:0u);
         }
         case GDK_FOCUS_CHANGE:
             if (!event->focus_change.in) host_.setPivotSnap(false);

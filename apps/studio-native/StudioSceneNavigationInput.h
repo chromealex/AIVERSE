@@ -2,6 +2,7 @@
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
+#include "StudioNavigationProfile.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -39,7 +40,7 @@ public:
         define({"Zoom",ValueType::Axis1D});define({"FlySpeed",ValueType::Axis1D});
         define({"Move",ValueType::Axis3D});
         InputContext base{"SceneCommon"};
-        auto btn=[&](const char* n,int code){base.bind(n,{Device::MouseButton,code},{},{},false);};
+        auto btn=[&](const char* n,int code){base.bind(n,{Device::MouseButton,code},{},{},false);base.mappings.back().id=uint64_t(code+1);};
         auto key=[&](const char* n,Key code){base.bind(n,{Device::Keyboard,int(code)},{},{},false);};
         btn("Left",0);btn("Right",1);btn("Middle",2);
         key("Alt",Key::LeftAlt);key("Ctrl",Key::LeftCtrl);key("Command",Key::LeftSuper);key("Shift",Key::LeftShift);
@@ -59,7 +60,7 @@ public:
         move(Key::W,{z},fly);base.mappings.back().id=101;move(Key::S,{Modifier::negate(),z},fly);base.mappings.back().id=102;
         base.bind("Zoom",{Device::MouseWheel,1});
         // Reserve stable IDs for the fixed, non-remappable mappings too.
-        uint64_t fixed=1;for(auto& mapping:base.mappings)if(!mapping.id)mapping.id=fixed++;
+        uint64_t fixed=4;for(auto& mapping:base.mappings)if(!mapping.id)mapping.id=fixed++;
         install(std::move(base));
         InputContext webWheel{"SceneWebWheel"};
         webWheel.bind("FlySpeed",{Device::MouseWheel,1},{},{Trigger::chord("Right"),Trigger::notChord("Alt")});
@@ -87,8 +88,11 @@ public:
         }
     }
     const std::array<Key,7>& keyboardBindings()const{return keys_;}
-    bool applyKeyboardBindings(const std::array<Key,7>& keys){
+    const StudioNavigationDevices& deviceBindings()const{return devices_;}
+    bool applyKeyboardBindings(const std::array<Key,7>& keys){return applyNavigationBindings(keys,devices_);}
+    bool applyNavigationBindings(const std::array<Key,7>& keys,const StudioNavigationDevices& devices){
         using namespace scene_input;
+        if(!devices.valid())return false;
         std::set<Key> unique;
         for(auto key:keys)if(key<Key::A||key>Key::Z||!unique.insert(key).second)return false;
         // A single saved navigation profile supplies both consumers. Scene
@@ -97,9 +101,11 @@ public:
         for(size_t i=0;i<keys.size();++i)
             profile.rebindings.push_back({"SceneCommon",keyboardIds[i],{Device::Keyboard,int(keys[i]),0}});
         profile.rebindings.push_back({"SceneCommon",108,{Device::Keyboard,int(keys[6]),0}});
+        profile.rebindings.push_back({"SceneCommon",2,{Device::MouseButton,devices.lookButton(),0}});
+        profile.rebindings.push_back({"SceneCommon",3,{Device::MouseButton,devices.panButton(),0}});
         auto staged=StudioSceneNavigationInput{}.flow_;
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
-        flow_=std::move(staged);keys_=keys;cancelMotion();return true;
+        flow_=std::move(staged);keys_=keys;devices_=devices;cancelMotion();return true;
     }
     float flySpeed()const{return flySpeed_;}
     void cancelMotion(){heldMs_=0;flow_.cancelAll();}
@@ -142,6 +148,7 @@ private:
     scene_input::InputFlow flow_;
     float flySpeed_=1,heldMs_=0;
     std::array<Key,7> keys_=keyboardDefaults;
+    StudioNavigationDevices devices_{};
     void define(scene_input::InputAction a){if(!flow_.defineAction(std::move(a)))throw std::logic_error("Scene input action");}
     void install(scene_input::InputContext c){if(!flow_.registerContext(std::move(c)))throw std::logic_error("Scene input context");}
     scene_input::Value value(const char* n)const{auto* s=flow_.state(n);return s&&s->active?s->value:scene_input::Value{};}

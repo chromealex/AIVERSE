@@ -118,5 +118,29 @@ int main(){
     rejected=false;try{neutral.apply(c,{t0,drift});}catch(const std::invalid_argument&){rejected=true;}
     AIVERSE_TEST_CHECK(rejected);
     AIVERSE_TEST_CHECK(!neutral.apply(c,{tEnd}).pickSample);
+    I remapDevices;
+    StudioNavigationDevices deviceProfile;
+    deviceProfile.swapMouse=true;deviceProfile.swapSticks=true;deviceProfile.swapTriggers=true;
+    deviceProfile.padButtons={int(platform::PadButton::A),int(platform::PadButton::B),int(platform::PadButton::X)};
+    auto extended=I::navigationProfile(I::keyboardDefaults,deviceProfile);
+    AIVERSE_TEST_CHECK(remapDevices.applyNavigationProfile(extended));
+    AIVERSE_TEST_CHECK(remapDevices.deviceBindings()==deviceProfile);
+    I::Sample mouse;mouse.buttons=2;mouse.dx=20;mouse.height=400;
+    const auto remappedPan=remapDevices.apply(c,{mouse}).camera;
+    AIVERSE_TEST_CHECK(remappedPan.x!=c.x&&remappedPan.yaw==c.yaw);
+    remapDevices.cancel();mouse.buttons=4;
+    AIVERSE_TEST_CHECK(remapDevices.apply(c,{mouse}).camera.yaw!=c.yaw);
+    remapDevices.cancel();
+    I::Sample remapPad;remapPad.seconds=.1;remapPad.pad=I::Pad{};remapPad.pad->connected=true;
+    AIVERSE_TEST_CHECK(remapDevices.apply(c,{remapPad}).camera==c);
+    remapPad.pad->axes[3]=-1;AIVERSE_TEST_CHECK(remapDevices.apply(c,{remapPad}).camera.z<c.z);
+    remapPad.pad->axes[3]=0;remapPad.pad->buttons[2]=1;AIVERSE_TEST_CHECK(remapDevices.apply(c,{remapPad}).focus);
+    auto partial=I::keyboardProfile(I::keyboardDefaults);partial.rebindings.push_back({"PreviewControls",5,{pi::Device::MouseButton,2,0}});
+    AIVERSE_TEST_CHECK(!remapDevices.applyNavigationProfile(partial));
+    AIVERSE_TEST_CHECK(remapDevices.deviceBindings()==deviceProfile);
+    auto duplicate=deviceProfile;duplicate.padButtons[0]=duplicate.padButtons[1];
+    AIVERSE_TEST_CHECK(!remapDevices.applyNavigationProfile(I::navigationProfile(I::keyboardDefaults,duplicate)));
+    AIVERSE_TEST_CHECK(remapDevices.applyNavigationProfile({}));
+    AIVERSE_TEST_CHECK(remapDevices.deviceBindings()==StudioNavigationDevices{});
     std::cout<<"Preview InputFlow PASS\n";
 }

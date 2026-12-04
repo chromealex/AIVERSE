@@ -1447,7 +1447,7 @@ private:
             default: break;
             }
             const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            if (key != K::Other && core_->sceneKey(key, down, mods(), GetKeyState(VK_RBUTTON) < 0)) return 0;
+            if (key != K::Other && core_->sceneKey(key, down, mods(), (GetKeyState(VK_LBUTTON)<0?1u:0u)|(GetKeyState(VK_RBUTTON)<0?2u:0u)|(GetKeyState(VK_MBUTTON)<0?4u:0u))) return 0;
             return -1;
         }
         default: return -1;

@@ -77,10 +77,10 @@ bool loadPreviewInputProfile(StudioPreviewInput& input){
         const auto size=fs::file_size(path,ec);
         if(ec||size>64*1024)return false;
         StudioPreviewInput::Profile profile;
-        return platform::enhanced_config::loadProfileFile(path,profile)&&input.applyKeyboardProfile(profile);
+        return platform::enhanced_config::loadProfileFile(path,profile)&&input.applyNavigationProfile(profile);
     }catch(const std::exception&){return false;}
 }
-Json navigationInputSettings(const std::array<platform::Key,7>& keys,bool invalid=false){
+Json navigationInputSettings(const std::array<platform::Key,7>& keys,const StudioNavigationDevices& devices,bool invalid=false){
     Json result=Json::object(),bindings=Json::array();
     for(size_t i=0;i<keys.size();++i){
         Json row=Json::object();
@@ -91,9 +91,15 @@ Json navigationInputSettings(const std::array<platform::Key,7>& keys,bool invali
     }
     result.set("bindings",std::move(bindings));
     result.set("invalidProfile",Json::fromBool(invalid));
+    Json dev=Json::object(),buttons=Json::array();
+    dev.set("swapMouse",Json::fromBool(devices.swapMouse));
+    dev.set("swapSticks",Json::fromBool(devices.swapSticks));
+    dev.set("swapTriggers",Json::fromBool(devices.swapTriggers));
+    for(int button:devices.padButtons)buttons.push(Json::number(int64_t(button)));
+    dev.set("padButtons",std::move(buttons));result.set("devices",std::move(dev));
     return result;
 }
-Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){return navigationInputSettings(input.keyboardBindings(),invalid);}
+Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){return navigationInputSettings(input.keyboardBindings(),input.deviceBindings(),invalid);}
 void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
@@ -158,7 +164,7 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
     // Snapshot the shared local navigation profile for this Studio process.
     StudioPreviewInput navigationDefaults;
     if(!loadPreviewInputProfile(navigationDefaults))platform_.log("Invalid Studio navigation profile; using defaults");
-    if(!sceneNavigation_.applyKeyboardBindings(navigationDefaults.keyboardBindings()))
+    if(!sceneNavigation_.applyNavigationBindings(navigationDefaults.keyboardBindings(),navigationDefaults.deviceBindings()))
         throw std::logic_error("Invalid Scene navigation defaults");
     // The project opens asynchronously after the UI loads (splash and progress).
     session_ = std::make_unique<StudioSession>(engineRoot, std::string());
@@ -3948,7 +3954,8 @@ void StudioHost::sceneWheel(double amount) {
     if(!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
-bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld) {
+bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons) {
+    const bool rightHeld=(buttons&(1u<<sceneNavigation_.deviceBindings().lookButton()))!=0;
     using K = StudioSceneKey;
     if (!down) {
         if (key == K::V) { setPivotSnap(false); return true; }
@@ -4010,7 +4017,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
     }
     if(physical!=PK::Unknown){
         StudioSceneNavigationInput::Sample sample;
-        sample.keys[size_t(physical)]=true;sample.buttons=rightHeld?2u:0u;
+        sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
         sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;sample.step=1;
         if(applySceneNavigation(sample))return true;
     }
@@ -4829,7 +4836,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         return true;
     };
     if(method=="studio.sceneInput.get")return answer([&]{
-        return navigationInputSettings(sceneNavigation_.keyboardBindings());
+        return navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
     });
     if(method=="studio.previewInput.get")return answer([&]{
         StudioPreviewInput input;
@@ -4850,9 +4857,27 @@ bool StudioHost::handleHostMethod(const Json& req) {
                 throw std::invalid_argument("Preview keys must be A-Z");
             selected[i]=platform::Key(int(platform::Key::A)+name[0]-'A');
         }
-        const auto profile=StudioPreviewInput::keyboardProfile(selected);
-        if(!input.applyKeyboardProfile(profile))
-            throw std::invalid_argument("Preview keys must be distinct");
+        // Old clients sending keyboard only preserve existing device settings.
+        if(!loadPreviewInputProfile(input))platform_.log("Repairing invalid Studio navigation profile");
+        auto devices=input.deviceBindings();
+        if(params.has("devices")){
+            const auto& dev=params["devices"];
+            if(!dev.isObject())throw std::invalid_argument("Invalid navigation devices");
+            for(const auto* name:{"swapMouse","swapSticks","swapTriggers"})
+                if(dev[name].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid navigation device swap");
+            devices.swapMouse=dev.getBool("swapMouse");devices.swapSticks=dev.getBool("swapSticks");devices.swapTriggers=dev.getBool("swapTriggers");
+            const auto& buttons=dev["padButtons"];
+            if(!buttons.isArray()||buttons.size()!=devices.padButtons.size())throw std::invalid_argument("Expected three pad buttons");
+            for(size_t i=0;i<devices.padButtons.size();++i){
+                const double b=buttons[i].toDouble();
+                if(!buttons[i].isNumber()||!std::isfinite(b)||std::floor(b)!=b||b<0||b>=int(platform::PadButton::Count))
+                    throw std::invalid_argument("Invalid pad button");
+                devices.padButtons[i]=int(b);
+            }
+        }
+        const auto profile=StudioPreviewInput::navigationProfile(selected,devices);
+        if(!devices.valid()||!input.applyNavigationProfile(profile))
+            throw std::invalid_argument("Navigation keys and pad buttons must be distinct, and axis pairs compatible");
         if(!platform::enhanced_config::saveProfileFile(previewInputProfilePath(),profile))
             throw std::runtime_error("Could not save Studio preview input profile");
         // Apply to reopened previews and on next Studio process startup.
@@ -6210,6 +6235,7 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
             // profile (another window may have changed it since opening).
             const auto settings=previewInputSettings(requirePreviewBinding(owner,id).input);
             result.set("bindings",settings["bindings"]);
+            result.set("devices",settings["devices"]);
         }else{
             const auto id=readPreviewId(p,"session");
             const auto owner=previewWebOwners_.require(sender,id);

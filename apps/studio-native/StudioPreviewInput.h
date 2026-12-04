@@ -1,5 +1,6 @@
 #pragma once
 #include "StudioPreviewSessions.h"
+#include "StudioNavigationProfile.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
@@ -128,8 +129,7 @@ public:
     }
     StudioPreviewInput(StudioPreviewInput&&)=default;
     StudioPreviewInput& operator=(StudioPreviewInput&&)=delete;
-    // Only letter-key bindings are exposed until additional device adapters
-    // are supported. Stable IDs are persisted in the canonical InputFlow profile.
+    // Stable keyboard and device IDs are persisted in the canonical InputFlow profile.
     std::array<Key,7> keyboardBindings()const{
         auto keys=keyboardDefaults;
         const auto* context=flow_->context("PreviewControls");
@@ -144,24 +144,34 @@ public:
             if(keys[i]!=keyboardDefaults[i])p.rebindings.push_back({"PreviewControls",keyboardIds[i],{pi::Device::Keyboard,int(keys[i]),0}});
         return p;
     }
+    const StudioNavigationDevices& deviceBindings()const{return devices_;}
+    static Profile navigationProfile(const std::array<Key,7>& keys,const StudioNavigationDevices& devices){
+        auto p=keyboardProfile(keys);devices.appendProfile(p);return p;
+    }
     bool applyKeyboardProfile(const Profile& profile){
+        for(const auto& r:profile.rebindings)if(std::find(keyboardIds.begin(),keyboardIds.end(),r.mappingId)==keyboardIds.end())return false;
+        return applyNavigationProfile(profile);
+    }
+    bool applyNavigationProfile(const Profile& profile){
         using namespace pi;
         auto keys=keyboardDefaults;
-        std::set<uint64_t> seen;
+        std::set<uint64_t> seen;StudioNavigationDeviceDecoder decoder;
         for(const auto& r:profile.rebindings){
+            if(r.context!="PreviewControls"||!seen.insert(r.mappingId).second)return false;
             const auto at=std::find(keyboardIds.begin(),keyboardIds.end(),r.mappingId);
-            if(r.context!="PreviewControls"||at==keyboardIds.end()||!seen.insert(r.mappingId).second||
-               r.control.device!=Device::Keyboard||r.control.deviceIndex!=0||
+            if(at==keyboardIds.end()){if(!decoder.add(r))return false;continue;}
+            if(r.control.device!=Device::Keyboard||r.control.deviceIndex!=0||
                r.control.code<int(Key::A)||r.control.code>int(Key::Z))return false;
             keys[size_t(at-keyboardIds.begin())]=Key(r.control.code);
         }
+        if(!decoder.finish())return false;
         std::set<Key> unique;
         for(auto key:keys)if(!unique.insert(key).second)return false;
         // Apply against defaults, not the previous profile; removed overrides
         // restore their default keys. Validate/commit as a complete transaction.
         InputFlow staged=*StudioPreviewInput{}.flow_;
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
-        *flow_=std::move(staged);cancel();return true;
+        *flow_=std::move(staged);devices_=decoder.devices;cancel();return true;
     }
     void cancelSelection(){selectArmed_=false;touchArmed_=false;}
     void cancel(){
@@ -265,6 +275,7 @@ public:
 private:
     // The adapter stores a reference. Heap-stable ownership keeps it valid
     // when the session binding is moved into the host map.
+    StudioNavigationDevices devices_{};
     std::unique_ptr<pi::InputFlow> flow_;
     platform::InputFlowAdapter adapter_;
     std::set<int64_t> contacts_;

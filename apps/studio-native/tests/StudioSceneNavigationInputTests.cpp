@@ -49,5 +49,15 @@ int main(){
     AIVERSE_TEST_CHECK(remapped.keyboardBindings()[0]==I::Key::I);
     AIVERSE_TEST_CHECK(remapped.applyKeyboardBindings(I::keyboardDefaults));
     AIVERSE_TEST_CHECK(remapped.keyboardBindings()==I::keyboardDefaults);
+    StudioNavigationDevices devices;devices.swapMouse=true;
+    AIVERSE_TEST_CHECK(remapped.applyNavigationBindings(I::keyboardDefaults,devices));
+    s={};s.buttons=2;s.dx=20;
+    AIVERSE_TEST_CHECK(remapped.resolve(s).pan.x==20&&!remapped.resolve(s).look.actuated());
+    s.buttons=4;AIVERSE_TEST_CHECK(remapped.resolve(s).look.x==20);
+    s={};s.buttons=4;s.step=1;s.keys[size_t(I::Key::W)]=true;
+    AIVERSE_TEST_CHECK(remapped.resolve(s).move.z==1);
+    s.buttons=2;AIVERSE_TEST_CHECK(!remapped.resolve(s).handled());
+    s={};s.buttons=4;s.webWheel=true;s.wheel=-100;
+    AIVERSE_TEST_CHECK(remapped.resolve(s).speedChanged);
     std::cout<<"Scene navigation InputFlow PASS\n";
 }

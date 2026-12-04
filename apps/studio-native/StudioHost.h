@@ -209,7 +209,7 @@ public:
     void sceneWheel(double amount);
     void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).
-    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld);
+    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons);
 
     // Game view.
     void gameEvent(const platform::Event& event);
