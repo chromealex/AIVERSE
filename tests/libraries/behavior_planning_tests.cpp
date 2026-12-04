@@ -1,4 +1,5 @@
 #include <aiverselib/BehaviorPlanning.h>
+#include <aiverselib/BehaviorHtn.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
@@ -55,5 +56,22 @@ int main() {
     badEdges=edges;
     badEdges[3]=3;
     check(!validateAiTree(nodes,badEdges));
+    const std::array<AiMethod,3> methods{{
+        {30,100,{}, {4}},
+        {10,100,{}, {2,3}}, // invalid in the initial facts; backtrack
+        {20,100,{}, {1,101}},
+    }};
+    std::vector<AiMethod> domain(methods.begin(),methods.end());
+    domain.push_back({40,101,{}, {2,3}});
+    auto hierarchy=planHierarchical(0,100,actions,domain,128);
+    check(hierarchy.status==AiPlanStatus::Found && hierarchy.cost==3 &&
+        hierarchy.actions==plan.actions);
+    std::reverse(domain.begin(),domain.end());
+    check(planHierarchical(0,100,actions,domain,128).actions==hierarchy.actions);
+    check(planHierarchical(0,100,actions,domain,1).status==AiPlanStatus::BudgetExceeded);
+    domain.push_back({50,102,{}, {999}});
+    check(planHierarchical(0,100,actions,domain,128).status==AiPlanStatus::Invalid);
+    const std::array<AiMethod,1> recursive{{{1,100,{}, {100}}}};
+    check(planHierarchical(0,100,actions,recursive,1000).status==AiPlanStatus::BudgetExceeded);
     std::cout << "behavior planning policies passed\n";
 }
