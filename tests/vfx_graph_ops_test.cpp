@@ -400,7 +400,7 @@ int main() {
     })JSON");
 
     const auto catalog = call("graph_catalog", Json::object());
-    requireGraphTest(catalog.getBool("ok") && catalog["domains"].size()==5, "generic graph catalog missing domains");
+    requireGraphTest(catalog.getBool("ok") && catalog["domains"].size()==6, "generic graph catalog missing domains");
     requireGraphTest(call("graph_list", Json::parse(R"({"domain":"unknown"})")).has("error"), "unknown graph domain accepted");
     Json generic = Json::object();
     generic.set("domain",Json::string("spectrafx"));
