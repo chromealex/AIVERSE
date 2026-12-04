@@ -175,7 +175,8 @@
         "docs/agent-handoffs/strata-single-draw-2026-12-04.md",
         "docs/evidence/strata-single-draw-device-20261204.json",
         "docs/evidence/strata-glb-integrated-20261204.json",
-        "docs/agent-handoffs/strata-glb-validation-2026-12-04.md"
+        "docs/agent-handoffs/strata-glb-validation-2026-12-04.md",
+        "docs/evidence/roadmap-combined-20261204.json"
       ]
     },
     "handoff": {
@@ -216,6 +217,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/strata-glb-integrated-20261204.json"
+    "docs/evidence/roadmap-combined-20261204.json"
   ]
 }

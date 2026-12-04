@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "locomotion-map-contacts",
+  "owner": "locomotion",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/EditorEntityAdapter.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/editor-unification-handoff.md",
+    "docs/fps.md",
+    "docs/handoff/studio-html5/locomotion-map-contacts-2026-12-04.md",
+    "docs/nereid/HANDOFF.md",
+    "engine/actor/ActorComponents.h",
+    "engine/actor/ActorModule.cpp",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorMotor.cpp",
+    "engine/net/authority/Session.cpp",
+    "engine/net/authority/Session.h",
+    "engine/world/LocomotionMap.h",
+    "engine/world/NereidContactManifest.h",
+    "engine/world/NereidWaterManifest.h",
+    "skills/gameplay/aiverse-character-locomotion/SKILL.md",
+    "tests/fps/locomotion.inc",
+    "tests/fps/locomotion_mcp.py",
+    "tests/fps/tests.cpp",
+    "tools/mcp/audit_registry.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Shared motor receives authored ledges and NEREID water depth on the server and local predictor.",
+      "evidence": [
+        "engine/actor/ActorMotor.cpp",
+        "engine/net/authority/Session.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Immutable map contacts use the fixed ECS water sampler and static collision world. The existing character mode machine owns all transitions.",
+      "evidence": [
+        "engine/world/LocomotionMap.h",
+        "engine/world/NereidContactManifest.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "LocomotionMap::read and sample used by opt-in actor movement.",
+      "evidence": [
+        "engine/world/LocomotionMap.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The catalogued character-locomotion skill explains map setup and authoring.",
+      "evidence": [
+        "skills/gameplay/aiverse-character-locomotion/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Registry and real actor_get/actor_set validation, undo, redo and reopen passed.",
+      "evidence": [
+        "tests/fps/locomotion_mcp.py",
+        "docs/evidence/roadmap-combined-20261204.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native Studio on macOS showed the saved settings for two different boxes. Tested changes and undo.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp",
+        "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Box Collider checkbox is generated through scoped component properties. Invalid values rejected.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/roadmap-combined-20261204.json"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "COW rollback and serialized mid-grab and swimming states matched on replay. No new replicated fields.",
+      "evidence": [
+        "tests/fps/locomotion.inc",
+        "docs/evidence/roadmap-combined-20261204.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Host adapter for existing motion. No new rendering or graph type.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Queries are opt-in and reuse map compilation, at most four additional casts per airborne tick and up to 64 authored surfaces. No claim about frame rate.",
+      "evidence": [
+        "engine/world/LocomotionMap.h",
+        "docs/evidence/roadmap-combined-20261204.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Portable shared C++ with no platform-specific dependency. Checked on macOS with ASan/UBSan. Other operating systems not exercised.",
+      "evidence": [
+        "engine/world/LocomotionMap.h",
+        "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses SpatialWorld, the existing movement policy and NEREID. Both catalogs and external native consumer passed.",
+      "evidence": [
+        "engine/world/LocomotionMap.h",
+        "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Headless loopback prediction, authoritative save and restore and authored contact checks passed.",
+      "evidence": [
+        "tests/fps/locomotion.inc",
+        "docs/evidence/roadmap-combined-20261204.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Sample map box and pool in the character movement guide.",
+      "evidence": [
+        "docs/fps.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Seven targeted CTests, Studio scene contacts and MCP registry checks passed.",
+      "evidence": [
+        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation and native acceptance recorded with commit IDs, compatibility and limitations.",
+      "evidence": [
+        "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-combined-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Map data, controls, thresholds and compatibility documented.",
+      "evidence": [
+        "docs/fps.md",
+        "docs/devlog/systems.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Host adapter for existing motion. No new rendering or graph type.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-character-locomotion"
+    ],
+    "mcp_tools": [
+      "actor_get",
+      "actor_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.inspect",
+      "studio.setProperties"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/roadmap-combined-20261204.json"
+  ]
+}

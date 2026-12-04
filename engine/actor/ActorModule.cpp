@@ -1,4 +1,5 @@
 #include "ActorModule.h"
+#include "engine/world/LocomotionMap.h"
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
 #include <algorithm>
 #include <set>
@@ -341,6 +342,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         auto id=integer(b,"id",0,1,UINT32_MAX);
         if(collision_.colliders().contains(uint32_t(id))||!collision_.add({uint32_t(id),{vector(b["min"]),vector(b["max"])}}))throw JsonError("actor.collider: invalid or duplicate box");
     }
+    locomotionMap_=config_.locomotion ? world::LocomotionMap::read(map,collision_) : nullptr;
     auto buildingLoot=buildMapBuildings(map);
     const auto& spawns=map["spawns"];
     if(!spawns.isArray()||spawns.size()<sim.players().size())throw JsonError("actor.spawns: one spawn per player required");
@@ -528,7 +530,7 @@ void ActorHost::tick(Simulation& sim) {
         if(sim.tick()-a.lastInputTick>config_.inputTimeout){input.forward=input.right=0;input.buttons=0;input.action=Action::None;}
         if(config_.systems.enabled)actorSystems(sim,a,input);
         if(!a.vehicle){
-            if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit);
+            if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit,locomotionMap_.get());
             else moveActor(a,input,config_.motor,collision_,sim.dt(),config_.worldLimit);
             // Both motor and generic locomotion write CharacterBody directly.
             // Emit only an actual boundary change; the ledger is updated

@@ -7,6 +7,7 @@
     "demos/lift-cabin/build.sh",
     "demos/lift-cabin/check.cjs",
     "demos/ui-model-view/build.sh",
+    "docs/agent-handoffs/web-demo-portable-2026-12-04.md",
     "docs/agent-handoffs/web-demo-portable-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
@@ -22,94 +23,118 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Preload package IDs are relative and museum web asset lookup uses the virtual mount.",
+      "evidence": [
+        "tools/site/web_demos.py",
+        "CMakeLists.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing Emscripten builds and hash-pinned site staging reject local path markers before copying.",
+      "evidence": [
+        "tools/site/web_demos.py",
+        "site/manifest.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chrome WebGL 2 desktop and narrow viewports verified. Museum ANGLE Metal cold and repeat visits reached the hall.",
+      "evidence": [
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses the existing Python and Emscripten tools. No new client dependency.",
+      "evidence": [
+        "demos/lift-cabin/build.sh",
+        "demos/ui-model-view/build.sh"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Web packaging tests, generated site scan and interactive browser checks on three demos.",
+      "evidence": [
+        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Records the approved input hashes, migration limits and browser verification.",
+      "evidence": [
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-combined-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated roadmap and packaging handoff.",
+      "evidence": [
+        "docs/devlog/systems.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local generated artifacts verified under nested demo URLs. Release follows the integrated gate.",
+      "evidence": [
+        "site/manifest.json",
+        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
     }
   },
   "integrations": {
@@ -118,5 +143,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/roadmap-combined-20261204.json"
+  ]
 }
