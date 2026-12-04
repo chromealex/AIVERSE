@@ -1,0 +1,177 @@
+#include <aiverselib/BehaviorDecisionEcs.h>
+#include <aiverselib/BehaviorCaptureEcs.h>
+#include <aiverselib/BehaviorData.h>
+#include "tests/AlwaysCheck.h"
+#include <array>
+#include <iostream>
+#include <memory>
+
+using namespace aiverse;
+using namespace aiverse::lib;
+
+struct TestReceipt {
+    std::uint64_t id{};
+    std::uint32_t tick{},action{};
+};
+inline void io(Archive& a,TestReceipt& r){a(r.id,r.tick,r.action);}
+
+struct SharedAiHost final:GameModule {
+    std::array<Entity,2> actors{};
+    Entity model{kNullEntity};
+    std::string name() const override{return "shared-ai-channel-fixture";}
+    void setup(Simulation& sim,const Json&,const Json&) override {
+        registerAiPlanningComponents(sim);
+        registerAiEnvironmentComponents(sim);
+        registerAiAdaptiveComponents(sim);
+        registerAiSocialComponents(sim);
+        sim.registerPersistentComponent<TestReceipt>("test.ai.receipt",1);
+        installAiTrainingCapture(sim,{1,2},8);
+        auto& world=sim.world();
+        for (auto& actor:actors) actor=world.create();
+        model=world.create();
+        world.add<AiFrozenPolicyComponent>(model,AiFrozenPolicyComponent{
+            {1,{{1,{-1,0,0,0,0,0,0,0}},{2,{1,0,0,0,0,0,0,0}}}}});
+        auto source=world.create();
+        auto known=society::Person{};known.knowledge=1;
+        world.add<society::Person>(source,known);
+        society::install(sim);
+        sim.addSystem("test.observe",[agents=actors,modelEntity=model](Simulation& current){
+            auto& w=current.world();
+            for (std::size_t i=0;i<agents.size();++i) {
+                const auto actor=agents[i];
+                auto& p=w.get<AiBudgetParticipant>(actor);
+                p.sampleTick=current.tick();p.revision=std::uint64_t(current.tick()/2)+1;
+                auto& input=w.get<AiPlanningInputComponent>(actor);
+                input.sampleTick=current.tick();input.revision=p.revision;
+                w.get<AiDirectorInputComponent>(actor)={current.tick(),{900,900},true};
+                w.get<AiLearnedInputComponent>(actor)={modelEntity,
+                    {i?1000:-1000,0,0,0,0,0,0,0},current.tick(),3,true};
+            }
+        });
+        AiSharedBudgetConfig config;
+        config.tickCredits=*aiVisitCredits(config); // exactly one actor per tick
+        installAiSharedBudget(sim,"ai.shared-budget",config);
+        for (std::size_t i=0;i<actors.size();++i) {
+            const auto actor=actors[i];
+            world.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiAllChannels});
+            world.add<AiPlanningInputComponent>(actor,AiPlanningInputComponent{1,0,{1,0}});
+            world.add<AiPlanningIntentComponent>(actor);
+            world.add<AiDispatchComponent>(actor);
+            world.add<AiEnvironmentQueryComponent>(actor,AiEnvironmentQueryComponent{1,{},16});
+            world.add<AiEnvironmentResultComponent>(actor);
+            world.add<AiInfluenceQueryComponent>(actor,AiInfluenceQueryComponent{1,16,i?12u:11u});
+            world.add<AiInfluenceResultComponent>(actor);
+            AiDirectorComponent director;director.config.interval=1;director.config.cooldown=1;
+            world.add<AiDirectorComponent>(actor,director);
+            world.add<AiDirectorInputComponent>(actor);
+            world.add<AiDirectorIntentComponent>(actor);
+            world.add<AiLearnedInputComponent>(actor);
+            world.add<AiLearnedIntentComponent>(actor);
+            world.add<AiSocialQueryComponent>(actor,AiSocialQueryComponent{1,16});
+            world.add<AiSocialIntentComponent>(actor);
+            world.add<AiNegotiationQueryComponent>(actor,AiNegotiationQueryComponent{1,16});
+            world.add<AiNegotiationIntentComponent>(actor);
+            world.add<society::Person>(actor);
+            const auto contact=world.create();
+            world.add<society::Contact>(contact,society::Contact{source,actor,1000,true});
+            world.add<TestReceipt>(actor);
+        }
+        addAiPlanningSystem(sim,"ai.plan",{{1,{{1,1,{},1,0}},16,128}},128);
+        addAiEnvironmentSystem(sim,"ai.environment",
+            [](const World&,Entity,const AiEnvironmentQueryComponent&,std::uint32_t)
+                ->std::optional<std::vector<AiQueryCandidate>> {
+                return std::vector<AiQueryCandidate>{{77,0,1,0,10,true}};
+            });
+        addAiInfluenceSystem(sim,"ai.influence",
+            [](const World&,Entity,const AiInfluenceQueryComponent&,std::uint32_t)
+                ->std::optional<AiInfluenceSample> {
+                return AiInfluenceSample{{{1,100,10}},{{1,11,0}}};
+            });
+        addAiDirectorSystem(sim,"ai.director");
+        addAiLearnedSystem(sim,"ai.learned");
+        addAiSocialSystem(sim,"ai.social",
+            [](const World&,Entity,const AiSocialQueryComponent&,std::uint32_t)
+                ->std::optional<std::vector<AiSocialOption>> {
+                return std::vector<AiSocialOption>{{7,1,1000,0,10,true}};
+            });
+        addAiNegotiationSystem(sim,"ai.negotiation",
+            [](const World&,Entity,const AiNegotiationQueryComponent&,std::uint32_t)
+                ->std::optional<AiNegotiationSample> {
+                return AiNegotiationSample{{{1,0},{2,0}},{{UINT64_MAX,{{1,5},{2,5}}}}};
+            });
+        sim.addSystem("test.authoritative-command",[agents=actors](Simulation& current){
+            auto& w=current.world();const World& read=w;
+            const auto tick=current.tick();
+            const auto* budget=read.resourceConst<AiSharedBudget>();
+            AIVERSE_TEST_CHECK(budget && budget->grants.size()==1 &&
+                budget->reservedCredits==9121 && budget->grants[0].value.used==aiAllChannels);
+            const auto actor=Entity::fromPacked(budget->grants[0].value.entity);
+            const auto other=agents[(tick+1)%2];
+            AIVERSE_TEST_CHECK(actor==agents[tick%2]);
+            const auto* eqs=currentAiEnvironment(current,actor);
+            AIVERSE_TEST_CHECK(eqs && eqs->best==77 && !currentAiEnvironment(current,other));
+            const auto* field=currentAiInfluence(current,actor);
+            if (actor==agents[0]) {AIVERSE_TEST_CHECK(field && field->value==100);}
+            else {AIVERSE_TEST_CHECK(!field);}
+            const auto* proposal=read.tryGetConst<AiNegotiationIntentComponent>(actor);
+            AIVERSE_TEST_CHECK(proposal && proposal->choice.offer==UINT64_MAX);
+            const auto* input=read.tryGetConst<AiLearnedInputComponent>(actor);
+            AIVERSE_TEST_CHECK(input);
+            const auto features=input->features;
+            unsigned committed=0;
+            const auto commit=[&](Entity e,AiChannel channel,std::uint64_t action){
+                if (e!=actor || channel!=AiChannel::Learned || action!=tick%2+1) return false;
+                w.get<TestReceipt>(e)={std::uint64_t(tick)+1,tick,static_cast<std::uint32_t>(action)};
+                ++committed;return true;
+            };
+            using R=AiDispatchStatus;
+            AIVERSE_TEST_CHECK(dispatchAiDecision(current,other,AiChannel::Learned,commit)==R::Stale);
+            AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Environment,commit)==R::Stale);
+            AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Learned,commit)==R::Accepted);
+            for (auto channel:{AiChannel::Planning,AiChannel::Director,AiChannel::Social,AiChannel::Negotiation})
+                AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,channel,commit)==R::Duplicate);
+            AIVERSE_TEST_CHECK(committed==1);
+            const AiTrainingSample sample{std::uint64_t(tick)+1,features,tick%2+1};
+            const auto verify=[](const World& snapshot,Entity e,std::uint32_t at,const AiTrainingSample& row){
+                const auto* receipt=snapshot.tryGetConst<TestReceipt>(e);
+                return receipt && receipt->id==row.id && receipt->tick==at &&
+                    receipt->action==row.demonstrated;
+            };
+            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,other,tick,sample,verify)==AiCaptureStatus::Refused);
+            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Recorded);
+            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Duplicate);
+        });
+    }
+    void applyCommand(Simulation&,const Command&) override{}
+    void hashState(Simulation&,Hasher&) override{}
+    bool serializeState(Simulation&,Archive& a) override{return a.ok();}
+    int result(Simulation&) override{return 0;}
+};
+static std::uint64_t exercise(bool cow) {
+    Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedAiHost>());
+    sim.setup(Json::object(),Json::object());
+    if (cow) sim.world().enableCowSnapshots(true);
+    sim.step();sim.step();
+    SimSnapshot snap;sim.saveState(snap);
+    const auto bytes=sim.serialize();const auto digest=sim.checksum();
+    AIVERSE_TEST_CHECK(!bytes.empty());
+    const auto finish=[&](){
+        sim.step();sim.step();
+        const auto* capture=sim.world().resourceConst<AiTrainingCapture>();
+        AIVERSE_TEST_CHECK(capture && capture->samples.size()==4);
+        const auto trained=trainAiImitation({1,{{1,{}},{2,{}}}},capture->samples,4,1);
+        AIVERSE_TEST_CHECK(trained.has_value());
+        const auto dataset=writeAiDataset(capture->samples,*trained);
+        AIVERSE_TEST_CHECK(readAiDataset(dataset,*trained).size()==4);
+        return sim.checksum();
+    };
+    const auto expected=finish();
+    sim.loadState(snap);AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error));
+    AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    return expected;
+}
+int main(){
+    AIVERSE_TEST_CHECK(exercise(false)==exercise(true));
+    std::cout<<"PASS shared AI channels, global credits, accepted receipts, binary restore and COW\n";
+}
