@@ -39,18 +39,18 @@ inline Definition fire(){
         tongue.minDetail=i>=9?1:0;
         d.parts[d.count++]=tongue;
     }
-    for(uint32_t i=0;i<9;++i){
+    for(uint32_t i=0;i<12;++i){
         Part smoke;
         const auto root=roots[i%4];
         const float angle=float(i)*2.39996323f;
-        smoke.center={root.x*.7f,.58f+.08f*float(i%3),root.z*.7f};
-        smoke.radius={.19f+.025f*float(i%3),.30f,.19f+.025f*float(i%3)};
+        smoke.center={root.x*.65f,.43f+.08f*float(i%3),root.z*.65f};
+        smoke.radius={.22f+.025f*float(i%3),.46f,.22f+.025f*float(i%3)};
         smoke.drift={.13f+.07f*std::cos(angle),.57f+.06f*float(i%3),.09f*std::sin(angle)};
         smoke.acceleration={.035f*std::sin(angle),-.04f,.035f*std::cos(angle)};
-        smoke.start=.25f+float(i)*.28f;smoke.duration=2.8f+.15f*float(i%3);smoke.period=smoke.duration;
+        smoke.start=.12f+float(i)*.17f;smoke.duration=2.8f+.15f*float(i%3);smoke.period=smoke.duration;
         smoke.strength={0,.75f,0,.32f};smoke.size={.48f,1.3f,2.1f,.55f};
-        smoke.density=1.25f;smoke.temperature=.6f;smoke.noise=.9f;smoke.warp=.98f;
-        smoke.seed=213+i*13;smoke.edgePower=1.3f;smoke.minDetail=i>=6?1:0;
+        smoke.density=.78f;smoke.temperature=.6f;smoke.noise=.9f;smoke.warp=.98f;
+        smoke.seed=213+i*13;smoke.edgePower=1.15f;smoke.minDetail=i>=7?1:0;
         d.parts[d.count++]=smoke;
     }
     Mask ground;ground.shape=MaskShape::Box;ground.center={0,4,0};
