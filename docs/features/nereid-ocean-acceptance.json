@@ -18,7 +18,8 @@
     "engine/render/NereidFlowBinding.h",
     "engine/world/NereidWaterScene.h",
     "tests/ecs_nereid_renderer_contract_test.cpp",
-    "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md"
+    "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md",
+    "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -92,7 +93,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Redundant CPU current queries bypassed for resident matching flow texture; no measured FPS gain. CPU-only diagnostic ready; native performance verification pending.",
+      "note": "Add an opt-in renderbench capture-only control that preserves the capture demand and omits translucent NEREID draw calls. Whole-frame differences are not exact GPU pass durations.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
