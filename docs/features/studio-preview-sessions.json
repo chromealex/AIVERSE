@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3a trusted WebView preview RPC and ownership binding committed; reusable HTML5 viewport, package authentication and native acceptance outstanding.",
+      "note": "Stage 3b shared HTML5 viewport and project-local Lua preview widget committed; picking, package authorization, native and web acceptance remain outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -48,8 +48,12 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Trusted shell preview methods implemented; HTML5 viewport and runtime acceptance pending.",
-      "evidence": []
+      "note": "Typed WebView preview RPC and reusable HTML5 viewport in Lua Extensions panel implemented; native/web acceptance not run.",
+      "evidence": [
+        "apps/studio-web/src/components/NativePreviewViewport.tsx",
+        "apps/studio-web/src/panels/ExtensionsPanel.tsx",
+        "apps/studio-web/src/components/nativePreviewLogic.ts"
+      ]
     },
     "inspector": {
       "status": "not_run",
@@ -121,7 +125,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md"
       ]
     },
     "documentation": {
@@ -178,7 +183,15 @@
     "apps/studio-native/mac/Main.mm",
     "apps/studio-native/win/Main.cpp",
     "apps/studio-native/linux/Main.cpp",
-    "apps/studio-native/linux/StudioWebBridge.h"
+    "apps/studio-native/linux/StudioWebBridge.h",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/mock.ts",
+    "apps/studio-web/src/panels/ExtensionsPanel.tsx",
+    "apps/studio-native/StudioLuaPanel.h",
+    "apps/studio-web/src/components/nativePreviewLogic.ts",
+    "apps/studio-web/src/components/NativePreviewViewport.tsx",
+    "apps/studio-web/src/components/NativePreviewViewport.css",
+    "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md"
   ],
   "traits": {
     "editable": false,
