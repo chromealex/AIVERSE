@@ -2,6 +2,7 @@
 #include <aiverselib/BehaviorRuntime.h>
 #include <aiverselib/BehaviorAdaptive.h>
 #include <aiverselib/BehaviorContext.h>
+#include <aiverselib/BehaviorCapture.h>
 #include "engine/data/Json.h"
 #include <charconv>
 #include <initializer_list>
@@ -97,10 +98,76 @@ inline void version(const Json& j,const std::string& p) {
 }
 } // namespace ai_data
 
+// Optional settings are part of the same planning document; no second
+// configuration owner. No capture is enabled simply by loading an asset.
+struct AiAuthoredCapture {
+    std::uint32_t capacity{4096};
+    std::vector<std::uint32_t> labels;
+};
+inline constexpr std::array<const char*,aiChannelCount> aiChannelNames{
+    "planning","environment","influence","director","learned","social","negotiation"};
 struct AiAuthoredPlanning {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
     std::vector<AiPlanningDefinition> definitions;
+    std::optional<AiSharedBudgetConfig> sharedBudget{};
+    std::optional<AiAuthoredCapture> capture{};
 };
+inline void validateAiAuthoredSettings(const AiAuthoredPlanning& p) {
+    using namespace ai_data;
+    if (p.sharedBudget) {
+        const auto& c=*p.sharedBudget;
+        if (c.tickCredits!=p.tickCredits || c.desiredPeriod!=p.desiredPeriod || !aiVisitCredits(c))
+            fail("ai.sharedBudget","channel caps must fit the authored tick budget");
+        for (const auto& d:p.definitions)
+            if (d.workBudget>c.caps[static_cast<std::size_t>(AiChannel::Planning)])
+                fail("ai.sharedBudget.planning","cap smaller than a planner work budget");
+        const auto influence=c.caps[static_cast<std::size_t>(AiChannel::Influence)];
+        const auto learned=c.caps[static_cast<std::size_t>(AiChannel::Learned)];
+        if ((influence && influence<4097) || (learned && learned<32))
+            fail("ai.sharedBudget","nonzero influence/learned caps must cover minimum adapter cost");
+    }
+    if (p.capture && !validAiCapture({p.capture->capacity,p.capture->labels,{}}))
+        fail("ai.capture","invalid capacity or duplicate/unsorted labels");
+}
+inline void readAiAuthoredSettings(const Json& j,AiAuthoredPlanning& out) {
+    using namespace ai_data;
+    if (j.has("sharedBudget")) {
+        const auto& v=j["sharedBudget"];const std::string p="ai.sharedBudget";
+        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation"});
+        AiSharedBudgetConfig c;
+        c.tickCredits=out.tickCredits;c.desiredPeriod=out.desiredPeriod;
+        for (std::size_t i=0;i<aiChannelNames.size();++i)
+            c.caps[i]=field(v,p,aiChannelNames[i],0,131072);
+        out.sharedBudget=c;
+    }
+    if (j.has("capture")) {
+        const auto& v=j["capture"];const std::string p="ai.capture";
+        keys(v,p,{"capacity","labels"});
+        AiAuthoredCapture c;
+        if (v.has("capacity")) c.capacity=field(v,p,"capacity",1,4096);
+        const auto& labels=array(required(v,p,"labels"),p+".labels",32);
+        for (std::size_t i=0;i<labels.size();++i) c.labels.push_back(u32(labels[i],at(p+".labels",i)));
+        std::sort(c.labels.begin(),c.labels.end());
+        out.capture=std::move(c);
+    }
+    validateAiAuthoredSettings(out);
+}
+inline void writeAiAuthoredSettings(const AiAuthoredPlanning& authored,Json& out) {
+    using namespace ai_data;
+    validateAiAuthoredSettings(authored);
+    if (authored.sharedBudget) {
+        auto row=Json::object();
+        for (std::size_t i=0;i<aiChannelNames.size();++i)
+            row.set(aiChannelNames[i],number(authored.sharedBudget->caps[i]));
+        out.set("sharedBudget",std::move(row));
+    }
+    if (authored.capture) {
+        auto row=Json::object(),labels=Json::array();
+        row.set("capacity",number(authored.capture->capacity));
+        for (auto id:authored.capture->labels) labels.push(number(id));
+        row.set("labels",std::move(labels));out.set("capture",std::move(row));
+    }
+}
 
 inline AiPlanningDefinition readAiDefinition(const Json& j,const std::string& p) {
     using namespace ai_data;
@@ -174,7 +241,7 @@ inline AiPlanningDefinition readAiDefinition(const Json& j,const std::string& p)
 inline AiAuthoredPlanning readAiPlanning(const Json& j) {
     using namespace ai_data;
     const std::string p="ai";
-    keys(j,p,{"schema","tickCredits","desiredPeriod","definitions"});version(j,p);
+    keys(j,p,{"schema","tickCredits","desiredPeriod","definitions","sharedBudget","capture"});version(j,p);
     AiAuthoredPlanning out;
     if (j.has("tickCredits")) out.tickCredits=field(j,p,"tickCredits",1,16777216);
     if (j.has("desiredPeriod")) out.desiredPeriod=field(j,p,"desiredPeriod",1,65536);
@@ -188,6 +255,7 @@ inline AiAuthoredPlanning readAiPlanning(const Json& j) {
     std::sort(out.definitions.begin(),out.definitions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     if (std::adjacent_find(out.definitions.begin(),out.definitions.end(),[](const auto& a,const auto& b){return a.id==b.id;})!=out.definitions.end())
         fail(p+".definitions","duplicate definition ID");
+    readAiAuthoredSettings(j,out);
     return out;
 }
 inline AiFrozenPolicy readAiModel(const Json& j) {
@@ -355,7 +423,7 @@ inline Json writeAiPlanning(const AiAuthoredPlanning& authored) {
         }
         rows.push(std::move(row));
     }
-    out.set("definitions",std::move(rows));return out;
+    out.set("definitions",std::move(rows));writeAiAuthoredSettings(authored,out);return out;
 }
 
 } // namespace aiverse::lib
