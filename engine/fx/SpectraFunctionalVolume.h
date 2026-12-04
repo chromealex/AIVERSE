@@ -88,6 +88,7 @@ struct Part {
     SheetShape sheet{};
     float taper=.7f, bend=0, warp=0, edgePower=2, cooling=0;
     float thermalKelvin=0; // 0 preserves authored RGB emission; otherwise tint by local heat
+    float isoNetwork=0; // optional intersecting reaction zones
     float plumeEdge=0; // optional bounded radial silhouette deformation
     float thermalGain=0, reactionContrast=0, rootFade=0; // thermal emission only
     uint32_t seed=0, minDetail=0;
@@ -104,7 +105,7 @@ struct Part {
             (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume||shape==PartShape::BranchSheet||shape==PartShape::IsoFront)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
-            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1)&&volume::between(plumeEdge,0,1);
+            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1)&&volume::between(plumeEdge,0,1)&&volume::between(isoNetwork,0,1);
     }
     bool age(float t,float& a) const {
         if(t<start)return false;
@@ -210,7 +211,7 @@ private:
             const float seed=float(f.seed%4096u)*.173f;
             float support=0;
             if(f.shape==PartShape::IsoFront){
-                support=isoFrontSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet,detail);
+                support=isoFrontSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet,detail,f.isoNetwork);
             }else if(f.shape==PartShape::BranchSheet){
                 support=branchSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
             }else if(f.shape==PartShape::Sheet){
