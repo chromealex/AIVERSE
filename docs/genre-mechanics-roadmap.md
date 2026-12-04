@@ -296,3 +296,5 @@ Owner: shared behavior library and opt-in ECS systems, never a genre module. Ext
 
 ## Universal AI — Living World extension — IN PROGRESS (2026-12-05)
 Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic memory with bounded retention, provenance and deterministic recall; use existing Perception/SOCIETY owners for observations and shared knowledge. Stage 2: personality/motivation. Stage 3: shared group plans and roles. Stage 4: simulation LOD under existing shared budgets. All opt-in ECS, no genre split. Native persistence, Studio/MCP, examples and acceptance required before integration. Manifest: [ai-living-world](features/ai-living-world.json).
+
+2026-12-05 Living World stage 2: personality traits, event-driven emotional state and memory-informed selection among owner-admitted goals. Existing needs, relationships and planners remain authoritative. Opt-in persistent ECS, deterministic integer policy, no live training or hidden world reads. In progress; native acceptance pending.

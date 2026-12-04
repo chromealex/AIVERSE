@@ -10,7 +10,10 @@
     "skills/ai/aiverse-behavior/SKILL.md",
     "libraries/catalog.json",
     "docs/genre-mechanics-roadmap.md",
-    "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
+    "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
+    "libraries/include/aiverselib/BehaviorPersonality.h",
+    "libraries/include/aiverselib/BehaviorPersonalityEcs.h",
+    "tests/libraries/behavior_personality_tests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -21,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 bounded episodic memory policy and opt-in ECS adapter source added; remaining living-world capabilities and acceptance pending.",
+      "note": "Stage 1 bounded episodic memory policy and opt-in ECS adapter source added; remaining living-world capabilities and acceptance pending. Stage 2 planned: authored personality traits, bounded event-driven affect, memory-informed goal ranking; no new needs or planner owner.",
       "evidence": []
     },
     "architecture": {
