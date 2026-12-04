@@ -194,6 +194,12 @@ TEST(platform_http_request_reaches_a_server) {
         pack::HttpReply res;
         res.status = r.url == "/v/items" ? 200 : 500;
         res.body = R"({"items":[1,2,3]})";
+        if(r.url=="/redirect") {
+            res.status=302;
+            res.headers.push_back({"Location","/v/items"});
+        }else if(r.url=="/oversize") {
+            res.status=200;res.body.assign(4096,'x');
+        }
         res.headers.push_back({"E-Tag", "n1"});
         return res;
     });
@@ -223,6 +229,15 @@ TEST(platform_http_request_reaches_a_server) {
     CHECK(pack::headerValue(seen.headers, "token") == "tok-h" && pack::headerValue(seen.headers, "content-type").find("application/json") == 0);
     call.url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/broken";
     CHECK(run(call, got) && got.status == 500 && !got.body.empty());   // an error status still carries its body
+    // Bridge uses these exact per-platform request options. A redirect
+    // must not be followed, and an oversized body must never be delivered.
+    call.forbidRedirects=true;call.maxReplyBytes=128;
+    call.url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/redirect";
+    CHECK(run(call,got) && got.status==302 && seen.url=="/redirect");
+    call.url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/oversize";
+    CHECK(run(call,got) && got.status==0 && got.body.empty() && !got.error.empty());
+    call.url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/v/items";
+    CHECK(run(call,got) && got.status==200 && got.body==R"({"items":[1,2,3]})");
     // Nothing listening: a transport error, not a crash or a hang.
     uint16_t closed = 0;
     { net::HttpServer tmp([](const pack::HttpCall&) { return pack::HttpReply{}; }); if (tmp.listen(0, true)) closed = tmp.port(); }
