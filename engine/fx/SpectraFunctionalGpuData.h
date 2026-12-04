@@ -13,6 +13,17 @@ struct GpuMask {
 };
 static_assert(sizeof(GpuPart)==128 && sizeof(GpuMask)==48);
 static_assert(std::is_standard_layout_v<GpuPart> && std::is_standard_layout_v<GpuMask>);
+// Presentation-only mixing. Independent density/emission gains avoid
+// counting the same smoke or hot region twice; heat gating is opt-in.
+struct HybridSettings {
+    float gasDensity=1,gasEmission=.2f,functionDensity=.25f,functionEmission=1;
+    float heatCoupling=.65f,heatWidth=1;
+    bool valid()const{
+        return volume::between(gasDensity,0,4)&&volume::between(gasEmission,0,4)&&
+               volume::between(functionDensity,0,4)&&volume::between(functionEmission,0,4)&&
+               volume::between(heatCoupling,0,1)&&volume::between(heatWidth,.001f,64);
+    }
+};
 struct GpuProgram {
     std::array<GpuPart,kMaxParts> parts{};
     std::array<GpuMask,kMaxMasks> masks{};
