@@ -140,7 +140,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, diagnostics, waypoint demo, owner-backed queries and stage 8c encounter pacing and bilateral treaty command adapter added. Full native/production integration, history, execution trace and acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, runtime diagnostics, waypoint demo, owner-backed perception/reservation queries, opt-in encounter pacing and treaty-only adapters added. Actual production host/content integration, graph history, execution tracing and full acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -150,12 +150,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Optional encounter rest admission and treaty proposal revalidation APIs added; wave pacing policy verified in isolation, actual owner and treaty compilation NOT RUN.",
+      "note": "Owner-backed wave gate and treaty quote/revalidation adapter added. Isolated wave pacing tests passed; treaty test and native owner delivery fixtures NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior 0.12.0 and boss-encounters 0.2.0 catalog and existing skills updated; full generator/check NOT RUN.",
+      "note": "Behavior 0.12.0 / boss-encounters 0.2.0 catalog and existing skills updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -175,7 +175,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Opt-in wave pacing registered resource and native replay fixtures added; binary save/load/COW NOT RUN.",
+      "note": "Opt-in registered wave-pacing resource and prior persistent AI schemas. Actual binary save/load/COW owner delivery fixtures NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -210,7 +210,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 8c exact-source wave pacing policy GCC/Clang/ASan+UBSan PASS (3 runs, two matching blobs). Prior stage-8b CI layer check PASS, remaining jobs cancelled. Treaty and native delivery fixtures/full CTest/Studio/MCP/Mac NOT RUN.",
+      "note": "Stage 8c isolated GCC 14.2, Clang 17 and Clang ASan/UBSan wave pacing tests PASS (3 runs, two matching Git blobs; rerun successful). CI runs 47401093322 (stage 8b) and 47404081755 (stage 8c docs commit) layer dependency jobs PASS, remaining jobs cancelled. Treaty, full native, Studio/MCP and merged-tree Mac acceptance NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -249,8 +249,7 @@
       "note": "Stages 1 through 8c docs updated; full block documentation incomplete.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
-        "docs/ecs-mechanic-composition.md",
-        "docs/encounters.md"
+        "docs/ecs-mechanic-composition.md"
       ]
     },
     "publishing": {
