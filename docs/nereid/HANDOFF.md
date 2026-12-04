@@ -4543,3 +4543,9 @@ Next run the merged-tree quick gate, regenerate portable evidence and publish on
 ## 2026-12-04 • Ocean LOD acceptance scope
 
 Baseline 64f73028aa7d216999c13d27bb86d6d294db8970. Extend the existing renderbench regression with submerged markers, depth bounds and a snap boundary. Verify the same ring configuration in an Android WorldScene and inspect the terrain seam in the editor. No new authoring surface or simulation owner. Keep open until all views have evidence.
+
+## 2026-12-04 • Ocean LOD Metal and Studio
+
+Head ea9bfcfef7a643ae39ffc039aef4a019db326011. Paths tests/render/verify_nereid_{ocean_lod,studio_shore}.py, docs/nereid/{ocean-lod,HANDOFF}.md, docs/devlog/systems.json and docs/features/nereid-ocean-acceptance.json. Recorded docs/evidence/nereid-ocean-accept-20261204.{json,log.txt}.
+
+The exploratory Studio camera used degrees where radians were required and showed the underside. The first generated minimal project had no unit type and Studio rejected it. Corrected the camera and fixture. Repeated CTest ecs_nereid_ocean_lod_test passed, all seven renderbench checks passed on Metal, submerged crossing delta 0.3405/255. Paired Studio 1280 × 800 captures covered 520 sampled rows with no gaps and zero land delta. No engine, save, editor API or asset format changes. Next inspect Android GLES frames with the same 6 km rings and hold the roadmap open until confirmed.

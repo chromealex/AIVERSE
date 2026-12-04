@@ -98,9 +98,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Record repeat runs on the committed sources.",
-      "evidence": []
+      "status": "pass",
+      "note": "Ocean mesh CTest, seven renderbench checks and 520 Studio shoreline rows passed on Mac.",
+      "evidence": [
+        "docs/evidence/nereid-ocean-accept-20261204.log.txt"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -128,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/nereid-ocean-accept-20261204.json"
+  ]
 }
