@@ -150,7 +150,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Historical Adreno 610 acceptance predates these optical/wave experiments. Mesa isolated shader checks passed; physical GPU and native Metal integration pending.",
+      "note": "Previous Adreno 610 acceptance predates these candidates. Native attachment-copy operation verified on software GLES only; actual renderer and physical device validation pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "tests/render/nereid_gles_parity.cpp"
@@ -175,17 +175,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "64 copied fallback policy and 32 combined gate scenarios (UBSan), 20001-value weight sweep, 72 isolated EGL optical readback pairs and guarded source parity checks passed. Repository compile/CTest, full-lit shader, device, catalog/compliance and Mac gates not run. Additional independent copied C++20 UBSan harness passed 1024 paired policy combinations, 64 fallback combinations and 30003 numeric weights.",
+      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run.",
       "evidence": [
-        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Separate stage handoff documents commits, executed isolated checks, limits and pending native acceptance.",
+      "note": "Separate stage handoff records exact source commits, actual isolated tests, scope and native blockers.",
       "evidence": [
-        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
