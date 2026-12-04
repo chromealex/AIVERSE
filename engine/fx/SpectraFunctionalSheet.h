@@ -6,10 +6,11 @@
 namespace aiverse::spectra::functional {
 struct SheetShape {
     float yaw=0, thickness=.12f, folds=.35f, breakup=.55f, rise=2.8f;
+    float twist=0; // signed radians of height-dependent twist, zero preserves legacy sheets
     bool valid()const{
         const auto range=[](float x,float a,float b){return std::isfinite(x)&&x>=a&&x<=b;};
         return range(yaw,-6.284f,6.284f)&&range(thickness,.015f,.8f)&&
-            range(folds,0,.8f)&&range(breakup,0,1)&&range(rise,0,12);
+            range(folds,0,.8f)&&range(breakup,0,1)&&range(rise,0,12)&&range(twist,-2.5f,2.5f);
     }
 };
 inline float sheetSmooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
@@ -34,7 +35,8 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
                           const SheetShape& s,unsigned detail){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1), w=1-taper*h;
-    const float cs=std::cos(s.yaw),sn=std::sin(s.yaw);
+    const float angle=s.yaw+s.twist*h*h*(.8f+.2f*std::sin(time*.9f+phase));
+    const float cs=std::cos(angle),sn=std::sin(angle);
     const float u=cs*x+sn*z,v=-sn*x+cs*z;
     const float t=time*s.rise;
     const float adv=h*3.4f-t*.75f;
