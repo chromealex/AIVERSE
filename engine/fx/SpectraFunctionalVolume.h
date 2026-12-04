@@ -67,7 +67,7 @@ struct Mask {
 };
 
 // Generic analytic support shapes, not an effect-specific renderer.
-enum class PartShape : uint8_t { Ellipsoid, TaperedColumn, Sheet, Plume };
+enum class PartShape : uint8_t { Ellipsoid, TaperedColumn, Sheet, Plume, BranchSheet };
 // Approximate scene-linear warm thermal palette (not a calibrated Planck spectrum).
 inline float3 thermalTint(float kelvin){
     const auto mix=[](float3 a,float3 b,float t){return a+(b-a)*t;};
@@ -101,7 +101,7 @@ struct Part {
             strength.valid()&&size.valid()&&size.begin>=.01f&&size.peak>=.01f&&size.end>=.01f&&
             volume::between(density,0,64)&&volume::between(temperature,0,64)&&pos(emission,64)&&
             volume::between(noise,0,1)&&volume::between(frequency,.01f,100)&&minDetail<=3&&
-            (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume)&&sheet.valid()&&
+            (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume||shape==PartShape::BranchSheet)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
             (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1)&&volume::between(plumeEdge,0,1);
@@ -203,13 +203,15 @@ private:
             const float3 r=f.radius*sz;
             // Cheap conservative local bounds precede the deformation/noise.
             if(std::abs(q.y)>=r.y)continue;
-            const float expand=f.shape==PartShape::Sheet?3.f:(f.shape==PartShape::Plume?1+f.bend+(detail>0?.65f*f.plumeEdge:0.f):1+f.bend+f.warp);
+            const float expand=f.shape==PartShape::BranchSheet?4.f:f.shape==PartShape::Sheet?3.f:(f.shape==PartShape::Plume?1+f.bend+(detail>0?.65f*f.plumeEdge:0.f):1+f.bend+f.warp);
             if(std::abs(q.x)>=r.x*expand||std::abs(q.z)>=r.z*expand)continue;
             float3 n{q.x/r.x,q.y/r.y,q.z/r.z};
             const float h=.5f*(n.y+1);
             const float seed=float(f.seed%4096u)*.173f;
             float support=0;
-            if(f.shape==PartShape::Sheet){
+            if(f.shape==PartShape::BranchSheet){
+                support=branchSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
+            }else if(f.shape==PartShape::Sheet){
                 support=sheetSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
             }else if(f.shape==PartShape::Plume){
                 support=plumeSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet.rise,detail,f.sheet.twist,f.plumeEdge);
