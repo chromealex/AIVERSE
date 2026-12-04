@@ -1,5 +1,6 @@
 #pragma once
 #include <aiverselib/BehaviorSocial.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 #include <aiverselib/world/SocietyEcs.h>
 #include <string>
 #include <utility>
@@ -63,7 +64,8 @@ void addAiSocialSystem(Simulation& sim,std::string name,Provider provider) {
             const auto* person=read.tryGetConst<society::Person>(e);
             if (in && in->definition && in->budget && in->budget<=4096 &&
                 person && person->enabled && society::valid(*person) &&
-                person->sampledTick==current.tick()) {
+                person->sampledTick==current.tick() &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Social,in->budget)) {
                 if (const auto sample=provider(read,e,*in,current.tick())) {
                     const auto result=chooseSocialAction(person->knowledge,*sample,in->budget);
                     out.action=result.action;out.accepted=result.valid;
@@ -89,7 +91,8 @@ void addAiNegotiationSystem(Simulation& sim,std::string name,Provider provider) 
             if (!read.alive(e)) continue;
             AiNegotiationIntentComponent out{current.tick(),{}};
             const auto* in=read.tryGetConst<AiNegotiationQueryComponent>(e);
-            if (in && in->definition && in->budget && in->budget<=65536) {
+            if (in && in->definition && in->budget && in->budget<=65536 &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Negotiation,in->budget)) {
                 if (const auto sample=provider(read,e,*in,current.tick()))
                     out.choice=chooseNegotiation(sample->parties,sample->offers,in->budget);
             }
