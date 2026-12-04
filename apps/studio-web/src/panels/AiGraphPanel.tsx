@@ -22,12 +22,14 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const parsed=(text:string):AiObject=>{const doc:unknown=JSON.parse(text);if(!aiObject(doc))throw new Error('Expected graph object');return doc;};
 const reply=(value:unknown):AiObject=>{if(!aiObject(value)||value.ok!==true)throw new Error('Native AI graph operation failed');return value;};
 
-export default function AiGraphPanel({project,epoch,playing,liveSelection,onSaved}:{
- project:string;epoch?:string;playing:boolean;liveSelection?:LiveRef|null;onSaved:()=>void;
+export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,liveSelection,onSaved}:{
+ project:string;epoch?:string;assetHistoryVersion?:string;playing:boolean;liveSelection?:LiveRef|null;onSaved:()=>void;
 }){
  const [names,setNames]=useState<string[]>([]),[name,setName]=useState(''),[lifetime,setLifetime]=useState('');
  const [original,setOriginal]=useState<AiObject|null>(null),[baseline,setBaseline]=useState(''),[draft,setDraft]=useState('');
  const [definitionHashes,setDefinitionHashes]=useState<AiObject>({});
+ const [savedConflict,setSavedConflict]=useState('');
+ const observedAssetVersion=useRef<string|undefined>(undefined);
  const [traceState,setTraceState]=useState<{scope:string;trace?:StudioAiTrace;error?:string}|null>(null);
  const [traceBusy,setTraceBusy]=useState(false),[traceCursor,setTraceCursor]=useState(-1);
  const traceLock=useRef(false),traceGeneration=useRef(0);
@@ -45,21 +47,22 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
  const op=async(op:string,params:Record<string,unknown>={})=>reply((await invoke('studio.op',{
   op,params,expectedProject:project,expectedDocumentEpoch:epoch
  })).result);
- const run=async(task:(current:()=>boolean)=>Promise<void>)=>{
+ const run=async(task:(current:()=>boolean)=>Promise<unknown>)=>{
   if(locked.current)return;locked.current=true;setBusy(true);setError('');setStatus('');
   const token=generation.current,current=()=>generation.current===token;
   try{await task(current);}catch(e){if(current())setError(errorText(e));}
   finally{if(current()){locked.current=false;setBusy(false);}}
  };
  const reset=(text:string,expected:AiObject|null,hashes:AiObject={})=>{
-  setDefinitionHashes(hashes);setOriginal(expected);setBaseline(text);setDraft(text);history.current=new DraftHistory(text);
+  setSavedConflict('');setDefinitionHashes(hashes);setOriginal(expected);setBaseline(text);setDraft(text);history.current=new DraftHistory(text);
   setDefinition(0);setSelected('');setPositions({});setPending(null);setEntryText('');
  };
  const refresh=async(current:()=>boolean)=>{
   const result=await op('ai_graph_list');
   if(!current())return;
   if(!Array.isArray(result.graphs)||typeof result.projectLifetime!=='string')throw new Error('Invalid native list');
-  setNames(result.graphs.filter((v):v is string=>typeof v==='string'));setLifetime(result.projectLifetime);
+  const list=result.graphs.filter((v):v is string=>typeof v==='string');
+  setNames(list);setLifetime(result.projectLifetime);return list;
  };
  const load=async(asset:string,current:()=>boolean)=>{
   const r=await op('ai_graph_get',{name:asset});if(!current())return;
@@ -68,10 +71,43 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
  };
  useEffect(()=>{
   const token=++generation.current;locked.current=false;setBusy(false);setNames([]);setName('');setLifetime('');
+  observedAssetVersion.current=assetHistoryVersion;
   reset('',null);setError('');setStatus('');
   if(project&&epoch&&nativeConnected())void run(refresh);
   return()=>{if(generation.current===token)generation.current++;};
  },[project,epoch]);
+ // Reconcile on the native history version, never discard an unsaved draft
+ // silently. A clean removed graph retains its name so Redo can reopen it.
+ const syncSaved=async(current:()=>boolean,discard=false)=>{
+  const list=await refresh(current);if(!current()||!list||!name)return;
+  if(!list.includes(name)){
+   if(dirty&&!discard){
+    if(original)setSavedConflict('Saved graph was removed by history. Copy your draft or discard it before reloading.');
+    else setSavedConflict('');
+    return;
+   }
+   reset('',null);setStatus('Graph is not currently saved. Redo creation to reopen it.');return;
+  }
+  const r=await op('ai_graph_get',{name});if(!current())return;
+  if(!aiObject(r.graph)||!aiObject(r.original))throw new Error('Native graph missing');
+  const next=JSON.stringify(r.graph,null,2);
+  if(dirty&&!discard){
+   if(!original||JSON.stringify(r.original)!==JSON.stringify(original)||next!==baseline)
+    setSavedConflict('Saved graph changed. Your unsaved draft is preserved; discard and reload before saving.');
+   else setSavedConflict('');
+   return;
+  }
+  if(discard||!original||next!==baseline||JSON.stringify(r.original)!==JSON.stringify(original)){
+   reset(next,r.original,aiObject(r.definitionHashes)?r.definitionHashes:{});
+   setStatus('Saved graph synchronized with Asset History.');
+  }else setSavedConflict('');
+ };
+ useEffect(()=>{
+  if(!project||!epoch||!assetHistoryVersion||busy||locked.current||!nativeConnected()||
+     observedAssetVersion.current===assetHistoryVersion)return;
+  observedAssetVersion.current=assetHistoryVersion;
+  void run(syncSaved);
+ },[project,epoch,assetHistoryVersion,busy]);
  // Status polling never arms capture. Runtime and AI Graph read the same native
  // one-shot source. Scope and request generation fence delayed IPC responses.
  useEffect(()=>{
@@ -115,9 +151,9 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
  const view=useMemo(()=>model?.active?projectAiDefinition(model.active):{nodes:[],links:[],entries:{},notice:undefined},[model]);
  const visible=useMemo(()=>({...view,nodes:view.nodes.map(n=>({...n,...positions[n.id]}))}),[view,positions]);
  const overlay=useMemo(()=>projectAiTrace(
-  playing&&!dirty&&original?trace:undefined,model?.active,
+  playing&&!dirty&&!savedConflict&&original?trace:undefined,model?.active,
   definitionHashes[String(model?.active?.id)],view.nodes.map(n=>n.id),traceCursor
- ),[playing,dirty,original,trace,model,definitionHashes,view,traceCursor]);
+ ),[playing,dirty,savedConflict,original,trace,model,definitionHashes,view,traceCursor]);
  const bpHash=definitionHashes[String(model?.active?.id)];
  const bpKind=model?.active?.kind==='tree'&&selected.startsWith('node:')?'tree-enter':
   model?.active?.kind==='goap'&&selected.startsWith('action:')?'goap-action-queued':
@@ -174,7 +210,7 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
   await op('ai_graph_validate',{text:draft});if(current())setStatus('Native validation passed. No file written.');
  });
  const save=()=>void run(async current=>{
-  if(!name||!lifetime||playing)return;
+  if(!name||!lifetime||playing||savedConflict)return;
   const saved=await op('ai_graph_set',{name,text:draft,expected:original,expectedProjectLifetime:lifetime});
   if(!current())return;
   await load(name,current);if(!current())return;
@@ -188,22 +224,23 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
       <StudioSelect aria-label="Saved AI graph" value={original?name:''} disabled={busy||dirty} onChange={e=>{const value=e.target.value;if(value)void run(c=>load(value,c));}}>
        <option value="">Select saved graph</option>{names.map(n=><option key={n} value={n}>{n}</option>)}
       </StudioSelect>
-      <StudioButton size="sm" disabled={busy||dirty} onClick={()=>void run(refresh)}>Refresh</StudioButton>
-      <StudioButton size="sm" disabled={busy||dirty||!original} onClick={()=>void run(c=>load(name,c))}>Reload saved</StudioButton>
+      <StudioButton size="sm" disabled={busy} onClick={()=>void run(syncSaved)}>Refresh</StudioButton>
+      <StudioButton size="sm" disabled={busy||(!savedConflict&&dirty)||!name} onClick={()=>void run(c=>syncSaved(c,true))}>{savedConflict?'Discard draft and reload':'Reload saved'}</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||dirty} onClick={()=>{setName('');reset('',null);edit(initialGraph());}}>New graph</StudioButton>
      </div>
      <StudioField label="Asset name" htmlFor="ai-asset-name" hint="Letters, digits, underscore or hyphen.">
-      <StudioInput id="ai-asset-name" disabled={!canEdit||!!original} value={name} onChange={e=>setName(e.target.value)}/>
+      <StudioInput id="ai-asset-name" disabled={!canEdit||!!original} value={name} onChange={e=>{setName(e.target.value);if(!original)setSavedConflict('');}}/>
      </StudioField>
      <div className="au-row" style={{flexWrap:'wrap'}}>
       <StudioButton size="sm" disabled={busy||!draft} onClick={validate}>Validate</StudioButton>
-      <StudioButton size="sm" variant="primary" disabled={!canEdit||!draft||!dirty||!lifetime||!/^[A-Za-z0-9_-]{1,64}$/.test(name)} onClick={save}>Save</StudioButton>
+      <StudioButton size="sm" variant="primary" disabled={!canEdit||!draft||!dirty||!lifetime||!!savedConflict||!/^[A-Za-z0-9_-]{1,64}$/.test(name)} onClick={save}>Save</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||!history.current.canUndo()} onClick={()=>{setDraft(history.current.undo());setPending(null);}}>Undo draft</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||!history.current.canRedo()} onClick={()=>{setDraft(history.current.redo());setPending(null);}}>Redo draft</StudioButton>
-      <StudioButton size="sm" disabled={!canEdit||!dirty} onClick={()=>reset(baseline,original,definitionHashes)}>Discard draft</StudioButton>
+      <StudioButton size="sm" disabled={!canEdit||!dirty} onClick={()=>{if(savedConflict)void run(c=>syncSaved(c,true));else reset(baseline,original,definitionHashes);}}>Discard draft</StudioButton>
      </div>
     </StudioSection>
     {playing&&<StudioAlert tone="warning">Stop Play before editing or saving AI assets.</StudioAlert>}
+    {savedConflict&&<StudioAlert tone="warning">{savedConflict}</StudioAlert>}
     {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
     {status&&<StudioAlert tone="success">{status}</StudioAlert>}
     {draft&&<>
@@ -265,7 +302,7 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
-      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. New graphs created in native Studio also use Asset History; Undo removes the graph and Redo restores it. Reload or choose the saved asset after navigation. Standalone MCP saves remain outside this history. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
+      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. New graphs created in native Studio also use Asset History; Undo removes the graph and Redo restores it. Clean drafts synchronize after native history navigation; changed drafts are preserved and blocked from saving until reconciled. History-enabled standalone MCP shares the same persistent timeline. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
      </StudioSection>
     </>}
    </div>}

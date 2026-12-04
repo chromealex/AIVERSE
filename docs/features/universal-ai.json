@@ -41,6 +41,7 @@
     "apps/studio-web/tests/aiRuntimeSettings.test.mjs",
     "docs/agent-handoffs/universal-ai-stage1-20261204.md",
     "docs/agent-handoffs/universal-ai-stage10a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage10b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -156,7 +157,9 @@
     "tests/tools/behavior_schema_test.py",
     "tests/vfx_graph_ops_test.cpp",
     "tools/ai/behavior_main.cpp",
-    "tools/mcp/audit_registry.py"
+    "tools/mcp/AiGraphHistory.h",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/main.cpp"
   ],
   "traits": {
     "editable": true,
@@ -167,7 +170,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -187,12 +190,12 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN.",
+      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN.",
+      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN. Asset version-driven graph refresh and dirty-draft conflict fence added; native/WebView NOT RUN.",
       "evidence": []
     },
     "inspector": {
@@ -207,7 +210,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Existing-file native Studio AI graph replacement uses shared Asset History checkpoint and coordinator. Creation/standalone headless writes not reversible here; graph execution tracing pending. Native planner trace source added; live selection, transport and breakpoints pending. Actual admitted evaluation capture and Runtime panel transport source added; graph highlighting/breakpoints pending. Saved native definition hash gating, graph visit heat and event navigation added; no live breakpoints. Local node breakpoint source integrated; persistent/multiple and actor-host support not implemented. Individual AI creation Undo/Redo source added via coordinated journal v7 and asset checkpoint v2; mixed creation batches refused.",
+      "note": "Existing-file native Studio AI graph replacement uses shared Asset History checkpoint and coordinator. Creation/standalone headless writes not reversible here; graph execution tracing pending. Native planner trace source added; live selection, transport and breakpoints pending. Actual admitted evaluation capture and Runtime panel transport source added; graph highlighting/breakpoints pending. Saved native definition hash gating, graph visit heat and event navigation added; no live breakpoints. Local node breakpoint source integrated; persistent/multiple and actor-host support not implemented. Individual AI creation Undo/Redo source added via coordinated journal v7 and asset checkpoint v2; mixed creation batches refused. AI-only cursor navigation available in history-enabled standalone MCP and native Studio; mixed creation batches remain refused.",
       "evidence": []
     },
     "performance": {
@@ -237,7 +240,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -255,7 +258,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 10a reversible AI creation handoff added; acceptance deferred.",
+      "note": "Stage 10b standalone history and reconciliation handoff added; acceptance deferred.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -274,7 +277,8 @@
         "docs/agent-handoffs/universal-ai-stage9c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage9d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage9e-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage10a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage10a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage10b-20261204.md"
       ]
     },
     "documentation": {
@@ -287,7 +291,8 @@
         "docs/agent-handoffs/universal-ai-stage9c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage9d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage9e-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage10a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage10a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage10b-20261204.md"
       ]
     },
     "publishing": {

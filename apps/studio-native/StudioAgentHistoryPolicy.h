@@ -21,7 +21,7 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "studio_asset_trash_restore_review","studio_asset_trash_cleanup_review",
         "studio_agent_history_list","studio_agent_batch_preview",
         "studio_owner_history","studio_asset_history_reset_review",
-        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate"
+        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate","ai_graph_history_status"
     };
     static const std::set<std::string> map={
         "map_set","map_area","map_heightfield","map_resize","map_mirror","terrain_paint","terrain_level",

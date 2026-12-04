@@ -106,6 +106,11 @@ void studioReplayAssetQuarantine(const std::filesystem::path& project,
 // Validate an AI document replacement or reversible first creation as a native history entry.
 // Returns false for non-AI paths; throws on unsafe AI path/invalid bytes.
 bool studioValidateAiGraphHistoryEdit(const std::filesystem::path& project,const editor::ProjectFileEdit& edit);
+// Shared AI-only boundary view and navigation. The caller supplies its
+// already-owned timeline and current version (native or standalone).
+Json studioAiGraphHistoryStatus(const std::filesystem::path& project,const editor::ProjectHistory& history,
+    const std::string& version,uint64_t lifetime);
+void studioAiGraphHistoryStep(const std::filesystem::path& project,editor::ProjectHistory& history,bool redo);
 // Persistent asset timeline, separate from the recovery payload store.
 // A durable dirty marker fences interrupted publication; restore only exact
 // verified content/material/recovery-slot state, never infer missing history.

@@ -79,6 +79,19 @@ inline Json read(const Workspace& ws,const std::string& name) {
     // Exact semantic original for CAS; canonicalized draft is a separate field.
     out.set("original",original);out.set("name",Json::string(name));return out;
 }
+inline void requireUntrackedWriteAllowed(const Workspace& ws) {
+    // An older/minimal host may still edit a project with no asset timeline,
+    // but must not silently invalidate a Studio/headless checkpoint.
+    if(ws.aiGraphReplacementPublisher)return;
+    const auto cache=fs::path(ws.project.dir)/".aiverse-cache";
+    for(const char* name:{"asset-history.json","asset-history.dirty","studio-history-batch","studio-move-journal"}){
+        std::error_code ec;
+        const auto status=fs::symlink_status(cache/name,ec);
+        if(ec&&ec!=std::errc::no_such_file_or_directory)
+            throw std::runtime_error("Cannot inspect asset history state");
+        if(fs::exists(status))throw std::runtime_error("AI graph writes require the project's Asset History owner; use native Studio or a history-enabled MCP build");
+    }
+}
 inline void projectGuard(const Workspace& ws,const Json& p) {
     if (!p["expectedProjectLifetime"].isString() ||
         p.getStr("expectedProjectLifetime")!=std::to_string(ws.projectLifetime()))
@@ -114,6 +127,26 @@ inline void registerAiGraphOps(Workspace& ws) {
         Json::parse(R"({"type":"object","additionalProperties":false})"),[](const Json&){
             return Json::parse(R"({"ok":true,"schema":1,"kinds":["goap","htn","tree"],"nodeKinds":["sequence","selector","condition","intent"],"maxDefinitions":1024,"maxNodes":1024,"maxBytes":262144,"runtimeBinding":"explicit native project setup"})");
         }});
+    ws.registerOp({"ai_graph_history_status","Read the shared Asset History cursor and whether its next undo/redo boundary is an AI graph. Never skips unrelated assets.",
+        Json::parse(R"({"type":"object","additionalProperties":false})"),[&ws](const Json&){
+            if(ws.project.dir.empty())throw std::runtime_error("Open a project first");
+            if(ws.aiGraphHistoryHandler)return ws.aiGraphHistoryHandler(Json::object(),false);
+            Json out=Json::object();out.set("ok",Json::fromBool(true));
+            out.set("available",Json::fromBool(false));
+            out.set("reason",Json::string("Asset History owner is not installed in this host"));
+            out.set("projectLifetime",Json::string(std::to_string(ws.projectLifetime())));return out;
+        }});
+    ws.registerOp({"ai_graph_history_step","Undo or redo the exact current AI graph boundary in the shared Asset History. Requires explicit confirmation and a fresh status version and project lifetime.",
+        Json::parse(R"({"type":"object","properties":{"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"},"expectedProjectLifetime":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["direction","expectedVersion","expectedProjectLifetime","confirmed"],"additionalProperties":false})"),
+        [&ws](const Json& p){
+            projectGuard(ws,p);
+            if(!p.isObject()||p.size()!=4||p["confirmed"].type()!=Json::Type::Bool||!p.getBool("confirmed")||
+               !p["expectedVersion"].isString()||p.getStr("expectedVersion").empty()||
+               (p.getStr("direction")!="undo"&&p.getStr("direction")!="redo"))
+                throw std::runtime_error("Confirm AI history direction against the current version");
+            if(!ws.aiGraphHistoryHandler)throw std::runtime_error("Asset History owner is not installed in this host");
+            return ws.aiGraphHistoryHandler(p,true);
+        }});
     ws.registerOp({"ai_graph_set","Validate and save AI asset. Requires current project lifetime and original graph (null for create only). Does not apply to live simulation.",
         Json::parse(R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"},"text":{"type":"string","maxLength":262144},"expected":{"type":["object","null"]},"expectedProjectLifetime":{"type":"string"}},"required":["name","expected","expectedProjectLifetime"],"oneOf":[{"required":["graph"]},{"required":["text"]}],"additionalProperties":false})"),
         [&ws](const Json& p){
@@ -134,11 +167,11 @@ inline void registerAiGraphOps(Workspace& ws) {
                 if (changed && ws.aiGraphReplacementPublisher) {
                     ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),before,next});
                     recorded=true;
-                } else if(changed)tx.replace(next,maxBytes);
+                } else if(changed){requireUntrackedWriteAllowed(ws);tx.replace(next,maxBytes);}
             } else if(ws.aiGraphReplacementPublisher){
                 ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),{},next,{},0,false,true});
                 recorded=true;
-            } else tx.replace(next,maxBytes);
+            } else {requireUntrackedWriteAllowed(ws);tx.replace(next,maxBytes);}
             out.set("historyRecorded",Json::fromBool(recorded));
             out.set("changed",Json::fromBool(changed));
             out.set("original",out["graph"]);out.set("name",p["name"]);

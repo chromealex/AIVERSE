@@ -168,6 +168,23 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
         assetHistory_=std::move(next);assetHistoryPersistenceWarning_.clear();
         agentHistoryUnsafe_=true;
     };
+    ws_.aiGraphHistoryHandler=[this](const Json& params,bool step){
+        if(!assetHistoryPersistenceWarning_.empty())
+            throw std::runtime_error("Resolve asset history warning before AI history navigation");
+        if(step){
+            if(stroking_||agentRun_.running())throw std::runtime_error("Finish the Scene stroke and stop the hosted agent before history navigation");
+            if(params.getStr("expectedVersion")!=assetHistoryVersion())
+                throw std::runtime_error("Asset history changed; refresh AI history");
+            studioAiGraphHistoryStep(ws_.project.dir,assetHistory_,params.getStr("direction")=="redo");
+            agentHistoryUnsafe_=true;agentBatchFenced_=true;
+            ws_.note({editor::Change::Project,0,0,-1,-1,-1,"AI graph history navigated"});
+        }
+        auto out=studioAiGraphHistoryStatus(ws_.project.dir,assetHistory_,assetHistoryVersion(),ws_.projectLifetime());
+        if(stroking_||agentRun_.running()){
+            out.set("canUndo",Json::fromBool(false));out.set("canRedo",Json::fromBool(false));
+        }
+        return out;
+    };
     ws_.setSpectraAssetCheckHandler([this](const Json& params){
         Json request=Json::object();request.set("method",str("studio.spectraAssetCheck"));
         request.set("params",params);request.set("id",num(0));

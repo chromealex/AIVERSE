@@ -770,6 +770,15 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
     if (dir.empty()) { if (err) *err = why.empty() ? "no game.json in " + idOrDir : why; return false; }
     std::error_code ec;
     dir = fs::weakly_canonical(dir, ec).string();
+    // A standalone asset-history owner can recover the same native journal
+    // before Project::load checks for an outstanding coordinated transaction.
+    std::unique_ptr<ProjectAssetWriteLock> assetLease;
+    if(recoverAssetsBeforeProjectLoad){
+        try {
+            assetLease=std::make_unique<ProjectAssetWriteLock>(dir);
+            recoverAssetsBeforeProjectLoad(dir);
+        }catch(const std::exception& e){if(err)*err=e.what();return false;}
+    }
     if (!project.load(dir, err)) return false;
     ++projectLifetime_; // includes reopening the same project
     buildingGraphDiagnosticsProvider={}; // never expose the previous project's runtime

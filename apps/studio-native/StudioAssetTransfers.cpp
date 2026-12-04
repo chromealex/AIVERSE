@@ -1802,6 +1802,46 @@ bool studioValidateAiGraphHistoryEdit(const fs::path& project,const editor::Proj
     if(!edit.reversiblePresence&&!fs::is_regular_file(fs::symlink_status(target)))throw std::runtime_error("AI history target is missing");
     validateAiHistoryBytes(edit);return true;
 }
+namespace {
+bool aiGraphBoundary(const fs::path& project,const AssetHistory& history,bool redo){
+    if(redo?!history.canRedo():!history.canUndo())return false;
+    const auto& step=history.next(redo);
+    if(step.move||step.files.size()!=1)return false;
+    const auto rel=fs::absolute(step.files.front().path).lexically_normal().lexically_relative(
+        fs::absolute(project).lexically_normal()).generic_string();
+    return aiHistoryRelative(rel);
+}
+}
+Json studioAiGraphHistoryStatus(const fs::path& project,const AssetHistory& history,
+    const std::string& version,uint64_t lifetime){
+    Json out=Json::object();
+    out.set("ok",Json::fromBool(true));out.set("available",Json::fromBool(true));
+    out.set("scope",Json::string("assets"));out.set("version",Json::string(version));
+    out.set("projectLifetime",Json::string(std::to_string(lifetime)));
+    out.set("position",Json::number(int64_t(history.position())));
+    out.set("total",Json::number(int64_t(history.steps().size())));
+    for(bool redo:{false,true}){
+        const bool available=aiGraphBoundary(project,history,redo);
+        out.set(redo?"canRedo":"canUndo",Json::fromBool(available));
+        if(redo?history.canRedo():history.canUndo()){
+            const auto& entry=history.next(redo);Json row=Json::object();
+            row.set("label",Json::string(entry.label));row.set("aiGraph",Json::fromBool(available));
+            if(available)row.set("name",Json::string(entry.files.front().path.stem().string()));
+            out.set(redo?"redoBoundary":"undoBoundary",std::move(row));
+        }
+    }
+    return out;
+}
+void studioAiGraphHistoryStep(const fs::path& project,AssetHistory& history,bool redo){
+    if(!aiGraphBoundary(project,history,redo))
+        throw std::runtime_error("Current Asset History boundary is not an AI graph; cannot skip other edits");
+    const auto& entry=history.next(redo);
+    auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
+    if(!studioValidateAiGraphHistoryEdit(project,edits.front()))throw std::runtime_error("Invalid AI history document");
+    auto next=history;next.advance(redo);
+    studioApplyHistoryBatch(project,{},edits,{},&history,&next);
+    history=std::move(next);
+}
 Json studioRecoveryStorage(const fs::path& project){
     const auto cache=recoveryCache(project);
     const auto quota=recoveryQuotaMiB(project);

@@ -112,6 +112,10 @@ public:
     // Optional native Studio asset owner. Replacements and reversible
     // first creation; headless Workspace uses the canonical graph transaction.
     std::function<void(const ProjectFileEdit&)> aiGraphReplacementPublisher;
+    // Same Asset History owner, optional in hosts that link the CPU asset service.
+    // History navigation never accepts a caller-selected filesystem path.
+    std::function<Json(const Json&,bool step)> aiGraphHistoryHandler;
+    std::function<void(const std::string&)> recoverAssetsBeforeProjectLoad;
     // Called by the host on the Workspace owner thread, with a detached monitor.
     void attachBuildingGraphMonitor(const std::shared_ptr<building::BuildingGraphMonitor>& monitor){
         if(!monitor){buildingGraphDiagnosticsProvider={};return;}
