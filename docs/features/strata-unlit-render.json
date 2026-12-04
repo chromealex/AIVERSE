@@ -17,24 +17,36 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both model fragments bypass discarded lighting after material evaluation for Unlit only.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "tests/render/sun_shadow_slope_glsl_test.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared model shader owner. The common colour finish, draw submission, geometry and simulation are unchanged.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "ShadingModel::Unlit and fixed-light uniforms are unchanged. No new property or API.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "engine/render/Renderer3DModels.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing STRATA skill and its device verification reference cover the model workload. No new authoring step.",
+      "evidence": [
+        "docs/strata.md",
+        "skills/visuals/aiverse-strata/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -57,24 +69,37 @@
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Material graphs and capture branches execute before the bypass. Tested shader ordering and G-buffer permutations.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "tests/render/rt_gbuffer_shader_compile.cpp"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new allocations, draw calls or uniforms. On Galaxy A05s WebGL the 900-frame route improved from 1.51 to 4.17 fps. The target and isolated memory measurement are open.",
+      "evidence": [
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/strata.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Galaxy A05s WebGL 2 pixels and timing. Mac GLSL, SPIR-V and Metal compiler tests. No claim of backend-wide device parity.",
+      "evidence": [
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Same lighting libraries, bindings, graph hook and ABI. No new package or runtime prerequisite.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",
@@ -82,24 +107,36 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Loarre castle, unchanged prepared source, seed 3, same flight and held camera.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "ES 300, GL 330, GLSL 450, Vulkan MRT compile tests and 11 independent WebGL paired pixel reads.",
+      "evidence": [
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source SHA, compatibility, failed attempts, commands and remaining work recorded.",
+      "evidence": [
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending paired shader validation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Separate WebGL baseline and paired flight results. No default-enable claim.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/devlog/systems.json"
+      ]
     },
     "publishing": {
       "status": "not_applicable",

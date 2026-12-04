@@ -67,6 +67,25 @@ rebuild takes; format 1 files still load when the signature matches.
 
 ## Galaxy A05s WebGL 2
 
+### Unlit material comparison
+
+The model shader now skips lighting calculations whose result an Unlit
+material would discard. It keeps the original base colour, fixed shading,
+emission, fog and tone mapping. This applies to ordinary models too.
+On the original Loarre castle the two shaders produced identical RGBA8
+pixels in separate render targets for all 11 mesh draws at one viewpoint.
+
+| Chrome 158 on Galaxy A05s | Before | With the Unlit change |
+| --- | ---: | ---: |
+| Camera flight, 900 frames | 1.51 fps | 4.17 fps |
+| Camera held, 300 frames | 1.69 fps | 4.50 fps |
+
+Both flights used the same model, 8192 × 8192 texture, prepared hierarchy,
+camera path and shadow settings. The 30 fps target remains open. These
+results measure the whole scene and do not isolate the cost of STRATA.
+
+### Baseline before the Unlit change
+
 Chrome 158 on the Galaxy A05s rendered the same 732,376-triangle Loarre
 castle and River Valley map used for the earlier Android runs. The fixed
 camera used target (32, 40), distance 26, pitch 38° and yaw 200°. The
