@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3v expose effective session keyboard bindings to consumers; Studio profile UI implemented; native/web acceptance pending.",
+      "note": "Stage 3w touch and standard browser gamepad InputFlow actions authored; consumer adapters and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -185,7 +185,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md"
       ]
     },
     "documentation": {
@@ -301,7 +302,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
     "apps/studio-web/src/panels/PreviewInputSettings.tsx",
     "apps/studio-web/src/panels/ProjectToolPanels.tsx",
-    "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md"
   ],
   "traits": {
     "editable": false,

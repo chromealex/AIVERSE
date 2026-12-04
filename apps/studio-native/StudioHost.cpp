@@ -5901,6 +5901,42 @@ std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
             if(code==platform::Key::Unknown)throw std::invalid_argument("Unsupported preview key");
             s.keys[size_t(code)]=true;
         }
+        if(item.has("touch")){
+            const auto& t=item["touch"];
+            if(!t.isObject()||!t["id"].isNumber()||!t["x"].isNumber()||!t["y"].isNumber())
+                throw std::invalid_argument("Invalid preview touch");
+            StudioPreviewInput::Touch touch;
+            const auto phase=t.getStr("phase");
+            using P=StudioPreviewInput::Touch::Phase;
+            if(phase=="begin")touch.phase=P::Begin;
+            else if(phase=="move")touch.phase=P::Move;
+            else if(phase=="end")touch.phase=P::End;
+            else if(phase=="cancel")touch.phase=P::Cancel;
+            else throw std::invalid_argument("Unknown preview touch phase");
+            const double id=t["id"].toDouble();
+            if(!std::isfinite(id)||id<0||id>2147483647||std::floor(id)!=id)
+                throw std::invalid_argument("Invalid preview touch ID");
+            touch.id=int64_t(id);touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();s.touch=touch;
+        }
+        if(item.has("pad")){
+            const auto& p=item["pad"];
+            if(!p.isObject()||p["connected"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview pad");
+            StudioPreviewInput::Pad pad;pad.connected=p.getBool("connected");
+            if(pad.connected){
+                const auto& axes=p["axes"];const auto& buttons=p["buttons"];
+                if(!axes.isArray()||axes.size()!=pad.axes.size()||!buttons.isArray()||buttons.size()!=pad.buttons.size())
+                    throw std::invalid_argument("Invalid preview pad layout");
+                for(size_t i=0;i<pad.axes.size();++i){
+                    if(!axes[i].isNumber())throw std::invalid_argument("Invalid preview pad axis");
+                    pad.axes[i]=axes[i].toDouble();
+                }
+                for(size_t i=0;i<pad.buttons.size();++i){
+                    if(!buttons[i].isNumber())throw std::invalid_argument("Invalid preview pad button");
+                    pad.buttons[i]=buttons[i].toDouble();
+                }
+            }
+            s.pad=pad;
+        }
         out.push_back(s);
     }
     return out;

@@ -3,6 +3,8 @@
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
+#include "engine/platform/EnhancedInputAdapter.h"
+#include <memory>
 #include <array>
 #include <vector>
 #include <optional>
@@ -18,18 +20,33 @@ public:
     static constexpr std::array<uint64_t,7> keyboardIds{101,102,103,104,105,106,107};
     static constexpr std::array<const char*,7> keyboardLabels{"Forward","Backward","Left","Right","Up","Down","Focus"};
     static constexpr std::array<Key,7> keyboardDefaults{Key::W,Key::S,Key::A,Key::D,Key::E,Key::Q,Key::F};
+    struct Touch {
+        enum class Phase {Begin,Move,End,Cancel};
+        Phase phase=Phase::Begin;
+        int64_t id=0;
+        double x=0,y=0;
+    };
+    // Standard Web Gamepad API physical layout, not semantic camera input.
+    struct Pad {
+        bool connected=false;
+        std::array<double,4> axes{};
+        std::array<double,17> buttons{};
+    };
     struct Sample {
         unsigned buttons=0; // DOM mask: left=1, right=2, middle=4
         std::array<bool,static_cast<size_t>(Key::Count)> keys{};
         double dx=0,dy=0,wheel=0,height=2,seconds=0;
         bool cancel=false;
+        std::optional<Touch> touch;
+        std::optional<Pad> pad;
     };
     struct Result {Camera camera;bool focus=false;std::optional<size_t> pickSample;};
-    StudioPreviewInput(){
+    StudioPreviewInput():flow_(std::make_unique<pi::InputFlow>()),adapter_(*flow_){
         using namespace pi;
-        for(const auto* n:{"Left","Right","Middle","Shift","Focus","Select"})def({n,ValueType::Boolean});
-        for(const auto* n:{"Pan","Orbit","Look","PointerMotion"})def({n,ValueType::Axis2D});
-        def({"Zoom",ValueType::Axis1D});
+        for(const auto* n:{"Left","Right","Middle","Shift","Focus","Select","Finger0","Finger1","TouchSelect0","TouchSelect1","PadFocus"})def({n,ValueType::Boolean});
+        for(const auto* n:{"Pan","Orbit","Look","PointerMotion","TouchPan","TouchOrbit","TouchMotion","PadLook"})def({n,ValueType::Axis2D});
+        def({"Zoom",ValueType::Axis1D});def({"TouchZoom",ValueType::Axis1D});def({"PadZoom",ValueType::Axis1D});
+        def({"PadMove",ValueType::Axis3D,{Modifier::normalize()}});
         def({"Move",ValueType::Axis3D,{Modifier::normalize()}});
         InputContext common{"PreviewControls"};
         common.bind("Left",{Device::MouseButton,0},{},{},false);common.mappings.back().id=1;
@@ -51,6 +68,39 @@ public:
         Modifier z;z.kind=ModifierKind::Swizzle;z.swizzle={1,2,0};
         common.bind("Move",{Device::Keyboard,int(Key::W)},{z});common.mappings.back().id=101;
         common.bind("Move",{Device::Keyboard,int(Key::S)},{Modifier::negate(),z});common.mappings.back().id=102;
+        // Shared InputFlowAdapter owns touch slot assignment, pinch and
+        // centroid deltas. No duplicated touch recognizer in the SDK/host.
+        for(int slot=0;slot<2;++slot){
+            const auto finger=slot?"Finger1":"Finger0";
+            const auto select=slot?"TouchSelect1":"TouchSelect0";
+            const uint64_t id=301+slot*4;
+            common.bind(finger,{Device::Touch,0,slot},{},{},false);common.mappings.back().id=id;
+            common.bind(select,{Device::Touch,0,slot},{},{Trigger::released()},false);common.mappings.back().id=id+1;
+            common.bind("TouchMotion",{Device::Touch,1,slot},{},{},false);common.mappings.back().id=id+2;
+            common.bind("TouchMotion",{Device::Touch,2,slot},{Modifier::swapXY()},{},false);common.mappings.back().id=id+3;
+        }
+        common.bind("TouchPan",{Device::Touch,4,0});common.mappings.back().id=309;
+        common.bind("TouchPan",{Device::Touch,5,0},{Modifier::swapXY()});common.mappings.back().id=310;
+        common.bind("TouchZoom",{Device::Touch,3,0},{Modifier::negate()});common.mappings.back().id=311;
+        auto padAxis=[&](uint64_t id,const char* action,platform::PadAxis axis,std::vector<Modifier> mods={}){
+            mods.insert(mods.begin(),Modifier::deadZone(.15f));
+            common.bind(action,{Device::GamepadAxis,int(axis),0},mods);
+            common.mappings.back().id=id;
+        };
+        auto padButton=[&](uint64_t id,const char* action,platform::PadButton button,
+                           std::vector<Modifier> mods={},std::vector<Trigger> triggers={}){
+            common.bind(action,{Device::GamepadButton,int(button),0},mods,triggers);
+            common.mappings.back().id=id;
+        };
+        padAxis(401,"PadMove",platform::PadAxis::LX);
+        padAxis(402,"PadMove",platform::PadAxis::LY,{Modifier::negate(),z});
+        padButton(403,"PadMove",platform::PadButton::RB,{Modifier::swapXY()});
+        padButton(404,"PadMove",platform::PadButton::LB,{Modifier::negate(),Modifier::swapXY()});
+        padAxis(405,"PadLook",platform::PadAxis::RX);
+        padAxis(406,"PadLook",platform::PadAxis::RY,{Modifier::swapXY()});
+        padAxis(407,"PadZoom",platform::PadAxis::LT);
+        padAxis(408,"PadZoom",platform::PadAxis::RT,{Modifier::negate()});
+        padButton(409,"PadFocus",platform::PadButton::Y,{}, {Trigger::pressed()});
         install(std::move(common));
         for(bool ortho:{false,true}){
             InputContext ctx{ortho?"PreviewOrtho":"PreviewPerspective"};
@@ -66,15 +116,23 @@ public:
                 left.push_back(Trigger::notChord("Shift"));axes(205,"Orbit",left);
             }
             axes(207,"Look",{Trigger::chord("Right"),Trigger::notChord("Left"),Trigger::notChord("Middle")});
+            for(int slot=0;slot<2;++slot){
+                const auto action=ortho?"TouchPan":"TouchOrbit";
+                const std::vector<Trigger> gates{Trigger::chord(slot?"Finger1":"Finger0"),Trigger::notChord(slot?"Finger0":"Finger1")};
+                ctx.bind(action,{Device::Touch,1,slot},{},gates,false);ctx.mappings.back().id=321+slot*2;
+                ctx.bind(action,{Device::Touch,2,slot},{Modifier::swapXY()},gates,false);ctx.mappings.back().id=322+slot*2;
+            }
             install(std::move(ctx));
         }
-        flow_.activateContext("PreviewControls");
+        flow_->activateContext("PreviewControls");
     }
+    StudioPreviewInput(StudioPreviewInput&&)=default;
+    StudioPreviewInput& operator=(StudioPreviewInput&&)=delete;
     // Only letter-key bindings are exposed until additional device adapters
     // are supported. Stable IDs are persisted in the canonical InputFlow profile.
     std::array<Key,7> keyboardBindings()const{
         auto keys=keyboardDefaults;
-        const auto* context=flow_.context("PreviewControls");
+        const auto* context=flow_->context("PreviewControls");
         for(const auto& m:context->mappings)
             for(size_t i=0;i<keyboardIds.size();++i)
                 if(m.id==keyboardIds[i])keys[i]=Key(m.control.code);
@@ -101,32 +159,49 @@ public:
         for(auto key:keys)if(!unique.insert(key).second)return false;
         // Apply against defaults, not the previous profile; removed overrides
         // restore their default keys. Validate/commit as a complete transaction.
-        InputFlow staged=StudioPreviewInput{}.flow_;
+        InputFlow staged=*StudioPreviewInput{}.flow_;
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
-        flow_=std::move(staged);cancel();return true;
+        *flow_=std::move(staged);cancel();return true;
     }
-    void cancelSelection(){selectArmed_=false;}
-    void cancel(){flow_.cancelAll();pointerHeld_=false;cancelSelection();travel_=0;}
+    void cancelSelection(){selectArmed_=false;touchArmed_=false;}
+    void cancel(){
+        adapter_.focusLost();contacts_.clear();padReady_=false;
+        pointerHeld_=false;touchHeld_=false;multiTouch_=false;cancelSelection();travel_=touchTravel_=0;
+    }
     Result apply(Camera c,const std::vector<Sample>& samples){
         using namespace pi;
         if(samples.size()>64)throw std::invalid_argument("Preview input batch limit");
         for(const auto& s:samples)if(s.buttons>7||!bounded(s.dx,4096)||!bounded(s.dy,4096)||!bounded(s.wheel,8192)||
             !std::isfinite(s.height)||s.height<2||s.height>16384||!std::isfinite(s.seconds)||s.seconds<0||s.seconds>.1)
             throw std::invalid_argument("Invalid preview input sample");
-        flow_.deactivateContext(c.ortho?"PreviewPerspective":"PreviewOrtho");
-        flow_.activateContext(c.ortho?"PreviewOrtho":"PreviewPerspective");
+        for(const auto& s:samples){
+            if(s.touch&&(!bounded(s.touch->x,32768)||!bounded(s.touch->y,32768)||s.touch->id<0||s.touch->id>2147483647))
+                throw std::invalid_argument("Invalid preview touch");
+            if(s.pad){
+                for(auto axis:s.pad->axes)if(!bounded(axis,1))throw std::invalid_argument("Invalid preview pad axis");
+                for(auto button:s.pad->buttons)if(!std::isfinite(button)||button<0||button>1)throw std::invalid_argument("Invalid preview pad button");
+            }
+        }
+        flow_->deactivateContext(c.ortho?"PreviewPerspective":"PreviewOrtho");
+        flow_->activateContext(c.ortho?"PreviewOrtho":"PreviewPerspective");
         const Camera initial=c;
         bool focus=false;std::optional<size_t> pickSample;
         for(size_t i=0;i<samples.size();++i){
             const auto& s=samples[i];
             if(s.cancel){cancel();focus=false;pickSample.reset();continue;}
-            for(size_t i=1;i<s.keys.size();++i)flow_.setControl({Device::Keyboard,int(i)},s.keys[i]?1.f:0.f);
-            for(int i=0;i<3;++i)flow_.setControl({Device::MouseButton,i},(s.buttons&(1u<<i))?1.f:0.f);
-            flow_.addDelta({Device::MouseAxis,0},float(s.dx));flow_.addDelta({Device::MouseAxis,1},float(s.dy));
-            flow_.addDelta({Device::MouseWheel,1},float(s.wheel));
-            bool selectStart=false,selectRelease=false;
-            for(const auto& event:flow_.update(float(s.seconds))){
-                if(event.action=="Focus"&&event.phase==Phase::Triggered)focus=true;
+            for(size_t i=1;i<s.keys.size();++i)flow_->setControl({Device::Keyboard,int(i)},s.keys[i]?1.f:0.f);
+            for(int i=0;i<3;++i)flow_->setControl({Device::MouseButton,i},(s.buttons&(1u<<i))?1.f:0.f);
+            flow_->addDelta({Device::MouseAxis,0},float(s.dx));flow_->addDelta({Device::MouseAxis,1},float(s.dy));
+            flow_->addDelta({Device::MouseWheel,1},float(s.wheel));
+            if(s.touch)feedTouch(*s.touch);
+            if(s.pad)feedPad(*s.pad);
+            bool selectStart=false,selectRelease=false,touchStart=false,touchRelease=false;
+            for(const auto& event:flow_->update(float(s.seconds))){
+                if((event.action=="Focus"||event.action=="PadFocus")&&event.phase==Phase::Triggered)focus=true;
+                if(event.action=="TouchSelect0"||event.action=="TouchSelect1"){
+                    if(event.phase==Phase::Started)touchStart=true;
+                    if(event.phase==Phase::Triggered)touchRelease=true;
+                }
                 if(event.action=="Select"&&event.phase==Phase::Started)selectStart=true;
                 if(event.action=="Select"&&event.phase==Phase::Triggered)selectRelease=true;
             }
@@ -141,8 +216,29 @@ public:
             const bool dragging=held&&travel_>4;
             pointerHeld_=held;
             if(!held)travel_=0;
-            const auto pan=dragging?value("Pan"):pi::Value{},orbit=dragging?value("Orbit"):pi::Value{},
+            const bool finger0=value("Finger0").actuated(),finger1=value("Finger1").actuated();
+            const bool touchDown=finger0||finger1;
+            const auto touchMotion=value("TouchMotion");
+            if(touchDown&&!touchHeld_){touchTravel_=0;multiTouch_=false;}
+            if(finger0&&finger1)multiTouch_=true;
+            if(touchDown||touchHeld_)touchTravel_=std::min(5.,touchTravel_+std::hypot(double(touchMotion.x),double(touchMotion.y)));
+            if(touchStart)touchArmed_=touchDown&&!multiTouch_&&touchTravel_<=4&&!held;
+            if(multiTouch_||touchTravel_>4||held)touchArmed_=false;
+            if(touchRelease&&touchArmed_){pickSample=i;touchArmed_=false;}
+            const bool touchDragging=touchDown&&(multiTouch_||touchTravel_>4);
+            touchHeld_=touchDown;
+            if(!touchDown){touchTravel_=0;multiTouch_=false;touchArmed_=false;}
+            auto pan=dragging?value("Pan"):pi::Value{},orbit=dragging?value("Orbit"):pi::Value{},
                 look=dragging?value("Look"):pi::Value{},move=value("Move"),zoom=value("Zoom");
+            if(touchDragging){pan+=value("TouchPan");orbit+=value("TouchOrbit");}
+            const auto touchZoom=value("TouchZoom");
+            zoom.x+=touchZoom.x*3.f;
+            const auto padLook=value("PadLook"),padMove=value("PadMove"),padZoom=value("PadZoom");
+            look.x+=padLook.x*float(s.seconds)*300.f;
+            look.y+=padLook.y*float(s.seconds)*300.f;
+            move+=padMove;
+            move=pi::applyModifiers(move,std::array{pi::Modifier::normalize()});
+            zoom.x+=padZoom.x*float(s.seconds)*1000.f;
             if(look.actuated()){
                 const auto old=offset(c);c.yaw=wrap(c.yaw-look.x*.35);c.pitch=std::clamp(c.pitch+look.y*.35,-89.,89.);
                 const auto now=offset(c);c.x+=old[0]-now[0];c.y+=old[1]-now[1];c.z+=old[2]-now[2];
@@ -166,13 +262,51 @@ public:
         return {c,focus,pickSample};
     }
 private:
-    pi::InputFlow flow_;
+    // The adapter stores a reference. Heap-stable ownership keeps it valid
+    // when the session binding is moved into the host map.
+    std::unique_ptr<pi::InputFlow> flow_;
+    platform::InputFlowAdapter adapter_;
+    std::set<int64_t> contacts_;
+    bool touchHeld_=false,multiTouch_=false,touchArmed_=false,padReady_=false;
+    double touchTravel_=0;
+    void feedTouch(const Touch& t){
+        using E=platform::EventType;
+        if(t.phase==Touch::Phase::Cancel){
+            adapter_.cancelTouch();contacts_.clear();touchHeld_=false;multiTouch_=false;touchArmed_=false;touchTravel_=0;return;
+        }
+        if(t.phase==Touch::Phase::Begin){
+            if(contacts_.size()>=2||!contacts_.insert(t.id).second){touchArmed_=false;return;}
+        }else if(!contacts_.contains(t.id))return;
+        platform::Event e;
+        e.type=t.phase==Touch::Phase::Begin?E::TouchBegin:t.phase==Touch::Phase::Move?E::TouchMove:E::TouchEnd;
+        e.touchId=t.id;e.x=float(t.x);e.y=float(t.y);adapter_.onEvent(e);
+        if(t.phase==Touch::Phase::End)contacts_.erase(t.id);
+    }
+    void feedPad(const Pad& p){
+        using namespace pi;
+        if(!p.connected){
+            flow_->cancelDevices({Device::GamepadAxis,Device::GamepadButton},0);padReady_=false;return;
+        }
+        // Do not generate actions from a pad held during focus acquisition.
+        if(!padReady_){
+            for(auto axis:p.axes)if(std::abs(axis)>.15)return;
+            for(auto button:p.buttons)if(button>.15)return;
+            padReady_=true;
+        }
+        for(int i=0;i<4;++i)flow_->setControl({Device::GamepadAxis,i,0},float(p.axes[size_t(i)]));
+        flow_->setControl({Device::GamepadAxis,int(platform::PadAxis::LT),0},float(p.buttons[6]));
+        flow_->setControl({Device::GamepadAxis,int(platform::PadAxis::RT),0},float(p.buttons[7]));
+        // DOM standard button order is not the engine PadButton enum after RB.
+        const std::array<int,15> index{0,1,2,3,4,5,8,9,10,11,12,13,14,15,16};
+        for(size_t i=0;i<index.size();++i)
+            flow_->setControl({Device::GamepadButton,int(i),0},p.buttons[size_t(index[i])]>.5?1.f:0.f);
+    }
     bool pointerHeld_=false,selectArmed_=false;
     double travel_=0;
     static constexpr double rad=3.14159265358979323846/180;
-    void def(pi::InputAction a){if(!flow_.defineAction(std::move(a)))throw std::logic_error("Preview input action");}
-    void install(pi::InputContext c){if(!flow_.registerContext(std::move(c)))throw std::logic_error("Preview input context");}
-    pi::Value value(const char* n)const{const auto* s=flow_.state(n);return s&&s->active?s->value:pi::Value{};}
+    void def(pi::InputAction a){if(!flow_->defineAction(std::move(a)))throw std::logic_error("Preview input action");}
+    void install(pi::InputContext c){if(!flow_->registerContext(std::move(c)))throw std::logic_error("Preview input context");}
+    pi::Value value(const char* n)const{const auto* s=flow_->state(n);return s&&s->active?s->value:pi::Value{};}
     static bool bounded(double v,double limit){return std::isfinite(v)&&std::abs(v)<=limit;}
     static double wrap(double v){return std::fmod(std::fmod(v,360.)+360.,360.);}
     static std::array<double,3> offset(const Camera& c){

@@ -65,5 +65,41 @@ int main(){
     AIVERSE_TEST_CHECK(!rebound.applyKeyboardProfile(invalid));
     AIVERSE_TEST_CHECK(rebound.applyKeyboardProfile({}));
     AIVERSE_TEST_CHECK(rebound.keyboardBindings()==I::keyboardDefaults);
+    I touch,touchOther;
+    auto finger=[](I::Touch::Phase phase,int id,double x,double y){
+        I::Sample s;s.height=400;s.touch=I::Touch{phase,id,x,y};return s;
+    };
+    using T=I::Touch::Phase;
+    auto t0=finger(T::Begin,10,100,100),t1=finger(T::Begin,11,200,100);
+    auto tMove=finger(T::Move,10,120,110),tEnd=finger(T::End,10,100,100);
+    AIVERSE_TEST_CHECK(touch.apply(c,{t0,tEnd}).pickSample.has_value());
+    AIVERSE_TEST_CHECK(!touchOther.apply(c,{tEnd}).pickSample);
+    const auto touchOrbit=touch.apply(c,{t0,tMove});
+    AIVERSE_TEST_CHECK(touchOrbit.camera.yaw!=c.yaw&&!touchOrbit.pickSample);
+    touch.cancel();
+    const auto planDrag=touch.apply(plan,{t0,tMove});
+    AIVERSE_TEST_CHECK(planDrag.camera.x!=plan.x&&planDrag.camera.yaw==plan.yaw);
+    touch.cancel();
+    AIVERSE_TEST_CHECK(touch.apply(c,{t0,t1}).camera==c);
+    const auto pinch=touch.apply(c,{finger(T::Move,11,240,100)});
+    AIVERSE_TEST_CHECK(pinch.camera.distance<c.distance&&!pinch.pickSample);
+    AIVERSE_TEST_CHECK(!touch.apply(pinch.camera,{finger(T::End,11,240,100),tEnd}).pickSample);
+    touch.cancel();
+    AIVERSE_TEST_CHECK(!touch.apply(c,{t0,finger(T::Cancel,10,100,100),tEnd}).pickSample);
+    I gamepad,otherPad;
+    I::Sample pad;pad.seconds=.1;pad.pad=I::Pad{};pad.pad->connected=true;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera==c);
+    pad.pad->axes[1]=-1;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera.z<c.z);
+    AIVERSE_TEST_CHECK(otherPad.apply(c,{pad}).camera==c); // held on acquisition
+    pad.pad->axes[1]=0;pad.pad->axes[2]=1;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera.yaw!=c.yaw);
+    pad.pad->axes[2]=0;pad.pad->buttons[7]=1;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera.distance<c.distance);
+    pad.pad->buttons[7]=0;pad.pad->buttons[3]=1;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).focus);
+    AIVERSE_TEST_CHECK(!gamepad.apply(c,{pad}).focus);
+    pad.pad->connected=false;
+    AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera==c);
     std::cout<<"Preview InputFlow PASS\n";
 }
