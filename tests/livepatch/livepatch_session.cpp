@@ -43,7 +43,8 @@ int main(){
     aiverse::lib::runtime::HotReload<int> live(10);
     SettingsAdapter<int> adapter(live,"visual.test",
         [](std::span<const std::uint8_t> v)->std::optional<int>{
-            if(v.size()!=1)return {};return int(v[0]);
+            if(v.size()!=1)return {};
+            return int(v[0]);
         },[](int v){return v<=100;});
     TestVerifier auth;
     Envelope patch{scope,std::string(32,'d'),std::string(64,'e'),0,b.tick,Kind::PresentationSettings,"visual.test"};
