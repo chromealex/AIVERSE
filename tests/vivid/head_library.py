@@ -109,7 +109,7 @@ def check_actor(doc, binary, seen):
     assert all(any(any(v) for v in read(t["POSITION"],"3f")) for t in face["targets"][7:])
 
 
-def check_lids(doc, binary, seen, clay):
+def check_lids(doc, binary, seen, clay, margin=False):
     mesh = doc["meshes"][0]
     margins = [p for p in mesh["primitives"] if doc["materials"][p["material"]]["name"]=="LidMargin"]
     if clay:
@@ -154,6 +154,26 @@ def check_lids(doc, binary, seen, clay):
     boundary = [(a,b) for a,b in directed if (b,a) not in directed]
     assert len(boundary)==112 and all(a%6==b%6 and a%6 in (0,5) for a,b in boundary)
     assert (6,0) in directed and (168,174) in directed
+    if margin:
+        # Sample both centres in metres. The medial corners are deliberately
+        # narrower than the central lower strip relative to the old rim.
+        for offset in (0,28):
+            def profile(station):
+                start = (station+offset)*6
+                return [read(attrs["POSITION"],start+j) for j in range(6)]
+            bottom, top = profile(0), profile(15)
+            assert .00115 < math.dist(bottom[0],bottom[-1]) < .00135
+            assert math.dist(top[0],top[-1]) < .0006
+            assert all(a[1]<b[1] for a,b in zip(bottom,bottom[1:]))
+            assert all(a[1]>b[1] for a,b in zip(top,top[1:]))
+            assert bottom[2][2]-bottom[0][2] > .00028
+            # Verify the transverse placement against a second hm08 row.
+            inner = 3349 if offset==0 else 1135
+            def height(i):
+                return read(face["attributes"]["POSITION"],i)[1]
+            rise = sum(height(inner+j)-height(anchors[offset+j]) for j in range(3))/3
+            lift = min(.00044,max(0,rise-.00025))
+            assert abs(bottom[2][1]-height(anchors[offset])-lift+.00006)<.00001
     for i,anchor in enumerate(anchors):
         centre = read(face["attributes"]["POSITION"],anchor)
         for j in range(i*6,i*6+6):
@@ -199,7 +219,20 @@ def check_aperture(mesh, doc, binary, actor):
         print(side,"central apertures (mm)",[round(v,2) for v in centres])
 
 
-def check(path, lids=False, relaxed=False):
+def check_margin_map(data):
+    from io import BytesIO
+    from PIL import Image
+    with Image.open(BytesIO(data)) as image:
+        assert image.size==(128,64) and image.mode=="RGBA"
+        for x in (14,69,124):
+            alpha = [image.getpixel((x,y))[3] for y in range(64)]
+            assert alpha[0]==alpha[-1]==0 and alpha[:32]==sorted(alpha[:32])
+            assert alpha==alpha[::-1] and alpha[31]>60
+            assert image.getpixel((x,49))[0] < image.getpixel((x,14))[0]
+        assert image.getpixel((14,31))[3]<image.getpixel((69,31))[3]<image.getpixel((124,31))[3]
+
+
+def check(path, lids=False, relaxed=False, margin=False):
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
         files = set(z.namelist())
@@ -210,6 +243,8 @@ def check(path, lids=False, relaxed=False):
                    and not n.endswith(".meta") for n in files)
         for family in ("Female", "Male"):
             prefix = f"{root}/{family}/"
+            if margin:
+                check_margin_map(z.read(prefix+"vivid-lid.png"))
             clay = json.loads(z.read(prefix+"clay.gltf"))
             names = clay["meshes"][0]["extras"]["targetNames"]
             if actor:
@@ -234,8 +269,8 @@ def check(path, lids=False, relaxed=False):
                     assert prefix+image["uri"] in files
                 if relaxed and variant=="clay":
                     check_aperture(mesh,doc,binary,actor)
-                if lids:
-                    check_lids(doc,binary,seen,variant=="clay")
+                if lids or margin:
+                    check_lids(doc,binary,seen,variant=="clay",margin)
                 if actor:
                     check_actor(doc,binary,seen)
                     if variant!="clay":
@@ -250,4 +285,4 @@ def check(path, lids=False, relaxed=False):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], "--lids" in sys.argv[2:], "--relaxed" in sys.argv[2:])
+    check(sys.argv[1], "--lids" in sys.argv[2:], "--relaxed" in sys.argv[2:], "--margin" in sys.argv[2:])

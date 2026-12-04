@@ -18,15 +18,16 @@ def patches(folder, run, actor, boxes):
 
 
 def compare(folder, before, after, detail_before, detail_after):
-    # Screen-left eye near y=262 and an unaffected cheek below it.
-    portrait = ((234, 246, 310, 278), (284, 256, 295, 269), (249, 305, 279, 330))
+    # Confine the highlight probe to the cornea. The full eye box also
+    # contains lower lid skin (e.g. Luca at 259,275) and the outer corner.
+    portrait = ((259, 255, 282, 267), (284, 256, 295, 269), (249, 305, 279, 330))
     # Distinguish a weaker second highlight from a washed-out lower rim.
     detail = ((214, 229, 238, 243), (251, 240, 266, 253), (250, 254, 262, 259))
     for actor in ("ama", "iris", "luca"):
         eye, white, cheek = patches(folder, before, actor, portrait)
         result, softened, control = patches(folder, after, actor, portrait)
         change = statistics.mean(abs(a-b) for a,b in zip(cheek, control))
-        print(actor, "sclera peak", max(white), max(softened), "eye peak", max(eye),
+        print(actor, "sclera peak", max(white), max(softened), "cornea peak", max(eye),
               max(result), "cheek mean absolute change", round(change, 3))
         if max(softened) > max(white)-8 or max(result) < max(eye)-5 or change > 1:
             raise ValueError(f"{actor}: check glare, eye highlight and matched lighting")

@@ -93,8 +93,8 @@ def facial_fibres(folder, brows):
                     x0 += 16*side
                     y0 += 107*side
                     length = rng.uniform(20,49)*(.7+.3*np.sin(PI*s))
-                    drift = 35*s-14+rng.uniform(-8,8)
-                    width = rng.uniform(2.1,3.35)
+                    drift = 39*s-15+rng.uniform(-11,11)
+                    width = rng.uniform(1.35,2.35)
                 else:
                     x0 = 38+258*s
                     y0 = np.interp(s,[0,.2,.43,.62,.85,1],[103,98,82,90,126,159])+142*side

@@ -187,11 +187,26 @@ def lid_margin(geometry, ids, base, rig, folder):
     # Cross-section in millimetres. Both edges recede into the skin.
     along = np.array([-.51,-.29,-.10,.08,.20,.25])
     depth = np.array([-.11,.045,.105,.08,-.05,-.33])
-    offsets = inward[:,:,None,:]*(width[:,None]*along)[None,:,:,None]
-    offsets[...,2] += depth
+    # Broaden the lower tear film across the skin/globe boundary. Keep
+    # the upper lid thin and avoid stacking wide strips in the inner corner.
+    spread = (lower*(1-inner))[:,None]
+    profile = width[:,None]*along + spread*np.array([-.16,-.09,.04,.16,.25,.31])
+    offsets = inward[:,:,None,:]*profile[None,:,:,None]
+    offsets[...,2] += depth + spread*np.array([0,.088,.196,.191,.155,.075])
     split = np.searchsorted(ids,loops)
     if not np.array_equal(ids[split],loops):
         raise ValueError("Missing lid anchor")
+    # The inner skin row sits higher on steep lower lids. Measure its
+    # rise on the neutral hm08 mesh and carry a fixed offset through the
+    # targets, preserving the strip's exact attachment to its skin anchors.
+    inside = np.array([[3349,3350,3351],[1135,1136,1137]])
+    neutral = geometry.face_anchors[0]
+    step = neutral[inside]-neutral[split[:,:3]]
+    if not np.all((-0.003<step[...,2]) & (step[...,2]<0)):
+        raise ValueError("Unexpected inner lid row")
+    rise = np.clip(1000*step[...,1].mean(axis=1)-.25,0,.44)
+    centre = np.exp(-((np.minimum(u,len(u)-u)/3.8)**2))
+    offsets[...,1] += rise[:,None,None]*centre[None,:,None]
     points = geometry.face_anchors[:,split,:][:,:,:,None,:] + .001*offsets
     count = len(along)
     grid = np.arange(loops.size*count).reshape(2,len(u),count)
@@ -203,8 +218,11 @@ def lid_margin(geometry, ids, base, rig, folder):
     # The centre of the strip is glossy. Pigment and opacity fade at the
     # skin boundary. Warm the medial canthus and keep the upper rim in shade.
     y,x = np.mgrid[:64,:128]/np.array([63,127])[:,None,None]
-    alpha = np.interp(y,[0,.24,.55,.82,1],[0,.17,.49,.56,0])
-    rgba = np.stack([.61+.17*x,.34+.085*x,.33+.08*x,alpha*(.49+.51*x)],axis=2)
+    # Bell-shaped coverage fades on both sides. Reduce the red cast
+    # towards the globe while retaining a warmer lacrimal corner.
+    alpha = np.sin(np.pi*y)**1.55
+    rgba = np.stack([.45+.15*x-.085*y,.245+.075*x+.035*y,.24+.075*x+.055*y,
+                     alpha*(.26+.51*x)],axis=2)
     Image.fromarray(np.rint(rgba*255).astype(np.uint8)).save(folder/"vivid-lid.png")
     colour = np.clip(.11+.43*lower+.84*inner,.02,.98)
     uv = np.stack(np.broadcast_arrays(colour[:,None],np.linspace(.01,.99,count)),axis=2)
@@ -377,7 +395,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
                 # The outer cornea uses a transparent patch in the eye atlas.
                 mat.update(alphaMode="MASK",alphaCutoff=.5)
             if name == "LidMargin":
-                pbr["roughnessFactor"] = .32
+                pbr["roughnessFactor"] = .38
                 mat.update(alphaMode="BLEND",doubleSided=True)
             if name in ("Brows","Lashes"):
                 mat.update(alphaMode="BLEND",doubleSided=True)
