@@ -75,7 +75,8 @@ public final class MarkupClipboardProvider extends ContentProvider {
             Uri uri = new Uri.Builder().scheme("content")
                 .authority(context.getPackageName() + SUFFIX).appendPath(name).build();
             manager.setPrimaryClip(ClipData.newUri(context.getContentResolver(), "MARKUP image", uri));
-            prune(dir, name);
+            // Clipboard already owns this URI. Cleanup failure must not invalidate it.
+            try { prune(dir, name); } catch (RuntimeException ignored) {}
             return true;
         } catch (IOException | RuntimeException e) {
             if (target != null) target.delete();
