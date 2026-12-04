@@ -202,7 +202,7 @@ private:
             const float seed=float(f.seed%4096u)*.173f;
             float support=0;
             if(f.shape==PartShape::Sheet){
-                support=sheetSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail);
+                support=sheetSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
             }else if(f.shape==PartShape::TaperedColumn){
                 // Anchored curving centreline; travelling phase rather than independent flicker.
                 const float phase=seed+h*5.2f-t*4.2f;
