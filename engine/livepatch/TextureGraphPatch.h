@@ -26,16 +26,18 @@ inline std::optional<TextureCandidate> parseTextureCandidate(
         if(!g["size"].isNumber()||g.getInt("size",0)<8||g.getInt("size",0)>512||
            !g["nodes"].isArray()||g["nodes"].size()==0||g["nodes"].size()>32||
            !g["outputs"].isObject()||g["outputs"].size()==0||g["outputs"].size()>6)return {};
-        const auto program=render::texture_graph::compile(g);
-        if(program.size>512||program.nodes.size()>32)return {};
-        for(const auto& node:program.nodes) {
-            const std::string_view op=node.info->id;
+        // Reject untrusted operations before invoking the existing compiler,
+        // which may resolve embedded images or custom kernel parameters.
+        for(const auto& node:g["nodes"].items()) {
+            const auto op=node.getStr("op");
             if(op!="constant"&&op!="color"&&op!="noise"&&op!="fbm"&&op!="voronoi"&&
                op!="gradient"&&op!="add"&&op!="subtract"&&op!="multiply"&&op!="min"&&
                op!="max"&&op!="invert"&&op!="threshold"&&op!="remap"&&op!="blend"&&
                op!="colorize"&&op!="blendColor"&&op!="metallicRoughness"&&op!="normal")
                 return {};
         }
+        const auto program=render::texture_graph::compile(g);
+        if(program.size>512||program.nodes.size()>32)return {};
         for(const auto& [name,index]:program.outputs) {
             (void)index;
             if(name!="color"&&name!="normal"&&name!="metallicRoughness"&&
