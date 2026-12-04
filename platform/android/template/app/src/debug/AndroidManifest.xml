@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug only. The clipboard grants a recipient access to one specific PNG URI. -->
+        <provider android:name="com.aiverse.platform.MarkupClipboardProvider"
+            android:authorities="${applicationId}.aiverse.markup"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
