@@ -32,6 +32,7 @@
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/src/panels/AiGraphControls.tsx",
     "apps/studio-web/src/panels/AiGraphPanel.tsx",
+    "apps/studio-web/src/panels/AiModelPublication.tsx",
     "apps/studio-web/src/panels/AiRuntimeSettings.tsx",
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/src/panels/generated/RuntimePanel.tsx",
@@ -47,6 +48,7 @@
     "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
     "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -147,6 +149,7 @@
     "libraries/include/aiverselib/BehaviorHtn.h",
     "libraries/include/aiverselib/BehaviorIdentity.h",
     "libraries/include/aiverselib/BehaviorInteractionEcs.h",
+    "libraries/include/aiverselib/BehaviorModelBinding.h",
     "libraries/include/aiverselib/BehaviorOwnerEvents.h",
     "libraries/include/aiverselib/BehaviorPerception.h",
     "libraries/include/aiverselib/BehaviorPlanning.h",
@@ -199,7 +202,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending. Frozen model publication and setup-time pinning source added; native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -209,7 +212,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Owner-backed wave gate and treaty quote/revalidation adapter added. Isolated wave pacing tests passed; treaty test and native owner delivery fixtures NOT RUN. Explicit planar Move/Gather delivery and exact order receipt API added; native compilation NOT RUN. Explicit current visibility/resource admission, reservation scope and Gather slot delivery API added; compile NOT RUN. Existing order owner supports explicit one-trip exact-node Gather; native compile NOT RUN. Bounded owner event projection and training export APIs added; compile NOT RUN. Explicit director and alliance request/accepted receipt adapters added; compile NOT RUN.",
+      "note": "Owner-backed wave gate and treaty quote/revalidation adapter added. Isolated wave pacing tests passed; treaty test and native owner delivery fixtures NOT RUN. Explicit planar Move/Gather delivery and exact order receipt API added; native compilation NOT RUN. Explicit current visibility/resource admission, reservation scope and Gather slot delivery API added; compile NOT RUN. Existing order owner supports explicit one-trip exact-node Gather; native compile NOT RUN. Bounded owner event projection and training export APIs added; compile NOT RUN. Explicit director and alliance request/accepted receipt adapters added; compile NOT RUN. Explicit pinned-model setup helper and exact model restore validation added.",
       "evidence": []
     },
     "skill": {
@@ -219,12 +222,12 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN. studio_runtime_ai_dataset and ai_policy_train added; built acceptance NOT RUN.",
+      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN. studio_runtime_ai_dataset and ai_policy_train added; built acceptance NOT RUN. ai_model_list/get/validate/set use shared Asset History; built acceptance NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN. Asset version-driven graph refresh and dirty-draft conflict fence added; native/WebView NOT RUN.",
+      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN. Asset version-driven graph refresh and dirty-draft conflict fence added; native/WebView NOT RUN. Frozen model training/publication controls added; WebView NOT RUN.",
       "evidence": []
     },
     "inspector": {
@@ -269,7 +272,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -287,7 +290,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 11e encounter and alliance owner handoff added; acceptance deferred.",
+      "note": "Stage 12a model publication handoff added; acceptance deferred.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -312,7 +315,8 @@
         "docs/agent-handoffs/universal-ai-stage11b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage11e-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage12a-20261204.md"
       ]
     },
     "documentation": {
@@ -331,12 +335,13 @@
         "docs/agent-handoffs/universal-ai-stage11b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage11e-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage12a-20261204.md"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Explicit schema-validated model publication and setup-only pinning implemented in source; model playable integration and full publication acceptance NOT RUN.",
       "evidence": []
     }
   },

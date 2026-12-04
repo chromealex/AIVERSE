@@ -160,7 +160,8 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
         if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edit))throw std::runtime_error("Invalid AI history document");
         if(edit.before==edit.after)return;
         auto next=assetHistory_;
-        next.record({edit},std::string(edit.reversiblePresence?"Create AI graph · ":"AI graph · ")+edit.path.filename().string());
+        next.record({edit},std::string(edit.reversiblePresence?"Create AI ":"AI ")+
+            (edit.path.parent_path().filename()=="ai-models"?"model · ":"graph · ")+edit.path.filename().string());
         if(!next.canUndo()||next.next(false).files.size()!=1||
            next.next(false).files.front().path!=edit.path)
             throw std::runtime_error("AI graph history budget exceeded");
@@ -1843,7 +1844,7 @@ bool StudioSession::pollAgentLink() {
         const std::string policy=studioAgentHistoryPolicy(name);
         const bool readOnly=policy=="read"||policy=="view"||policy=="runtime"||(name=="terraweave_caverns_paint"&&args.getStr("mode")=="get");
         // Known native asset no-ops do not invent an untracked mutation.
-        const bool nativeNoop=((name=="ai_graph_set"&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
+        const bool nativeNoop=(((name=="ai_graph_set"||name=="ai_model_set")&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
             (name=="studio_asset_move_commit"&&!result["files"].size()&&!result["issues"].size()))&&
             assetHistory_.version()==assetBefore&&!failed;
         const bool forestNoop=(name=="planet_forest_set"||name=="planet_forest_move")&&
@@ -4303,7 +4304,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Graph runtime project changed; reopen the panel");
-            if(op.starts_with("ai_graph_") && (params.getStr("expectedProject")!=ws_.project.dir ||
+            if((op.starts_with("ai_graph_")||op.starts_with("ai_model_")||op=="ai_policy_train") && (params.getStr("expectedProject")!=ws_.project.dir ||
                params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_)))
                 throw std::runtime_error("AI graph project/document changed; reopen the panel");
             if((op.starts_with("world_save_")||op.starts_with("world_job_")||op.starts_with("world_simulation_lod_"))&&params.getStr("expectedProject")!=ws_.project.dir)

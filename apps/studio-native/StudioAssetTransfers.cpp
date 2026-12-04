@@ -1600,9 +1600,9 @@ void validateHistoryMove(const fs::path& project,const AssetHistory::MovePlan& p
         }
     }
 }
-// Only exact ai/<safe-name>.json documents, never arbitrary project paths.
+// Only exact ai/<safe-name>.json and ai-models/<safe-name>.json documents.
 bool aiHistoryRelative(const std::string& rel){
-    return editor::project_file_detail::aiGraphRelative(rel);
+    return editor::project_file_detail::aiAssetRelative(rel);
 }
 std::string assetDocumentRelative(const fs::path& project,const fs::path& file){
     const auto root=fs::absolute(project).lexically_normal();
@@ -1618,8 +1618,13 @@ void validateAiHistoryBytes(const editor::ProjectFileEdit& edit){
     if(edit.reversiblePresence){
         if(edit.before.empty()==edit.after.empty())throw std::runtime_error("AI history requires exactly one absent side");
     }else if(edit.before.empty()||edit.after.empty())throw std::runtime_error("Empty AI history document");
-    if(!edit.before.empty())(void)editor::ai_graph_ops::validate(Json::parse(edit.before));
-    if(!edit.after.empty())(void)editor::ai_graph_ops::validate(Json::parse(edit.after));
+    const bool model=edit.path.parent_path().filename()=="ai-models";
+    const auto validate=[&](const std::string& bytes){
+        if(bytes.empty())return;
+        if(model)(void)editor::ai_graph_ops::validateModel(Json::parse(bytes));
+        else (void)editor::ai_graph_ops::validate(Json::parse(bytes));
+    };
+    validate(edit.before);validate(edit.after);
 }
 std::string metadataRelative(const fs::path& project,const fs::path& file){
     const auto root=fs::absolute(project).lexically_normal();
@@ -1826,7 +1831,10 @@ Json studioAiGraphHistoryStatus(const fs::path& project,const AssetHistory& hist
         if(redo?history.canRedo():history.canUndo()){
             const auto& entry=history.next(redo);Json row=Json::object();
             row.set("label",Json::string(entry.label));row.set("aiGraph",Json::fromBool(available));
-            if(available)row.set("name",Json::string(entry.files.front().path.stem().string()));
+            if(available){
+                row.set("name",Json::string(entry.files.front().path.stem().string()));
+                row.set("kind",Json::string(entry.files.front().path.parent_path().filename()=="ai-models"?"model":"graph"));
+            }
             out.set(redo?"redoBoundary":"undoBoundary",std::move(row));
         }
     }
@@ -1834,7 +1842,7 @@ Json studioAiGraphHistoryStatus(const fs::path& project,const AssetHistory& hist
 }
 void studioAiGraphHistoryStep(const fs::path& project,AssetHistory& history,bool redo){
     if(!aiGraphBoundary(project,history,redo))
-        throw std::runtime_error("Current Asset History boundary is not an AI graph; cannot skip other edits");
+        throw std::runtime_error("Current Asset History boundary is not an AI asset; cannot skip other edits");
     const auto& entry=history.next(redo);
     auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
     if(!studioValidateAiGraphHistoryEdit(project,edits.front()))throw std::runtime_error("Invalid AI history document");

@@ -3,6 +3,7 @@ import {invoke,nativeConnected} from '../bridge';
 import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,StudioPanel,StudioSection,StudioSelect,StudioTextarea} from '../ui';
 import GraphCanvas from '../graphs/GraphCanvas';
 import AiRuntimeSettings from './AiRuntimeSettings';
+import AiModelPublication from './AiModelPublication';
 import AiGraphControls from './AiGraphControls';
 import {editAiFact,appendHtnSubtask} from '../graphs/aiGraphEdits';
 import {applyAiSettings} from '../graphs/aiRuntimeSettings';
@@ -239,6 +240,7 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
       <StudioButton size="sm" disabled={!canEdit||!dirty} onClick={()=>{if(savedConflict)void run(c=>syncSaved(c,true));else reset(baseline,original,definitionHashes);}}>Discard draft</StudioButton>
      </div>
     </StudioSection>
+    <AiModelPublication project={project} epoch={epoch} playing={playing} assetHistoryVersion={assetHistoryVersion} onSaved={onSaved}/>
     {playing&&<StudioAlert tone="warning">Stop Play before editing or saving AI assets.</StudioAlert>}
     {savedConflict&&<StudioAlert tone="warning">{savedConflict}</StudioAlert>}
     {error&&<StudioAlert tone="danger">{error}</StudioAlert>}

@@ -29,7 +29,8 @@ inline void installMcpAiGraphHistory(Workspace& ws){
         // native/standalone writers are excluded by the same project lock.
         auto current=studio::studioLoadAssetHistoryCheckpoint(ws.project.dir);
         auto next=current;
-        next.record({edit},std::string(edit.reversiblePresence?"Create AI graph · ":"AI graph · ")+edit.path.filename().string());
+        next.record({edit},std::string(edit.reversiblePresence?"Create AI ":"AI ")+
+            (edit.path.parent_path().filename()=="ai-models"?"model · ":"graph · ")+edit.path.filename().string());
         if(!next.canUndo()||next.next(false).files.size()!=1||next.next(false).files.front().path!=edit.path)
             throw std::runtime_error("AI graph history budget exceeded");
         studio::studioApplyHistoryBatch(ws.project.dir,{}, {edit},{},&current,&next);
