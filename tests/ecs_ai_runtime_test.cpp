@@ -30,6 +30,20 @@ struct RuntimeHost final:GameModule {
         });
         // Exactly one planning visit per tick across all three definitions.
         addAiPlanningSystem(sim,"ai.plan",{g,h,b},16);
+        sim.addSystem("test.commit",[](Simulation& current){
+            const auto* schedule=current.world().resourceConst<AiPlanningSchedule>();
+            AIVERSE_TEST_CHECK(schedule && schedule->lastTick==current.tick());
+            const auto actor=Entity::fromPacked(schedule->cursor.last);
+            unsigned calls=0;
+            const auto commit=[&](Entity e,std::uint32_t action){++calls;return e==actor && action==1;};
+            const World& read=current.world();
+            std::vector<Entity> others;
+            read.eachExistingConst<AiPlanningIntentComponent>([&](Entity e,const auto&){if(e!=actor)others.push_back(e);});
+            for(auto e:others) AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Stale);
+            AIVERSE_TEST_CHECK(dispatchAiIntent(current,actor,commit)==AiDispatchStatus::Accepted);
+            AIVERSE_TEST_CHECK(dispatchAiIntent(current,actor,commit)==AiDispatchStatus::Duplicate);
+            AIVERSE_TEST_CHECK(calls==1);
+        });
     }
     void applyCommand(Simulation&,const Command&) override {}
     void hashState(Simulation&,Hasher&) override {}
@@ -53,14 +67,8 @@ static std::uint64_t exercise(bool cow) {
             schedule->reservedCredits==16 && schedule->cursor.last==host.agents[index].packed());
         const auto* p=read.tryGetConst<AiPlanningIntentComponent>(host.agents[index]);
         AIVERSE_TEST_CHECK(p && p->tick==tick && p->action==1 && p->status==AiPlanStatus::Found);
-        unsigned calls=0;
-        const auto commit=[&](Entity e,std::uint32_t action){
-            ++calls;return e==host.agents[index] && action==1;
-        };
-        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[(index+1)%3],tick,commit)==AiDispatchStatus::Stale);
-        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[index],tick,commit)==AiDispatchStatus::Accepted);
-        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[index],tick,commit)==AiDispatchStatus::Duplicate);
-        AIVERSE_TEST_CHECK(calls==1);
+        const auto* gate=read.tryGetConst<AiDispatchComponent>(host.agents[index]);
+        AIVERSE_TEST_CHECK(gate && gate->stamp.consumed && gate->stamp.tick==tick);
     };
     step(0);
     SimSnapshot snap;s->saveState(snap);
