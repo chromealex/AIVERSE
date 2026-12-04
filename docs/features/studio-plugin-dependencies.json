@@ -15,7 +15,9 @@
     "docs/features/studio-plugin-dependencies.json",
     "docs/handoff/studio-html5/dependent-packages.md",
     "tools/medical-sdk/manager.py",
-    "tools/medical-sdk/package.py"
+    "tools/medical-sdk/package.py",
+    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
   ],
   "traits": {
     "editable": true,
@@ -117,7 +119,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-packages"
+      "aiverse-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugins_status"

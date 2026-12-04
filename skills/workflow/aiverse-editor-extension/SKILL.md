@@ -15,3 +15,7 @@ Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Stu
 ## Optional desktop plugins
 
 Use Window → Plugin Manager to check GitHub releases and manage Medical SDK. Read local versions using `studio_plugins_status`. Compare `installed` with `active` in the current process and restart Studio and MCP after changes. Keep install, update and confirmed removal in the desktop UI. Never select executable sources from project files. See docs/medical-sdk-plugin.md for versioned release assets and isolated profiles.
+
+### Dependent package panels
+
+On a host with dependency support, check the optional dependent entry in `studio_plugins_status`. Inspect its requires, active and reason fields. A registered base operation alone does not establish that the dependent package is usable. Confirm availability in tools/list, open the project and choose the package from Plugin Manager. Pass the exact expectedProject when using studio.ops and studio.op. The native host owns the contract, digest checks and binding. Remove the dependent first, then restart the host. See docs/handoff/studio-html5/dependent-packages.md.
