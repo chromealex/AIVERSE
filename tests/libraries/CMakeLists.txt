@@ -374,3 +374,14 @@ add_test(NAME library_behavior_cli COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:aiverse_ai_tool>
     -DEXAMPLES=${CMAKE_CURRENT_SOURCE_DIR}/../../examples/libraries/behavior
     -P ${CMAKE_CURRENT_SOURCE_DIR}/behavior_cli.cmake)
+
+foreach(name admission capture)
+    add_executable(aiverse_behavior_${name}_tests behavior_${name}_tests.cpp)
+    target_link_libraries(aiverse_behavior_${name}_tests PRIVATE AIVERSE::lib_behavior)
+    if(MSVC)
+        target_compile_options(aiverse_behavior_${name}_tests PRIVATE /W4 /WX)
+    else()
+        target_compile_options(aiverse_behavior_${name}_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+    endif()
+    add_test(NAME library_behavior_${name} COMMAND aiverse_behavior_${name}_tests)
+endforeach()
