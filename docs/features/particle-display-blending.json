@@ -85,13 +85,14 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve.\n2026-12-02 integration: Renderer3D keeps the legacy additive draw contract. The native additive Metal frame covered SpectraFX billboard blending.",
+      "note": "Public FxBlendSpace, renderScene and renderDisplay use existing ParticleSystem/Renderer3D lifetime and view. Real native fixture covers display geometry/depth/fog/resize; upload is reused through resolve.\n2026-12-02 integration: Renderer3D keeps the legacy additive draw contract. The native additive Metal frame covered SpectraFX billboard blending.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "engine/fx/FxEffect.h",
         "engine/fx/ParticleSystem.h",
         "tests/render/additive_blend_frame.cpp",
         "docs/evidence/issues-additive-metal-20261127/result.json",
-        "docs/evidence/macro-consumer-review-dec02.json"
+        "docs/evidence/macro-consumer-review-dec02.json",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md"
       ]
     },
     "skill": {
@@ -192,14 +193,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
+      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.log.txt",
         "docs/agent-handoffs/issues-20261127-verification.md",
         "docs/evidence/museum-native-panels-and-blend-20261202.json",
-        "docs/evidence/museum-combined-owners-20261202.json"
+        "docs/evidence/museum-combined-owners-20261202.json",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -244,6 +246,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/aiv298-mac-f045f4e0b.json"
+    "docs/evidence/strata-mobile-owners-20261204.json",
+    "docs/evidence/strata-mobile-combined-20261204.json"
   ]
 }

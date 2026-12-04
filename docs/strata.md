@@ -67,6 +67,70 @@ rebuild takes; format 1 files still load when the signature matches.
 
 ## Galaxy A05s WebGL 2
 
+### Unlit material comparison
+
+The model shader now skips lighting calculations whose result an Unlit
+material would discard. It keeps the original base colour, fixed shading,
+emission, fog and tone mapping. This applies to ordinary models too.
+On the original Loarre castle the two shaders produced identical RGBA8
+pixels in separate render targets for all 11 mesh draws at one viewpoint.
+
+| Chrome 158 on Galaxy A05s | Before | With the Unlit change |
+| --- | ---: | ---: |
+| Camera flight, 900 frames | 1.51 fps | 4.17 fps |
+| Camera held, 300 frames | 1.69 fps | 4.50 fps |
+
+Both flights used the same model, 8192 × 8192 texture, prepared hierarchy,
+camera path and shadow settings. The 30 fps target remains open. These
+results measure the whole scene and do not isolate the cost of STRATA.
+
+### Android flight on the same castle
+
+The Galaxy A05s rendered the same 900-frame flight and 300 stationary
+frames at 1200 × 540. The engine reported 12.2 fps on GLES and 9.2 fps
+on Vulkan over 1200 frames. Their 95th percentile frame times were 110.78
+and 156.50 ms respectively. Both loaded the same prepared hierarchy
+in about 0.13 seconds without rebuilding it. The first playable frame
+took 20.4 seconds on GLES and 36.4 seconds on Vulkan.
+
+The glTF importer now uses separate multiply and add rounding for normal
+lengths on Clang and GCC. An older archive created with fused operations
+may need to be rebuilt once. Vertex changes still invalidate the archive.
+
+### Mobile forward lighting
+
+On Galaxy A05s, the renderer can use the same single shadow comparison
+without compiling the unused static light grid path into each draw.
+Other shadow filters and scenes with a static light grid keep the general
+shader. The 732,376-triangle Loarre model, its 8192 × 8192 texture, the
+camera path and the 1200 × 540 render target remained unchanged.
+
+| Android GLES run | First 5 seconds | Next 1,200 frames | 95th percentile | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| First | 24.1 fps | 32.3 fps | 34.85 ms | 158 |
+| Repeat | 27.8 fps | 32.2 fps | 34.69 ms | 131 |
+
+The first window is separate from the 1,200-frame average. The camera
+flies for 900 frames and then holds. Both runs still dipped below 30 fps.
+At two camera positions, 55 paired draws of terrain, models and translucent
+geometry produced identical RGBA8 pixels with both shaders.
+
+### Opaque Unlit models
+
+For individual opaque draws without extra effects, a dedicated shader
+also omits transparency and dissolve tests. In the same Android flight
+GLES reached 17.3 fps (63.12 ms p95) and Vulkan reached 9.1 fps
+(156.77 ms p95). Both rendered at 1200 × 540. Each run included 1,200
+frames and every frame exceeded 33 ms. Vulkan showed no measurable gain.
+The model, texture, shadow settings and selected geometry stayed the same.
+
+A separate landscape WebGL run averaged 10.48 fps in motion and
+12.18 fps at rest. Its aspect ratio differs from the earlier portrait
+measurements. A paired WebGL readback at 1169 × 540 found identical RGBA8
+values after each of the 11 draws with and without specialization.
+
+### Baseline before the Unlit change
+
 Chrome 158 on the Galaxy A05s rendered the same 732,376-triangle Loarre
 castle and River Valley map used for the earlier Android runs. The fixed
 camera used target (32, 40), distance 26, pitch 38° and yaw 200°. The

@@ -331,6 +331,8 @@ void main() {
 #endif
     o_color = vec4(rtsEncodeScene(v_team.rgb), v_tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m_reveal.w > 0.0) {
         vec3 delta = v_wpos - m_reveal.xyz;
@@ -342,14 +344,14 @@ void main() {
         int rank = ((ap.x & 1) ^ (ap.y & 1))*8+(ap.y & 1)*4+((ap.x>>1) ^ (ap.y>>1))*2+(ap.y>>1);
         if (coverage > (float(rank)+0.5)/16.0) discard;
     }
-    float edge = 0.0;
     if (v_draw.y > 0.0) { // dissolve (spawn / death / construction), noise fixed to the object
         float nz = modelNoise3(v_opos * 7.0) * 0.7 + modelNoise3(v_opos * 19.0) * 0.3;
         if (nz < v_draw.y) discard;
         edge = 1.0 - smoothstep(0.0, 0.06, nz - v_draw.y);
     }
+#endif
     vec2 opticalUv = v_uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
         vec3 on = normalize(v_nrm);
         vec3 ot = normalize(v_tan.xyz - on * dot(on, v_tan.xyz));
@@ -384,6 +386,7 @@ void main() {
     }
     // SG_COLOR
     base.rgb *= v_tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0;   // VIVID eye: distance from the iris centre in iris radii
 #if AIVERSE_Q >= 1
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
@@ -440,6 +443,7 @@ void main() {
         base.a = smoothstep(0.0, 1.0, base.a / cut);
     }
 #endif
+#endif
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;
     vec3 shadowNormal = n;
@@ -487,6 +491,14 @@ void main() {
     o_color=vec4(clamp(base.rgb,vec3(0.0),vec3(1.0)),clamp(metallic,0.0,1.0));
     return;
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    vec3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) {
+        col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0) ao *= mix(1.0, 0.6, smoothstep(1.4, 2.4, eyeR));   // eyeball toward the lids and corners
     rough = clamp(rough, 0.045, 1.0);
@@ -628,7 +640,7 @@ void main() {
 #else
     ambSpec *= giOcc;
 #endif
-    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
     col += diff * dynamicGiAt(v_wpos,n) * ao;
@@ -771,7 +783,8 @@ void main() {
         float ndvGeo = clamp(abs(dot(normalize(v_nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(v_lod.w - 1.0, 0.0));
     vec3 flashColor = v_lod.w > 0.0 ? vec3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : vec3(1.0, 0.85, 0.7);
     col += emis * (1.0 + nightGlow()) + v_team.a * flashColor + edge * vec3(1.0, 0.45, 0.12) * 3.0 + v_team.rgb * (v_draw.w * teamW);
@@ -1228,6 +1241,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     return float4(rtsEncodeScene(in.team.rgb), in.tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m.reveal.w > 0.0) {
         float3 delta = in.wpos - m.reveal.xyz;
@@ -1239,14 +1254,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         uint rank = ((ap.x & 1u) ^ (ap.y & 1u))*8u+(ap.y & 1u)*4u+((ap.x>>1u) ^ (ap.y>>1u))*2u+(ap.y>>1u);
         if (coverage > (float(rank)+0.5)/16.0) discard_fragment();
     }
-    float edge = 0.0;
     if (in.draw.y > 0.0) {
         float nz = modelNoise3(in.opos * 7.0) * 0.7 + modelNoise3(in.opos * 19.0) * 0.3;
         if (nz < in.draw.y) discard_fragment();
         edge = 1.0 - smoothstep(0.0, 0.06, nz - in.draw.y);
     }
+#endif
     float2 opticalUv = in.uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
         float3 on = normalize(in.nrm);
         float3 ot = normalize(in.tan.xyz - on * dot(on, in.tan.xyz));
@@ -1281,6 +1296,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
     // SG_COLOR
     base.rgb *= in.tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0f;   // VIVID eye: distance from the iris centre in iris radii (GLSL notes)
 #if AIVERSE_Q >= 1
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
@@ -1330,6 +1346,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         base.a = smoothstep(0.0f, 1.0f, base.a / cut);
     }
 #endif
+#endif
     float3 n = normalize(in.nrm);
     if (!frontFacing) n = -n;
     float3 shadowNormal = n;
@@ -1372,6 +1389,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     if(m.uv1.y > 0.5 && m.uv1.y < 1.5) discard_fragment(); // unlit only; VIVID skin/eye/hair stay
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    float3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) {
+        col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0f) ao *= mix(1.0f, 0.6f, smoothstep(1.4f, 2.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
@@ -1503,7 +1528,7 @@ inline const char* kModelMSLPart2 =
 #else
     ambSpec *= giOcc;
 #endif
-    float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;
 #endif
@@ -1631,7 +1656,8 @@ inline const char* kModelMSLPart2 =
         float ndvGeo = clamp(abs(dot(normalize(in.nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(in.lod.w - 1.0, 0.0));
     float3 flashColor = in.lod.w > 0.0 ? float3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : float3(1.0, 0.85, 0.7);
     col += emis * (1.0 + lu.info.w) + in.team.a * flashColor + edge * float3(1.0, 0.45, 0.12) * 3.0 + in.team.rgb * (in.draw.w * teamW);
