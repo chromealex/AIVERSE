@@ -166,12 +166,17 @@ bool Renderer3D::init(gfx::Device& dev) {
                 rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
                 if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+                    const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
+                    rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
+                    if(rippleGpuCullRequested_)rippleGpuCullKernel_=createNereidRippleCull(dev);
+                    rippleGpuCullShader_=rippleGpuCullKernel_.valid();
                     const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
                     const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                        (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
                         (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
                         (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
-                    desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+                    desc.textureSlots=rippleGpuCullShader_?9:8;desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
                     rippleAtlasShader_=dev.createShader(desc);
                     if(rippleAtlasShader_.valid()){
                         auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
@@ -2652,7 +2657,7 @@ void Renderer3D::closeSections() {
 }
 void Renderer3D::retireRippleAtlas(){
     rippleAtlasBinding_=false;
-    rippleAtlasTexture_={};rippleAtlasRanges_.clear();
+    rippleAtlasTexture_={};rippleCullMask_={};rippleAtlasRanges_.clear();
 }
 void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
     retireRippleAtlas();
@@ -2661,10 +2666,19 @@ void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
         texture={};
     }
     rippleAtlasPoolStates_={};
+    for(auto& slot:rippleCullSlots_){
+        if(slot.rows.valid())dev_->destroyBuffer(slot.rows);
+        if(slot.mask.valid())dev_->destroyTexture(slot.mask);
+        slot={};
+    }
+    if(rippleGpuCullKernel_.valid())dev_->destroyCompute(rippleGpuCullKernel_);
+    rippleGpuCullKernel_={};rippleGpuCullRequested_=rippleGpuCullShader_=false;
 }
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
+    rippleAtlasStats_.gpuCullRequested=rippleGpuCullRequested_;
+    rippleAtlasStats_.gpuCullFallback=rippleGpuCullRequested_;
     for(auto texture:rippleAtlasPool_)if(texture.valid())
         rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
     if(!rippleAtlasRequested_)return;
@@ -2734,6 +2748,67 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     rippleAtlasTexture_=texture;
     rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
     rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
+    prepareRippleGpuCull(atlas.eventCount());
+}
+void Renderer3D::prepareRippleGpuCull(uint32_t eventCount){
+    if(!rippleGpuCullRequested_)return;
+    // The widened optics Gaussian needs a separate conservative support bound.
+    // Unknown/cascade/non-translation bounds never enter the culling path.
+    if(!rippleGpuCullShader_||mobileOpticsLod_||!dev_->gpuHealthy())return;
+    const auto submission=dev_->gpuSubmissionFence(),completed=dev_->gpuCompletedFence();
+    if(!submission||completed>=submission||items_.empty()||items_.size()>kRippleCullMaxDraws)return;
+    std::vector<NereidRippleCullRow> rows(items_.size());
+    uint32_t certified=0;
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];const auto range=rippleAtlasRanges_[i];
+        auto& row=rows[i];row.range={range.first,range.count,0,0};
+        if(!range.count||!it.waterBounds.valid||!(it.flags&kDrawWaterSurface)||
+           (it.flags&kDrawNereidCascade))continue;
+        bool translation=true;
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c){
+            const auto v=it.model.at(r,c);
+            if(!std::isfinite(v)||( !(c==3&&r<3) && v!=(r==c?1.f:0.f)))translation=false;
+        }
+        if(!translation)continue;
+        const auto& b=it.waterBounds;
+        const float x0=b.lo.x+it.model.at(0,3),z0=b.lo.z+it.model.at(2,3);
+        const float x1=b.hi.x+it.model.at(0,3),z1=b.hi.z+it.model.at(2,3);
+        if(!std::isfinite(x0)||!std::isfinite(z0)||!std::isfinite(x1)||!std::isfinite(z1)||
+           x0>x1||z0>z1||std::max({std::abs(x0),std::abs(z0),std::abs(x1),std::abs(z1)})>99999.f)continue;
+        row.bounds={x0-.25f,z0-.25f,x1+.25f,z1+.25f};row.range[2]=1;++certified;
+    }
+    if(!certified)return;
+    RippleCullSlot* slot=nullptr;
+    for(auto& s:rippleCullSlots_){
+        if(s.rows.valid())rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(kRippleCullMaxDraws)*sizeof(NereidRippleCullRow);
+        if(s.mask.valid())rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(kRippleCullWidth)*kRippleCullRows*8;
+        if(!slot&&(!s.fence||(completed&&s.fence<=completed)))slot=&s;
+    }
+    if(!slot)return;
+    if(!slot->rows.valid()){
+        gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.usage=gfx::Usage::Dynamic;
+        bd.size=size_t(kRippleCullMaxDraws)*sizeof(NereidRippleCullRow);bd.label="NEREID ripple cull rows";
+        slot->rows=dev_->createBuffer(bd);
+        if(!slot->rows.valid())return;
+        rippleAtlasStats_.gpuCullResidentBytes+=bd.size;
+    }
+    if(!slot->mask.valid()){
+        gfx::TextureDesc td{};td.width=kRippleCullWidth;td.height=kRippleCullRows;
+        td.format=gfx::PixelFormat::RGBA16F;td.filter=gfx::Filter::Nearest;td.storage=true;td.renderTarget=true;
+        td.label="NEREID ripple cull mask";
+        slot->mask=dev_->createTexture(td);
+        if(!slot->mask.valid())return;
+        rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(td.width)*td.height*8;
+    }
+    slot->fence=submission;
+    const size_t bytes=rows.size()*sizeof(rows[0]);
+    if(!dev_->updateStorageBufferChecked(slot->rows,rows.data(),bytes))return;
+    rippleAtlasStats_.gpuCullInputBytes=bytes;
+    if(!dispatchNereidRippleCull(*dev_,rippleGpuCullKernel_,slot->rows,rippleAtlasTexture_,slot->mask,
+                               uint32_t(rows.size()),eventCount))return;
+    rippleCullMask_=slot->mask;
+    rippleAtlasStats_.gpuCullEncoded=true;rippleAtlasStats_.gpuCullFallback=false;
+    rippleAtlasStats_.gpuCullRows=uint32_t(rows.size());rippleAtlasStats_.gpuCullCertifiedRows=certified;
 }
 bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     if(!it.waterFlow.validForReplay())return false;
@@ -2785,6 +2860,10 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
         std::memcpy(compact.params,u.params,sizeof u.params);
         const auto range=rippleAtlasRanges_[size_t(&it-items_.data())];
         compact.range[0]=float(range.first);compact.range[1]=float(range.count);
+        if(rippleGpuCullShader_){
+            compact.range[2]=rippleCullMask_.valid()?float(size_t(&it-items_.data())+1):0.f;
+            dev_->setTexture(8,rippleCullMask_.valid()?rippleCullMask_:white_);
+        }
         std::memcpy(compact.waterWind,u.waterWind,sizeof u.waterWind);
         std::memcpy(compact.waterHydraulics,u.waterHydraulics,sizeof u.waterHydraulics);
         std::memcpy(compact.waterRapidColor,u.waterRapidColor,sizeof u.waterRapidColor);
@@ -3664,7 +3743,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     };
     // Only consecutive surviving ranges with exactly the same draw state
     // can share an indexed call. Keep debug draw IDs and all source packets.
-    const bool batchWater=nereidRangeBatchingEnabled_&&!drawCallDebug_&&studioDebugMode_==0;
+    // Per-item GPU masks are not valid for merged geometry ranges.
+    const bool batchWater=nereidRangeBatchingEnabled_&&!rippleCullMask_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
     const DrawItem* pending=nullptr;
     uint32_t pendingCount=0,pendingRanges=0;
     const auto flushWater=[&] {

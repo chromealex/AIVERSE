@@ -892,6 +892,15 @@ out vec4 o_color;
 uniform sampler2D tex6;
 #ifdef AIVERSE_NEREID_RIPPLE_ATLAS
 uniform highp sampler2D tex7;
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
+uniform highp sampler2D tex8;
+uint nereidRippleDrawMask(){
+    if(u_rippleAtlasRange.z<0.5)return 65535u;
+    int row=int(u_rippleAtlasRange.z)-1;
+    uvec4 n=uvec4(texelFetch(tex8,ivec2(row%64,row/64),0));
+    return n.x|(n.y<<4u)|(n.z<<8u)|(n.w<<12u);
+}
+#endif
 vec4 nereidRippleAtlasFetch(int eventIndex,int part){
     int texel=eventIndex*2+part;
     return texelFetch(tex7,ivec2(texel%256,texel/256),0);
@@ -1068,9 +1077,15 @@ void main() {
     if(u_params.x < -0.5) {
         vec2 grad = vec2(0.0);
         float rippleFoam = 0.0;
+#if defined(AIVERSE_NEREID_RIPPLE_ATLAS) && defined(AIVERSE_NEREID_RIPPLE_GPU_CULL)
+        uint rippleDrawMask=nereidRippleDrawMask();
+#endif
         for(int i=0;i<16;++i) {
 #ifdef AIVERSE_NEREID_RIPPLE_ATLAS
             if(i>=int(u_rippleAtlasRange.y))break;
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
+            if((rippleDrawMask&(1u<<uint(i)))==0u)continue;
+#endif
             int rippleEvent=int(u_rippleAtlasRange.x)+i;
             vec4 ripple=nereidRippleAtlasFetch(rippleEvent,0);
 #else

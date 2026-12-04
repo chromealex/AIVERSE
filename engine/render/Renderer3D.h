@@ -31,6 +31,7 @@
 #include "NereidCapturePolicy.h"
 #include "SceneCaptureCachePolicy.h"
 #include "NereidRippleAtlas.h"
+#include "NereidRippleGpuCull.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -2540,6 +2541,7 @@ private:
     void prepareRippleAtlas(gfx::PixelFormat targetFormat);
     void retireRippleAtlas(); // release current view binding, not pooled storage
     void destroyRippleAtlasPoolAfterIdle();
+    void prepareRippleGpuCull(uint32_t eventCount);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2652,6 +2654,11 @@ private:
     std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
     NereidRippleAtlasStats rippleAtlasStats_{};
     bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
+    bool rippleGpuCullRequested_=false,rippleGpuCullShader_=false;
+    gfx::ComputeHandle rippleGpuCullKernel_{};
+    struct RippleCullSlot {gfx::BufferHandle rows{};gfx::TextureHandle mask{};uint64_t fence=0;};
+    std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
+    gfx::TextureHandle rippleCullMask_{};
     bool mobileWaveLod_=false,mobileOpticsLod_=false;
     NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
