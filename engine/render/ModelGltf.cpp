@@ -26,6 +26,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace aiverse::render {
 
@@ -143,7 +144,7 @@ private:
             uint32_t len = u32(off), type = u32(off + 4);
             if (off + 8 + len > total) fail("truncated GLB chunk");
             if (type == 0x4E4F534Au) jsonText.assign(b.data() + off + 8, len);
-            else if (type == 0x004E4942u && glbBin_.empty()) glbBin_.assign(b.data() + off + 8, len);
+            else if (type == 0x004E4942u && glbBin_.empty()) glbBin_ = std::string_view(b.data() + off + 8, len);
             off += 8 + ((len + 3) & ~3u);
         }
         if (jsonText.empty()) fail("GLB has no JSON chunk");
@@ -166,22 +167,27 @@ private:
 
     void loadBuffers() {
         const auto& bufs = doc_["buffers"].items();
+        // Keep even short, inline strings stable when later buffers are read.
+        ownedBuffers_.reserve(bufs.size());
+        buffers_.reserve(bufs.size());
         for (size_t i = 0; i < bufs.size(); ++i) {
             const Json& b = bufs[i];
             std::string uri = b.getStr("uri");
-            std::string data;
             if (uri.empty()) {
                 if (glbBin_.empty()) fail("buffer " + std::to_string(i) + " has no uri and there is no GLB binary chunk");
-                data = glbBin_;
-            } else if (uri.rfind("data:", 0) == 0) {
-                size_t comma = uri.find(',');
-                if (comma == std::string::npos || uri.find(";base64") > comma || !base64(uri, comma + 1, data))
-                    fail("buffer " + std::to_string(i) + ": unsupported data URI");
-            } else if (!read_(dir_ + urlDecode(uri), data)) {
-                fail("buffer file '" + dir_ + urlDecode(uri) + "' not found");
+                buffers_.push_back(glbBin_);
+            } else {
+                auto& data = ownedBuffers_.emplace_back();
+                if (uri.rfind("data:", 0) == 0) {
+                    size_t comma = uri.find(',');
+                    if (comma == std::string::npos || uri.find(";base64") > comma || !base64(uri, comma + 1, data))
+                        fail("buffer " + std::to_string(i) + ": unsupported data URI");
+                } else if (!read_(dir_ + urlDecode(uri), data)) {
+                    fail("buffer file '" + dir_ + urlDecode(uri) + "' not found");
+                }
+                buffers_.push_back(data);
             }
-            if (data.size() < size_t(num(b["byteLength"], 0))) fail("buffer " + std::to_string(i) + " is shorter than its byteLength");
-            buffers_.push_back(std::move(data));
+            if (buffers_.back().size() < size_t(num(b["byteLength"], 0))) fail("buffer " + std::to_string(i) + " is shorter than its byteLength");
         }
     }
 
@@ -312,6 +318,8 @@ private:
     void loadTextures() {
         const auto& texs = doc_["textures"].items();
         std::map<int, Image> decoded;
+        std::map<int, size_t> lastUse;
+        for (size_t i = 0; i < texs.size(); ++i) lastUse[inum(texs[i]["source"])] = i;
         decodeEmbeddedParallel(decoded);
         for (size_t i = 0; i < texs.size(); ++i) {
             const Json& t = texs[i];
@@ -323,13 +331,15 @@ private:
                 if (!decodeImageIndex(src, img)) { texMap_.push_back(-1); continue; }
                 it = decoded.emplace(src, std::move(img)).first;
             }
-            Image img = it->second;
+            // Preserve independent mutable images for different samplers. The
+            // last binding can take the decoder's storage, including its name.
+            Image img = lastUse.at(src) == i ? std::move(it->second) : it->second;
             const Json& s = doc_["samplers"][size_t(std::max(0, inum(t["sampler"], -1)))];
             if (t.has("sampler") && s.isObject()) {
                 img.nearest = inum(s["magFilter"], 9729) == 9728;
                 img.repeat = inum(s["wrapS"], 10497) != 33071 || inum(s["wrapT"], 10497) != 33071;
             }
-            img.name = it->second.name + "#t" + std::to_string(i);
+            img.name += "#t" + std::to_string(i);
             const int index = int(model_->images.size());
             const Json& image = doc_["images"][size_t(src)];
             for (const auto& alias : {t.getStr("name"), image.getStr("name")})
@@ -1103,8 +1113,10 @@ private:
     std::vector<std::string>* warnings_;
     std::set<std::string> warned_;
     Json doc_;
-    std::string glbBin_;
-    std::vector<std::string> buffers_;
+    // No view leaves load(). The caller owns GLB bytes for that entire call.
+    std::string_view glbBin_;
+    std::vector<std::string> ownedBuffers_;
+    std::vector<std::string_view> buffers_;
     std::vector<int> texMap_;
     std::map<int, int> parentOf_;
     std::set<int> nodeWeights_;           // nodes with their own morph weights

@@ -2794,7 +2794,7 @@ inline FileReader diskReader() {
     return [](const std::string& p, std::string& out) { std::ifstream f(p, std::ios::binary); if (!f) return false; std::stringstream ss; ss << f.rdbuf(); out = ss.str(); return true; };
 }
 // Minimal skinned + animated glTF with an embedded data-URI buffer.
-inline std::string skinnedGltf(const char* extraRequired = "") {
+inline std::string skinnedGltf(const char* extraRequired = "", std::string* binary = nullptr) {
     std::string bin;
     put<float>(bin, {0, 0, 0, 1, 0, 0, 0, 1, 0});                       // 0: positions (36)
     put<uint8_t>(bin, {0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0});            // 36: joints (12)
@@ -2806,6 +2806,7 @@ inline std::string skinnedGltf(const char* extraRequired = "") {
     const float s = std::sin(0.785398f), c = std::cos(0.785398f);        // 90 deg about Y
     put<float>(bin, {0, 0, 0, 1, 0, s, 0, c});                           // 240: rotations (32)
     put<float>(bin, {0, 0, 0, 5, 0, 0});                                 // 272: translations (24)
+    if (binary) *binary = bin;
     std::string j = R"({"asset":{"version":"2.0"},"extensionsRequired":[)" + std::string(extraRequired) + R"(],
       "buffers":[{"byteLength":296,"uri":"data:application/octet-stream;base64,)" + b64(bin) + R"("}],
       "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},
@@ -8564,6 +8565,26 @@ TEST(models_dae_skinned_two_bones) {
     CHECK(near(pose[size_t(top)].t.y, 1));
 }
 
+TEST(models_glb_embedded_buffer_lifetime) {
+    using namespace modeltest;
+    std::string bin;
+    Json source = Json::parse(skinnedGltf("", &bin));
+    source.set("buffers", Json::parse(R"([{"byteLength":296},{"byteLength":3,"uri":"small.bin"},{"byteLength":3,"uri":"data:application/octet-stream;base64,AQID"}])"));
+    std::string json = source.dump();
+    while (json.size() % 4) json += ' ';
+    std::string glb;
+    put<uint32_t>(glb, {0x46546c67, 2, uint32_t(28 + json.size() + bin.size()), uint32_t(json.size()), 0x4e4f534a});
+    glb += json;
+    put<uint32_t>(glb, {uint32_t(bin.size()), 0x004e4942});
+    glb += bin;
+    auto model = loadGltf("mixed.glb", glb, mapReader({{"small.bin","abc"}}), nullptr);
+    glb.assign(glb.size(), '\0');
+    CHECK(model->vertices.size() == 3 && model->indices.size() == 3);
+    CHECK(model->skins.size() == 1 && model->clips.size() == 1);
+    CHECK(model->meshes[0].primitives[0].jointPalette.size() == 2);
+    CHECK(near(model->boundsMax.x, 1) && near(model->boundsMax.y, 1));
+}
+
 TEST(models_gltf_resolves_authored_texture_frames) {
     using namespace interchangetest;
     Json source = Json::parse(modeltest::skinnedGltf());
@@ -8575,6 +8596,11 @@ TEST(models_gltf_resolves_authored_texture_frames) {
     CHECK(model->findImage("glow.tga") == 0);
     CHECK(model->findImage("soft") == 0);
     CHECK(model->findImage("sharp") == 1);
+    CHECK(model->images.size() == 2);
+    CHECK(!model->images[0].nearest && model->images[1].nearest);
+    CHECK(model->images[0].rgba.size() == 16 && model->images[0].rgba == model->images[1].rgba);
+    model->images[0].rgba[0] ^= 1;
+    CHECK(model->images[0].rgba[0] != model->images[1].rgba[0]);
     CHECK(model->findImage("glow.tga#t1") == 1);
     CHECK(model->findImage("missing") == -1);
 }
