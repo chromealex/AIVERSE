@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 
-def check_root_tile(data, hairline=False):
+def check_root_tile(data, hairline=False, locks=False):
     # Run with --atlas in the generator environment. Plain archive checks
     # remain available without image dependencies.
     from io import BytesIO
@@ -19,6 +19,17 @@ def check_root_tile(data, hairline=False):
         assert alpha.crop((845,460,947,550)).getextrema()[0]>140
         assert alpha.crop((0,60,768,174)).getextrema()[1]>200
         assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
+        if locks:
+            for x in (0,256,512):
+                patch = alpha.crop((x,160,x+256,480)).resize((12,20),Image.Resampling.BOX)
+                rows = [patch.crop((2,y,10,y+1)).tobytes() for y in range(20)]
+                mean = statistics.mean(statistics.mean(row) for row in rows)
+                contrast = statistics.median(max(row)-min(row) for row in rows)
+                if x==256:
+                    assert 155<mean<220, mean
+                else:
+                    assert 80<mean<120 and contrast>95, (x,mean,contrast)
+                print(f"Tile {x//256} filtered alpha {mean:.1f} median range {contrast:.1f}")
         if hairline:
             # Measure the actual atlas rows sampled by the three outer rings.
             inner, middle, edge = [alpha.crop((0,y,1024,y+1)).tobytes()
@@ -86,7 +97,23 @@ def check_fibres(archive, folder, individual):
             print(folder,filename,"filtered alpha",means)
 
 
-def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, hairline=False):
+def check_curl_turns(xyz, delta, start, family, identity):
+    # Reconstruct each guide from its paired edges after applying a face morph.
+    import numpy as np
+    points = np.asarray(xyz[start:])+np.asarray(delta[start:])
+    guides = points.reshape(780,13,2,3).mean(axis=2)
+    segments = np.diff(guides,axis=1)
+    length = np.linalg.norm(segments,axis=2,keepdims=True)
+    assert length.min()>.0001
+    directions = segments/length
+    cosine = (directions[:,:-1]*directions[:,1:]).sum(axis=2)
+    turns = np.degrees(np.arccos(np.clip(cosine,-1,1)))
+    p95 = np.percentile(turns,95)
+    print(f"{family} curl target {identity} p95 {p95:.2f} max {turns.max():.2f} degrees")
+    assert p95<45 and turns.max()<75, (family,identity)
+
+
+def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, hairline=False, locks=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -96,8 +123,8 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, h
             assert len(binary) < 128*1024**2
             atlas = archive.read(folder+"vivid-strands.png")
             assert struct.unpack_from(">II", atlas, 16) == (1024,1024) and atlas[25] == 6
-            if atlas_check or hairline:
-                check_root_tile(atlas, hairline)
+            if atlas_check or hairline or locks:
+                check_root_tile(atlas, hairline, locks)
             if fibres or individual:
                 check_fibres(archive,folder,individual)
             shapes = set()
@@ -147,6 +174,10 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, h
                 widths = [math.dist(xyz[i],xyz[i+1]) for i in range(start,count,2)]
                 limit = {"short":.005,"curls":.008}.get(style,.011)
                 assert .001 < statistics.median(widths) < limit, (family,style)
+                if locks:
+                    inner = sum(.25<u<.5 for u,_ in coords[start:])/(count-start)
+                    assert .35<inner<.65, (style,inner)
+                    assert statistics.median(widths)<{"short":.0015,"curls":.002}.get(style,.0029)
                 if fine:
                     median = statistics.median(widths)
                     assert median < {"short":.002,"curls":.003}.get(style,.0036),(style,median)
@@ -180,6 +211,8 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, h
                     delta = read(target["POSITION"],"3f")
                     assert len(delta) == count
                     assert all(math.isfinite(x) and abs(x)<.12 for v in delta for x in v)
+                    if locks and style=="curls" and i<7:
+                        check_curl_turns(xyz,delta,start,family,i)
                     if 0 < i < 7:
                         assert any(abs(x)>.0001 for v in delta for x in v)
                 if actors:
@@ -229,7 +262,7 @@ def compare_brows(pack, previous, busts):
 
 if __name__ == "__main__":
     check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:], "--fibres" in sys.argv[2:],
-          "--brows" in sys.argv[2:], "--hairline" in sys.argv[2:])
+          "--brows" in sys.argv[2:], "--hairline" in sys.argv[2:], "--locks" in sys.argv[2:])
     if "--compare-brows" in sys.argv:
         i = sys.argv.index("--compare-brows")
         compare_brows(sys.argv[1],sys.argv[i+1],sys.argv[i+2])

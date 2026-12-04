@@ -133,6 +133,18 @@ def atlas(path):
             density += coverage
             light += coverage*rng.uniform(28, 155)*(.65+.35*np.minimum(1,4*y))
         brightness = light/np.maximum(density, .01)
+        if i==1:
+            # The inner layer carries volume behind fine silhouette strands.
+            density = np.minimum(1,1.25*density)
+        elif i<3:
+            # A portrait lock spans only a handful of pixels. Individual
+            # fibres merge in the mip chain, so also separate small groups
+            # with longitudinal gaps wide enough to survive filtering.
+            lane = (x + 9*np.sin(4*y+i) + 4*np.sin(8*y+i)) / (61+7*i)
+            split = np.sin(PI*(lane+.19*i))**2
+            envelope = np.clip((112-abs(x-128))/48,0,1)
+            density = np.minimum(density,1)*(.10+.90*split**.48)*envelope
+            brightness *= .78+.42*split
         image[:960, i*256:(i+1)*256] = np.stack(
             [brightness, brightness*.67, brightness*.45, 255*np.minimum(density, 1)], axis=-1)
     # The fourth tile belongs to short root cards. Begin below the mask
@@ -231,7 +243,7 @@ class Scalp:
         uv = [scalp_uv.reshape(-1,2)]
 
         sections = [np.full(19*81,-1)]
-        def cards(path, out, width, twist, loose=False, root_tile=False):
+        def cards(path, out, width, twist, loose=False, root_tile=False, inner=None):
             n, steps = path.shape[1:3]
             # One sector per complete strip, including both edges. Otherwise
             # neighbouring vertices can separate when a guide touches a shoulder.
@@ -260,10 +272,17 @@ class Scalp:
             # Taper both ends so a root at the hairline cannot expose a
             # rectangular leading edge, even in the opaque coverage pass.
             root = .08+.92*np.minimum(1,t*steps*.65)
-            edge = width[...,None]*root*(1-.82*t**2)*across
+            taper = 1-.82*t**2
+            if inner is not None:
+                # Hold the underlayer through the mid-lengths. Only the
+                # fine outer layer should reveal the background early.
+                taper = np.where(inner[...,None],1-.8*t**4,taper)
+            edge = width[...,None]*root*taper*across
             start = sum(len(item) for item in uv)
             points.append(np.stack([path-edge,path+edge],axis=3).reshape(len(cap),-1,3))
             base = np.full((n,1,1),3) if root_tile else rng.integers(3,size=(n,1,1))
+            if inner is not None:
+                base = np.where(inner[...,None],1,2*(base%2))
             u = (base+np.array([.015,.985]))/4
             uv.append(np.stack(np.broadcast_arrays(u,.006+.923*t),axis=-1).reshape(-1,2))
             k = start+2*(np.arange(n)[:,None]*steps+np.arange(steps-1))
@@ -315,20 +334,30 @@ class Scalp:
             t = np.linspace(0,1,13 if curl else 8)[None,:]
             phase = rng.uniform(0,2*PI,a.shape)
             if curl:
-                angle = phase+t*rng.uniform(7,12,a.shape)
-                radius = rng.uniform(.055,.14,a.shape)*t**.5
-                u = a + radius*np.sin(angle)/np.maximum(.25,np.sin(p))
-                v = abs(p + radius*np.cos(angle))
-                lift = .002 + rng.uniform(.012,.028,a.shape)*np.sin(2.25*t)
+                # Coil in the root tangent plane. Offsetting polar angles
+                # directly folds curls at the crown and kinks the tips.
+                axis = direction(a,p)
+                east = direction(a+PI/2,PI/2)
+                south = direction(a,p+PI/2)
+                angle = phase+t*rng.uniform(5.1,7.4,a.shape)*rng.choice([-1,1],a.shape)
+                radius = rng.uniform(.046,.112,a.shape)*(1-(1-t)**3)
+                bend = np.sin(angle)[...,None]*east + np.cos(angle)[...,None]*south
+                ray = unit(axis+radius[...,None]*bend)
+                u = np.arctan2(ray[...,0],ray[...,2])
+                v = np.arctan2(np.hypot(ray[...,0],ray[...,2]),ray[...,1])
+                height = rng.uniform(.013,.027,a.shape)
+                inner = height<.019
+                lift = .001 + height*np.sin(2.15*t)
             else:
                 # Sweep the front up and sideways. Follow the nape at the back.
                 u = a + t*(.31+.12*np.sin(phase))
                 v = np.maximum(.005,p-t*(.27+.2*np.cos(a)))
                 lift = .002 + (.008+.006*np.cos(a)+.004*np.sin(phase))*np.sin(2.5*t)
-                lift = np.maximum(lift,.002)
+                inner = np.sin(phase)<0
+                lift = np.maximum(lift,.002)*np.where(inner,.69,1)
             out = direction(u,v)
-            cards(self.sample(u,v)+lift[...,None]*out,out,
-                  rng.uniform(.0010,.0033,a.shape) if curl else rng.uniform(.00063,.00205,a.shape),.44*np.sin(phase+5*t))
+            width = rng.uniform(.0007,.0021,a.shape) if curl else rng.uniform(.00056,.00169,a.shape)
+            cards(self.sample(u,v)+lift[...,None]*out,out,width,.44*np.sin(phase+5*t),inner=inner)
         else:
             n = 378 if style=="waves" else 470
             side = rng.choice([-1,1],(n,1))
@@ -352,7 +381,9 @@ class Scalp:
             u = np.arctan2(x,z)
             v = np.arctan2(np.hypot(x,z),y)
             out = direction(u,v)
-            depth = rng.uniform(.004,.020,(n,1))*(1+.17*np.sin(phase+7*s))
+            offset = rng.uniform(.004,.020,(n,1))
+            inner = offset<.0125
+            depth = offset*(1+.17*np.sin(phase+7*s))
             path = self.sample(u,v) + out*(.002+depth[...,None]*np.sin(1.95*s[...,None]))
             fall = np.maximum(0,(t-.49)/.51)
             length = (.112 if style=="bob" else .17 if bust else .265)
@@ -368,8 +399,8 @@ class Scalp:
                 path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.65))*np.minimum(1,fall*5)
                 path[...,2] += .012*np.cos(12*fall+phase*.65)*np.minimum(1,fall*5)
                 path[...,2] += .023*fall*np.maximum(0,np.sin(part))
-            width = rng.uniform(.0011,.00365,(n,1))*(1-.66*leading**2*(1-fall))
-            cards(path,out,width,.48*np.sin(phase+6*t),loose=True)
+            width = rng.uniform(.00091,.00288,(n,1))*(1-.66*leading**2*(1-fall))
+            cards(path,out,width,.48*np.sin(phase+6*t),loose=True,inner=inner)
             # Continue the layers down the back. The side locks alone leave
             # an empty wedge between the neck and the silhouette in front view.
             a = np.linspace(1.55,2*PI-1.55,108)[:,None]
@@ -388,7 +419,8 @@ class Scalp:
                 path[...,2] += .008*fall*np.cos(4*fall+phase)
             if style=="waves":
                 path[...,0] += .009*np.sin(11*fall+phase*.4)*fall
-            cards(path,out,rng.uniform(.0022,.005,a.shape),.23*np.sin(phase+4*t),loose=True)
+            cards(path,out,rng.uniform(.00155,.0037,a.shape),.23*np.sin(phase+4*t),
+                  loose=True,inner=np.cos(phase)>0)
         xyz = np.concatenate(points,axis=1)
         tangent = np.concatenate(tangents)
         tangent[np.linalg.norm(tangent,axis=1)<.5] = (0,-1,0)
