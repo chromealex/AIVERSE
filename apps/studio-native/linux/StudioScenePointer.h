@@ -108,7 +108,7 @@ private:
             return key != StudioSceneKey::Other && host_.sceneKey(key, event->type == GDK_KEY_PRESS, mods, held_>=0?1u<<held_:0u);
         }
         case GDK_FOCUS_CHANGE:
-            if (!event->focus_change.in) host_.setPivotSnap(false);
+            if (!event->focus_change.in) { host_.setPivotSnap(false);host_.cancelScenePointer();held_=-1; }
             return false;
         case GDK_BUTTON_PRESS:
         case GDK_BUTTON_RELEASE:
@@ -129,7 +129,7 @@ private:
             return false;
         case GDK_UNMAP:
         case GDK_GRAB_BROKEN:
-            if (held_ >= 0) host_.sceneMouse(2, held_, x, y, 0, 0, width, height, mods);
+            if (held_ >= 0) host_.cancelScenePointer();
             held_ = -1;
             return false;
         case GDK_SCROLL: {

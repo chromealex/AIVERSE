@@ -898,7 +898,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         try{onScene([&]{preview_->invalidateTextureGraphProject();});}catch(const std::exception& e){if(requestId>=0)sendError(Json::number(requestId),e.what());return;}
         textureGraphWork_=true;textureGraphScope_.clear();
     }
-    session_->strokeCancel();mouse_={};
+    cancelScenePointer();
     // A temporary building Model belongs to the previous project's
     // renderer epoch. Retire it BEFORE the Workspace changes, even
     // when the generator panel is not mounted and cannot send Stop.
@@ -1032,7 +1032,7 @@ void StudioHost::gameEvent(const platform::Event& event) {
     if (game_ && platform_.surfaceDrawable(StudioSurface::Game)) game_->event(event);
 }
 void StudioHost::surfaceDetached(StudioSurface surface) {
-    if (surface == StudioSurface::Scene) { if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
+    if (surface == StudioSurface::Scene) { cancelScenePointer();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
     else if(surface>=StudioSurface::Material) {
         auto& asset=assetSurface(surface);
         asset.placement={};
@@ -3840,7 +3840,48 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
     sample.hand=hand;sample.globe=globe;
     applySceneNavigation(sample);
 }
+void StudioHost::cancelScenePointer(){
+    const auto st=mouse_;
+    sceneEditInput_.cancel();sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
+    if(projectLoading_||!session_)return;
+    if(session_->strokeCancel())sendEvent("document.changed","");
+    if(st.playerStart&&pickingArea_)finishScenePick(Json::object());
+    if(!splineDrag_.empty()){
+        splineDrag_.clear();
+        splineCache_=session_->splineEdit().empty()?Json{}:session_->splineHandles();
+    }
+    if(preview_)onScene([&]{
+        if(st.move)preview_->clearTransformPreview();
+        if(st.marquee)preview_->setMarquee(false);
+        if(st.forest)preview_->setForestDragPreview(Json{});
+        if(wpDrag_.active){preview_->cancelPlanetRegionDrag();preview_->cancelPlanetGravityDrag();}
+    });
+    if(st.move){lastActionCaption_.clear();sendEvent("viewport.action","");}
+    wpDrag_={};
+    if(st.spline||st.worldProcess||st.marquee||st.forest)rebuildOverlay();
+}
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
+    if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
+       !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
+    const auto epoch=session_->graphDocumentScope().getStr("epoch");
+    if(sceneEditInput_.held()&&sceneEditEpoch_!=epoch){cancelScenePointer();if(phase!=0)return;}
+    if(button!=0&&sceneEditInput_.held())return; // captured authored gesture is exclusive
+    if(onScene([&]{return preview_->spectraDockMode();})){
+        // FX owns its private camera; never dispatch map-authoring actions.
+        if(sceneEditInput_.held())cancelScenePointer();
+        if(phase==1)sceneCameraPointer(button,dx,dy,mods,true);
+        return;
+    }
+    StudioSceneEditInput::Result gesture;
+    if(button==0){
+        if(phase==0&&sceneEditInput_.held())return;
+        gesture=sceneEditInput_.sample(phase,x,y,mods.alt,mods.shift,mods.command,mods.ctrl);
+        if(phase==0&&gesture.phase!=StudioSceneEditInput::Phase::Begin)return;
+        if(phase==1&&gesture.phase==StudioSceneEditInput::Phase::Idle&&mouse_.active){cancelScenePointer();return;}
+        if(phase==2&&gesture.phase!=StudioSceneEditInput::Phase::End)return;
+        if(phase==0)sceneEditEpoch_=epoch;
+        if(phase==2)sceneEditEpoch_.clear();
+    }
     // Embedded VFX preview is *not* the game map. Its pointer input controls
     // its isolated camera only; never pick, sculpt, paint, select, drag or
     // delete an authored entity while this native layer belongs to FX.
@@ -3857,7 +3898,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             return;
         }
         const auto st=m;m={};
-        if(st.active&&!st.dragged&&!mods.alt&&std::hypot(x-st.pressX,y-st.pressY)<5.){
+        if(st.active&&!st.dragged&&gesture.click){
             const auto& ws=session_->workspace();
             auto hit=onScene([&]{return preview_->pickCaveGlobe(float(x),float(y),float(w),float(h),ws.map,ws.project.dir);});
             if(hit.getBool("hit",false)){
@@ -3877,7 +3918,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");
         m = {};
         m.active = true; m.pressX = x; m.pressY = y;
-        if(!mods.alt && brushArmed() && session_->sceneBrush().pickHeight){
+        if(gesture.edit && brushArmed() && session_->sceneBrush().pickHeight){
             m.active=false;
             render::float3 hit{};
             double elevation=0;
@@ -3890,18 +3931,18 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             }
             return;
         }
-        if(!scenePickerToken_.empty()&&!mods.alt&&!mods.command&&!mods.ctrl&&(pickingRoad_||!mods.shift)){m.playerStart=true;if(pickingArea_)updateAreaPick(0,x,y,w,h);return;}
-        if(forestPlantArm_.isObject()&&!mods.alt&&!mods.command&&!mods.ctrl&&!mods.shift){m.forest=true;return;}
+        if(!scenePickerToken_.empty()&&gesture.edit&&!gesture.invert&&(pickingRoad_||!gesture.shift)){m.playerStart=true;if(pickingArea_)updateAreaPick(0,x,y,w,h);return;}
+        if(forestPlantArm_.isObject()&&gesture.edit&&!gesture.invert&&!gesture.shift){m.forest=true;return;}
         // Explicit authored World Processes handles have priority only when
         // the clicked point is within their small screen-space hit radius.
-        if(!mods.alt && !mods.command && !mods.ctrl && !mods.shift &&
+        if(gesture.edit && !gesture.invert && !gesture.shift &&
            worldProcessDrag(0,x,y,w,h)){m.worldProcess=true;return;}
         // Spline handles (Roads / Water "Edit nodes"): LMB on a handle drags it.
-        if (!mods.alt && splineDrag(0, x, y, w, h)) { m.spline = true; return; }
+        if (gesture.edit && splineDrag(0, x, y, w, h)) { m.spline = true; return; }
         // Scene brush armed: plain LMB paints; Alt still orbits.
-        if (!mods.alt && brushArmed()) { m.stroke = terrainStroke(0, x, y, w, h, mods.shift); if (m.stroke||session_->sceneBrush().kind=="caverns"||session_->sceneBrush().editsBaseGrid()) { if(!m.stroke)m.active=false;return; } }
+        if (gesture.edit && brushArmed()) { m.stroke = terrainStroke(0, x, y, w, h, gesture.shift); if (m.stroke||session_->sceneBrush().kind=="caverns"||session_->sceneBrush().editsBaseGrid()) { if(!m.stroke)m.active=false;return; } }
         // Plain LMB on a handle starts a Move / Rotate / Scale drag (Unity W/E/R tools).
-        m.move = !mods.alt && moveBegin(x, y, w, h);
+        m.move = gesture.edit && moveBegin(x, y, w, h);
         return;
     }
     if (phase == 1) {
@@ -3925,14 +3966,14 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             }
             return;
         }
-        if(m.worldProcess){worldProcessDrag(1,x,y,w,h,mods.shift,mods.ctrl||mods.command);return;}
+        if(m.worldProcess){worldProcessDrag(1,x,y,w,h,gesture.shift,gesture.invert);return;}
         if (m.spline) { splineDrag(1, x, y, w, h); return; }
-        if (m.stroke) { terrainStroke(1, x, y, w, h, mods.shift); return; }
-        if (m.move) { m.dragged = true; moveUpdate(x, y, w, h, mods.ctrl || mods.command); return; }
+        if (m.stroke) { terrainStroke(1, x, y, w, h, gesture.shift); return; }
+        if (m.move) { m.dragged = true; moveUpdate(x, y, w, h, gesture.invert); return; }
         // Hand tool (Q): plain LMB drag pans the view.
         if (!mods.alt && tool() == 0) { m.dragged = true; sceneCameraPointer(button,dx,dy,mods,true); return; }
         if (!mods.alt) {
-            if (!m.marquee && std::hypot(x - m.pressX, y - m.pressY) < 5.0) return;
+            if (!m.marquee && !gesture.drag) return;
             m.marquee = true; m.dragged = true;
             marquee(m.pressX, m.pressY, x, y, w, h);
             return;
@@ -3967,14 +4008,14 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
            !mods.alt&&!mods.command&&!mods.ctrl&&!mods.shift)select(x,y,w,h,"replace");
         return;
     }
-    if(st.worldProcess){worldProcessDrag(2,x,y,w,h,mods.shift,mods.ctrl||mods.command);return;}
+    if(st.worldProcess){worldProcessDrag(2,x,y,w,h,gesture.shift,gesture.invert);return;}
     if (st.spline) { splineDrag(2, 0, 0, w, h); return; }
     if (st.stroke) { terrainStroke(2, 0, 0, w, h); return; }
     if (st.move) { moveEnd(); return; }
     // Shift adds to the selection, Command toggles.
-    const std::string mode = mods.command ? "toggle" : mods.shift ? "add" : "replace";
+    const std::string mode = gesture.selectionMode();
     if (st.marquee) { marqueeEnd(st.pressX, st.pressY, x, y, w, h, mode); return; }
-    if (st.dragged || std::hypot(x - st.pressX, y - st.pressY) >= 5.0) return;
+    if (st.dragged || !gesture.click) return;
     if (!forestPlantArm_.isObject()&&gizmoAt(x, y, w, h)) return;
     select(x, y, w, h, mode);
 }
@@ -3989,6 +4030,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
         if (key == K::V) { setPivotSnap(false); return true; }
         return false;
     }
+    if(key==K::Escape&&sceneEditInput_.held()){cancelScenePointer();return true;}
     if(key==K::Escape&&!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
     if(key==K::Escape&&forestPlantArm_.isObject()){
         forestPlantArm_=Json{};mouse_={};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});Json out=Json::object();out.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",out);return true;
@@ -4435,7 +4477,7 @@ void StudioHost::applyViewport(const Json& params) {
     NativeViewportPlacement placed;
     if (!platform_.placeSurface(StudioSurface::Scene, rect, placed)) return;
     placement_ = placed;
-    if (!placement_.visible) {finishScenePick(Json::object());readyEmitted_ = false;if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};}
+    if (!placement_.visible) {cancelScenePointer();finishScenePick(Json::object());readyEmitted_ = false;}
 }
 Json StudioHost::viewportInput(const Json& input) {
     const std::string kind = input.getStr("kind");
@@ -4544,6 +4586,9 @@ Json StudioHost::viewportInput(const Json& input) {
         throw std::runtime_error("The selected light is no longer available");
     }
     Json result = Json::object();
+    if(kind=="scenePointer"&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+        cancelScenePointer();result.set("ok",Json::fromBool(true));return result;
+    }
     if((kind=="cameraPhysical"||kind=="cameraDevice")&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
         sceneNavigation_.cancelMotion();result.set("ok",Json::fromBool(true));return result;
     }
@@ -4562,6 +4607,22 @@ Json StudioHost::viewportInput(const Json& input) {
     };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
+    if(kind=="scenePointer"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const auto phase=input.getStr("phase");
+        const int p=phase=="down"?0:phase=="move"?1:phase=="up"?2:-1;
+        const double button=input["button"].toDouble();
+        if(p<0||!input["button"].isNumber()||!std::isfinite(button)||std::floor(button)!=button||button<0||button>2)
+            throw std::invalid_argument("Invalid Scene pointer phase/button");
+        auto [x,y]=delta("x","y",40000,"Invalid Scene pointer location");
+        auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene pointer delta");
+        auto [w,h]=delta("width","height",20000,"Invalid Scene pointer extent");
+        if(w<2||h<2||(p==0&&(x<0||y<0||x>w||y>h)))throw std::invalid_argument("Invalid Scene pointer bounds");
+        for(auto k:{"shift","ctrl","alt","command"})if(!realBool(k))throw std::invalid_argument("Invalid Scene pointer modifiers");
+        StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
+        sceneMouse(p,int(button),x,y,dx,dy,w,h,mods);
+        return ok();
+    }
     if(kind=="cameraDevice"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
         const auto device=input.getStr("device");

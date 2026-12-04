@@ -183,3 +183,7 @@ HTML5 ViewportPlaceholder forwards up to two physical touch contacts with pointe
 ## Native Scene gamepad ownership (Stage 4j)
 
 Non-composite macOS, Windows and GTK Scene now has an explicit native focus predicate. The Studio host polls the first connected native controller once per tick only when that Scene is focused, visible, has no authored capture and no Game host exists. A Game host conservatively retains backend polling ownership even when suspended. Composite Scene continues to use browser snapshots; the two paths never both poll native devices. Controller changes, focus/visibility loss and project retirement reset neutral acquisition. Native GamepadState converts through the same shared standard physical adapter. Native touch events and preview native-pad fallback remain outstanding. Hardware/compilation acceptance not executed.
+
+## Authored Scene primary gesture (Stage 5a)
+
+StudioSceneEditInput owns persistent primary press/update/release and edit admission through InputFlow, including selection modifiers and drag threshold. Existing host tool hit tests and transactional document operations remain unchanged. Brush, spline, world-process and transform capture start only on the resolved edit press; normal picking requires a resolved click. Explicit cancellation clears scratch state rather than committing a captured edit. Project/visibility retirement and capture loss cancel; FX dock cannot author the map. Composite physical scenePointer RPC is introduced, consumer migration pending. Native tests authored, not run.

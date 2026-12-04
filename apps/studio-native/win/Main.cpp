@@ -1413,9 +1413,8 @@ private:
             return 0;
         case WM_CAPTURECHANGED:
             if (captured_ >= 0 && HWND(lp) != h) { // capture taken away mid-drag: finish it
-                const int b = captured_;
                 captured_ = -1;
-                core_->sceneMouse(2, b, last_.first, last_.second, 0, 0, w, hh, mods());
+                core_->cancelScenePointer();
             }
             return 0;
         case WM_MOUSEWHEEL:

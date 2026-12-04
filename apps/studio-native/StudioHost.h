@@ -14,6 +14,7 @@
 #include "apps/studio-native/StudioPreviewPackageScopes.h"
 #include "apps/studio-native/StudioPreviewInput.h"
 #include "apps/studio-native/StudioSceneNavigationInput.h"
+#include "apps/studio-native/StudioSceneEditInput.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -207,6 +208,7 @@ public:
     // Shell-neutral Scene input: a shell that does not map events itself (Windows) forwards them here.
     // button 0 left, 1 right, 2 middle. phase 0 press, 1 drag/move, 2 release. Deltas in points.
     void sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods);
+    void cancelScenePointer();
     void sceneWheel(double amount);
     void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).
@@ -318,6 +320,8 @@ private:
     bool applySceneNavigation(StudioSceneNavigationInput::Sample sample);
     bool applySceneNavigationActions(const StudioSceneNavigationInput::Actions& actions);
     StudioSceneNavigationInput sceneNavigation_;
+    StudioSceneEditInput sceneEditInput_;
+    std::string sceneEditEpoch_;
     double scenePadTime_=0;
     int scenePadIndex_=-1;
     Json dispatchSpectraPreview(const Json& params);
