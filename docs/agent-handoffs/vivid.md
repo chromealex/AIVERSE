@@ -5263,3 +5263,91 @@ Paths
 - tests/vivid/REFERENCE.md
 - tests/vivid/human_appearance.cpp
 - tests/vivid/human_face_shape.cpp
+
+## 2026-12-04 · VIVID head contours, hair and eye materials · feature/medical_sdk
+
+Base 299e9d798 includes origin/main 31d9b2211. Tested implementation eae550a5588af9478876f9835b74010a19863989.
+See docs/evidence/vivid-contour-mac.json, docs/evidence/vivid-contour-mac.log.txt and docs/evidence/vivid-contour-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Geometry | Both contour.9D3m4f archives checked against roots.x2x7jw. Head triangle counts 43942 on actors and 28310 on busts. Verified original samples, boundaries and morph normals. | Existing assets require a whole pack update. |
+| Hair and eyes | Five styles at three angles vmx8px58i. Eye closeups vmx8pwg6w in two lights. Motion vmx8pxzgu, blink vmx8pzbyu. | Layering and clumped lashes remain visible. Saved looks retain their original material settings. |
+| Tests | 335 web, 51 CTest, 58 Python tests and 32 GLSL/GLES variants passed. | No main gate, mobile capture, public release or parity claim. |
+
+Next refine the eyelid contact line, lower lash spacing and the hairline silhouette. Compare animated closeups against the licensed reference.
+
+Paths
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-contour-host.txt
+- docs/evidence/vivid-contour-mac.json
+- docs/evidence/vivid-contour-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/facial_folds.py
+- tests/vivid/hair_geometry.py
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/facial_folds.py
+- tools/vivid-dna-import/hair_geometry.py

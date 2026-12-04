@@ -20,6 +20,8 @@
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-contour-host.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
     "docs/evidence/vivid-cornea-mac.json",
     "docs/evidence/vivid-cornea-mac.log.txt",
     "docs/evidence/vivid-enamel-mac.json",
@@ -241,7 +243,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
@@ -256,7 +258,8 @@
         "docs/evidence/vivid-sequence-mac.log.txt",
         "docs/evidence/vivid-enamel-mac.log.txt",
         "docs/evidence/vivid-aperture-mac.log.txt",
-        "docs/evidence/vivid-cornea-mac.log.txt"
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt"
       ]
     },
     "handoff": {
@@ -304,6 +307,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-cornea-mac.json"
+    "docs/evidence/vivid-contour-mac.json"
   ]
 }

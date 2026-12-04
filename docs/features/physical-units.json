@@ -38,6 +38,8 @@
     "docs/evidence/vivid-aperture-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
     "docs/evidence/vivid-cornea-mac.json",
     "docs/evidence/vivid-cornea-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
@@ -228,7 +230,8 @@
         "docs/evidence/vivid-sequence-mac.log.txt",
         "docs/evidence/vivid-enamel-mac.log.txt",
         "docs/evidence/vivid-aperture-mac.log.txt",
-        "docs/evidence/vivid-cornea-mac.log.txt"
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt"
       ]
     },
     "handoff": {
@@ -262,6 +265,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-cornea-mac.json"
+    "docs/evidence/vivid-contour-mac.json"
   ]
 }
