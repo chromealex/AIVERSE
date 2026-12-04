@@ -30,17 +30,32 @@ public:
         case PixelCoverage::Partial:case PixelCoverage::OpaqueOnly:case PixelCoverage::Complete:break;
         default:return false;
         }
+        gfx::TextureInfo idInfo;
+        if(!dev.textureInfo(idTarget,idInfo)||idInfo.format!=gfx::PixelFormat::RGBA8||
+           idInfo.sampleCount!=1||idInfo.width!=int(frame.width)||idInfo.height!=int(frame.height))
+            return false;
+        if(depthTarget.valid()) {
+            gfx::TextureInfo info;
+            if(!dev.textureInfo(depthTarget,info)||info.format!=gfx::PixelFormat::Depth||
+               info.sampleCount!=1||info.width!=int(frame.width)||info.height!=int(frame.height)||
+               !info.depthReplay)return false;
+        }
         auto s=std::make_shared<State>();
         s->map.frame=frame;s->map.coverage=coverage;s->map.owners=std::move(owners);
         s->depthDone=!depthTarget.valid();
         state_=s;
-        const bool accepted=dev.readColorTextureAsync(idTarget,[s,frame](int w,int h,std::vector<std::uint8_t> bytes) {
+        const auto finishId=[s,frame](int w,int h,std::vector<std::uint8_t> bytes) {
             std::lock_guard lock(s->mutex);
             if(w!=int(frame.width)||h!=int(frame.height)||
                bytes.size()!=std::size_t(frame.width)*frame.height*4)s->failed=true;
             else if(!s->cancelled)s->map.rgba=std::move(bytes);
             s->idDone=true;
+        };
+        bool accepted=dev.readTextureAsync(idTarget,{},[finishId](gfx::TextureReadbackResult result) {
+            if(result.format!=gfx::PixelFormat::RGBA8) {finishId(0,0,{});return;}
+            finishId(result.width,result.height,std::move(result.pixels));
         });
+        if(!accepted) accepted=dev.readColorTextureAsync(idTarget,finishId);
         if(!accepted) {state_.reset();return false;}
         if(depthTarget.valid()) {
             const bool depthAccepted=dev.readDepthTextureAsync(depthTarget,
