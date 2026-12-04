@@ -21,7 +21,7 @@ def check_root_tile(data):
         assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
 
 
-def check(pack, atlas_check=False):
+def check(pack, atlas_check=False, fine=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -75,6 +75,10 @@ def check(pack, atlas_check=False):
                 widths = [math.dist(xyz[i],xyz[i+1]) for i in range(start,count,2)]
                 limit = {"short":.005,"curls":.008}.get(style,.011)
                 assert .001 < statistics.median(widths) < limit, (family,style)
+                if fine:
+                    median = statistics.median(widths)
+                    assert median < {"short":.002,"curls":.003}.get(style,.0036),(style,median)
+                    print(f"{family} {style} median card width {median*1000:.2f} mm")
                 assert all(math.isfinite(i) for v in xyz for i in v)
                 coords = read(attr["TEXCOORD_0"],"2f")
                 assert all(0 <= i <= 1 for uv in coords for i in uv)
@@ -117,4 +121,4 @@ def check(pack, atlas_check=False):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], "--atlas" in sys.argv[2:])
+    check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:])

@@ -10,11 +10,13 @@
   "summaryEn": "Adjust brow detail and upper lid shadow. New hairstyles use finer tips and an off-centre part.",
   "body": [
     "В разделе «Глаза» настройте тень верхнего века. Она меняет яркость радужки и белка под веком, сохраняя блики роговицы.",
-    "В разделе «Волосы» настройте видимость отдельных волосков бровей. Для новых причёсок обновите VividActors или VividHeads."
+    "В разделе «Волосы» настройте видимость отдельных волосков бровей. Для новых причёсок обновите VividActors или VividHeads.",
+    "В обоих пакетах сгладили контур головы и сузили пряди. У новых портретов мягче блик и граница радужки. У сохранённых образов остаются прежние настройки глаз."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
-    "In Hair adjust brow strand detail. Update VividActors or VividHeads to get the new hair geometry."
+    "In Hair adjust brow strand detail. Update VividActors or VividHeads to get the new hair geometry.",
+    "Both packs have smoother head contours and narrower hair cards. New portraits use softer reflections and iris edges. Existing looks keep their eye settings."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

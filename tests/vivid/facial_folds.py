@@ -8,8 +8,8 @@ import zipfile
 import numpy as np
 
 
-def load(path, family):
-    root = "VividActors/"+family+"/"
+def load(path, family, pack="VividActors"):
+    root = pack+"/"+family+"/"
     with zipfile.ZipFile(path) as source:
         doc = json.loads(source.read(root+"clay.gltf"))
         binary = source.read(root+"heads.bin")
@@ -77,6 +77,29 @@ def check(old, new, family):
           "Verified seven identity surfaces and six unilateral fold channels.")
 
 
+def check_contour(old, new, family, pack):
+    before,previous,base = load(old,family,pack)
+    after,shapes,faces = load(new,family,pack)
+    n = len(before["POSITION"])
+    pos = after["POSITION"]
+    assert n < len(pos) and len(faces)>1.5*len(base) and faces.max()<len(pos)
+    assert list(shapes)==list(previous)
+    for key in before:
+        assert np.array_equal(before[key],after[key][:n]),key
+    assert boundary(before["POSITION"],base)==boundary(pos,faces)
+    for name,(delta,dn) in shapes.items():
+        prior,normal = previous[name]
+        assert np.array_equal(delta[:n],prior) and np.array_equal(dn[:n],normal),name
+        assert np.isfinite(delta).all() and np.isfinite(dn).all()
+        assert np.allclose(np.linalg.norm(after["NORMAL"]+dn,axis=1),1,atol=2e-5)
+        if name.startswith("VIVID_ID_"):
+            old_area = surface(before["POSITION"]+prior,base)
+            ratio = surface(pos+delta,faces)/old_area
+            assert 1.000001 < ratio < 1.015,(name,ratio)
+    print(pack,family,"head vertices",n,"->",len(pos),"triangles",len(base),"->",len(faces),
+          "boundary, identity area and original morph samples verified")
+
+
 def check_compression():
     # Isolate the guard from the pose itself. One compressed triangle would
     # flip if the unilateral crease were applied at its nominal depth.
@@ -108,4 +131,7 @@ def check_compression():
 if __name__=="__main__":
     check_compression()
     for family in ("Female","Male"):
-        check(sys.argv[1],sys.argv[2],family)
+        if "--contour" in sys.argv:
+            check_contour(sys.argv[1],sys.argv[2],family,Path(sys.argv[2]).stem)
+        else:
+            check(sys.argv[1],sys.argv[2],family)

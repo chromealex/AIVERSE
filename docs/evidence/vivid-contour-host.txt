@@ -1,0 +1,32 @@
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors contour.9D3m4f.
+Archive baseline roots.x2x7jw. Same original head attributes and morph samples at retained indices.
+Actors 27280 -> 43942 triangles, busts 8608 -> 28310. Neck boundary preserved.
+Baseline female strip medians in mm short 2.66, curls 4.16, long 5.42, bob 5.79, waves 5.88.
+Median strip widths in mm short 1.46, curls 2.58, long 3.06, bob and waves 3.18.
+These measure alpha-mapped hair cards, not individual fibres.
+Native 678x576. Compare vmx8peih5 to vmx8pwg6w, neutral and dramatic at 0/45/90.
+Intermediate vmx8prwyk and vmx8psn74 exposed sharp wavy bends. Final vmx8px58i has relaxed paths.
+Iris now grey-blue with smaller pupils and less prominent reflections. Slight pose drift between shots.
+Lower lashes still clump. Strips can still be distinguished at the temples and shoulders.
+No parity claim, shipping performance result, mobile test or public release.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.1 1.03 2.97
+ama 129 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.22 0.91 3.27
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 17.32 0.89 2.81
+
+vmx8pwg6w load ms {'iris': 6267, 'ama': 3607, 'luca': 3685}, sampled peak studio RSS KiB 1708960 excluding helpers.
+vmx8px58i load ms {'iris': 6535, 'ama': 3453, 'luca': 3741, 'bob': 4159, 'long': 3576}, sampled peak studio RSS KiB 1823408 excluding helpers.
+vmx8pxzgu load ms {'iris': 5320, 'ama': 3449, 'luca': 3507}, sampled peak studio RSS KiB 2033824 excluding helpers.
+vmx8pxzgu-ama-live-idle 678 576 120 frames, median/max ms 16.669 49.16 duration to last frame 2.066138
+vmx8pxzgu-ama-live-smile 678 576 120 frames, median/max ms 16.673 49.703 duration to last frame 2.032839
+vmx8pxzgu-ama-live-talk 678 576 120 frames, median/max ms 16.665 34.148 duration to last frame 2.065948
+vmx8pxzgu-iris-live-idle 678 576 120 frames, median/max ms 16.675 49.574 duration to last frame 2.04932
+vmx8pxzgu-iris-live-smile 678 576 120 frames, median/max ms 16.658 49.903 duration to last frame 2.13271
+vmx8pxzgu-iris-live-talk 678 576 120 frames, median/max ms 16.696 93.616 duration to last frame 2.469189
+vmx8pxzgu-luca-live-idle 678 576 120 frames, median/max ms 16.653 49.084 duration to last frame 2.032298
+vmx8pxzgu-luca-live-smile 678 576 120 frames, median/max ms 16.666 49.024 duration to last frame 2.032633
+vmx8pxzgu-luca-live-talk 678 576 120 frames, median/max ms 16.652 33.076 duration to last frame 2.015927
+vmx8pzbyu load ms {'iris': 5464, 'ama': 8074, 'luca': 3536}, sampled peak studio RSS KiB 1907968 excluding helpers.
+vmx8pzbyu-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.594 duration to last frame 2.016358
+vmx8pzbyu-iris-live-blink 678 576 120 frames, median/max ms 16.753 32.939 duration to last frame 2.212954
+vmx8pzbyu-luca-live-blink 678 576 120 frames, median/max ms 16.698 53.621 duration to last frame 2.182641

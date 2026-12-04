@@ -21,7 +21,7 @@ def atlas(path):
     for i in range(4):
         density = np.zeros((960, 256))
         light = np.zeros_like(density)
-        for _ in range(104):
+        for _ in range(127):
             u = rng.uniform(-108, 108)
             wave = rng.uniform(0, 2*PI)
             center = 128 + u*(1-.22*y) + 6*np.sin(wave+6*y) + rng.uniform(-14,14)*y
@@ -30,7 +30,7 @@ def atlas(path):
             tip = rng.uniform(.59, 1.01)
             root = rng.uniform(-.12, .055)
             taper = np.clip((tip-y)*5,0,1)*np.clip((y-root)*14,0,1)
-            width = rng.uniform(1.05, 2.6)*taper*(1-.46*(abs(u)/108)**3)
+            width = rng.uniform(.83, 1.86)*taper*(1-.46*(abs(u)/108)**3)
             coverage = np.clip(width - abs(x-center), 0, 1)
             density += coverage
             light += coverage*rng.uniform(28, 155)*(.65+.35*np.minimum(1,4*y))
@@ -138,6 +138,11 @@ class Scalp:
                 bundle = sector+4*(anchor[:,0]<0)
                 if drape is not None:
                     drape(path,bundle[:,None])
+                # Relax sharp changes at the crown and shoulder before computing
+                # strip tangents. Keep both endpoints fixed for every identity.
+                for _ in range(2):
+                    path[:,:,1:-1] = (.2*path[:,:,:-2] + .6*path[:,:,1:-1]
+                                      + .2*path[:,:,2:])
                 sections.append(np.repeat(bundle,steps*2))
             else:
                 sections.append(np.full(n*steps*2,-1))
@@ -198,10 +203,10 @@ class Scalp:
 
         if style in ("short","curls"):
             curl = style=="curls"
-            n = 664 if curl else 620
+            n = 780 if curl else 1120
             a = rng.uniform(-PI,PI,(n,1))
             p = (hairline(a)-.084)*np.sqrt(rng.uniform(.001,1,(n,1)))
-            t = np.linspace(0,1,15 if curl else 8)[None,:]
+            t = np.linspace(0,1,13 if curl else 8)[None,:]
             phase = rng.uniform(0,2*PI,a.shape)
             if curl:
                 angle = phase+t*rng.uniform(7,12,a.shape)
@@ -217,13 +222,13 @@ class Scalp:
                 lift = np.maximum(lift,.002)
             out = direction(u,v)
             cards(self.sample(u,v)+lift[...,None]*out,out,
-                  rng.uniform(.0016,.0051,a.shape) if curl else rng.uniform(.0012,.0036,a.shape),.44*np.sin(phase+5*t))
+                  rng.uniform(.0010,.0033,a.shape) if curl else rng.uniform(.00063,.00205,a.shape),.44*np.sin(phase+5*t))
         else:
-            n = 337
+            n = 378 if style=="waves" else 470
             side = rng.choice([-1,1],(n,1))
             part = rng.uniform(-1.76,.89,(n,1))
             phase = rng.uniform(0,2*PI,(n,1))
-            t = np.linspace(0,1,21)[None,:]
+            t = np.linspace(0,1,23 if style=="waves" else 18)[None,:]
             s = np.minimum(t/.49,1)
             # Long locks separate gently before the shoulder. Vary their
             # crown height and direction instead of tracing concentric bands.
@@ -250,10 +255,10 @@ class Scalp:
                 path[...,0] += side*fall*(.009*np.sin(5*fall+phase)+.005*np.sin(8*fall+part))
                 path[...,2] += fall*(.016*np.sin(4*fall+phase)+.012*np.sin(6*fall+part))
             if style=="waves":
-                path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.22))*np.minimum(1,fall*5)
-                path[...,2] += .012*np.cos(12*fall+phase*.25)*np.minimum(1,fall*5)
+                path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.65))*np.minimum(1,fall*5)
+                path[...,2] += .012*np.cos(12*fall+phase*.65)*np.minimum(1,fall*5)
                 path[...,2] += .023*fall*np.maximum(0,np.sin(part))
-            cards(path,out,rng.uniform(.002,.0065,(n,1)),.48*np.sin(phase+6*t),loose=True)
+            cards(path,out,rng.uniform(.0011,.00365,(n,1)),.48*np.sin(phase+6*t),loose=True)
             # Continue the layers down the back. The side locks alone leave
             # an empty wedge between the neck and the silhouette in front view.
             a = np.linspace(1.55,2*PI-1.55,108)[:,None]
@@ -272,7 +277,7 @@ class Scalp:
                 path[...,2] += .008*fall*np.cos(4*fall+phase)
             if style=="waves":
                 path[...,0] += .009*np.sin(11*fall+phase*.4)*fall
-            cards(path,out,rng.uniform(.004,.009,a.shape),.23*np.sin(phase+4*t),loose=True)
+            cards(path,out,rng.uniform(.0022,.005,a.shape),.23*np.sin(phase+4*t),loose=True)
         xyz = np.concatenate(points,axis=1)
         tangent = np.concatenate(tangents)
         tangent[np.linalg.norm(tangent,axis=1)<.5] = (0,-1,0)

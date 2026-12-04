@@ -122,7 +122,7 @@ class Geometry:
         self.accessors.append(item)
         return index
 
-    def mesh(self, xyz, uv, ids, faces, tangent=None, *, actor_face=None):
+    def mesh(self, xyz, uv, ids, faces, tangent=None, *, actor_face=None, bust_base=None):
         # Compute normals across UV splits, then split only for texture coordinates.
         aligned = xyz[:,ids,:]
         a,b,c = (aligned[:,faces[:,k]] for k in range(3))
@@ -138,6 +138,9 @@ class Geometry:
             rig, base, channels = actor_face
             aligned,normals,uv,faces,weights = refine(
                 aligned,normals,uv,faces,base[ids],rig.weights[ids],channels)
+        if bust_base is not None:
+            from facial_folds import contour
+            aligned,normals,uv,faces,_ = contour(aligned,normals,uv,faces,bust_base[ids])
         origin = aligned[0]
         attrs = dict(POSITION=self.store(origin), NORMAL=self.store(normals[0]), TEXCOORD_0=self.store(uv,"VEC2"))
         if tangent is not None:
@@ -189,7 +192,8 @@ def build(folder, data, assets, sex, recipes, actors=False):
     if not actors:
         head[:,rim,1] = head[:,rim,1].min(axis=1,keepdims=True)-.002
     parts = {"Head":geometry.mesh(head, uv, ids, faces,
-                                  actor_face=(rig,base,channels) if rig else None)}
+                                  actor_face=(rig,base,channels) if rig else None,
+                                  bust_base=None if rig else base)}
     if rig:
         outfit = sex.lower()+"_casualsuit01"
         clothes = {"Outfit":outfit, "Shoes":"shoes01"}

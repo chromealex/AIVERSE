@@ -50,6 +50,34 @@ def _split(triangles, edges):
     return np.asarray(result)
 
 
+def contour(points, normals, uv, faces, bind, weights=None):
+    """Cubic PN edge midpoints, shared by incident triangles for every morph."""
+    edges = np.unique(np.sort(faces[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1),axis=0)
+    a,b = edges.T
+    # Leave the cut and the shared neck ring untouched. The dense eyelid
+    # and lip seams already have short edges and must close as authored.
+    length = np.linalg.norm(bind[a]-bind[b],axis=1)
+    selected = edges[(np.minimum(bind[a,1],bind[b,1])>6.18)&(length>.023)]
+    a,b = selected.T
+    faces = _split(faces,{tuple(pair):len(bind)+i for i,pair in enumerate(selected)})
+    def extend(values):
+        return np.concatenate((values,(values[...,a,:]+values[...,b,:])*.5),axis=-2)
+    # Project both cubic controls onto their endpoint tangent planes.
+    # Reduce curvature across hard creases. Use common endpoint normals on
+    # UV splits so both copies of an edge describe the same surface.
+    chord = points[:,b]-points[:,a]
+    na,nb = normals[:,a],normals[:,b]
+    dot = lambda u,v: (u*v).sum(axis=2,keepdims=True)
+    lift = (nb*dot(chord,nb)-na*dot(chord,na))*.125
+    lift *= _ramp((dot(na,nb)-.45)/.45)
+    points = extend(points)
+    points[:,len(bind):] += lift
+    normals = extend(normals)
+    added = normals[:,len(bind):]
+    added /= np.maximum(np.linalg.norm(added,axis=2,keepdims=True),1e-12)
+    return points,normals,extend(uv),faces,None if weights is None else extend(weights)
+
+
 def refine(points, normals, uv, faces, bind, weights, channels):
     """Interpolate every shape before adding relief to three bilateral poses."""
     for _ in range(2):
@@ -92,7 +120,7 @@ def refine(points, normals, uv, faces, bind, weights, channels):
     _limit_relief(points,faces,channels,relief)
     for i,offset in relief.items():
         points[i] += offset
-    return points,normals,uv,faces,weights
+    return contour(points,normals,uv,faces,bind,weights)
 
 
 def _limit_relief(points,faces,channels,relief):

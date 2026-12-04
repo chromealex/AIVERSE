@@ -19,6 +19,7 @@
     "docs/evidence/vivid-aperture-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-contour-host.txt",
     "docs/evidence/vivid-cornea-mac.json",
     "docs/evidence/vivid-cornea-mac.log.txt",
     "docs/evidence/vivid-enamel-mac.json",
@@ -96,9 +97,12 @@
     "engine/character/vivid/HumanAppearance.h",
     "engine/character/vivid/HumanMaterials.cpp",
     "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/facial_folds.py",
     "tests/vivid/hair_geometry.py",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/portrait_mcp.py",
+    "tools/vivid-dna-import/build_head_library.py",
+    "tools/vivid-dna-import/facial_folds.py",
     "tools/vivid-dna-import/hair_geometry.py"
   ],
   "traits": {
@@ -237,7 +241,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
