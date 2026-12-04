@@ -23,6 +23,7 @@ import LightingPanel from './LightingPanel';
 import LightBakePanel from './LightBakePanel';
 import MaterialsPanel from './MaterialsPanel';
 import ShaderGraphPanel from './ShaderGraphPanel';
+import AiGraphPanel from './AiGraphPanel';
 import AnimationGraphPanel from './AnimationGraphPanel';
 import FacialRigPanel from './FacialRigPanel';
 import { studioSceneMode } from './sceneState';
@@ -174,6 +175,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
         return <AssetsPanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'inspector':
         return ctx.playing ? <PlayInspector ctx={ctx}/> : <EditInspector ctx={ctx}/>;
+      case 'ai_graph': return <AiGraphPanel key={JSON.stringify([snapshot?.project.path,snapshot?.graphDocument?.epoch])} project={snapshot?.project.path??''} epoch={snapshot?.graphDocument?.epoch} playing={!!ctx.playing} onSaved={()=>void invoke('studio.snapshot',{}).then(ctx.commitSnapshot).catch(()=>{})}/>;
       case 'postfx': return <PostFxPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'lightbake': return <LightBakePanel key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument}/>;
       case 'roads': return <RoadsPanel key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} advanced={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
