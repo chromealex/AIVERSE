@@ -1,5 +1,6 @@
 #pragma once
 #include <aiverselib/BehaviorHtn.h>
+#include <aiverselib/BehaviorAdmission.h>
 #include <aiverselib/runtime/WorkBudget.h>
 #include <algorithm>
 #include <cstdint>
@@ -143,8 +144,7 @@ struct AiIntentToken {
     std::uint32_t tick{},definition{},action{};
     std::uint64_t revision{};
 };
-struct AiDispatchStamp {std::uint32_t tick{};std::uint64_t revision{};bool consumed{};};
-enum class AiDispatchStatus : std::uint8_t { Accepted, Stale, Duplicate, Refused };
+using AiDispatchStatus=AiChannelAdmission;
 // One attempt per actor per monotonic observation revision and tick. A denied
 // command consumes the attempt too. Host refreshes the revision to retry.
 // Authorization/commit is atomic at the existing command owner; no effects
@@ -155,10 +155,8 @@ AiDispatchStatus dispatchAiToken(AiDispatchStamp& stamp,const AiIntentToken& tok
     if (!token.action || !token.definition || token.tick!=tick ||
         token.definition!=definition || token.revision!=revision)
         return AiDispatchStatus::Stale;
-    if (stamp.consumed && (tick<=stamp.tick || revision<=stamp.revision))
-        return AiDispatchStatus::Duplicate;
-    stamp={tick,revision,true};
-    return commit(token.action)?AiDispatchStatus::Accepted:AiDispatchStatus::Refused;
+    return admitAiChannelProposal(stamp,{AiChannel::Planning,token.action,{token.tick,token.revision}},
+        {tick,revision},[&](AiChannel,std::uint64_t action){return commit(static_cast<std::uint32_t>(action));});
 }
 
 } // namespace aiverse::lib
