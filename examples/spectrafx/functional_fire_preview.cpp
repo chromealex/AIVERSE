@@ -12,7 +12,8 @@ int main(int argc,char** argv){
     const char* path=argc>3?argv[3]:"functional_fire.ppm";
     const int w=argc>4?std::atoi(argv[4]):256,h=w*5/4;
     if(w<32||w>1024||!std::isfinite(t)||!std::isfinite(yaw))return 2;
-    auto preset=examples::fire();
+    // Argument 7 selects the legacy sheet reference (0); default is IsoFront.
+    auto preset=(argc>7&&std::atoi(argv[7])==0)?examples::fire():examples::fireIso();
     // Optional optical A/B: zero reproduces previous scattering treatment.
     if(argc>6)preset.transport.sootAbsorption=std::atof(argv[6]);
     Field field;if(!field.compile(preset))return 3;
