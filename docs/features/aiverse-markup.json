@@ -9,6 +9,8 @@
     "apps/client/main.cpp",
     "docs/markup.md",
     "engine/markup/MarkupImage.h",
+    "engine/markup/MarkupPixelPicking.h",
+    "engine/markup/MarkupPixelReadback.h",
     "engine/markup/MarkupSession.h",
     "engine/platform/Platform.h",
     "engine/platform/android/PlatformAndroid.cpp",
@@ -28,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug overlay, local bundle and image clipboard source including Android. Frame-tagged camera and projected ECS origin candidates added; exact depth/ID picking, components, other hosts and Studio remain pending.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged projected candidates, shared pixel ownership region decoder, async native ID/depth readback adapter and export acceptance API. Full-scene renderer ID attachment producer is not connected; exact runtime GPU picking, components, other hosts and Studio remain pending.",
       "evidence": []
     },
     "architecture": {
@@ -98,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Session, raster/PNG, frame context and candidate filtering fixtures added; not compiled or run.",
+      "note": "Session, raster/PNG, frame context, candidate filtering and synthetic ID/depth region fixture added; not compiled or run.",
       "evidence": []
     },
     "handoff": {
