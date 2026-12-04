@@ -71,6 +71,8 @@
     "docs/evidence/vivid-transition-host.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -312,7 +314,8 @@
         "docs/evidence/vivid-relaxed-mac.log.txt",
         "docs/evidence/vivid-brow-mac.log.txt",
         "docs/evidence/vivid-complexion-mac.log.txt",
-        "docs/evidence/vivid-header-mac.log.txt"
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt"
       ]
     },
     "handoff": {
@@ -363,6 +366,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-header-mac.json"
+    "docs/evidence/vivid-window-mac.json"
   ]
 }
