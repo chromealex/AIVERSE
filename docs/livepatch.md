@@ -42,6 +42,20 @@ Agent Bridge authenticates the complete canonical envelope and payload digest wi
 
 Added portable livepatch_material CTest (parser, MAC, payload tamper, stale publication, rollback); tests and hardware acceptance NOT RUN. No claim that every scene/backend displays the new material; no shader/texture graph jobs, native code patch, public gateway or actual chat deployment yet.
 
+## Stage 4 — asynchronous procedural Texture Graph preview
+
+Texture proposals use the same material:TYPE:CHOICE:INDEX target and exact publication/version decimal strings as scalar edits. Payload is UTF-8 JSON with exactly publication, version, graph. Graph v1 uses the existing Texture Graph compiler and resident owner, at most 64 KiB, size 8..512, <=32 nodes, compiler pixel/node budget, allowlisted procedural operations and bindable outputs color, normal, metallicRoughness, ao, emissive. External assets, custom kernels, authored functions, unbounded payloads and native code are not supported. Example:
+
+```json
+{"publication":"12","version":"4","graph":{"version":1,"size":128,"nodes":[{"id":"c","op":"color","inputs":[],"properties":{"value":[0.2,0.3,0.4]}}],"outputs":{"color":"c"}}}
+```
+
+Identifiers above are illustrative; use the actual advertised target/version. A local Preview click authenticates and stages the candidate; Session::preview can now return Preparing without publishing. At each paused owner-frame callback, poll the existing GameClient TextureGraphGpuOwner, with CPU-reference acceptance and a 30-second timeout. The old material remains active. Cancel preparation discards the prepared transaction and requests cancellation through the same owner. No raw GPU handle is destroyed by the transaction destructor. When ready, recheck target publication and version and adopt the completed texture set through GameView::applyCompletedGraphMaterial; then run the same verified paused presentation refresh. Accept/rollback semantics and terminal receipt are unchanged.
+
+The prior Material copy retains procedural generation pins; the exact Model publication is re-resolved at rollback, not a stored Model pointer. Restore the original material bindings via the existing appearance snapshot/mirror transaction at next revision and invalidate output reuse receipt. Automatic graph image sweep is suppressed while this transaction leases the owner, and new ordinary graph starts, step and resume are refused. Existing owner/fenced image retirement is used; no duplicate GPU allocation owner. Cancelled or failed work drains through existing owner tick; unrecoverable cancellation may latch a presentation fault.
+
+All six platforms retain the common transaction/UI/API; native resident generation still depends on existing GPU capability. CPU fallback for unsupported GPU/WebGL is not connected in this stage. Unsupported backends must fail without publishing. Accepted textures affect the running instance, not source project files. External uploaded textures and graph function/custom-kernel edits are still unsupported. Native GPU parity, cancellation/rollback lifetime, every platform build and real end-to-end session are NOT RUN.
+
 ## Runtime integration plan
 
 - MARKUP currently displays a frozen texture and skips the ordinary GameClient frame. Add a dedicated paused presentation frame path that cannot step simulation, run gameplay commands, or advance deterministic ECS time; update existing resource owner jobs independently of the paused simulation. Re-capture the corrected view with fresh frame serial and the same tick, preserve before/after, reject stale evidence. Serialize pause lease with MARKUP and block Resume during a staged/preview/recovery transaction.
