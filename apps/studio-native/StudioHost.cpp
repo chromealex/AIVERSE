@@ -491,6 +491,8 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         if (reveal) sendEventPayload("ui.showPanel", Json::parse(R"({"panel":"overlays"})"));
     });
     session_->setSceneViewAgentProvider([this](const std::string& name,const Json& args){return sceneViewAgentRequest(name,args);});
+    session_->setPreviewAgentProvider([this](uint64_t connection,const Json& args){return runPreviewAgent(connection,args);},
+        [this](uint64_t connection){closePreviewOwner(previewAgentOwner(connection));});
     session_->setMaterialSlotProvider([this](const std::string& asset) {
         return preview_ ? onScene([&] { return preview_->modelMaterialSlots(asset); }) : std::vector<std::string>{};
     });
@@ -568,7 +570,7 @@ StudioHost::PreviewBinding& StudioHost::requirePreviewBinding(PreviewId owner,Pr
 void StudioHost::refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool reload){
     if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
     const auto& ws=session_->workspace();
-    if(binding.source.document.project!=ws.project.dir||!ws.project.rulesError.empty())
+    if(previewProjectLifetime_!=ws.projectLifetime()||binding.source.document.project!=ws.project.dir||!ws.project.rulesError.empty())
         throw std::runtime_error("Preview project or rules unavailable");
     auto next=binding.source;
     if(reload||(binding.relativeMap.empty()&&next.document!=session_->sceneDocument()))
@@ -588,6 +590,9 @@ void StudioHost::refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool
     binding.source=std::move(next);
 }
 StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const PreviewCamera& camera,const std::string& relativeMap){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    reapPreviewProjects();
+    previewProjectLifetime_=session_->workspace().projectLifetime();
     if(!owner||previewBindings_.size()>=StudioPreviewSessions::maxSessions)
         throw std::invalid_argument("Invalid or exhausted preview owner");
     ensurePreviewRenderer();
@@ -679,6 +684,7 @@ void StudioHost::shutdown() {
     retireBuildingPanelPreview();
     cancelSpectraCapture();
     if(session_) {
+        session_->setPreviewAgentProvider({},{});
         editor::registerLightBakeRuntimeOps(session_->workspace());
         session_->workspace().setSpectraPreviewHandler({});
         editor::registerStudioPlayTools(session_->workspace());
@@ -1892,6 +1898,7 @@ void StudioHost::tick() {
         sendEvent("document.changed", "");
         sendEvent("agent.changed", "");
     }
+    reapPreviewProjects();
     // An empty workspace has a provisional MapDoc. Only render a loaded project.
     if (session_->workspace().project.dir.empty()) return;
     // Extension gizmos (editor/extensions.lua scene_gizmos) a few times a second.
@@ -5701,30 +5708,19 @@ void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
         previewWebOwners_.erase(sender,id);
     }
 }
-bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender){
-    const auto method=req.getStr("method");
-    if(method.rfind("studio.previewSession.",0)!=0)return false;
-    const auto& p=req["params"];
-    const auto& requestId=req["id"];
-    if(!requestId.isNumber())return true;
-    try{
-        if(!sender||!p.isObject()||p.has("owner"))
-            throw std::invalid_argument("Preview requires a trusted native WebView");
-        const auto action=method.substr(std::string("studio.previewSession.").size());
-        const bool package=previewPackageScopes_.restricted(sender);
-        if(package)previewPackageScopes_.check(sender,session_->workspace().project.dir,action);
-        auto readId=[&](const char* key)->PreviewId{
+namespace {
+StudioHost::PreviewId readPreviewId(const Json& p,const char* key){
             const auto v=p.getStr(key);
             if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
                 throw std::invalid_argument("Invalid preview session id");
             const auto id=std::stoull(v);
             if(!id||id>9007199254740991ULL)throw std::invalid_argument("Invalid preview session id");
             return id;
-        };
-        auto camera=[&]{
+}
+StudioHost::PreviewCamera readPreviewCamera(const Json& p){
             const auto& c=p["camera"];
             if(!c.isObject())throw std::invalid_argument("Preview camera required");
-            PreviewCamera out;
+            StudioHost::PreviewCamera out;
             auto number=[&](const char* key){
                 if(!c[key].isNumber())throw std::invalid_argument("Invalid preview camera field");
                 const auto n=c[key].toDouble();
@@ -5736,31 +5732,43 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
             if(c["ortho"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview projection");
             out.ortho=c.getBool("ortho");
             return out;
-        };
-        Json result=Json::object();
-        if(action=="open"){
-            if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
-            const auto widget=p.getStr("extensionWidget");
-            if(p.has("extensionWidget")&&(!p["extensionWidget"].isString()||widget.empty()||widget.size()>128))
-                throw std::invalid_argument("Invalid preview extension widget");
-            if(package)previewPackageScopes_.checkOpen(sender,session_->workspace().project.dir,
-                    p.getStr("map"),p.has("extensionWidget"),previewWebOwners_);
-            const auto viewCamera=camera();
-            const auto owner=previewWebOwners_.allocate(sender);
-            const auto id=openPreviewSession(owner,viewCamera,p.getStr("map"));
-            try{
-                requirePreviewBinding(owner,id).extensionWidget=widget;
-                previewWebOwners_.bind(sender,id,owner);
-            }catch(...){closePreviewOwner(owner);throw;}
-            result.set("session",Json::string(std::to_string(id)));
-        }else{
-            const auto id=readId("session");
-            const auto owner=previewWebOwners_.require(sender,id);
-            if(action=="update")updatePreviewSession(owner,id,camera());
+}
+
+}
+StudioHost::PreviewId StudioHost::previewAgentOwner(uint64_t connection){
+    if(!connection||connection>=(uint64_t{1}<<62))throw std::invalid_argument("Invalid preview agent identity");
+    return (uint64_t{1}<<62)|connection;
+}
+void StudioHost::reapPreviewProjects(){
+    if(!previewBindings_.empty()&&previewProjectLifetime_!=session_->workspace().projectLifetime()){
+        if(!retirePreviewRenderer())platform_.log("Preview project retirement is not yet safe");
+    }
+}
+Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
+    if(!*alive_||projectLoading_||!p.isObject()||p.has("owner")||p.has("extensionWidget")||
+       !p["expectedProject"].isString()||p.getStr("expectedProject").empty()||
+       p.getStr("expectedProject")!=session_->workspace().project.dir)
+        throw std::invalid_argument("Preview agent project changed or invalid request");
+    reapPreviewProjects();
+    const auto owner=previewAgentOwner(connection);
+    const auto action=p.getStr("action");
+    if(action=="closeAll"){closePreviewOwner(owner);return Json::object();}
+    if(action=="open"){
+        if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
+        size_t count=0;for(const auto& [id,binding]:previewBindings_)if(binding.owner==owner)++count;
+        if(count>=2)throw std::invalid_argument("Agent preview session budget exceeded");
+        const auto id=openPreviewSession(owner,readPreviewCamera(p),p.getStr("map"));
+        Json r=Json::object();r.set("session",Json::string(std::to_string(id)));return r;
+    }
+    return dispatchPreviewOperation(owner,readPreviewId(p,"session"),action,p,false);
+}
+Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web){
+    requirePreviewBinding(owner,id);
+    Json result=Json::object();
+            if(action=="update")updatePreviewSession(owner,id,readPreviewCamera(p));
             else if(action=="reload")reloadPreviewSession(owner,id);
             else if(action=="close"){
                 closePreviewSession(owner,id);
-                previewWebOwners_.erase(sender,id);
             }else if(action=="submit"){
                 const auto dimension=[&](const char* key){
                     const auto n=p[key].toDouble();
@@ -5782,18 +5790,16 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 if(ticket)result.set("ticket",Json::string(std::to_string(*ticket)));
             }else if(action=="pick"){
                 if(!p["u"].isNumber()||!p["v"].isNumber())throw std::invalid_argument("Preview pick coordinates required");
-                result=pickPreviewFrame(owner,id,readId("ticket"),readId("generation"),p["u"].toDouble(),p["v"].toDouble());
-                if(package&&result.getBool("available"))
-                    result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
+                result=pickPreviewFrame(owner,id,readPreviewId(p,"ticket"),readPreviewId(p,"generation"),p["u"].toDouble(),p["v"].toDouble());
             }else if(action=="poll"){
                 auto& binding=requirePreviewBinding(owner,id);
-                const auto displayed=p.has("displayedTicket")?readId("displayedTicket"):PreviewId{0};
+                const auto displayed=p.has("displayedTicket")?readPreviewId(p,"displayedTicket"):PreviewId{0};
                 const auto known=p.getStr("knownImage");
                 if(p.has("knownImage")&&(!p["knownImage"].isString()||known.size()>80))
                     throw std::invalid_argument("Invalid preview image key");
                 refreshPreviewBinding(id,binding);
                 auto [frames,state]=onScene([&]{
-                    auto output=previewRenderer_->take(owner);
+                    auto output=previewRenderer_->takeSession(owner,id);
                     auto state=previewRenderer_->frameStatus(owner,id,displayed);
                     return std::make_pair(std::move(output),state);
                 });
@@ -5805,7 +5811,7 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                     result.set("ticket",Json::string(std::to_string(frame.frame.ticket)));
                     result.set("generation",Json::string(std::to_string(frame.frame.generation)));
                     result.set("selection",Json::string(frame.frame.selection));
-                    result.set("error",Json::string(frame.error));
+                    if(!frame.error.empty())result.set("error",Json::string(frame.error));
                     if(frame.error.empty()){
                         const auto& pixels=frame.pixels;
                         const auto digest=pack::sha256(pixels.rgba.data(),pixels.rgba.size());
@@ -5820,11 +5826,51 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                             const auto png=encodePng(pixels.rgba,pixels.width,pixels.height);
                             if(png.empty()||png.size()>750*1024)
                                 throw std::runtime_error("Preview PNG encoding failed or exceeded reply budget");
-                            result.set("url",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                            const auto encoded=editor::base64Encode(png);
+                            if(web)result.set("url",Json::string("data:image/png;base64,"+encoded));
+                            else result.set("png_base64",Json::string(encoded));
                         }
                     }
                 }
             }else throw std::invalid_argument("Unknown preview session action");
+
+    return result;
+}
+bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender){
+    const auto method=req.getStr("method");
+    if(method.rfind("studio.previewSession.",0)!=0)return false;
+    const auto& p=req["params"];
+    const auto& requestId=req["id"];
+    if(!requestId.isNumber())return true;
+    try{
+        if(!sender||!p.isObject()||p.has("owner"))
+            throw std::invalid_argument("Preview requires a trusted native WebView");
+        const auto action=method.substr(std::string("studio.previewSession.").size());
+        const bool package=previewPackageScopes_.restricted(sender);
+        if(package)previewPackageScopes_.check(sender,session_->workspace().project.dir,action);
+        Json result=Json::object();
+        if(action=="open"){
+            if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
+            const auto widget=p.getStr("extensionWidget");
+            if(p.has("extensionWidget")&&(!p["extensionWidget"].isString()||widget.empty()||widget.size()>128))
+                throw std::invalid_argument("Invalid preview extension widget");
+            if(package)previewPackageScopes_.checkOpen(sender,session_->workspace().project.dir,
+                    p.getStr("map"),p.has("extensionWidget"),previewWebOwners_);
+            const auto viewCamera=readPreviewCamera(p);
+            const auto owner=previewWebOwners_.allocate(sender);
+            const auto id=openPreviewSession(owner,viewCamera,p.getStr("map"));
+            try{
+                requirePreviewBinding(owner,id).extensionWidget=widget;
+                previewWebOwners_.bind(sender,id,owner);
+            }catch(...){closePreviewOwner(owner);throw;}
+            result.set("session",Json::string(std::to_string(id)));
+        }else{
+            const auto id=readPreviewId(p,"session");
+            const auto owner=previewWebOwners_.require(sender,id);
+            result=dispatchPreviewOperation(owner,id,action,p,true);
+            if(action=="close")previewWebOwners_.erase(sender,id);
+            if(package&&action=="pick"&&result.getBool("available"))
+                result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
         }
         Json reply=Json::object();reply.set("id",requestId);reply.set("result",std::move(result));
         sendReply(reply);

@@ -23,11 +23,11 @@ public:
         ready_.push_back(std::move(out));
         return true;
     }
-    std::vector<Output> take(const StudioPreviewSessions& sessions,Id owner){
+    std::vector<Output> take(const StudioPreviewSessions& sessions,Id owner,Id session=0){
         prune(sessions);
         std::vector<Output> result;
         for(auto it=ready_.begin();it!=ready_.end();){
-            if(sessions.owns(owner,it->frame.session)){
+            if(sessions.owns(owner,it->frame.session)&&(!session||session==it->frame.session)){
                 result.push_back(std::move(*it));it=ready_.erase(it);
             }else ++it;
         }

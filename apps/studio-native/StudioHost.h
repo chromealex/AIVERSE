@@ -256,6 +256,11 @@ private:
     bool retirePreviewRenderer();
     void schedulePreviewService();
     bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender);
+    Json runPreviewAgent(uint64_t connection,const Json& params);
+    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web);
+    static PreviewId previewAgentOwner(uint64_t connection);
+    void reapPreviewProjects();
+    uint64_t previewProjectLifetime_=0;
     struct PreviewBinding {
         PreviewId owner;
         PreviewCamera camera;

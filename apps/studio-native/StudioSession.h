@@ -136,6 +136,10 @@ public:
     }
     using SceneViewAgentProvider=std::function<Json(const std::string&,const Json&)>;
     void setSceneViewAgentProvider(SceneViewAgentProvider provider){sceneViewAgent_=std::move(provider);}
+    using PreviewAgentProvider=std::function<Json(uint64_t,const Json&)>;
+    void setPreviewAgentProvider(PreviewAgentProvider provider,std::function<void(uint64_t)> disconnect){
+        previewAgent_=std::move(provider);previewAgentDisconnect_=std::move(disconnect);
+    }
     Json previewExternalAssets(const std::vector<std::filesystem::path>& files,
                                const std::string& destination); // native picker ONLY
     Json resolvePreviewRefs(const Json& refs);
@@ -175,6 +179,9 @@ private:
     Json setMeshRenderer(int index, const std::string& key, const Json& value);
     MaterialSlotProvider materialSlots_;
     SceneViewAgentProvider sceneViewAgent_;
+    PreviewAgentProvider previewAgent_;
+    std::function<void(uint64_t)> previewAgentDisconnect_;
+    std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
     editor::Workspace ws_;
     std::string selected_;

@@ -1682,12 +1682,21 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
 // aiversemcp. Every call runs through ws_.call with source "agent": validated, logged, undoable; each
 // MapDoc snapshot it adds becomes a History step "Agent · <op>" and an entry of the panel's change list.
 bool StudioSession::pollAgentLink() {
-    if(!agentServer_.listening())return false;
+    const auto reapPreviewClients=[&]{
+        for(auto it=previewAgentConnections_.begin();it!=previewAgentConnections_.end();){
+            if(agentServer_.authenticatedIdentity(it->second)==it->first){++it;continue;}
+            if(previewAgentDisconnect_)try{previewAgentDisconnect_(it->first);}catch(const std::exception&){++it;continue;}
+            it=previewAgentConnections_.erase(it);
+        }
+    };
+    if(!agentServer_.listening()){reapPreviewClients();return false;}
     bool changed=false;
     auto reply=[](const Json& id,Json result){Json r=Json::object();r.set("id",id);r.set("result",std::move(result));return r;};
     auto error=[](const std::string& why){Json e=Json::object();e.set("error",str(why));return e;};
     std::vector<int> dropped;
-    for(auto& m:agentServer_.poll()){
+    auto messages=agentServer_.poll();
+    reapPreviewClients();
+    for(auto& m:messages){
         if(std::find(dropped.begin(),dropped.end(),m.client)!=dropped.end())continue;
         Json msg;
         try{msg=Json::parse(m.line);}catch(...){agentServer_.drop(m.client);dropped.push_back(m.client);continue;}
@@ -1752,6 +1761,17 @@ bool StudioSession::pollAgentLink() {
             agentShots_.push_back({m.client,id,window,args.getStr("device"),scene,window=="scene"?sceneDocument():StudioSceneDocument{}});
             agentLines_.push_back("→ view_screenshot");
             continue;
+        }
+        if(name=="studio_preview_session"){
+            Json result;
+            try{
+                if(!previewAgent_)throw std::runtime_error("Independent preview requires authenticated native Studio");
+                const auto identity=agentServer_.authenticatedIdentity(m.client);
+                if(!identity)throw std::runtime_error("Preview agent disconnected");
+                previewAgentConnections_[identity]=m.client;
+                result=previewAgent_(identity,args);
+            }catch(const std::exception& e){result=error(e.what());}
+            agentServer_.send(m.client,reply(id,result).dump(-1));continue;
         }
         // The authenticated, explicit native view adapter cannot touch a document
         // owner. Do not put camera navigation in the map/asset history journal.
@@ -1844,6 +1864,7 @@ bool StudioSession::pollAgentLink() {
         }
         agentServer_.send(m.client,reply(id,result).dump(-1));
     }
+    reapPreviewClients();
     for(auto& line:agentRun_.takeLines())agentLines_.push_back(line);
     if(agentLines_.size()>3000)agentLines_.erase(agentLines_.begin(),agentLines_.begin()+1000);
     return changed;

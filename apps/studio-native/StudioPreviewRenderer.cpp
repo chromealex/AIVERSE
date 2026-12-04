@@ -95,9 +95,11 @@ bool StudioPreviewRenderer::needsService()const{
         if(slot->frame||(slot->cachedSession&&!sessions_.hasSession(slot->cachedSession)))return true;
     return false;
 }
-std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner){
+std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner){return takeSession(owner,0);}
+std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::takeSession(Id owner,Id session){
     if(stopping_)return {};
-    auto outputs=delivery_.take(sessions_,owner);
+    if(session&&!sessions_.owns(owner,session))throw std::invalid_argument("Unknown preview session");
+    auto outputs=delivery_.take(sessions_,owner,session);
     for(auto& output:outputs){
         if(output.error.empty()&&!output.assets.current()){
             output.pixels={};

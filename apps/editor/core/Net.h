@@ -52,13 +52,15 @@ public:
     void drop(int client);                          // close one client connection now
     void setAuthenticated(int client);
     bool authenticated(int client) const;
+    uint64_t authenticatedIdentity(int client) const;
     // Session token of this listener; with Token::Publish it is written to agentTokenPath(port())
     // when listening starts and removed by close(). Empty while not listening.
     const std::string& token() const { return token_; }
     bool tokenPublished() const { return tokenPublished_; }
 
 private:
-    struct Conn { intptr_t fd; std::string in; bool authenticated = false; };
+    struct Conn { intptr_t fd; std::string in; bool authenticated = false; uint64_t identity=0; };
+    uint64_t nextIdentity_=1;
     intptr_t fd_ = -1;
     int port_ = 0;
     std::vector<Conn> conns_;

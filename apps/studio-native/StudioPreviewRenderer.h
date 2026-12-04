@@ -49,6 +49,7 @@ public:
     void service();
     bool needsService()const;
     std::vector<Output> take(Id owner);
+    std::vector<Output> takeSession(Id owner,Id session);
     struct FrameStatus {bool pending=false,current=false;};
     FrameStatus frameStatus(Id owner,Id session,Id displayedTicket)const;
     // Normalized top-left coordinates on a delivered, still-resident frame.
