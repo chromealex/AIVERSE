@@ -9,7 +9,7 @@ inline Definition fire(){
     Part core;
     core.center={0,.12f,0};core.radius={.34f,.19f,.32f};
     core.duration=2;core.period=2;core.strength={.75f,1,.75f,.45f};
-    core.density=.32f;core.temperature=8;core.thermalKelvin=2050;core.thermalGain=2.5f;
+    core.density=.32f;core.temperature=8;core.thermalKelvin=2050;core.thermalGain=1.1f;
     core.noise=.5f;core.seed=17;core.edgePower=1;
     d.parts[d.count++]=core;
     for(uint32_t i=0;i<9;++i){
@@ -17,16 +17,16 @@ inline Definition fire(){
         const float angle=float(i)*2.39996323f;
         const float height=.42f+.08f*float(i%5);
         tongue.center={.12f*std::cos(angle),height,.12f*std::sin(angle)};
-        tongue.radius={.23f+.025f*float(i%3),height,.23f+.025f*float(i%3)};
+        tongue.radius={.19f+.035f*float(i%3),height,.19f+.035f*float(i%3)};
         tongue.shape=PartShape::Sheet;
-        tongue.sheet={std::remainder(angle,6.28318530718f),.22f,.48f,.9f,3.8f+.17f*float(i%3)};
+        tongue.sheet={std::remainder(angle,6.28318530718f),.18f,.58f,1.f,3.8f+.17f*float(i%3)};
         tongue.taper=.83f;tongue.edgePower=.8f;
         tongue.cooling=.63f;
         tongue.start=float(i)*.055f;tongue.duration=.75f+float(i%4)*.13f;
         tongue.period=tongue.duration;
         tongue.strength={.2f,1,.2f,.25f};tongue.size={.75f,1.1f,.75f,.45f};
         tongue.temperature=8;tongue.density=.12f;tongue.thermalKelvin=2150;
-        tongue.thermalGain=24;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
+        tongue.thermalGain=18;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
         tongue.minDetail=i>=6?1:0;
         d.parts[d.count++]=tongue;
     }
@@ -36,7 +36,7 @@ inline Definition fire(){
         smoke.drift={.13f,.64f,.06f*float(int(i%3)-1)};
         smoke.start=.35f+float(i)*.42f;smoke.duration=3;smoke.period=3;
         smoke.strength={0,.65f,0,.3f};smoke.size={.55f,1.1f,2.4f,.55f};
-        smoke.density=.36f;smoke.temperature=.6f;smoke.noise=.9f;
+        smoke.density=.7f;smoke.temperature=.6f;smoke.noise=.9f;
         smoke.seed=213+i*13;smoke.minDetail=i>=4?1:0;
         d.parts[d.count++]=smoke;
     }
