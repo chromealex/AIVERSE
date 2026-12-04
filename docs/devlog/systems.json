@@ -1709,6 +1709,7 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "spectrafx-evolution-parity",
           "title": "Одинаковое воспроизведение эффектов на CPU и GPU",
           "titleEn": "Consistent CPU and GPU effect playback",
           "text": "На Metal при переключении между CPU и GPU совпало число живых частиц на каждом из 90 кадров. Остаются другие графические платформы и эффекты за пределами базового набора эмиттеров.",

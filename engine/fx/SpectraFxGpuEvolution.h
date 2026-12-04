@@ -1,6 +1,6 @@
 // SpectraFX particle evolution stage: GPU compute or its CPU twin.
 //
-// GPU mode (default on compute-capable RHIs, Metal today): positions and
+// GPU mode (Metal or explicitly selected Vulkan): positions and
 // velocities live in storage buffers, the compute kernel writes an RGBA32F
 // position texture that the billboard renderer samples directly. Regular
 // frames never read particle state back to the CPU.
@@ -85,6 +85,12 @@ public:
             error_="SpectraFX GPU compute unsupported; use the CPU twin";
             return false;
         }
+        const bool vulkan=!cpuTwin && device.info().backend==gfx::Backend::Vulkan;
+        if(vulkan && (enableImpactEvents ||
+           !device.supportsStorageTexture(gfx::PixelFormat::RGBA32F,gfx::TextureDimension::Texture2D))) {
+            error_="Vulkan evolution requires writable RGBA32F and no impact readback";
+            return false;
+        }
         if(seeds.empty() || seeds.size()>kMaxParticles) {
             error_="SpectraFX GPU particle count must be 1..65536";
             return false;
@@ -167,10 +173,13 @@ public:
             shutdown();
             return false;
         }
-        position_=device.createBuffer({gfx::BufferType::Storage,gfx::Usage::Dynamic,
+        // Vulkan persistent state uses device-local storage. Slot births are
+        // copied into the current command buffer before the next dispatch.
+        const auto usage=vulkan?gfx::Usage::Immutable:gfx::Usage::Dynamic;
+        position_=device.createBuffer({gfx::BufferType::Storage,usage,
                                        positions.size()*sizeof(render::float4),
                                        positions.data(),"SpectraFX positions"});
-        velocity_=device.createBuffer({gfx::BufferType::Storage,gfx::Usage::Dynamic,
+        velocity_=device.createBuffer({gfx::BufferType::Storage,usage,
                                        velocities.size()*sizeof(render::float4),
                                        velocities.data(),"SpectraFX velocities"});
         // xyz=impact position, w=1 if this particle hit the ground this dispatch.
@@ -238,7 +247,8 @@ public:
                   [](const PendingWrite& x,const PendingWrite& y){return x.slot<y.slot;});
         // A checked partial failure leaves the entire queue pending. Repair
         // the slot -> index map now, so new writes before retry remain safe.
-        if(identityEnabled_)for(size_t k=0;k<pending_.size();++k)
+        const bool checked=identityEnabled_ || device_->info().backend==gfx::Backend::Vulkan;
+        if(checked)for(size_t k=0;k<pending_.size();++k)
             pendingIndex_[pending_[k].slot]=uint32_t(k);
         for(size_t i=0;i<pending_.size();) {
             size_t j=i+1;
@@ -250,7 +260,7 @@ public:
             }
             const size_t offset=size_t(pending_[i].slot)*sizeof(render::float4);
             const size_t bytes=runPosition_.size()*sizeof(render::float4);
-            if(identityEnabled_){
+            if(checked){
                 // Do not publish a new birth if its paired storage writes
                 // were rejected. Retain all ranges for an idempotent retry.
                 if(!device_->updateStorageBufferChecked(position_,runPosition_.data(),bytes,offset)||
@@ -328,10 +338,16 @@ public:
         device_->setComputeBuffer(0,position_);
         device_->setComputeBuffer(1,velocity_);
         device_->setComputeBuffer(2,impacts_);
-        device_->setComputeTexture(0,output_);
+        const bool vulkan=device_->info().backend==gfx::Backend::Vulkan;
+        const bool bound=!vulkan || device_->bindComputeStorageTexture(0,output_);
+        if(!vulkan)device_->setComputeTexture(0,output_);
         device_->setComputeUniforms(&params,sizeof(params));
-        device_->dispatch(count_);
+        const bool encoded=bound && device_->dispatchChecked(count_);
         device_->endCompute();
+        if(!encoded) {
+            error_="SpectraFX evolution dispatch failed: "+device_->lastError();
+            return false;
+        }
         if(identityEnabled_)identityReady_=true;
         return true;
     }

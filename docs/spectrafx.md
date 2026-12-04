@@ -603,8 +603,12 @@ prototype draws the entire capped slot index array (dead slots emit
 degenerate quads); this is not a compacted or GPU-indirect renderer.
 Maximum pool is 4096 slots, with a maximum of 64 spawned per call.
 
-**GLSL source** is supplied for future Vulkan compute, but Vulkan
-`gfx::Device::supportsCompute` is not implemented in the current RHI.
+The dedicated `SpectraFxHybridEmitter` can request Vulkan with
+`SpectraFxExecutionPreference::Gpu` for world-space billboards, including
+ground bounce. This requires compute and writable RGBA32F textures.
+Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
+still require Metal. The separate legacy pool described above retains
+its previous backend selection policy.
 GLES3/GL33/WebGL2 do not run the compute kernel, so the existing CPU
 particle renderer is used instead. Do not report those platforms as
 GPU-supported. The dedicated test
