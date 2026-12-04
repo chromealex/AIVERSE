@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "studio-model-folder-history",
+  "owner": "Studio",
+  "changed_paths": [
+    "apps/studio-native/StudioAssetTransfers.cpp",
+    "apps/studio-native/StudioAssetTransfers.h",
+    "apps/studio-native/tests/StudioAssetTransferTests.cpp",
+    "skills/editor/studio-ui/SKILL.md",
+    "docs/devlog/systems.json",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "studio-ui"
+    ],
+    "studio_methods": [
+      "studio.agentBatchPreview",
+      "studio.agentBatchApply"
+    ],
+    "studio_panels": [
+      "history",
+      "assets"
+    ],
+    "mcp_tools": [
+      "studio_agent_batch_preview",
+      "studio_agent_batch_apply"
+    ]
+  },
+  "test_reports": []
+}

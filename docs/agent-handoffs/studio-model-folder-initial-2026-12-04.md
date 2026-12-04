@@ -1,0 +1,1 @@
+Studio history, 2026-12-04. Base 31d9b2211390d24f1c40d7484d429cd20853a41c. Extend the mixed planner and journal to track a version exchange under a relocated directory. Keep other nested moves fenced. Verify both directions, identity checks, recovery and unchanged legacy navigation. No new UI or bridge method.

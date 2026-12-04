@@ -3447,8 +3447,8 @@
           "id": "studio-map-history-transactions",
           "title": "Транзакции и история редактора",
           "titleEn": "Editor history and transactions",
-          "text": "Studio отменяет связанные правки и восстанавливает ссылки glTF при совместном переносе модели и текстуры. Замену версии модели и перенос содержащей её папки пока нужно отменять отдельно.",
-          "textEn": "Studio can undo related edits and restore glTF links when a model moves with its texture. Undo a model version change and a move of its parent folder separately.",
+          "text": "Studio отменяет связанные правки и восстанавливает ссылки glTF при совместном переносе модели и текстуры. В работе общая отмена замены модели и переноса её папки.",
+          "textEn": "Studio can undo related edits and restore glTF links when a model moves with its texture. Combined undo for model replacement and parent folder moves is in progress.",
           "status": "in-progress"
         },
         {

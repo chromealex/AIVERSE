@@ -1293,21 +1293,63 @@ int main(){
             AIVERSE_TEST_CHECK(read(dest/"Mesh.gltf")==externalModel&&read(dest/"Paint.png")=="pixels");
             index.rebuild(false);
             AIVERSE_TEST_CHECK(index.byGuid(textureGuid)->path=="B/Pack/Paint.png");
-            // Return to the embedded version before testing the nested
-            // endpoint guard.
+            // Return to the embedded version, then navigate both changes together.
             projected=studioPlanMixedAssetChain(p,folderUndo,false);
             studioApplyHistoryBatch(p,projected.relocations,projected.documents,projected.movingResources);
             projected=studioPlanMixedAssetChain(p,versions.steps(),false);
             studioApplyHistoryBatch(p,projected.relocations,projected.documents,projected.movingResources);
-            // Nested relocation endpoints are intentionally still fenced:
-            // a version exchange inside a moved directory is not eligible.
+            // Replacement, parent move and nested texture settings share one journal.
             auto nestedVersion=versions.steps();
             const auto folderSteps=externalFolder.steps();
             nestedVersion.insert(nestedVersion.end(),folderSteps.begin(),folderSteps.end());
-            refused=false;
-            try{(void)studioPlanMixedAssetChain(p,nestedVersion,true);}
-            catch(const std::runtime_error&){refused=true;}
-            AIVERSE_TEST_CHECK(refused&&read(source/"Mesh.gltf")==model);
+            // Replay each possible interruption, including the instant the
+            // model is absent. The rest of the tree must remain unchanged.
+            auto simpleNested=nestedVersion;
+            simpleNested.pop_back(); // no settings edit in this crash fixture
+            const auto interrupted=studioPlanMixedAssetChain(p,simpleNested,true);
+            AIVERSE_TEST_CHECK(interrupted.relocations.size()==4&&interrupted.movingResources.empty());
+            const auto journal=p/".aiverse-cache"/"studio-history-batch";
+            Json payloadRows=Json::array();
+            for(const auto& m:interrupted.relocations){
+                Json row=Json::object();row.set("from",Json::string(m.from));row.set("to",Json::string(m.to));
+                row.set("digest",Json::string(m.digest));row.set("directory",Json::fromBool(m.directory));
+                row.set("parent",Json::string(m.parent));row.set("parentBefore",Json::string(m.parentBefore));
+                row.set("parentAfter",Json::string(m.parentAfter));payloadRows.push(std::move(row));
+            }
+            Json payloadBody=Json::object();payloadBody.set("baseVersion",Json::number(int64_t(2)));
+            payloadBody.set("moves",std::move(payloadRows));payloadBody.set("documents",Json::array());
+            const auto encoded=payloadBody.dump(-1);const auto checksum=pack::sha256(encoded.data(),encoded.size());
+            Json marker=Json::object();marker.set("version",Json::number(int64_t(6)));
+            marker.set("payload",Json::string(encoded));marker.set("sha256",Json::string(pack::toHex(checksum.data(),checksum.size())));
+            for(size_t phase=0;phase<=interrupted.relocations.size();++phase){
+                fs::create_directory(journal);write(journal/"pending.json",marker.dump(-1));
+                for(size_t i=0;i<phase;++i){
+                    const auto& m=interrupted.relocations[i];fs::rename(p/m.from,p/m.to);
+                }
+                if(phase==1){
+                    write(source/"Paint.png","external edit");refused=false;
+                    try{studioRecoverHistoryBatch(p);}catch(const std::runtime_error&){refused=true;}
+                    AIVERSE_TEST_CHECK(refused&&read(source/"Paint.png")=="external edit"&&!fs::exists(source/"Mesh.gltf"));
+                    write(source/"Paint.png","pixels");
+                }
+                studioRecoverHistoryBatch(p);
+                AIVERSE_TEST_CHECK(!fs::exists(dest)&&read(source/"Mesh.gltf")==model&&read(source/"Paint.png")=="pixels");
+            }
+            (void)studioSetRecoveryQuota(p,0,1);
+            auto nestedReverse=nestedVersion;
+            std::reverse(nestedReverse.begin(),nestedReverse.end());
+            for(int cycle=0;cycle<2;++cycle){
+                projected=studioPlanMixedAssetChain(p,nestedVersion,true);
+                studioApplyHistoryBatch(p,projected.relocations,projected.documents,projected.movingResources);
+                index.rebuild(false);
+                AIVERSE_TEST_CHECK(!fs::exists(source)&&read(dest/"Mesh.gltf")==externalModel&&
+                    read(dest/"Paint.png")=="pixels"&&index.byGuid(textureGuid)->path=="B/Pack/Paint.png");
+                projected=studioPlanMixedAssetChain(p,nestedReverse,false);
+                studioApplyHistoryBatch(p,projected.relocations,projected.documents,projected.movingResources);
+                index.rebuild(false);
+                AIVERSE_TEST_CHECK(!fs::exists(dest)&&read(source/"Mesh.gltf")==model&&
+                    read(source/"Paint.png")=="pixels"&&index.byGuid(textureGuid)->path=="A/Pack/Paint.png");
+            }
             // Exact file endpoints can share a version exchange and a
             // subsequent coordinated move without nested relocation roots.
             projected=studioPlanMixedAssetChain(p,versions.steps(),true);

@@ -409,6 +409,7 @@
         "libraries/include/aiverselib/algorithms/NoiseBatch.h"
       ]
     },
+    "studio-model-folder-history": {"requires": [], "roadmap": {"system": "studio", "id": "studio-map-history-transactions"}, "api_paths": ["apps/studio-native/StudioAssetTransfers.h"]},
     "studio-document-history": {
       "requires": [],
       "roadmap": {
