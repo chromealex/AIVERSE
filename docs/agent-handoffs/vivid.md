@@ -6361,3 +6361,89 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/hair_geometry.py
 - tools/vivid-dna-import/hair_geometry.py
+
+## 2026-12-04 · VIVID static corneal reflection comparison
+
+Base 05cdf7459 includes origin/main 66e9ad6f9. Tested implementation 10d77360742fea0403fbda480996403601cc8687.
+See docs/evidence/vivid-ocular-film-mac.json, docs/evidence/vivid-ocular-film-mac.log.txt and docs/evidence/vivid-ocular-film-host.txt.
+
+| Area | Evidence | Limitation |
+| --- | --- | --- |
+| Materials | The shared optical shader filters the direct reflection across the limbus. Editable library eyes use the lower meniscus curve for diffuse lid contact. Imported maps retain their own layout. | The contact mask is UV based. The optical lobe applies to every material with calibrated eye optics. |
+| Studio | Pilot vmx8wlarw and vmx8wmnez brightened the lower edge by 8–9 levels. The regression rejected the pilot on Ama. Final vmx8wpwaw and vmx8wrb7h, same locks.aCpGGC assets and eye camera. Local static-hair-study/Cornea.html and references/metahuman/VIVID-MetaHuman-Cornea.html checked at 36 settings each. | Imported Ada differs from Epic renders. No new motion work. |
+| Review | Close sclera peaks fell from 173/174/156 to 111/115/108 on Ama/Iris/Luca while corneal peaks held or increased. Lower patch lift was 1.5–2 levels. | The sclera still looks uniform, lower rim edges remain hard and the iris needs deeper fibre variation. |
+| Regression | 336 web, 51 CTest plus focused facial GPU test, 58 Python, 32 linked shader variants and fixed image probes. | No mobile, main gate or parity claim. |
+
+Continue static eye and skin work before facial animation.
+
+Paths
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-ocular-film-host.txt
+- docs/evidence/vivid-ocular-film-mac.json
+- docs/evidence/vivid-ocular-film-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- engine/character/vivid/HumanMaterials.cpp
+- engine/render/ModelShaders.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/eye_reflection.py
+- tests/vivid/human_appearance.cpp
