@@ -37,7 +37,8 @@
     "skills/gameplay/aiverse-nereid-water/SKILL.md",
     "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
     "engine/render/NereidWaveLodPolicy.h",
-    "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md"
+    "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
+    "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -129,10 +130,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Automatic selection logic implemented; approval table intentionally empty until native wave LOD visual and performance evidence. No new FPS measurement.",
+      "note": "Plan independent adaptive optics experiment: smoothly fade unresolved contact wake and distortion, reuse exact undistorted depth at zero distortion. Preserve absorption, shoreline coverage, planar reflections; native approval separate from wave LOD.",
       "evidence": [
-        "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "skills/gameplay/aiverse-nereid-water/SKILL.md"
       ]
     },
     "platforms": {
