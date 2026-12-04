@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "id": "ai-living-world",
+  "owner": "shared behavior / ECS",
+  "changed_paths": [
+    "libraries/include/aiverselib/BehaviorMemory.h",
+    "libraries/include/aiverselib/BehaviorMemoryEcs.h",
+    "tests/libraries/behavior_memory_tests.cpp",
+    "tests/libraries/CMakeLists.txt",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "libraries/catalog.json",
+    "docs/genre-mechanics-roadmap.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Planned living-world extension; no acceptance claimed.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-behavior"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
