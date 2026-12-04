@@ -2547,10 +2547,13 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
-void Renderer3D::section(const char* name) {
+void Renderer3D::cpuSection(const char* name) {
     const auto now = std::chrono::steady_clock::now();
     if (sectionName_) renderSections_.push_back({sectionName_, std::chrono::duration<double, std::milli>(now - sectionStart_).count()});
     sectionName_ = name; sectionStart_ = now;
+}
+void Renderer3D::section(const char* name) {
+    cpuSection(name);
     if (dev_) dev_->setGpuPassLabel(name);
 }
 void Renderer3D::closeSections() {
@@ -3055,10 +3058,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const auto lodSource=hiZPrepared ? gpuHiZ_.early() : gfx::BufferHandle{};
     if(orderedLod && lodSource.valid())prepareOrderedLod(*orderedLod,lodSource,lodSource,false);
     if(capture) {
-        section("main.captureBegin");
+        cpuSection("main.captureBegin");
         capture=beginSceneCapture(sw,sh);
     }
-    section("main.opaqueMeshes");
+    cpuSection("main.opaqueMeshes");
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
@@ -3269,7 +3272,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
         // CPU attribution only: the GPU encoder opened by the replay can
         // also contain later draws, so its timeline is not a copy-only timer.
-        section("main.captureRestore");
+        cpuSection("main.captureRestore");
         macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
             sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
         // endSceneCapture opens a new encoder. Restore camera and lighting
@@ -3284,13 +3287,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
         if (forwardSsrShade) {
-            section("main.captureSsrModels");
+            cpuSection("main.captureSsrModels");
             const bool shadedGbuffer = beginSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
             uploadFrameUniforms(false); renderModels(1);
             if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
         }
     }
-    section("main.opaqueFinalize");
+    cpuSection("main.opaqueFinalize");
     if(macroSelectedCommands_.active()&&mirrorReady_&&mirrorStats_.active>=0&&
        size_t(mirrorStats_.active)<planarMirrors_.size()&&mirrorPipe_.valid())
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
@@ -3424,7 +3427,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
     }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
-    section("main.transparentMeshes");
+    cpuSection("main.transparentMeshes");
     bool any = false;
     for (auto& it : items_) {
         if (it.color.w >= 0.99f) continue;
@@ -3434,13 +3437,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         drawItem(it);
     }
-    section("main.transparentModels");
+    cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);
     macroSlabCaptureReady_=false; // borrow ends with this main colour phase
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[2] - blendedStart);
     renderModels(4);   // transparent objects (kDrawTransparent) write their depth now: later ground layers stay under them
-    section("main.overlays");
+    cpuSection("main.overlays");
     lights.drawHalos(viewProj_);   // additive glows, depth-tested against the scene
     // custom renderers (sprites) after translucent meshes: they don't write depth, so water drawn
     // later would tint them; overlays (fog of war, markers) still come on top

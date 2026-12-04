@@ -1216,6 +1216,7 @@ public:
     const std::vector<RenderSection>& renderSections() const { return renderSections_; }
     void section(const char* name);
 private:
+    void cpuSection(const char* name); // subdivide CPU timings without relabeling GPU encoders
     void closeSections();
     std::vector<RenderSection> renderSections_;
     const char* sectionName_ = nullptr;

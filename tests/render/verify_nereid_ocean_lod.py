@@ -107,7 +107,32 @@ def cpu_section_medians(frames):
     return result
 
 
+def self_test_cpu_sections():
+    # Real hardware is not needed to test aggregation and missing data policy.
+    complete = [{key: value for key in CPU_SECTIONS} | {'opaqueSceneCapture': True}
+                for value in (0.25, 0.75, 0.5)]
+    result = cpu_section_medians(complete)
+    assert all(result[key] == 0.5 for key in CPU_SECTIONS)
+    assert result['frameCount'] == result['opaqueSceneCaptureFrames'] == 3
+    dry = cpu_section_medians([{'opaqueSceneCapture': False, 'cpuTransparentMeshesMs': 0.0}])
+    assert dry['opaqueSceneCaptureFrames'] == 0 and dry['cpuTransparentMeshesMs'] == 0.0
+    assert dry['cpuCaptureReplayMs'] is None
+    for invalid in (None, float('nan'), float('inf'), -1, True, '0.5'):
+        rows = [dict(complete[0]), dict(complete[1])]
+        rows[1]['cpuCaptureReplayMs'] = invalid
+        assert cpu_section_medians(rows)['cpuCaptureReplayMs'] is None
+    for frames in ([], [{}], [{'opaqueSceneCapture': True}, {}]):
+        row = cpu_section_medians(frames)
+        assert row['frameCount'] == len(frames) and row['opaqueSceneCaptureFrames'] is None
+    assert cpu_section_medians([{'opaqueSceneCapture': True},
+                                {'opaqueSceneCapture': False}])['opaqueSceneCaptureFrames'] == 1
+    print('PASS CPU section aggregation (synthetic data)')
+
+
 def main():
+    if sys.argv[1:] == ['--self-test']:
+        self_test_cpu_sections()
+        return
     binary, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     runs = int(sys.argv[3]) if len(sys.argv) > 3 else 3
     out.mkdir(parents=True, exist_ok=True)

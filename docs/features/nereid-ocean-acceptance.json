@@ -13,7 +13,8 @@
     "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md",
     "engine/render/Renderer3D.cpp",
     "apps/renderbench/Bench.h",
-    "tests/render/verify_nereid_ocean_lod.py"
+    "tests/render/verify_nereid_ocean_lod.py",
+    "engine/render/Renderer3D.h"
   ],
   "traits": {
     "editable": false,
@@ -24,10 +25,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Previously implemented low-shadow GLES optimization remains; next extend existing render CPU section telemetry in renderbench.",
+      "note": "Retain low-shadow GLES optimization; extend renderer CPU-only section instrumentation and renderbench summaries without changing GPU encoder labels.",
       "evidence": [
         "engine/render/Shaders.h",
-        "engine/render/NereidWaveShaders.h"
+        "engine/render/NereidWaveShaders.h",
+        "engine/render/Renderer3D.cpp",
+        "engine/render/Renderer3D.h",
+        "tests/render/verify_nereid_ocean_lod.py",
+        "apps/renderbench/Bench.h"
       ]
     },
     "architecture": {
