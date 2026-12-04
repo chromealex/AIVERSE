@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "strata-mobile-light",
+  "owner": "STRATA",
+  "changed_paths": [
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/strata.md",
+    "engine/render/Shaders.h",
+    "engine/render/LightShaders.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "tests/render/sun_shadow_slope_glsl_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No new operation. Existing material settings stay authoritative.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new control or panel.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "ShadingModel::Unlit already exists.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No asset or serialization change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Fragment shading runs on the GPU only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending exact mobile lighting checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Performance-only change with no intended visual difference. No new demo or feature surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-strata"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

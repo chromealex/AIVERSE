@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "strata-mobile-light": {"requires": [], "roadmap": {"system": "strata", "id": "strata-default-enable"}, "api_paths": []},
     "strata-unlit-render": {"requires": [], "roadmap": {"system": "strata", "id": "strata-default-enable"}, "api_paths": []},
     "strata-frame-diagnostics": {"requires": [], "roadmap": {"system": "strata", "id": "strata-webgl-comparison"}, "api_paths": ["engine/render/StrataFrameStats.h"]},
     "planet-wave-sync": {"requires": [], "roadmap": {"system": "planets", "id": "planet-wave-sync"}, "api_paths": ["engine/world/nereid/NereidSphereSwell.h"]},
