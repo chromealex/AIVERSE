@@ -1,7 +1,7 @@
 # NEREID planetary swell
 
-Build with sh demos/planet-swell/web/build.sh OUTPUT and serve OUTPUT over HTTP.
-The section shows a 32 m sphere. The marker follows the fixed-point water sample
-at the north pole. The mesh runs the shared planet shader and reads back the
-centre vertex through WebGL 2 transform feedback. The period is six seconds.
-Pause, scrub or change the amplitude. This is a water section, not a rigid-body solver.
+Build the AIVERSE web client first. Run `bash demos/planet-swell/web/build.sh WEB_BUILD OUTPUT` with its Emscripten CMake directory and a clean output directory. Serve OUTPUT over HTTP.
+
+The AIVERSE platform loop drives Renderer3D and PlanetRenderer. A NEREID sphere sample places the buoy at the north pole of a 32 m ocean. The second reading evaluates the wave parameters supplied to the planet renderer at the same point. Neither reading requires GPU readback.
+
+Pause and scrub through a six-second period or change the amplitude. With Playwright and Chrome installed, run `node demos/planet-swell/check.cjs URL CAPTURES` with an existing capture directory.

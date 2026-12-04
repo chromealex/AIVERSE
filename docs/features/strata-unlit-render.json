@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "id": "strata-unlit-render",
+  "owner": "STRATA",
+  "changed_paths": [
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/strata.md",
+    "engine/render/ModelShaders.h",
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "CMakeLists.txt",
+    "tests/render/strata_cooked.cpp",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/SurfaceGBuffer.h",
+    "tests/render/rt_gbuffer_shader_compile.cpp",
+    "engine/render/Shaders.h",
+    "engine/render/LightShaders.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "docs/terrain/AGENT_HANDOFF.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Both shader languages share the Unlit bypass and the single opaque variant. The glTF importer avoids contraction to keep cooked geometry portable. GLES single compare specialized only without a static light grid and override.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "engine/render/Renderer3D.cpp",
+        "engine/render/LightShaders.h",
+        "engine/render/Shaders.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared model shader owner. The common colour finish, draw submission, geometry and simulation are unchanged. Shared shader owners. Terrain retains its general pipeline for changing views.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "engine/render/Renderer3D.cpp",
+        "engine/view/game/GameTerrainRender.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "ShadingModel::Unlit and fixed-light uniforms are unchanged. No new property or API. Existing mobile shadow filter and shadow quality settings. No new setting.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "engine/render/Renderer3DModels.cpp",
+        "engine/render/Renderer3D.cpp",
+        "engine/render/Renderer3D.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Existing STRATA skill and its device verification reference cover the model workload. No new authoring step. Existing STRATA workload and device measurement instructions.",
+      "evidence": [
+        "docs/strata.md",
+        "skills/visuals/aiverse-strata/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No new operation. Existing material settings stay authoritative.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new control or panel.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "ShadingModel::Unlit already exists.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No asset or serialization change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "pass",
+      "note": "Material graphs and capture branches execute before the bypass. Tested shader ordering and G-buffer permutations. The same material shader, graph hook, output layout and cache identity plus the exact lighting variant.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "tests/render/rt_gbuffer_shader_compile.cpp",
+        "engine/render/Renderer3DModels.cpp"
+      ]
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Final GLES 17.3 fps and Vulkan 9.1 fps over 1200 frames. No extra per-frame storage. 30 fps remains open. Process PSS samples do not establish isolated peak memory. Two 1200-frame GLES samples at 32.3 and 32.2 fps. Early dips remain. Optional terrain and blend pipelines with no per-frame GPU allocation.",
+      "evidence": [
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/strata.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "docs/evidence/strata-mobile-galaxy-20261204.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Galaxy A05s: two native GLES and Vulkan runs, WebGL flight and pixel parity. Metal compilation is separate from runtime acceptance. Galaxy A05s GLES3 pixel parity. Other APIs stay general. Validated GLSL, SPIR-V and Metal shader compilers.",
+      "evidence": [
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "docs/evidence/strata-mobile-light-20261204.json",
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Same lighting libraries, bindings, graph hook and ABI. No new package or runtime prerequisite. Existing RHI and light grid owner only.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "engine/render/Renderer3D.cpp",
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Fragment shading runs on the GPU only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Loarre castle, unchanged prepared source, seed 3, same flight and held camera. River Valley Loarre castle with unchanged assets and camera route.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/evidence/strata-mobile-galaxy-20261204.json"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Imported-normal bit fixture, actual Galaxy logs, paired readbacks and shader permutation compiles. GLSL ES mobile shader combinations and 55 paired RGBA8 draws, 251 G-buffer checks.",
+      "evidence": [
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "docs/evidence/strata-mobile-galaxy-20261204.json",
+        "docs/evidence/strata-mobile-light-20261204.json",
+        "docs/evidence/planet-mobile-checks-20261204.json",
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Separate Unlit, glTF import and opaque variant records list commands and limitations. Code revision, files, compatibility, measured results and limits.",
+      "evidence": [
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Separate WebGL baseline and paired flight results. No default-enable claim. Both GLES runs and initial window timing. Default enablement still open.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/devlog/systems.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Performance-only change with no intended visual difference. No new demo or feature surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-strata"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/planet-mobile-checks-20261204.json"
+  ]
+}

@@ -7,20 +7,20 @@
   "author": null,
   "title": "Корабли следуют за волнами океана",
   "titleEn": "Ships follow the ocean swell",
-  "summary": "На планетах видимая волна и плавучесть теперь зависят от одной и той же высоты воды. В демо можно сверить их на примере буя.",
-  "summaryEn": "Planetary oceans and buoyancy now share a wave model. Use the buoy in the demo to compare their heights.",
+  "summary": "В трёхмерной сцене AIVERSE буй качается на волнах планетарного океана. Поставьте сцену на паузу и проследите за буем от гребня до впадины.",
+  "summaryEn": "Watch a buoy ride a planetary ocean in AIVERSE. Pause the 3D scene and follow the buoy from crest to trough.",
   "body": [
-    "Поставьте демо на паузу и передвиньте ползунок времени. Буй показывает высоту воды по расчёту симуляции. Второе значение на экране показывает, куда видеокарта переместила вершину поверхности под буем.",
+    "Переместите ползунок времени на 1,5 секунды, затем на 4,5. Слева показана высота буя по расчёту NEREID, справа — высота волны в той же точке по параметрам, которые получает рендерер океана.",
     "Уменьшите амплитуду до нуля. Вода успокоится, и буй останется на среднем уровне моря."
   ],
   "bodyEn": [
-    "Pause the demo and scrub through one period. The buoy follows the simulation. The second reading shows where the GPU placed the water vertex beneath the buoy.",
+    "Move the time slider to 1.5 seconds, then to 4.5 seconds. The left reading shows the buoy height sampled by NEREID. The right reading uses the wave parameters sent to the ocean renderer at that point.",
     "Set the amplitude to zero. The sea settles and the buoy stays at mean sea level."
   ],
-  "verified": "На Metal проверены 240 измерений высоты. В браузере при первой и повторной загрузке расхождение в контрольных точках не превысило 0,06 мм.",
-  "verifiedEn": "Checked 240 height samples on Metal. Browser readings differed by at most 0.06 mm at the sampled positions on first and repeat visits.",
-  "limits": "Демо показывает сечение океана. На грубой сетке короткие волны между вершинами могут выглядеть более пологими. Крен и дифферент корабля здесь не моделируются.",
-  "limitsEn": "The demo shows an ocean cross section. A coarse mesh can flatten short waves between vertices. The demo does not simulate ship roll or pitch.",
+  "verified": "В браузере проверили десять положений буя при первой и повторной загрузке. Расхождение двух расчётов высоты не превысило 0,006 мм.",
+  "verifiedEn": "Ten samples on first and repeat visits differed by at most 0.006 mm between the two height calculations.",
+  "limits": "Буй показывает высоту воды в одной точке. Крен и дифферент корабля в этой сцене не моделируются.",
+  "limitsEn": "The buoy samples one point on the water. This scene does not simulate ship roll or pitch.",
   "links": [
     {
       "title": "Play Web",

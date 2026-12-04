@@ -147,7 +147,9 @@
       "status": "pass",
       "note": "Three CTests, Studio, registry, browser and publishing checks.",
       "evidence": [
-        "docs/evidence/planet-wave-20261204.json"
+        "docs/evidence/planet-wave-20261204.json",
+        "docs/evidence/planet-mobile-checks-20261204.json",
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -155,23 +157,24 @@
       "note": "Dated implementation and acceptance records.",
       "evidence": [
         "docs/agent-handoffs/planet-wave-2026-12-04.md",
-        "docs/nereid/HANDOFF.md"
+        "docs/nereid/HANDOFF.md",
+        "docs/agent-handoffs/planet-swell-runtime-2026-12-04.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Map example with phase and interpolation limits.",
+      "note": "Interactive 3D planet and buoy. Readings compare fixed-point water height and renderer input at the same direction.",
       "evidence": [
         "docs/planets.md"
       ]
     },
     "publishing": {
       "status": "pass",
-      "note": "Bilingual entry with two captured frames and a hash-pinned web demo.",
+      "note": "AIVERSE web scene passed cold and repeat Chrome checks with rendered planet chunks and stable paused captures.",
       "evidence": [
-        "docs/devlog/entries/2026-12-04-planets-swell.json",
-        "site/manifest.json",
-        "demos/planet-swell/check.cjs"
+        "docs/agent-handoffs/planet-swell-runtime-2026-12-04.md",
+        "demos/planet-swell/check.cjs",
+        "site/manifest.json"
       ]
     }
   },
@@ -190,6 +193,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/planet-wave-20261204.json"
+    "docs/evidence/planet-mobile-checks-20261204.json"
   ]
 }

@@ -228,7 +228,7 @@ void TerrainRenderer::shutdown(gfx::Device& dev) {
     heightField_ = {};
     heightDirty_ = true;
     // Base/detail, full GI and compact GI variants.
-    for (int i = 0; i < 13; ++i) {
+    for (int i = 0; i < pipelineCount; ++i) {
         if (pipes_[i].valid()) dev.destroyPipeline(pipes_[i]);
         if (shaders_[i].valid()) dev.destroyShader(shaders_[i]);
         pipes_[i] = {}; shaders_[i] = {}; shaderFailed_[i] = false;
@@ -1694,13 +1694,19 @@ TerrainRenderer::prepareFrameVisible(
         (dev_->info().backend==gfx::Backend::Metal || dev_->info().backend==gfx::Backend::Vulkan));
     const int first=compactGi?0:tierFor(camera);
     const int dbase=compactGi?12:(detailOn_?3:0)+(dynamicGi?6:0);
+    // Stage the optional shader only after the ordinary tier is resident.
+    // A different camera, a changed light grid or a failed link can always
+    // use that ordinary pipeline. Both follow the same commit/rollback path.
+    const bool singleCompare=first==0 && dbase==0 && pipes_[0].valid() &&
+        camera.mobileSingleCompare();
     for(int tier=first;tier>=0;--tier) {
-        const int slot=dbase+tier;
+        const int slot=singleCompare?singleCompareSlot:dbase+tier;
         if(pipes_[slot].valid())break;
         if(shaderFailed_[slot])continue;
         const std::string def="#define TERRAIN_TIER "+
             std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
             std::to_string(detailOn_?1:0)+"\n"+
+            (singleCompare?"#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n":"")+
             (dynamicGi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
             (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"")+
             // Same define as pipeline(): GLSL ES (ANGLE / WebGL) rejects an undefined
@@ -1897,7 +1903,7 @@ void TerrainRenderer::commitFrame(std::shared_ptr<PreparedFrame> next) noexcept 
     }
     if(next->pipeline_.valid()) {
         const int slot=next->pipelineSlot_;
-        if(slot<0 || slot>=13 || pipes_[slot].valid() ||
+        if(slot<0 || slot>=pipelineCount || pipes_[slot].valid() ||
            (next->shader_.valid() && shaders_[slot].valid()))
             std::terminate();
         if(next->shader_.valid())
@@ -2178,8 +2184,9 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             updateHeightField(dev,g); // standalone compatibility only
         r.setHeightField(heightField_);
     } else r.setHeightField({});
-    r.drawCustomOpaque([&r, items, u, pipe, apron, bindings, giPipeline, compactGi](gfx::Device& d) {
-        d.setPipeline(pipe);
+    const auto singlePipe=pipe==pipes_[0]?pipes_[singleCompareSlot]:gfx::PipelineHandle{};
+    r.drawCustomOpaque([&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi](gfx::Device& d) {
+        d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
         r.bindLitFrame();
         if(!compactGi) {
             r.bindTrace(18);

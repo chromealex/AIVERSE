@@ -736,6 +736,8 @@ public:
     // The sun shadow map for the lit shaders' slot (a compare view with hardwareShadowCompare).
     void bindShadowMap(int slot);
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
+    // Recheck at encoding time. A prepared view can outlive its lighting settings.
+    bool mobileSingleCompare() const;
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
@@ -2583,6 +2585,8 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
+    gfx::ShaderHandle mobileBlendShader_;
+    gfx::PipelineHandle mobileBlendPipe_;
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;
@@ -3251,7 +3255,9 @@ private:
         bool sedimentSampling=false;
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
+        bool mobileSingleCompare=false;
         bool operator==(const ModelShaderKey& other) const {
+            if (mobileSingleCompare != other.mobileSingleCompare) return false;
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;

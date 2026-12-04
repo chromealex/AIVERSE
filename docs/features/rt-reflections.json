@@ -107,12 +107,13 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.\n2026-12-02 integration: Reflection probe capture and the ray tracing scene contract passed. Existing reflection signatures and default material paths remain available.",
+      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.\n2026-12-02 integration: Reflection probe capture and the ray tracing scene contract passed. Existing reflection signatures and default material paths remain available.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "engine/render/RtReflections.h",
         "engine/render/Renderer3D.h",
         "engine/gfx/Gfx.h",
-        "docs/evidence/macro-consumer-review-dec02.json"
+        "docs/evidence/macro-consumer-review-dec02.json",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md"
       ]
     },
     "skill": {
@@ -193,11 +194,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded run (exit 0) on the tested SHA: all RT/PRISMA tests, no-RT / no-bindless variants, renderbench captures.\n2026-12-04 review. Current Mac RT scene contract passed. Recorded M3 Ultra full and hybrid runs both traced rays with temporal accumulation. The Vulkan comparisons used lavapipe.",
+      "note": "Recorded run (exit 0) on the tested SHA: all RT/PRISMA tests, no-RT / no-bindless variants, renderbench captures.\n2026-12-04 review. Current Mac RT scene contract passed. Recorded M3 Ultra full and hybrid runs both traced rays with temporal accumulation. The Vulkan comparisons used lavapipe.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "docs/evidence/rt-reflections-linux-vulkan-20261129.json",
         "docs/evidence/museum-final-20261202/measurements.json",
-        "docs/evidence/museum-combined-owners-20261202.json"
+        "docs/evidence/museum-combined-owners-20261202.json",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md",
+        "docs/evidence/planet-mobile-checks-20261204.json",
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -241,6 +245,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/roadmap-platforms-20261204.json"
+    "docs/evidence/planet-mobile-checks-20261204.json"
   ]
 }

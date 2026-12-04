@@ -300,9 +300,11 @@ private:
     render::FileReader read_;
     TerrainLook look_;
     render::TextureCache textures_;
-    gfx::ShaderHandle shaders_[13]; // 0..5 legacy, 6..11 Metal/Vulkan GI, 12 GLES compact
-    gfx::PipelineHandle pipes_[13];
-    bool shaderFailed_[13] = {};
+    // 0..5 legacy, 6..11 Metal/Vulkan GI, 12 GLES compact GI.
+    static constexpr int singleCompareSlot=13, pipelineCount=14;
+    gfx::ShaderHandle shaders_[pipelineCount];
+    gfx::PipelineHandle pipes_[pipelineCount];
+    bool shaderFailed_[pipelineCount] = {};
     // per-cell textures
     gfx::TextureHandle cellTex_, dynTex_, splatTex_, visionTex_, white_, flatN_, gray_;
     std::vector<uint8_t> cellPx_, dynPx_, splatPx_, visionPx_;

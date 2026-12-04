@@ -62,11 +62,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "RtSceneTables, Renderer3D surface G-buffer API, gfx texture tables.",
+      "note": "RtSceneTables, Renderer3D surface G-buffer API, gfx texture tables.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "engine/render/RtMaterials.h",
         "engine/render/Renderer3D.h",
-        "engine/gfx/Gfx.h"
+        "engine/gfx/Gfx.h",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md"
       ]
     },
     "skill": {
@@ -147,11 +148,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Shared RT scene contract and Metal runtime full/hybrid reflection traces completed.\n2026-12-04 Mac CPU recheck. Material and instance tables passed and the scene suite passed 144 checks. Earlier GPU reports retained as historical evidence.",
+      "note": "Shared RT scene contract and Metal runtime full/hybrid reflection traces completed.\n2026-12-04 Mac CPU recheck. Material and instance tables passed and the scene suite passed 144 checks. Earlier GPU reports retained as historical evidence.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.",
       "evidence": [
         "docs/evidence/museum-runtime-verified-20261202.json",
         "docs/evidence/museum-final-20261202/measurements.json",
-        "docs/evidence/museum-combined-owners-20261202.json"
+        "docs/evidence/museum-combined-owners-20261202.json",
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md",
+        "docs/evidence/planet-mobile-checks-20261204.json",
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -195,6 +199,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/roadmap-rt-owners-20261204.json"
+    "docs/evidence/planet-mobile-checks-20261204.json"
   ]
 }

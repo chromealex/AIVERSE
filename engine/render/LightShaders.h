@@ -20,6 +20,11 @@ namespace aiverse::render::shaders {
     "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
     "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; vec4 l_interiorInfo; vec4 l_interior[48]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
+    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "bool useStaticLightGrid() { return false; }\n" \
+    "#else\n" \
+    "bool useStaticLightGrid() { return l_gridSize.x > 0.0; }\n" \
+    "#endif\n" \
     "vec4 gridFetch(int i) { return texelFetch(" TEX ", ivec2(i % int(l_gridSize.w), i / int(l_gridSize.w)), 0); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
     "int gridCubeFace(vec3 v, out vec2 uv) {\n" \
@@ -303,7 +308,7 @@ namespace aiverse::render::shaders {
     "    return 1.0 - smoothstep(1.0 - l_cloud.w, 1.25 - l_cloud.w, v) * l_sky.x;\n" \
     "}\n" \
     "vec3 dynamicLight(vec3 wpos, vec3 n, vec3 V, float specK) {\n" \
-    "    if (l_gridSize.x > 0.0) { vec3 dd, ds; gridLight(wpos,n,V,0.5,dd,ds); return dd + ds * specK; }\n" \
+    "    if (useStaticLightGrid()) { vec3 dd, ds; gridLight(wpos,n,V,0.5,dd,ds); return dd + ds * specK; }\n" \
     "    vec3 c = vec3(0.0);\n" \
     "    if (l_map.w > 0.5) { /* ground-level light: weaker than the 3D path so the tiers match */\n" \
     "        vec2 uv = (wpos.xz - l_map.xy) * l_map.z;\n" \
@@ -351,10 +356,10 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return vis;\n" \
     "}\n" \
-    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(l_gridSize.x>0.0){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
+    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(useStaticLightGrid()){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
     "/* PBR materials: diffuse and specular apart, so metals reflect light (F0 tints dd/ds outside). */\n" \
     "void dynLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
-    "    ambientVisibility=1.0; if (l_gridSize.x > 0.0) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
+    "    ambientVisibility=1.0; if (useStaticLightGrid()) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
     "    ambientVisibility=interiorSky(wpos,n);\n" \
     "    dd = vec3(0.0); ds = vec3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
@@ -395,7 +400,7 @@ namespace aiverse::render::shaders {
     "/* light for transmission). Returns the summed radiance without the cosine; keyL = unit direction. */\n" \
     "vec3 keyLight(vec3 wpos, vec3 n, out vec3 keyL) {\n" \
     "    vec3 sum = vec3(0.0), dir = vec3(0.0); keyL = n;\n" \
-    "    if (l_gridSize.x > 0.0) {\n" \
+    "    if (useStaticLightGrid()) {\n" \
     "        vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);\n" \
     "        if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l_gridSize.x || cell.y >= l_gridSize.y || cell.z >= l_gridSize.z) return sum;\n" \
     "        vec4 header = gridFetch(int(cell.x + l_gridSize.x * (cell.y + l_gridSize.y * cell.z)));\n" \

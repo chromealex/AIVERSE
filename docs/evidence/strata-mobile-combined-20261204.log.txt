@@ -1,0 +1,305 @@
+mobile1 [perf] summary backend=gles frames=1200 fps=32.3 wall_ms avg=30.97 p50=30.01 p95=34.85 p99=61.52 max=71.22 cpu_ms avg=30.93 p95=34.81 jank33=158
+mobile2 [perf] summary backend=gles frames=1200 fps=32.2 wall_ms avg=31.10 p50=30.36 p95=34.69 p99=62.83 max=79.43 cpu_ms avg=31.05 p95=34.65 jank33=131
+350 24 paired RGBA8 draws matched
+950 31 paired RGBA8 draws matched
+unlit [perf] summary backend=gles frames=1200 fps=12.2 wall_ms avg=82.30 p50=77.56 p95=110.78 p99=117.37 max=119.11 cpu_ms avg=82.20 p95=110.63 jank33=1200 highest observed PSS KiB 1046445
+unlit [perf] summary backend=vulkan frames=1200 fps=9.2 wall_ms avg=109.26 p50=100.33 p95=156.50 p99=164.41 max=207.21 cpu_ms avg=109.13 p95=156.42 jank33=1200 highest observed PSS KiB 1086336
+opaque [perf] summary backend=gles frames=1200 fps=17.3 wall_ms avg=57.69 p50=57.03 p95=63.12 p99=72.46 max=81.25 cpu_ms avg=57.64 p95=63.07 jank33=1200 highest observed PSS KiB 882901
+opaque [perf] summary backend=vulkan frames=1200 fps=9.1 wall_ms avg=109.34 p50=100.41 p95=156.77 p99=166.32 max=260.88 cpu_ms avg=109.17 p95=156.58 jank33=1200 highest observed PSS KiB 695433
+WebGL 11 matched RGBA8 pairs, full 4-window flight
+11 matched cumulative RGBA8 pairs, final covered pixels 309008
+original 30 612.471
+paired 90 230.02333333333334
+twins 90 234.3347777777778
+[677.58, 681.4, 624.51, 592.9] flight FPS 1.5124855683668685 held 1.6866250632484399
+[250.92, 241.61, 227.65, 222.46] flight FPS 4.165625260351578 held 4.495190146543199
+GLSL slope bound before first use: OK
+MSL slope bound before first use: OK
+Unlit bypass and shared finish: OK
+model FS GLSL 330 core: OK
+model FS GLSL ES 300: OK
+model FS GLSL 450: OK
+model FS GLSL 450 Vulkan (far cascade): OK
+GLSL model uses the far cascade: OK
+MSL model uses the far cascade: OK
+MSL model binds texture 24: OK
+MSL ICB model encodes texture 24: OK
+GLSL lit uses the far cascade: OK
+MSL lit binds texture 24: OK
+GLSL far cascade is Vulkan-only: OK
+mobile low quality alpha mask: OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+single compare model: OK
+single compare lit: OK
+single compare terrain: OK
+single compare model: OK
+single compare lit: OK
+single compare terrain: OK
+msvc string limits: 0 oversized pieces
+PASS model shaders still contain the shared environment lookups (ModelEnvironmentShaders.h)
+PASS model shader G-buffer anchors present
+PASS octahedral normal round trip (2000 directions)
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS indirect diffuse model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS G-buffer encodes the Shader Graph surface outputs
+PASS model G-buffer MRT + graph surface [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT + graph surface [GLSL 3.30 HDR]
+PASS model G-buffer MRT + graph surface [Vulkan SPIR-V HDR]
+PASS MSL fs_main G-buffer rewrite
+PASS MSL: every fs_main return carries the G-buffer
+PASS MSL: entry point, output struct and encode placement
+PASS MSL lit branch exports indirect diffuse before fog
+PASS MSL: specular G-buffer outputs on every return, written after ambSpec
+NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL ES 3.00 LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL 3.30 LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [Vulkan SPIR-V LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL ES 3.00 HDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL 3.30 HDR]
+PASS PRISMA screenSpaceReflections (depth normal) [Vulkan SPIR-V HDR]
+PASS PRISMA SSR G-buffer variant derived from kSsr
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL ES 3.00 LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL 3.30 LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [Vulkan SPIR-V LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL ES 3.00 HDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL 3.30 HDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [Vulkan SPIR-V HDR]
+PASS SSR G-buffer variant refuses a body without anchors
+PASS PRISMA SSR hit body derived from the SSR G-buffer variant
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL 3.30 LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL 3.30 HDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [Vulkan SPIR-V HDR]
+PASS PRISMA RT reflections temporal [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections temporal [GLSL 3.30 LDR]
+PASS PRISMA RT reflections temporal [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections temporal [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections temporal [GLSL 3.30 HDR]
+PASS PRISMA RT reflections temporal [Vulkan SPIR-V HDR]
+PASS PRISMA RT reflections composite [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections composite [GLSL 3.30 LDR]
+PASS PRISMA RT reflections composite [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections composite [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections composite [GLSL 3.30 HDR]
+PASS PRISMA RT reflections composite [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment (base) [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment (base) [GLSL 3.30 LDR]
+PASS RT hit shading fragment (base) [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment (base) [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment (base) [GLSL 3.30 HDR]
+PASS RT hit shading fragment (base) [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading compute, bindless table [Vulkan SPIR-V]
+PASS MSL hit shading declarations (compile on Mac)
+rt_gbuffer_shader_compile: PASS
+Metal ordinary and opaque tier 0 OK
+Metal ordinary and opaque tier 1 OK
+Metal ordinary and opaque tier 2 OK
+key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+strata_cooked: OK
+Validated 310 skills and isolated library mappings
+0 error(s), 0 warning(s)
+123 entries, 0 errors

@@ -1,0 +1,11 @@
+{
+  "sha": "fbff3025af125f84734512da5b13ef04248bae19",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -e; clang++ -std=c++20 -O2 -arch x86_64 -mmacosx-version-min=15.6 -I. tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp \"$B/libaiverse_engine.a\" -o \"$B/mobile-rt-tables\"\n\"$B/mobile-rt-tables\"\ncmake --build \"$Q\" -j 4 --target aiverse_rt_scene_contract_tests aiverse_rt_deform_visibility_caster_test aiverse_additive_blend_frame aiverse_client_hybrid_ao_frame >\"$B/ml-owners-build.log\" 2>&1\nctest --test-dir \"$Q\" --no-tests=error --output-on-failure -R \"^(rt_scene_contract|rt_deform_visibility_caster|additive_blend_frame|client_hybrid_ao_frame)$\" >\"$B/ml-owners-test.log\" 2>&1\ngrep -E \"Test +#[0-9]+: |tests passed|Test time\" \"$B/ml-owners-test.log\"\ntest \"$(grep -c ' Passed ' \"$B/ml-owners-test.log\")\" = 4"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-mobile-owners-20261204.log.txt",
+  "sha256": "295ee275481f72368c2704bf7d4403d8254a1f52b2c5f91e67f6725af47a4bbe"
+}
