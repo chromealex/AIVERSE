@@ -44,7 +44,12 @@
     "examples/native/universal_ai/rules.json",
     "examples/native/universal_ai/ai/waypoints.json",
     "examples/native/universal_ai/native/CollectiveRoute.h",
-    "docs/agent-handoffs/ai-living-world-stage5c-20261205.md"
+    "docs/agent-handoffs/ai-living-world-stage5c-20261205.md",
+    "apps/editor/core/AiGraphOps.h",
+    "apps/studio-web/src/panels/AiGraphPanel.tsx",
+    "apps/studio-web/src/panels/AiLivingProfiles.tsx",
+    "apps/studio-web/src/panels/generated/RuntimePanel.tsx",
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx"
   ],
   "traits": {
     "editable": true,
@@ -55,7 +60,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission. Stage 5b shared advisory credit channels, group admission and owner-approved pre-planning binding implemented at source level. Stage 5c planned: opt-in real waypoint group assignment, motivation-selected route goals, first-arrival barrier and authoritative observer LOD. Stage 5c existing GameCore waypoint lab now opts into collective role assignment, individual goal binding, physical arrival barrier and LOD; acceptance pending.",
+      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission. Stage 5b shared advisory credit channels, group admission and owner-approved pre-planning binding implemented at source level. Stage 5c planned: opt-in real waypoint group assignment, motivation-selected route goals, first-arrival barrier and authoritative observer LOD. Stage 5c existing GameCore waypoint lab now opts into collective role assignment, individual goal binding, physical arrival barrier and LOD; acceptance pending. Stage 5d planned: reusable authored profiles in existing AI graph document, explicit project bindings, native validation and read-only Runtime presentation.",
       "evidence": []
     },
     "architecture": {
