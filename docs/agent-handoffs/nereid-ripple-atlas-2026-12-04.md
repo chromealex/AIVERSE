@@ -7,3 +7,7 @@ Graphics RHI has no universal fragment SSBO binding. Implemented an opt-in porta
 Added pure packing CTest (holes/order/dedup/invalid input/overflow/row crossing) and extended real LENS/PRISMA gate to require actual compact route and compare exact RGB with uniform path in SDR/HDR. Renderbench reports actual route, events, unique packets and texture/uniform bytes. CI registered in separate branch. Actual validation: source inspection and commit only; native compilation, shader link, pixel parity and physical profiling pending. No main merge or default enable.
 
 Changed paths: engine/render/{NereidRippleAtlas.h,Renderer3D.h,Renderer3D.cpp,Shaders.h}, apps/renderbench/Bench.h, tests/render/{nereid_ripple_atlas.cpp,gles_capture_lens_prisma.cpp}, CMakeLists.txt, CI/runner, ocean-lod documentation and this handoff.
+
+## Executed standalone verification
+
+Compiled the exact committed packing header and test in an isolated directory with c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined. Both local Git blob hashes match the connector source (header 0f99e68eaaaa9e68be6c8742e0ef54f04cfb2466, test 288f8c493928e4886b0f12c74a2a97a17ef83fb4). Execution: PASS compact ripple atlas packing, including 256 distinct full packets / 4096 events and overflow refusal. Full repository checkout still fails DNS; this does not certify Renderer3D compilation or GLSL link/pixel parity. Native CI run 47420330882 is in progress on implementation SHA 02524086bba878a2ac70bc9cfd137b4d3bcb5df1. Documentation-only follow-up leaves its source tree unchanged.
