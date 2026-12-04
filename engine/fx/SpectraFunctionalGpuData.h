@@ -83,7 +83,8 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         auto& dst=p.parts[p.count++];
         dst.centerShape={center.x,center.y,center.z,float(f.shape)};
         dst.radiusStrength={r.x,r.y,r.z,strength};
-        dst.optical={f.density,f.temperature,f.thermalKelvin,f.thermalGain};
+        // The render sampler uses optical.y for root fade; CPU temperature remains in Part.
+        dst.optical={f.density,f.rootFade,f.thermalKelvin,f.thermalGain};
         dst.emission={f.emission.x,f.emission.y,f.emission.z,f.cooling};
         dst.motion={f.taper,f.shape==PartShape::Sheet?f.sheet.twist:f.bend,f.warp,f.edgePower};
         dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
