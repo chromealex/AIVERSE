@@ -1978,6 +1978,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     if(status.getBool("busy")||status.getBool("gpuTextureSetReady"))return {};
     auto original=view_.livePatchMaterialCopy(a.type,a.choice,candidate.identity);
     if(!original)return {};
+    if(candidate.imported && (original->alpha!=render::AlphaMode::Opaque || original->transparent))return {};
     // Copy retains procedural image generation pins. No Model/texture
     // pointers escape the owner; every use re-resolves publication.
     const auto id=candidate.identity;
@@ -1987,7 +1988,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     const auto generation="livepatch-cpu-"+std::to_string(id.publication)+"-"+
         std::to_string(++livePatchTextureGeneration_);
     const auto backend=dev_->info().backend;
-    const auto route=chooseTextureRoute(dev_->gpuHealthy(),
+    const auto route=candidate.imported ? (dev_->gpuHealthy()?TextureRoute::Cpu:TextureRoute::Refused) : chooseTextureRoute(dev_->gpuHealthy(),
         dev_->supportsCompute()&&(backend==gfx::Backend::Metal||backend==gfx::Backend::Vulkan),
         std::size_t(candidate.graph.getInt("size",0)),candidate.graph["nodes"].size());
     if(route==TextureRoute::Refused)return {};
@@ -2018,7 +2019,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     // All callbacks remain on the presentation owner; CPU worker owns
     // immutable graph data only. Fallback never follows a publication.
     auto transaction=std::make_unique<TexturePreparation>(
-        [this,work,targetCurrent,cancelGpu,graph=candidate.graph]{
+        [this,work,targetCurrent,cancelGpu,graph=candidate.graph,imported=candidate.imported]{
             if(!targetCurrent())return Preparation::Failed;
             if(work->route==TextureRoute::Gpu) {
                 runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
@@ -2037,7 +2038,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
                 work->draining=false;
             }
             if(!work->cpuStarted) {
-                if(!livePatchCpuTexture_.start(graph))return Preparation::Failed;
+                if(!(imported?livePatchCpuTexture_.startImported(imported):livePatchCpuTexture_.start(graph)))return Preparation::Failed;
                 work->cpuStarted=true;
                 return Preparation::Pending;
             }
