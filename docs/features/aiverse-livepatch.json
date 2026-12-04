@@ -9,11 +9,16 @@
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
     "docs/livepatch.md",
+    "engine/agent_bridge/ProposalAuth.h",
     "engine/livepatch/LivePatchSession.h",
     "engine/livepatch/LivePatchSettingsAdapter.h",
+    "engine/livepatch/MaterialPatch.h",
     "engine/livepatch/PausedFrame.h",
+    "engine/view/game/GameLook.cpp",
+    "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
-    "tests/livepatch/livepatch_session.cpp"
+    "tests/livepatch/livepatch_session.cpp",
+    "tests/livepatch/material_patch.cpp"
   ],
   "traits": {
     "editable": true,
@@ -24,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2: one-shot Debug-only guarded paused presentation frame wired to MARKUP refresh with separate before/after texture. Existing HotReload coordinator is not yet bound to runtime; actual resource patching, authentication and relay pending.",
+      "note": "Stage 3: typed scalar PBR material publication via existing GameView appearance snapshots, revision checked rollback and authenticated Agent Bridge preview integration. GPU/packaged acceptance and other owner adapters pending.",
       "evidence": []
     },
     "architecture": {
@@ -94,7 +99,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Portable livepatch_session CTest covers transaction and paused-frame identity contract; not compiled or run. Native paused-render authority invariant and GPU acceptance unverified.",
+      "note": "Portable livepatch_session and livepatch_material CTest fixtures registered; no compile or execution.",
       "evidence": []
     },
     "handoff": {
