@@ -138,7 +138,10 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         weight*=maskWeight(maskPos,uint(flags.x),mc FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h)*(1.0f-flags.w*(1.0f-smooth01(support)));
         float3 emission=e.xyz;
-        if(o.z>0.0f)emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat);
+        if(o.z>0.0f){
+            float root=1.0f-o.y*(1.0f-smooth01(h*3.5f));
+            emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat*root);
+        }
         result+=float4(o.x,emission)*weight;
     }
     return result;
