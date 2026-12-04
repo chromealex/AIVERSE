@@ -375,3 +375,32 @@ MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN. Visual result still
 soft/stylized. Next: native shader validation, true soot absorption vs
 scattering, coherent flame structure and sampling convergence, existing
 graph/scene integration and mobile budget. No main merge or publish.
+
+## Stage 3J — independent scattering and soot absorption (partial)
+
+Transport::sootAbsorption (0..1, default 0) converts a configurable fraction
+of nonemissive density and generated soot density from scattering-eligible
+to absorption-only. Total density, thermal emission, temperature and
+Beer-Lambert transmittance remain unchanged. CPU Sample::scatteringDensity
+and GPU MediumField::scatter carry the scattering-eligible component;
+the common HDR marcher weights its scattering contribution by the ratio
+of eligible density to total density. The gas path retains its existing
+scattering treatment; hybrid weights both sources before one integral.
+Shadow rays continue to use total density. This is a grey optical model
+with artistic classification of nonemissive parts as soot when enabled,
+not wavelength-dependent absorption or measured soot chemistry. The
+existing material scattering color/albedo still applies. Default zero
+reproduces previous optical treatment. Reserved transportReaction.w carries
+the new value; no extra header or part bytes. Existing masks and bounds
+unchanged. Fire preset uses .72; preview optional argument 6 overrides it.
+
+Local exact hashes verified for Transport, Field, fire preset and preview.
+Standalone preview built g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror
+against the previous minimal math/volume-helper subset. Separate -O2 probe:
+93636 samples at three times and four detail tiers, 13696 affected; total
+density, temperature and emission unchanged; pure absorber zero scattered
+radiance with same nonzero opacity; legacy zero and invalid setting PASS.
+Two 96x120 A/B stills at t=2.1, yaw .3, side-lit mode, and another view at
+yaw 1.65; six 80x100 animation frames. Actual CPU Field::march, not native
+GPU or hybrid capture. Smoke darker but image remains stylized. Full native
+build/CTest, MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN.
