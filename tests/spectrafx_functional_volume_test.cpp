@@ -211,7 +211,7 @@ int main(){
             if(value>0)check(std::abs(xx)<=bounds.y&&std::abs(zz)<=bounds.z);
         }
     }
-    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z)")!=std::string::npos);
     check(kHybridGLSLSource.find("float root=1.0f-o.y")!=std::string::npos);
     for(float roll:{-2.5f,-1.f,0.f,1.f,2.5f}){
         plume.parts[0].sheet.twist=roll;plume.parts[0].warp=1;plume.parts[0].bend=1;
@@ -241,4 +241,23 @@ int main(){
     check(filled.x>direct.x&&direct.x>0);
     sun.scatterFill=1.1f;check(!sun.valid());
     check(kFunctionalGLSLSource.find("volumeLightVisibility(atten,u.camera.w)")!=std::string::npos);
+    size_t extended=0;
+    for(float edge:{0.f,.5f,1.f})for(float bend:{0.f,1.f,2.f}){
+        plume.parts[0].plumeEdge=edge;plume.parts[0].bend=bend;plume.parts[0].warp=1;
+        for(unsigned tier=0;tier<=3;++tier){
+            check(compileGpuProgram(plume,1,tier,program)&&program.parts[0].sheet0.z==edge);
+            const auto bounds=program.parts[0].flags;
+            for(int y=-9;y<=9;y+=3)for(int z=-37;z<=37;++z)for(int x=-37;x<=37;++x){
+                const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+                const float value=plumeSupport(xx,yy,zz,2.1f,13,.78f,bend,1,1.3f,tier,2.5f,edge);
+                const float original=plumeSupport(xx,yy,zz,2.1f,13,.78f,bend,1,1.3f,tier,2.5f);
+                check(std::isfinite(value)&&value>=0&&value<=1.00001f);
+                if(value>0)check(std::abs(xx)<=bounds.y+1e-5f&&std::abs(zz)<=bounds.z+1e-5f);
+                if(!tier||edge==0)check(value==original);
+                if(value>0&&original==0)++extended;
+            }
+        }
+    }
+    check(extended>0);
+    plume.parts[0].plumeEdge=1.01f;check(!compileGpuProgram(plume,1,3,program));
 }
