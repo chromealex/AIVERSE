@@ -21,6 +21,7 @@
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
+#include "engine/platform/EnhancedInputProfileIO.h"
 #if defined(AIVERSE_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -60,6 +61,39 @@ namespace aiverse::studio {
 namespace fs = std::filesystem;
 
 namespace {
+fs::path previewInputProfilePath(){
+    // Editor-only user preferences, never a project/gameplay asset.
+    const auto root=platform::userDataDir();
+    if(root.empty())throw std::runtime_error("Studio input settings unavailable");
+    return fs::path(root)/"studio-preview-input.json";
+}
+bool loadPreviewInputProfile(StudioPreviewInput& input){
+    try{
+        const auto path=previewInputProfilePath();
+        std::error_code ec;
+        const bool exists=fs::exists(path,ec);
+        if(ec)return false;
+        if(!exists)return true;
+        const auto size=fs::file_size(path,ec);
+        if(ec||size>64*1024)return false;
+        StudioPreviewInput::Profile profile;
+        return platform::enhanced_config::loadProfileFile(path,profile)&&input.applyKeyboardProfile(profile);
+    }catch(const std::exception&){return false;}
+}
+Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){
+    Json result=Json::object(),bindings=Json::array();
+    const auto keys=input.keyboardBindings();
+    for(size_t i=0;i<keys.size();++i){
+        Json row=Json::object();
+        row.set("id",Json::number(int64_t(StudioPreviewInput::keyboardIds[i])));
+        row.set("label",Json::string(StudioPreviewInput::keyboardLabels[i]));
+        row.set("key",Json::string(std::string(1,char('A'+int(keys[i])-int(platform::Key::A)))));
+        bindings.push(std::move(row));
+    }
+    result.set("bindings",std::move(bindings));
+    result.set("invalidProfile",Json::fromBool(invalid));
+    return result;
+}
 void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
@@ -599,7 +633,11 @@ StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const Previ
     ensurePreviewRenderer();
     auto source=capturePreviewSnapshot(relativeMap);
     const auto id=onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
-    try{previewBindings_.emplace(id,PreviewBinding{owner,camera,relativeMap,std::move(source),{}, {}});}
+    try{
+        PreviewBinding binding{owner,camera,relativeMap,std::move(source),{}, {}};
+        if(!loadPreviewInputProfile(binding.input))platform_.log("Invalid Studio preview input profile; using defaults");
+        previewBindings_.emplace(id,std::move(binding));
+    }
     catch(...){onScene([&]{previewRenderer_->close(owner,id);});throw;}
     return id;
 }
@@ -4690,6 +4728,34 @@ bool StudioHost::handleHostMethod(const Json& req) {
         sendReply(reply);
         return true;
     };
+    if(method=="studio.previewInput.get")return answer([&]{
+        StudioPreviewInput input;
+        const bool valid=loadPreviewInputProfile(input);
+        return previewInputSettings(input,!valid);
+    });
+    if(method=="studio.previewInput.set")return answer([&]{
+        // Only the trusted shell reaches handleHostMethod; package views are
+        // admitted exclusively by handlePreviewBridge, never settings RPC.
+        StudioPreviewInput input;
+        const auto& keys=params["keys"];
+        if(!keys.isArray()||keys.size()!=StudioPreviewInput::keyboardIds.size())
+            throw std::invalid_argument("Expected all seven preview keys");
+        auto selected=StudioPreviewInput::keyboardDefaults;
+        for(size_t i=0;i<selected.size();++i){
+            const auto name=keys[i].str();
+            if(!keys[i].isString()||name.size()!=1||name[0]<'A'||name[0]>'Z')
+                throw std::invalid_argument("Preview keys must be A-Z");
+            selected[i]=platform::Key(int(platform::Key::A)+name[0]-'A');
+        }
+        const auto profile=StudioPreviewInput::keyboardProfile(selected);
+        if(!input.applyKeyboardProfile(profile))
+            throw std::invalid_argument("Preview keys must be distinct");
+        if(!platform::enhanced_config::saveProfileFile(previewInputProfilePath(),profile))
+            throw std::runtime_error("Could not save Studio preview input profile");
+        // Apply on new/reopened sessions only. Never reinterpret queued
+        // physical presses using new mappings in an existing session.
+        return previewInputSettings(input);
+    });
     if(method=="studio.previewPackage.openInstalled")return answer([&]{return openInstalledPreviewPackage(params);});
     if(method=="studio.animationRuntime")return answer([&]{
         auto& ws=session_->workspace();

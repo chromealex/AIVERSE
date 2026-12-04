@@ -2,6 +2,7 @@
 #include "StudioPreviewSessions.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
+#include "engine/platform/EnhancedInputConfig.h"
 #include <array>
 #include <vector>
 #include <optional>
@@ -13,6 +14,10 @@ class StudioPreviewInput {
 public:
     using Camera=StudioPreviewSessions::Camera;
     using Key=platform::Key;
+    using Profile=platform::enhanced_config::Profile;
+    static constexpr std::array<uint64_t,7> keyboardIds{101,102,103,104,105,106,107};
+    static constexpr std::array<const char*,7> keyboardLabels{"Forward","Backward","Left","Right","Up","Down","Focus"};
+    static constexpr std::array<Key,7> keyboardDefaults{Key::W,Key::S,Key::A,Key::D,Key::E,Key::Q,Key::F};
     struct Sample {
         unsigned buttons=0; // DOM mask: left=1, right=2, middle=4
         std::array<bool,static_cast<size_t>(Key::Count)> keys{};
@@ -27,40 +32,78 @@ public:
         def({"Zoom",ValueType::Axis1D});
         def({"Move",ValueType::Axis3D,{Modifier::normalize()}});
         InputContext common{"PreviewControls"};
-        common.bind("Left",{Device::MouseButton,0},{},{},false);
-        common.bind("Select",{Device::MouseButton,0},{},{Trigger::released()},false);
-        common.bind("PointerMotion",{Device::MouseAxis,0},{},{},false);
-        common.bind("PointerMotion",{Device::MouseAxis,1},{Modifier::swapXY()},{},false);
-        common.bind("Right",{Device::MouseButton,1},{},{},false);
-        common.bind("Middle",{Device::MouseButton,2},{},{},false);
-        for(auto k:{Key::LeftShift,Key::RightShift})common.bind("Shift",{Device::Keyboard,int(k)},{},{},false);
-        common.bind("Focus",{Device::Keyboard,int(Key::F)},{},{Trigger::pressed()});
-        common.bind("Zoom",{Device::MouseWheel,1});
-        common.bind("Move",{Device::Keyboard,int(Key::D)});
-        common.bind("Move",{Device::Keyboard,int(Key::A)},{Modifier::negate()});
-        common.bind("Move",{Device::Keyboard,int(Key::E)},{Modifier::swapXY()});
-        common.bind("Move",{Device::Keyboard,int(Key::Q)},{Modifier::negate(),Modifier::swapXY()});
+        common.bind("Left",{Device::MouseButton,0},{},{},false);common.mappings.back().id=1;
+        common.bind("Select",{Device::MouseButton,0},{},{Trigger::released()},false);common.mappings.back().id=2;
+        common.bind("PointerMotion",{Device::MouseAxis,0},{},{},false);common.mappings.back().id=3;
+        common.bind("PointerMotion",{Device::MouseAxis,1},{Modifier::swapXY()},{},false);common.mappings.back().id=4;
+        common.bind("Right",{Device::MouseButton,1},{},{},false);common.mappings.back().id=5;
+        common.bind("Middle",{Device::MouseButton,2},{},{},false);common.mappings.back().id=6;
+        for(auto k:{Key::LeftShift,Key::RightShift}){
+            common.bind("Shift",{Device::Keyboard,int(k)},{},{},false);
+            common.mappings.back().id=k==Key::LeftShift?7:8;
+        }
+        common.bind("Focus",{Device::Keyboard,int(Key::F)},{},{Trigger::pressed()});common.mappings.back().id=107;
+        common.bind("Zoom",{Device::MouseWheel,1});common.mappings.back().id=9;
+        common.bind("Move",{Device::Keyboard,int(Key::D)});common.mappings.back().id=104;
+        common.bind("Move",{Device::Keyboard,int(Key::A)},{Modifier::negate()});common.mappings.back().id=103;
+        common.bind("Move",{Device::Keyboard,int(Key::E)},{Modifier::swapXY()});common.mappings.back().id=105;
+        common.bind("Move",{Device::Keyboard,int(Key::Q)},{Modifier::negate(),Modifier::swapXY()});common.mappings.back().id=106;
         Modifier z;z.kind=ModifierKind::Swizzle;z.swizzle={1,2,0};
-        common.bind("Move",{Device::Keyboard,int(Key::W)},{z});
-        common.bind("Move",{Device::Keyboard,int(Key::S)},{Modifier::negate(),z});
+        common.bind("Move",{Device::Keyboard,int(Key::W)},{z});common.mappings.back().id=101;
+        common.bind("Move",{Device::Keyboard,int(Key::S)},{Modifier::negate(),z});common.mappings.back().id=102;
         install(std::move(common));
         for(bool ortho:{false,true}){
             InputContext ctx{ortho?"PreviewOrtho":"PreviewPerspective"};
-            auto axes=[&](const char* n,std::vector<Trigger> gates){
-                ctx.bind(n,{Device::MouseAxis,0},{},gates,false);
-                ctx.bind(n,{Device::MouseAxis,1},{Modifier::swapXY()},gates,false);
+            auto axes=[&](uint64_t id,const char* n,std::vector<Trigger> gates){
+                ctx.bind(n,{Device::MouseAxis,0},{},gates,false);ctx.mappings.back().id=id;
+                ctx.bind(n,{Device::MouseAxis,1},{Modifier::swapXY()},gates,false);ctx.mappings.back().id=id+1;
             };
-            axes("Pan",{Trigger::chord("Middle")});
+            axes(201,"Pan",{Trigger::chord("Middle")});
             std::vector<Trigger> left{Trigger::chord("Left"),Trigger::notChord("Middle")};
-            if(ortho)axes("Pan",left);
+            if(ortho)axes(203,"Pan",left);
             else{
-                auto pan=left;pan.push_back(Trigger::chord("Shift"));axes("Pan",pan);
-                left.push_back(Trigger::notChord("Shift"));axes("Orbit",left);
+                auto pan=left;pan.push_back(Trigger::chord("Shift"));axes(203,"Pan",pan);
+                left.push_back(Trigger::notChord("Shift"));axes(205,"Orbit",left);
             }
-            axes("Look",{Trigger::chord("Right"),Trigger::notChord("Left"),Trigger::notChord("Middle")});
+            axes(207,"Look",{Trigger::chord("Right"),Trigger::notChord("Left"),Trigger::notChord("Middle")});
             install(std::move(ctx));
         }
         flow_.activateContext("PreviewControls");
+    }
+    // Only letter-key bindings are exposed until additional device adapters
+    // are supported. Stable IDs are persisted in the canonical InputFlow profile.
+    std::array<Key,7> keyboardBindings()const{
+        auto keys=keyboardDefaults;
+        const auto* context=flow_.context("PreviewControls");
+        for(const auto& m:context->mappings)
+            for(size_t i=0;i<keyboardIds.size();++i)
+                if(m.id==keyboardIds[i])keys[i]=Key(m.control.code);
+        return keys;
+    }
+    static Profile keyboardProfile(const std::array<Key,7>& keys){
+        Profile p;
+        for(size_t i=0;i<keys.size();++i)
+            if(keys[i]!=keyboardDefaults[i])p.rebindings.push_back({"PreviewControls",keyboardIds[i],{pi::Device::Keyboard,int(keys[i]),0}});
+        return p;
+    }
+    bool applyKeyboardProfile(const Profile& profile){
+        using namespace pi;
+        auto keys=keyboardDefaults;
+        std::set<uint64_t> seen;
+        for(const auto& r:profile.rebindings){
+            const auto at=std::find(keyboardIds.begin(),keyboardIds.end(),r.mappingId);
+            if(r.context!="PreviewControls"||at==keyboardIds.end()||!seen.insert(r.mappingId).second||
+               r.control.device!=Device::Keyboard||r.control.deviceIndex!=0||
+               r.control.code<int(Key::A)||r.control.code>int(Key::Z))return false;
+            keys[size_t(at-keyboardIds.begin())]=Key(r.control.code);
+        }
+        std::set<Key> unique;
+        for(auto key:keys)if(!unique.insert(key).second)return false;
+        // Apply against defaults, not the previous profile; removed overrides
+        // restore their default keys. Validate/commit as a complete transaction.
+        InputFlow staged=StudioPreviewInput{}.flow_;
+        if(!platform::enhanced_config::applyProfile(staged,profile))return false;
+        flow_=std::move(staged);cancel();return true;
     }
     void cancelSelection(){selectArmed_=false;}
     void cancel(){flow_.cancelAll();pointerHeld_=false;cancelSelection();travel_=0;}

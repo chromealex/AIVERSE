@@ -46,5 +46,24 @@ int main(){
     AIVERSE_TEST_CHECK(!click.apply(c,{shift,release}).pickSample);
     auto wheel=release;wheel.wheel=100;
     AIVERSE_TEST_CHECK(!click.apply(c,{press,release,wheel}).pickSample);
+    I rebound,unmodified;
+    auto keys=I::keyboardDefaults;
+    keys[0]=I::Key::I;keys[6]=I::Key::G;
+    const auto profile=I::keyboardProfile(keys);
+    AIVERSE_TEST_CHECK(rebound.applyKeyboardProfile(profile));
+    AIVERSE_TEST_CHECK(rebound.keyboardBindings()==keys);
+    I::Sample keyboard;keyboard.seconds=.1;keyboard.keys[size_t(I::Key::I)]=true;
+    AIVERSE_TEST_CHECK(rebound.apply(c,{keyboard}).camera.z<c.z);
+    AIVERSE_TEST_CHECK(unmodified.apply(c,{keyboard}).camera==c);
+    keyboard={};keyboard.keys[size_t(I::Key::G)]=true;
+    AIVERSE_TEST_CHECK(rebound.apply(c,{keyboard}).focus);
+    AIVERSE_TEST_CHECK(!unmodified.apply(c,{keyboard}).focus);
+    keys[0]=keys[1];
+    AIVERSE_TEST_CHECK(!rebound.applyKeyboardProfile(I::keyboardProfile(keys)));
+    AIVERSE_TEST_CHECK(rebound.keyboardBindings()[0]==I::Key::I);
+    auto invalid=profile;invalid.rebindings.push_back({"PreviewControls",1,{pi::Device::Keyboard,int(I::Key::X),0}});
+    AIVERSE_TEST_CHECK(!rebound.applyKeyboardProfile(invalid));
+    AIVERSE_TEST_CHECK(rebound.applyKeyboardProfile({}));
+    AIVERSE_TEST_CHECK(rebound.keyboardBindings()==I::keyboardDefaults);
     std::cout<<"Preview InputFlow PASS\n";
 }

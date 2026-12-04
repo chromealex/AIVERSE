@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3t native InputFlow Select and physical frame candidate migration complete in React and Hospital source; native compilation and GPU acceptance outstanding.",
+      "note": "Stage 3u local preview keyboard profile and trusted Studio Input panel authored; native/web acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -183,7 +183,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md"
       ]
     },
     "documentation": {
@@ -295,7 +296,10 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
+    "apps/studio-web/src/panels/PreviewInputSettings.tsx",
+    "apps/studio-web/src/panels/ProjectToolPanels.tsx"
   ],
   "traits": {
     "editable": false,
