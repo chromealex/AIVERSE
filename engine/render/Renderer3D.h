@@ -36,6 +36,9 @@
 #include "MacroScreenDemand.h"
 #include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupOpaqueCapture.h"
+#endif
 #include "MacroSurfaceRayRasterBudget.h"
 #include "MacroTemporalReceivers.h"
 #include "MacroFocus.h"
@@ -479,6 +482,10 @@ struct ModelDraw {
     // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
     // Does not enable ordinary motion, static packet or persistent GPU scene caches.
     uint64_t macroReceiverPersistentId = 0;
+#if !defined(NDEBUG)
+    // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
+    std::optional<std::uint64_t> markupEntity{};
+#endif
 };
 
 enum DrawFlags : uint32_t {
@@ -1987,6 +1994,16 @@ public:
     const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macroGranularDetailDraws_;}
     uint64_t macroSlabDraws()const noexcept{return macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
+#if !defined(NDEBUG)
+    // One primary-view request, after beginScene and before render. World
+    // identity is supplied by the host; local session epoch qualifies it.
+    void requestMarkupOpaqueCapture(std::uint64_t epoch,std::uint64_t world,int w,int h) {
+        markupOpaqueRequest_={epoch,world,w,h};markupOpaqueResult_.reset();
+    }
+    markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() {
+        return std::exchange(markupOpaqueResult_,{});
+    }
+#endif
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
     uint32_t drawCalls() const { return drawCalls_; }
@@ -2398,6 +2415,9 @@ private:
         // real renderer-selected mesh and source primitive ordinals.
         uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0;
         uint64_t drawInvocation=0;
+#if !defined(NDEBUG)
+        std::optional<std::uint64_t> markupEntity{};
+#endif
         uint32_t vertexOverrideCount=0;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
@@ -3113,6 +3133,15 @@ private:
     bool modelSubmissionMainEncoded_=false;
     macro::ScreenDemandCollector macroTileDemandCollector_;
     macro::SelectedOpaqueCommands macroSelectedCommands_;
+#if !defined(NDEBUG)
+    struct MarkupOpaqueRequest {
+        std::uint64_t epoch=0,world=0;
+        int width=0,height=0;
+    } markupOpaqueRequest_;
+    markup::OpaqueMetadataReadback::Ptr markupOpaqueResult_;
+    void captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h);
+    bool bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& command,std::uint32_t token);
+#endif
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
