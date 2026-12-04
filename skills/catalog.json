@@ -380,7 +380,7 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "FSM transitions and utility selection",
+      "summary": "FSM transitions, utility selection, bounded GOAP and HTN planning, reactive behavior trees",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
