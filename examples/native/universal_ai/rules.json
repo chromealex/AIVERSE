@@ -1,0 +1,270 @@
+{
+  "victory": {
+    "mode": "survive",
+    "seconds": 300
+  },
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "ai": {
+    "controller": "scripted"
+  },
+  "nativeModules": [
+    {
+      "id": "ai_waypoints",
+      "config": {
+        "planning": {
+          "schema": 1,
+          "tickCredits": 128,
+          "desiredPeriod": 1,
+          "sharedBudget": {
+            "planning": 128,
+            "environment": 0,
+            "influence": 0,
+            "director": 0,
+            "learned": 0,
+            "social": 0,
+            "negotiation": 0
+          },
+          "definitions": [
+            {
+              "id": 1,
+              "kind": "goap",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ]
+            },
+            {
+              "id": 2,
+              "kind": "htn",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ],
+              "root": 100,
+              "methods": [
+                {
+                  "id": 1,
+                  "task": 100,
+                  "requires": {
+                    "yes": "3"
+                  },
+                  "subtasks": []
+                },
+                {
+                  "id": 2,
+                  "task": 100,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "subtasks": [
+                    2
+                  ]
+                },
+                {
+                  "id": 3,
+                  "task": 100,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "subtasks": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "kind": "tree",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ],
+              "nodes": [
+                {
+                  "kind": "selector",
+                  "children": [
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "kind": "condition",
+                  "condition": {
+                    "yes": "3"
+                  }
+                },
+                {
+                  "kind": "intent",
+                  "action": 2
+                },
+                {
+                  "kind": "intent",
+                  "action": 1
+                }
+              ]
+            }
+          ]
+        },
+        "actors": [
+          {
+            "placedIndex": 1,
+            "owner": 2,
+            "definition": 1,
+            "points": [
+              [
+                15,
+                5
+              ],
+              [
+                30,
+                5
+              ]
+            ]
+          },
+          {
+            "placedIndex": 2,
+            "owner": 2,
+            "definition": 2,
+            "points": [
+              [
+                15,
+                11
+              ],
+              [
+                30,
+                11
+              ]
+            ]
+          },
+          {
+            "placedIndex": 3,
+            "owner": 2,
+            "definition": 3,
+            "points": [
+              [
+                15,
+                17
+              ],
+              [
+                30,
+                17
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "types": {
+    "observer": {
+      "name": "Observer",
+      "health": {
+        "max": 1000
+      },
+      "view": {
+        "shape": "tower",
+        "scale": 0.5
+      }
+    },
+    "goap_agent": {
+      "name": "GOAP agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "htn_agent": {
+      "name": "HTN agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "tree_agent": {
+      "name": "Behavior Tree agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    }
+  }
+}
