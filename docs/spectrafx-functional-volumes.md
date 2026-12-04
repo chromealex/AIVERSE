@@ -258,3 +258,30 @@ updated, not executed. No visual acceptance or main merge.
 Next: coherent connected turbulent plume, localized emissive contrast,
 thin-front sampling convergence, native GPU validation, asset/graph/scene
 integration and mobile performance measurement.
+
+## Stage 3F — connected analytic plumes and thermal root fade (partial)
+
+Generic PartShape::Plume provides a continuous expanding column with a bounded
+advected centreline, nonzero density backbone and multiscale erosion. Existing
+taper, bend, warp and rise parameters are reused; the bound is 1+bend in
+normalized horizontal coordinates. Optional rootFade attenuates only thermal
+emission near the local root; authored RGB emission, density, temperature and
+masks are unchanged. Default zero preserves the old optical behaviour.
+The GPU sampler uses optical.y (previously unused in rendering) for rootFade;
+CPU Part::temperature remains intact. Part stride remains 128 bytes.
+The new preset has 4 compact roots, 12 sheets, 2 hot plumes and 2 smoke
+plumes, one ground mask. No new texture, grid, history or separate renderer.
+The existing gas simulation and hybrid source path are preserved.
+
+Local exact branch blobs verified for optics, Field, sheet, lighting, preset
+and preview. Compiled with g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror
+against the previous minimal math/volume-helper subset; independent probe
+built -O2 -Wall -Wextra -Werror. 3000564 samples across 3 bends, 3 warp strengths
+and 4 tiers; 130140 occupied. Finite support, bounds, thermal root attenuation
+without changes in density or temperature, invalid edit atomicity, preset and
+ground mask PASS. Native C++ fixture expanded but not run. Two 160x200 stills,
+eight 112x140 frames at t=1.7+i*.105, yaw .3, side yaw 1.65; actual CPU
+Field::march, fixed prior camera/exposure. Not native GPU or hybrid grid output.
+Visual quality remains stylized; smoke shading and reaction-front coherence
+still need improvement. Full native CMake/CTest, MSL/GLSL compile, GPU
+execution, Studio, GLES and A05s measurement NOT RUN. No merge or publication.
