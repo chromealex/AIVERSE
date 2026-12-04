@@ -4231,7 +4231,7 @@ Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
 
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
-| `ambientOcclusion` | Medium+ | AO buffer at size/2 (directions x steps per `aoPlan`), 9-tap depth-aware upsample + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
+| `ambientOcclusion` | Medium+ | AO buffer at size/2 (directions x steps per `aoPlan`), 4x4 depth-aware reconstruction at matched texel centers + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
 | `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in equal screen steps with per-pixel/per-frame jitter + crossing bisection (2026-11-29, see below); surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cone `roughness` |
 | `lensFlare` | Medium+ | bright pass, ghosts + halo, blur at size/4 (High: /2) | composite adds it before tone mapping; `dirt` multiplies flare **and bloom** by a dirt texture (`dirtTexture`, PNG) or procedural smudges |
 | `smaa` | Medium+ | edges, weights, blend after the composite (display-referred) | SMAA 1x (luma edges, orthogonal search, corner rounding; no diagonals), lookup textures `third_party/smaa` (MIT); replaces FXAA when both are listed |

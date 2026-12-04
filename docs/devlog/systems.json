@@ -1647,6 +1647,9 @@
           "titleEn": "Discover native sky when authoring a map"
         },
         {
+          "id": "prisma-ao-resolve", "status": "in-progress", "title": "Равномерное затенение у стыков поверхностей", "titleEn": "Depth-aligned ambient occlusion reconstruction", "date": "2026-12-04"
+        },
+        {
           "id": "prisma-local-fog-project",
           "status": "in-progress",
           "date": "2026-12-04",
