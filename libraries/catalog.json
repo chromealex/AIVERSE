@@ -125,18 +125,23 @@
     },
     {
       "id": "behavior",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "FSM transitions and utility selection",
-      "notes": "Persist current state explicitly. Definitions are immutable. Utility ties choose smaller ID. BT/GOAP remain planned.",
+      "summary": "FSM transitions, utility selection, bounded GOAP and HTN planning, reactive behavior trees",
+      "notes": "Persist current state explicitly. Definitions are immutable. Utility ties choose smaller ID. GOAP, HTN and reactive BT pure policies have focused Linux GCC/Clang and sanitizer checks. Optional persistent GOAP ECS adapter is not yet integration-verified. Remaining universal AI block is in progress.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
       "linkDependencies": [],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "libraries/include/aiverselib/BehaviorPlanning.h",
+        "libraries/include/aiverselib/BehaviorHtn.h",
+        "libraries/include/aiverselib/BehaviorEcs.h"
+      ]
     },
     {
       "id": "tasks",
