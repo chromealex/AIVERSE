@@ -7,6 +7,7 @@
 #include <aiverselib/BehaviorLivingWorldEcs.h>
 #include <aiverselib/BehaviorPredictionEcs.h>
 #include <aiverselib/BehaviorDialogueEcs.h>
+#include <aiverselib/BehaviorEmergentStoryEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -140,6 +141,21 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             row.set("choice",exact(c->result.choice));row.set("score",exact(c->result.score));
         }
         out.set("dialogue",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiEmergentStoryComponent>(e)){
+        present=true;Json row=Json::object();row.set("valid",flag(validAiEmergentStory(*c)));
+        row.set("sampled",flag(c->sampled));row.set("status",number(static_cast<std::uint8_t>(c->proposal.status)));
+        row.set("work",number(c->proposal.work));row.set("storedEvents",number(c->history.events.size()));
+        row.set("attemptedRules",number(c->history.attempts.size()));row.set("lastEvent",exact(c->history.lastEvent));
+        row.set("historyRevision",exact(c->history.revision));
+        if(c->sampled)stamp(row,c->tick);
+        row.set("revisionMatches",flag(participant&&participant->revision==c->observedRevision&&c->historyRevision==c->history.revision));
+        if(validAiEmergentStory(*c)&&c->proposal.status==AiStoryStatus::Chosen){
+            row.set("rule",number(c->proposal.rule));row.set("event",exact(c->proposal.event));
+            row.set("targetKind",number(static_cast<std::uint8_t>(c->proposal.target)));
+            row.set("targetId",exact(c->proposal.targetId));row.set("score",exact(c->proposal.score));
+        }
+        out.set("emergentStory",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

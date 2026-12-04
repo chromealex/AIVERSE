@@ -26,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 1 bounded verified-event history, ordered causal trigger matching, relationship/memory scoring, replay/cooldown attempt ledger, shared command admission and existing owner start-command adapters implemented at source level.",
       "evidence": []
     },
     "architecture": {
@@ -46,22 +46,22 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing ai_graph operations accept optional Story cap; no dedicated rule or live quest/scene operation added.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing AI runtime settings expose optional Story cap and Runtime Inspector shows opportunity status; contextual rule authoring editor pending.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Read-only event count, attempted-rule count, selected rule/anchor and scene/quest target ID, score, work and freshness.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "ai.story.opportunity v1 with cursor/history/proposal and shared budget v5 with v1–v4 migration decoders; acceptance deferred.",
       "evidence": []
     },
     "graphs": {
@@ -71,7 +71,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Worst-case scan preflight is conservative; large event/rule sets may exceed maximum Story cap. Owner projection costs excluded; no benchmark.",
       "evidence": []
     },
     "platforms": {
@@ -81,7 +81,7 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Optional owner composition adapter consumes existing NarrativeScenes/QuestJournal APIs; no duplicate runtime.",
       "evidence": []
     },
     "headless": {
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
       "evidence": []
     },
     "handoff": {
