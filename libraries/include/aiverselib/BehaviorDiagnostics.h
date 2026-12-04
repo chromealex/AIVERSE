@@ -11,6 +11,7 @@
 #include <aiverselib/BehaviorIntelligenceEcs.h>
 #include <aiverselib/BehaviorOrganizationEcs.h>
 #include <aiverselib/BehaviorCultureEcs.h>
+#include <aiverselib/BehaviorCounterfactualEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -238,6 +239,38 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             item.set("adopted",flag(n.adopted));prefs.push(std::move(item));
         }
         row.set("preferences",std::move(prefs));out.set("culturalLearner",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiCounterfactualComponent>(e)){
+        present=true;Json row=Json::object();const auto& s=c->state;
+        row.set("valid",flag(validAiCounterfactual(*c)));row.set("revision",exact(s.revision));
+        row.set("historySize",number(s.history.size()));row.set("capacity",number(s.config.capacity));
+        row.set("pending",flag(s.pending.has_value()));row.set("sampled",flag(c->sampled));
+        if(c->sampled)stamp(row,c->tick);
+        row.set("revisionMatches",flag(participant&&participant->revision==c->observedRevision&&c->historyRevision==s.revision));
+        row.set("context",exact(c->context));row.set("model",exact(c->model));
+        const auto rank=[&](const AiForecastRank& r){
+            Json item=Json::object();item.set("action",number(r.action));item.set("expectedMilli",exact(r.expectedMilli));
+            item.set("riskAdjustedMilli",exact(r.riskAdjustedMilli));item.set("worstUtility",exact(r.worstUtility));
+            item.set("downsidePermille",number(r.downsidePermille));return item;
+        };
+        auto summaries=Json::array(),history=Json::array();
+        if(validAiCounterfactual(*c)){
+            for(const auto& a:c->summaries){
+                Json item=Json::object();item.set("action",number(a.action));item.set("samples",number(a.samples));
+                item.set("comparisons",number(a.comparisons));item.set("meanActualMilli",exact(a.meanActualMilli));
+                item.set("meanForecastErrorMilli",exact(a.meanForecastErrorMilli));item.set("meanAbsForecastErrorMilli",exact(a.meanAbsForecastErrorMilli));
+                item.set("meanModeledRiskRegretMilli",exact(a.meanModeledRiskRegretMilli));summaries.push(std::move(item));
+            }
+            for(const auto& a:s.history){
+                const auto& d=a.decision;Json item=Json::object();item.set("receipt",exact(d.receipt));
+                item.set("decisionTick",number(d.tick));item.set("outcomeTick",number(a.tick));
+                item.set("context",exact(d.context));item.set("model",exact(d.model));
+                item.set("chosen",rank(d.chosen));if(d.alternative.action)item.set("alternative",rank(d.alternative));
+                item.set("actualMilli",exact(a.actualMilli));history.push(std::move(item));
+            }
+            if(s.pending){row.set("pendingReceipt",exact(s.pending->receipt));row.set("pendingAction",number(s.pending->chosen.action));}
+        }
+        row.set("summaries",std::move(summaries));row.set("history",std::move(history));out.set("counterfactual",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization&&!culture&&!culturalLearner)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner),counterfactual=object(data.counterfactual);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization&&!culture&&!culturalLearner&&!counterfactual)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -82,6 +82,17 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
   </details>}
   {culturalLearner&&<details open><summary>Learned cultural preferences · generation {text(culturalLearner.generation)}</summary>
    {rows(culturalLearner.preferences).map((n,i)=><div key={i}>Norm {text(n.id)} · {text(n.strength)} / 1000 · {n.adopted===true?'Adopted':'Not adopted'}</div>)}
+  </details>}
+  {counterfactual&&<details open><summary>Counterfactual · {text(counterfactual.historySize)} / {text(counterfactual.capacity)} outcomes</summary>
+   <StudioAlert>Alternative scores are historical model estimates, not observed outcomes or guaranteed causal improvements. {counterfactual.lastCompletedTick===true&&counterfactual.revisionMatches===true?'Last completed tick.':'Historical or unsampled analysis.'}</StudioAlert>
+   <dl className="studio-runtime__fields">{['revision','pending','pendingReceipt','pendingAction','context','model','tick'].map(k=><div key={k}><dt>{k}</dt><dd>{text(counterfactual[k])}</dd></div>)}</dl>
+   {rows(counterfactual.summaries).map((a,i)=><details key={i}><summary>Action {text(a.action)} · {text(a.samples)} observed outcomes</summary>
+    <dl className="studio-runtime__fields">{['comparisons','meanActualMilli','meanForecastErrorMilli','meanAbsForecastErrorMilli','meanModeledRiskRegretMilli'].map(k=><div key={k}><dt>{k}</dt><dd>{text(a[k])}</dd></div>)}</dl>
+   </details>)}
+   {rows(counterfactual.history).map((a,i)=><details key={i}><summary>Receipt {text(a.receipt)} · actual utility {text(a.actualMilli)}</summary>
+    <dl className="studio-runtime__fields">{['decisionTick','outcomeTick','context','model','actualMilli'].map(k=><div key={k}><dt>{k}</dt><dd>{text(a[k])}</dd></div>)}</dl>
+    {['chosen','alternative'].map(key=>{const b=object(a[key]);return b?<dl key={key} className="studio-runtime__fields"><div><dt>{key}</dt><dd>Action {text(b.action)}</dd></div>{['expectedMilli','riskAdjustedMilli','worstUtility','downsidePermille'].map(k=><div key={k}><dt>{k}</dt><dd>{text(b[k])}</dd></div>)}</dl>:null;})}
+   </details>)}
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;
