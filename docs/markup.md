@@ -14,6 +14,24 @@ Entering MARKUP requests the existing authoritative pause before the frame captu
 
 The primary button "Copy for agent" prepares portable plain text with the developer's comment, frame epoch/serial/resolution, matching tick and Git SHA if available, numbered normalized region bounds and arrow direction. Missing fields are explicit. `agentClipboardText` validates the annotation and matching capture context; it does not fabricate ECS or camera data. The adapter must preview/redact private information before calling existing `platform::setClipboardText` on an explicit user action. Verify OS clipboard support (Linux currently has a process-local fallback in PlatformCommon). The annotated PNG is a separate Copy image / Save image operation; where supported offer a combined clipboard representation, but do not assume the receiving chat accepts both representations. Never report a successful copy without host confirmation where available. Keep a selectable text fallback for unsupported clipboard hosts. Copy does not dispatch an agent, upload a screenshot, or resume the game. Later extend the payload with matching ECS, camera, scene and diagnostics evidence. No embedded base64 image in the text.
 
+## Stage 2A: standalone packaged Debug client
+
+The regular `AiverseGame` entry point now installs `MarkupDebugHost` only when NDEBUG is absent. The native packager already accepts `--config Debug` and `--config Release`; no Studio process, editor connection, GitHub token or network dependency is required to use the local annotation UI.
+
+- Desktop F9 enters/exits MARKUP. Touch devices display a small MARKUP activation button over the native game viewport; Escape or Close / resume exits. Normal Release configuration compiles out these callbacks and the adapter.
+- Local pause uses existing GameClient::setHostPaused and hostCanControl. Hosted/network/city authority without local control is rejected. Capture is requested after an ordinary paused game frame; unsupported tagged readback, excessive dimensions (4096 per side), or timeout exits without accepting a fake frame. Screenshot test harnesses are excluded from activation.
+- The captured RGBA8 image is uploaded once to an owned GPU texture and presented with the existing ImGui RHI layer. The game loop is not invoked while annotating; input routes to the overlay, and image coordinates exclude letterboxing. Pen/rectangle/ellipse/arrow, undo, comment, and text clipboard requests use the shared model. Existing pause is preserved. No repeated GPU readback while drawing.
+- Clipboard copies the text only in this stage. Native image clipboard, annotated PNG attachment, scene/entity/camera metadata, build SHA injection, cross-host integration, capture-slot arbitration and Studio bridge are still pending. Linux clipboard may be process-local. Device retirement requires the existing pre-render resource-idle barrier; failed retirement retains the texture and blocks another capture until retirement succeeds.
+- Actor, voxel, scene-only and hosted Studio entry points are not yet connected. The adapter is generic and is intended to be reused, with thin authority/frame adapters for those existing hosts; do not introduce genre-specific copies.
+
+Package a local test project using the existing packager (replace target with the desired supported platform):
+
+```sh
+aiversebuild --target macos --project "$PROJECT_ROOT" --config Debug
+```
+
+Open the actual packaged application, enter a local game, press F9, draw, type, copy, paste into a chat, then close; confirm the simulation tick does not advance in MARKUP and prior pause is restored. Repeat with a packaged Release and verify absence of the tool. Android/iOS touch activation and actual clipboard require device acceptance. These steps have NOT been run at this stage.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
