@@ -380,11 +380,13 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "FSM transitions, utility selection, bounded GOAP and HTN planning, reactive behavior trees",
+      "summary": "FSM and utility selection, bounded GOAP/HTN/BT, shared blackboards, smart object slots, EQS and influence ranking",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
-      "dependencies": [],
+      "dependencies": [
+        "aiverse-reservations"
+      ],
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "libraries/include/aiverselib/Behavior.h",
