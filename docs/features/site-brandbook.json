@@ -3,33 +3,17 @@
   "id": "site-brandbook",
   "owner": "build",
   "changed_paths": [
-    "docs/agent-handoffs/site-brandbook-initial.md",
-    "docs/agents/feature-policy.json",
+    "AGENTS.md",
+    "docs/agent-handoffs/site-brandbook-plugins.md",
     "docs/devlog/systems.json",
-    "docs/evidence/site-brandbook-20261203.json",
-    "docs/evidence/site-brandbook-20261203.log.txt",
-    "docs/evidence/site-brandbook-film-20261203.json",
-    "docs/evidence/site-brandbook-film-20261203.log.txt",
-    "docs/evidence/site-brandbook-museum-20261203.json",
-    "docs/evidence/site-brandbook-museum-20261203.log.txt",
-    "docs/evidence/site-brandbook/en1440home.png",
-    "docs/evidence/site-brandbook/ru1440brand.png",
-    "docs/evidence/site-brandbook/ru390brand.png",
+    "docs/evidence/site-brandbook-plugins-20261204.json",
+    "docs/evidence/site-brandbook-plugins-20261204.log.txt",
     "docs/features/site-brandbook.json",
-    "site/_brand.html",
-    "site/_layout.html",
+    "docs/packages.md",
+    "docs/plugins.md",
     "site/brand/AIVERSE-EN.pdf",
     "site/brand/AIVERSE-RU.pdf",
     "site/brand/AIVERSE.zip",
-    "site/brand/wordmark-light.svg",
-    "site/brand/wordmark.svg",
-    "site/de/devlog.html",
-    "site/de/index.html",
-    "site/devlog.html",
-    "site/es/devlog.html",
-    "site/es/index.html",
-    "site/fr/devlog.html",
-    "site/fr/index.html",
     "site/i18n/de.json",
     "site/i18n/en.json",
     "site/i18n/es.json",
@@ -39,20 +23,8 @@
     "site/i18n/pt-BR.json",
     "site/i18n/ru.json",
     "site/i18n/zh-CN.json",
-    "site/index.html",
-    "site/ja/devlog.html",
-    "site/ja/index.html",
-    "site/ko/devlog.html",
-    "site/ko/index.html",
-    "site/pt-BR/devlog.html",
-    "site/pt-BR/index.html",
-    "site/ru/devlog.html",
-    "site/ru/index.html",
-    "site/style.css",
-    "site/zh-CN/devlog.html",
-    "site/zh-CN/index.html",
-    "tests/site_brandbook.py",
-    "tools/site/build.py"
+    "skills/workflow/aiverse-packages/SKILL.md",
+    "tests/site_brandbook.py"
   ],
   "traits": {
     "editable": false,
@@ -63,10 +35,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Shared wordmark, localized downloads and original mark on every site layout.",
+      "note": "Plugin logo variants in both guides, editable assets and localized download copy.",
       "evidence": [
-        "site/_brand.html",
-        "site/_layout.html"
+        "site/brand/AIVERSE.zip",
+        "site/i18n/ru.json"
       ]
     },
     "architecture": {
@@ -82,9 +54,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_applicable",
-      "note": "No new agent workflow.",
-      "evidence": []
+      "status": "pass",
+      "note": "Package authoring and root instructions route plugin authors to the brand guide.",
+      "evidence": [
+        "skills/workflow/aiverse-packages/SKILL.md",
+        "AGENTS.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -113,24 +88,23 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Each SVG is under 1 KB. The ZIP and guides load only on request.",
+      "note": "The 709 KiB ZIP and two PDFs are only downloaded on request.",
       "evidence": [
-        "site/brand/wordmark.svg",
         "site/_brand.html"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Chrome on macOS at 320–1440 CSS px. No native targets changed.",
+      "note": "Static downloads tested across nine locales on Mac. PDF pages rendered with Poppler.",
       "evidence": [
-        "docs/evidence/site-brandbook/ru390brand.png"
+        "docs/agent-handoffs/site-brandbook-plugins.md"
       ]
     },
     "dependencies": {
       "status": "pass",
-      "note": "Uses existing static site renderer and browser downloads, no new runtime packages.",
+      "note": "Unbounded with OFL is bundled in the archive. No runtime dependency.",
       "evidence": [
-        "tools/site/build.py"
+        "docs/agent-handoffs/site-brandbook-plugins.md"
       ]
     },
     "headless": {
@@ -140,40 +114,41 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Rendered examples show both logo and symbol.",
+      "note": "Six SVGs with editable names for light and dark backgrounds.",
       "evidence": [
-        "docs/evidence/site-brandbook/ru1440brand.png"
+        "site/brand/AIVERSE.zip"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Verified downloads, navigation and archive across nine locales.",
+      "note": "Locale and archive checks include plugin templates.",
       "evidence": [
-        "docs/evidence/site-brandbook-film-20261203.json",
+        "docs/evidence/site-brandbook-plugins-20261204.json",
         "tests/site_brandbook.py"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Build and browser evidence and integration steps.",
+      "note": "Implementation SHA, authoring paths and verified tests.",
       "evidence": [
-        "docs/agent-handoffs/site-brandbook-initial.md"
+        "docs/agent-handoffs/site-brandbook-plugins.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Plugin layouts and editable SVG examples pending PDF and archive review.",
+      "status": "pass",
+      "note": "Pages 6 and 7 in both languages include scale, spacing, templates and standalone plugin branding.",
       "evidence": [
+        "site/brand/AIVERSE-EN.pdf",
         "site/brand/AIVERSE-RU.pdf",
-        "site/brand/AIVERSE-EN.pdf"
+        "docs/plugins.md"
       ]
     },
     "publishing": {
       "status": "pass",
-      "note": "Built and verified localized static pages with pinned museum. Screenshots show actual local pages before deployment.",
+      "note": "729 pages generated and verified with pinned demos.",
       "evidence": [
-        "docs/evidence/site-brandbook/en1440home.png",
-        "docs/evidence/site-brandbook/ru1440brand.png"
+        "docs/evidence/site-brandbook-plugins-20261204.json",
+        "docs/agent-handoffs/site-brandbook-plugins.md"
       ]
     }
   },
@@ -184,6 +159,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-brandbook-film-20261203.json"
+    "docs/evidence/site-brandbook-plugins-20261204.json"
   ]
 }

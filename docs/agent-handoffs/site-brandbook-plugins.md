@@ -1,3 +1,7 @@
 # Plugin branding • 2026-12-04
 
 feature/aiv20261204_plugin_brand from fa999ee7c. Extend existing site-brandbook downloads. Review RU and EN PDFs, editable SVGs and ZIP on the generated site in all locales. No engine or logo geometry changes. Checks pending.
+
+Implementation fe5819d92d891d2715b11ecbdbd5171633fa7001, plan 2ed78493737f24ea037b9e558429d79333e3bf7c. AGENTS.md, docs/plugins.md, docs/packages.md and skills/workflow/aiverse-packages/SKILL.md route plugin authors to site/brand/AIVERSE-{EN,RU}.pdf pp. 6–7 and AIVERSE.zip. Six SVGs use Orbit as editable placeholder. Original variable Unbounded font and OFL.txt from https://github.com/google/fonts/tree/main/ofl/unbounded are under Plugins/Font. No new runtime dependencies or engine changes.
+
+Poppler review of both seven-page PDFs and pypdf page/text checks passed. tools/skills/catalog.py check validated 310 skills. tools/site/build.py check: 123 entries, no errors. Initial build from Pages alone rejected lift-cabin/index.html. Publication normalizes middle dots. Supplied raw hash-matching HTML from demos for eight affected slugs and verified the remaining assets against site/manifest.json. Build --demo-root /Volumes/KINGSTON/AIVERSE-builds/aiv20261203-brandbook/plugin/demos: nine locales, 729 pages, 268 media. tests/site_brandbook.py validated all seven downloads per locale and the archive contents. Next Mac quick on squash and Pages publication using the same verified demo root.
