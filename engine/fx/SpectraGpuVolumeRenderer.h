@@ -5,6 +5,7 @@
 #include "SpectraVolumeRenderShaders.h"
 #include "SpectraFunctionalGpuData.h"
 #include "SpectraFunctionalScreenQuality.h"
+#include "SpectraFunctionalScopeQuality.h"
 #include <cstring>
 #include "engine/render/Renderer3D.h"
 #include <array>
@@ -27,10 +28,12 @@ struct RenderSettings {
     functional::ScreenQualityPolicy screenQuality{};
     // Optional caller-owned state, unique to this effect/view pair.
     functional::ScreenQualityState* screenQualityState=nullptr;
+    functional::TimingQualityPolicy timingQuality{};
+    uint64_t timingQualityKey=0; // stable, unique effect/view key; zero disables tracking
     bool valid()const{
         if(!steps||steps>128||shadowSteps>8||pointLights.size()>4||
            !between(maxDistance,.01f,1e5f)||!between(ambient,0,10)||
-           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8||!screenQuality.valid())return false;
+           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8||!screenQuality.valid()||!timingQuality.valid())return false;
         for(const auto& light:pointLights)if(!light.valid())return false;
         return true;
     }
@@ -56,8 +59,11 @@ public:
     uint64_t functionalUploads()const{return functionalUploads_;}
     uint64_t functionalBusyRejects()const{return functionalBusyRejects_;}
     uint64_t dispatches()const{return dispatches_;}
+    const functional::TimingQualityStats* timingQualityStats(uint64_t key)const{return timingClient_.stats(key);}
+    void releaseTimingQuality(uint64_t key){if(device_)timingClient_.release(*device_,key);}
     void shutdown(){
         if(device_){
+            timingClient_.reset(*device_);
             retireTarget();
             retireFunctionalSlots();
             if(compute_.valid())device_->destroyCompute(compute_);
@@ -113,6 +119,7 @@ private:
            sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
             return fail("Functional volume requires matching separate HDR scene and depth textures");
         RenderSettings effective=settings;
+        float selectedLevel=float(detail);
         functional::ScreenQualityDecision quality{};
         if(settings.screenQuality.enabled&&(program.count||gas)){
             auto lo=program.lo,hi=program.hi;
@@ -129,10 +136,18 @@ private:
             const auto prior=settings.screenQualityState?*settings.screenQualityState:functional::ScreenQualityState{};
             if(!functional::chooseScreenQuality(settings.screenQuality,pixels,detail,settings.steps,settings.shadowSteps,prior,quality))
                 return fail("Invalid screen-space volume quality");
-            if(quality.detailLevel!=float(detail)&&!functional::compileGpuProgramContinuous(definition,seconds,quality.detailLevel,program))
-                return fail("Screen-space functional program rejected");
+            selectedLevel=quality.detailLevel;
             effective.steps=quality.steps;effective.shadowSteps=quality.shadowSteps;
         }
+        // Device lifetime is the same as the existing renderer's GPU resources.
+        device_=&d;
+        auto* timing=timingClient_.prepare(d,settings.timingQualityKey,settings.timingQuality,uint32_t(f.width),uint32_t(f.height));
+        if(timing){
+            const auto limits=timing->governor.limits(effective.steps,effective.shadowSteps,selectedLevel);
+            effective.steps=limits.steps;effective.shadowSteps=limits.shadows;selectedLevel=limits.detail;
+        }
+        if(selectedLevel!=float(detail)&&!functional::compileGpuProgramContinuous(definition,seconds,selectedLevel,program))
+            return fail("Adaptive functional program rejected");
         if(program.count==0&&!gas){
             if(settings.screenQuality.enabled&&settings.screenQualityState&&quality.steps)
                 *settings.screenQualityState={true,quality.tier};
@@ -183,7 +198,7 @@ private:
         ++functionalUploads_;
         GpuVolumeView view{&d,slot->parts,slot->masks,program.lo,span/128.f,128,0};
         Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
-        const auto result=drawView(d,view,f,scene,depth,optics,effective,true,seconds,program.minFeature,gas);
+        const auto result=drawView(d,view,f,scene,depth,optics,effective,true,seconds,program.minFeature,gas,timing);
         if(result.valid()&&settings.screenQuality.enabled&&settings.screenQualityState)
             *settings.screenQualityState={true,quality.tier};
         return result;
@@ -191,7 +206,7 @@ private:
 private:
     gfx::TextureHandle drawView(gfx::Device& d,const GpuVolumeView& view,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
-            const RenderSettings& settings,bool analytic,float seconds,float feature=0,const GpuVolumeView* gas=nullptr){
+            const RenderSettings& settings,bool analytic,float seconds,float feature=0,const GpuVolumeView* gas=nullptr,functional::ScopeQualityClient::Entry* timing=nullptr){
         error_.clear();
         if(!supportsVolumeRender(d)||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
            (device_&&device_!=&d)||!material.valid()||!settings.valid()||f.width<=0||f.height<=0||
@@ -243,7 +258,11 @@ private:
             else pipeline=d.createCompute({render_shaders::kMetal,render_shaders::kGLSL,"SpectraFX world volume HDR"});
         }
         if(!pipeline.valid()||!ensureTarget(f.width,f.height))return fail("Volume render resource admission failed");
-        if(!d.beginCompute(pipeline))return fail("Volume render compute begin failed");
+        const bool timingStarted=timingClient_.begin(d,timing);
+        if(!d.beginCompute(pipeline)){
+            if(timingStarted)timingClient_.end(d,timing,false);
+            return fail("Volume render compute begin failed");
+        }
         lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
         if(gas){
             d.setComputeBuffer(0,gas->cells);d.setComputeBuffer(1,gas->solid);
@@ -254,6 +273,7 @@ private:
         d.setComputeUniforms(&u,sizeof(u));
         const bool ok=bound&&d.dispatchChecked(uint32_t(f.width),uint32_t(f.height));
         d.endCompute();
+        if(timingStarted)timingClient_.end(d,timing,ok);
         if(!ok)return fail("Volume HDR dispatch rejected");
         ++dispatches_;return target_;
     }
@@ -317,6 +337,7 @@ private:
         if(budget_&&charge_){budget_->retire(charge_,lastFence_);budget_->collect(device_->gpuCompletedFence());}
         target_={};charge_=0;lastFence_=0;width_=height_=0;
     }
+    functional::ScopeQualityClient timingClient_{};
     gfx::Device* device_=nullptr;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
     gfx::ComputeHandle compute_{},functionalCompute_{},hybridCompute_{};
