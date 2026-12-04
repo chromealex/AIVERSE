@@ -1,4 +1,5 @@
 #include <aiverselib/BehaviorDecisionEcs.h>
+#include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorCaptureEcs.h>
 #include <aiverselib/BehaviorData.h>
 #include "tests/AlwaysCheck.h"
@@ -16,16 +17,16 @@ struct TestReceipt {
 inline void io(Archive& a,TestReceipt& r){a(r.id,r.tick,r.action);}
 
 struct SharedAiHost final:GameModule {
+    explicit SharedAiHost(AiAuthoredPlanning authored):authored_(std::move(authored)){}
+    AiAuthoredPlanning authored_;
     std::array<Entity,2> actors{};
     Entity model{kNullEntity};
     std::string name() const override{return "shared-ai-channel-fixture";}
     void setup(Simulation& sim,const Json&,const Json&) override {
-        registerAiPlanningComponents(sim);
         registerAiEnvironmentComponents(sim);
         registerAiAdaptiveComponents(sim);
         registerAiSocialComponents(sim);
         sim.registerPersistentComponent<TestReceipt>("test.ai.receipt",1);
-        installAiTrainingCapture(sim,{1,2},8);
         auto& world=sim.world();
         for (auto& actor:actors) actor=world.create();
         model=world.create();
@@ -48,9 +49,13 @@ struct SharedAiHost final:GameModule {
                     {i?1000:-1000,0,0,0,0,0,0,0},current.tick(),3,true};
             }
         });
-        AiSharedBudgetConfig config;
-        config.tickCredits=*aiVisitCredits(config); // exactly one actor per tick
-        installAiSharedBudget(sim,"ai.shared-budget",config);
+        bool refused=false;
+        try {installAiAuthoredRuntime(sim,authored_);}
+        catch (const std::invalid_argument&) {refused=true;}
+        const World& read=world;
+        AIVERSE_TEST_CHECK(refused && !read.resourceConst<AiSharedBudget>() &&
+            !read.resourceConst<AiPlanningSchedule>() && !read.resourceConst<AiTrainingCapture>());
+        installAiAuthoredRuntime(sim,authored_,true);
         for (std::size_t i=0;i<actors.size();++i) {
             const auto actor=actors[i];
             world.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiAllChannels});
@@ -76,7 +81,6 @@ struct SharedAiHost final:GameModule {
             world.add<society::Contact>(contact,society::Contact{source,actor,1000,true});
             world.add<TestReceipt>(actor);
         }
-        addAiPlanningSystem(sim,"ai.plan",{{1,{{1,1,{},1,0}},16,128}},128);
         addAiEnvironmentSystem(sim,"ai.environment",
             [](const World&,Entity,const AiEnvironmentQueryComponent&,std::uint32_t)
                 ->std::optional<std::vector<AiQueryCandidate>> {
@@ -147,8 +151,8 @@ struct SharedAiHost final:GameModule {
     bool serializeState(Simulation&,Archive& a) override{return a.ok();}
     int result(Simulation&) override{return 0;}
 };
-static std::uint64_t exercise(bool cow) {
-    Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedAiHost>());
+static std::uint64_t exercise(const AiAuthoredPlanning& authored,bool cow) {
+    Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedAiHost>(authored));
     sim.setup(Json::object(),Json::object());
     if (cow) sim.world().enableCowSnapshots(true);
     sim.step();sim.step();
@@ -171,7 +175,10 @@ static std::uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
     return expected;
 }
-int main(){
-    AIVERSE_TEST_CHECK(exercise(false)==exercise(true));
+int main(int argc,char** argv){
+    AIVERSE_TEST_CHECK(argc==2);
+    const auto authored=readAiPlanning(Json::parseFile(argv[1]));
+    AIVERSE_TEST_CHECK(authored.sharedBudget && authored.capture && authored.tickCredits==9121);
+    AIVERSE_TEST_CHECK(exercise(authored,false)==exercise(authored,true));
     std::cout<<"PASS shared AI channels, global credits, accepted receipts, binary restore and COW\n";
 }
