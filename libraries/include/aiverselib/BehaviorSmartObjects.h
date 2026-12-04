@@ -30,6 +30,27 @@ inline AiQueryResult querySmartObjects(std::span<const AiSmartSlot> slots,
     }
     return rankEnvironment(candidates,config,budget,top);
 }
+// Owner snapshot: filter unavailable slots using the exact same admission
+// check as reserve. Validate all descriptors before filtering; an unavailable
+// slot cannot conceal duplicate or malformed data. Bounded by candidate count
+// and ticket inspections; the reservation owner still revalidates on commit.
+inline AiQueryResult queryAvailableSmartObjects(std::span<const AiSmartSlot> slots,
+    const systems::ReservationBook& book,const systems::Quantities& capacity,
+    const AiQueryConfig& config,std::size_t budget,std::size_t top,std::size_t ticketBudget) {
+    if (!ticketBudget || ticketBudget>1048576) return {};
+    if (!budget || budget>65536 || !top || top>1024) return {};
+    if (slots.size()>budget || (!slots.empty() &&
+        book.tickets.size()>ticketBudget/slots.size()))
+        return {AiQueryStatus::BudgetExceeded,{}};
+    // rankEnvironment validates every row, including those marked unreachable.
+    std::vector<AiSmartSlot> filtered(slots.begin(),slots.end());
+    for (auto& s:filtered) {
+        if (!validSmartSlot(s)) return {};
+        s.sample.reachable=s.sample.reachable &&
+            systems::canReserve(book,capacity,{{s.slot,1}});
+    }
+    return querySmartObjects(filtered,config,budget,top);
+}
 // Call only at the canonical command barrier. Current descriptor and capacity
 // are resolved by the host; authorization must validate the actor, object,
 // requested action, spatial admission and permission. A proposal is not a lease.
