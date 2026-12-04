@@ -13,7 +13,7 @@ Universal development feedback and patch-proposal mailbox for packaged Debug gam
 
 Agent credential (one paired session only): bridge_session, markup_list_feedback, markup_get_feedback, markup_get_screenshot, livepatch_propose, livepatch_list_results. Screenshot uses MCP image content; platform-specific display/image limits require acceptance. Device credential: bridge_session, device_submit_feedback, livepatch_list_results, device_get_patch, device_report_patch. Every role check is enforced by the store, not merely by a prompt. No administrative MCP tool. Do not hand device credentials to a chat.
 
-Patch proposals are typed, bounded payloads linked to stored feedback; envelope build/project/session/epoch/tick/baseRevision and SHA-256 are formed by the server, not trusted as arbitrary agent inputs. These are unsigned proposals. A digest is not a signature. The device must independently verify a trusted authenticated delivery/envelope and current scope, prepare a supported owner adapter, and obtain local approval. Do not treat a queued proposal or a device-reported receipt as proven execution. Only the device can record terminal outcomes; conflicting duplicate receipts are rejected. No executable module kind, remote shell or arbitrary filesystem path target.
+Patch proposals are typed, bounded payloads linked to stored feedback; envelope build/project/session/epoch/tick/baseRevision and SHA-256 are formed by the server, not trusted as arbitrary agent inputs. Stage 1 proposals were unsigned; Stage 4 authenticates delivery with scoped HMAC. A digest alone is not authentication. The device must independently verify a trusted authenticated delivery/envelope and current scope, prepare a supported owner adapter, and obtain local approval. Do not treat a queued proposal or a device-reported receipt as proven execution. Only the device can record terminal outcomes; conflicting duplicate receipts are rejected. No executable module kind, remote shell or arbitrary filesystem path target.
 
 ## Host commands
 
@@ -78,6 +78,12 @@ aiversebuild --project "$PROJECT_ROOT" --target all --config Debug \\
 The gateway forwards OPTIONS and POST and preserves the exact Origin, CORS response and Authorization headers. The device API accepts preflight only for known routes, POST and the permitted headers. No wildcard, null or HTTP origins. Native calls without Origin retain normal bearer authorization; CORS is not authentication. Never use public unrestricted reverse proxy deployment. Actual builds still require the appropriate platform toolchains; all is not a promise that a single host can build every target.
 
 Same feedback/receipt, pairing, pause, polling and quarantine semantics on each platform. No real signed patch execution or automatic chat wake-up. Existing capture/clipboard/GPU capabilities are separate; an unsupported screenshot or host must fail honestly, not send a guessed image.
+
+## Stage 4 — authenticated local PBR preview
+
+Device patch download now includes a two-minute HMAC-SHA256 receipt (canonical ASCII fields: domain, feedback ID, build SHA, project hash, session ID, runtime epoch, patch ID, payload SHA-256, base revision, tick, kind, target, expiry; newline-separated). The device credential is a session-scoped symmetric key; trust the configured HTTPS gateway, not arbitrary remote code. Authentication does not establish a safe resource mutation. Device revalidates the envelope, bytes and expiry at explicit local stage; older unsigned replies are refused. No credentials in agent tools.
+
+The common MARKUP host now advertises bounded resident plain PBR material candidates, queues Preview patch at an owner safe point, automatically refreshes the paused image, enables Accept only after verified refresh, and supports Rollback. See docs/livepatch.md for exact target/payload. A terminal accepted/rejected/rolled_back/failed result is sent using the device credential and retried in memory, including after leaving MARKUP. Receipt loss does not change local state. Disconnect is refused while a preview or pending receipt is active. Only Material scalar parameters are supported; all other proposal kinds remain unbound. One preview per original capture; new capture for next edit. No actual deployment or hardware evidence.
 
 ## Verification
 
