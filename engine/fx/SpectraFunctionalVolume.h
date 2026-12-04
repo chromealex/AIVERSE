@@ -138,6 +138,7 @@ struct Definition {
 };
 struct Sample {
     float density=0,temperature=0;
+    float scatteringDensity=0; // density eligible for legacy material scattering
     float3 emission{},velocity{};
 };
 class Field final {
@@ -172,7 +173,7 @@ public:
             const float sigma=s.density*extinction;
             const float opacity=-std::expm1(-sigma*ds);
             const float integral=sigma>1e-6f?opacity/sigma:ds;
-            const auto scatter=scatteringSource(light,p,direction,sigma,extinction,
+            const auto scatter=scatteringSource(light,p,direction,s.scatteringDensity*extinction,extinction,
                 [&](float3 q){return evaluate(q,seconds,std::min(detail,1u)).density;});
             result.radiance=result.radiance+(s.emission+scatter)*(integral*trans);
             trans*=1-opacity;++result.steps;
@@ -244,7 +245,11 @@ private:
             w*=maskWeight(maskPos,t,f.maskBits&~def_.globalMaskBits);
             const bool hot=f.thermalKelvin>0&&f.thermalGain>0;
             const bool dark=!hot&&f.emission.x==0&&f.emission.y==0&&f.emission.z==0;
-            out.density+=w*(f.density*(dark?1-coupling*burn:1)+(hot?def_.transport.sootYield*coupling*cooling:0));
+            const float baseDensity=f.density*(dark?1-coupling*burn:1);
+            const float generated=hot?def_.transport.sootYield*coupling*cooling:0;
+            const float soot=generated+(dark?baseDensity:0);
+            out.density+=w*(baseDensity+generated);
+            out.scatteringDensity+=w*(baseDensity+generated-def_.transport.sootAbsorption*soot);
             const float heat=reactionHeat(std::max(0.f,1-f.cooling*h),support,f.reactionContrast);
             out.temperature+=f.temperature*w*heat;
             out.emission=out.emission+f.emission*w;
