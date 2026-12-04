@@ -149,5 +149,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": ["docs/evidence/strata-frame-diagnostics-20261204.json"]
 }

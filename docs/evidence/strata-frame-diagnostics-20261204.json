@@ -1,0 +1,11 @@
+{
+  "sha": "cc68ed033dc1bd6bfe29aa361271d1a7ec17cb55",
+  "argv": [
+    "bash",
+    "-ec",
+    "python3.12 -B - <<'PY'\nimport json,statistics,re\nfrom pathlib import Path\nrows=[json.loads(row) for row in Path('docs/evidence/strata-galaxy-web-20261204.jsonl').read_text().splitlines()]\nfor mode in ['off','on','flight']:\n run=[r for r in rows if r[1]==mode]\n assert len([r for r in run if r[3]=='finished'])==1\n assert not [r for r in run if r[3] in ('context lost','error','rejection')]\n conf,=[r[4] for r in run if r[3]=='config']\n assert conf['AIVERSE_CAM']=='32,40,26,38,200' and conf['AIVERSE_SEED']=='3'\n assert ('AIVERSE_CAM_FLY' in conf)==(mode=='flight')\n samples=[(r[2],dict(re.findall(r'([A-Za-z/]+)=([0-9.]+)',r[3]))) for r in run if r[3].startswith('[strata]')]\n assert len(samples)==4\n for i,(timestamp,d) in enumerate(samples):\n  assert int(d['enabled'])==int(mode!='off')==int(d['cooked'])\n  assert int(d['failures'])==float(d['fallbacks/frame'])==int(d['buildMs'])==0\n  if mode!='off':assert float(d['clusters/frame'])>0\n  if i or mode=='flight':assert float(d['frameMs'])>0 and 0<float(d['fps'])<1000\n  if i:assert abs((timestamp-samples[i-1][0])/300-float(d['frameMs']))<5\n print(mode,[d['frameMs'] for _,d in samples], 'mean of last 900 frames',round(statistics.mean(float(d['frameMs']) for _,d in samples[1:]),2))\nPY\nctest --test-dir \"$B\" -R \"^strata_debug_view$\" --no-tests=error --output-on-failure\nctest --test-dir \"$Q\" -R \"^strata_\" --no-tests=error --output-on-failure\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-frame-diagnostics-20261204.log.txt",
+  "sha256": "e4820ddac05bf52b7dc884089b3d31a551f3084df0e627e97276424d54fcad7f"
+}
