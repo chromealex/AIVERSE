@@ -2,6 +2,7 @@
 #pragma once
 #include "SpectraVolumeGrid.h"
 #include "SpectraFunctionalSheet.h"
+#include "SpectraFunctionalOptics.h"
 #include "SpectraFunctionalLighting.h"
 #include <array>
 #include <cmath>
@@ -86,7 +87,7 @@ struct Part {
     SheetShape sheet{};
     float taper=.7f, bend=0, warp=0, edgePower=2, cooling=0;
     float thermalKelvin=0; // 0 preserves authored RGB emission; otherwise tint by local heat
-    float thermalGain=0;
+    float thermalGain=0, reactionContrast=0;
     uint32_t seed=0, minDetail=0;
     uint32_t maskBits=0; // references Definition::masks by index
     bool valid() const {
@@ -101,7 +102,7 @@ struct Part {
             (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
-            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64);
+            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1);
     }
     bool age(float t,float& a) const {
         if(t<start)return false;
@@ -218,8 +219,7 @@ private:
                 const float axial=std::clamp(4*h,0.f,1.f)*std::clamp(6*(1-h),0.f,1.f);
                 support=std::max(0.f,1-radial)*axial;
             }else{
-                const float rr=n.x*n.x+n.y*n.y+n.z*n.z;
-                support=std::max(0.f,1-rr);
+                support=billowSupport(n.x,n.y,n.z,t,seed,f.warp,detail);
             }
             if(support<=0)continue;
             float w=std::pow(support,f.edgePower)*strength;
@@ -234,7 +234,7 @@ private:
             }
             w*=maskWeight(p,t,f.maskBits&~def_.globalMaskBits);
             out.density+=f.density*w;
-            const float heat=std::max(0.f,1-f.cooling*h);
+            const float heat=reactionHeat(std::max(0.f,1-f.cooling*h),support,f.reactionContrast);
             out.temperature+=f.temperature*w*heat;
             out.emission=out.emission+f.emission*w;
             if(f.thermalKelvin>0){
