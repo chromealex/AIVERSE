@@ -12,6 +12,7 @@
 #include <aiverselib/BehaviorOrganizationEcs.h>
 #include <aiverselib/BehaviorCultureEcs.h>
 #include <aiverselib/BehaviorCounterfactualEcs.h>
+#include <aiverselib/BehaviorCreativityEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -271,6 +272,23 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             if(s.pending){row.set("pendingReceipt",exact(s.pending->receipt));row.set("pendingAction",number(s.pending->chosen.action));}
         }
         row.set("summaries",std::move(summaries));row.set("history",std::move(history));out.set("counterfactual",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiCreativityComponent>(e)){
+        present=true;Json row=Json::object();const auto& result=c->result;
+        row.set("valid",flag(validAiCreativityComponent(*c)));row.set("sampled",flag(c->sampled));
+        row.set("status",number(static_cast<std::uint8_t>(result.status)));
+        row.set("reservedWork",number(result.reservedWork));row.set("limited",flag(result.limited));
+        row.set("historySize",number(c->history.rows.size()));row.set("historyRevision",exact(c->history.revision));
+        row.set("context",exact(c->context));row.set("model",exact(c->model));row.set("definition",number(c->definition));
+        if(c->sampled)stamp(row,c->tick);
+        row.set("revisionMatches",flag(participant&&participant->revision==c->observedRevision&&c->historyRevision==c->history.revision));
+        auto plans=Json::array();
+        if(validAiCreativityComponent(*c))for(const auto& p:result.plans){
+            Json item=Json::object();auto actions=Json::array();for(auto id:p.actions)actions.push(number(id));
+            item.set("actions",std::move(actions));item.set("cost",exact(p.cost));
+            item.set("visits",number(p.visits));item.set("score",exact(p.score));plans.push(std::move(item));
+        }
+        row.set("plans",std::move(plans));out.set("creativity",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

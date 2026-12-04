@@ -27,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 1 bounded alternative GOAP search, full modeled sequence validation, confirmed usage history and cost/novelty/optional first-action Prediction ranking implemented at source level.",
       "evidence": []
     },
     "architecture": {
@@ -42,17 +42,17 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Behavior skill extended; generator alias input and tracked catalog updated; full generator/check deferred.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing graph operations validate optional Creativity cap; no dedicated mutation tool.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing AI settings expose Creativity cap; read-only alternative plan diagnostics source. Dedicated config authoring pending.",
       "evidence": []
     },
     "inspector": {
@@ -62,7 +62,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Persistent ai.creativity v1 and shared budget v10 with v1–v9 decoders; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -97,7 +97,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
       "evidence": []
     },
     "handoff": {
