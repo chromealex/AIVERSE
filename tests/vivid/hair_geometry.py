@@ -21,7 +21,53 @@ def check_root_tile(data):
         assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
 
 
-def check(pack, atlas_check=False, fine=False):
+def check_fibres(archive, folder):
+    from io import BytesIO
+    from PIL import Image
+    files = {"eyebrow001.png","eyebrow007.png","eyebrow009.png","eyelashes01.png"}
+    used = set()
+    for name in archive.namelist():
+        if not name.startswith(folder) or not name.endswith(".gltf"):
+            continue
+        doc = json.loads(archive.read(name))
+        roles = set()
+        for mat in doc["materials"]:
+            role = mat["name"]
+            if role not in ("Brows","Lashes"):
+                continue
+            assert mat["alphaMode"]=="BLEND" and mat["doubleSided"] and "alphaCutoff" not in mat
+            tex = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+            uri = doc["images"][doc["textures"][tex]["source"]]["uri"]
+            assert uri in files and (uri=="eyelashes01.png")== (role=="Lashes")
+            used.add(uri)
+            roles.add(role)
+        assert roles==(set() if name.endswith("/clay.gltf") else {"Brows","Lashes"})
+    assert used==files
+    for filename in sorted(files):
+        with Image.open(BytesIO(archive.read(folder+filename))) as image:
+            assert image.mode=="RGBA" and image.size==(1024,1024)
+            alpha = image.getchannel("A")
+            # Probe the interior of each island independently, after mip filtering.
+            regions = {
+                "eyebrow001.png": [(30,162,455,249),(50,296,480,389)],
+                "eyebrow007.png": [(28,227,440,273),(65,349,480,395)],
+                "eyebrow009.png": [(28,130,475,290),(30,310,480,492)],
+                "eyelashes01.png": [(50,20,300,140),(50,166,300,280),
+                                    (212,295,421,390),(227,401,437,501)]}
+            means = []
+            for box in regions[filename]:
+                region = alpha.resize((256,256), Image.Resampling.BOX).crop(tuple(v//2 for v in box))
+                hist = region.histogram()
+                count = sum(hist)
+                density = sum(i*n for i,n in enumerate(hist))/(255*count)
+                assert .025<density<.65 and sum(hist[20:180])>.035*count, (filename,box,density)
+                means.append(round(density,3))
+            if filename=="eyelashes01.png":
+                assert max(means[2:]) < min(means[:2])
+            print(folder,filename,"filtered alpha",means)
+
+
+def check(pack, atlas_check=False, fine=False, fibres=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -33,6 +79,8 @@ def check(pack, atlas_check=False, fine=False):
             assert struct.unpack_from(">II", atlas, 16) == (1024,1024) and atlas[25] == 6
             if atlas_check:
                 check_root_tile(atlas)
+            if fibres:
+                check_fibres(archive,folder)
             shapes = set()
             for style in ("bare","clay","bob","short","curls","long","waves"):
                 name = "clay" if style == "clay" else identity+"-"+style
@@ -121,4 +169,4 @@ def check(pack, atlas_check=False, fine=False):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:])
+    check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:], "--fibres" in sys.argv[2:])

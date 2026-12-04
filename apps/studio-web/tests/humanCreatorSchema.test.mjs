@@ -225,6 +225,8 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  const other=headRecipe('Female','ama','iris',0,'bare');
  assert.equal(other.look.materials.Eyes,'eyes');
  assert.ok(other.look.values['brows.coverage'] > a.look.values['brows.coverage']);
+ assert.ok(other.look.values['brows.melanin'] > a.look.values['brows.melanin']);
+ assert.equal(a.look.values['lashes.coverage'],.78);
  assert.ok(other.look.values['eyes.irisB'] < other.look.values['eyes.irisR']);
  assert.equal(a.look.values['eyes.centerV'],.703);
  assert.equal(a.look.values['hair.diffuseDetail'],.9);

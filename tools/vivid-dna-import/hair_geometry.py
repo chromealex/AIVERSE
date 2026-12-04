@@ -9,6 +9,83 @@ def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-10)
 
 
+def facial_fibres(folder):
+    """Rasterize tapered hairs on the pinned brow and eyelid attachment UVs."""
+    from PIL import Image, ImageDraw
+
+    # Coordinates below are in the original 512-unit UV frame. Supersample
+    # the shaft and its tip before building the engine's texture mip chain.
+    scale = 6
+    t = np.linspace(0, 1, 17)
+    rng = np.random.default_rng(377)
+    def strand(x, y, width, opacity):
+        dx, dy = np.gradient(x), np.gradient(y)
+        r = width*.5*(1-.94*t**2)*(.54+.46*np.minimum(1,5*t))*scale/np.maximum(.001, np.hypot(dx,dy))
+        a = np.column_stack((x*scale-dy*r, y*scale+dx*r))
+        b = np.column_stack((x*scale+dy*r, y*scale-dx*r))
+        pen.polygon([tuple(p) for p in np.vstack((a,b[::-1]))], fill=int(opacity))
+
+    def save(name, colour):
+        texture = Image.new("RGBA", (1024,1024), colour)
+        texture.putalpha(mask.resize(texture.size, Image.Resampling.LANCZOS))
+        texture.save(folder/name)
+
+    # Centreline and half-height from the inner brow to the tail. The lower
+    # island runs in reverse, with a different vertical offset for each mesh.
+    for style, centre, radius, offset, count, width in (
+        (1,[218,194,182,178,181,200,239],[28,24,18,15,14,10,4],137,230,2.35),
+        (7,[256,244,242,243,242,243,251],[15,11,9,8,7,5,2],120,114,1.85),
+        (9,[253,221,206,207,211,227,250],[23,51,59,50,46,42,13],189,508,3.05)):
+        mask = Image.new("L",(512*scale,)*2)
+        pen = ImageDraw.Draw(mask)
+        grid = np.linspace(24,484,len(centre))
+        for side in range(2):
+            for _ in range(count):
+                root = rng.uniform(27,449)
+                lift = np.exp(-((root-32)/90)**2)
+                length = rng.uniform(30,88)*(1-.42*lift)
+                x = root+min(length,(465 if style==1 else 486)-root)*t
+                h = np.interp(x,grid,radius)
+                # Upright near the bridge, outward at the arch. Hairs along
+                # the upper edge grow back down into the middle layer.
+                base = rng.uniform(-.94,1.08)
+                tip = np.clip(.51*base + rng.uniform(-.59,.34) - .57*lift,-1,1)
+                bend = rng.uniform(.01,.15)
+                y = np.interp(x,grid,centre)+h*(base*(1-t)+tip*t-bend*np.sin(PI*t))
+                if side:
+                    x, y = 507-x, y+offset
+                strand(x,y,width*rng.uniform(.65,1.25),rng.uniform(183,255))
+        save(f"eyebrow{style:03}.png",(62,42,30))
+
+    mask = Image.new("L",(512*scale,)*2)
+    pen = ImageDraw.Draw(mask)
+    for side in range(2):
+        # Lash roots follow the two curved lid margins. Offset each root
+        # independently to avoid repeated triangular fans at the lower lid.
+        for lower in (False,True):
+            count = 47 if lower else 83
+            for i in range(count):
+                s = (i+rng.uniform(.09,.91))/count
+                if lower:
+                    x0 = 206+226*s
+                    y0 = np.interp(s,[0,.24,.54,.76,1],[300,319,332,322,283])
+                    x0 += 16*side
+                    y0 += 107*side
+                    length = rng.uniform(20,49)*(.7+.3*np.sin(PI*s))
+                    drift = 35*s-14+rng.uniform(-8,8)
+                    width = rng.uniform(2.1,3.35)
+                else:
+                    x0 = 38+258*s
+                    y0 = np.interp(s,[0,.2,.43,.62,.85,1],[103,98,82,90,126,159])+142*side
+                    length = -rng.uniform(41,76)*(.59+.49*s)
+                    drift = 59*s**2-7+rng.uniform(-10,10)
+                    width = rng.uniform(2.4,4.25)
+                x = x0+drift*t+rng.uniform(-8,3)*np.sin(PI*t)
+                y = y0+length*t
+                strand(x,y,width,rng.uniform(190,255))
+    save("eyelashes01.png",(36,19,13))
+
+
 def atlas(path):
     # The solid strip at the bottom covers the scalp. Four cards above it
     # contain independent, tapered filaments with small changes in direction.

@@ -11,17 +11,19 @@
   "body": [
     "В разделе «Глаза» настройте тень верхнего века. Она меняет яркость радужки и белка под веком, сохраняя блики роговицы.",
     "В разделе «Волосы» настройте видимость отдельных волосков бровей. Для новых причёсок обновите VividActors или VividHeads.",
-    "В обоих пакетах сгладили контур головы и сузили пряди. У новых портретов мягче блик и граница радужки. У сохранённых образов остаются прежние настройки глаз."
+    "В обоих пакетах сгладили контур головы и сузили пряди. У новых портретов мягче блик и граница радужки. У сохранённых образов остаются прежние настройки глаз.",
+    "В новых пакетах отдельные волоски бровей и ресниц сужаются к кончикам. Густоту нижних ресниц уменьшили. При смене лица пигмент бровей следует за пресетом, пока вы не измените его вручную."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
     "In Hair adjust brow strand detail. Update VividActors or VividHeads to get the new hair geometry.",
-    "Both packs have smoother head contours and narrower hair cards. New portraits use softer reflections and iris edges. Existing looks keep their eye settings."
+    "Both packs have smoother head contours and narrower hair cards. New portraits use softer reflections and iris edges. Existing looks keep their eye settings.",
+    "New packs use tapered brow and lash fibres with sparser lower lashes. Brow pigment follows the base portrait while it matches the previous preset."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",
-  "limits": "Тень века привязана к текстурным координатам глаза. При большом увеличении видны края прядей.",
-  "limitsEn": "The lid shadow follows eye UVs. Card edges can remain visible at high magnification.",
+  "limits": "Брови и ресницы нанесены на поверхность. В профиль заметна их плоская форма. Тень века привязана к развёртке глаза.",
+  "limitsEn": "Brows and lashes are textured surfaces and can look flat in profile. Lid shadows use eye UVs.",
   "links": [
     {
       "label": "VIVID Creator",

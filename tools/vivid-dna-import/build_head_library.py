@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import skin_surface
-from hair_geometry import Scalp, STYLES, atlas
+from hair_geometry import Scalp, STYLES, atlas, facial_fibres
 
 BASE = "makehuman-a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/"
 MODELS = {
@@ -268,6 +268,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
     # scalp for the seven identities. Share one zero accessor per hairstyle.
     scalp = Scalp(head[:len(names)]-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
+    facial_fibres(folder)
     surfaces = {row[0]: skin_surface.generate(folder, row[0], row[2]) for row in recipes}
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
@@ -310,7 +311,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
             if name == "Eyes":
                 # The outer cornea uses a transparent patch in the eye atlas.
                 mat.update(alphaMode="MASK",alphaCutoff=.5)
-            if name in ("Brows","Lashes","Hair"):
+            if name in ("Brows","Lashes"):
+                mat.update(alphaMode="BLEND",doubleSided=True)
+            if name == "Hair":
                 mat.update(alphaMode="MASK",alphaCutoff=.28,doubleSided=True)
             if rig and part in clothes:
                 mat.update(doubleSided=True)

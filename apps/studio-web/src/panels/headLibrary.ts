@@ -17,9 +17,13 @@ export function irisDefaults(id: string) {
   return { 'eyes.irisR': r, 'eyes.irisG': g, 'eyes.irisB': b };
 }
 
-// Match the varying source alpha densities of eyebrow001, 007 and 009.
+export function browPigment(id: string) {
+  return ['ama', 'kofi', 'dawit', 'zuri'].includes(id) ? .89 : .68;
+}
+
+// Match the varying alpha densities of eyebrow001, 007 and 009.
 export function browCoverage(id: string) {
-  return ['iris', 'yuna', 'luca', 'ren'].includes(id) ? .74
+  return ['iris', 'yuna', 'luca', 'ren'].includes(id) ? .91
     : ['zuri', 'leila', 'sol', 'kofi', 'omar', 'mateo'].includes(id) ? 1.08 : .94;
 }
 
@@ -45,8 +49,8 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
     if (style !== 'bare') look.materials.Hair = 'hair';
     look.values = {
       ...irisDefaults(first),
-      'brows.coverage': browCoverage(first), 'brows.melanin': .60, 'brows.fibreDetail': .88,
-      'lashes.coverage': .53, 'lashes.cutoff': .49, 'eyes.lidShadow': .68,
+      'brows.coverage': browCoverage(first), 'brows.melanin': browPigment(first), 'brows.fibreDetail': .88,
+      'lashes.coverage': .78, 'lashes.cutoff': .49, 'eyes.lidShadow': .68,
       'eyes.bakedIris': 0, 'eyes.roughness': .36, 'eyes.tearFilm': .47, 'eyes.corneaIor': 1.376,
       'eyes.depth': .009, 'eyes.limbus': .51, 'eyes.leftU': .294, 'eyes.centerV': .703,
       'eyes.irisSize': .102, 'eyes.limbusWidth': .020, 'eyes.pupilSize': .038,

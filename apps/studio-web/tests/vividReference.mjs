@@ -5,8 +5,10 @@ import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync,statSync,stat
 import {join,dirname} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [app,project,ref='']=process.argv.slice(2);
-const eyes=ref==='--eyes',hairOnly=ref==='--hair',blink=ref==='--blink',sequence=ref==='--sequence'||blink;
+const [app,project,ref='',look='']=process.argv.slice(2);
+const match=ref==='--match';
+if(match&&!/^[a-zA-Z0-9_-]+$/.test(look))throw Error('Expected local reference look name after --match');
+const eyes=match||ref==='--eyes',hairOnly=ref==='--hair',blink=ref==='--blink',sequence=ref==='--sequence'||blink;
 if(!app||!project?.endsWith('/fixture/Fixture.aiverse')||!existsSync(project))throw Error('Expected Studio binary and isolated fixture/Fixture.aiverse');
 const folder=join(dirname(project),'.aiverse');
 const run='v'+Date.now().toString(36);
@@ -30,10 +32,10 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
             await new Promise(r=>setTimeout(r,250));
             let snapshot;try{snapshot=await invoke('studio.snapshot',{})}catch{continue}
             if(snapshot.project?.path!==${JSON.stringify(dirname(project))})continue;
-            return comparePortraits(document.querySelector('#root'),${JSON.stringify(eyes||hairOnly||sequence?'':ref)},async id=>{
+            return comparePortraits(document.querySelector('#root'),${JSON.stringify(match?look:eyes||hairOnly||sequence?'':ref)},async id=>{
               const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
               if(!response.ok)throw Error(await response.text());
-            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)},${JSON.stringify(blink)},${JSON.stringify(eyes)});
+            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)},${JSON.stringify(blink)},${JSON.stringify(eyes)},${JSON.stringify(match)});
           }
           throw Error('Fixture not open');
         }
@@ -51,7 +53,7 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
           console.log(url.slice(9));res.end('ok');return;
         }
         const burst=sequence && /^\/capture\/(iris|ama|luca)-live-(talk|idle|smile|blink)$/.test(url);
-        if(!burst && !/^\/capture\/(ada|iris|ama|luca|bob|long)-(0|45|90|eyes-(neutral|dramatic)-(0|45|90)|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
+        if(!burst && !/^\/capture\/(ada|iris|ama|luca|bob|long)-(0|45|90|eyes-(neutral|dramatic)-(0|-16|30|45|90)|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
         const id=run+'-'+url.slice(9);
         if(burst){
           const {bavail,bsize}=statfsSync(folder);
@@ -87,7 +89,7 @@ try{
     if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
     peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
   }
-  if(!done||done.error||records.length!==(eyes?18:blink?3:sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
+  if(!done||done.error||records.length!==(match?24:eyes?18:blink?3:sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
   writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
   console.log('PASS',run,done.load,peak);
 }finally{child?.kill();await server.close()}

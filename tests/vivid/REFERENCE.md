@@ -51,3 +51,15 @@ Pass `--blink` instead of `--sequence` to record a single 120-frame idle burst p
 ## Eye reflections
 
 Pass `--eyes` as the third argument for 18 unretouched native PNGs. The harness pauses the three actors in relaxed pose, sets normalized camera distance 0.32, then captures 0°, 45° and 90° under neutral and dramatic light. Compare the position and width of the highlights against the pupil, the sclera near each corner and the silhouette of the near lid. Use `--blink` separately at portrait distance to inspect temporal behaviour. Compare matching cameras and light settings. A still comparison cannot establish contact through an entire blink.
+
+## Paired brow and eyelid closeups
+
+Run `node tests/vividReference.mjs "$STUDIO" "$FIXTURE" --match "$LOCAL_LOOK"`
+with the saved look name of the licensed MedicalAda import (letters, digits, underscores
+and hyphens). This requests 24 native PNGs at distance 0.24. Ada and the three VIVID
+actors use neutral and dramatic lighting at 0°, −16° and 30°. The negative angle
+produces a double hyphen before 16 in filenames. Compare Luca at −16° to the
+[MetaHuman closeup from Epic](https://www.metahuman.com/), matching pupil spacing
+in the viewer. Check lower lash separation, brow direction and lid contact. Studio
+frames the imported head lower. Compare its cheek and mouth separately, and keep
+reference files local. Lighting and gaze differ from Epic's published render.

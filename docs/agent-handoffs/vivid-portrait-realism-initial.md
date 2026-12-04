@@ -2,3 +2,5 @@
 Base 1763d9bc7 after syncing main. Compare Iris, Ama and Luca against 41be94906 under neutral Metal lighting. Address broad cards, hard parting, flat brows, lash clumps and wide bright eyes. Preserve imported materials and saved looks. Check both packs, native bake and live Studio. Document remaining visual limits.
 
 Follow-up at 299e9d798 after feedback on the faceted head, broad hair strips and plastic eyes. Curved subdivision on busts and actors, narrower layers on all styles and less uniform eye optics. Check seams, morphs, skinning, archive budgets and actual Studio close-ups.
+
+Base 4ec72a7ba. Compare vmx8qm1r9 with the Epic reference. Generate finer individual brow and lash curves in the pinned UV layouts. Keep the existing attachment morphs and compare closeups plus blinking.

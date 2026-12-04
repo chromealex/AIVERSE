@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '../bridge';
 import { StudioButton, StudioSelect } from '../ui';
 import { HcCard, HcSlider } from './HumanCreatorUi';
-import { headFamilies, headStyles, headRecipe, refreshPortraitLook, irisDefaults, browCoverage, type Family, type Style } from './headLibrary';
+import { headFamilies, headStyles, headRecipe, refreshPortraitLook, irisDefaults, browCoverage, browPigment, type Family, type Style } from './headLibrary';
 import type { HumanLookState } from './useHumanLook';
 
 export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onShow: () => void }) {
@@ -68,6 +68,9 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     if (!initialize && prior && prior !== first && style !== 'clay' &&
       Math.abs(values['brows.coverage'] - browCoverage(prior)) < 1e-6)
       values['brows.coverage'] = browCoverage(first);
+    if (!initialize && prior && prior !== first && style !== 'clay' &&
+      Math.abs(values['brows.melanin'] - browPigment(prior)) < 1e-6)
+      values['brows.melanin'] = browPigment(first);
     const look = compatible ? { ...recipe.look, values } : recipe.look;
     const current = await invoke('studio.humanAppearanceInfo', {});
     // Native serialization can reorder keys and rounds controls to float32.

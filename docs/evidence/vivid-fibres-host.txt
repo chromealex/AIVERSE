@@ -1,0 +1,33 @@
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors fibres.mcZG5w.
+Local comparison vmx8qm1r9 -> vmx8qthrf. Native 678x576 at normalized distance .24,
+angle 0/-16/30, neutral and dramatic, same Studio settings. Ada import framed lower.
+Local harness mhcompareVUUBiO uses the eyes loop with Ada and orbit increments -16,+46.
+Pilot vmx8qq9tu lost lower lashes with MASK, vmx8qrm1y BLEND brows too sparse.
+Final lower lashes less clustered, outer brow still dense and flat compared with the Epic closeup.
+Epic reference https://www.metahuman.com/ (asset cmamvljro1dzt07n85fhht847).
+Local VIVID-MetaHuman-Fibres.html, 42 Studio PNGs plus official reference. No reference redistributed.
+vmx8qur13 and vmx8qvofu rejected on Ama blink. Retry vmx8qy02w after a 3500 ms paused settle. Visual inspection showed closure for all three.
+Luca recorded median near 50 ms vs 16.7 ms without readback. Investigate pacing separately.
+Repository --match verification vmx8qz35w.
+Not parity, no on-device GLES or main gate. Timing excludes readback.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.74 17.26 0.93 3.34
+ama 130 frames, median interval, p95, median submit and last completed GPU (ms) 16.72 17.31 0.75 3.45
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.37 2.7 2.82
+
+vmx8qm1r9 load ms {'ada': 17910, 'iris': 4407, 'ama': 3746, 'luca': 3545}, sampled peak studio RSS KiB 1881232 excluding helpers.
+vmx8qthrf load ms {'ada': 11610, 'iris': 5100, 'ama': 3860, 'luca': 4862}, sampled peak studio RSS KiB 1892192 excluding helpers.
+vmx8qz35w load ms {'ada': 11242, 'iris': 5024, 'ama': 3709, 'luca': 3602}, sampled peak studio RSS KiB 1976224 excluding helpers.
+vmx8qy02w load ms {'iris': 5463, 'ama': 3829, 'luca': 3635}, sampled peak studio RSS KiB 1965216 excluding helpers.
+vmx8qy02w-ama-live-blink 678 576 120 frames, median/max ms 16.666 33.064 duration to last frame 1.999715
+vmx8qy02w-iris-live-blink 678 576 120 frames, median/max ms 16.671 33.379 duration to last frame 2.132837
+vmx8qy02w-luca-live-blink 678 576 120 frames, median/max ms 16.675 50.137 duration to last frame 2.262105
+vmx8qwgls load ms {'iris': 5620, 'ama': 3836, 'luca': 5423}, sampled peak studio RSS KiB 2251408 excluding helpers.
+vmx8qwgls-ama-live-idle 678 576 120 frames, median/max ms 16.665 33.054 duration to last frame 1.999634
+vmx8qwgls-ama-live-smile 678 576 120 frames, median/max ms 16.67 34.099 duration to last frame 2.014519
+vmx8qwgls-ama-live-talk 678 576 120 frames, median/max ms 16.667 34.401 duration to last frame 2.082379
+vmx8qwgls-iris-live-idle 678 576 120 frames, median/max ms 16.666 33.635 duration to last frame 1.999657
+vmx8qwgls-iris-live-smile 678 576 120 frames, median/max ms 16.67 50.72 duration to last frame 2.133002
+vmx8qwgls-iris-live-talk 678 576 120 frames, median/max ms 16.659 50.109 duration to last frame 2.048955
+vmx8qwgls-luca-live-idle 678 576 120 frames, median/max ms 49.969 82.996 duration to last frame 5.782692
+vmx8qwgls-luca-live-smile 678 576 120 frames, median/max ms 49.957 92.354 duration to last frame 5.558279
+vmx8qwgls-luca-live-talk 678 576 120 frames, median/max ms 49.95 67.386 duration to last frame 5.615291

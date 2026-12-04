@@ -1236,8 +1236,8 @@
         {
           "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",
           "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
-          "text": "Сгладить силуэт головы, сделать пряди тоньше, смягчить блики глаз и тень верхнего века.",
-          "textEn": "Refine the head silhouette, narrow hair layers and soften eye highlights and lid shading."
+          "text": "Сгладить силуэт головы, сделать пряди тоньше, смягчить блики глаз и тень верхнего века. Разделить волоски бровей и ресницы.",
+          "textEn": "Refine the head silhouette, narrow hair layers, soften eye highlights and lid shading and separate brow and lash fibres."
         },
         {
           "id": "vivid-creator-finish", "status": "done", "date": "2026-12-04",
