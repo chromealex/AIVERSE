@@ -19,7 +19,9 @@
     "tools/skills/policy_aliases.json",
     "skills/catalog.json",
     "docs/features/ai-espionage.json",
-    "libraries/include/aiverselib/world/SocietyEcs.h"
+    "libraries/include/aiverselib/world/SocietyEcs.h",
+    "docs/features/ai-espionage.json",
+    "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -105,13 +107,17 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "note": "Stage 1 implementation and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
