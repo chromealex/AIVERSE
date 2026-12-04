@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared gas, functional and hybrid HDR source variants; bounded heat/velocity coupling and persistent upload slots. Graph/scene and mobile integration pending.",
+      "note": "Partial: shared gas, functional and hybrid HDR source variants; bounded heat/velocity coupling, persistent upload slots, optical contrast and compact billow erosion. Graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -70,12 +70,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "note": "Standalone CPU Field::march preview tool added and exercised locally with minimal dependency subset; full engine integration not run.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Hybrid settings and buffer/stride shader contract fixture added. Eight source-level consistency checks passed; standalone approximate CPU hybrid preview generated. Exact-source build, CTest, shader compilation and GPU execution not run.",
+      "note": "Locally compiled exact functional Field, sheet, lighting, optics and preset headers against minimal copies of needed math and volume helper definitions; 62500 billow samples over 4 tiers plus thermal, edit and mask assertions passed. Full native build, CTest, shader and GPU execution not run.",
       "evidence": []
     },
     "handoff": {
@@ -106,7 +106,9 @@
     "engine/fx/SpectraFunctionalGpuData.h",
     "engine/fx/SpectraFunctionalRenderShaders.h",
     "engine/fx/SpectraGpuVolumeRenderer.h",
-    "engine/fx/SpectraVolumeRenderShaders.h"
+    "engine/fx/SpectraVolumeRenderShaders.h",
+    "engine/fx/SpectraFunctionalOptics.h",
+    "examples/spectrafx/functional_fire_preview.cpp"
   ],
   "traits": {
     "editable": true,
