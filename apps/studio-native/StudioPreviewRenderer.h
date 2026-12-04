@@ -1,6 +1,7 @@
 #pragma once
 #include "StudioPreviewSessions.h"
 #include "StudioPreviewReadback.h"
+#include "StudioPreviewDelivery.h"
 #include "engine/data/Json.h"
 #include <array>
 #include <functional>
@@ -40,7 +41,10 @@ public:
     void update(Id owner,Id session,const StudioSceneDocument& document,const Camera& camera);
     // Returns a ticket only if the global and per-session budgets allow it.
     std::optional<Id> submit(Id owner,Id session,int width,int height,Snapshot source);
-    std::vector<Output> poll();
+    // Render-owner maintenance and owner-scoped delivery are separate.
+    void service();
+    bool needsService()const;
+    std::vector<Output> take(Id owner);
     // Discard invalidated tickets without starting new work. Retry on the
     // render owner if a device cannot yet confirm retirement.
     void retireInvalidated();
@@ -52,9 +56,11 @@ public:
     bool shutdown();
     size_t inFlightCount()const{return sessions_.inFlightCount();}
 private:
+    std::vector<Output> collect();
     struct Slot;
     DeviceFactory factory_;
     StudioPreviewSessions sessions_;
+    StudioPreviewDelivery<Output> delivery_;
     std::array<std::unique_ptr<Slot>,StudioPreviewSessions::maxFrames> slots_;
     bool stopping_=false;
 };

@@ -563,25 +563,36 @@ std::optional<StudioHost::PreviewId> StudioHost::submitPreviewFrame(PreviewId ow
     return onScene([&]{
         std::optional<PreviewId> ticket;
         platform_.sceneThreadScope([&]{ticket=previewRenderer_->submit(owner,session,width,height,std::move(source));});
+        previewNeedsService_.store(previewRenderer_->needsService());
         return ticket;
     });
 }
-std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(){
+void StudioHost::schedulePreviewService(){
+    if(!renderThread_||!previewNeedsService_.load())return;
+    renderThread_->kickAux([this]{
+        if(!previewRenderer_){previewNeedsService_.store(false);return;}
+        platform_.sceneThreadScope([&]{previewRenderer_->service();});
+        previewNeedsService_.store(previewRenderer_->needsService());
+    });
+}
+std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(PreviewId owner){
     if(!previewRenderer_||projectLoading_||!*alive_)return {};
     const auto document=session_->sceneDocument();
     return onScene([&]{
         std::vector<StudioPreviewRenderer::Output> frames;
-        platform_.sceneThreadScope([&]{frames=previewRenderer_->poll();});
+        frames=previewRenderer_->take(owner);
         std::erase_if(frames,[&](const auto& frame){return frame.frame.document!=document;});
         return frames;
     });
 }
 void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
     if(!previewRenderer_)throw std::runtime_error("No preview renderer");
-    onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});});
+    onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});
+        previewNeedsService_.store(previewRenderer_->needsService());});
 }
 void StudioHost::closePreviewOwner(PreviewId owner){
-    if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});});
+    if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});
+        previewNeedsService_.store(previewRenderer_->needsService());});
 }
 bool StudioHost::retirePreviewRenderer(){
     if(!previewRenderer_)return true;
@@ -589,6 +600,7 @@ bool StudioHost::retirePreviewRenderer(){
         bool safe=false;
         platform_.sceneThreadScope([&]{
             safe=previewRenderer_->shutdown();
+            previewNeedsService_.store(false);
             if(safe)previewRenderer_.reset();
         });
         return safe;
@@ -1781,6 +1793,7 @@ Json StudioHost::lightBakeJob(const Json& params,const Json& settings) {
 void StudioHost::tick() {
     publishBuildingPanelFrame();
     if (projectLoading_) return; // the background thread owns the session right now
+    schedulePreviewService();
     tickLightBake();
     if(!launchedPlayers_.empty() && platform_.now()>=nextPlayerCheck_){
         nextPlayerCheck_=platform_.now()+0.5;

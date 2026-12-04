@@ -5,21 +5,23 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b host API and backend factories committed; native acceptance and bridge remain incomplete.",
+      "note": "Stage 2b host API, offscreen factories, auxiliary render-owner scheduler and bounded owner delivery committed; remaining loading, native acceptance and bridge incomplete.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Render-owner host integration, current-map snapshots and invalidated-slot retirement implemented; full GPU lifetime acceptance outstanding.",
+      "note": "Render-owner host integration, current-map snapshots, bounded owner-scoped outputs and invalidated-slot retirement implemented; full GPU lifetime acceptance outstanding.",
       "evidence": [
         "apps/studio-native/StudioPreviewSessions.h",
         "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
-        "apps/studio-native/StudioHost.cpp"
+        "apps/studio-native/StudioHost.cpp",
+        "apps/studio-native/StudioPreviewDelivery.h",
+        "apps/studio-native/StudioRenderThread.h"
       ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Trusted native host APIs use Metal/Vulkan offscreen factories; no extension bridge or native GPU acceptance yet.",
+      "note": "Trusted native host APIs use Metal/Vulkan offscreen factories and owner-scoped polling; no extension bridge or native GPU acceptance yet.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -85,22 +87,24 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Scheduler/delivery regression tests added; results not recorded for this change.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
         "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
+        "apps/studio-native/tests/StudioRenderThreadTests.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 1, 2a and partial 2b host handoffs record implementation SHAs and verification limits.",
+      "note": "Stage 1, 2a and partial 2b host/scheduler handoffs record implementation scope and verification limits.",
       "evidence": [
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-scheduler.md"
       ]
     },
     "documentation": {
@@ -132,7 +136,11 @@
     "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
     "apps/studio-native/StudioHost.h",
     "apps/studio-native/StudioHost.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
+    "apps/studio-native/StudioPreviewDelivery.h",
+    "apps/studio-native/StudioRenderThread.h",
+    "apps/studio-native/tests/StudioRenderThreadTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-scheduler.md"
   ],
   "traits": {
     "editable": false,

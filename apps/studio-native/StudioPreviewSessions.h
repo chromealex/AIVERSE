@@ -67,11 +67,18 @@ public:
     // Non-destructive queries: cancellation must never release the ticket
     // until the renderer has proved retirement.
     bool hasSession(Id id)const{return sessions_.contains(id);}
+    bool owns(Id owner,Id id)const{
+        auto s=sessions_.find(id);
+        return owner&&s!=sessions_.end()&&s->second.owner==owner;
+    }
+    bool isCurrent(const Frame& frame)const{
+        auto s=sessions_.find(frame.session);
+        return s!=sessions_.end()&&s->second.generation==frame.generation;
+    }
     bool isCurrent(Id ticket)const{
         auto f=frames_.find(ticket);
         if(f==frames_.end())return false;
-        auto s=sessions_.find(f->second.session);
-        return s!=sessions_.end()&&s->second.generation==f->second.generation;
+        return isCurrent(f->second);
     }
     size_t sessionCount()const{return sessions_.size();}
     size_t inFlightCount()const{return frames_.size();}

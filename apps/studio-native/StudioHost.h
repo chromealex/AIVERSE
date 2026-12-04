@@ -108,7 +108,7 @@ public:
     PreviewId openPreviewSession(PreviewId owner,const PreviewCamera& camera);
     void updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera);
     std::optional<PreviewId> submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height);
-    std::vector<StudioPreviewRenderer::Output> pollPreviewFrames();
+    std::vector<StudioPreviewRenderer::Output> pollPreviewFrames(PreviewId owner);
     void closePreviewSession(PreviewId owner,PreviewId session);
     void closePreviewOwner(PreviewId owner);
     // Separate dedicated FX drawable; both GPU Scenes have the same owner
@@ -239,6 +239,7 @@ private:
     void ensureScene();
     void ensurePreviewRenderer();
     bool retirePreviewRenderer();
+    void schedulePreviewService();
     StudioPreviewRenderer::Snapshot capturePreviewSnapshot();
     Json textureGraphGpu(editor::Workspace& ws,const Json& params);
     void tickTextureGraph(const std::string& project);
@@ -322,6 +323,7 @@ private:
     std::unique_ptr<StudioScene> fxPreview_;           // separate GPU drawable + isolated camera; same owner render thread
     std::unique_ptr<StudioRenderThread> renderThread_;
     std::unique_ptr<StudioPreviewRenderer> previewRenderer_; // same render owner, no drawable
+    std::atomic<bool> previewNeedsService_{false};
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

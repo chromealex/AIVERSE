@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioPreviewSessions.h"
+#include "apps/studio-native/StudioPreviewDelivery.h"
 #include "tests/TestCheck.h"
 #include <iostream>
 using namespace aiverse::studio;
@@ -42,5 +43,34 @@ int main(){
     AIVERSE_TEST_CHECK(rejected([&]{p.open(3,doc,a);}));
     p.closeOwner(3);
     a.pitch=90;AIVERSE_TEST_CHECK(rejected([&]{p.open(3,doc,a);}));
+    {
+        StudioPreviewSessions sessions;
+        struct Output {StudioPreviewSessions::Frame frame;int pixels;};
+        StudioPreviewDelivery<Output> delivery;
+        a.pitch=35;
+        const auto first=sessions.open(10,doc,a),second=sessions.open(20,doc,b);
+        auto x=sessions.begin(10,first,64,64),y=sessions.begin(20,second,64,64);
+        AIVERSE_TEST_CHECK(x&&y&&sessions.finish(x->ticket)&&sessions.finish(y->ticket));
+        AIVERSE_TEST_CHECK(delivery.publish(sessions,{*x,1})&&delivery.publish(sessions,{*y,2}));
+        AIVERSE_TEST_CHECK(!delivery.publish(sessions,{*x,3})&&delivery.pending(first));
+        AIVERSE_TEST_CHECK(delivery.take(sessions,30).empty()&&delivery.size()==2);
+        auto own=delivery.take(sessions,10);
+        AIVERSE_TEST_CHECK(own.size()==1&&own.front().pixels==1&&delivery.size()==1);
+        sessions.update(20,second,doc,a);
+        AIVERSE_TEST_CHECK(delivery.take(sessions,20).empty()&&!delivery.pending(second));
+        AIVERSE_TEST_CHECK(!delivery.publish(sessions,{*y,2}));
+        auto z=sessions.begin(10,first,64,64);
+        AIVERSE_TEST_CHECK(z&&sessions.finish(z->ticket)&&delivery.publish(sessions,{*z,4}));
+        sessions.closeOwner(10);delivery.prune(sessions);
+        AIVERSE_TEST_CHECK(delivery.size()==0);
+        std::vector<StudioPreviewSessions::Id> ids{second};
+        for(size_t i=1;i<sessions.maxSessions;++i)ids.push_back(sessions.open(20,doc,a));
+        for(auto id:ids){
+            auto frame=sessions.begin(20,id,64,64);
+            AIVERSE_TEST_CHECK(frame&&sessions.finish(frame->ticket)&&delivery.publish(sessions,{*frame,5}));
+        }
+        AIVERSE_TEST_CHECK(delivery.size()==sessions.maxSessions);
+        AIVERSE_TEST_CHECK(delivery.take(sessions,20).size()==sessions.maxSessions&&delivery.size()==0);
+    }
     std::cout<<"Studio preview session ownership and frame retirement PASS\n";
 }

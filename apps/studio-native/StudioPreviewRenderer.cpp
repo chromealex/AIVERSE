@@ -38,12 +38,16 @@ StudioPreviewRenderer::Id StudioPreviewRenderer::open(Id owner,const StudioScene
 void StudioPreviewRenderer::update(Id owner,Id session,const StudioSceneDocument& document,const Camera& camera){
     if(stopping_)throw std::runtime_error("Preview renderer stopping");
     sessions_.update(owner,session,document,camera);
+    delivery_.prune(sessions_);
 }
 std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,Id session,int width,int height,Snapshot source){
     if(stopping_)throw std::runtime_error("Preview renderer stopping");
     if(width<2||height<2||!source.map||source.map->path!=source.document.path||
        source.map->revision!=source.document.revision||!std::isfinite(source.levelHeight)||source.levelHeight<=0)
         throw std::invalid_argument("Invalid native preview snapshot");
+    if(!sessions_.owns(owner,session))throw std::invalid_argument("Unknown preview session");
+    delivery_.prune(sessions_);
+    if(delivery_.pending(session))return std::nullopt;
     retireInvalidated();
     auto slot=std::find_if(slots_.begin(),slots_.end(),[&](const auto& s){return !s->frame&&s->cachedSession==session;});
     if(slot==slots_.end())slot=std::find_if(slots_.begin(),slots_.end(),[](const auto& s){return !s->frame;});
@@ -64,7 +68,20 @@ std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,
     job.readback=std::move(readback);
     return job.frame->ticket;
 }
-std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::poll(){
+void StudioPreviewRenderer::service(){
+    for(auto& output:collect())delivery_.publish(sessions_,std::move(output));
+}
+bool StudioPreviewRenderer::needsService()const{
+    if(stopping_)return false;
+    for(const auto& slot:slots_)
+        if(slot->frame||(slot->cachedSession&&!sessions_.hasSession(slot->cachedSession)))return true;
+    return false;
+}
+std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner){
+    if(stopping_)return {};
+    return delivery_.take(sessions_,owner);
+}
+std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
     std::vector<Output> outputs;
     if(stopping_)return outputs;
     retireInvalidated();
@@ -155,11 +172,12 @@ void StudioPreviewRenderer::retireInvalidated(){
         job=Slot{};
     }
 }
-void StudioPreviewRenderer::close(Id owner,Id session){sessions_.close(owner,session);retireInvalidated();}
-void StudioPreviewRenderer::closeOwner(Id owner){sessions_.closeOwner(owner);retireInvalidated();}
-void StudioPreviewRenderer::closeProject(const std::string& project){sessions_.closeProject(project);retireInvalidated();}
+void StudioPreviewRenderer::close(Id owner,Id session){sessions_.close(owner,session);delivery_.prune(sessions_);retireInvalidated();}
+void StudioPreviewRenderer::closeOwner(Id owner){sessions_.closeOwner(owner);delivery_.prune(sessions_);retireInvalidated();}
+void StudioPreviewRenderer::closeProject(const std::string& project){sessions_.closeProject(project);delivery_.prune(sessions_);retireInvalidated();}
 bool StudioPreviewRenderer::shutdown(){
     stopping_=true;
+    delivery_.clear();
     // Do not schedule new draws on shutdown. Retire already recorded work;
     // no callback captures this or the owning renderer.
     bool safe=true;
