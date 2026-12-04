@@ -14,102 +14,137 @@
     "editable": false,
     "simulation": false,
     "visible": false,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "First observation starts the window and independent views own their own time and draw totals.",
+      "evidence": [
+        "engine/render/StrataFrameStats.h",
+        "engine/view/game/GameView.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Only presentation counters changed. Reset after a successful scene replacement and on shutdown. Renderer submission and simulation stay unchanged.",
+      "evidence": [
+        "engine/view/game/GameView.cpp",
+        "engine/view/game/GameView.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "FrameStats takes monotonic time points and returns an optional window mean. Existing log fields and cadence are unchanged.",
+      "evidence": [
+        "engine/render/StrataFrameStats.h",
+        "tests/render/strata_debug_view.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing STRATA verification skill points to the updated diagnostics and acceptance notes.",
+      "evidence": [
+        "skills/visuals/aiverse-strata/SKILL.md",
+        "docs/strata.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The opt-in process logger has no authorable project properties.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new authoring operation or panel. The existing process log is the output.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Frame intervals are transient diagnostics and have no inspector property.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The clock must never be serialized with a scene.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The computation has no authored graph model.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Constant-size state, one existing clock read per active view sample. Matched static WebGL windows exclude the old first-window bug. No speedup claimed.",
+      "evidence": [
+        "engine/render/StrataFrameStats.h",
+        "docs/evidence/strata-galaxy-web-20261204.jsonl"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Release and Debug, Chrome WebGL 2 on Galaxy A05s. Previous native Android measurements are identified separately.",
+      "evidence": [
+        "docs/evidence/strata-galaxy-web-20261204.jsonl",
+        "docs/agent-handoffs/strata-frame-clock-2026-12-04.md",
+        "docs/strata.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses standard chrono and optional types. No backend or package additions.",
+      "evidence": [
+        "engine/render/StrataFrameStats.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two independent clocks, reset and first versus subsequent boundaries are tested without GPU access.",
+      "evidence": [
+        "tests/render/strata_debug_view.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Castle comparison and AIVERSE_STRATA_LOG usage are documented.",
+      "evidence": [
+        "docs/strata.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Release debug view regression, 18 Debug STRATA tests and a physical Chrome flight with a valid first window.",
+      "evidence": [
+        "tests/render/strata_debug_view.cpp",
+        "docs/agent-handoffs/strata-frame-clock-2026-12-04.md",
+        "docs/evidence/strata-galaxy-web-20261204.jsonl"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-stage record includes revision, paths, verification and outstanding restrictions.",
+      "evidence": [
+        "docs/agent-handoffs/strata-frame-clock-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Explains the 299 initial intervals, 300 subsequent intervals and per-view reset.",
+      "evidence": [
+        "docs/strata.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Fix to developer logging. No new rendered feature, controls or user-facing visual assets.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-strata"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
