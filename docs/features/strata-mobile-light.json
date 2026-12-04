@@ -13,7 +13,8 @@
     "engine/render/Renderer3DModels.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
-    "tests/render/sun_shadow_slope_glsl_test.cpp"
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "docs/terrain/AGENT_HANDOFF.md"
   ],
   "traits": {
     "editable": false,
@@ -23,24 +24,37 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "GLES single compare specialized only without a static light grid and override.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "engine/render/LightShaders.h",
+        "engine/render/Shaders.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared shader owners. Terrain retains its general pipeline for changing views.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "engine/view/game/GameTerrainRender.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing mobile shadow filter and shadow quality settings. No new setting.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "engine/render/Renderer3D.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing STRATA workload and device measurement instructions.",
+      "evidence": [
+        "docs/strata.md",
+        "skills/visuals/aiverse-strata/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -63,24 +77,36 @@
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "The same material shader, graph hook, output layout and cache identity plus the exact lighting variant.",
+      "evidence": [
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "engine/render/Renderer3DModels.cpp"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two 1200-frame GLES samples at 32.3 and 32.2 fps. Early dips remain. Optional terrain and blend pipelines with no per-frame GPU allocation.",
+      "evidence": [
+        "docs/evidence/strata-mobile-galaxy-20261204.json",
+        "docs/strata.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Galaxy A05s GLES3 pixel parity. Other APIs stay general. Validated GLSL, SPIR-V and Metal shader compilers.",
+      "evidence": [
+        "docs/evidence/strata-mobile-light-20261204.json",
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing RHI and light grid owner only.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",
@@ -88,24 +114,36 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "River Valley Loarre castle with unchanged assets and camera route.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/evidence/strata-mobile-galaxy-20261204.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "GLSL ES mobile shader combinations and 55 paired RGBA8 draws, 251 G-buffer checks.",
+      "evidence": [
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "docs/evidence/strata-mobile-galaxy-20261204.json",
+        "docs/evidence/strata-mobile-light-20261204.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Code revision, files, compatibility, measured results and limits.",
+      "evidence": [
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending exact mobile lighting checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both GLES runs and initial window timing. Default enablement still open.",
+      "evidence": [
+        "docs/strata.md",
+        "docs/devlog/systems.json"
+      ]
     },
     "publishing": {
       "status": "not_applicable",
@@ -121,5 +159,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/strata-mobile-light-20261204.json"
+  ]
 }
