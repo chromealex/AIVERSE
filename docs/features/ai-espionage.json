@@ -14,7 +14,12 @@
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "libraries/catalog.json",
     "skills/ai/aiverse-behavior/SKILL.md",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "skills/world/aiverse-society/SKILL.md",
+    "tools/skills/policy_aliases.json",
+    "skills/catalog.json",
+    "docs/features/ai-espionage.json",
+    "libraries/include/aiverselib/world/SocietyEcs.h"
   ],
   "traits": {
     "editable": true,
@@ -25,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 1 bounded fictional report evidence, root deduplication, confidence decay and conflicting-claim estimates; optional SOCIETY disclosure filtering; owner integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -40,17 +45,17 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Behavior and SOCIETY skills updated; all new AI keywords added to generator input and tracked catalog entry; full catalog regeneration/check deferred.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing graph operations support optional Intelligence cap; no new live tool.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing shared budget and read-only Runtime diagnostics support Intelligence; no dedicated authoring editor.",
       "evidence": []
     },
     "inspector": {
@@ -60,7 +65,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "ai.intelligence.evidence v1, opt-in society.disclosure.scope v1 and shared budget v6 with v1–v5 decoders; acceptance deferred.",
       "evidence": []
     },
     "graphs": {
@@ -95,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
       "evidence": []
     },
     "handoff": {
@@ -116,7 +121,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior"
+      "aiverse-behavior",
+      "aiverse-society"
     ],
     "mcp_tools": [
       "ai_graph_validate",

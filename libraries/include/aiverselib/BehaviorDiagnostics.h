@@ -8,6 +8,7 @@
 #include <aiverselib/BehaviorPredictionEcs.h>
 #include <aiverselib/BehaviorDialogueEcs.h>
 #include <aiverselib/BehaviorEmergentStoryEcs.h>
+#include <aiverselib/BehaviorIntelligenceEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -156,6 +157,21 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             row.set("targetId",exact(c->proposal.targetId));row.set("score",exact(c->proposal.score));
         }
         out.set("emergentStory",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiIntelligenceComponent>(e)){
+        present=true;Json row=Json::object();row.set("valid",flag(validAiIntelligence(*c)));
+        row.set("sampled",flag(c->sampled));row.set("evidenceCount",number(c->state.evidence.size()));
+        row.set("revision",exact(c->state.revision));
+        if(c->sampled)stamp(row,c->tick);
+        row.set("revisionMatches",flag(participant&&participant->revision==c->observedRevision&&c->evidenceRevision==c->state.revision));
+        if(validAiIntelligence(*c)&&c->sampled){
+            row.set("status",number(static_cast<std::uint8_t>(c->assessment.status)));
+            row.set("supports",number(c->assessment.supports));row.set("contradicts",number(c->assessment.contradicts));
+            row.set("unknown",number(c->assessment.unknown));row.set("independentRoots",number(c->assessment.independentRoots));
+            row.set("needsVerification",flag(aiIntelNeedsVerification(c->assessment)));
+        }
+        // No claim, source identity or secret topic contents in this projection.
+        out.set("intelligence",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

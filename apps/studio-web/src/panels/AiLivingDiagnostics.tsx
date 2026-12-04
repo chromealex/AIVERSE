@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -60,6 +60,10 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
    <StudioAlert>Event-based opportunity, not a confirmed quest or scene start. {story.lastCompletedTick===true&&story.revisionMatches===true?'Last completed tick.':'Historical or consumed result.'}</StudioAlert>
    <dl className="studio-runtime__fields">{['storedEvents','attemptedRules','lastEvent','rule','event','targetId','score','tick','work'].map(k=><div key={k}><dt>{k}</dt><dd>{text(story[k])}</dd></div>)}
     <div><dt>Target kind</dt><dd>{story.targetKind===0?'Scene':story.targetKind===1?'Quest':'—'}</dd></div></dl>
+  </details>}
+  {intel&&<details open><summary>Intelligence · {intel.sampled===true?(['Invalid','Unknown','Supported','Contradicted','Disputed'][Number(intel.status)]??'Unknown'):'Not sampled'}</summary>
+   <StudioAlert>Game-world belief estimate, not objective truth. {intel.lastCompletedTick===true&&intel.revisionMatches===true?'Last completed tick.':'Historical or unsampled assessment.'}</StudioAlert>
+   <dl className="studio-runtime__fields">{['evidenceCount','independentRoots','supports','contradicts','unknown','needsVerification','tick'].map(k=><div key={k}><dt>{k}</dt><dd>{text(intel[k])}</dd></div>)}</dl>
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;
