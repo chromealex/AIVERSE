@@ -66,6 +66,9 @@ public:
         sentKey_=key;sentTick_=tick;proposal_.reset();queuedId_.clear();queued_=0;lastFeedback_.clear();
         return request(Op::Feedback,"/v1/feedback",j);
     }
+    void forgetFrame() {
+        sentKey_={};sentTick_=0;queued_=0;queuedId_.clear();proposal_.reset();proposalDescription_.clear();
+    }
     bool fetchProposal(markup::FrameKey key,std::optional<std::uint64_t> tick) {
         if(!paired()||busy()||queuedId_.empty()||!sameFeedback(key,tick))return false;
         Json j=Json::object();j.set("patch_id",Json::string(queuedId_));
@@ -113,7 +116,8 @@ public:
                     if(!sameFeedback(current,tick))throw std::runtime_error("stale frame");
                     const auto& env=result["envelope"];
                     const auto& scope=env["scope"];
-                    if(result.getStr("status")!="proposal_only"||!result.getBool("requires_local_approval")||
+                    if(result.getStr("feedback_id")!=lastFeedback_||
+                       result.getStr("status")!="proposal_only"||!result.getBool("requires_local_approval")||
                        scope.getStr("buildSha")!=AIVERSE_BRIDGE_BUILD||
                        scope.getStr("projectHash")!=AIVERSE_BRIDGE_PROJECT||
                        scope.getStr("sessionId")!=session_||
