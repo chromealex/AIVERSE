@@ -1,0 +1,155 @@
+#pragma once
+#include <aiverselib/BehaviorSmartObjects.h>
+#include "engine/sim/Simulation.h"
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace aiverse::lib {
+
+// Query definitions are immutable project data. The owner returns a complete,
+// visibility-authorized candidate sample or nullopt if unavailable. A missing
+// sample clears the output; an older result cannot survive a failed query.
+struct AiEnvironmentQueryComponent {
+    std::uint32_t definition{};
+    AiQueryConfig config{};
+    std::uint32_t budget{256};
+};
+struct AiEnvironmentResultComponent {
+    std::uint32_t tick{};
+    AiQueryStatus status{AiQueryStatus::Invalid};
+    std::uint64_t best{};
+    std::int64_t score{};
+};
+inline void io(Archive& a,AiEnvironmentQueryComponent& c) {
+    auto& q=c.config;
+    a(c.definition,q.requiredTags,q.excludedTags,q.maxPathCost,q.maxExposure,
+      q.pathWeight,q.exposureWeight,q.utilityWeight,c.budget);
+    if (!c.definition || rankEnvironment({},q,c.budget,1).status!=AiQueryStatus::Complete)
+        a.fail();
+}
+inline void io(Archive& a,AiEnvironmentResultComponent& c) {
+    a(c.tick,c.status,c.best,c.score);
+    if (static_cast<std::uint8_t>(c.status)>static_cast<std::uint8_t>(AiQueryStatus::BudgetExceeded) ||
+        (c.status!=AiQueryStatus::Complete && c.best) || (!c.best && c.score))
+        a.fail();
+}
+struct AiInfluenceQueryComponent {
+    std::uint32_t definition{};
+    std::uint32_t budget{256};
+    std::uint64_t cell{};
+};
+struct AiInfluenceResultComponent {
+    std::uint32_t tick{};
+    AiQueryStatus status{AiQueryStatus::Invalid};
+    std::int64_t value{};
+};
+struct AiInfluenceSample {
+    std::vector<AiInfluenceSource> sources;
+    std::vector<AiInfluenceLink> links;
+};
+inline void io(Archive& a,AiInfluenceQueryComponent& c) {
+    a(c.definition,c.budget,c.cell);
+    if (!c.definition || !c.cell || !c.budget || c.budget>65536) a.fail();
+}
+inline void io(Archive& a,AiInfluenceResultComponent& c) {
+    a(c.tick,c.status,c.value);
+    if (static_cast<std::uint8_t>(c.status)>static_cast<std::uint8_t>(AiQueryStatus::BudgetExceeded) ||
+        (c.status!=AiQueryStatus::Complete && c.value)) a.fail();
+}
+inline void registerAiEnvironmentComponents(Simulation& sim) {
+    sim.registerPersistentComponent<AiEnvironmentQueryComponent>("ai.environment.query",1);
+    sim.registerPersistentComponent<AiEnvironmentResultComponent>("ai.environment.result",1);
+    sim.registerPersistentComponent<AiInfluenceQueryComponent>("ai.influence.query",1);
+    sim.registerPersistentComponent<AiInfluenceResultComponent>("ai.influence.result",1);
+}
+// Provider: (const World&, Entity, const AiEnvironmentQueryComponent&, tick)
+// -> optional<vector<AiQueryCandidate>>. Read-only and deterministic. It must
+// honor the candidate budget before performing spatial/path/LOS work.
+template<class Provider>
+void addAiEnvironmentSystem(Simulation& sim,std::string name,Provider provider) {
+    sim.addSystem(std::move(name),[provider=std::move(provider)](Simulation& current) {
+        auto& world=current.world();
+        auto* outputs=world.prepareExistingWrite<AiEnvironmentResultComponent>();
+        if (!outputs) return;
+        const World& read=world;
+        for (std::size_t i=0;i<outputs->size();++i) {
+            const auto e=outputs->entityAt(i);
+            if (!read.alive(e)) continue;
+            AiEnvironmentResultComponent out{current.tick()};
+            const auto* in=read.tryGetConst<AiEnvironmentQueryComponent>(e);
+            if (in && in->definition &&
+                rankEnvironment({},in->config,in->budget,1).status==AiQueryStatus::Complete) {
+                if (const auto sample=provider(read,e,*in,current.tick())) {
+                    const auto ranked=rankEnvironment(*sample,in->config,in->budget,1);
+                    out.status=ranked.status;
+                    if (!ranked.ranked.empty()) {
+                        out.best=ranked.ranked.front().id;
+                        out.score=ranked.ranked.front().score;
+                    }
+                }
+            }
+            outputs->dataAt(i)=out;
+        }
+    });
+}
+// Provider: (const World&, Entity, const AiInfluenceQueryComponent&, tick)
+// -> optional<AiInfluenceSample>. Reuse the owner's per-scope field cache for
+// many observers; no second mutable navigation or faction ownership here.
+template<class Provider>
+void addAiInfluenceSystem(Simulation& sim,std::string name,Provider provider) {
+    sim.addSystem(std::move(name),[provider=std::move(provider)](Simulation& current) {
+        auto& world=current.world();
+        auto* outputs=world.prepareExistingWrite<AiInfluenceResultComponent>();
+        if (!outputs) return;
+        const World& read=world;
+        for (std::size_t i=0;i<outputs->size();++i) {
+            const auto e=outputs->entityAt(i);
+            if (!read.alive(e)) continue;
+            AiInfluenceResultComponent out{current.tick()};
+            const auto* in=read.tryGetConst<AiInfluenceQueryComponent>(e);
+            if (in && in->definition && in->cell && in->budget && in->budget<=65536) {
+                if (const auto sample=provider(read,e,*in,current.tick())) {
+                    const auto field=buildInfluence(sample->sources,sample->links,in->budget);
+                    out.status=field.status;
+                    const auto found=field.values.find(in->cell);
+                    if (found!=field.values.end()) out.value=found->second;
+                }
+            }
+            outputs->dataAt(i)=out;
+        }
+    });
+}
+
+// One slot is an ECS Entity with a generation-safe object link. The existing
+// reservation owner allocates stable capacity keys and handles cancellation.
+struct AiSmartSlotComponent {
+    Entity object{kNullEntity};
+    std::int64_t capacityKey{};
+    std::uint64_t action{}, tags{};
+};
+inline void io(Archive& a,AiSmartSlotComponent& c) {
+    a(c.object,c.capacityKey,c.action,c.tags);
+    if (!c.object.valid() || c.capacityKey<=0 || !c.action) a.fail();
+}
+inline void registerAiSmartSlotComponent(Simulation& sim) {
+    sim.registerPersistentComponent<AiSmartSlotComponent>("ai.smart-slot",1);
+}
+// Caller resolves actor identity, supplies a canonical ticket, and passes the
+// existing reservation book/capacities. No persistent duplicate of bookings.
+template<class Authorize>
+systems::ReserveResult claimEcsSmartSlot(const World& world,Entity actor,Entity slot,
+    systems::ReservationBook& book,const systems::Quantities& capacity,
+    std::int64_t ticket,std::int64_t owner,Authorize authorize) {
+    const auto* c=world.tryGetConst<AiSmartSlotComponent>(slot);
+    if (!world.alive(actor) || !c || !world.alive(c->object) || c->capacityKey<=0)
+        return systems::ReserveResult::Invalid;
+    const AiSmartSlot descriptor{c->capacityKey,c->object.packed(),c->action,
+        {static_cast<std::uint64_t>(c->capacityKey),c->tags,0,0,0,true}};
+    return claimSmartObject(book,capacity,descriptor,ticket,owner,
+        [&](std::int64_t actorId,std::uint64_t,std::uint64_t action) {
+            return authorize(actor,slot,c->object,actorId,action);
+        });
+}
+
+} // namespace aiverse::lib
