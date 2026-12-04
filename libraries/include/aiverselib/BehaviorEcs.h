@@ -171,7 +171,7 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
                 const auto* participant=read.tryGetConst<AiBudgetParticipant>(entity);
                 if (!participant || participant->revision!=input->revision ||
                     !consumeAiChannel(world,entity,current.tick(),AiChannel::Planning,credits)) continue;
-                schedule->reservedCredits+=credits;
+                // Shared resource owns credit telemetry; no second local budget.
             }
             AiPlanningIntentComponent result{};
             result.tick=current.tick();result.definition=input->definition;result.revision=input->revision;
