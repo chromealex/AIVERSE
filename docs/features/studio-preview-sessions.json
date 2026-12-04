@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3d frame-scoped local selection, read-only inspector and project-local Lua event implemented; package authorization and full acceptance outstanding.",
+      "note": "Stage 3e native focus bounds and shared camera navigation/programmatic control committed; package authentication, MCP/skills and acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -48,7 +48,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Native viewport selection and on_preview_pick callback wired; no runtime acceptance yet.",
+      "note": "Independent viewport camera orbit/pan/look/WASD/focus and trusted camera controller implemented; native/web acceptance not run.",
       "evidence": [
         "apps/studio-web/src/components/NativePreviewViewport.tsx",
         "apps/studio-web/src/panels/ExtensionsPanel.tsx",
@@ -133,7 +133,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3e-camera.md"
       ]
     },
     "documentation": {
@@ -201,7 +202,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md",
-    "apps/studio-native/StudioSession.h"
+    "apps/studio-native/StudioSession.h",
+    "docs/agent-handoffs/studio-preview-sessions-stage3e-camera.md"
   ],
   "traits": {
     "editable": false,

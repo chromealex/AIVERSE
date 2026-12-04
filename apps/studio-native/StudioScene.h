@@ -364,6 +364,8 @@ public:
     // interactive camera state. Renderer validates ticket and source first.
     std::optional<std::string> pickPreviewCapture(float x,float y,float width,float height,
                          const editor::MapDoc& map,bool fpsProject)const;
+    // Bounds of the last captured rigid instance or rendered document proxy.
+    std::optional<std::array<float,4>> previewFocusBounds(const std::string& id)const;
     void orbit(float dx, float dy);
     void zoom(float wheel);
     void pan(float dx, float dy);
@@ -456,7 +458,10 @@ public:
     const LoadProgress& modelLoadProgress() const { return loadProgress_; }
     // Opt-in for independent native preview only; the interactive Scene
     // continues to permit proxies while assets are being edited.
-    void requirePreviewAssets(bool enabled){strictPreviewAssets_=enabled;}
+    void requirePreviewAssets(bool enabled){
+        strictPreviewAssets_=enabled;
+        if(enabled){camera_.minDistance=.1f;camera_.maxDistance=1000000.f;}
+    }
     const std::string& previewAssetError()const{return previewAssetAudit_.error();}
     bool previewAssetsPending()const{
         return modelsPending_||previewPlanetPending_||loadProgress_.done<loadProgress_.total;

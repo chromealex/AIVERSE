@@ -2388,6 +2388,30 @@ std::optional<std::string> StudioScene::pickPreviewCapture(float x,float y,float
     if(!strictPreviewAssets_||!previewCaptureCamera_)return std::nullopt;
     return pickWithCamera(*previewCaptureCamera_,x,y,width,height,map,fpsProject);
 }
+std::optional<std::array<float,4>> StudioScene::previewFocusBounds(const std::string& id)const{
+    if(!strictPreviewAssets_||!previewCaptureCamera_||id.empty())return {};
+    float3 lo{INFINITY,INFINITY,INFINITY},hi{-INFINITY,-INFINITY,-INFINITY};
+    const auto include=[&](float3 p){
+        lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+        hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+    };
+    bool found=false;
+    for(const auto& instance:modelInstances_)if(instance.id==id&&instance.model){
+        const auto a=instance.model->boundsMin,b=instance.model->boundsMax;
+        for(int i=0;i<8;++i)include(instance.world.transformPoint({
+            (i&1)?b.x:a.x,(i&2)?b.y:a.y,(i&4)?b.z:a.z}));
+        found=true;
+    }
+    if(!found){
+        const auto& proxies=planetMode_&&planetPreview_?planetPreview_->markers:proxies_;
+        for(const auto& p:proxies)if(p.id==id){include(p.boundsMin);include(p.boundsMax);found=true;break;}
+    }
+    if(!found)return {};
+    const auto center=(lo+hi)*.5f,half=(hi-lo)*.5f;
+    const auto radius=std::sqrt(dot(half,half));
+    for(float n:{center.x,center.y,center.z,radius})if(!std::isfinite(n)||std::abs(n)>1000000.f)return {};
+    return std::array<float,4>{center.x,center.y,center.z,std::max(.05f,radius)};
+}
 std::string StudioScene::pickWithCamera(const render::Camera& view,float x,float y,float width,float height,
                                         const editor::MapDoc& map,bool fpsProject)const{
     float3 origin{}, direction{};
@@ -2532,7 +2556,7 @@ render::Camera StudioScene::viewCamera() const {
     }
     if(view.ortho) {
         view.orthoHalfHeightOverride=std::max(0.01f,distance*std::tan(view.fovY*0.5f));
-        view.distance=std::min(distance,400.0f);
+        if(!strictPreviewAssets_)view.distance=std::min(distance,400.0f);
     }
     return view;
 }

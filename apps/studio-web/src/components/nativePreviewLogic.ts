@@ -28,3 +28,40 @@ export function previewPickPoint(x:number,y:number,width:number,height:number,fr
   const u=(x-(width-w)/2)/w,v=(y-(height-h)/2)/h;
   return u>=0&&u<1&&v>=0&&v<1?{u,v}:null;
 }
+
+const radians=Math.PI/180;
+export function panPreview(camera:StudioPreviewCamera,dx:number,dy:number,height:number):StudioPreviewCamera{
+  const yaw=camera.yaw*radians,pitch=camera.pitch*radians;
+  const speed=2*camera.distance*Math.tan(.75/2)/Math.max(2,height);
+  const sx=-dx*speed,sy=dy*speed;
+  return previewCamera({...camera,
+    x:camera.x+Math.cos(yaw)*sx-Math.sin(yaw)*Math.sin(pitch)*sy,
+    y:camera.y+Math.cos(pitch)*sy,
+    z:camera.z-Math.sin(yaw)*sx-Math.cos(yaw)*Math.sin(pitch)*sy});
+}
+// World-up Q/E and camera-oriented WASD; normalize diagonals.
+export function movePreview(camera:StudioPreviewCamera,right:number,up:number,forward:number,seconds:number,fast=false):StudioPreviewCamera{
+  const yaw=camera.yaw*radians,pitch=camera.pitch*radians;
+  const speed=Math.max(.5,camera.distance*.75)*Math.max(0,Math.min(.1,seconds))*(fast?3:1)/
+    Math.max(1,Math.hypot(right,up,forward));
+  return previewCamera({...camera,
+    x:camera.x+speed*(Math.cos(yaw)*right-Math.sin(yaw)*Math.cos(pitch)*forward),
+    y:camera.y+speed*(up-Math.sin(pitch)*forward),
+    z:camera.z+speed*(-Math.sin(yaw)*right-Math.cos(yaw)*Math.cos(pitch)*forward)});
+}
+// Free-look rotates around the current eye rather than the target.
+export function lookPreview(camera:StudioPreviewCamera,dx:number,dy:number):StudioPreviewCamera{
+  const offset=(c:StudioPreviewCamera)=>{
+    const yaw=c.yaw*radians,pitch=c.pitch*radians,cp=Math.cos(pitch);
+    return [Math.sin(yaw)*cp*c.distance,Math.sin(pitch)*c.distance,Math.cos(yaw)*cp*c.distance];
+  };
+  const old=offset(camera);
+  const next=previewCamera({...camera,yaw:((camera.yaw-dx*.35)%360+360)%360,pitch:camera.pitch+dy*.35});
+  const now=offset(next);
+  return previewCamera({...next,x:camera.x+old[0]-now[0],y:camera.y+old[1]-now[1],z:camera.z+old[2]-now[2]});
+}
+export function focusPreview(camera:StudioPreviewCamera,bounds:{x:number;y:number;z:number;radius:number},width:number,height:number):StudioPreviewCamera{
+  const tangent=Math.tan(.75/2)*Math.min(1,Math.max(.01,width/Math.max(2,height)));
+  return previewCamera({...camera,x:bounds.x,y:bounds.y,z:bounds.z,
+    distance:Math.max(.1,bounds.radius*1.25/Math.sin(Math.atan(tangent)))});
+}

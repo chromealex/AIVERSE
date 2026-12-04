@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import type { StudioPreviewCamera, StudioPreviewPick } from '../types';
-import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint } from './nativePreviewLogic';
+import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint, panPreview, movePreview, lookPreview, focusPreview } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
+export interface NativePreviewController {
+  getCamera():StudioPreviewCamera;
+  setCamera(camera:Partial<StudioPreviewCamera>):void;
+  focusSelection():void;
+  reload():void;
+}
 export interface NativePreviewViewportProps {
   project:string;
   map?:string;
@@ -11,15 +17,19 @@ export interface NativePreviewViewportProps {
   initialCamera?:Partial<StudioPreviewCamera>;
   onPick?:(result:StudioPreviewPick)=>void;
   extensionWidget?:string;
+  cameraRevision?:string|number;
+  controllerRef?:Ref<NativePreviewController>;
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 /** Shared image-backed native viewport. No browser renderer or global Scene overlay. */
-export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick,extensionWidget}:NativePreviewViewportProps){
+export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick,extensionWidget,cameraRevision,controllerRef}:NativePreviewViewportProps){
   const area=useRef<HTMLDivElement>(null);
   const camera=useRef(previewCamera(initialCamera));
   const cameraVersion=useRef(0);
   const extent=useRef({width:384,height:256});
-  const drag=useRef<{id:number;x:number;y:number;travel:number}|null>(null);
+  const drag=useRef<{id:number;x:number;y:number;travel:number;mode:'orbit'|'pan'|'look'}|null>(null);
+  const keys=useRef(new Set<string>());
+  const initialRevision=useRef(cameraRevision);
   const displayed=useRef<{session:string;ticket:string;generation:string;width:number;height:number;version:number}|null>(null);
   const hovered=useRef(false);
   const pickSerial=useRef(0);
@@ -30,6 +40,8 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const [status,setStatus]=useState('Waiting for native preview');
   const [revision,setRevision]=useState(0);
   const [ortho,setOrtho]=useState(camera.current.ortho);
+  const inspectionRef=useRef<StudioPreviewPick|null>(null);
+  inspectionRef.current=inspection;
 
   useEffect(()=>{
     const node=area.current;if(!node)return;
@@ -105,6 +117,49 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   },[project,map,visible,revision,extensionWidget]);
 
   const change=(c:StudioPreviewCamera)=>{camera.current=c;cameraVersion.current++;pickSerial.current++;setPicked('');setOrtho(c.ortho);};
+  const focus=()=>{
+    const bounds=inspectionRef.current?.focus;
+    if(bounds)change(focusPreview(camera.current,bounds,extent.current.width,extent.current.height));
+  };
+  useImperativeHandle(controllerRef,()=>({
+    getCamera:()=>({...camera.current}),
+    setCamera:c=>change(previewCamera({...camera.current,...c})),
+    focusSelection:focus,
+    reload:()=>setRevision(v=>v+1),
+  }));
+  // A Lua widget may issue an explicit camera command by changing the revision.
+  // Normal window(ctx) re-evaluation does not reset a user's camera.
+  useEffect(()=>{
+    if(initialRevision.current===cameraRevision)return;
+    initialRevision.current=cameraRevision;
+    if(cameraRevision!==undefined)change(previewCamera(initialCamera));
+  },[cameraRevision,initialCamera]);
+  useEffect(()=>{
+    const node=area.current;if(!node||!visible)return;
+    const allowed=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
+    const clear=()=>keys.current.clear();
+    const down=(e:KeyboardEvent)=>{
+      if(e.target!==node||e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.code==='KeyF'){e.preventDefault();if(!e.repeat)focus();return;}
+      if(allowed.has(e.code)){e.preventDefault();e.stopPropagation();keys.current.add(e.code);}
+    };
+    const up=(e:KeyboardEvent)=>{if(keys.current.delete(e.code)){e.preventDefault();e.stopPropagation();}};
+    node.addEventListener('keydown',down);node.addEventListener('keyup',up);
+    node.addEventListener('blur',clear);window.addEventListener('blur',clear);
+    document.addEventListener('visibilitychange',clear);
+    let handle=0,last=performance.now();
+    const tick=(now:number)=>{
+      const dt=(now-last)/1000;last=now;
+      const k=keys.current,axis=(a:string,b:string)=>Number(k.has(a))-Number(k.has(b));
+      const r=axis('KeyD','KeyA'),u=axis('KeyE','KeyQ'),f=axis('KeyW','KeyS');
+      if(document.activeElement===node&&!document.hidden&&(r||u||f))
+        change(movePreview(camera.current,r,u,f,dt,k.has('ShiftLeft')||k.has('ShiftRight')));
+      handle=requestAnimationFrame(tick);
+    };
+    handle=requestAnimationFrame(tick);
+    return()=>{clear();cancelAnimationFrame(handle);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
+      node.removeEventListener('blur',clear);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',clear);};
+  },[visible]);
   const pick=async(x:number,y:number)=>{
     const shown=displayed.current,node=area.current;
     if(!shown||!node||shown.version!==cameraVersion.current)return;
@@ -123,19 +178,25 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     }catch(e){if(serial===pickSerial.current)setPicked(errorText(e));}
   };
   const down=(e:PointerEvent<HTMLDivElement>)=>{
-    if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0};
+    if(e.button!==0&&e.button!==1&&e.button!==2)return;
+    e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
+    const mode=e.button===1||e.shiftKey?'pan':e.button===2?'look':'orbit';
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,mode};
   };
   const move=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
     const dx=e.clientX-d.x,dy=e.clientY-d.y;
     const travel=d.travel+Math.hypot(dx,dy);
-    if(travel>4)change(orbitPreview(camera.current,dx,dy));
-    drag.current={id:d.id,x:e.clientX,y:e.clientY,travel};
+    if(travel>4){
+      if(d.mode==='pan')change(panPreview(camera.current,dx,dy,e.currentTarget.clientHeight));
+      else if(d.mode==='look')change(lookPreview(camera.current,dx,dy));
+      else change(orbitPreview(camera.current,dx,dy));
+    }
+    drag.current={...d,x:e.clientX,y:e.clientY,travel};
   };
   const end=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(d?.id!==e.pointerId)return;drag.current=null;
-    if(e.type==='pointerup'&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
+    if(e.type==='pointerup'&&d.mode==='orbit'&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
   };
   useEffect(()=>{
     const node=area.current;if(!node)return;
@@ -146,16 +207,18 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   return <section className="native-preview">
     <div className="native-preview__bar"><strong>{title}</strong>
       <button type="button" className="au-button au-button--sm" onClick={()=>change({...camera.current,ortho:!camera.current.ortho})}>{ortho?'Ortho':'Perspective'}</button>
+      <button type="button" className="au-button au-button--sm" onClick={focus} disabled={!inspection?.focus}>Focus (F)</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>change(previewCamera(initialCamera))}>Reset</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>setRevision(v=>v+1)}>Reload</button>
     </div>
-    <div ref={area} className="native-preview__area" onPointerDown={down} onPointerMove={move}
+    <div ref={area} className="native-preview__area" tabIndex={0} aria-label={title+' camera controls'}
+      onContextMenu={e=>{e.preventDefault();e.stopPropagation();}} onPointerDown={down} onPointerMove={move}
       onPointerEnter={()=>{hovered.current=true;}} onPointerLeave={()=>{hovered.current=false;}}
       onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click to pick · Drag to orbit · Scroll to zoom{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit · Middle/Shift: pan · Right: look · WASD/QE: fly · Wheel: zoom{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>

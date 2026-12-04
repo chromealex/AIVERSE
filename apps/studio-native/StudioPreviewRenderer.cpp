@@ -131,6 +131,14 @@ Json StudioPreviewRenderer::pick(Id owner,Id session,Id ticket,Id generation,dou
         result.set("generation",Json::string(std::to_string(generation)));
         result.set("map",Json::string(f.document.path));
         result.set("revision",Json::string(std::to_string(f.document.revision)));
+        if(auto bounds=slot->scene->previewFocusBounds(*hit)){
+            Json focus=Json::object();
+            focus.set("x",Json::number(double((*bounds)[0]),6));
+            focus.set("y",Json::number(double((*bounds)[1]),6));
+            focus.set("z",Json::number(double((*bounds)[2]),6));
+            focus.set("radius",Json::number(double((*bounds)[3]),6));
+            result.set("focus",std::move(focus));
+        }
         const int index=studioMapEntityIndex(*hit,*p.map);
         if(index>=0){
             const auto& entity=p.map->data.entities[size_t(index)];
