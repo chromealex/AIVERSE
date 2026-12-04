@@ -140,6 +140,7 @@ a real engine frame or the asset itself as a preview, and a GitHub account.
 1. **Fork** [AIVERSE-PACKAGES](https://github.com/chromealex/AIVERSE-PACKAGES) and create the folder
    `<category>/<id>/` — category one of `templates`, `materials`, `textures`, `models`, `audio`, `vfx`,
    `ui`, `scripts`, `plugins`, `tools`; id of lowercase letters, digits and `-`, unique in the catalog.
+   For plugins, follow the [plugin branding guide](plugins.md#writing-a-plugin) and include [all supported README translations](plugins.md#plugin-readme-languages) in the same commit.
 2. **Write `aiverse.package.json`.** Texts are English; translations are optional `<key>-<lang>`
    fields (`ru`, `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`):
 
