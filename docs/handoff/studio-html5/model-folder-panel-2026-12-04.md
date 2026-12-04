@@ -1,0 +1,1 @@
+Studio History, 2026-12-04. Implementation fcd0d17a7d9d842d103d4edcf828f1c1d992b96d uses StudioButton in HistoryPanel and the existing typed asset step. See the [native, linked and visual checks](../../agent-handoffs/studio-model-folder-panel-2026-12-04.md).

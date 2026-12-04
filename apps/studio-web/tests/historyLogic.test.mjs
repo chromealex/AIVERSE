@@ -24,3 +24,13 @@ test('asset history permissions are explicit and cannot be routed to project his
   assert.equal(historyStepParams(base,'undo','assets'),null);
   assert.deepEqual(historyStepParams(h,'undo','assets'),{direction:'undo',expectedVersion:h.version});
 });
+
+test('model and folder require an advertised pair for the exact direction and scope',()=>{
+  const assets={...base,scope:'assets',undoModelFolder:true,canRedo:true};
+  assert.deepEqual(historyStepParams(assets,'undo','assets',true),{direction:'undo',expectedVersion:base.version,modelFolder:true});
+  assert.deepEqual(historyStepParams(assets,'undo','assets'),{direction:'undo',expectedVersion:base.version});
+  assert.equal(historyStepParams(assets,'redo','assets',true),null);
+  assert.equal(historyStepParams(base,'undo','project',true),null);
+  for(const key of ['strokeActive','blockedReason'])
+    assert.equal(historyStepParams({...assets,[key]:true},'undo','assets',true),null);
+});

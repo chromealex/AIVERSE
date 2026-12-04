@@ -3574,9 +3574,10 @@
           "id": "studio-map-history-transactions",
           "title": "Транзакции и история редактора",
           "titleEn": "Editor history and transactions",
-          "text": "Studio отменяет связанные правки и восстанавливает ссылки glTF при совместном переносе модели и текстуры. Замену версии модели и перенос содержащей её папки пока нужно отменять отдельно.",
-          "textEn": "Studio can undo related edits and restore glTF links when a model moves with its texture. Undo a model version change and a move of its parent folder separately.",
-          "status": "in-progress"
+          "text": "Studio отменяет связанные правки и сохраняет ссылки glTF при переносе модели с текстурой. Замену модели и перенос её папки можно отменить или повторить вместе, даже после повторного открытия проекта.",
+          "textEn": "Studio preserves glTF links when moving a model with its texture. Undo or redo a model replacement and its folder move together, even after reopening the project.",
+          "status": "done",
+          "date": "2026-12-04"
         },
         {
           "status": "done",
@@ -3822,13 +3823,12 @@
       "roadmap": [
         {
           "id": "linux-egl-forest",
-          "status": "in-progress",
-          "date": "2026-12-03",
-          "target": null,
-          "title": "Запускать тест леса GLES без оконного сервера в Linux CI",
-          "titleEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test",
-          "text": "Запускать тест леса GLES без оконного сервера в Linux CI. Подключать тесты видимости и VIVID через общую точку входа платформы.",
-          "textEn": "Use a surfaceless EGL display for the Linux CI forest pbuffer test. Use the platform entry point for the visibility and VIVID Vulkan tests."
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Проверка леса GLES без окна в Linux",
+          "titleEn": "Headless GLES forest test on Linux",
+          "text": "На Linux x64 и ARM64 лес отрисовывается в буфер EGL без подключения к оконному серверу. Тесты видимости и VIVID для Vulkan используют общую точку входа платформы.",
+          "textEn": "On Linux x64 and ARM64 the forest test renders to an EGL buffer without connecting to a window server. Vulkan visibility and VIVID tests share the platform entry point."
         },
         {
           "id": "ios-minimum",

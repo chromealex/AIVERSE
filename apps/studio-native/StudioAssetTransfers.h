@@ -55,7 +55,13 @@ private:
     std::vector<StudioTransferEntry> entries_;
 };
 // Prepared relocation operations are project-relative, never browser input.
-struct StudioBatchRelocation {std::string from,to,digest;bool directory=false;};
+struct StudioBatchRelocation {
+    std::string from,to,digest;
+    bool directory=false;
+    // Nested version swaps change the whole tree identity twice, including
+    // the intermediate state where the model is in its recovery slot.
+    std::string parent{},parentBefore{},parentAfter{};
+};
 struct StudioBatchResourceEdit {
     editor::ProjectFileEdit edit; // original project-relative physical path
     std::string destination;      // final project-relative physical path

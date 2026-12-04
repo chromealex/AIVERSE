@@ -199,6 +199,18 @@ Mixed replacement Undo/Redo accepts glTF/GLB local buffer/image URIs only if the
 ## Projected local model dependencies (S6f.3.4b.2a)
 Supersedes the stable-only version boundary above: resolve local glTF/GLB resource slots at every complete logical step using virtual live GUIDs and physical payload occupancy. Same model bytes must keep the same target GUID as their owner and resources relocate. Unmanaged incoming references, unsupported model formats, extensions, nested endpoints and mixed URI rewrites remain fenced. Existing journal v3 is unchanged.
 
+## Model version and containing folder
+
+In History → Assets, use Undo model and folder or Redo model and folder for
+two adjacent entries affecting one glTF/GLB version and its containing folder.
+Inspect `studio_owner_history` and use `studio_owner_history_step` with scope
+`assets`, the advertised direction (`undoModelFolder` or `redoModelFolder`),
+`modelFolder: true`, exact expectedProject and expectedVersion, and confirmation.
+Omitting modelFolder keeps single-step behavior. The underlying mixed planner
+also handles a nested texture settings edit in coordinated history. If other
+files have changed, refresh and inspect them before retrying. Directory deletion,
+arbitrary nested moves and repairs against a recovery-slot model stay separate.
+
 ## Mixed typed URI replay (S6f.3.4b.2b)
 Supersedes the previous mixed URI fence for recorded glTF/GLB repairs: resolve physical owners before relocating; compose exact byte snapshots and verify directional digests and unchanged non-URI JSON. Streamed GLB tails retain exact digest/length. Per-slot target GUIDs must remain unchanged for repaired owners. Other repair formats, unknown extensions, nested endpoints and model edits crossing physical Trash boundaries are still fenced. Journal v3 and existing MCP action are reused.
 

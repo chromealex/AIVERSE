@@ -1421,7 +1421,7 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
             }
             out.set("operations",std::move(rows));out.set("bulkUndo",str("map-only"));
             out.set("coordinatedBatch",str("map-project-assets-validated-relocation-chains"));
-            out.set("atomicSave",Json::fromBool(true));out.set("assetCursorJournal",num(5));
+            out.set("atomicSave",Json::fromBool(true));out.set("assetCursorJournal",num(6));out.set("modelFolder",Json::fromBool(true));
             out.set("mapCheckpointVersion",num(2));out.set("nativeOnlyRecoveryReset",Json::fromBool(true));
             out.set("nativeOnlyPermanentPurge",Json::fromBool(true));return out;
         }
@@ -1461,6 +1461,7 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
                 if(agentRun_.running())throw std::runtime_error("Stop the hosted agent before history navigation");
                 const auto scope=args.getStr("scope"),direction=args.getStr("direction");
                 if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid history direction");
+                if(args.has("modelFolder")&&scope!="assets")throw std::runtime_error("Model and folder navigation requires asset history");
                 if(scope=="map"){
                     if(args.getStr("expectedVersion")!=historyVersion())throw std::runtime_error("Map history changed");
                     request.set("method",str(direction=="redo"?"studio.redo":"studio.undo"));
@@ -3023,6 +3024,23 @@ void StudioSession::finishAssetHistoryPublication(StudioAssetHistoryPublication&
         assetHistoryPersistenceWarning_.clear();
     }catch(const std::exception& e){assetHistoryPersistenceWarning_=e.what();}
 }
+// Offer a pair only at an adjacent model replacement and containing folder
+// move. The caller cannot choose arbitrary history ids or supply file paths.
+static bool modelFolderPair(const editor::ProjectHistory& history,bool redo){
+    const auto& steps=history.steps();
+    const auto cursor=history.position();
+    if(redo?steps.size()-cursor<2:cursor<2)return false;
+    const auto begin=redo?cursor:cursor-2;
+    const auto& first=steps[begin].move;
+    const auto& second=steps[begin+1].move;
+    if(!first||!second||first->replacement==second->replacement||
+       first->quarantine||second->quarantine||first->files.size()!=2||second->files.size()!=2)return false;
+    const auto& model=(first->replacement?first:second)->files.front();
+    const auto& folder=(first->replacement?second:first)->files.front();
+    return folder.directory&&!model.directory&&studioRepairGltfExtension(model.from)&&
+        model.from.starts_with((first->replacement?folder.from:folder.to)+"/");
+}
+
 Json StudioSession::assetHistoryJson() const {
     Json out=Json::object(),steps=Json::array();
     size_t i=0;
@@ -3031,6 +3049,8 @@ Json StudioSession::assetHistoryJson() const {
         row.set("done",Json::fromBool(i++<assetHistory_.position()));steps.push(std::move(row));
     }
     out.set("scope",str("assets"));out.set("steps",std::move(steps));
+    out.set("undoModelFolder",Json::fromBool(!stroking_&&modelFolderPair(assetHistory_,false)));
+    out.set("redoModelFolder",Json::fromBool(!stroking_&&modelFolderPair(assetHistory_,true)));
     out.set("persistent",Json::fromBool(true));
     if(!assetHistoryPersistenceWarning_.empty())out.set("persistenceWarning",str(assetHistoryPersistenceWarning_));
     out.set("position",Json::number(int64_t(assetHistory_.position())));
@@ -3122,7 +3142,25 @@ Json StudioSession::dispatch(const Json& request) {
                 const auto& entry=assetHistory_.next(redo);
                 StudioBatchAssetPlan staged;
                 auto next=assetHistory_;next.advance(redo);
-                if(entry.move&&entry.move->replacement){
+                if(params.has("modelFolder")&&params["modelFolder"].type()!=Json::Type::Bool)
+                    throw std::runtime_error("Invalid model and folder history request");
+                if(params.getBool("modelFolder")){
+                    if(stroking_||!modelFolderPair(assetHistory_,redo))
+                        throw std::runtime_error("Refresh history before navigating the model and folder");
+                    const auto& other=next.next(redo);
+                    const auto& move=entry.move->replacement?*other.move:*entry.move;
+                    const auto& folder=move.files.front();
+                    studioCheckMapAssetPaths(ws_.project.dir,ws_.map.toJson(),ws_.project.rulesJson,ws_.project.manifest,
+                        {{folder.from,true},{folder.to,true}},false);
+                    const auto& before=redo?move.materialsBefore:move.materialsAfter;
+                    const auto& after=redo?move.materialsAfter:move.materialsBefore;
+                    const auto material=std::filesystem::canonical(ws_.project.dir)/"materials.json";
+                    if(bool(before)!=bool(after)||bool(before)!=std::filesystem::exists(material))
+                        throw std::runtime_error("Material library topology changed");
+                    staged=studioPlanMixedAssetChain(ws_.project.dir,{entry,other},redo);
+                    if(before)staged.documents.push_back({material,*before,*after});
+                    next.advance(redo);
+                }else if(entry.move&&entry.move->replacement){
                     studioReplayAssetReplacement(ws_.project.dir,*entry.move,redo,&staged);
                 }else if(entry.move&&entry.move->quarantine){
                     const auto check=[&]{

@@ -1,0 +1,10 @@
+144865769095 Linux x64 clang overall failure individual passing tests:
+Test #394: terraweave_gles3_forest .........................   Passed    9.16 sec
+Test #152: vivid_vulkan_sculpt_id ..........................   Passed    0.32 sec
+Test #541: rt_deform_visibility_vulkan_compile .............   Passed    0.20 sec
+Test #543: vivid_vulkan_vertex_override_compile ............   Passed    0.13 sec
+144865769135 Linux arm64 gcc overall failure individual passing tests:
+Test #394: terraweave_gles3_forest .........................   Passed    8.37 sec
+Test #152: vivid_vulkan_sculpt_id ..........................   Passed    0.18 sec
+Test #541: rt_deform_visibility_vulkan_compile .............   Passed    0.15 sec
+Test #543: vivid_vulkan_vertex_override_compile ............   Passed    0.10 sec

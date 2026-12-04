@@ -1,0 +1,12 @@
+{
+  "sha": "6cd4b0fe88d4c6a27e7ea140e8775056997b4dbf",
+  "argv": [
+    "python3.12",
+    "-B",
+    "-c",
+    "\nimport subprocess as sp,re,json\nfrom pathlib import Path\nbase=\"31d9b2211390d24f1c40d7484d429cd20853a41c\"\nfiles=[\"CMakeLists.txt\",\"tests/render/rt_deform_visibility_vulkan.cpp\",\"tests/vivid/vulkan_vertex_override.cpp\"]\nsp.run([\"git\",\"diff\",\"--exit-code\",base,\"--\",*files],check=True)\nassert \"terraweave_gles3_forest PROPERTIES ENVIRONMENT \\\"EGL_PLATFORM=surfaceless\\\"\" in Path(files[0]).read_text()\nassert all(\"int aiverseMain(\" in Path(f).read_text() for f in files[1:])\nfor job in (144865769095,144865769135):\n route=\"repos/chromealex/AIVERSE/actions/jobs/\"+str(job)\n meta=json.loads(sp.check_output([\"gh\",\"api\",route]))\n assert meta[\"head_sha\"]==base and meta[\"run_id\"]==47280799139\n print(job,meta[\"name\"],\"overall\",meta[\"conclusion\"],\"individual passing tests:\")\n log=sp.check_output([\"gh\",\"api\",\"--allow-escape-sequences\",route+\"/logs\"]).decode(errors=\"replace\")\n for case in (\"terraweave_gles3_forest\",\"vivid_vulkan_sculpt_id\",\"rt_deform_visibility_vulkan_compile\",\"vivid_vulkan_vertex_override_compile\"):\n  m=re.search(r\"Test +#\\d+: \"+case+r\" [ .]+Passed +[0-9.]+ sec\",log)\n  assert m,case\n  print(m.group())\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/linux-egl-forest-20261204.log.txt",
+  "sha256": "2b78c26c740fce475ab6a59fa75ec64ba188ed53ae01cdb94ff9e719d19a237e"
+}
