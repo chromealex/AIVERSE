@@ -19,6 +19,7 @@
     "tests/agent_bridge/test_store.py",
     "tests/remote_tests.cpp",
     "tools/agent_bridge/device_http.py",
+    "tools/agent_bridge/pack_texture.py",
     "tools/agent_bridge/package_plugin.py",
     "tools/agent_bridge/requirements.txt",
     "tools/agent_bridge/server.py",
@@ -34,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6: common authenticated procedural texture path supports CPU/GPU Auto and pre-publication fallback through the existing material owner; no protocol change. Platform acceptance and deployment pending.",
+      "note": "Stage 7: existing authenticated Texture proposals carry binary LPIMG1 sets; local agent packer and generated plugin skill document the format. No transport change; device acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -104,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Server MAC and portable material adapter fixtures added; no native, Python or hardware tests run.",
+      "note": "Imported packet packing, digest and mailbox fixtures added; not run.",
       "evidence": []
     },
     "handoff": {
