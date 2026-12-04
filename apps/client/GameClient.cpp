@@ -1905,7 +1905,43 @@ std::string GameClient::cursorState() {
     return "normal";
 }
 
+#if !defined(NDEBUG)
+void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
+                                      float width,float height) {
+    if(!serial || !hostPaused() || !sim_ || width<=0 || height<=0) return;
+    markup::SceneContext ctx;
+    ctx.serial=serial;
+    const auto eye=camera.eye();
+    ctx.cameraEye={eye.x,eye.y,eye.z};
+    ctx.cameraTarget={camera.target.x,camera.target.y,camera.target.z};
+    ctx.fovY=camera.fovY;ctx.orthographic=camera.ortho;
+    const auto& world=sim_->world();
+    // Bound a one-shot scan; never infer GPU-visible surfaces from these origins.
+    constexpr std::size_t MaxScanned=65536;
+    std::size_t scanned=0;
+    for(const auto& object:scene_.objects) {
+        if(++scanned>MaxScanned || ctx.candidates.size()>=markup::SceneContext::MaxCandidates) {
+            ctx.truncated=true;break;
+        }
+        if(!object.visible || object.blip || !object.entity.valid() || !world.alive(object.entity)) continue;
+        const auto pos=planet()?view_.objectViewPos(object,0.f):object.pos;
+        const std::array<float,3> xyz{pos.x,pos.y,pos.z};
+        if(!markup::finitePosition(xyz)) continue;
+        render::float2 sp{};
+        if(!camera.worldToScreen(pos,width,height,sp)) continue;
+        const markup::Point p{sp.x/width,sp.y/height};
+        if(!markup::validPoint(p)) continue;
+        ctx.candidates.push_back({object.entity.packed(),p,xyz,object.type});
+    }
+    markupContext_=std::move(ctx);
+}
+#endif
+
 void GameClient::frame(gfx::Device& dev, double dt) {
+#if !defined(NDEBUG)
+    const bool markupContextRequested=markupContextRequested_;
+    markupContextRequested_=false;
+#endif
     if (campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;
         campaignCamera_.reset();
@@ -2304,6 +2340,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_.setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
         view_.draw(r3d_, scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
+#if !defined(NDEBUG)
+        if(markupContextRequested)
+            captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
+#endif
         pendingPings_.clear();
         pendingOrders_.clear();
         g_stages.lap(3);   // view
