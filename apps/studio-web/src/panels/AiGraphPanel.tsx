@@ -11,6 +11,9 @@ import {DraftHistory} from '../graphs/graphFramework';
 import type {PortRef} from '../graphs/graphGeometry';
 import {aiObject,aiDefinitions,projectAiDefinition,replaceAiEntry,connectAiTree,appendAiTreeLeaf,deleteAiTreeLeaf} from '../graphs/aiGraphProjection';
 import type {AiObject} from '../graphs/aiGraphProjection';
+import type {LiveRef} from './livePlay';
+import type {StudioAiTrace} from '../types';
+import {projectAiTrace} from '../graphs/aiGraphTrace';
 
 const initialGraph=()=>JSON.stringify({schema:1,tickCredits:128,desiredPeriod:1,definitions:[
  {id:1,kind:'goap',stateBudget:32,workBudget:128,actions:[{id:1,cost:1,set:'1'}]}
@@ -19,11 +22,20 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const parsed=(text:string):AiObject=>{const doc:unknown=JSON.parse(text);if(!aiObject(doc))throw new Error('Expected graph object');return doc;};
 const reply=(value:unknown):AiObject=>{if(!aiObject(value)||value.ok!==true)throw new Error('Native AI graph operation failed');return value;};
 
-export default function AiGraphPanel({project,epoch,playing,onSaved}:{
- project:string;epoch?:string;playing:boolean;onSaved:()=>void;
+export default function AiGraphPanel({project,epoch,playing,liveSelection,onSaved}:{
+ project:string;epoch?:string;playing:boolean;liveSelection?:LiveRef|null;onSaved:()=>void;
 }){
  const [names,setNames]=useState<string[]>([]),[name,setName]=useState(''),[lifetime,setLifetime]=useState('');
  const [original,setOriginal]=useState<AiObject|null>(null),[baseline,setBaseline]=useState(''),[draft,setDraft]=useState('');
+ const [definitionHashes,setDefinitionHashes]=useState<AiObject>({});
+ const [traceState,setTraceState]=useState<{scope:string;trace?:StudioAiTrace;error?:string}|null>(null);
+ const [traceBusy,setTraceBusy]=useState(false),[traceCursor,setTraceCursor]=useState(-1);
+ const traceLock=useRef(false),traceGeneration=useRef(0);
+ const traceRef=liveSelection?.ref??'',traceEpoch=liveSelection?.epoch??'';
+ const traceScope=playing&&project&&traceRef&&traceEpoch&&(!liveSelection?.refs||liveSelection.refs.length===1)?JSON.stringify([project,traceEpoch,traceRef]):'';
+ const traceScopeRef=useRef(traceScope);traceScopeRef.current=traceScope;
+ const trace=traceState?.scope===traceScope?traceState.trace:undefined;
+ const traceError=traceState?.scope===traceScope?traceState.error:undefined;
  const [definition,setDefinition]=useState(0),[selected,setSelected]=useState(''),[entryText,setEntryText]=useState('');
  const [positions,setPositions]=useState<Record<string,{x:number;y:number}>>({}),[pending,setPending]=useState<PortRef|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
@@ -39,8 +51,8 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
   try{await task(current);}catch(e){if(current())setError(errorText(e));}
   finally{if(current()){locked.current=false;setBusy(false);}}
  };
- const reset=(text:string,expected:AiObject|null)=>{
-  setOriginal(expected);setBaseline(text);setDraft(text);history.current=new DraftHistory(text);
+ const reset=(text:string,expected:AiObject|null,hashes:AiObject={})=>{
+  setDefinitionHashes(hashes);setOriginal(expected);setBaseline(text);setDraft(text);history.current=new DraftHistory(text);
   setDefinition(0);setSelected('');setPositions({});setPending(null);setEntryText('');
  };
  const refresh=async(current:()=>boolean)=>{
@@ -52,7 +64,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
  const load=async(asset:string,current:()=>boolean)=>{
   const r=await op('ai_graph_get',{name:asset});if(!current())return;
   if(!aiObject(r.graph)||!aiObject(r.original))throw new Error('Native graph missing');
-  setName(asset);reset(JSON.stringify(r.graph,null,2),r.original);
+  setName(asset);reset(JSON.stringify(r.graph,null,2),r.original,aiObject(r.definitionHashes)?r.definitionHashes:{});
  };
  useEffect(()=>{
   const token=++generation.current;locked.current=false;setBusy(false);setNames([]);setName('');setLifetime('');
@@ -60,6 +72,41 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
   if(project&&epoch&&nativeConnected())void run(refresh);
   return()=>{if(generation.current===token)generation.current++;};
  },[project,epoch]);
+ // Status polling never arms capture. Runtime and AI Graph read the same native
+ // one-shot source. Scope and request generation fence delayed IPC responses.
+ useEffect(()=>{
+  let live=true,inFlight=false;
+  if(!traceScope)return;
+  const refresh=async()=>{
+   if(!live||inFlight||traceLock.current)return;inFlight=true;
+   const token=traceGeneration.current;
+   try{
+    const r=await invoke('studio.gameInspect',{expectedProject:project,epoch:traceEpoch,ref:traceRef,traceAction:'status'});
+    if(live&&traceScopeRef.current===traceScope&&token===traceGeneration.current){
+     if(r.epoch!==traceEpoch||r.ref!==traceRef)throw new Error('Runtime trace scope changed');
+     setTraceState({scope:traceScope,trace:r.aiTrace});
+    }
+   }catch(e){if(live&&traceScopeRef.current===traceScope&&token===traceGeneration.current)setTraceState({scope:traceScope,error:errorText(e)});}
+   finally{inFlight=false;}
+  };
+  void refresh();const timer=window.setInterval(()=>void refresh(),750);
+  return()=>{live=false;window.clearInterval(timer);};
+ },[traceScope,project,traceEpoch,traceRef]);
+ useEffect(()=>{setTraceCursor(-1);},[traceScope,trace?.status,trace?.tick,trace?.definitionHash]);
+ const commandTrace=async(action:'start'|'stop')=>{
+  if(!traceScope||traceLock.current)return;
+  traceLock.current=true;setTraceBusy(true);
+  const token=++traceGeneration.current;
+  setTraceState({scope:traceScope});setTraceCursor(-1);
+  try{
+   const r=await invoke('studio.gameInspect',{expectedProject:project,epoch:traceEpoch,ref:traceRef,traceAction:action});
+   if(traceScopeRef.current===traceScope&&token===traceGeneration.current){
+    if(r.epoch!==traceEpoch||r.ref!==traceRef)throw new Error('Runtime trace scope changed');
+    setTraceState({scope:traceScope,trace:r.aiTrace});
+   }
+  }catch(e){if(traceScopeRef.current===traceScope&&token===traceGeneration.current)setTraceState({scope:traceScope,error:errorText(e)});}
+  finally{traceLock.current=false;setTraceBusy(false);}
+ };
  const edit=(text:string)=>{setDraft(history.current.push(text));setStatus('');setPending(null);};
  const model=useMemo(()=>{
   try{const doc=parsed(draft),defs=aiDefinitions(doc);return {doc,defs,active:defs[definition]};}
@@ -67,6 +114,10 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
  },[draft,definition]);
  const view=useMemo(()=>model?.active?projectAiDefinition(model.active):{nodes:[],links:[],entries:{},notice:undefined},[model]);
  const visible=useMemo(()=>({...view,nodes:view.nodes.map(n=>({...n,...positions[n.id]}))}),[view,positions]);
+ const overlay=useMemo(()=>projectAiTrace(
+  playing&&!dirty&&original?trace:undefined,model?.active,
+  definitionHashes[String(model?.active?.id)],view.nodes.map(n=>n.id),traceCursor
+ ),[playing,dirty,original,trace,model,definitionHashes,view,traceCursor]);
  const entry=(view.entries as Readonly<Record<string,AiObject>>)[selected];
  useEffect(()=>setEntryText(entry?JSON.stringify(entry,null,2):''),[entry]);
  const editDefinition=(change:(d:AiObject)=>AiObject)=>{
@@ -141,7 +192,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
       <StudioButton size="sm" variant="primary" disabled={!canEdit||!draft||!dirty||!lifetime||!/^[A-Za-z0-9_-]{1,64}$/.test(name)} onClick={save}>Save</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||!history.current.canUndo()} onClick={()=>{setDraft(history.current.undo());setPending(null);}}>Undo draft</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||!history.current.canRedo()} onClick={()=>{setDraft(history.current.redo());setPending(null);}}>Redo draft</StudioButton>
-      <StudioButton size="sm" disabled={!canEdit||!dirty} onClick={()=>reset(baseline,original)}>Discard draft</StudioButton>
+      <StudioButton size="sm" disabled={!canEdit||!dirty} onClick={()=>reset(baseline,original,definitionHashes)}>Discard draft</StudioButton>
      </div>
     </StudioSection>
     {playing&&<StudioAlert tone="warning">Stop Play before editing or saving AI assets.</StudioAlert>}
@@ -153,7 +204,29 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
        {model?.defs.map((d,i)=><option key={i} value={i}>{String(d.kind)} · #{String(d.id)}</option>)}
       </StudioSelect>
       {view.notice&&<StudioAlert tone="warning">{view.notice}</StudioAlert>}
-      {visible.nodes.length>0&&<GraphCanvas view={visible} selected={selected} label="AI planning graph" enhancedNavigation
+      {playing&&<div className="au-stack">
+       <StudioAlert>{traceScope?'Live entity '+traceRef+' · diagnostic search/traversal, not committed actions.':'Select one live entity in Hierarchy to observe its AI graph.'}</StudioAlert>
+       <div className="au-row" style={{flexWrap:'wrap'}}>
+        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!original} onClick={()=>void commandTrace('start')}>Capture next evaluation</StudioButton>
+        <StudioButton size="sm" disabled={!traceScope||traceBusy||!trace||['idle','unavailable'].includes(trace.status)} onClick={()=>void commandTrace('stop')}>Clear capture</StudioButton>
+       </div>
+       {traceError&&<StudioAlert tone="danger">{traceError}</StudioAlert>}
+       {trace?.status==='armed'&&<StudioAlert>Waiting for a scheduled planner evaluation. Resume Play or step the paused game.</StudioAlert>}
+       {trace?.status==='expired'&&<StudioAlert>No evaluation captured within the planning window.</StudioAlert>}
+       {trace?.status==='invalidated'&&<StudioAlert>Capture invalidated by restore or replacement.</StudioAlert>}
+       {trace?.status==='captured'&&!overlay.matched&&<StudioAlert tone="warning">Trace definition #{trace.definition} does not match this saved definition/version. No nodes highlighted. Select the matching saved asset and definition; discard unsaved drafts first.</StudioAlert>}
+       {overlay.matched&&<>
+        <StudioAlert>Tick {trace?.tick} · revision {trace?.revision} · definition #{trace?.definition} · {overlay.events.length} events{trace?.truncated?' (truncated)':''}. Final proposed action: {trace?.decision?.action??'—'}; {['Found','Unreachable','Budget exceeded','Invalid'][trace?.decision?.status??3]}{trace?.decision?.waiting?' · Waiting':''}.</StudioAlert>
+        <div className="au-row" style={{flexWrap:'wrap'}}>
+         <StudioButton size="sm" disabled={traceCursor===-1} onClick={()=>setTraceCursor(-1)}>All events</StudioButton>
+         <StudioButton size="sm" disabled={traceCursor<=0} onClick={()=>setTraceCursor(i=>Math.max(0,i-1))}>Previous event</StudioButton>
+         <StudioButton size="sm" disabled={!overlay.events.length||traceCursor>=overlay.events.length-1} onClick={()=>setTraceCursor(i=>Math.min(overlay.events.length-1,i+1))}>{traceCursor===-1?'Inspect first event':'Next event'}</StudioButton>
+        </div>
+        {overlay.event&&<small>Event {traceCursor+1}/{overlay.events.length}: {overlay.event.kind} · ID {overlay.event.id} · related {overlay.event.related} · status {overlay.event.status} · facts {overlay.event.facts} · cost {overlay.event.cost}</small>}
+        <small>Node shading shows recorded visits; outline marks the current event (or all visited nodes in All events). GOAP states and summary events have no canvas node.</small>
+       </>}
+      </div>}
+      {visible.nodes.length>0&&<GraphCanvas view={visible} selected={selected} highlighted={overlay.highlighted} heat={overlay.heat} label="AI planning graph" enhancedNavigation
        disabled={busy} readOnly={playing} pendingOutput={pending}
        onOutput={setPending} onInput={to=>{if(pending)connect(pending,to);}} onConnect={connect}
        onCancel={()=>setPending(null)} onSelect={setSelected}
@@ -179,7 +252,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
-      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. First creation and standalone MCP saves are not reversible here. Read stored AI decisions in Runtime; graph-linked execution tracing is separate.</StudioAlert>
+      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. First creation and standalone MCP saves are not reversible here. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
      </StudioSection>
     </>}
    </div>}

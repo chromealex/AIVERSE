@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorBudgetEcs.h>
 #include <aiverselib/BehaviorTraceEcs.h>
+#include <aiverselib/BehaviorIdentity.h>
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <cstdint>
@@ -75,32 +76,6 @@ inline void registerAiPlanningComponents(Simulation& sim) {
     sim.registerPersistentComponent<AiPlanningIntentComponent>("ai.planning.intent",2);
     registerAiDispatchComponent(sim);
     sim.registerPersistentResource<AiPlanningSchedule>("ai.planning.schedule",1);
-}
-
-inline std::uint64_t aiDefinitionHash(std::span<const AiPlanningDefinition> definitions) {
-    Hasher h;
-    h.str("aiverse.ai.planning.v2");
-    h.u64(definitions.size());
-    for (const auto& d:definitions) {
-        h.u32(d.id);h.u32(static_cast<std::uint32_t>(d.kind));h.u32(d.root);
-        h.u64(d.stateBudget);h.u64(d.workBudget);h.u64(d.actions.size());
-        for (const auto& a:d.actions) {
-            h.u32(a.id);h.u32(a.cost);h.u64(a.requiresFacts.yes);h.u64(a.requiresFacts.no);
-            h.u64(a.set);h.u64(a.clear);
-        }
-        h.u64(d.methods.size());
-        for (const auto& m:d.methods) {
-            h.u32(m.id);h.u32(m.task);h.u64(m.requiresFacts.yes);h.u64(m.requiresFacts.no);
-            h.u64(m.subtasks.size());for (auto t:m.subtasks) h.u32(t);
-        }
-        h.u64(d.nodes.size());
-        for (const auto& n:d.nodes) {
-            h.u32(static_cast<std::uint32_t>(n.kind));h.u32(n.first);h.u32(n.count);
-            h.u32(n.intent);h.u64(n.condition.yes);h.u64(n.condition.no);
-        }
-        h.u64(d.edges.size());for (auto e:d.edges) h.u32(e);
-    }
-    return h.value();
 }
 
 // Register once after observation refresh and before command validation.

@@ -3,6 +3,7 @@
 #include "Workspace.h"
 #include "GraphAssetTransaction.h"
 #include <aiverselib/BehaviorData.h>
+#include <aiverselib/BehaviorIdentity.h>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
@@ -56,6 +57,11 @@ inline Json validate(const Json& graph) {
     Json out=Json::object();out.set("ok",Json::fromBool(true));
     out.set("graph",std::move(canonical));
     out.set("definitions",Json::number(static_cast<int64_t>(authored.definitions.size())));
+    Json hashes=Json::object();
+    for(const auto& d:authored.definitions)
+        hashes.set(std::to_string(d.id),Json::string(std::to_string(
+            lib::aiDefinitionHash(std::span<const lib::AiPlanningDefinition>(&d,1)))));
+    out.set("definitionHashes",std::move(hashes));
     return out;
 }
 inline Json candidate(const Json& p) {
