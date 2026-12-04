@@ -100,11 +100,13 @@ int aiverseMain(int argc, char** argv) {
         },
         [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);},
         [] {Event focus;focus.type=platform::EventType::FocusGained;g_client->event(focus);},
-        []() -> std::optional<std::uint64_t> { return g_client->hostCanControl() ? std::optional<std::uint64_t>(g_client->hostMapIndex()) : std::nullopt; }
+        []() -> std::optional<std::uint64_t> { return g_client->hostCanControl() ? std::optional<std::uint64_t>(g_client->hostMapIndex()) : std::nullopt; },
+        [] { return g_client->takeMarkupContext(); }
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
         if (!markup.frame(d,dt)) {
+            if(markup.wantsCapture()) g_client->requestMarkupContext();
             boot.frame(d,dt);
             markup.afterGameFrame(d);
         }
