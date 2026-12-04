@@ -4432,7 +4432,12 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             return empty.entities(nullptr, "0", offset, limit, params.getStr("query"));
         }
         if (!game_) throw std::runtime_error("No game is running");
-        return game_->inspect(params.getStr("epoch"), params.getStr("ref"));
+        if(params.has("traceAction")&&(!params["traceAction"].isString()||
+            session_->workspace().project.dir.empty()||
+            params.getStr("expectedProject")!=session_->workspace().project.dir||
+            game_->launchPlan().project!=session_->workspace().project.dir))
+            throw std::runtime_error("AI trace project changed or invalid request");
+        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),params.getStr("traceAction"));
     }
     if(method=="studio.previewPlayChanges"){
         reviewSlot=Json();
