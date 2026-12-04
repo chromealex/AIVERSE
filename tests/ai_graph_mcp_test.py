@@ -45,8 +45,13 @@ with tempfile.TemporaryDirectory(prefix="aiverse-ai-mcp-") as directory:
         assert listing["graphs"] == []
         lifetime = listing["projectLifetime"]
         assert call("ai_graph_catalog")["kinds"] == ["goap", "htn", "tree"]
+        domains = {d["domain"]: d for d in call("graph_catalog")["domains"]}
+        assert domains["ai"]["concurrency"] == "expected-project-lifetime"
+        assert call("graph_list", domain="ai")["result"]["graphs"] == []
         canonical = call("ai_graph_validate", graph=graph)["graph"]
         assert canonical["definitions"][0]["actions"][0]["set"] == "9223372036854775808"
+        assert call("graph_validate", domain="ai", graph=graph)["result"]["graph"] == canonical
+        assert call("graph_dependencies", domain="ai", graph=graph)["result"]["edges"][0]["kind"] == "intent-action"
         assert not (root / "ai").exists()
         call("ai_graph_validate", expect_error=True, text='{"schema":1,"schema":1,"definitions":[]}')
         call("ai_graph_set", expect_error=True, name="../escape", graph=graph,
@@ -70,8 +75,12 @@ with tempfile.TemporaryDirectory(prefix="aiverse-ai-mcp-") as directory:
         assert asset.read_bytes() == original_bytes
         updated = copy.deepcopy(canonical)
         updated["definitions"][0]["actions"][0]["cost"] = 2
-        call("ai_graph_set", name="fixture", graph=updated, expected=original,
+        edited = call("graph_edit", domain="ai", graph=original, edits=[{"action":"replaceDefinition","definition":1,"value":updated["definitions"][0]}])["result"]
+        assert edited["valid"] and not edited["saved"] and edited["graph"] == updated
+        assert asset.read_bytes() == original_bytes
+        call("graph_save", domain="ai", name="fixture", graph=updated, expected=original,
              expectedProjectLifetime=lifetime)
+        assert call("graph_get", domain="ai", name="fixture")["result"]["graph"] == updated
         current_bytes = asset.read_bytes()
         call("ai_graph_set", expect_error=True, name="fixture", graph=graph,
              expected=original, expectedProjectLifetime=lifetime)
