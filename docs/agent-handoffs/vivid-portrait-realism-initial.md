@@ -22,3 +22,5 @@ Base 05f5e2f32 with origin/main 66e9ad6f9. Use the bind eye pair to frame the na
 Base cac38b766 with origin/main 66e9ad6f9. Separate fine tapered roots from the dense scalp across two rings. Compare still portraits against vmx8up80e and vmx8uqejf before any motion work.
 
 Base 9ee101d66 with origin/main 66e9ad6f9. Improve angular curl paths and ribbon-like locks. Measure turning angles and filtered strand coverage. Compare stills against vmx8vk556 and vmx8vlfcu under the same lights.
+
+Base 05cdf7459 with origin/main 66e9ad6f9. Compare static eyes against vmx8w5cuk and vmx8w6f77. Filter the wet highlight by the corneal footprint and iris radius. Extend editable lid contact to the lower sclera. Verify baked and arbitrary eye layouts, shader parity and real Metal stills.

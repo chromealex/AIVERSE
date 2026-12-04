@@ -715,7 +715,12 @@ void main() {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
             // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
             float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dFdx(n)), length(dFdy(n)));
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
@@ -755,8 +760,11 @@ void main() {
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0, 1.0) * max(dot(on, L), 0.0) +
                            Ck * clamp(-dot(lk, ed), 0.0, 1.0) * max(dot(on, Lk), 0.0)) * iris * 1.4;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * coatFresnel
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
                 + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) { // hair: Marschner R / TRT / TT lobes + Kajiya-Kay diffuse along the strand
@@ -1591,7 +1599,12 @@ inline const char* kModelMSLPart2 =
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
             // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
             float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dfdx(n)), length(dfdy(n)));
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
@@ -1630,8 +1643,11 @@ inline const char* kModelMSLPart2 =
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0f, 1.0f) * max(dot(on, L), 0.0f) +
                            Ck * clamp(-dot(lk, ed), 0.0f, 1.0f) * max(dot(on, Lk), 0.0f)) * iris * 1.4f;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * coatFresnel
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
                 + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) {   // hair: same lobes as GLSL

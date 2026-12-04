@@ -688,7 +688,13 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 // The renderer already applies ambient occlusion at the
                 // corners. Keep the painted-eye response unchanged.
                 const auto corners=mix(c(1),c(editableEye ? .79f : .47f),smooth(ir*1.06f,ir*1.95f,radius));
-                color=mul(color,mix(c(1),mul(shade,corners),c(value("eyes.lidShadow"))));
+                auto occlusion=mul(shade,corners);
+                if(editableEye) {
+                    // Diffuse contact on the lower sclera. Reuse the meniscus
+                    // curve so the wet reflection remains above the shadow.
+                    occlusion=mul(occlusion,mix(c(1),c(.42f),lidMargin));
+                }
+                color=mul(color,mix(c(1),occlusion,c(value("eyes.lidShadow"))));
             }
         }
         m.roughness=rough;

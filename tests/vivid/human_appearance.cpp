@@ -169,7 +169,12 @@ void test() {
         expect(shaded.at(upper)<iris.at(upper) && shaded.at(lower)==iris.at(lower),"Eye shadow orientation");
         const auto corner=4*(45*64+31);
         expect(shaded.at(corner)<iris.at(corner),"Missing eye socket falloff");
+        const auto contact=4*(48*64+26),exposed=4*(45*64+26);
+        expect(shaded.at(contact)<shaded.at(exposed) && shaded.at(contact)<iris.at(contact) &&
+               shaded.at(contact+3)==iris.at(contact+3),"Missing lower sclera contact or changed opacity");
+        const auto importedShadow=pixels(eyes,"Imported");
         eyes.values.erase("eyes.lidShadow");
+        expect(importedShadow==pixels(eyes,"Imported"),"Portrait lid shape leaked onto import");
         eyes.values["eyes.redness"]=.35f;
         const auto warm=pixels(eyes),imported=pixels(eyes,"Imported");
         const auto openWhite=4*(45*64+26),margin=4*(48*64+26);
@@ -1228,8 +1233,11 @@ void test() {
         const std::string glsl=render::shaders::kModelFS;
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
+            expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
+                   shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
+                   "Eye film must broaden smoothly outside the cornea");
             expect(shader.find("1.0 / filmPower + footprint * footprint * 0.25")!=std::string::npos &&
-                   shader.find("glint + coatDs) * coatFresnel")!=std::string::npos &&
+                   shader.find("glint + coatDs) * coatFresnel * filmVisibility")!=std::string::npos &&
                    shader.find("ds * max(coatFresnel")==std::string::npos,
                    "Wet eye lobe must filter coverage and count finite lights once");
             expect(shader.find("coatFresnel")!=std::string::npos &&

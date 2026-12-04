@@ -21,7 +21,8 @@
     "В отдельном окне Character Creator на macOS заголовок располагается справа от системных кнопок. В узкой панели он переносится под них.",
     "Вид «Лицо» учитывает положение глаз, рост и пропорции тела. Общие ракурсы в анфас, три четверти и профиль позволяют сравнивать форму головы при одном масштабе.",
     "В обновлённых VividActors и VividHeads пряди у висков стали тоньше. Плотность волос у лба снижается постепенно.",
-    "У кудрявых причёсок сгладили изгибы на макушке. У длинных волос уменьшили ширину прядей и разделили их на группы, которые видны в портретном плане."
+    "У кудрявых причёсок сгладили изгибы на макушке. У длинных волос уменьшили ширину прядей и разделили их на группы, которые видны в портретном плане.",
+    "В глазах с настроенной оптикой отражение на белке стало мягче. В портретах с редактируемой радужкой настройка тени века теперь влияет и на край белка у нижнего века."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
@@ -36,7 +37,8 @@
     "The standalone Character Creator header clears macOS window controls and moves below them in narrow panels.",
     "Face view frames both eyes after body proportion edits. The paired Studio captures show the front, three-quarter and profile views at a common eye scale.",
     "Updated VividActors and VividHeads use finer temple locks and a gradual reduction in density near the forehead.",
-    "Curls now follow smoother paths at the crown. Long locks are narrower and split into smaller groups at portrait scale."
+    "Curls now follow smoother paths at the crown. Long locks are narrower and split into smaller groups at portrait scale.",
+    "Optical eyes now spread reflections over the sclera. On library portraits with editable irises, the lid shadow control also shades the lower edge of the sclera."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

@@ -1,0 +1,26 @@
+2026-12-04 Studio Debug Apple M3 Ultra Metal. Same locks.aCpGGC actors and imported Ada, 678x576 native PNGs.
+Before vmx8w5cuk vmx8w6f77. After vmx8wpwaw vmx8wrb7h. Neutral and dramatic, portraits 0/45/90, close 0/-16/30.
+Fixed image patches in pixels (x,y,width,height). Representative samples only, no inference of parity.
+ama front neutral close, luminance 0..255, peak / mean, before -> after
+cornea (214, 229, 24, 14) 185.0 39.6 198.0 37.9 mean abs change 2.31
+sclera (251, 240, 15, 13) 173.0 111.0 111.0 83.7 mean abs change 28.12
+lower (250, 254, 12, 5) 86.0 76.7 87.0 78.2 mean abs change 1.87
+cheek (246, 298, 35, 32) 83.0 62.8 83.0 62.8 mean abs change 0.0
+iris front neutral close, luminance 0..255, peak / mean, before -> after
+cornea (214, 229, 24, 14) 184.0 52.4 195.0 51.1 mean abs change 1.72
+sclera (251, 240, 15, 13) 174.0 113.1 115.0 84.7 mean abs change 29.11
+lower (250, 254, 12, 5) 85.0 78.3 86.0 80.1 mean abs change 1.87
+cheek (246, 298, 35, 32) 188.0 177.3 188.0 177.3 mean abs change 0.0
+luca front neutral close, luminance 0..255, peak / mean, before -> after
+cornea (214, 229, 24, 14) 134.0 79.8 134.0 79.1 mean abs change 0.81
+sclera (251, 240, 15, 13) 156.0 87.5 108.0 80.3 mean abs change 7.67
+lower (250, 254, 12, 5) 82.0 73.0 85.0 75.0 mean abs change 2.0
+cheek (246, 298, 35, 32) 185.0 163.7 185.0 163.7 mean abs change 0.0
+vmx8wpwaw load ms {'ada': 18882, 'iris': 7506, 'ama': 4476, 'luca': 4179} peak sampled Studio RSS KiB 1910352
+vmx8wrb7h load ms {'ada': 11934, 'iris': 4510, 'ama': 3833, 'luca': 3594} peak sampled Studio RSS KiB 1931216
+profiles iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.657 0.777 3.479
+profiles ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.782 0.748 2.526
+profiles luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.506 0.764 2.473
+match iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.664 0.837 3.165
+match ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.667 0.831 3.173
+match luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.668 0.849 2.745
