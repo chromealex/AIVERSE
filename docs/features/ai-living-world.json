@@ -49,7 +49,9 @@
     "apps/studio-web/src/panels/AiGraphPanel.tsx",
     "apps/studio-web/src/panels/AiLivingProfiles.tsx",
     "apps/studio-web/src/panels/generated/RuntimePanel.tsx",
-    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx"
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
+    "tests/ai_graph_mcp_test.py",
+    "docs/agent-handoffs/ai-living-world-stage5d-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -60,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission. Stage 5b shared advisory credit channels, group admission and owner-approved pre-planning binding implemented at source level. Stage 5c planned: opt-in real waypoint group assignment, motivation-selected route goals, first-arrival barrier and authoritative observer LOD. Stage 5c existing GameCore waypoint lab now opts into collective role assignment, individual goal binding, physical arrival barrier and LOD; acceptance pending. Stage 5d planned: reusable authored profiles in existing AI graph document, explicit project bindings, native validation and read-only Runtime presentation.",
+      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission. Stage 5b shared advisory credit channels, group admission and owner-approved pre-planning binding implemented at source level. Stage 5c planned: opt-in real waypoint group assignment, motivation-selected route goals, first-arrival barrier and authoritative observer LOD. Stage 5c existing GameCore waypoint lab now opts into collective role assignment, individual goal binding, physical arrival barrier and LOD; acceptance pending. Stage 5d planned: reusable authored profiles in existing AI graph document, explicit project bindings, native validation and read-only Runtime presentation. Stage 5d source: reusable setup profiles, explicit native actor profile binding, Studio graph draft editing and formatted Runtime diagnostics; acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -80,17 +82,17 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Existing guarded ai_graph operations expose profile catalog, native validation, read/write and history; stdio MCP fixture extended, NOT RUN. Dedicated live MCP inspection pending.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Existing AI runtime settings expose optional motivation/group caps; native/TS/WebView verification pending.",
+      "note": "Existing AI graph draft/Asset History source integrates profile editing and Runtime Inspector projection. Actual WebView verification NOT RUN.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Native read-only decisionLod projection added to existing AI runtime inspection; actual WebView display pending. Native memory, personality and current group plan projections added; actual WebView display pending.",
+      "note": "Formatted read-only memory, personality/affect, goal, group, LOD and global budget projection added to Runtime panel source.",
       "evidence": []
     },
     "persistence": {
@@ -130,12 +132,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Policy fixture registered; compilation and tests not yet run. Stage 2 policy fixture registered, NOT RUN. Stage 3 policy fixture registered, NOT RUN. Stage 4 policy fixture and shared-channel native regression source registered, NOT RUN. Stage 5a extends existing GameCore waypoint fixture for atomic rejection and accepted-receipt counts, NOT RUN. Stage 5b policy, authoring, schema, Studio TS and native shared planner/group fixtures extended, NOT RUN. Stage 5c extends GameCore fixture for legacy and collective modes, role destinations, barrier, goal choice, LOD and restore; NOT RUN.",
+      "note": "Policy fixture registered; compilation and tests not yet run. Stage 2 policy fixture registered, NOT RUN. Stage 3 policy fixture registered, NOT RUN. Stage 4 policy fixture and shared-channel native regression source registered, NOT RUN. Stage 5a extends existing GameCore waypoint fixture for atomic rejection and accepted-receipt counts, NOT RUN. Stage 5b policy, authoring, schema, Studio TS and native shared planner/group fixtures extended, NOT RUN. Stage 5c extends GameCore fixture for legacy and collective modes, role destinations, barrier, goal choice, LOD and restore; NOT RUN. Stage 5d native authoring, JSON schema, MCP guarded update and actor setup fixture source extended, NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5c collective route source and limits documented.",
+      "note": "Stage 5d source, scope and remaining QA documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
@@ -143,7 +145,8 @@
         "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage5a-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage5b-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage5c-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage5c-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5d-20261205.md"
       ]
     },
     "documentation": {
@@ -156,7 +159,8 @@
         "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage5a-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage5b-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage5c-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage5c-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5d-20261205.md"
       ]
     },
     "publishing": {
@@ -169,9 +173,23 @@
     "skills": [
       "aiverse-behavior"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "ai_graph_list",
+      "ai_graph_get",
+      "ai_graph_validate",
+      "ai_graph_catalog",
+      "ai_graph_set",
+      "ai_graph_history_status",
+      "ai_graph_history_step"
+    ],
+    "studio_panels": [
+      "ai_graph",
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.gameInspect"
+    ]
   },
   "test_reports": []
 }

@@ -48,7 +48,12 @@ with tempfile.TemporaryDirectory(prefix="aiverse-ai-mcp-") as directory:
         domains = {d["domain"]: d for d in call("graph_catalog")["domains"]}
         assert domains["ai"]["concurrency"] == "expected-project-lifetime"
         assert call("graph_list", domain="ai")["result"]["graphs"] == []
+        profile = {"id": 1, "traits": [900, 500, 100, 500, 500, 520],
+                   "recoveryPerTick": 1, "memory": {"capacity": 32, "decayInterval": 1000, "decayPerInterval": 1}}
+        graph["livingProfiles"] = [profile]
+        assert call("ai_graph_catalog")["livingProfiles"]["setupOnly"] is True
         canonical = call("ai_graph_validate", graph=graph)["graph"]
+        assert canonical["livingProfiles"] == [profile]
         assert canonical["definitions"][0]["actions"][0]["set"] == "9223372036854775808"
         assert call("graph_validate", domain="ai", graph=graph)["result"]["graph"] == canonical
         assert call("graph_dependencies", domain="ai", graph=graph)["result"]["edges"][0]["kind"] == "intent-action"
@@ -75,9 +80,15 @@ with tempfile.TemporaryDirectory(prefix="aiverse-ai-mcp-") as directory:
         assert asset.read_bytes() == original_bytes
         updated = copy.deepcopy(canonical)
         updated["definitions"][0]["actions"][0]["cost"] = 2
+        malformed = copy.deepcopy(canonical)
+        malformed["livingProfiles"][0]["traits"][0] = 1001
+        call("ai_graph_set", expect_error=True, name="fixture", graph=malformed,
+             expected=original, expectedProjectLifetime=lifetime)
+        assert asset.read_bytes() == original_bytes
         edited = call("graph_edit", domain="ai", graph=original, edits=[{"action":"replaceDefinition","definition":1,"value":updated["definitions"][0]}])["result"]
         assert edited["valid"] and not edited["saved"] and edited["graph"] == updated
         assert asset.read_bytes() == original_bytes
+        updated["livingProfiles"][0]["traits"][0] = 800
         call("graph_save", domain="ai", name="fixture", graph=updated, expected=original,
              expectedProjectLifetime=lifetime)
         assert call("graph_get", domain="ai", name="fixture")["result"]["graph"] == updated
