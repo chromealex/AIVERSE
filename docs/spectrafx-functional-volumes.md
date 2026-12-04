@@ -548,3 +548,37 @@ Full CMake/CTest, shaders, native GPU, GLES/A05s and performance NOT RUN.
 Next: tighter hot support intervals, inexpensive GPU-friendly bounded
 planner rather than per-pixel full CPU sort, shader/device verification
 and measured mobile quality. No main merge or visual acceptance.
+
+## Stage 3O — bounded fixed-bin GPU scheduler (partial)
+
+Opt-in RenderSettings::adaptiveHotWeight (0 legacy, 1..8 adaptive) selects
+the fixed-bin scheduler in the common functional/hybrid compute shader.
+It projects conservative active-part boxes onto 16 ray bins, maintains
+occupied and hot masks, scans equal-weight runs and allocates one sample
+per run plus integer proportional remainder. No per-pixel sort, new
+GPU buffer, texture or uniform bytes. Existing primary sample cap wins;
+fallback to uniform integration when runs exceed budget. Shared
+transport padding and hybrid gas/backtrace bounds are included. Gas-only
+renderer does not select adaptive scheduling. Shadow sampling unchanged.
+GPU source is not compiled or executed. CPU mirror covers pure functional
+volumes; hybrid and jittered GPU rendering are not validated by it.
+No camera-adaptive LOD yet.
+
+Exact local new planner, benchmark and preview Git blobs matched.
+Standalone g++ C++17 -O3 -Wall -Wextra -Werror, minimal math/volume-helper
+subset (preview -fopenmp). Isolated contract header: 11425 checks over
+2772 ray plans, conservative coverage vs exact sweep, ordered positive
+segments, budget, fallback and transport padding PASS.
+3840 rays with same three times and 1024-step reference as Stage 3N:
+relative RGB-sum L1 fixed/clipped vs bins4:
+32 .427144/.294340; 64 .255168/.156661; 128 .112515/.066580;
+256 .039246/.015653. Fixed and global-clipped baseline coincide in this
+particular ray sample. Missed bright rays fixed/bins4: 21/12, 6/2, 2/0, 0/0.
+Occupied fraction .689437, 245 empty rays. CPU quadrature comparison excludes
+lighting, planner cost, GPU jitter and shadow samples; no FPS inference.
+Three 96x120 stills, six 80x100 frames actual CPU Field::march with
+fixed-bin plan. Preview final argument 1 selects bins:
+./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 64 4 1.
+Full engine/CTest, MSL/GLSL compile, native GPU, GLES/A05s NOT RUN.
+Next: native shader acceptance, fixed-bin GPU parity and timing, then
+screen-space detail selection; 64-step parity with 256 not achieved.
