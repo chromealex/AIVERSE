@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared gas, functional and hybrid HDR source variants; shared local transport, thermal-to-density transition, absorption/scattering density, animated plume, bifurcating sheets and compact turbulent IsoFront support. Graph/scene and mobile integration pending.",
+      "note": "Partial: IsoFront optional 3D reaction network and cavities; shared gas/functional/hybrid HDR source variants. Camera-adaptive sampling, graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++ CPU build and probe with four changed Git blobs verified: 9001692 support samples, 92891 occupied, 92769 changed from zero warp, 86700 full Field samples. Finite bounded support, masks, valid preset and invalid edit PASS. Native fixture source updated; full build, CTest, shader and GPU execution not run.",
+      "note": "Standalone C++ CPU build with four changed blob hashes verified and minimal dependency subset: 2322432 support samples (28625 occupied, 30672 changed), finite/conservative bounds, tier-zero parity, preset, ground mask and invalid edit PASS. Convergence diagnostic measured 3840 rays versus 256-step reference; relative emission L1 43.6337%, 26.0661%, 13.2354%, 7.2920% at 32/64/128/192 steps. Native fixture source updated, native build/CTest/GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
@@ -109,7 +109,8 @@
     "engine/fx/SpectraVolumeRenderShaders.h",
     "engine/fx/SpectraFunctionalOptics.h",
     "examples/spectrafx/functional_fire_preview.cpp",
-    "engine/fx/SpectraFunctionalTransport.h"
+    "engine/fx/SpectraFunctionalTransport.h",
+    "examples/spectrafx/functional_fire_convergence.cpp"
   ],
   "traits": {
     "editable": true,
