@@ -153,8 +153,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending linked single-draw and batched shader checks and device verification.",
+      "status": "pass",
+      "note": "Nine GLSL ES stage pairs linked. Android GLES original pack, two 1200-frame samples and 22 isolated RGBA8 comparisons. Sustained 30 fps remains open.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
@@ -167,7 +167,9 @@
         "docs/evidence/strata-mobile-light-20261204.json",
         "docs/evidence/planet-mobile-checks-20261204.json",
         "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md",
-        "docs/agent-handoffs/strata-single-draw-initial-2026-12-04.md"
+        "docs/agent-handoffs/strata-single-draw-initial-2026-12-04.md",
+        "docs/agent-handoffs/strata-single-draw-2026-12-04.md",
+        "docs/evidence/strata-single-draw-device-20261204.json"
       ]
     },
     "handoff": {
