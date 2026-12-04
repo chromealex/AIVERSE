@@ -64,9 +64,10 @@ struct RegionPixelReport {
 inline std::optional<RegionPixelReport> inspectPixelRegion(
         const PixelOwnership& map,FrameKey frame,const Stroke& stroke,std::uint64_t& budget) {
     if(!validPixelOwnership(map,frame)||stroke.points.size()<2||
-       stroke.points.size()>Session::MaxPoints) return {};
+       stroke.points.size()>Session::MaxPoints ||
+       (stroke.tool!=Tool::Pen && stroke.points.size()!=2)) return {};
     auto b=bounds(stroke);
-    if(!b) return {};
+    if(!b || (b->left==b->right && b->top==b->bottom)) return {};
     const double w=frame.width,h=frame.height;
     RegionPixelReport result;
     using Shape=RegionPixelReport::Shape;
