@@ -22,4 +22,17 @@ int main(){
     check(f.sample({0,.2f,0},2.1f,3,b)&&a.density==b.density&&a.emission.x==b.emission.x);
     check(a.emission.x>0&&std::isfinite(a.temperature));
     check(!f.sample({},0,4,s));
+    Definition masked;
+    Part hot;hot.duration=10;hot.strength={1,1,1,.5f};hot.density=1;
+    masked.parts[masked.count++]=hot;
+    Mask cut;cut.radius={.5f,.5f,.5f};cut.invert=true;cut.start=1;
+    cut.duration=2;cut.period=0;cut.feather=0;
+    masked.masks[masked.maskCount++]=cut;masked.globalMaskBits=1;
+    check(f.compile(masked));
+    check(f.sample({},0,0,s)&&s.density==1);
+    check(f.sample({},1.5f,0,s)&&s.density==0);
+    check(f.sample({},3,0,s)&&s.density==1);
+    masked.globalMaskBits=0;masked.parts[0].maskBits=1;
+    check(f.compile(masked)&&f.sample({},2,0,s)&&s.density==0);
+    masked.parts[0].maskBits=2;check(!f.compile(masked));
 }
