@@ -1,5 +1,6 @@
 // Standalone CPU preview of the actual authored functional Field, not a GPU capture.
 #include "functional_fire.h"
+#include "engine/fx/SpectraFunctionalRayPlan.h"
 #include <fstream>
 #include <vector>
 #include <cstdlib>
@@ -20,6 +21,10 @@ int main(int argc,char** argv){
     // Optional optical A/B: zero reproduces previous scattering treatment.
     if(argc>6)preset.transport.sootAbsorption=std::atof(argv[6]);
     Field field;if(!field.compile(preset))return 3;
+    // Argument 9: zero uses uniform midpoint integration, 1..16 weights hot intervals.
+    const float hotWeight=argc>9?std::atof(argv[9]):0;
+    if(hotWeight!=0&&!aiverse::spectra::volume::between(hotWeight,1,16))return 2;
+    GpuProgram program;if(hotWeight>0&&!compileGpuProgram(preset,t,3,program))return 3;
     Lighting light;light.ambient={.10f,.11f,.14f};light.pointPosition={0,.25f,0};
     light.pointColor={1,.36f,.08f};light.pointIntensity=3.0f;light.pointRadius=1.7f;
     light.albedo=.7f;light.anisotropy=.12f;light.shadowSteps=3;
@@ -40,7 +45,10 @@ int main(int argc,char** argv){
         const float x=(px+.5f-w*.5f)/float(w)*1.95f,y=2.32f-(py+.5f)/float(h)*2.42f;
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         aiverse::spectra::volume::RayResult ray;
-        if(!field.march(eye,dir,0,2.2f,t,3,uint32_t(steps),3.8f,ray,light)){++bad;continue;}
+        bool ok=false;
+        if(hotWeight>0){RayPlan plan;ok=planRay(program,eye,dir,0,2.2f,uint32_t(steps),hotWeight,plan)&&marchPlanned(field,plan,eye,dir,t,3,3.8f,ray,light);}
+        else ok=field.march(eye,dir,0,2.2f,t,3,uint32_t(steps),3.8f,ray,light);
+        if(!ok){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
         const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);
         const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);
