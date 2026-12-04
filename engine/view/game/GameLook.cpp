@@ -1111,6 +1111,49 @@ bool GameView::applyGraphMaterial(size_t type,size_t choice,const view::LiveAppe
     }
 }
 
+#if !defined(NDEBUG)
+std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
+        size_t type,size_t choice,size_t material) const {
+    if(activeStagedModels_||cameraPreparedCapture_)return {};
+    const auto target=graphMaterialTarget(type,choice,material);
+    if(!target)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    const auto& m=materials[material];
+    // Shader graph / non-PBR effects can override the scalar parameters.
+    // Do not claim an editable plain PBR target in those cases.
+    if(m.shading!=render::ShadingModel::Pbr||m.shaderGraph||m.macroSurfaceRay)return {};
+    return ScalarPbrState{target->identity,{m.baseColor.x,m.baseColor.y,m.baseColor.z},m.roughness,m.metallic};
+}
+
+bool GameView::publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
+        const std::array<float,3>& color,float roughness,float metallic) {
+    const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
+    if(!std::all_of(color.begin(),color.end(),unit)||!unit(roughness)||!unit(metallic))return false;
+    const auto current=scalarPbrState(type,choice,target.material);
+    if(!current||current->identity.publication!=target.publication||
+       current->identity.version!=target.version||!target.nextVersion())return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto&,std::string*) {
+        if(!live||live->model!=&model||!lease.validFor(device)||!device.gpuHealthy()||
+           !target.matches(live->modelPublicationGeneration,live->version,live->materials.size())||
+           &mirror==&model.materials)return false;
+        // Allocate everything before publishing. Retain all texture/pin
+        // indices, alpha, shader configuration, graph epoch and Model.
+        auto next=std::make_shared<view::AppearanceAssetRegistry::Asset>(*live);
+        next->version=target.nextVersion();
+        auto& m=next->materials[target.material];
+        m.baseColor.x=color[0];m.baseColor.y=color[1];m.baseColor.z=color[2];
+        m.roughness=roughness;m.metallic=metallic;
+        auto nextMirror=next->materials;
+        model.markMaterialChanged();
+        mirror.swap(nextMirror);
+        live=std::move(next);
+        return true;
+    });
+}
+#endif
+
 bool GameView::applyCompletedGraphMaterial(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
         render::texture_graph::TextureGraphGpuOwner& owner,const std::string& scope,const std::string& request,std::string* error){
     return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,auto& device,
