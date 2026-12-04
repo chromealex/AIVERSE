@@ -34,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5: common authenticated Texture proposals now select bounded procedural graph adapter, asynchronous preparation and cancellation, existing preview/accept/rollback and receipts. No new transport; GPU backend limitations and deployment remain.",
+      "note": "Stage 6: common authenticated procedural texture path supports CPU/GPU Auto and pre-publication fallback through the existing material owner; no protocol change. Platform acceptance and deployment pending.",
       "evidence": []
     },
     "architecture": {
