@@ -105,7 +105,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Final GLES 17.3 fps and Vulkan 9.1 fps over 1200 frames. No extra per-frame storage. 30 fps remains open. Process PSS samples do not establish isolated peak memory. Two 1200-frame GLES samples at 32.3 and 32.2 fps. Early dips remain. Optional terrain and blend pipelines with no per-frame GPU allocation.",
+      "note": "Android GLES SM-A057F 1200x540, original pack. Clean process VmHWM 1253332 and 1251820 KiB. First windows 30.1 and 28.6 fps, then 33.8 and 34.3 across 1200 frames. Sustained 30 fps and all-scene memory acceptance remain open.",
       "evidence": [
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
         "docs/strata.md",
@@ -113,7 +113,9 @@
         "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
         "docs/evidence/strata-opaque-android-20261204.json",
         "docs/evidence/strata-opaque-web-20261204.jsonl",
-        "docs/evidence/strata-mobile-galaxy-20261204.json"
+        "docs/evidence/strata-mobile-galaxy-20261204.json",
+        "docs/evidence/strata-glb-device-20261204.json",
+        "docs/evidence/strata-single-draw-device-20261204.json"
       ]
     },
     "platforms": {
@@ -155,8 +157,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending original GLB memory and sampler checks on the integrated single-draw tree.",
+      "status": "pass",
+      "note": "814 model checks, two STRATA CTests, 9 ES pairs, original Android device logs, shader checks and site validation passed.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
@@ -171,7 +173,9 @@
         "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md",
         "docs/agent-handoffs/strata-single-draw-initial-2026-12-04.md",
         "docs/agent-handoffs/strata-single-draw-2026-12-04.md",
-        "docs/evidence/strata-single-draw-device-20261204.json"
+        "docs/evidence/strata-single-draw-device-20261204.json",
+        "docs/evidence/strata-glb-validation-20261204.json",
+        "docs/agent-handoffs/strata-glb-validation-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -183,12 +187,15 @@
         "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
         "docs/evidence/strata-opaque-android-20261204.json",
         "docs/evidence/strata-opaque-web-20261204.jsonl",
-        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md"
+        "docs/agent-handoffs/strata-mobile-light-2026-12-04.md",
+        "docs/agent-handoffs/strata-glb-validation-2026-12-04.md",
+        "docs/agent-handoffs/strata-glb-memory-2026-12-04.md",
+        "docs/agent-handoffs/strata-single-draw-2026-12-04.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Separate WebGL baseline and paired flight results. No default-enable claim. Both GLES runs and initial window timing. Default enablement still open.",
+      "note": "Records mobile GLES render timings, peak RSS with the original GLB and GameView debug switches. Experimental opt-in unchanged.",
       "evidence": [
         "docs/strata.md",
         "docs/devlog/systems.json"
@@ -209,6 +216,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/planet-mobile-checks-20261204.json"
+    "docs/evidence/strata-glb-validation-20261204.json"
   ]
 }

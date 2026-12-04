@@ -1,0 +1,11 @@
+{
+  "sha": "f0ab8768b5e8ca7bee5b5618d703c77a03389308",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\n\"$Q/aiverse_tests\" models_\nctest --test-dir \"$Q\" -R \"^strata_(cooked|debug_view)$\" --no-tests=error --output-on-failure\nset -e; mkdir -p \"$B/unlit\"; clang++ -std=c++20 -arch arm64 -I. -I/opt/homebrew/include tests/render/sun_shadow_slope_glsl_test.cpp -L/opt/homebrew/lib -lglslang -lglslang-default-resource-limits -o \"$B/unlit/single-shaders\"; \"$B/unlit/single-shaders\"; git diff --check; python3.12 -B tools/msvc/check_string_limits.py |tail -3\npython3.12 -B - <<'PY'\nimport json\nfrom pathlib import Path\nd=json.loads(Path('docs/evidence/strata-glb-device-20261204.json').read_text())\nu=json.loads(Path('docs/evidence/strata-single-draw-device-20261204.json').read_text())\nassert d['pack']==u['pack']=='40ad116481a6b6f3ca1856ffae7982fc1f60a082da991dd8feb9a7f8c4b8cc75'\nassert len(u['pairs'])==22 and all('diff=0 err=0' in r and 'px=0 ' not in r for r in u['pairs'])\nfor k in ['loadmem1','loadmem2','loadclean1','loadclean2']:\n r=d[k]['log']\n assert sum('cooked=1 cookStale=0' in s and 'failures=0' in s and 'errorScale=1.00' in s and 'fallbacks/frame=0.00' in s for s in r)==4\n assert any('732376 triangles' in s for s in r) and any('render 1200x540' in s for s in r)\n assert 'summary backend=gles frames=1200' in r[-1]\n print(k,d[k]['vmHwmKiB'],r[-1])\nassert d['loadmem2']['vmHwmKiB']<d['loadmem1']['vmHwmKiB']\nassert max(d[k]['vmHwmKiB'] for k in ['loadclean1','loadclean2'])<min(u[k]['vmHwmKiB'] for k in ['single1','single2'])\nPY\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-glb-validation-20261204.log.txt",
+  "sha256": "48c81dc6a10d8aacb3c9e589393f82e55c54dd5e8664d1946cb065030920acb8"
+}
