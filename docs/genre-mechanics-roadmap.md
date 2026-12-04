@@ -306,3 +306,5 @@ Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic me
 2026-12-05 Living World stage 5a: pair memory/affect intake at an actual native command receipt barrier, reuse the existing waypoint demonstration and runtime inspection. Next bind motivation/group work to existing shared budget and planner. No release readiness until full acceptance.
 
 2026-12-05 Living World stage 5b: extend the existing shared-credit scheduler with opt-in advisory motivation and group channels, retain old authored defaults, version the persisted shared budget and bind owner-approved motivation goals before the existing planner. No independent execution gate or task owner. Runtime acceptance pending.
+
+2026-12-05 Living World stage 5c: opt-in waypoint GameCore lab uses group-assigned route lanes, motivation-selected goals and a real first-arrival barrier; canonical movement commands and observer-distance LOD. Existing standalone waypoint mode retained. Native acceptance pending.
