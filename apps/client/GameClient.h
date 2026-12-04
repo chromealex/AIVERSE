@@ -49,7 +49,7 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/MaterialPatch.h"
-#include "engine/livepatch/TextureGraphPatch.h"
+#include "engine/livepatch/TextureAuto.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -293,6 +293,8 @@ private:
 #if !defined(NDEBUG)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchTextureActive_=false;
+    livepatch::CpuTextureJob livePatchCpuTexture_;
+    std::uint64_t livePatchTextureGeneration_=0;
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
         livepatch::MaterialAddress,const livepatch::TextureCandidate&);
     bool markupContextRequested_=false;
