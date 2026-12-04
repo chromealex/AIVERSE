@@ -206,9 +206,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Gate log: 102 selected ctest (VIVID, TerraWeave, model/material, all *_vulkan, rt_*, subsurface) PASS; former-main frames byte-identical; MCP audit and call; Studio web schema; MSVC literal limits.",
+      "note": "Gate log: 102 selected ctest (VIVID, TerraWeave, model/material, all *_vulkan, rt_*, subsurface) PASS; former-main frames byte-identical; MCP audit and call; Studio web schema; MSVC literal limits.\n2026-12-04 review. Current Studio material validation and PBR adapter passed on Mac. Linux Mesa ran GLES3 and Vulkan production frame tests. The earlier native inspector capture shows the foliage settings.",
       "evidence": [
-        "docs/evidence/subsurface-linux-gate-20261130.json"
+        "docs/evidence/subsurface-linux-gate-20261130.json",
+        "docs/evidence/subsurface-studio-foliage-inspector.webp",
+        "docs/agent-handoffs/subsurface-birch-web-20261202.md"
       ]
     },
     "handoff": {

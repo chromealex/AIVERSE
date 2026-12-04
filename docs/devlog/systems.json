@@ -74,11 +74,12 @@
         {"id": "arbor-bark-specimens", "status": "in-progress", "title": "Мох и вьюн на яблоневой ветви", "titleEn": "Moss and twiner on apple bark", "text": "Нативные макрообразцы с проверкой контакта.", "textEn": "Native macro specimens with measured bark contact; local mobile LOD measured; five-millimetre bark confirmed; CPU scaling under Metal review."},
         {
           "id": "terraweave-arbor-shoots",
-          "status": "in-progress",
+          "status": "done",
           "title": "Древесные побеги и группы листьев по виду дерева",
           "titleEn": "Species-specific woody shoots and leaf clusters",
-          "text": "Замеры освещения шишек на iPhone, размещение приростов и черешков, заполнение хвойных ветвей, процедурный материал чешуй и крепление видовых шишек и проверка кроны на трёх стадиях роста.",
-          "textEn": "Profile mobile cone lighting on physical iPhone. Refine cone scale margins and pigment against a dry cone reference. Place lateral growth and petioles on native limbs; compare juvenile, intermediate and mature crown architecture at one seed."
+          "text": "У деревьев разных видов отличаются побеги, расположение листьев и форма кроны. Для четырёх хвойных пород проверили крепление шишек к ветвям и измерили время отрисовки на iPhone 15 Pro.",
+          "textEn": "Shoot growth, leaf placement and crown shape vary by species. Cone attachment and frame times were checked for four conifer species, with timing measurements on iPhone 15 Pro.",
+          "date": "2026-12-04"
         },
         {
           "id": "terraweave-geometry-clipmap",
@@ -3049,7 +3050,15 @@
       "id": "inputflow",
       "roadmap": [
         {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
-        {"id": "museum-ios-quality", "status": "in-progress", "title": "Музей на iPhone: качество и время суток", "titleEn": "Museum graphics and time-of-day controls on iPhone"}
+        {
+          "id": "museum-ios-quality",
+          "status": "done",
+          "title": "Музей на iPhone: качество и время суток",
+          "titleEn": "Museum graphics and time-of-day controls on iPhone",
+          "text": "В музее на iPhone можно выбрать один из трёх уровней графики и переключаться между утром, днём, вечером и ночью. Выбранное качество сохраняется после перезапуска.",
+          "textEn": "The iPhone museum offers three graphics quality levels and four times of day. The app remembers the selected quality across launches.",
+          "date": "2026-12-04"
+        }
       ],
       "name": "InputFlow",
       "nameEn": "InputFlow",
@@ -3938,13 +3947,13 @@
         },
         {
           "id": "web-recovery-terrain",
-          "status": "in-progress",
-          "date": "2026-12-03",
+          "status": "done",
+          "date": "2026-12-04",
           "target": null,
           "title": "Восстановление WebGL и загрузка ландшафта",
           "titleEn": "WebGL recovery and terrain loading",
-          "text": "Повторная инициализация клиента и звука, проверка шейдеров и масштаб кадра на мобильных устройствах. Проверяем смену устройства и освобождение ресурсов при потере контекста.",
-          "textEn": "Restart the client and audio, verify terrain links and size the mobile framebuffer. Verify device replacement after view teardown and loss-time retirement."
+          "text": "После потери контекста WebGL игра приостанавливает отрисовку, заново создаёт графические ресурсы и снова показывает ландшафт. В Chrome проверили восстановление и повторную загрузку карты с мышью и с эмуляцией сенсорного экрана.",
+          "textEn": "After WebGL context loss, the game suspends drawing, rebuilds graphics resources and renders the terrain again. Chrome tests covered recovery and map reload with a mouse and with touch emulation."
         },
         {
           "id": "web-touch-at-start",
@@ -3993,13 +4002,13 @@
           "textEn": "Adding validation and guarded saves for custom MACRO graphs over MCP. Check physical relief with Metal ICB at a resolution that resolves individual grains. Verify magnified shadows across mixed granular ground. Generate apple blade geometry, branched venation and mapped optical thickness for backlighting. Add a TerraWeave apple tree with MACRO bark and foliage. Profile the near-field particle shoulder on Metal. Verify grain placement on authored height and normal maps. Verify midrange trail pigmentation on metre-scale review cameras. Checking resolved M3 soil grains and ground-material diagnostics at grass roots. In progress: stable particle-based mixing of two materials on one surface. Validate gradual metric far defocus on shallow close-up surfaces and preserve the sharp focal centre. Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): verify sand demo microshadow stability. Actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open. Checking distance-dependent sand tiers alongside wind-deformed materials. Verifying sand grain continuity at submillimetre camera heights. Checking particle-level soil/quartz mixing within the trail shoulder. Checking meadow mesh seams, root burial and close soil height detail. Verifying backlit grass against the physical solar disc and contact shadows on thin leaves at millimetre viewing distances. Extend the apple macro review to all ten TerraWeave botanical presets. Stage 20C (in progress): user-authored material microstructure through the existing Texture Graph, physical periodic chart scales, reusable leaf/grass/bark/fibre recipes and bounded native CPU/GPU texture generation. Live analytical graph intersection, thin-surface receiver parity and native acceptance remain open. Stage 20D: bounded analytic scalar closure and positive ray search; ordinary renderer attachment remains pending. Stage 20E: immutable material/chart provenance, bounded source cache, selected CPU draw candidate and standalone PBR injection; native pipeline activation and GPU acceptance pending. Stage 20F: opt-in native PSO, exact local replay and view budget; physical HDR/D32 acceptance authored, not run. Stage 20G: certified portable CPU and guarded Vulkan GPU-selected graph frontiers, physical scale admission; native acceptance not run. Stage 20H: homogeneous graph instancing/CPU MDI/Metal GPU ICB and member budgets; native acceptance authored, not run. Stage 20I: completed-view GPU pressure admission and whole-tile ray budget preflight; native acceptance not run. Stage 20J: current-only canonical graph receivers and exact replay; native validation not run. Stage 20K: continuous same-chart footprint/angle graph transition and matched native endpoints; native acceptance not run. Stage 20L: labelled graph history on certified native ray grids and integer orthographic pan; native validation not run. Stage 20M: material-local integer orthographic receiver translation and exact perspective co-translation; native validation not run. Stage 20N: opt-in bounded previous native full-hit point matching with strict D32 and metric uncertainty; native validation not run. Stage 20N1: direct native hit reprojection and previous-texel D32 oracle; native validation not run. Stage 20N2: cancellation-aware inverse projection and moving perspective/wide-ortho native fixtures; native validation not run. Stage 20N3a: complete native jitter frame admission and exact integer Y addressing; native validation not run. Stage 20O: bounded paired analytical graph roots and material-local point comparison; native validation and renderer integration pending. Stage 20O1: uploaded planar chart provenance and native-ray/depth reference consumer; production history consumption and native validation pending. Stage 20O2: opt-in production graph-specialized PRISMA paired planar history with bounded sites; native validation not run. Stage 20O3: exact integer HDR/packed depth history slots, paired route and auxiliary mapping validation, paired native-jitter fixture authored; native validation not run. Stage 20O4: opt-in rotating paired sites with a completed-view adaptive 512–8192 ceiling; native validation not run. Stage 20O5: two independent paired graph sources in one pass sharing a global site schedule, projected-chart ranking; native validation not run. Stage 20P1: bounded indexed triangle patch certificate and smooth-normal native-ray reference; native validation not run. Stage 20P2: opt-in production paired resolve for complete one/two-face patches with unique face and independent D32 checks; native validation not run. Stage 20P3: complete 3–16-face compact UBO resolve with reused raster bases and bounded competitor tests; native validation not run. Stage 20P4a: CPU BVH and GPU-ready page up to 128 faces. Stage 20P4b/c: guarded GPU traversal, immutable fenced pages and 128-face native fixture authored; native validation not run. Stage 20P5a: exact selected STRATA node certificate publication with residency epoch revocation; standalone CPU lookup PASS. Stage 20P5b: strict stable CPU cluster paired history across streaming relocation and sibling LOD changes; native validation not run. Stage 20N3: native jitter graph-hit provenance, exact HDR/D32 texel slots and prior-phase validation; native validation not run. Validate Metal resource ordering for indirect draws."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "id": "rt-reflections",
           "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
           "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
-          "text": "Эффект PRISMA rayTracedReflections: лучи из G-буфера через TLAS (объекты вне кадра тоже), материалы и текстуры в точке попадания, режимы hybrid (сначала SSR) и full, временная стабилизация, композит заменяет окружение спекуляра модели без двойного счёта. Vulkan ray query и Metal ray tracing.",
-          "textEn": "PRISMA rayTracedReflections: rays from the G-buffer through the TLAS (off-screen objects too), hit materials and textures, hybrid (SSR first) and full modes, temporal stabilization; the composite replaces the model's environment specular without double counting. Vulkan ray query and Metal ray tracing.",
-          "date": "2026-12-02"
+          "text": "В режиме Hybrid PRISMA сначала ищет отражение на экране, а затем трассирует недостающие лучи. В режиме Full лучи позволяют увидеть и объекты вне кадра. Оба режима проверены на Metal и в программной реализации Vulkan.",
+          "textEn": "PRISMA Hybrid uses screen-space reflections first and traces the remaining rays. Full traces rays for reflections that include objects outside the camera view. Both modes were tested on Metal and a software Vulkan implementation.",
+          "date": "2026-12-04"
         },
         {
           "status": "in-progress",
@@ -4136,13 +4145,13 @@
         },
         {
           "id": "render-subsurface",
-          "status": "in-progress",
+          "status": "done",
           "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
           "titleEn": "Universal subsurface scattering and translucency for any material",
           "target": null,
-          "text": "Есть режимы для тонких и объёмных материалов, включая листья, кожу, воск и снег. Остаются настройка в инспекторе и проверка на разных GPU.",
-          "textEn": "Thin and solid materials include presets for leaves, skin, wax and snow. Inspector controls and checks across GPUs remain open.",
-          "date": "2026-11-29"
+          "text": "В инспекторе материалов Studio можно настроить просвечивание тонких поверхностей и рассеяние света в объёме. Есть пресеты для листьев, кожи, воска и снега. Отрисовку проверили на Metal, в WebGL 2 и в программных реализациях GLES 3 и Vulkan.",
+          "textEn": "The Studio Materials inspector controls transmission through thin surfaces and scattering inside solid materials. Presets cover leaves, skin, wax and snow. Rendering was checked on Metal, WebGL 2 and software implementations of GLES 3 and Vulkan.",
+          "date": "2026-12-04"
         }
       ]
     },

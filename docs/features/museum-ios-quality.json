@@ -112,9 +112,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native walk_controls receipt. Physical XCTest and frame-trace observations are summarized in the handoff.",
+      "note": "Native walk_controls receipt. Physical XCTest and frame-trace observations are summarized in the handoff.\n2026-12-04 review. Mac walk controls retested. Quality persistence and four time buttons were exercised in the earlier physical iPhone run. No new phone run.",
       "evidence": [
-        "docs/evidence/museum-ios-linear-walk-20261202.json"
+        "docs/evidence/museum-ios-linear-walk-20261202.json",
+        "docs/agent-handoffs/museum-ios-quality-device.md",
+        "apps/renderbench/WalkBar.h"
       ]
     },
     "handoff": {

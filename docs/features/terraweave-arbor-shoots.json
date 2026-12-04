@@ -171,13 +171,16 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on f045f4e0b passed terraweave_arbor, terraweave_tree_life, terraweave_tree_lifecycle. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.",
+      "note": "Mac quick on f045f4e0b passed terraweave_arbor, terraweave_tree_life, terraweave_tree_lifecycle. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.\n2026-12-04 review. Native Arbor and Linux Mesa receiver tests passed. Archived cone captures and whole-frame timings cover four conifers on iPhone 15 Pro. Crown architecture is checked at three growth stages.",
       "evidence": [
         "docs/evidence/aiv298-mac-f045f4e0b.json",
         "tests/terraweave_arbor_test.cpp",
         "docs/evidence/terraweave-arbor-shoots-mac.json",
         "docs/evidence/terra-cone-reference-native.json",
-        "docs/evidence/terra-arbor-platform-dec02.json"
+        "docs/evidence/terra-arbor-platform-dec02.json",
+        "docs/agent-handoffs/pr276-cone-platform.md",
+        "docs/agent-handoffs/arbor-crown-architecture.md",
+        "docs/evidence/terra-seed-cones/platform/iphone-gpu-profile.json"
       ]
     },
     "handoff": {
