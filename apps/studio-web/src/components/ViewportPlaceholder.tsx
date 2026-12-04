@@ -132,22 +132,24 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   // held; arrow keys always move. Held keys move continuously, independently of OS
   // keyboard repeat; pending bridge calls are not allowed to pile up.
   useEffect(() => {
-    if (!active || !native || !gpuReady) return;
+    if (!active || !native || !gpuReady || !document.documentElement.classList.contains('native-composite')) return;
     const keys=new Set<string>();
-    let boost=false;
+    let boost=false,alt=false,command=false,ctrl=false;
     let frame=0;
     let lastTick=0;
     let inFlight=false;
     const focused=()=>!!element.current?.matches(':focus-within');
-    const clear=()=>{keys.clear();boost=false;lastTick=0;void send({kind:'cameraPhysical',cancel:true});};
-    const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>send({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt:false,command:false,ctrl:false,shift,keys:codes,elapsedMs});
+    const clear=()=>{keys.clear();boost=alt=command=ctrl=false;lastTick=0;void send({kind:'cameraPhysical',cancel:true});};
+    const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
+    const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>send({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt,command,ctrl,shift,keys:codes,elapsedMs});
     const keydown=(event:KeyboardEvent)=>{
-      if (!focused() || event.metaKey || event.ctrlKey) return;
+      if(!focused())return;
+      updateModifiers(event);
+      if(event.metaKey||event.ctrlKey)return;
       const target=event.target;
       if (target instanceof HTMLElement &&
           target.closest('input, textarea, select, [contenteditable="true"]')) return;
       const key=shortcutKey(event);
-      boost=event.shiftKey;
       if(key==='escape' && areaToken.current){
         event.preventDefault();
         void invoke('studio.areaPick',{token:areaToken.current,armed:false}).catch(console.warn);
@@ -165,15 +167,15 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     };
     const keyup=(event:KeyboardEvent)=>{
       const key=shortcutKey(event);
-      keys.delete(key);
-      boost=event.shiftKey;
-      if(keys.size===0)void keyboard([],0,boost);
+      const removed=keys.delete(key);
+      updateModifiers(event);
+      if(removed&&keys.size===0)void keyboard([],0,boost);
     };
-    const blur=()=>clear();
-    const visibility=()=>{if(document.hidden)clear();};
+    const blur=()=>{clear();endDrag(true);};
+    const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size)clear();return;}
+      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current)blur();return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
       if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS.has(key)) keys.delete(key);
@@ -193,6 +195,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     return ()=>{
       cancelAnimationFrame(frame);
       clear();
+      const p=pendingDelta.current;if(p.raf)cancelAnimationFrame(p.raf);p.raf=0;p.x=p.y=0;p.physical=null;
+      drag.current=null;flying.current=false;physicalButtons.current=0;
       window.removeEventListener('keydown',keydown);
       window.removeEventListener('keyup',keyup);
       window.removeEventListener('blur',blur);

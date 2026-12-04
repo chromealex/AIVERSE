@@ -4480,6 +4480,9 @@ Json StudioHost::viewportInput(const Json& input) {
         throw std::runtime_error("The selected light is no longer available");
     }
     Json result = Json::object();
+    if(kind=="cameraPhysical"&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+        sceneNavigation_.cancelMotion();result.set("ok",Json::fromBool(true));return result;
+    }
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
     // otherwise); toolbar commands work in both.
     const bool toolbarCommand = kind == "focus" || kind == "reset" || kind == "view" || kind == "projection" || kind == "tool" ||
@@ -4497,7 +4500,6 @@ Json StudioHost::viewportInput(const Json& input) {
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
     if(kind=="cameraPhysical"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
-        if(input.getBool("cancel")){sceneNavigation_.cancelMotion();return ok();}
         StudioSceneNavigationInput::Sample sample;
         const auto& buttons=input["buttons"];
         const double mask=buttons.toDouble();

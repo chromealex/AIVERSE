@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4b main Scene HTML5 camera physical input routing and native fly speed authored; native/TS acceptance pending.",
+      "note": "Stage 4c main Scene camera physical InputFlow native/composite routes implemented; focus and wheel bounds hardened; authored tool input and native/TS/GPU acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -134,7 +134,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4a–4c studio_scene_navigation_input regression authored; NOT RUN.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -191,7 +191,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3w-touch-pad.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md"
       ]
     },
     "documentation": {
@@ -315,7 +316,8 @@
     "apps/studio-native/tests/StudioSceneNavigationInputTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md",
     "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md",
-    "apps/studio-web/src/components/ViewportPlaceholder.tsx"
+    "apps/studio-web/src/components/ViewportPlaceholder.tsx",
+    "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md"
   ],
   "traits": {
     "editable": false,

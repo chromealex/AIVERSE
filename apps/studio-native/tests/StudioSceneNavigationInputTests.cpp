@@ -31,6 +31,8 @@ int main(){
     AIVERSE_TEST_CHECK(wheel.zoom>0&&!wheel.speedChanged);
     s={};s.webTick=true;s.elapsedMs=33;s.buttons=2;s.keys[size_t(I::Key::W)]=true;
     AIVERSE_TEST_CHECK(input.resolve(s).move.z>1);
+    s.alt=true;AIVERSE_TEST_CHECK(!input.resolve(s).move.actuated());
+    s={};s.webWheel=true;s.ctrl=true;s.wheel=8192;AIVERSE_TEST_CHECK(input.resolve(s).zoom==-1000);
     input.cancelMotion();
     AIVERSE_TEST_CHECK(!input.resolve({}).handled());
     std::cout<<"Scene navigation InputFlow PASS\n";

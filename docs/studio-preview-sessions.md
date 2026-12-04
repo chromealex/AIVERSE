@@ -155,3 +155,5 @@ Native macOS/Windows Scene navigation now routes physical mouse/keyboard/wheel s
 ## HTML5 main Scene camera (Stage 4b)
 
 The composite viewport sends physical button/modifier snapshots, mouse deltas, physical wheel units and held keyboard codes to `studio.viewportInput(kind=cameraPhysical)`. Native InputFlow chooses navigation, focus/reset and fly speed; existing native camera math and auto-iso toolbar commands are retained. The host resolves fly acceleration and wheel speed. DOM retains authored tool capture, road/area/pick and gizmo routing; these are not yet fully migrated. Programmatic camera commands remain for existing tools. Native/TypeScript tests not executed.
+
+Composite keyboard routing now runs only in composite mode, preserving native shell ownership. Focus loss discards pending camera deltas and held input; wheel values are bounded before camera math. Main Scene uses its existing default shortcuts; preview keyboard profile is not yet unified with main Scene, and physical authored actions remain to migrate. These are source changes, not verified native behavior.

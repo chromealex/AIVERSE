@@ -2,6 +2,8 @@
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 namespace aiverse::studio {
 namespace scene_input = aiverse::lib::gameplay::inputflow;
@@ -112,7 +114,7 @@ public:
             const float steps=std::clamp(-speed.x/100.f,-10.f,10.f);
             flySpeed_=std::clamp(std::round(flySpeed_*std::pow(1.25f,steps)*1000.f)/1000.f,.05f,20.f);
         }
-        const float zoom=value("Zoom").x*(s.webWheel?(s.ctrl?-.6f:-.12f):1.f);
+        const float zoom=std::clamp(value("Zoom").x*(s.webWheel?(s.ctrl?-.6f:-.12f):1.f),-1000.f,1000.f);
         return {value("Pan"),value("Orbit"),value("Look"),move,zoom,
             value("Focus").actuated(),value("FrameAll").actuated(),value("Reset").actuated(),speed.actuated()};
     }
