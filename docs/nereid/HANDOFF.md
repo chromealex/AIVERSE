@@ -4569,3 +4569,23 @@ Compare production GLSL before and after the six-term change in an offscreen GLE
 ## 2026-12-04 • Final APK repeats
 
 Compared to the published branch, the final candidate retains only low-quality trace exclusion and constant indexing of all six terms. Two runs on Galaxy A05s returned 15.2/15.3/15.2 and 14.9/14.9/14.9 fps in the last three five-second windows. The first launch included compilation stalls and the first window was 1.2 fps. Removed test APK. The original game data and Java payload match. Keep the roadmap in progress. Test files tests/render/nereid_gles_parity.cpp and tests/render/sun_shadow_slope_glsl_test.cpp. No new render backend, settings, mesh or ABI.
+
+## Flat map water selection • 2026-12-04
+
+Head c2994521c4db17ce34ac589342699f328395df2c
+
+- docs/agent-handoffs/flat-nereid-map-initial.md
+- docs/devlog/systems.json
+- docs/features/warcraft3-world.json
+- docs/nereid/legacy-water-migration.md
+- docs/ru/warcraft3-import.md
+- docs/warcraft3-import.md
+- engine/view/game/GameTerrain.cpp
+- engine/view/game/GameTerrainRender.cpp
+- engine/view/game/GameTerrainRender.h
+- engine/view/game/GameWaterNereid.h
+- tests/game_water_nereid_test.cpp
+- tests/tools/test_warcraft3_native_world.py
+- tools/importers/warcraft3/native_world.py
+
+terrainWaterSource=nereidWater selects the validated map block in GameView::setTerrainDetail(Json), including both staged rebuild paths. Old maps keep cell layout. No changes to simulation or origins. Mac clang++ C++20 x86_64 linked game_water_nereid_test with existing debug libraries and passed, GameTerrain.cpp and GameTerrainRender.cpp passed syntax checks, 29 importer unittests passed. The ongoing quick suite predates this change. Next verify installation, gameplay rendering and repeat merged quick.
