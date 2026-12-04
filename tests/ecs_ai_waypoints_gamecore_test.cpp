@@ -21,7 +21,7 @@ static std::unique_ptr<Simulation> make(const Json& rules,const Json& map,bool c
 static Entity actor(const Simulation& sim,std::size_t n){
     return static_cast<const g::GameCore&>(sim.module()).mapPlaced().at(n+1);
 }
-static void checkFinished(const Simulation& sim){
+static void checkFinished(const Simulation& sim,bool collective=false){
     const auto& w=sim.world();
     for(std::size_t i=0;i<4;++i){
         const auto e=actor(sim,i);
@@ -33,7 +33,14 @@ static void checkFinished(const Simulation& sim){
         AIVERSE_TEST_CHECK(orders&&orders->queue.empty());
         if(i<3)AIVERSE_TEST_CHECK(input&&input->facts==3);
         else AIVERSE_TEST_CHECK(!input&&w.tryGetConst<lib::AiLearnedInputComponent>(e));
-        const Vec3 goal{Fixed::fromRatio(61,2),Fixed{},Fixed::fromRatio(11+12*static_cast<int>(i),2)};
+        const auto lane=collective&&i<3?2-i:i;
+        const Vec3 goal{Fixed::fromRatio(61,2),Fixed{},Fixed::fromRatio(11+12*static_cast<int>(lane),2)};
+        if(collective&&i<3){
+            const auto plan=lib::readAiGroupPlan(sim,e);
+            AIVERSE_TEST_CHECK(plan&&plan->assignments.size()==3&&plan->leader==actor(sim,2).packed());
+            AIVERSE_TEST_CHECK(plan->assignments[lane].member==e.packed());
+            AIVERSE_TEST_CHECK(w.tryGetConst<lib::AiDecisionLodComponent>(e));
+        }
         AIVERSE_TEST_CHECK(tr&&(tr->pos-goal).xz().length()<=Fixed::fromRatio(3,4));
         const auto diag=lib::inspectAiRuntime(sim,e);
         AIVERSE_TEST_CHECK(diag.getBool("available"));
@@ -66,7 +73,13 @@ int main(int argc,char** argv){
     checkAtomicEvent();
     AIVERSE_TEST_CHECK(argc==2);
     const std::string root=argv[1];
-    const auto rules=Json::parseFile(root+"/rules.json");
+    const auto collectiveRules=Json::parseFile(root+"/rules.json");
+    auto rules=collectiveRules;
+    auto& legacy=rules.member("nativeModules").at(0).member("config");
+    legacy.erase("livingWorld");
+    auto& planning=legacy.member("planning");
+    planning.set("tickCredits",Json::number(std::int64_t(160)));
+    planning.member("sharedBudget").erase("motivation");planning.member("sharedBudget").erase("group");
     const auto map=Json::parseFile(root+"/maps/waypoints.json");
     auto sim=make(rules,map,true),peer=make(rules,map);
     for(int i=0;i<60;++i){sim->step();peer->step();AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}
@@ -89,6 +102,39 @@ int main(int argc,char** argv){
     sim->loadState(snap);AIVERSE_TEST_CHECK(sim->checksum()==before);
     for(int i=0;i<540;++i)sim->step();
     AIVERSE_TEST_CHECK(sim->checksum()==expected);checkFinished(*sim);
+    // Real collective route: group-matched lanes, personal goal selection,
+    // a physical first-arrival barrier and canonical GameCore movement.
+    auto living=make(collectiveRules,map,true),livingPeer=make(collectiveRules,map);
+    bool sawDifferentGoals=false,sawBarrier=false,sawCold=false;
+    for(int tick=0;tick<600;++tick){
+        living->step();livingPeer->step();
+        AIVERSE_TEST_CHECK(living->checksum()==livingPeer->checksum());
+        const auto& w=static_cast<const World&>(living->world());
+        bool allFirst=true,anyFirst=false;
+        for(std::size_t i=0;i<3;++i){
+            const auto* p=w.tryGetConst<RouteProgress>(actor(*living,i));
+            AIVERSE_TEST_CHECK(p);allFirst&=p->progress.visited>=1;anyFirst|=p->progress.visited>=1;
+            const auto* lod=w.tryGetConst<lib::AiDecisionLodComponent>(actor(*living,i));
+            if(lod&&lod->cadence.tier==world::SimulationLodTier::Cold)sawCold=true;
+        }
+        if(anyFirst&&!allFirst){
+            sawBarrier=true;
+            for(std::size_t i=0;i<3;++i)
+                AIVERSE_TEST_CHECK(w.tryGetConst<RouteProgress>(actor(*living,i))->accepted<=1);
+        }
+        const auto* a=w.tryGetConst<lib::AiPlanningInputComponent>(actor(*living,0));
+        const auto* b=w.tryGetConst<lib::AiPlanningInputComponent>(actor(*living,1));
+        if(a&&b&&a->goal.yes==1&&b->goal.yes==3)sawDifferentGoals=true;
+        if(tick==79){
+            const auto bytes=living->serialize();const auto digest=living->checksum();
+            AIVERSE_TEST_CHECK(!bytes.empty());
+            auto resumed=make(collectiveRules,map);std::string error;
+            AIVERSE_TEST_CHECK(resumed->deserialize(bytes,&error)&&resumed->checksum()==digest);
+            livingPeer=std::move(resumed);
+        }
+    }
+    AIVERSE_TEST_CHECK(sawDifferentGoals&&sawBarrier&&sawCold);
+    checkFinished(*living,true);
     // The scenario must never take ownership of a human-controlled seat.
     auto invalid=map;
     invalid.member("players").at(1).set("controller",Json::string("human"));

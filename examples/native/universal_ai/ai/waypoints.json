@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "tickCredits": 160,
+  "tickCredits": 3360,
   "desiredPeriod": 1,
   "sharedBudget": {
     "planning": 128,
@@ -9,7 +9,9 @@
     "director": 0,
     "learned": 32,
     "social": 0,
-    "negotiation": 0
+    "negotiation": 0,
+    "motivation": 256,
+    "group": 256
   },
   "definitions": [
     {
