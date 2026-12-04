@@ -5,6 +5,56 @@ import HumanCreatorPanel from '../src/panels/generated/HumanCreatorPanel';
 import {headRecipe} from '../src/panels/headLibrary';
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function checkCreatorHeader(node:HTMLElement) {
+  const snapshot=await invoke('studio.snapshot',{});
+  const shell=document.createElement('div');
+  const page=document.createElement('div');
+  page.className='studio-page';
+  node.append(shell);
+  shell.append(page);
+  const root=createRoot(page);
+  const results:Record<string,string>={};
+  for(const empty of [true,false]){
+    root.render(<HumanCreatorPanel snapshot={empty?null:snapshot}/>);
+    await sleep(250);
+    await document.fonts.ready;
+    const panel=page.querySelector<HTMLElement>('.studio-panel-human_creator');
+    if(!panel?.hasAttribute('data-mac-window'))throw Error('Expected native macOS creator');
+    const title=panel.querySelector<HTMLElement>('.au-panel__title')!;
+    if(!empty&&!panel.querySelector('.au-panel__eyebrow'))throw Error('VIVID missing');
+    for(const docked of [true,false]){
+      shell.className=docked?'compact-shell':'';
+      const bar=document.createElement('div');
+      bar.className='titlebar';
+      if(docked)shell.prepend(bar);
+      for(const width of [240,360,440,441,680,1080]){
+        page.style.width=width+'px';
+        await new Promise(requestAnimationFrame);
+        const header=panel.querySelector<HTMLElement>('.au-panel__header')!;
+        const origin=header.getBoundingClientRect();
+        const heading=header.querySelector('.au-panel__heading')!.getBoundingClientRect();
+        const x=heading.left-origin.left,y=heading.top-origin.top;
+        const key=[empty?'empty':'open',docked?'dock':'window',width].join('-');
+        const fail=(why:string)=>{throw Error(key+' '+why+' at '+x+','+y)};
+        if(Math.abs(origin.width-width)>1)fail('wrong width');
+        if(docked&&(x>=80||y>=44))fail('duplicate inset');
+        if(!docked&&(width<=440?y<44:x<84))fail('unsafe heading');
+        if(header.scrollWidth>header.clientWidth+1||title.scrollWidth>title.clientWidth+1)fail('clipped');
+        for(const el of header.querySelectorAll('.au-panel__eyebrow,.au-panel__title,button')){
+          const rect=el.getBoundingClientRect();
+          if(!docked&&rect.left-origin.left<84&&rect.top-origin.top<40)fail('control overlap');
+          if(rect.right>origin.right+1||rect.bottom>origin.bottom+1)fail('outside header');
+        }
+        results[key]=[x,y].join(',');
+      }
+      bar.remove();
+    }
+  }
+  page.style.width='100%';
+  await sleep(1500);
+  return results;
+}
+
 export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false,sequence=false,blink=false,eyes=false,match=false,closeBlink=false){
   const snapshot=await invoke('studio.snapshot',{});
   const files=(await invoke('studio.assets',{})).files;

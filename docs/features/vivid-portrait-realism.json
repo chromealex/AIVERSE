@@ -4,6 +4,8 @@
   "owner": "vivid",
   "changed_paths": [
     "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.css",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
     "apps/studio-web/src/panels/headLibrary.ts",
     "apps/studio-web/tests/humanCreatorSchema.test.mjs",
     "apps/studio-web/tests/vividHeads.tsx",
@@ -43,6 +45,7 @@
     "docs/evidence/vivid-fibres-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-header-host.txt",
     "docs/evidence/vivid-lid-host.txt",
     "docs/evidence/vivid-lid-mac.json",
     "docs/evidence/vivid-lid-mac.log.txt",
@@ -116,6 +119,7 @@
     "docs/features/volume-renderer.json",
     "docs/features/volume.json",
     "docs/features/xray.json",
+    "docs/handoff/studio-html5/vivid-header.md",
     "docs/vivid-creator.md",
     "docs/vivid.md",
     "engine/character/vivid/HumanAppearance.h",
@@ -272,7 +276,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips. Validate individual brow maps across 14 identities and all hairstyles. Verified 14 unique brow maps and both UV islands, 72 comparison frames and 24 motion clips. Validate per-identity complexion, protected body texels and regional detail. Verified 42 matching skin maps, 48 comparison frames and 12 motion clips.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips. Validate individual brow maps across 14 identities and all hairstyles. Verified 14 unique brow maps and both UV islands, 72 comparison frames and 24 motion clips. Validate per-identity complexion, protected body texels and regional detail. Verified 42 matching skin maps, 48 comparison frames and 12 motion clips. Verify macOS title clearance at narrow and wide widths.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",

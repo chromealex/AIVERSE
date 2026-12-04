@@ -6,6 +6,7 @@ import {join,dirname} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [app,project,ref='',look='']=process.argv.slice(2);
+const header=ref==='--header';
 const match=ref==='--match',closeBlink=ref==='--blink-close';
 if(match&&!/^[a-zA-Z0-9_-]+$/.test(look))throw Error('Expected local reference look name after --match');
 const eyes=match||ref==='--eyes',hairOnly=ref==='--hair',blink=closeBlink||ref==='--blink',sequence=ref==='--sequence'||blink;
@@ -26,12 +27,13 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
         <script type="module">
         import '/src/theme/tokens.css';import '/src/ui/studio-ui.css';import '/src/styles.css';
         import '/src/ui/editor-shell.css';import '/src/ui/first-concept.css';import '/src/ui/compact-shell.css';import '/src/ui/studio-page.css';
-        import {invoke} from '/src/bridge';import {comparePortraits} from '/tests/vividReference.tsx';
+        import {invoke} from '/src/bridge';import {comparePortraits,checkCreatorHeader} from '/tests/vividReference.tsx';
         async function run(){
           for(let i=0;i<100;i++){
             await new Promise(r=>setTimeout(r,250));
             let snapshot;try{snapshot=await invoke('studio.snapshot',{})}catch{continue}
             if(snapshot.project?.path!==${JSON.stringify(dirname(project))})continue;
+            if(${JSON.stringify(header)})return checkCreatorHeader(document.querySelector('#root'));
             return comparePortraits(document.querySelector('#root'),${JSON.stringify(match?look:eyes||hairOnly||sequence?'':ref)},async id=>{
               const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
               if(!response.ok)throw Error(await response.text());
@@ -89,7 +91,7 @@ try{
     if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
     peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
   }
-  if(!done||done.error||records.length!==(match?24:eyes?18:blink?3:sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
+  if(!done||done.error||records.length!==(header?0:match?24:eyes?18:blink?3:sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
   writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
   console.log('PASS',run,done.load,peak);
 }finally{child?.kill();await server.close()}

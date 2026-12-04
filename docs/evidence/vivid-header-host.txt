@@ -1,0 +1,32 @@
+macOS Studio WebKit, native isolated Fixture.aiverse, VIVID --header.
+Both shell states and empty/open creator, six widths, observed heading positions relative to the panel header in CSS px.
+Window-only capture at 1440x900. Narrow capture uses a 240 CSS px page inside the same native window.
+The system controls end at x=67. VIVID starts at x=88 or y=44. No overlap in either screenshot.
+vmx8ti6ur vivid-creator-header.png SHA256 58d69abbd04af05a6d3dfa41841c682b245623bff2958349e5c85b21a895a3eb
+{
+  "empty-dock-240": "10,9",
+  "empty-dock-360": "10,9",
+  "empty-dock-440": "11,18",
+  "empty-dock-441": "11.015625,18",
+  "empty-dock-680": "17,17",
+  "empty-dock-1080": "27,13",
+  "empty-window-240": "10,44",
+  "empty-window-360": "10,44",
+  "empty-window-440": "11,44",
+  "empty-window-441": "88,18",
+  "empty-window-680": "88,17",
+  "empty-window-1080": "88,13",
+  "open-dock-240": "10,9",
+  "open-dock-360": "10,9",
+  "open-dock-440": "11,12",
+  "open-dock-441": "11.015625,12",
+  "open-dock-680": "17,12",
+  "open-dock-1080": "27,12",
+  "open-window-240": "10,44",
+  "open-window-360": "10,44",
+  "open-window-440": "11,44",
+  "open-window-441": "88,12",
+  "open-window-680": "88,12",
+  "open-window-1080": "88,12"
+}
+vmx8tilpm vivid-creator-narrow.png SHA256 dd5eb36477a48df3959d0891dc3b10e038c9c431f8d58d731d8e89a4b4ce423f

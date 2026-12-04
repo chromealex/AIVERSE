@@ -145,9 +145,14 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const blended = useMemo(() => blendA && blendB && looks[blendA] && looks[blendB] && h.info
     ? blendLooks(looks[blendA], looks[blendB], blend, h.info.schema) : null, [blendA, blendB, looks, blend, h.info]);
 
-  if (!project) return <StudioPanel title="Character Creator">
+  const panel = {
+    title: 'Character Creator',
+    className: 'studio-panel-human_creator',
+    'data-mac-window': (window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux) || undefined,
+  };
+  if (!project) return <StudioPanel {...panel}>
     <StudioEmptyState icon={<UserRound size={22}/>} title="Откройте проект" description="Персонажи, одежда и пресеты хранятся в проекте."/></StudioPanel>;
-  if (!nativeConnected()) return <StudioPanel title="Character Creator">
+  if (!nativeConnected()) return <StudioPanel {...panel}>
     <StudioAlert>Откройте нативный Studio: персонаж рендерится в Metal-вьюпорте.</StudioAlert></StudioPanel>;
 
   const content = () => {
@@ -293,7 +298,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     }
   };
 
-  return <StudioPanel className="studio-panel-human_creator" title="Character Creator" eyebrow="VIVID"
+  return <StudioPanel {...panel} eyebrow="VIVID"
     actions={<div className="hc-row">
       <StudioTabs label="Источник" items={[{ id: 'model', label: 'Модель' }, { id: 'dna', label: 'VIVID DNA' }]} selected={source} onChange={setSource}/>
       <StudioButton size="sm" title="Открыть рабочее пространство персонажа"
