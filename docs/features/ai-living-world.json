@@ -14,7 +14,10 @@
     "libraries/include/aiverselib/BehaviorPersonality.h",
     "libraries/include/aiverselib/BehaviorPersonalityEcs.h",
     "tests/libraries/behavior_personality_tests.cpp",
-    "docs/agent-handoffs/ai-living-world-stage2-20261205.md"
+    "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
+    "libraries/include/aiverselib/BehaviorGroup.h",
+    "libraries/include/aiverselib/BehaviorGroupEcs.h",
+    "tests/libraries/behavior_group_tests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -25,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–2: bounded episodic memory, personality/affect and memory-informed advisory goal ranking with opt-in ECS adapters implemented at source level. Host bindings and acceptance pending.",
+      "note": "Stages 1–2: bounded episodic memory, personality/affect and memory-informed advisory goal ranking with opt-in ECS adapters implemented at source level. Host bindings and acceptance pending. Stage 3 planned: bounded group coordinator election and advisory role proposals, existing blackboard membership and task/reservation owner revalidation.",
       "evidence": []
     },
     "architecture": {
