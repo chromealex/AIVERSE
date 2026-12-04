@@ -3022,7 +3022,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // the experiment to matching offscreen targets and water-only demand;
     // never alter SSR, MACRO or a partially loaded main pass.
     gfx::TextureInfo captureDstColor{},captureDstDepth{};
-    const bool captureOptimization=captureDecision_.requestProgram&&mobileSingleCompare()&&
+    // Capture transfer is independent of the selected shadow sampler.
+    const bool captureOptimization=captureDecision_.requestProgram&&
+        dev_->info().backend==gfx::Backend::GLES3&&quality_==ShadowQuality::Low&&
         !capture&&!traceActive()&&!macroOpaqueTilePass_&&!drawCallDebug_&&studioDebugMode_==0&&
         !sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&

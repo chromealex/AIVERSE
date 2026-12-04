@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab] [--capture-transfer-ab]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab] [--capture-transfer-ab] [--capture-demand-ab]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -291,6 +291,53 @@ def self_test_capture_transfer():
     print('PASS capture-transfer counter validation (synthetic data)')
 
 
+def validate_capture_demand(enabled, disabled):
+    if not enabled or len(enabled) != len(disabled):
+        return False
+    for a, b in zip(enabled, disabled):
+        for row in (a, b):
+            if not (row.get('nereidCaptureOptMode') == 'force-on' and
+                    row.get('nereidCaptureOptEligible') is True and
+                    row.get('nereidCaptureOnlyDiagnostic') is False and
+                    row.get('nereidCaptureTransferAttempted') is False and
+                    row.get('nereidCaptureNativeCopied') is False):
+                return False
+            if type(row.get('nereidTranslucentDrawn')) is not int or row['nereidTranslucentDrawn'] != 0:
+                return False
+            if type(row.get('nereidTranslucentCulled')) is not int or row['nereidTranslucentCulled'] <= 0:
+                return False
+            if type(row.get('nereidCaptureRejectedDemandRanges')) is not int:
+                return False
+        if not (a.get('opaqueSceneCapture') is False and
+                a.get('nereidCaptureShaderRestored') is False and
+                b.get('opaqueSceneCapture') is True and
+                b.get('nereidCaptureShaderRestored') is True and
+                a['nereidTranslucentCulled'] == b['nereidTranslucentCulled'] and
+                0 < a['nereidCaptureRejectedDemandRanges'] <= a['nereidTranslucentCulled'] and
+                b['nereidCaptureRejectedDemandRanges'] == 0):
+            return False
+    return True
+
+
+def self_test_capture_demand():
+    def row(enabled):
+        return dict(nereidCaptureOptMode='force-on', nereidCaptureOptEligible=True,
+                    nereidCaptureOnlyDiagnostic=False, nereidCaptureTransferAttempted=False,
+                    nereidCaptureNativeCopied=False, nereidTranslucentDrawn=0,
+                    nereidTranslucentCulled=44, nereidCaptureRejectedDemandRanges=44 if enabled else 0,
+                    opaqueSceneCapture=not enabled, nereidCaptureShaderRestored=not enabled)
+    a, b = row(True), row(False)
+    assert validate_capture_demand([a], [b])
+    assert not validate_capture_demand([], [])
+    for k, v in [('opaqueSceneCapture', True), ('nereidCaptureRejectedDemandRanges', 0),
+                 ('nereidCaptureRejectedDemandRanges', 45), ('nereidTranslucentDrawn', 1),
+                 ('nereidTranslucentCulled', 43), ('nereidCaptureShaderRestored', True),
+                 ('nereidCaptureTransferAttempted', True), ('nereidCaptureOptEligible', False)]:
+        assert not validate_capture_demand([dict(a, **{k:v})], [b])
+    assert not validate_capture_demand([a], [a])
+    print('PASS capture-demand counter validation (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
@@ -298,13 +345,15 @@ def main():
         self_test_range_culling()
         self_test_range_batching()
         self_test_capture_transfer()
+        self_test_capture_demand()
         return
     args = sys.argv[1:]
     capture_control = '--capture-control' in args
     range_ab = '--range-culling-ab' in args
     batch_ab = '--range-batching-ab' in args
     transfer_ab = '--capture-transfer-ab' in args
-    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab', '--capture-transfer-ab')]
+    demand_ab = '--capture-demand-ab' in args
+    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab', '--capture-transfer-ab', '--capture-demand-ab')]
     if len(args) not in (2, 3):
         raise SystemExit(__doc__)
     binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
@@ -342,7 +391,7 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False, no_batching=False, transfer=None):
+    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False, no_batching=False, transfer=None, demand=None):
         scene = json.loads(json.dumps(base))
         if model is not None:
             scene['model'] = str(model)
@@ -355,7 +404,8 @@ def main():
         env = dict(os.environ); env.pop('AIVERSE_NEREID_DIAGNOSTIC', None); env.pop('AIVERSE_BENCH_QUICK', None)
         # Isolate this fixture from any external LOD experiment or prior
         # capture policy. Only the transfer-specific runs force it on.
-        env['AIVERSE_NEREID_CAPTURE_OPT'] = '1' if transfer is not None else '0'
+        assert transfer is None or demand is None
+        env['AIVERSE_NEREID_CAPTURE_OPT'] = '1' if transfer is not None or demand is not None else '0'
         env['AIVERSE_NEREID_WAVE_LOD'] = '0'
         env['AIVERSE_NEREID_OPTICS_LOD'] = '0'
         with (out/(name+'.log')).open('w') as log:
@@ -365,8 +415,8 @@ def main():
                                 (['--nereid-capture-only'] if capture_only else []) +
                                 (['--nereid-no-range-culling'] if no_culling else []) +
                                 (['--nereid-no-range-batching'] if no_batching else []) +
-                                (['--nereid-no-capture-demand-culling'] if transfer is not None else []) +
-                                (['--nereid-no-native-capture-transfer'] if transfer is False else []),
+                                (['--nereid-no-capture-demand-culling'] if transfer is not None or demand is False else []) +
+                                (['--nereid-no-native-capture-transfer'] if transfer is False or demand is not None else []),
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300).returncode
         rep = json.loads((out/(name+'.json')).read_text())
         text = (out/(name+'.log')).read_text()
@@ -380,6 +430,7 @@ def main():
     range_comparisons = {}
     batch_comparisons = {}
     transfer_comparisons = {}
+    demand_comparisons = []
     for ci, cam in enumerate(cameras):
         for vn, surf in variants.items():
             rows = []
@@ -516,6 +567,26 @@ def main():
                 pairs.append(dict(native=metrics(rows['native']), shader=metrics(rows['shader']), pixelExact=True))
             transfer_comparisons[cam['name']] = pairs
         print('CAPTURE TRANSFER A/B (fixed-time pixels equal)', transfer_comparisons, flush=True)
+    if demand_ab:
+        # Tilt upward > the half-FOV: the entire flat ocean is outside view,
+        # but its resident packets still exist for independent LENS replay.
+        eye = ([OX, 400, OZ], [OX+100, 1000, OZ])
+        for run in range(runs):
+            rows, captures = {}, {}
+            for enabled in ([True, False] if run % 2 == 0 else [False, True]):
+                label = 'on' if enabled else 'off'
+                rep, captures[label] = render(f'demand-sky-{run}-{label}', variants['rings6000'], 1,
+                                             eye=eye, demand=enabled)
+                rows[label] = rep['frames']
+                assert len(rows[label]) == 30 and all(f['camera'] == cameras[1]['name'] for f in rows[label])
+            assert validate_capture_demand(rows['on'], rows['off']), ('invisible capture demand not isolated', run)
+            assert captures['on'] == captures['off'], ('demand culling changed fixed-time pixels', run)
+            demand_comparisons.append(dict(
+                enabledCpuMs=statistics.median(f['cpuFrameMs'] for f in rows['on']),
+                disabledCpuMs=statistics.median(f['cpuFrameMs'] for f in rows['off']),
+                rejectedRanges=[f['nereidCaptureRejectedDemandRanges'] for f in rows['on']],
+                pixelExact=True))
+        print('CAPTURE DEMAND A/B (fixed-time pixels equal)', demand_comparisons, flush=True)
     # Ring rebuild popping: move the camera 0.4 m across a 32 m snap boundary vs
     # 0.4 m inside one cell; the crossing must not change the image more.
     step = 32.0
@@ -569,7 +640,7 @@ def main():
                      transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
     print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
-        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons, 'rangeBatchingAB': batch_comparisons, 'captureTransferAB': transfer_comparisons,
+        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons, 'rangeBatchingAB': batch_comparisons, 'captureTransferAB': transfer_comparisons, 'captureDemandAB': demand_comparisons,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

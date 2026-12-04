@@ -1220,7 +1220,7 @@ public:
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         const auto* t = textures_.get(h.id);
         if (!t) return false;
-        out = {t->w,t->h,t->fmt};
+        out = {t->w,t->h,t->fmt,t->samples,!t->renderbuffer};
         return true;
     }
     void destroyTexture(TextureHandle h) override {
