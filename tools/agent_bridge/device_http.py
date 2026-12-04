@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
 from store import Store, BridgeError
 
 MAX_BODY = 24 * 1024 * 1024
@@ -17,6 +18,17 @@ ROUTES = {
 }
 
 
+def valid_web_origin(value):
+    try:
+        p = urlsplit(value)
+        return (p.scheme == "https" and bool(p.hostname) and p.username is None and
+                p.password is None and not p.path and not p.query and not p.fragment and
+                not any(ord(ch) < 33 or ord(ch) > 126 for ch in value) and
+                value == "https://" + p.netloc)
+    except ValueError:
+        return False
+
+
 class DeviceHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -26,9 +38,41 @@ class DeviceHandler(BaseHTTPRequestHandler):
         # Do not log request paths, tokens, feedback, or payloads.
         pass
 
+    def origin_allowed(self):
+        origins=self.headers.get_all("Origin", [])
+        return not origins or (len(origins)==1 and
+            origins[0] in getattr(self.server,"web_origins",frozenset()))
+
+    def cors_headers(self):
+        # CORS is not authentication. Device bearer checks still run.
+        self.send_header("Vary","Origin")
+        if self.headers.get("Origin") and self.origin_allowed():
+            self.send_header("Access-Control-Allow-Origin",self.headers["Origin"])
+
+    def do_OPTIONS(self):
+        self.close_connection=True
+        requested=self.headers.get("Access-Control-Request-Headers","")
+        names={h.strip().lower() for h in requested.split(",") if h.strip()}
+        if (self.path not in ROUTES or not self.headers.get("Origin") or
+            not self.origin_allowed() or
+            self.headers.get("Access-Control-Request-Method")!="POST" or
+            not names.issubset({"authorization","content-type"})):
+            self.send_json(403,{"error":"preflight refused"})
+            return
+        self.send_response(204)
+        self.cors_headers()
+        self.send_header("Access-Control-Allow-Methods","POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers","Authorization, Content-Type")
+        self.send_header("Access-Control-Max-Age","300")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length","0")
+        self.send_header("Connection","close")
+        self.end_headers()
+
     def send_json(self, status, value):
         data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
+        self.cors_headers()
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -38,6 +82,9 @@ class DeviceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.close_connection = True
+        if not self.origin_allowed():
+            self.send_json(403,{"error":"origin refused"})
+            return
         if self.path not in ROUTES:
             self.send_json(404, {"error":"unknown route"})
             return
@@ -77,12 +124,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--web-origin",action="append",default=[],help="Exact trusted HTTPS game origin; repeat for multiple origins")
     args = parser.parse_args()
+    if not all(valid_web_origin(origin) for origin in args.web_origin):
+        parser.error("web origins must be exact HTTPS origins")
     os.umask(0o077)
     # Never bind publicly or terminate TLS here. Gateway MUST enforce TLS,
     # request/rate/time limits and route only the specified endpoints.
     with HTTPServer(("127.0.0.1", args.port), DeviceHandler) as server:
         server.store = Store(args.db)
+        server.web_origins=frozenset(args.web_origin)
         server.serve_forever()
 
 
