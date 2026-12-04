@@ -35,7 +35,9 @@
     "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
     "docs/ecs-mechanic-composition.md",
+    "docs/encounters.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
     "docs/evidence/universal-ai-stage3-policy-20261204.md",
@@ -47,11 +49,16 @@
     "docs/evidence/universal-ai-stage7c-editing-20261204.md",
     "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
     "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md",
+    "docs/evidence/universal-ai-stage8c-pacing-20261204.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7c-20261204.md",
     "docs/schemas/ai-authoring.schema.json",
+    "engine/game/Encounters.cpp",
+    "engine/game/Encounters.h",
+    "engine/game/disabled/Encounters.cpp",
+    "engine/mechanics/EncounterPacing.h",
     "engine/systems/Reservations.h",
     "examples/libraries/behavior/README.md",
     "examples/libraries/behavior/dataset.json",
@@ -64,6 +71,7 @@
     "examples/native/universal_ai/game.json",
     "examples/native/universal_ai/maps/waypoints.json",
     "examples/native/universal_ai/native/CMakeLists.txt",
+    "examples/native/universal_ai/native/DirectorDelivery.h",
     "examples/native/universal_ai/native/WaypointModule.cpp",
     "examples/native/universal_ai/native/WaypointModule.h",
     "examples/native/universal_ai/native/WaypointPolicy.h",
@@ -90,15 +98,20 @@
     "libraries/include/aiverselib/BehaviorSmartObjects.h",
     "libraries/include/aiverselib/BehaviorSocial.h",
     "libraries/include/aiverselib/BehaviorSocialEcs.h",
+    "libraries/include/aiverselib/BehaviorTreaty.h",
     "skills/ai/aiverse-behavior/SKILL.md",
     "skills/catalog.json",
+    "skills/gameplay/aiverse-boss-encounters/SKILL.md",
+    "skills/gameplay/aiverse-diplomacy/SKILL.md",
     "skills/gameplay/aiverse-reservations/SKILL.md",
     "tests/ai_graph_mcp_test.py",
     "tests/ecs_ai_adaptive_test.cpp",
     "tests/ecs_ai_context_test.cpp",
+    "tests/ecs_ai_director_encounters_test.cpp",
     "tests/ecs_ai_planning_test.cpp",
     "tests/ecs_ai_runtime_test.cpp",
     "tests/ecs_ai_shared_channels_test.cpp",
+    "tests/ecs_ai_treaty_delivery_test.cpp",
     "tests/ecs_ai_waypoints_gamecore_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/behavior_adaptive_tests.cpp",
@@ -110,6 +123,8 @@
     "tests/libraries/behavior_owner_query_tests.cpp",
     "tests/libraries/behavior_planning_tests.cpp",
     "tests/libraries/behavior_runtime_tests.cpp",
+    "tests/libraries/behavior_treaty_tests.cpp",
+    "tests/libraries/behavior_wave_pacing_tests.cpp",
     "tests/libraries/behavior_waypoint_policy_tests.cpp",
     "tests/tools/behavior_schema_test.py",
     "tests/vfx_graph_ops_test.cpp",
@@ -125,7 +140,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, runtime diagnostics, waypoint demo and owner-backed fresh perception/capacity-aware discovery added. Production navigation/interaction/encounter/diplomacy bindings, graph history, execution tracing and acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, diagnostics, waypoint demo, owner-backed queries and stage 8c encounter pacing and bilateral treaty command adapter added. Full native/production integration, history, execution trace and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -135,12 +150,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Owner-backed current perception and canonical canReserve query APIs verified in isolation; ECS adapter and actual host binding NOT RUN.",
+      "note": "Optional encounter rest admission and treaty proposal revalidation APIs added; wave pacing policy verified in isolation, actual owner and treaty compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior 0.11.0 and reservations 0.2.0 catalog and existing skills updated; full generator/check NOT RUN.",
+      "note": "Behavior 0.12.0 and boss-encounters 0.2.0 catalog and existing skills updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -160,7 +175,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Existing persistent AI schemas plus project-local waypoint task progress registered; native GameCore save/load and COW regression NOT RUN.",
+      "note": "Opt-in wave pacing registered resource and native replay fixtures added; binary save/load/COW NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -195,7 +210,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 8b exact-source GCC/Clang/ASan+UBSan PASS (3 runs, six matching blobs, 252 capacity parity combinations). Prior stage-8a CI architecture layer PASS, remaining jobs cancelled. Current native/ECS, full CTest, Studio/MCP and Mac acceptance NOT RUN.",
+      "note": "Stage 8c exact-source wave pacing policy GCC/Clang/ASan+UBSan PASS (3 runs, two matching blobs). Prior stage-8b CI layer check PASS, remaining jobs cancelled. Treaty and native delivery fixtures/full CTest/Studio/MCP/Mac NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -207,12 +222,13 @@
         "docs/evidence/universal-ai-stage7b-settings-20261204.md",
         "docs/evidence/universal-ai-stage7c-editing-20261204.md",
         "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
-        "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md"
+        "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md",
+        "docs/evidence/universal-ai-stage8c-pacing-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 8b handoffs record exact commits, evidence and limitations.",
+      "note": "Stages 1 through 8c handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -224,15 +240,17 @@
         "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage8b-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage8c-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 8b docs and native example README updated; full block documentation incomplete.",
+      "note": "Stages 1 through 8c docs updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
-        "docs/ecs-mechanic-composition.md"
+        "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
+        "docs/ecs-mechanic-composition.md",
+        "docs/encounters.md"
       ]
     },
     "publishing": {
@@ -244,7 +262,9 @@
   "integrations": {
     "skills": [
       "aiverse-behavior",
-      "aiverse-reservations"
+      "aiverse-reservations",
+      "aiverse-boss-encounters",
+      "aiverse-diplomacy"
     ],
     "mcp_tools": [
       "ai_graph_list",
