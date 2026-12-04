@@ -55,8 +55,8 @@ public:
                     ++input->revision;
                     return true;
                 };
-                AIVERSE_TEST_CHECK(dispatchAiIntent(w,e,current.tick(),commit)==AiDispatchStatus::Accepted);
-                AIVERSE_TEST_CHECK(dispatchAiIntent(w,e,current.tick(),commit)==AiDispatchStatus::Stale);
+                AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Accepted);
+                AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Stale);
             }
         });
     }
