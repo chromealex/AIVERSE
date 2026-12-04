@@ -1800,6 +1800,9 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                         while (itemIndex < packet.items.size() &&
                                packet.items[itemIndex].sourceNode == n) {
                             ModelItem item = packet.items[itemIndex++];
+#if !defined(NDEBUG)
+                            item.markupEntity=d.markupEntity;
+#endif
                             // Index validation is completed before replay,
                             // so no individual source draw can disappear here.
                             item.mat = &mats[size_t(item.materialIndex)];
@@ -2153,6 +2156,9 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             it.nodeIndex=uint32_t(n);
             it.meshIndex=uint32_t(meshIndex);
             it.drawInvocation=drawInvocation;
+#if !defined(NDEBUG)
+            it.markupEntity=d.markupEntity;
+#endif
             it.primitiveIndex=originalPrimitive;
             it.vertexOverrideCount=customVertexStream?
                 d.vertexOverrideCount:0;
@@ -2597,6 +2603,29 @@ bool Renderer3D::canBindMacroTileCustom(const macro::SelectedOpaqueCommand& comm
         macro::validSelectedOpaqueCommand(command)&&command.sourceSlot<customOpaque_.size()&&
         bool(customOpaque_[command.sourceSlot].selected)&&bool(customOpaque_[command.sourceSlot].bind);
 }
+
+#if !defined(NDEBUG)
+bool Renderer3D::bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& command,std::uint32_t token) {
+    // Reuse the native-centre PBR metadata permutation at identity crop.
+    // No rerun of game/view update or independent LOD/material selection.
+    if(!dev_||!macroSelectedCommands_.complete()||command.macroMode>=2||
+       command.surfaceRay||!canBindMacroTileModel(command))return false;
+    macro::TileModelUniforms u;
+    u.crop[0]=1.f;u.crop[1]=1.f;u.screen[2]=1.f;
+    u.owner[0]=float(token&65535u);u.owner[1]=float(token>>16u);
+    currentPipe_={};lastItem_=nullptr;
+    uint8_t applied=0;
+    const auto slot=command.sourceSlot;
+    if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,
+        uint8_t(macro::TileModelPass::NativeCentre),command.macroMode)||applied!=command.macroMode){
+        currentPipe_={};lastItem_=nullptr;return false;
+    }
+    const auto seed=ssrFrameSeed_;
+    uploadFrameUniforms(false);ssrFrameSeed_=seed;bindShadowMap(0);
+    currentPipe_={};lastItem_=nullptr;
+    return dev_->gpuHealthy();
+}
+#endif
 
 bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const {
     if(!macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
