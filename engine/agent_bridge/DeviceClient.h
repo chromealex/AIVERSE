@@ -28,6 +28,9 @@ public:
     const std::string& status()const noexcept{return status_;}
     std::size_t queued()const noexcept{return queued_;}
     bool proposalReady()const noexcept{return proposal_.has_value();}
+    std::optional<livepatch::Kind> proposalKind()const noexcept {
+        return proposal_?std::optional<livepatch::Kind>(proposal_->envelope.kind):std::nullopt;
+    }
     std::string proposalId()const {return proposal_?proposal_->envelope.patchId:std::string{};}
     livepatch::Scope scope(std::uint64_t epoch)const {return {AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,session_,epoch};}
     livepatch::Result stageProposal(livepatch::Session& session,const livepatch::Barrier& barrier,livepatch::Adapter& adapter) {
