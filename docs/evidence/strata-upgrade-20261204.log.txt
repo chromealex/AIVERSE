@@ -1,0 +1,14 @@
+[ OK ] structure_upgrade_appearance_projects_only_active_production
+
+6 checks, 0 failed
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+    Start 482: order_upgrade_mcp
+1/1 Test #482: order_upgrade_mcp ................   Passed    8.28 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+MCP    =   8.28 sec*proc (1 test)
+
+Total Test time (real) =   8.42 sec

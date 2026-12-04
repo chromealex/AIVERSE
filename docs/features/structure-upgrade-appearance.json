@@ -176,10 +176,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.",
+      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.\nSTRATA frame timing adds private GameView counters only. Rebuilt aiverse_tests and ran structure_upgrade_appearance_projects_only_active_production (6 checks) and order_upgrade_mcp successfully on the updated header.",
       "evidence": [
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
-        "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml"
+        "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml",
+        "docs/evidence/planet-wave-upgrade-20261204.json"
       ]
     },
     "handoff": {
@@ -227,6 +228,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/planet-wave-upgrade-20261204.json"
+    "docs/evidence/strata-upgrade-20261204.json"
   ]
 }

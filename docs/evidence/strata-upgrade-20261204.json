@@ -1,0 +1,11 @@
+{
+  "sha": "6f77887782e26ff3eadae68b58d6b09d27eacdb7",
+  "argv": [
+    "bash",
+    "-ec",
+    "\"$Q/aiverse_tests\" structure_upgrade_appearance_projects_only_active_production; ctest --test-dir \"$Q\" --no-tests=error -R \"^order_upgrade_mcp$\" --output-on-failure"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-upgrade-20261204.log.txt",
+  "sha256": "b1ad0e3e25b2621f2ce3ae6f07c70e4c379b7455485e00ec256a3c56042aa4c6"
+}
