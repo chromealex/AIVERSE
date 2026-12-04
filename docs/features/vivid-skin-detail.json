@@ -26,6 +26,8 @@
     "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
     "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
     "docs/evidence/vivid-skin-detail-host.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
@@ -243,7 +245,8 @@
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "docs/evidence/vivid-cheek-mac.log.txt",
         "docs/evidence/vivid-transition-mac.log.txt",
-        "docs/evidence/vivid-fold-mac.log.txt"
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt"
       ]
     },
     "handoff": {
@@ -291,6 +294,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-fold-mac.json"
+    "docs/evidence/vivid-roots-mac.json"
   ]
 }

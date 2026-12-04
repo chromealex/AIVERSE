@@ -4742,3 +4742,92 @@ Paths
 - tools/vivid-dna-import/actor_rig.py
 - tools/vivid-dna-import/build_head_library.py
 - tools/vivid-dna-import/facial_folds.py
+
+## 2026-12-04 · VIVID fitted hairlines · feature/medical_sdk
+
+Base 26d11665e includes origin/main 31d9b2211. Tested implementation 3009a6d6ac57e73605ba28a0b9f3bd221e34b93d.
+See docs/evidence/vivid-roots-mac.json, docs/evidence/vivid-roots-mac.log.txt and docs/evidence/vivid-roots-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| VividActors and VividHeads | Five fitted styles and two archives. 480 staggered roots per style with dedicated coverage, direction and taper. Existing head binding and actor lock chains retained. | Hair cards remain visible in the part and at tips. Some dark speckles survive. |
+| Studio Metal | First run vmx8nbc7q exposed pointed roots. Second vmx8ndqab reduced spikes but showed gaps. Final vmx8nfoqu captured 15 stills, vmx8ngs13 captured motion on three actors. | Sampled motion only. Bust ZIP structurally verified without native captures this round. |
+| Tests | 51 CTest cases, 333 web tests, 55 Python tests and both ZIP checks. Nine local site languages. | No main gate, publication or MetaHuman parity claim. |
+
+Next address residual temporal aliasing and broad highlights in the part under movement. Compare with the same neutral light and inspect ear contact on all three actors.
+
+Paths
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-hair-geometry-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-hair-geometry.json
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-roots-host.txt
+- docs/evidence/vivid-roots-mac.json
+- docs/evidence/vivid-roots-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- docs/vivid.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/REFERENCE.md
+- tests/vivid/hair_geometry.py
+- tools/vivid-dna-import/hair_geometry.py

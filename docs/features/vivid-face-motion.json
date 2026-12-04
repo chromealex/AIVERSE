@@ -30,6 +30,8 @@
     "docs/evidence/vivid-fold-host.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
     "docs/evidence/vivid-transition-host.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
@@ -255,7 +257,8 @@
         "docs/evidence/vivid-transition-mac.log.txt",
         "tests/vivid/facial_folds.py",
         "docs/evidence/vivid-fold-host.txt",
-        "docs/evidence/vivid-fold-mac.log.txt"
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt"
       ]
     },
     "handoff": {
@@ -306,6 +309,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-fold-mac.json"
+    "docs/evidence/vivid-roots-mac.json"
   ]
 }
