@@ -49,7 +49,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback. Auto/ForceOn/ForceOff policy uses shared GPU tier and explicit device acceptance evidence; actual program fallback and view eligibility remain separate.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback. Auto/ForceOn/ForceOff policy uses shared GPU tier and explicit device acceptance evidence; actual program fallback and view eligibility remain separate. Independent adaptive optical detail uses the same per-view footprint but separate and combined approval gates and fallback; preserves core optical computations and undistorted shoreline.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
@@ -73,7 +73,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture. Automatic wave LOD selection is presentation-only, reuses the shared GPU classifier, and preserves existing quality gates.",
+      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture. Automatic wave LOD selection is presentation-only, reuses the shared GPU classifier, and preserves existing quality gates. Wave and optics variants share one optional mobile program with independent and combined acceptance policies.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
         "engine/render/Renderer3DTrace.cpp",
@@ -95,10 +95,11 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Canonical NEREID skill records the implemented automatic selection policy, diagnostic overrides and pending real-device approval; no skill registration changes.",
+      "note": "Canonical NEREID skill records automatic wave/optics selection, independent and combined physical-device acceptance, diagnostic overrides and fallback.",
       "evidence": [
         "skills/gameplay/aiverse-nereid-water/SKILL.md",
-        "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md"
+        "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
+        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md"
       ]
     },
     "mcp": {
@@ -130,15 +131,15 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Adaptive optics and independent/combined acceptance gate implemented; validate all variants on physical GPU before promotion.",
+      "note": "Isolated optical shader comparisons and cache equivalence passed on software GLES; no real FPS or final image quality claim. Independent and combined automatic approvals pending.",
       "evidence": [
-        "docs/nereid/ocean-lod.md",
-        "skills/gameplay/aiverse-nereid-water/SKILL.md"
+        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
+        "docs/nereid/ocean-lod.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Historical Adreno 610 acceptance predates culling, sectorization, batching and wave LOD. Isolated llvmpipe gradient verified; real native/mobile pipeline validation pending.",
+      "note": "Historical Adreno 610 acceptance predates these optical/wave experiments. Mesa isolated shader checks passed; physical GPU and native Metal integration pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "tests/render/nereid_gles_parity.cpp"
@@ -163,17 +164,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Copied standalone C++20 policy and GPU classifier harness with UBSan passed 64 decisions, 256 statuses, 9 parser and 5 device/approval checks. Repository CTest, GPU acceptance, catalog/compliance and Mac gate not run.",
+      "note": "64 copied fallback policy and 32 combined gate scenarios (UBSan), 20001-value weight sweep, 72 isolated EGL optical readback pairs and guarded source parity checks passed. Repository compile/CTest, full-lit shader, device, catalog/compliance and Mac gates not run.",
       "evidence": [
-        "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
+        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Separate stage handoff records code, actual isolated policy test and required native acceptance.",
+      "note": "Separate stage handoff documents commits, executed isolated checks, limits and pending native acceptance.",
       "evidence": [
-        "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
+        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
