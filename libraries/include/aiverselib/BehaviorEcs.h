@@ -65,11 +65,14 @@ inline void io(Archive& a,AiPlanningSchedule& s) {
         (!s.initialized && (s.lastTick || s.reservedCredits || s.cursor.initialized)) ||
         (!s.cursor.initialized && s.cursor.last)) a.fail();
 }
+inline void registerAiDispatchComponent(Simulation& sim) {
+    sim.registerPersistentComponent<AiDispatchComponent>("ai.planning.dispatch",1);
+}
 inline void registerAiPlanningComponents(Simulation& sim) {
     // v2 draft schema: no public release contained v1.
     sim.registerPersistentComponent<AiPlanningInputComponent>("ai.planning.input",2);
     sim.registerPersistentComponent<AiPlanningIntentComponent>("ai.planning.intent",2);
-    sim.registerPersistentComponent<AiDispatchComponent>("ai.planning.dispatch",1);
+    registerAiDispatchComponent(sim);
     sim.registerPersistentResource<AiPlanningSchedule>("ai.planning.schedule",1);
 }
 
@@ -132,7 +135,7 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
             return true;
         });
     sim.addSystem(std::move(name),[definitions=std::move(definitions),identity,
-        tickCredits,credits,desiredPeriod](Simulation& current) {
+        tickCredits,credits,desiredPeriod,expectShared=shared!=nullptr](Simulation& current) {
         auto& world=current.world();
         auto* schedule=world.resource<AiPlanningSchedule>();
         if (!schedule || schedule->definitionHash!=identity ||
@@ -143,6 +146,7 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
         std::vector<std::uint64_t> ids;
         const auto* sharedBudget=read.resourceConst<AiSharedBudget>();
         const bool sharedMode=sharedBudget!=nullptr;
+        if (expectShared && !sharedMode) return;
         schedule->reservedCredits=0;
         if (sharedMode) {
             if (sharedBudget->initialized && sharedBudget->tick==current.tick()) {
@@ -167,8 +171,9 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
             const auto entity=Entity::fromPacked(id);
             const auto* input=read.tryGetConst<AiPlanningInputComponent>(entity);
             if (!input || !outputs->tryGet(entity.index)) continue;
+            const auto* participant=read.tryGetConst<AiBudgetParticipant>(entity);
+            if (!sharedMode && participant) continue;
             if (sharedMode) {
-                const auto* participant=read.tryGetConst<AiBudgetParticipant>(entity);
                 if (!participant || participant->revision!=input->revision ||
                     !consumeAiChannel(world,entity,current.tick(),AiChannel::Planning,credits)) continue;
                 // Shared resource owns credit telemetry; no second local budget.
@@ -201,7 +206,7 @@ AiDispatchStatus dispatchAiIntent(Simulation& sim,Entity actor,Commit commit) {
     const auto* intent=read.tryGetConst<AiPlanningIntentComponent>(actor);
     const auto* shared=read.resourceConst<AiSharedBudget>();
     const auto* participant=read.tryGetConst<AiBudgetParticipant>(actor);
-    if (shared && (!participant || !input || participant->revision!=input->revision ||
+    if ((shared || participant) && (!participant || !input || participant->revision!=input->revision ||
         !evaluatedAiChannel(read,actor,tick,AiChannel::Planning))) return AiDispatchStatus::Stale;
     if (!input || !intent || input->sampleTick!=tick ||
         intent->status!=AiPlanStatus::Found || intent->waiting ||
