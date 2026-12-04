@@ -193,3 +193,37 @@ parity and A05s performance NOT RUN. The base is still overly uniform
 and bright; realism remains unaccepted. Next: remove synchronous
 root appearance and improve smoke structure; verify native shaders and
 integrate assets/scene/editor, then measure mobile.
+
+## Stage 3D — independent roots and signed twisting sheets (partial)
+
+SheetShape::twist is a signed height-dependent local rotation in [-2.5,2.5]
+radians, with smooth absolute-time modulation. Zero retains the old sheet
+orientation. The shared GPU sampler uses the existing motion.y lane for
+sheet twist (other shapes retain bend); the part remains 128 bytes.
+Twisted sheets use a conservative horizontal circumscribed disk bound
+over all angles, while untwisted sheets retain tighter oriented bounds.
+The existing gas solver, common renderer, time model and mask semantics
+are unchanged. No fluid vorticity feedback is introduced.
+
+The example now authors 4 independent roots, 12 sheets with varied signed
+twist, timing, height and strength, and 12 overlapping carved smoke
+functions, plus the ground mask. The lower root and sheet supports are
+staggered to reduce the uniform luminous base. This does not yet solve
+the overly smooth plume or bright base.
+
+Local CPU probe compiled the exact sheet, preset, Field and preview source
+(blobs matched) against the same minimal dependency subset as Stage 3C:
+g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror for preview;
+-O2 -Wall -Wextra -Werror for the support test. 393260 signed-twist
+support samples, 21495 occupied, across 5 twists and 4 tiers, with
+finite/bounded support, invalid twist/atomic compile, preset and ground
+mask assertions passed. The native fixture also checks the packed twist
+lane and packed conservative bounds; that fixture has not been run.
+Two 256x320 stills and 8 128x160 animation frames rendered with actual
+Field::march, fixed previous camera/exposure. Images in chat, not a
+native GPU capture or acceptance evidence. Full build, CTest, MSL/GLSL
+compilation, Metal/Vulkan, Studio, GLES and A05s measurement NOT RUN.
+
+Next: improve reaction-front structure and billow contrast, address the
+remaining bright base with localized emission/opacity, validate native
+shader variants and integrate the shared asset/graph/scene paths.
