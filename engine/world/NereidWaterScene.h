@@ -668,35 +668,38 @@ public:
                 float(basis.originX-worldOriginX),
                 float(basis.originY-worldOriginY),
                 float(basis.originZ-worldOriginZ)});
-            // Local current is sampled only when opt-in whitewater is
-            // enabled. This is presentation-only; no change to GPU
-            // geometry residency or the fixed ECS simulation.
+            // A resident, matching flow texture already resolves current
+            // and whitewater per fragment. Do not repeat fixed-point field
+            // queries for every tile just to upload unused fallback values.
+            // Keep the existing CPU sample when the texture is unavailable.
             const auto whitewaterAt=[&](double x,double z) {
                 const auto& style=slot.source.style;
-                const auto fixed=[](double value) {
-                    const double bounded=std::clamp(value,-1e10,1e10);
-                    return Fixed::fromRaw(int64_t(std::llround(
-                        bounded*Fixed::kOne)));
-                };
-                const Vec3 position{
-                    fixed(x),
-                    slot.source.body.surfaceY-Fixed::fromRatio(1,10),
-                    fixed(z)};
-                const auto& source=slot.source;
-                const Vec3 ordinary=lib::nereid::waterCurrentWithVortices(
-                    lib::nereid::gradedWaterBody(source.body,source.mesh.useGrade?&source.mesh.grade:nullptr,position,source.useGeometry?&source.geometry:nullptr),source.useGeometry?&source.geometry:nullptr,
-                    source.useCurrentField?&source.currentField:nullptr,
-                    source.useVortices?&source.vortices:nullptr,position);
-                const Vec3 current=transferFlow?
-                    transferFlow(source.id,position,ordinary):ordinary;
-                const double vx=std::clamp(current.x.toDouble(),-1000.0,1000.0);
-                const double vz=std::clamp(current.z.toDouble(),-1000.0,1000.0);
-                const double speed=std::hypot(vx,vz);
-                const float intensity=std::clamp(
-                    float((speed-double(style.rapidFlowThreshold))*0.35)*
-                    style.rapidFoamStrength,0.f,1.f);
-                return render::float4{float(vx),float(vz),intensity,
-                                      style.rapidNoiseScale};
+                return flowBinding.hydraulicsOrSample(style.rapidNoiseScale,[&] {
+                    const auto fixed=[](double value) {
+                        const double bounded=std::clamp(value,-1e10,1e10);
+                        return Fixed::fromRaw(int64_t(std::llround(
+                            bounded*Fixed::kOne)));
+                    };
+                    const Vec3 position{
+                        fixed(x),
+                        slot.source.body.surfaceY-Fixed::fromRatio(1,10),
+                        fixed(z)};
+                    const auto& source=slot.source;
+                    const Vec3 ordinary=lib::nereid::waterCurrentWithVortices(
+                        lib::nereid::gradedWaterBody(source.body,source.mesh.useGrade?&source.mesh.grade:nullptr,position,source.useGeometry?&source.geometry:nullptr),source.useGeometry?&source.geometry:nullptr,
+                        source.useCurrentField?&source.currentField:nullptr,
+                        source.useVortices?&source.vortices:nullptr,position);
+                    const Vec3 current=transferFlow?
+                        transferFlow(source.id,position,ordinary):ordinary;
+                    const double vx=std::clamp(current.x.toDouble(),-1000.0,1000.0);
+                    const double vz=std::clamp(current.z.toDouble(),-1000.0,1000.0);
+                    const double speed=std::hypot(vx,vz);
+                    const float intensity=std::clamp(
+                        float((speed-double(style.rapidFlowThreshold))*0.35)*
+                        style.rapidFoamStrength,0.f,1.f);
+                    return render::float4{float(vx),float(vz),intensity,
+                                          style.rapidNoiseScale};
+                });
             };
 
             if(!slot.gpu->tiles().empty()) {

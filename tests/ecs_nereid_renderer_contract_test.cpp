@@ -777,6 +777,33 @@ int main() {
           std::string::npos &&
           depthComposite.find("immersedFraction")!=std::string::npos,
           "shared GL/Metal shader must clip underwater distance to water plane");
+    // A resident flow texture supersedes CPU velocity/foam inputs in both
+    // lit shaders, but not rapidNoiseScale. Fallbacks remain lazy and exact.
+    {
+        render::NereidFlowBinding binding;
+        int samples=0;
+        const auto sample=[&] {
+            ++samples;
+            return render::float4{1.f,-2.f,.75f,1.3f};
+        };
+        const auto missing=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==1&&missing.x==1.f&&missing.y==-2.f&&missing.z==.75f&&
+              missing.w==1.3f,"missing flow texture must sample the full fallback");
+        binding.texture=gfx::TextureHandle{1};
+        binding.rect={0,0,.25f,.25f};
+        auto alive=std::make_shared<std::atomic<bool>>(true);
+        binding.lifetime=alive;
+        const auto resident=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==1&&resident.x==0.f&&resident.y==0.f&&resident.z==0.f&&
+              resident.w==1.3f,"resident flow must bypass duplicate CPU sampling");
+        binding.rect.z=0;
+        const auto invalid=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==2&&invalid.z==.75f,"invalid flow rect must keep fallback");
+        binding.rect.z=.25f;
+        alive->store(false);
+        const auto revoked=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==3&&revoked.y==-2.f,"revoked flow binding must not bypass fallback");
+    }
     // Finite flow texture depends on canonical water data, never observer/mesh LOD.
     WaterTestDevice flowDevice;
     world::NereidWaterScene localWater;

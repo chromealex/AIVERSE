@@ -29,14 +29,17 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization; extend renderer CPU-only section instrumentation and renderbench summaries without changing GPU encoder labels.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
         "engine/render/Renderer3D.cpp",
         "engine/render/Renderer3D.h",
         "tests/render/verify_nereid_ocean_lod.py",
-        "apps/renderbench/Bench.h"
+        "apps/renderbench/Bench.h",
+        "engine/render/NereidFlowBinding.h",
+        "engine/world/NereidWaterScene.h",
+        "tests/ecs_nereid_renderer_contract_test.cpp"
       ]
     },
     "architecture": {
@@ -89,7 +92,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "CPU section telemetry and lazy fallback current sampling planned; device frame timing not yet verified.",
+      "note": "CPU fallback queries are bypassed for resident matching flow textures. Capture/replay and translucent submission diagnostics are available; physical-device timing remains pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
