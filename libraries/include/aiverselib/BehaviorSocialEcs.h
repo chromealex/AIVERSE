@@ -59,6 +59,7 @@ void addAiSocialSystem(Simulation& sim,std::string name,Provider provider) {
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Social)) continue;
             AiSocialIntentComponent out{current.tick(),0,false};
             const auto* in=read.tryGetConst<AiSocialQueryComponent>(e);
             const auto* person=read.tryGetConst<society::Person>(e);
@@ -89,6 +90,7 @@ void addAiNegotiationSystem(Simulation& sim,std::string name,Provider provider) 
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Negotiation)) continue;
             AiNegotiationIntentComponent out{current.tick(),{}};
             const auto* in=read.tryGetConst<AiNegotiationQueryComponent>(e);
             if (in && in->definition && in->budget && in->budget<=65536 &&
