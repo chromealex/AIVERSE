@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-portrait-realism", "status": "in-progress", "date": "2026-12-04",
+          "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
+          "text": "Смягчить контуры прядей и бровей, добавить тень верхнего века.",
+          "textEn": "Soften hair and brow edges and shade the eye under the upper lid."
+        },
+        {
           "id": "vivid-creator-finish", "status": "done", "date": "2026-12-04",
           "title": "Глаза и перенос внешности VIVID", "titleEn": "VIVID eyes and appearance transfer",
           "text": "Настроить радужку, зрачок, влажность и движение глаз. Сохранять черты лица при переносе персонажа.",
