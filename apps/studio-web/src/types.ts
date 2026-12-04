@@ -931,7 +931,7 @@ export interface StudioResult {
   'studio.previewInput.get': StudioPreviewInputSettings;
   'studio.previewInput.set': StudioPreviewInputSettings;
   'studio.previewPackage.openInstalled': {opened:boolean;package?:string;version?:string};
-  'studio.previewSession.open': {session:string};
+  'studio.previewSession.open': {session:string;bindings?:StudioPreviewInputSettings['bindings']};
   'studio.previewSession.update': Record<string,never>;
   'studio.previewSession.input': {camera:StudioPreviewCamera;changed:boolean;focus:boolean;pick?:StudioPreviewPick;pickDenied?:boolean};
   'studio.previewSession.reload': Record<string,never>;

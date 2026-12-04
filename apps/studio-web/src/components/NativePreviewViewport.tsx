@@ -43,6 +43,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const [status,setStatus]=useState('Waiting for native preview');
   const [revision,setRevision]=useState(0);
   const [ortho,setOrtho]=useState(camera.current.ortho);
+  const [bindingKeys,setBindingKeys]=useState<string[]>([]);
   const inspectionRef=useRef<StudioPreviewPick|null>(null);
   inspectionRef.current=inspection;
 
@@ -57,7 +58,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;setPicked('');setInspection(null);setImage('');
+    displayed.current=null;setPicked('');setInspection(null);setImage('');setBindingKeys([]);
     inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
@@ -162,6 +163,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         const result=await invoke('studio.previewSession.open',{map:map||undefined,camera:{...camera.current},extensionWidget});
         if(stopped){close(result.session);return;}
         session=result.session;appliedVersion=version;
+        if(result.bindings?.length===7)setBindingKeys(result.bindings.map(b=>b.key));
         await step();
       }catch(e){if(!stopped){setStatus(errorText(e));stop();}}
     })();
@@ -267,7 +269,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   return <section className="native-preview">
     <div className="native-preview__bar"><strong>{title}</strong>
       <button type="button" className="au-button au-button--sm" onClick={()=>change({...camera.current,ortho:!camera.current.ortho})}>{ortho?'Ortho':'Perspective'}</button>
-      <button type="button" className="au-button au-button--sm" onClick={focus} disabled={!inspection?.focus}>Focus (F)</button>
+      <button type="button" className="au-button au-button--sm" onClick={focus} disabled={!inspection?.focus}>Focus{bindingKeys.length===7?' ('+bindingKeys[6]+')':''}</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>change(previewCamera(initialCamera))}>Reset</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>setRevision(v=>v+1)}>Reload</button>
     </div>
@@ -278,7 +280,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · WASD/QE: fly · Wheel: zoom{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>

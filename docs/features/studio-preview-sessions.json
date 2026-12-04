@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3u local preview keyboard profile and trusted Studio Input panel authored; native/web acceptance pending.",
+      "note": "Stage 3v expose effective session keyboard bindings to consumers; Studio profile UI implemented; native/web acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -184,7 +184,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md"
       ]
     },
     "documentation": {
@@ -299,7 +300,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
     "apps/studio-web/src/panels/PreviewInputSettings.tsx",
-    "apps/studio-web/src/panels/ProjectToolPanels.tsx"
+    "apps/studio-web/src/panels/ProjectToolPanels.tsx",
+    "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md"
   ],
   "traits": {
     "editable": false,

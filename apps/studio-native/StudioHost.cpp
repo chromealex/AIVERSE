@@ -6067,6 +6067,10 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 previewWebOwners_.bind(sender,id,owner);
             }catch(...){closePreviewOwner(owner);throw;}
             result.set("session",Json::string(std::to_string(id)));
+            // Report the effective session bindings, not the current disk
+            // profile (another window may have changed it since opening).
+            const auto settings=previewInputSettings(requirePreviewBinding(owner,id).input);
+            result.set("bindings",settings["bindings"]);
         }else{
             const auto id=readPreviewId(p,"session");
             const auto owner=previewWebOwners_.require(sender,id);
