@@ -210,8 +210,9 @@ public:
             const auto motion=value("PointerMotion");
             if(held&&!pointerHeld_)travel_=0;
             if(held||pointerHeld_)travel_=std::min(5.,travel_+std::hypot(double(motion.x),double(motion.y)));
-            if(selectStart)selectArmed_=left&&!middle&&!right&&!shift&&travel_<=4;
-            if(shift||middle||right||travel_>4)selectArmed_=false;
+            const bool anyTouch=value("Finger0").actuated()||value("Finger1").actuated()||touchHeld_;
+            if(selectStart)selectArmed_=left&&!middle&&!right&&!shift&&travel_<=4&&!anyTouch;
+            if(shift||middle||right||travel_>4||anyTouch)selectArmed_=false;
             if(selectRelease){if(selectArmed_)pickSample=i;selectArmed_=false;}
             const bool dragging=held&&travel_>4;
             pointerHeld_=held;
@@ -224,7 +225,7 @@ public:
             if(touchDown||touchHeld_)touchTravel_=std::min(5.,touchTravel_+std::hypot(double(touchMotion.x),double(touchMotion.y)));
             if(touchStart)touchArmed_=touchDown&&!multiTouch_&&touchTravel_<=4&&!held;
             if(multiTouch_||touchTravel_>4||held)touchArmed_=false;
-            if(touchRelease&&touchArmed_){pickSample=i;touchArmed_=false;}
+            if(touchRelease&&touchArmed_&&!pointerHeld_){pickSample=i;touchArmed_=false;}
             const bool touchDragging=touchDown&&(multiTouch_||touchTravel_>4);
             touchHeld_=touchDown;
             if(!touchDown){touchTravel_=0;multiTouch_=false;touchArmed_=false;}

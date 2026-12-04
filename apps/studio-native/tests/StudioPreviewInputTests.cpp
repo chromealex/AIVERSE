@@ -101,5 +101,22 @@ int main(){
     AIVERSE_TEST_CHECK(!gamepad.apply(c,{pad}).focus);
     pad.pad->connected=false;
     AIVERSE_TEST_CHECK(gamepad.apply(c,{pad}).camera==c);
+    I movedFrom;
+    I moved(std::move(movedFrom));
+    AIVERSE_TEST_CHECK(moved.apply(c,{t0,tEnd}).pickSample.has_value());
+    I gestures;
+    AIVERSE_TEST_CHECK(gestures.apply(c,{t0,t1}).camera==c);
+    const auto both=gestures.apply(c,{finger(T::Move,10,110,110),finger(T::Move,11,210,110)});
+    AIVERSE_TEST_CHECK(both.camera.x!=c.x&&both.camera.yaw==c.yaw);
+    AIVERSE_TEST_CHECK(!gestures.apply(both.camera,{finger(T::End,11,210,110),finger(T::End,10,110,110)}).pickSample);
+    I neutral;
+    I::Sample drift;drift.seconds=.1;drift.pad=I::Pad{};drift.pad->connected=true;
+    AIVERSE_TEST_CHECK(neutral.apply(c,{drift}).camera==c);
+    drift.pad->axes[0]=.05;
+    AIVERSE_TEST_CHECK(neutral.apply(c,{drift}).camera==c);
+    drift.pad->axes[0]=2;
+    rejected=false;try{neutral.apply(c,{t0,drift});}catch(const std::invalid_argument&){rejected=true;}
+    AIVERSE_TEST_CHECK(rejected);
+    AIVERSE_TEST_CHECK(!neutral.apply(c,{tEnd}).pickSample);
     std::cout<<"Preview InputFlow PASS\n";
 }
