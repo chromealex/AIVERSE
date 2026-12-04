@@ -23,12 +23,23 @@ static_assert(sizeof(NereidRippleSelectionEvent)==48&&sizeof(NereidRippleSelecti
 inline std::array<uint32_t,2> rippleSelectionBody(uint64_t body){
     return {uint32_t(body),uint32_t(body>>32)};
 }
+struct NereidRippleExactEvent {
+    double x=0,z=0,radius=0;
+};
 struct NereidRippleSelectionSource {
     std::vector<NereidRippleSelectionEvent> events;
+    // CPU fallback keeps original world coordinates and double radius,
+    // alongside the exact already-packed GPU payload. Never borrow ECS.
+    std::vector<NereidRippleExactEvent> exact;
+};
+struct NereidDeferredRipplePacket {
+    std::array<std::array<float,4>,16> rings{},shapes{};
 };
 struct NereidRippleSelectionQuery {
     std::shared_ptr<const NereidRippleSelectionSource> source;
     NereidRippleSelectionRow row{};
+    std::array<double,4> exactBounds{}; // minX,minZ,maxX,maxZ, absolute world
+    bool deferred=false;
     bool valid()const{
         if(!source||source->events.empty()||source->events.size()>kRippleSelectionMaxEvents||
            !row.bodyBudget[3]||!row.bodyBudget[2]||row.bodyBudget[2]>16)return false;
@@ -36,7 +47,42 @@ struct NereidRippleSelectionQuery {
         for(float v:b)if(!std::isfinite(v)||std::abs(v)>16384.f)return false;
         return b[0]<=b[2]&&b[1]<=b[3]&&(row.bodyBudget[0]||row.bodyBudget[1]);
     }
+    bool canDefer()const{
+        if(!valid()||source->exact.size()!=source->events.size())return false;
+        for(double v:exactBounds)if(!std::isfinite(v))return false;
+        return exactBounds[0]<=exactBounds[2]&&exactBounds[1]<=exactBounds[3];
+    }
 };
+inline NereidDeferredRipplePacket resolveDeferredRipplePacket(const NereidRippleSelectionQuery& q){
+    NereidDeferredRipplePacket result;
+    if(!q.canDefer())return result;
+    struct Candidate {double score;size_t index;};
+    std::array<Candidate,kRippleSelectionMaxEvents> candidates{};
+    size_t count=0;
+    const auto& b=q.exactBounds;
+    const double cx=(b[0]+b[2])*0.5,cz=(b[1]+b[3])*0.5;
+    for(size_t i=0;i<q.source->events.size();++i){
+        const auto& e=q.source->events[i];const auto& p=q.source->exact[i];
+        if(e.body[0]!=q.row.bodyBudget[0]||e.body[1]!=q.row.bodyBudget[1])continue;
+        const double dx=std::max({b[0]-p.x,0.0,p.x-b[2]});
+        const double dz=std::max({b[1]-p.z,0.0,p.z-b[3]});
+        const double nearest=std::hypot(dx,dz);
+        const double farthest=std::hypot(std::max(std::abs(b[0]-p.x),std::abs(b[2]-p.x)),
+                                         std::max(std::abs(b[1]-p.z),std::abs(b[3]-p.z)));
+        double outer=p.radius+2.5,inner=p.radius-2.5;
+        if(e.shape[3]>0.5f){outer/=0.75;inner/=1.35;}
+        if(nearest>outer||farthest<inner)continue;
+        candidates[count++]={std::abs(std::hypot(p.x-cx,p.z-cz)-p.radius),i};
+    }
+    const size_t selected=std::min(count,size_t(q.row.bodyBudget[2]));
+    std::partial_sort(candidates.begin(),candidates.begin()+selected,candidates.begin()+count,
+        [](auto a,auto b){return a.score==b.score?a.index<b.index:a.score<b.score;});
+    for(size_t i=0;i<selected;++i){
+        const auto& e=q.source->events[candidates[i].index];
+        result.rings[i]=e.ring;result.shapes[i]=e.shape;
+    }
+    return result;
+}
 inline bool validRippleSelectionSource(const NereidRippleSelectionSource& s){
     if(s.events.empty()||s.events.size()>kRippleSelectionMaxEvents)return false;
     for(const auto& e:s.events){

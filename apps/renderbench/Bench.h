@@ -2087,6 +2087,8 @@ struct Bench {
             r.set("nereidRippleGpuSelectionEvents",Json::number(int64_t(rippleAtlas.gpuSelectionEvents)));
             r.set("nereidRippleGpuSelectionDraws",Json::number(int64_t(rippleAtlas.gpuSelectionDraws)));
             r.set("nereidRippleGpuSelectionUploadBytes",Json::number(int64_t(rippleAtlas.gpuSelectionUploadBytes)));
+            r.set("nereidRippleCpuDeferredPackets",Json::number(int64_t(rippleAtlas.cpuDeferredPackets)));
+            r.set("nereidRippleCpuFallbackPackets",Json::number(int64_t(rippleAtlas.cpuFallbackPackets)));
             r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
             r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
             const auto captureTransfer=renderer.nereidCaptureTransferStats();
@@ -2197,6 +2199,7 @@ struct Bench {
                 r.set("nereidWaterDraws",Json::number(int64_t(wd.draws)));
                 r.set("nereidWaterTriangles",Json::number(int64_t(wd.triangles)));
                 r.set("nereidRippleQueries",Json::number(int64_t(wd.rippleQueries)));
+                r.set("nereidRippleDeferredQueries",Json::number(int64_t(wd.rippleDeferredQueries)));
                 r.set("nereidRippleInspected",Json::number(int64_t(wd.rippleInspected)));
                 r.set("nereidRippleCandidates",Json::number(int64_t(wd.rippleCandidates)));
                 r.set("nereidRippleSelected",Json::number(int64_t(wd.rippleSelected)));

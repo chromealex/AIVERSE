@@ -1011,6 +1011,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         const std::array<float4,16>& wakeShapes,float4 wind,
         float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds,NereidRippleSelectionQuery rippleSelection) {
     if(!flow.validForReplay())return;
+    if(rippleSelection.deferred&&!rippleSelection.canDefer())rippleSelection.deferred=false;
     drawMesh(mesh,model,color,kDrawNoCastShadow|kDrawWaterSurface,
              specular,refraction);
     if(geometryPacketTap_ && !suppressGeometryTap_) {
@@ -1038,6 +1039,9 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().rippleSelection=std::move(rippleSelection);
         items_.back().waterFirstIndex=firstIndex;
         items_.back().waterIndexCount=indexCount;
+        // Opaque draws and hosts without the optional program cannot defer.
+        if(color.w>=.99f||!nereidRippleSelectionRequested())
+            materializeDeferredRipplePacket(items_.back());
     }
 }
 
@@ -2691,6 +2695,27 @@ void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
     if(rippleSelectionKernel_.valid())dev_->destroyCompute(rippleSelectionKernel_);
     rippleSelectionKernel_={};rippleSelectionRequested_=rippleSelectionShader_=false;
 }
+void Renderer3D::materializeDeferredRipplePacket(DrawItem& item){
+    if(!item.rippleSelection.deferred)return;
+    const auto packet=resolveDeferredRipplePacket(item.rippleSelection);
+    for(size_t i=0;i<16;++i){
+        const auto& r=packet.rings[i];const auto& s=packet.shapes[i];
+        item.waterRipples[i]={r[0],r[1],r[2],r[3]};
+        item.waterWakeShapes[i]={s[0],s[1],s[2],s[3]};
+    }
+    item.rippleSelection.deferred=false;
+    ++rippleAtlasStats_.cpuFallbackPackets;
+}
+void Renderer3D::materializeDeferredRipplePackets(bool preserveGpuRows){
+    for(size_t i=0;i<items_.size();++i){
+        if(!items_[i].rippleSelection.deferred)continue;
+        if(preserveGpuRows&&rippleSelectionTexture_.valid()&&i<rippleSelectionRows_.size()&&rippleSelectionRows_[i]){
+            ++rippleAtlasStats_.cpuDeferredPackets;
+            continue;
+        }
+        materializeDeferredRipplePacket(items_[i]);
+    }
+}
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
@@ -2700,30 +2725,47 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
     for(auto texture:rippleAtlasPool_)if(texture.valid())
         rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
-    if(!rippleAtlasRequested_)return;
+    if(!rippleAtlasRequested_){materializeDeferredRipplePackets(false);return;}
     if(!rippleAtlasPipe_.valid()||!mobileSingleCompare()||drawCallDebug_||studioDebugMode_!=0||
        items_.size()>NereidRippleAtlas::maxDrawItems||
        (targetFormat!=gfx::PixelFormat::RGBA8&&targetFormat!=gfx::PixelFormat::RGBA16F)){
-        rippleAtlasStats_.fallback=true;return;
+        rippleAtlasStats_.fallback=true;materializeDeferredRipplePackets(false);return;
     }
     if(dev_->warmPipelineColorStatus(rippleAtlasPipe_,targetFormat)!=gfx::Device::PipelineColorWarmStatus::Ready){
-        rippleAtlasStats_.fallback=true;return;
+        rippleAtlasStats_.fallback=true;materializeDeferredRipplePackets(false);return;
     }
+    // Compute first, then construct only CPU packets not admitted by it.
+    if(rippleSelectionShader_)prepareRippleGpuSelection();
+    materializeDeferredRipplePackets(true);
+    const auto fallback=[&](){
+        materializeDeferredRipplePackets(false);
+        retireRippleAtlas();
+        rippleAtlasStats_.cpuDeferredPackets=0;
+        rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
+        rippleAtlasStats_.fallback=true;
+    };
     NereidRippleAtlas atlas;
     rippleAtlasRanges_.resize(items_.size());
     for(size_t i=0;i<items_.size();++i){
         const auto& it=items_[i];
         if(it.color.w>=.99f||!(it.flags&kDrawWaterSurface)||!it.waterFlow.validForReplay())continue;
+        if(rippleSelectionTexture_.valid()&&i<rippleSelectionRows_.size()&&rippleSelectionRows_[i])continue;
         if(!atlas.append(it.waterRipples,it.waterWakeShapes,rippleAtlasRanges_[i])){
-            rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;return;
+            fallback();return;
         }
     }
-    if(!atlas.eventCount()){rippleAtlasRanges_.clear();return;}
+    if(!atlas.eventCount()){
+        if(rippleSelectionTexture_.valid()){
+            // GPU-only views do not allocate/upload a redundant CPU atlas.
+            rippleAtlasTexture_=white_;
+            rippleAtlasStats_.prepared=true;
+        }else rippleAtlasRanges_.clear();
+        return;
+    }
     const auto submission=dev_->gpuSubmissionFence();
     const auto completed=dev_->gpuCompletedFence();
     const auto& pixels=atlas.texels();
     const auto chosen=selectRippleAtlasSlot(rippleAtlasPoolStates_,pixels,submission,completed);
-    const auto fallback=[&](){rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;};
     if(!dev_->gpuHealthy()||chosen.slot>=rippleAtlasPool_.size()){
         ++rippleAtlasStats_.poolBusy;fallback();return;
     }
@@ -2767,8 +2809,7 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     rippleAtlasTexture_=texture;
     rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
     rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
-    if(rippleSelectionShader_)prepareRippleGpuSelection();
-    else prepareRippleGpuCull(atlas.eventCount());
+    if(!rippleSelectionShader_)prepareRippleGpuCull(atlas.eventCount());
 }
 void Renderer3D::prepareRippleGpuSelection(){
     if(!rippleSelectionShader_||!dev_->gpuHealthy()||items_.empty()||items_.size()>kRippleSelectionMaxDraws)return;
@@ -3801,6 +3842,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     cpuSection("main.transparentMeshes");
+    // A custom prepass may have changed the mobile route since preparation.
+    // Resolve deferred packets before legacy range batching if it did.
+    if(rippleSelectionTexture_.valid()&&!mobileSingleCompare()){
+        materializeDeferredRipplePackets(false);retireRippleAtlas();
+        rippleAtlasStats_.cpuDeferredPackets=0;
+        rippleAtlasStats_.gpuSelectionFallback=true;rippleAtlasStats_.fallback=true;
+    }
     bool any = false;
     const auto prepareBlend=[&] {
         if(any)return;

@@ -56,7 +56,7 @@ public:
     // in double before conversion. Invalid/extreme sources use CPU fallback.
     std::shared_ptr<const render::NereidRippleSelectionSource> selectionSource(double originX,double originZ)const{
         auto source=std::make_shared<render::NereidRippleSelectionSource>();
-        source->events.reserve(ripples_.size());
+        source->events.reserve(ripples_.size());source->exact.reserve(ripples_.size());
         for(const auto& r:ripples_){
             if(r.waterId==UINT64_MAX)continue;
             render::NereidRippleSelectionEvent e;
@@ -66,6 +66,7 @@ public:
                     std::min(r.amplitude*fade*0.12f,2.f)};
             if(isDirectionalWake(r))e.shape={r.directionX,r.directionZ,float(kWakeTransverse),1.f};
             e.body={body[0],body[1],0,0};source->events.push_back(e);
+            source->exact.push_back({r.x,r.z,double(r.initialRadius)+double(r.speed)*double(r.age)});
         }
         if(!render::validRippleSelectionSource(*source))return {};
         return source;
@@ -78,6 +79,7 @@ public:
         const auto body=render::rippleSelectionBody(waterId);
         q.row.bounds={float(minX-originX),float(minZ-originZ),float(maxX-originX),float(maxZ-originZ)};
         q.row.bodyBudget={body[0],body[1],uint32_t(packetBudget_),1};
+        q.exactBounds={minX,minZ,maxX,maxZ};
         return q.valid()?q:render::NereidRippleSelectionQuery{};
     }
     size_t size()const{return ripples_.size();}

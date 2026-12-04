@@ -161,6 +161,7 @@ struct NereidSceneStats {
 struct NereidSceneDrawStats {
     size_t surfaces=0,draws=0,triangles=0;
     size_t rippleQueries=0,rippleInspected=0,rippleCandidates=0,rippleSelected=0,rippleIndexedQueries=0,rippleIndexRebuilds=0;
+    size_t rippleDeferredQueries=0;
 };
 
 class NereidWaterScene final {
@@ -726,12 +727,17 @@ public:
                 for(const auto& tile:slot.gpu->tiles()) {
                     if(tile.indexCount){++drawStats_.draws;drawStats_.triangles+=tile.indexCount/3;}
                     if(!tile.materialSampleContinues || !sampled) {
-                        packet=ripples?ripples->shaderPacketForTile(
-                            slot.source.id,worldOriginX,worldOriginZ,
-                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
-                        recordRippleQuery();
                         selection=rippleSource?ripples->selectionQuery(rippleSource,slot.source.id,worldOriginX,worldOriginZ,
                             tile.minX,tile.maxX,tile.minZ,tile.maxZ):render::NereidRippleSelectionQuery{};
+                        selection.deferred=selection.canDefer()&&slot.source.style.opacity<0.99f;
+                        if(selection.deferred){
+                            packet={};++drawStats_.rippleDeferredQueries;
+                        }else{
+                            packet=ripples?ripples->shaderPacketForTile(
+                                slot.source.id,worldOriginX,worldOriginZ,
+                                tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
+                            recordRippleQuery();
+                        }
                         wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():
                             render::float4{};
                         whitewater=whitewaterAt(tile.centerX,tile.centerZ);

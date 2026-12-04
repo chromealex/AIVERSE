@@ -333,12 +333,17 @@ static void rippleIndexPacketParity(){
     }
     field.ingest(events,1);
     auto compare=[&](){
+        const auto source=field.selectionSource(100,50);
         for(unsigned body=4;body<8;++body)for(int x=-5;x<400;x+=11)for(int z=-5;z<130;z+=19){
             field.setSpatialIndexEnabled(false);
             auto a=field.shaderPacketForTile(Entity{body,1}.packed()+1,100,50,x,x+15,z,z+20);
             field.setSpatialIndexEnabled(true);
             auto b=field.shaderPacketForTile(Entity{body,1}.packed()+1,100,50,x,x+15,z,z+20);
+            const auto q=field.selectionQuery(source,Entity{body,1}.packed()+1,100,50,x,x+15,z,z+20);
+            const auto deferred=render::resolveDeferredRipplePacket(q);
             for(size_t i=0;i<16;++i){
+                const auto eqArray=[](auto l,const auto& r){return l.x==r[0]&&l.y==r[1]&&l.z==r[2]&&l.w==r[3];};
+                AIVERSE_TEST_CHECK(eqArray(a.rings[i],deferred.rings[i])&&eqArray(a.shapes[i],deferred.shapes[i]));
                 const auto eq=[](auto l,auto r){return l.x==r.x&&l.y==r.y&&l.z==r.z&&l.w==r.w;};
                 AIVERSE_TEST_CHECK(eq(a.rings[i],b.rings[i])&&eq(a.shapes[i],b.shapes[i]));
             }
@@ -350,7 +355,12 @@ static void rippleIndexPacketParity(){
     field.setShaderPacketBudget(4);
     auto p=field.shaderPacket(Entity{4,1}.packed()+1,0,0,0,0);
     for(size_t i=4;i<16;++i)AIVERSE_TEST_CHECK(p.rings[i].w==0.f);
+    const auto owned=field.selectionSource(100,50);
+    const auto q=field.selectionQuery(owned,Entity{4,1}.packed()+1,100,50,-10,400,-10,130);
+    const auto before=render::resolveDeferredRipplePacket(q);
     field.clear();compare();
+    const auto after=render::resolveDeferredRipplePacket(q);
+    AIVERSE_TEST_CHECK(before.rings==after.rings&&before.shapes==after.shapes);
 }
 int main(){
     rippleIndexPacketParity();

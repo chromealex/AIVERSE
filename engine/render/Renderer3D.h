@@ -2548,6 +2548,8 @@ private:
     void destroyRippleAtlasPoolAfterIdle();
     void prepareRippleGpuCull(uint32_t eventCount);
     void prepareRippleGpuSelection();
+    void materializeDeferredRipplePackets(bool preserveGpuRows);
+    void materializeDeferredRipplePacket(DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
