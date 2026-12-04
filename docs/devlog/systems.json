@@ -3377,8 +3377,8 @@
           "id": "studio-play-review",
           "title": "Безопасный перенос изменений из Play",
           "titleEn": "Play Mode change review",
-          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для сессий Actor пока доступен просмотр реестра.",
-          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Actor sessions currently support ledger inspection.",
+          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для персонажей в локальной игре готовится перенос позиции игрока в точку появления.",
+          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Moving the player’s spawn point to their current local position is in development.",
           "status": "in-progress"
         },
         {

@@ -1369,6 +1369,9 @@ public:
     const render::GeometryScene* staticGeometry() const override {
         return initialized_ ? &app_.staticGeometry : nullptr;
     }
+    unsigned localPlayerSlot() const override {
+        return app_.client && app_.client->ready() ? app_.client->snapshot().localSlot : 0;
+    }
     bool paused() const override {return paused_;}
     void pause(bool value) override {
         if(value && !paused_) {
