@@ -46,6 +46,9 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/CameraClientAdapter.h"
 #include "engine/render/CameraModelSnapshot.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupSession.h"
+#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
 #include "engine/view/RuntimeTextureGraphTask.h"
@@ -257,6 +260,12 @@ public:
     bool hostPaused() const;
     bool hostCanStep() const;
     size_t hostMapIndex() const{return mapIndex_;}
+#if !defined(NDEBUG)
+    void requestMarkupContext() { markupContextRequested_=true;markupContext_.reset(); }
+    std::optional<markup::SceneContext> takeMarkupContext() {
+        auto value=std::move(markupContext_);markupContext_.reset();return value;
+    }
+#endif
     bool setHostPaused(bool paused);
     double simulationSpeed() const;
     bool setHostSpeed(double speed);
@@ -270,6 +279,11 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
+#if !defined(NDEBUG)
+    bool markupContextRequested_=false;
+    std::optional<markup::SceneContext> markupContext_;
+    void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
+#endif
     bool hostPaused_ = false;
     uint32_t pendingHostSteps_ = 0;
     enum class Screen { Menu, Lobby, Playing, Paused, Over };
