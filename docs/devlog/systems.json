@@ -3889,6 +3889,9 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
+          "id": "studio-plugin-dependencies", "status": "in-progress", "title": "Зависимости и панели плагинов Studio", "titleEn": "Studio plugin dependencies and panels", "date": "2026-12-04"
+        },
+        {
           "id": "studio-plugin-manager", "status": "done", "title": "Менеджер плагинов Studio и каталог на сайте", "titleEn": "Studio Plugin Manager and website catalog", "date": "2026-12-03"
         },
         {
