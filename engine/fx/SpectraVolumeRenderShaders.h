@@ -1,24 +1,32 @@
 // World-space dense volume HDR contribution; same integration body on both backends.
 #pragma once
 #include <string>
+#include "SpectraFunctionalRenderShaders.h"
 namespace aiverse::spectra::volume::render_shaders {
 inline constexpr const char* kBody=R"VOL(
+#ifdef FUNCTIONAL_VOLUME
+float4 functionalAt(float3 p FIELD_ARG);
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
+    return functionalAt(p FIELD_PASS);
+}
+#else
 uint indexOf(int3 p,int n){return uint((p.z*n+p.y)*n+p.x);}
 float2 at(int3 p,int n FIELD_ARG){
     uint i=indexOf(p,n);
     return solid[i]!=0u?float2(0.0f):cells[i].fields.xy;
 }
-float2 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     float3 q=(p-domain.xyz)/domain.w;
-    if(OUTSIDE(q,n))return float2(0.0f);
+    if(OUTSIDE(q,n))return float4(0.0f);
     q=clamp(q-float3(0.5f),float3(0.0f),float3(float(n-1)));
     int3 b=min(int3(q),int3(n-2));float3 f=q-float3(b);
     float2 a=mix(at(b,n FIELD_PASS),at(b+int3(1,0,0),n FIELD_PASS),f.x);
     float2 c=mix(at(b+int3(0,1,0),n FIELD_PASS),at(b+int3(1,1,0),n FIELD_PASS),f.x);
     float2 d=mix(at(b+int3(0,0,1),n FIELD_PASS),at(b+int3(1,0,1),n FIELD_PASS),f.x);
     float2 e=mix(at(b+int3(0,1,1),n FIELD_PASS),at(b+int3(1,1,1),n FIELD_PASS),f.x);
-    return mix(mix(a,c,f.y),mix(d,e,f.y),f.z);
+    return float4(mix(mix(a,c,f.y),mix(d,e,f.y),f.z),0.0f,0.0f);
 }
+#endif
 float2 intersectBox(float3 eye,float3 dir,float3 lo,float3 hi,float cap){
     float a=0.0f,b=cap;
     for(int k=0;k<3;++k){
@@ -126,10 +134,16 @@ KERNEL_BEGIN
     float3 radiance=float3(0.0f);
     for(uint i=0u;i<steps&&trans>0.0001f;++i){
         float3 p=eye+dir*(hit.x+(float(i)+0.5f+jitter)*ds);
-        float2 field=fieldAt(p,u.domain,n FIELD_PASS);
+        float4 field=fieldAt(p,u.domain,n FIELD_PASS);
         float sigma=max(0.0f,field.x)*u.smoke.w*smokeDetailFactor(p-u.detailOffset.xyz,u.limits.z);
+#ifdef FUNCTIONAL_VOLUME
+        float3 emitted=field.yzw;
+        if(sigma<=0.0f&&max(max(emitted.x,emitted.y),emitted.z)<=0.0f)continue;
+#else
         float heat=max(0.0f,field.y-u.controls.x)*u.fire.w*flameDetailFactor(p);
+        float3 emitted=u.fire.xyz*heat;
         if(sigma<=0.0f&&heat<=0.0f)continue;
+#endif
         float tr=exp(-sigma*ds),opacity=1.0f-tr;
         float integral=sigma>1e-5f?opacity/sigma:ds;
         float3 incident=float3(u.controls.y);
@@ -146,7 +160,7 @@ KERNEL_BEGIN
             incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*atten);
         }
         float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*ds;
-        radiance+=trans*(u.smoke.xyz*incident*opacity+u.fire.xyz*(heat*integral)+float3(8.0f,1.4f,0.15f)*ember);
+        radiance+=trans*(u.smoke.xyz*incident*opacity+emitted*integral+float3(8.0f,1.4f,0.15f)*ember);
         trans*=tr;
     }
     WRITE_COLOR(id,float4(clamp(background.rgb*trans+radiance,float3(0.0f),float3(65504.0f)),background.a));
@@ -186,6 +200,25 @@ layout(std140,set=0,binding=16) uniform Uniforms {float4x4 invVP;uint4 meta;floa
 #define WRITE_COLOR(p,c) imageStore(target,ivec2(p),c)
 #define KERNEL_BEGIN void main(){uvec2 id=gl_GlobalInvocationID.xy;
 )GLSL")+kBody;
+// Same ray marcher and resource slots; only the field source changes.
+inline std::string functionalVariant(std::string source,bool metal){
+    const auto replace=[&](const std::string& before,const std::string& after){
+        const auto pos=source.find(before);
+        if(pos!=std::string::npos)source.replace(pos,before.size(),after);
+    };
+    if(metal){
+        replace("device const Cell* cells,device const uint* solid","device const float4* cells,device const float4* solid");
+        replace("device const Cell* cells [[buffer(0)]],device const uint* solid [[buffer(1)]]","device const float4* cells [[buffer(0)]],device const float4* solid [[buffer(1)]]");
+    }else{
+        replace("Cell cells[];","float4 cells[];");
+        replace("uint solid[];","float4 solid[];");
+    }
+    const auto pos=source.find("float smokeDetailFactor(");
+    if(pos!=std::string::npos)source.insert(pos,kFunctionalSampler);
+    return std::string("#define FUNCTIONAL_VOLUME 1\n")+source;
+}
+inline const std::string kFunctionalMetalSource=functionalVariant(kMetalSource,true);
+inline const std::string kFunctionalGLSLSource=functionalVariant(kGLSLSource,false);
 inline const char* const kMetal=kMetalSource.c_str();
 inline const char* const kGLSL=kGLSLSource.c_str();
 }
