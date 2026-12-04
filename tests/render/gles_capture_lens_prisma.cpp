@@ -130,6 +130,14 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
             r.render(pass,hdr?&post:nullptr);
             const auto stats=r.nereidCaptureTransferStats();
             require(stats.eligible&&stats.width==v.w&&stats.height==v.h,"full-size eligible capture");
+            const bool newExtent=(frame==0&&i==0)||(frame==1&&i==1);
+            require(stats.cacheAllocated==newExtent&&stats.cacheHit==!newExtent&&
+                    !stats.cacheAllocationFailed&&stats.cacheEvicted==0,"size-keyed capture cache reuse");
+            const bool twoExtents=frame==1&&i>=1;
+            const auto estimated=sceneCapturePairBytes(160,120,hdr)+
+                (twoExtents?sceneCapturePairBytes(127,65,hdr):0);
+            require(stats.cacheLiveEntries==(twoExtents?2u:1u)&&
+                    stats.cacheEstimatedBytes==estimated&&!stats.cacheOverBudget,"capture cache residency");
             require(stats.attempted==native&&stats.nativeCopied==native&&stats.shaderRestored==!native,
                     "actual native vs shader path (fallback is not success)",&d);
             const auto draw=r.nereidCaptureControlStats();
