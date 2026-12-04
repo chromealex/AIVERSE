@@ -102,11 +102,23 @@ int aiverseMain(int argc, char** argv) {
         [] {Event focus;focus.type=platform::EventType::FocusGained;g_client->event(focus);},
         []() -> std::optional<std::uint64_t> { return g_client->hostCanControl() ? std::optional<std::uint64_t>(g_client->hostMapIndex()) : std::nullopt; },
         [] { return g_client->takeMarkupContext(); },
-        [] { return g_client->takeMarkupOpaqueCapture(); }
+        [] { return g_client->takeMarkupOpaqueCapture(); },
+        [] { return g_client->canRenderPausedPresentation(); },
+        [] { return g_client->pausedPresentationFault(); },
+        {} // LivePatch transaction resume guard supplied when a real session is bound.
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
         if (!markup.frame(d,dt)) {
+            if(markup.refreshRequested()) {
+                const bool verified=g_client->renderPausedPresentation(d);
+                markup.afterRefreshFrame(d,verified);
+                if(!verified) {
+                    gfx::PassDesc clear;
+                    d.beginPass(clear);d.endPass();
+                }
+                return;
+            }
             if(markup.wantsCapture()) g_client->requestMarkupContext(markup.captureEpoch());
             boot.frame(d,dt);
             markup.afterGameFrame(d);
