@@ -380,7 +380,7 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "FSM, utility, scheduled GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
+      "summary": "Scheduled GOAP/HTN/BT, context, adaptive/social AI, strict authored graphs and frozen model training",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
