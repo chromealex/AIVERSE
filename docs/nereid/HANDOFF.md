@@ -4577,3 +4577,7 @@ Source bea4ef96bf79a68c3bb394266149bbf1c44dee3d, branch codex/nereid-fragment-pr
 ## 2026-12-04 • Capture CPU attribution and redundant flow queries
 
 Source abd0c7dcf959b427ed68fae927a75ca66efd077e on codex/nereid-fragment-profile-dec04. Added CPU-only section timings for opaque capture and transparent mesh submission, kept GPU encoder labels stable, and bypassed per-tile CPU current sampling when a matching flow texture supplies hydraulic XYZ. Retained fallback sampling and noise scale. Extracted Python aggregation and isolated C++ policy with stub graphics/math types passed; full engine build, CTest, GPU parity and performance not run. See [stage handoff](../agent-handoffs/nereid-capture-flow-2026-12-04.md). Roadmap stays in progress; next validate actual rendering and measure capture GPU cost.
+
+## 2026-12-04 • Controlled opaque capture experiment
+
+Implementation cc52d2c3deec85822cda0ee37aef68158e48236c. Added a renderbench-only opt-in flag and per-frame water draw/skip counters; dry, capture-only and full water runs validate actual paths. No change to production render quality or shader. Copied Python counter-validation self-test passed. Native build, full script, GPU and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-capture-control-2026-12-04.md). Whole-frame comparisons are indicative, not per-pass GPU timestamps; keep roadmap open.

@@ -93,9 +93,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Add an opt-in renderbench capture-only control that preserves the capture demand and omits translucent NEREID draw calls. Whole-frame differences are not exact GPU pass durations.",
+      "note": "Dry/capture-only/full-water controlled renderbench experiment implemented. Whole-frame differences are not exact GPU pass durations; physical device results pending.",
       "evidence": [
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
       ]
     },
     "platforms": {
@@ -125,16 +126,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Extracted Python aggregation and isolated C++ policy with stub gfx/math types passed; repository CTest, native build and device/merged-tree checks not run.",
+      "note": "Copied Python capture validation self-test passed. Full repository self-test, C++ compile/link, native capture and Mac gate not run.",
       "evidence": [
-        "docs/evidence/nereid-mobile-wave-20261204.log.txt"
+        "docs/evidence/nereid-mobile-wave-20261204.log.txt",
+        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Recorded exact code commits, extracted offline test outcomes and pending full engine/device verification.",
+      "note": "Separate stage handoff documents commits, diagnostic boundaries, actual offline verification and pending gates.",
       "evidence": [
-        "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md",
+        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
