@@ -116,9 +116,21 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Compare immutable vertex layouts on the original Android route with no geometric or texture changes.",
-      "evidence": []
+      "status": "pass",
+      "note": "Full Loarre A/B/A 38.2, 33.9 and 38.0 fps. Both integrated flights averaged 39.6 fps. Some individual frames still exceeded 33.33 ms.",
+      "evidence": [
+        "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
+        "docs/strata.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl",
+        "docs/evidence/strata-mobile-galaxy-20261204.json",
+        "docs/evidence/strata-glb-device-20261204.json",
+        "docs/evidence/strata-single-draw-device-20261204.json",
+        "docs/evidence/strata-planes-device-20261204.json",
+        "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md"
+      ]
     },
     "platforms": {
       "status": "pass",

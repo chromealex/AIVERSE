@@ -34,3 +34,5 @@ passed. Integrated runs both 39.6 fps, first 32.9/31.8 fps, p95 31.13/30.82 ms,
 Site preview built 738 pages across 9 languages, portability scan passed for
 1408 files including archive entries. Next: merged Mac quick, live site checks.
 Keep default enablement open for frame outliers, other assets and backends.
+
+2026-12-04: b480029ff6a9103be5df83c0757e7eca9a8a12db failed readiness because the performance field was still pending. Link the eight measured flights in docs/features/strata-unlit-render.json and rerun both checks. Evidence only, compatibility unchanged.
