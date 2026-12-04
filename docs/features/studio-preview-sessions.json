@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3m installed SDK preview admission and native approval UI committed; manager/SDK release integration and runtime acceptance outstanding.",
+      "note": "Stage 3n first read-only Hospital SDK consumer implemented on separate SDK branch; manager dependency integration and runtime acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -125,7 +125,7 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Lua dual-camera and real MCP PNG capture examples authored; not executed.",
+      "note": "Lua and MCP examples plus separate Hospital SDK development consumer authored; not executed on native host.",
       "evidence": [
         "examples/studio-preview/extensions.lua",
         "examples/studio-preview/capture.py"
@@ -175,7 +175,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md"
       ]
     },
     "documentation": {
@@ -279,7 +280,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md",
     "apps/editor/core/StudioInstalledPreviewPackage.h",
     "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md"
   ],
   "traits": {
     "editable": false,
