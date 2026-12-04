@@ -1,0 +1,37 @@
+// Standalone CPU preview of the actual authored functional Field, not a GPU capture.
+#include "functional_fire.h"
+#include <fstream>
+#include <vector>
+#include <cstdlib>
+#include <iostream>
+using namespace aiverse::spectra::functional;
+using V=aiverse::render::float3;
+int main(int argc,char** argv){
+    const float t=argc>1?std::atof(argv[1]):2.1f;
+    const float yaw=argc>2?std::atof(argv[2]):.3f;
+    const char* path=argc>3?argv[3]:"functional_fire.ppm";
+    const int w=argc>4?std::atoi(argv[4]):256,h=w*5/4;
+    if(w<32||w>1024||!std::isfinite(t)||!std::isfinite(yaw))return 2;
+    Field field;if(!field.compile(examples::fire()))return 3;
+    Lighting light;light.ambient={.10f,.11f,.14f};light.pointPosition={0,.25f,0};
+    light.pointColor={1,.36f,.08f};light.pointIntensity=3.0f;light.pointRadius=1.7f;
+    light.albedo=.7f;light.anisotropy=.12f;light.shadowSteps=3;
+    const float cs=std::cos(yaw),sn=std::sin(yaw);const V dir{sn,0,cs};
+    const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
+    std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) reduction(+:bad)
+#endif
+    for(int py=0;py<h;++py)for(int px=0;px<w;++px){
+        const float x=(px+.5f-w*.5f)/float(w)*1.95f,y=2.32f-(py+.5f)/float(h)*2.42f;
+        const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
+        aiverse::spectra::volume::RayResult ray;
+        if(!field.march(eye,dir,0,2.2f,t,3,192,3.8f,ray,light)){++bad;continue;}
+        const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
+        const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);
+        const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);
+    }
+    if(bad)return 4;
+    std::ofstream out(path,std::ios::binary);out<<"P6\n"<<w<<" "<<h<<"\n255\n";
+    out.write(reinterpret_cast<const char*>(img.data()),img.size());return out?0:5;
+}
