@@ -30,12 +30,15 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const physicalButtons=useRef(0);
   const [navigationKeys,setNavigationKeys]=useState<string[]>(DEFAULT_NAV_KEYS);
   const effectiveKeys=useRef<string[]|null>(null);
+  const [swapMouse,setSwapMouse]=useState(false);
+  const lookButton=useRef(2); // DOM button index
   useEffect(()=>{
     if(!nativeConnected()||!active)return;
     let alive=true;
     void invoke('studio.sceneInput.get',{}).then(result=>{
       const keys=result.bindings.map(b=>b.key);
-      if(alive&&keys.length===7){effectiveKeys.current=keys.map(k=>k.toLowerCase());setNavigationKeys(keys);}
+      if(alive&&keys.length===7){effectiveKeys.current=keys.map(k=>k.toLowerCase());setNavigationKeys(keys);
+        const swap=!!result.devices?.swapMouse;setSwapMouse(swap);lookButton.current=swap?1:2;}
     }).catch(console.warn);
     return()=>{alive=false;effectiveKeys.current=null;};
   },[active]);
@@ -283,7 +286,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       const mode:DragMode=event.button===0&&!event.altKey?'select':'navigation';
       physicalButtons.current=event.buttons&7;
       if (mode!=='select') leaveAutoIso();
-      if (event.button===2&&!event.altKey) flying.current=true;
+      if (event.button===lookButton.current&&!event.altKey) flying.current=true;
       drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY,
         moved: false, mode, button:event.button };
       if (mode==='select') {
@@ -378,7 +381,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     }}>
     {navigationReady && <div className="studio-scene-nav-help" aria-hidden="true">
       {navigationActive?(flying.current?'Flythrough · '+navigationKeys.slice(0,6).join('/')+' · Shift faster · Wheel speed':'Navigating Scene')
-        :'RMB fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · MMB / Alt+Cmd+LMB pan · Wheel / Alt+RMB zoom · '+navigationKeys[6]+' focus'}
+        :(swapMouse?'MMB':'RMB')+' fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · '+(swapMouse?'RMB':'MMB')+' / Alt+Cmd+LMB pan · Wheel / Alt+'+(swapMouse?'MMB':'RMB')+' zoom · '+navigationKeys[6]+' focus'}
     </div>}
     {navigationReady && speedVisible && <div className="studio-scene-fly-speed" role="status">
       Camera speed ×{flySpeed.toFixed(flySpeed < 1 ? 2 : 1)}</div>}

@@ -121,7 +121,7 @@ int main(){
     I remapDevices;
     StudioNavigationDevices deviceProfile;
     deviceProfile.swapMouse=true;deviceProfile.swapSticks=true;deviceProfile.swapTriggers=true;
-    deviceProfile.padButtons={int(platform::PadButton::A),int(platform::PadButton::B),int(platform::PadButton::X)};
+    deviceProfile.padButtons={int(aiverse::platform::PadButton::A),int(aiverse::platform::PadButton::B),int(aiverse::platform::PadButton::X)};
     auto extended=I::navigationProfile(I::keyboardDefaults,deviceProfile);
     AIVERSE_TEST_CHECK(remapDevices.applyNavigationProfile(extended));
     AIVERSE_TEST_CHECK(remapDevices.deviceBindings()==deviceProfile);

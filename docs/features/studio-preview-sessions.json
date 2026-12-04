@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4e shared canonical navigation mouse and preview pad profile implementation; UI/hints and main Scene pad support pending.",
+      "note": "Stage 4f shared mouse/preview pad device profile UI and effective control hints implemented; main Scene pad adapter and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -194,7 +194,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4c-scene-input-cancellation.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md"
       ]
     },
     "documentation": {
@@ -323,7 +324,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage4c-scene-input-cancellation.md",
     "apps/studio-native/StudioNavigationProfile.h",
     "apps/studio-native/linux/StudioScenePointer.h",
-    "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md"
   ],
   "traits": {
     "editable": false,

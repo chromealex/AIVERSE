@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample, StudioPreviewTouch, StudioPreviewPad } from '../types';
+import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample, StudioPreviewTouch, StudioPreviewPad, StudioNavigationDevices } from '../types';
 import { previewCamera, previewExtent, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
@@ -46,6 +46,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const [revision,setRevision]=useState(0);
   const [ortho,setOrtho]=useState(camera.current.ortho);
   const [bindingKeys,setBindingKeys]=useState<string[]>([]);
+  const [deviceBindings,setDeviceBindings]=useState<StudioNavigationDevices|undefined>();
   const inspectionRef=useRef<StudioPreviewPick|null>(null);
   inspectionRef.current=inspection;
 
@@ -60,7 +61,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;setPicked('');setInspection(null);setImage('');setBindingKeys([]);
+    displayed.current=null;setPicked('');setInspection(null);setImage('');setBindingKeys([]);setDeviceBindings(undefined);
     inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
@@ -166,6 +167,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         if(stopped){close(result.session);return;}
         session=result.session;appliedVersion=version;
         if(result.bindings?.length===7)setBindingKeys(result.bindings.map(b=>b.key));
+        setDeviceBindings(result.devices);
         await step();
       }catch(e){if(!stopped){setStatus(errorText(e));stop();}}
     })();
@@ -315,7 +317,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Standard pad: sticks / triggers{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · {deviceBindings?.swapMouse?'Right':'Middle'}/Shift: pan · {deviceBindings?.swapMouse?'Middle':'Right'}: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Pad: {deviceBindings?.swapSticks?'right move / left look':'left move / right look'}; {deviceBindings?.swapTriggers?'RT out / LT in':'LT out / RT in'}{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>

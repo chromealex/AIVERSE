@@ -165,3 +165,7 @@ The existing local `studio-preview-input.json` canonical InputFlow profile remai
 ## Shared navigation device profile (Stage 4e)
 
 The existing version-1 InputFlow profile now also stores grouped compatible device rebindings, using PreviewControls stable IDs 5/6 (mouse look/pan), 401/402/405/406 (stick pairs), 407/408 (trigger pair), and 403/404/409 (pad up/down/focus). Primary mouse selection is intentionally fixed; right/middle can swap. Main Scene maps the mouse pair to its context and native shell physical masks; preview resolves all device bindings. Partial axis/button swaps, duplicate pad buttons and wrong control types fail atomically. Legacy keyboard-only saves preserve device settings, and existing profile files remain valid. Main Scene gamepad input is not yet wired; its shared profile is retained for that stage. Browser settings and hints pending. No new gameplay profile, no dependency change.
+
+## Device profile settings (Stage 4f)
+
+Studio Input → Studio camera navigation now exposes compatible right/middle mouse swap, stick/trigger pair swaps and three distinct gamepad buttons. Main Scene native/HTML5 uses the same mouse profile; explicit physical Shift+RMB context menu remains unchanged. Open preview replies return effective `devices` alongside `bindings`, and both UI paths display the actual configured controls. Pad settings apply to independent preview sessions only until the main Scene pad adapter is implemented. No live rebind of in-flight gestures. Native and browser acceptance pending.

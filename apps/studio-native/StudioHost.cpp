@@ -3819,7 +3819,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     auto& m = mouse_;
     if(preview_&&onScene([&]{return preview_->caveGlobeRequested();})){
         // Globe coordinates are never passed to flat entity/terrain tools.
-        if(button==1){if(phase==1)sceneCameraPointer(button,dx,dy,mods,false,true);return;}
+        if(button==1||button==2){if(phase==1)sceneCameraPointer(button,dx,dy,mods,false,true);return;}
         if(button!=0)return;
         if(phase==0){m={};m.active=true;m.pressX=x;m.pressY=y;return;}
         if(phase==1){
