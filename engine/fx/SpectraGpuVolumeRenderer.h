@@ -22,10 +22,11 @@ struct RenderSettings {
     float maxDistance=1000,ambient=.4f,shadowDistance=30,anisotropy=.2f;
     std::vector<PointLight> pointLights;
     float scatterFill=0; // artistic volume-light visibility remap
+    uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     bool valid()const{
         if(!steps||steps>128||shadowSteps>8||pointLights.size()>4||
            !between(maxDistance,.01f,1e5f)||!between(ambient,0,10)||
-           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1))return false;
+           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8)return false;
         for(const auto& light:pointLights)if(!light.valid())return false;
         return true;
     }
@@ -187,7 +188,7 @@ private:
         u.fire={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
         const auto offset=material.smokeDetailVelocity*seconds;
         u.detailOffset={offset.x,offset.y,offset.z,feature};
-        u.controls={material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy};
+        u.controls={analytic?float(settings.adaptiveHotWeight):material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy};
         const bool sunValid=render::length(f.lighting.sunDir)>1e-6f;
         const auto sun=sunValid?render::normalize(f.lighting.sunDir):float3{};
         u.sun={sun.x,sun.y,sun.z,sunValid?f.lighting.sunIntensity:0.f};
