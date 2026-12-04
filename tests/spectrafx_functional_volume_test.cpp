@@ -35,4 +35,18 @@ int main(){
     masked.globalMaskBits=0;masked.parts[0].maskBits=1;
     check(f.compile(masked)&&f.sample({},2,0,s)&&s.density==0);
     masked.parts[0].maskBits=2;check(!f.compile(masked));
+    Definition column;Part sheet;sheet.shape=PartShape::TaperedColumn;
+    sheet.duration=4;sheet.strength={1,1,1,.5f};
+    sheet.density=1;sheet.temperature=10;sheet.taper=.8f;
+    sheet.thermalKelvin=2400;sheet.thermalGain=8;sheet.cooling=.75f;
+    column.parts[column.count++]=sheet;
+    check(f.compile(column));
+    Sample bottom,top;
+    check(f.sample({0,-.4f,0},1,0,bottom)&&f.sample({0,.4f,0},1,0,top));
+    check(bottom.temperature>top.temperature&&bottom.emission.x>top.emission.x);
+    check(f.sample({.5f,-.4f,0},1,0,s)&&s.density>0);
+    check(f.sample({.5f,.4f,0},1,0,s)&&s.density==0);
+    column.parts[0].taper=1;check(!f.compile(column));
+    check(f.sample({0,0,0},1,0,s)&&s.emission.x>0);
+    check(thermalTint(2400).y>thermalTint(1000).y);
 }
