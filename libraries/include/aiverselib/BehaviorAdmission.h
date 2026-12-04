@@ -9,19 +9,22 @@ namespace aiverse::lib {
 
 // One admission per channel on each scheduled actor. Blackboard expiry and
 // SOCIETY propagation are mandatory lifecycle stages, not decision channels.
-enum class AiChannel : std::uint8_t { Planning, Environment, Influence, Director, Learned, Social, Negotiation, Count };
+enum class AiChannel : std::uint8_t { Planning, Environment, Influence, Director, Learned, Social, Negotiation, Motivation, Group, Count };
 inline constexpr std::size_t aiChannelCount=static_cast<std::size_t>(AiChannel::Count);
+inline constexpr std::size_t aiLegacyChannelCount=7;
+inline constexpr std::uint32_t aiLegacyChannels=(std::uint32_t{1}<<aiLegacyChannelCount)-1;
 inline constexpr std::uint32_t aiAllChannels=(std::uint32_t{1}<<aiChannelCount)-1;
 inline constexpr std::uint32_t aiChannelBit(AiChannel channel) {
     const auto i=static_cast<std::uint8_t>(channel);
     return i<aiChannelCount?std::uint32_t{1}<<i:0;
 }
 inline constexpr bool aiExecutableChannel(AiChannel channel) {
-    return aiChannelBit(channel) && channel!=AiChannel::Environment && channel!=AiChannel::Influence;
+    return aiChannelBit(channel) && channel!=AiChannel::Environment && channel!=AiChannel::Influence &&
+        channel!=AiChannel::Motivation && channel!=AiChannel::Group;
 }
 struct AiSharedBudgetConfig {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
-    std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256};
+    std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256,0,0};
     bool operator==(const AiSharedBudgetConfig&) const=default;
 };
 // Uniform worst-case reservation: independent of which channels an actor

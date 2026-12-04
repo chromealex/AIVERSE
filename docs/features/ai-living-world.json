@@ -50,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission.",
+      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection. Stage 5a paired memory/affect source integrated with native waypoint receipt owner; group/motivation planning and budget pending. Stage 5b planned: two opt-in non-executable shared-credit channels, old authored defaults retained, motivation pre-planning binding, group grant admission. Stage 5b shared advisory credit channels, group admission and owner-approved pre-planning binding implemented at source level.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Existing AI runtime settings expose optional motivation/group caps; native/TS/WebView verification pending.",
       "evidence": []
     },
     "inspector": {
@@ -85,7 +85,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Persistent ai.episodic_memory v1 source; native archive/COW/replay verification pending. Persistent ai.personality v1 added; archive/COW/replay verification pending. Persistent ai.group.plan v1 added; archive/COW/replay verification pending. Persistent ai.decision.lod v1 added; archive/COW/replay verification pending.",
+      "note": "Persistent ai.episodic_memory v1 source; native archive/COW/replay verification pending. Persistent ai.personality v1 added; archive/COW/replay verification pending. Persistent ai.group.plan v1 added; archive/COW/replay verification pending. Persistent ai.decision.lod v1 added; archive/COW/replay verification pending. Shared AI budget resource v2 with v1 migration decoder, NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -120,7 +120,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Policy fixture registered; compilation and tests not yet run. Stage 2 policy fixture registered, NOT RUN. Stage 3 policy fixture registered, NOT RUN. Stage 4 policy fixture and shared-channel native regression source registered, NOT RUN. Stage 5a extends existing GameCore waypoint fixture for atomic rejection and accepted-receipt counts, NOT RUN.",
+      "note": "Policy fixture registered; compilation and tests not yet run. Stage 2 policy fixture registered, NOT RUN. Stage 3 policy fixture registered, NOT RUN. Stage 4 policy fixture and shared-channel native regression source registered, NOT RUN. Stage 5a extends existing GameCore waypoint fixture for atomic rejection and accepted-receipt counts, NOT RUN. Stage 5b policy, authoring, schema, Studio TS and native shared planner/group fixtures extended, NOT RUN.",
       "evidence": []
     },
     "handoff": {

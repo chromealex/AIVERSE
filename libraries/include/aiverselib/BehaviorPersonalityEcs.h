@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorMemoryEcs.h>
 #include <aiverselib/BehaviorPersonality.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 
 namespace aiverse::lib {
 struct AiPersonalityComponent {AiPersonality personality;};
@@ -37,5 +38,15 @@ inline AiMotivationChoice chooseAiMotivation(const Simulation& sim,Entity observ
     const auto* m=world.tryGetConst<AiMemoryComponent>(observer);
     if (!p) return {};
     return chooseAiMotivation(p->personality,m?&m->memory:nullptr,goals,sim.tick(),workBudget);
+}
+// Advisory ranking consumes the declared work cap once. The result is not
+// an action and cannot use the command admission gate.
+inline AiMotivationChoice chooseAiMotivationForGrant(Simulation& sim,Entity observer,
+    std::span<const AiMotivationGoal> goals,std::uint32_t workBudget) {
+    auto& w=sim.world();
+    if (!w.resourceConst<AiSharedBudget>() || !workBudget || workBudget>65536 ||
+        goals.size()>aiMotivationLimit ||
+        !consumeAiChannel(w,observer,sim.tick(),AiChannel::Motivation,workBudget)) return {};
+    return chooseAiMotivation(static_cast<const Simulation&>(sim),observer,goals,workBudget);
 }
 } // namespace aiverse::lib

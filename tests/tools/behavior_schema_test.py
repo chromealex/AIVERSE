@@ -48,4 +48,9 @@ for change in (
     bad = copy.deepcopy(shared)
     change(bad)
     assert not validators["planning"].is_valid(bad)
-print("PASS: 6 valid samples; 20 malformed schema cases rejected")
+extended = copy.deepcopy(shared)
+extended["sharedBudget"].update(motivation=40, group=60)
+validators["planning"].validate(extended)
+extended["sharedBudget"]["group"] = -1
+assert not validators["planning"].is_valid(extended)
+print("PASS: 7 valid samples; 21 malformed schema cases rejected")

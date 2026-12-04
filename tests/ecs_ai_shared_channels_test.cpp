@@ -59,7 +59,7 @@ struct SharedAiHost final:GameModule {
         installAiAuthoredRuntime(sim,authored_,true);
         for (std::size_t i=0;i<actors.size();++i) {
             const auto actor=actors[i];
-            world.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiAllChannels});
+            world.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiLegacyChannels});
             world.add<AiPlanningInputComponent>(actor,AiPlanningInputComponent{1,0,{1,0}});
             world.add<AiPlanningIntentComponent>(actor);
             world.add<AiDispatchComponent>(actor);
@@ -109,7 +109,7 @@ struct SharedAiHost final:GameModule {
             const auto tick=current.tick();
             const auto* budget=read.resourceConst<AiSharedBudget>();
             AIVERSE_TEST_CHECK(budget && budget->grants.size()==1 &&
-                budget->reservedCredits==9121 && budget->grants[0].value.used==aiAllChannels);
+                budget->reservedCredits==9121 && budget->grants[0].value.used==aiLegacyChannels);
             const auto actor=Entity::fromPacked(budget->grants[0].value.entity);
             const auto other=agents[(tick+1)%2];
             AIVERSE_TEST_CHECK(actor==agents[tick%2]);
@@ -161,7 +161,7 @@ static std::uint64_t exercise(const AiAuthoredPlanning& authored,bool cow) {
     const auto beforeInspect=sim.checksum();
     const auto latest=inspectAiRuntime(sim,host.actors[1]);
     AIVERSE_TEST_CHECK(latest.getBool("available") && latest.getInt("completedTick")==1);
-    AIVERSE_TEST_CHECK(latest["participant"].getInt("consumedMask")==aiAllChannels);
+    AIVERSE_TEST_CHECK(latest["participant"].getInt("consumedMask")==aiLegacyChannels);
     AIVERSE_TEST_CHECK(latest["participant"].getBool("revisionMatches"));
     AIVERSE_TEST_CHECK(latest["sharedBudget"].getInt("reservedCredits")==9121);
     AIVERSE_TEST_CHECK(latest["planningProposal"].getBool("lastCompletedTick") &&
@@ -251,11 +251,76 @@ static std::uint64_t exerciseLod(bool cow) {
     return expected;
 }
 
+struct LivingBudgetHost final:GameModule {
+    Entity actor{},group{};
+    std::string name() const override{return "living-budget-fixture";}
+    void setup(Simulation& sim,const Json&,const Json&) override {
+        registerAiMemoryComponent(sim);registerAiPersonalityComponent(sim);
+        registerAiBlackboardComponents(sim);registerAiGroupComponent(sim);
+        auto& w=sim.world();actor=w.create();group=w.create();
+        w.add<AiPersonalityComponent>(actor);w.add<AiMemoryComponent>(actor);
+        w.add<AiBlackboardComponent>(group);w.add<AiBlackboardRefComponent>(actor,AiBlackboardRefComponent{group});
+        w.add<AiGroupPlanComponent>(group);
+        auto authored=readAiPlanning(Json::parse(R"({"schema":1,"tickCredits":320,"sharedBudget":{"planning":64,"environment":0,"influence":0,"director":0,"learned":0,"social":0,"negotiation":0,"motivation":32,"group":64},"definitions":[{"id":1,"kind":"goap","workBudget":64,"stateBudget":16,"actions":[{"id":1,"cost":1,"set":"1"},{"id":2,"cost":1,"set":"2"}]}]})"));
+        sim.addSystem("test.living.observe",[e=actor,g=group](Simulation& current){
+            auto& w=current.world();const auto tick=current.tick();
+            for(auto id:{e,g}){auto& p=w.get<AiBudgetParticipant>(id);p.sampleTick=tick;p.revision=std::uint64_t(tick)+1;}
+            auto& input=w.get<AiPlanningInputComponent>(e);
+            input.sampleTick=tick;input.revision=std::uint64_t(tick)+1;
+        });
+        installAiAuthoredRuntime(sim,std::move(authored),false,[e=actor,g=group](Simulation& current){
+            auto& w=current.world();
+            AiMotivationGoal first;first.id=1;first.eligible=true;
+            AiMotivationGoal second;second.id=2;second.eligible=true;second.baseUtility=10;
+            const std::array goals{first,second};
+            const auto resolve=[](std::uint32_t id)->std::optional<AiMotivatedPlanBinding>{
+                if(id==1||id==2)return AiMotivatedPlanBinding{1,{id,0}};
+                return {};
+            };
+            const auto choice=bindAiMotivationToPlanning(current,e,goals,32,resolve);
+            AIVERSE_TEST_CHECK(choice.valid&&choice.goal==2);
+            AIVERSE_TEST_CHECK(!chooseAiMotivationForGrant(current,e,goals,32).valid);
+            AiGroupMember member;member.id=e.packed();member.leaderEligible=true;member.eligibleRoles=1;
+            const std::array members{member};const std::array<AiGroupRole,1> roles{{{1,1}}};
+            const auto allow=[](auto,auto,auto,auto,auto){return true;};
+            const auto revision=w.get<AiGroupPlanComponent>(g).plan.revision;
+            AIVERSE_TEST_CHECK(updateAiGroupPlan(current,g,revision,1,4,members,roles,0,64,allow)==AiGroupStatus::Complete);
+            AIVERSE_TEST_CHECK(updateAiGroupPlan(current,g,revision+1,1,4,members,roles,0,64,allow)==AiGroupStatus::BudgetExceeded);
+            const auto plan=readAiGroupPlan(current,e);
+            AIVERSE_TEST_CHECK(plan&&plan->assignments.size()==1&&plan->assignments[0].member==e.packed());
+        });
+        w.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|aiChannelBit(AiChannel::Motivation)});
+        w.add<AiBudgetParticipant>(group,AiBudgetParticipant{aiChannelBit(AiChannel::Group)});
+        w.add<AiPlanningInputComponent>(actor,AiPlanningInputComponent{1,0,{1,0}});
+        w.add<AiPlanningIntentComponent>(actor);w.add<AiDispatchComponent>(actor);
+        sim.addSystem("test.living.commit",[e=actor,g=group](Simulation& current){
+            const auto& w=current.world();const auto tick=current.tick();
+            AIVERSE_TEST_CHECK(evaluatedAiChannel(w,e,tick,AiChannel::Motivation)&&evaluatedAiChannel(w,g,tick,AiChannel::Group));
+            const auto* b=w.resourceConst<AiSharedBudget>();AIVERSE_TEST_CHECK(b&&b->reservedCredits==320);
+            unsigned called=0;
+            AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,[&](Entity actor,std::uint32_t action){++called;return actor==e&&action==2;})==AiDispatchStatus::Accepted);
+            AIVERSE_TEST_CHECK(called==1);
+        });
+    }
+    void applyCommand(Simulation&,const Command&) override{}
+    void hashState(Simulation&,Hasher&) override{}
+    bool serializeState(Simulation&,Archive& a) override{return a.ok();}
+    int result(Simulation&) override{return 0;}
+};
+static void exerciseLivingBudget(){
+    Simulation sim(SimConfig{73,20,0,true},std::make_unique<LivingBudgetHost>());
+    sim.setup(Json::object(),Json::object());sim.world().enableCowSnapshots(true);
+    sim.step();const auto bytes=sim.serialize();const auto digest=sim.checksum();
+    AIVERSE_TEST_CHECK(!bytes.empty());sim.step();const auto expected=sim.checksum();
+    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error)&&sim.checksum()==digest);
+    sim.step();AIVERSE_TEST_CHECK(sim.checksum()==expected);
+}
 int main(int argc,char** argv){
     AIVERSE_TEST_CHECK(argc==2);
     const auto authored=readAiPlanning(Json::parseFile(argv[1]));
     AIVERSE_TEST_CHECK(authored.sharedBudget && authored.capture && authored.tickCredits==9121);
     AIVERSE_TEST_CHECK(exercise(authored,false)==exercise(authored,true));
     AIVERSE_TEST_CHECK(exerciseLod(false)==exerciseLod(true));
+    exerciseLivingBudget();
     std::cout<<"PASS shared AI channels, global credits, accepted receipts, binary restore and COW\n";
 }

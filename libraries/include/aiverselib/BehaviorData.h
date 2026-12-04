@@ -105,7 +105,7 @@ struct AiAuthoredCapture {
     std::vector<std::uint32_t> labels;
 };
 inline constexpr std::array<const char*,aiChannelCount> aiChannelNames{
-    "planning","environment","influence","director","learned","social","negotiation"};
+    "planning","environment","influence","director","learned","social","negotiation","motivation","group"};
 struct AiAuthoredPlanning {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
     std::vector<AiPlanningDefinition> definitions;
@@ -133,11 +133,12 @@ inline void readAiAuthoredSettings(const Json& j,AiAuthoredPlanning& out) {
     using namespace ai_data;
     if (j.has("sharedBudget")) {
         const auto& v=j["sharedBudget"];const std::string p="ai.sharedBudget";
-        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation"});
+        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation","motivation","group"});
         AiSharedBudgetConfig c;
         c.tickCredits=out.tickCredits;c.desiredPeriod=out.desiredPeriod;
         for (std::size_t i=0;i<aiChannelNames.size();++i)
-            c.caps[i]=field(v,p,aiChannelNames[i],0,131072);
+            c.caps[i]=(i<aiLegacyChannelCount || v.has(aiChannelNames[i]))?
+                field(v,p,aiChannelNames[i],0,131072):0;
         out.sharedBudget=c;
     }
     if (j.has("capture")) {
@@ -158,7 +159,8 @@ inline void writeAiAuthoredSettings(const AiAuthoredPlanning& authored,Json& out
     if (authored.sharedBudget) {
         auto row=Json::object();
         for (std::size_t i=0;i<aiChannelNames.size();++i)
-            row.set(aiChannelNames[i],number(authored.sharedBudget->caps[i]));
+            if(i<aiLegacyChannelCount || authored.sharedBudget->caps[i])
+                row.set(aiChannelNames[i],number(authored.sharedBudget->caps[i]));
         out.set("sharedBudget",std::move(row));
     }
     if (authored.capture) {

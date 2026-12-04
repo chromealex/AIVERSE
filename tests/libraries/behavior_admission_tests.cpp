@@ -6,15 +6,25 @@ static void check(bool value){if(!value)std::abort();}
 int main(){
     const AiSharedBudgetConfig config;
     check(aiVisitCredits(config)==9121);
-    AiChannelGrant g{0,aiAllChannels,0};
+    AiChannelGrant g{0,aiLegacyChannels,0};
     std::uint32_t spent=0;
-    for (std::size_t i=0;i<aiChannelCount;++i) {
+    for (std::size_t i=0;i<aiLegacyChannelCount;++i) {
         const auto channel=static_cast<AiChannel>(i);
         check(consumeAiGrant(g,config,channel,config.caps[i]));
         spent+=config.caps[i];
         check(!consumeAiGrant(g,config,channel,1));
     }
-    check(g.used==aiAllChannels && spent==*aiVisitCredits(config));
+    check(g.used==aiLegacyChannels && spent==*aiVisitCredits(config));
+    auto extended=config;extended.tickCredits=9221;
+    extended.caps[static_cast<std::size_t>(AiChannel::Motivation)]=40;
+    extended.caps[static_cast<std::size_t>(AiChannel::Group)]=60;
+    check(aiVisitCredits(extended)==9221);
+    AiChannelGrant advisory{2,aiChannelBit(AiChannel::Motivation)|aiChannelBit(AiChannel::Group),0};
+    check(!consumeAiGrant(advisory,config,AiChannel::Motivation,1));
+    check(!consumeAiGrant(advisory,extended,AiChannel::Motivation,41));
+    check(consumeAiGrant(advisory,extended,AiChannel::Motivation,40));
+    check(!consumeAiGrant(advisory,extended,AiChannel::Motivation,1));
+    check(consumeAiGrant(advisory,extended,AiChannel::Group,60));
     AiChannelGrant restricted{10,aiChannelBit(AiChannel::Learned),0};
     check(!consumeAiGrant(restricted,config,AiChannel::Planning,1));
     check(!consumeAiGrant(restricted,config,AiChannel::Learned,33));
@@ -48,6 +58,8 @@ int main(){
     check(admitAiChannelProposal(stamp,{AiChannel::Social,1,{5,8}},{5,8},commit)==R::Refused);
     check(admitAiChannelProposal(stamp,{AiChannel::Negotiation,UINT64_MAX,{6,8}},{6,8},commit)==R::Duplicate);
     check(admitAiChannelProposal(stamp,{AiChannel::Negotiation,UINT64_MAX,{6,9}},{6,9},commit)==R::Accepted);
+    check(admitAiChannelProposal(stamp,{AiChannel::Motivation,1,{7,10}},{7,10},commit)==R::Stale);
+    check(admitAiChannelProposal(stamp,{AiChannel::Group,1,{7,10}},{7,10},commit)==R::Stale);
     check(calls==3);
     std::cout<<"AI shared admission policies passed\n";
 }

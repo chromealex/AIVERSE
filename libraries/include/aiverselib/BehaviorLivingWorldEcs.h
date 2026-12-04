@@ -2,6 +2,7 @@
 #include <aiverselib/BehaviorPersonalityEcs.h>
 #include <aiverselib/BehaviorGroupEcs.h>
 #include <aiverselib/BehaviorSimulationLodEcs.h>
+#include <aiverselib/BehaviorEcs.h>
 
 namespace aiverse::lib {
 
@@ -53,5 +54,42 @@ AiRememberResult recordAiLivingEvent(Simulation& sim,Entity observer,
     outMemory->memory=std::move(stagedMemory);
     outPersonality->personality=stagedPersonality;
     return result;
+}
+struct AiMotivatedPlanBinding {
+    std::uint32_t definition{};
+    AiCondition goal{};
+};
+// Run after the shared budget and before ai.plan. The observation owner
+// supplies the current revision and a read-only mapping from goal ID to an
+// already-authorized planner definition/goal. No new action gate. An opted-in
+// actor with no admitted goal fails closed for this tick, never falls back to
+// its previous goal. Owner must advance revision for semantic retries.
+template<class Resolve>
+AiMotivationChoice bindAiMotivationToPlanning(Simulation& sim,Entity actor,
+    std::span<const AiMotivationGoal> goals,std::uint32_t workBudget,Resolve resolve) {
+    auto& w=sim.world();const World& read=w;
+    const auto* participant=read.tryGetConst<AiBudgetParticipant>(actor);
+    const auto* input=read.tryGetConst<AiPlanningInputComponent>(actor);
+    if (!participant || !input || participant->sampleTick!=sim.tick() ||
+        input->sampleTick!=sim.tick() || input->revision!=participant->revision) return {};
+    const auto revision=input->revision;
+    const auto choice=chooseAiMotivationForGrant(sim,actor,goals,workBudget);
+    const auto binding=choice.valid&&choice.goal?resolve(choice.goal):
+        std::optional<AiMotivatedPlanBinding>{};
+    auto* out=w.tryGet<AiPlanningInputComponent>(actor);
+    if (!out || out->revision!=revision || out->sampleTick!=sim.tick()) return {};
+    if (!binding || !binding->definition || !binding->goal.valid()) {
+        out->sampleTick=UINT32_MAX;
+        return {};
+    }
+    const auto* gate=read.tryGetConst<AiDispatchComponent>(actor);
+    const bool changed=out->definition!=binding->definition ||
+        out->goal.yes!=binding->goal.yes || out->goal.no!=binding->goal.no;
+    if (changed && gate && gate->stamp.consumed && gate->stamp.revision>=revision) {
+        out->sampleTick=UINT32_MAX;
+        return {};
+    }
+    out->definition=binding->definition;out->goal=binding->goal;
+    return choice;
 }
 } // namespace aiverse::lib

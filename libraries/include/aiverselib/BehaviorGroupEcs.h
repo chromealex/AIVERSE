@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorBlackboardEcs.h>
 #include <aiverselib/BehaviorGroup.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 
 namespace aiverse::lib {
 struct AiGroupPlanComponent {AiGroupPlan plan;};
@@ -40,6 +41,10 @@ AiGroupStatus updateAiGroupPlan(Simulation& sim,Entity group,std::uint64_t revis
     for (const auto& member:members)
         if (!aiGroupMember(read,group,Entity::fromPacked(member.id))) return AiGroupStatus::Invalid;
     if (!authorize(group,goal,members,roles,budget)) return AiGroupStatus::Invalid;
+    // Same scheduler, independent advisory channel; a denied or exhausted
+    // evaluation cannot bypass the global budget through this ECS API.
+    if (!consumeAiChannel(world,group,sim.tick(),AiChannel::Group,budget))
+        return AiGroupStatus::BudgetExceeded;
     const auto incumbent=currentAiGroup(current->plan,sim.tick())?
         std::optional<std::uint64_t>(current->plan.leader):std::nullopt;
     const auto proposed=proposeAiGroup(members,roles,incumbent,margin,budget);

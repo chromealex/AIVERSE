@@ -88,6 +88,14 @@ int main(int argc,char** argv) {
     check(shared.capture->capacity==8 && shared.capture->labels==std::vector<std::uint32_t>{1,2});
     const auto sharedJson=writeAiPlanning(shared);
     check(writeAiPlanning(readAiPlanning(Json::parse(sharedJson.dump(-1))))==sharedJson);
+    check(!sharedJson["sharedBudget"].has("motivation")&&!sharedJson["sharedBudget"].has("group"));
+    auto extendedShared=sharedJson;
+    extendedShared.set("tickCredits",Json::number(std::int64_t{9221}));
+    extendedShared.member("sharedBudget").set("motivation",Json::number(std::int64_t{40}));
+    extendedShared.member("sharedBudget").set("group",Json::number(std::int64_t{60}));
+    const auto extended=readAiPlanning(extendedShared);
+    check(aiVisitCredits(*extended.sharedBudget)==9221);
+    check(writeAiPlanning(extended)["sharedBudget"].getInt("group")==60);
     check(!authored.sharedBudget && !authored.capture);
     auto invalidShared=sharedJson;
     invalidShared.member("sharedBudget").set("planning",Json::number(std::int64_t{127}));
