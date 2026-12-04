@@ -72,6 +72,7 @@ public:
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
         if(deferred_){auto work=std::exchange(deferred_,{});work();}
 #endif
+        if(std::chrono::steady_clock::now()>=deadline_){cancel();return Preparation::Failed;}
         std::lock_guard lock(state_->mutex);
         if(!state_->done)return Preparation::Pending;
         return state_->result&&!state_->cancelled?Preparation::Ready:Preparation::Failed;
