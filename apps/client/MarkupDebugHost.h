@@ -31,6 +31,8 @@ public:
         std::function<std::optional<std::uint64_t>()> mapIndex{};
         std::function<std::optional<markup::SceneContext>()> takeSceneContext{};
         std::function<markup::OpaqueMetadataReadback::Ptr()> takeOpaqueContext{};
+        std::function<bool()> canRefreshPresentation{}, presentationFault{};
+        std::function<bool()> resumeAllowed{};
     };
     void bind(Authority a) { authority_=std::move(a); }
     // Optional real renderer evidence, delivered on the UI/render owner.
@@ -43,6 +45,33 @@ public:
     std::uint64_t captureEpoch() const noexcept {return epoch_;}
     bool wantsCapture() const noexcept {
         return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_;
+    }
+
+    bool refreshRequested() const noexcept {return refreshRequested_;}
+    bool blocksGameplay() const noexcept {return gate_.blocksGameplayInput();}
+    // Invoked only after a dedicated paused presentation frame returns a
+    // successful authoritative-state comparison. Never capture the UI.
+    void afterRefreshFrame(gfx::Device& dev,bool verified) {
+        refreshRequested_=false;
+        if(!verified || !gate_.canDraw(epoch_,authority_.paused()) ||
+           !tick_ || authority_.tick()!=tick_ || !dev.frameSerial() ||
+           dev.frameSerial()<=key_.serial) {
+            status_="Paused presentation refresh refused or failed.";
+            return;
+        }
+        auto shot=std::make_shared<Shot>();
+        refreshShot_=shot;refreshStarted_=std::chrono::steady_clock::now();
+        const auto expected=dev.frameSerial(),epoch=epoch_;
+        dev.captureNextFrameTagged([shot,expected,epoch](std::uint64_t serial,int w,int h,
+                                             std::vector<std::uint8_t> rgba){
+            std::lock_guard lock(shot->mutex);
+            if(serial==expected&&w>0&&h>0&&w<=4096&&h<=4096&&
+               rgba.size()==std::size_t(w)*h*4) {
+                shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
+                shot->pixels=std::move(rgba);
+            }
+            shot->done=true;
+        });
     }
 
     bool event(const platform::Event& e) {
@@ -69,16 +98,23 @@ public:
     // Called inside the platform frame but before any render pass.
     bool frame(gfx::Device& dev, double dt) {
         if (!gate_.blocksGameplayInput()) {
-            if (texture_.valid() && cleanupPending_) {
+            if ((texture_.valid()||previewTexture_.valid()) && cleanupPending_) {
                 cleanupPending_=false;
-                if (dev.waitForResourceIdle()) {dev.destroyTexture(texture_);texture_={};}
+                if (dev.waitForResourceIdle()) {
+                    if(texture_.valid())dev.destroyTexture(texture_);
+                    if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
+                    texture_={};previewTexture_={};
+                }
                 else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
             }
             return false;
         }
         ContextScope scope;
         if (!authority_.controllable() || !authority_.paused()) {
-            leave(); return false;
+            leave();
+            // Fail closed rather than route a refused close into gameplay.
+            if(gate_.blocksGameplayInput()) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
+            return false;
         }
         if (gate_.phase()==markup::PauseGate::Phase::AwaitFrame) {
             if (shot_) {
@@ -110,7 +146,14 @@ public:
                 }
             }
         }
-        if (!gate_.canDraw(epoch_,authority_.paused()) || !texture_.valid()) return false;
+        if (!gate_.canDraw(epoch_,authority_.paused()) || !texture_.valid()) {
+            // AwaitFrame has exactly one game submission. While its readback
+            // is pending, no ordinary game frame may run again.
+            if(shot_) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
+            return false;
+        }
+        if(refreshRequested_)return false;
+        pollRefresh(dev);
         if(opaqueReadback_&&opaqueReadback_->ready()) {
             if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
             opaqueReadback_.reset();
@@ -158,9 +201,10 @@ public:
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
         if (dev.waitIdle()) {
             if (texture_.valid()) dev.destroyTexture(texture_);
+            if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
             if (layerCreated_) layer_.shutdown();
         }
-        texture_={};initialized_=false;layerCreated_=false;
+        texture_={};previewTexture_={};refreshShot_.reset();initialized_=false;layerCreated_=false;
     }
 
 private:
@@ -207,7 +251,7 @@ private:
     };
     void enter() {
         // Do not compete for the single readback slot with screenshot harnesses.
-        if (texture_.valid()) {cleanupPending_=true;return;}
+        if (texture_.valid()||previewTexture_.valid()) {cleanupPending_=true;return;}
         if (std::getenv("AIVERSE_SCREENSHOT") ||
             std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
             !authority_.controllable()) return;
@@ -227,6 +271,11 @@ private:
     }
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
+        if((authority_.presentationFault&&authority_.presentationFault()) ||
+           (authority_.resumeAllowed&&!authority_.resumeAllowed())) {
+            status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
+            return;
+        }
         const auto action=gate_.leave(epoch_,authority_.paused());
         if (action==markup::PauseGate::Action::Resume) {
             if (!authority_.setPaused(false) || !gate_.resumeConfirmed(epoch_,authority_.paused())) {
@@ -240,6 +289,39 @@ private:
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();
+        refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
+    }
+    void pollRefresh(gfx::Device& dev) {
+        if(!refreshShot_)return;
+        markup::FrameKey ready;std::vector<std::uint8_t> pixels;bool done=false;
+        {
+            std::lock_guard lock(refreshShot_->mutex);
+            done=refreshShot_->done;ready=refreshShot_->frame;
+            if(done)pixels=std::move(refreshShot_->pixels);
+        }
+        if(!done) {
+            if(std::chrono::steady_clock::now()-refreshStarted_>std::chrono::seconds(5)){
+                refreshShot_.reset();status_="Refresh capture timed out; original retained.";
+            }
+            return;
+        }
+        refreshShot_.reset();
+        if(!ready.valid()||ready.epoch!=key_.epoch||ready.serial<=key_.serial||
+           ready.width!=key_.width||ready.height!=key_.height||!tick_||authority_.tick()!=tick_) {
+            status_="Refresh frame rejected; original retained.";return;
+        }
+        if(previewTexture_.valid()&&!dev.waitForResourceIdle()) {
+            status_="Preview texture retirement unavailable.";return;
+        }
+        for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+        gfx::TextureDesc d;
+        d.width=int(ready.width);d.height=int(ready.height);d.data=pixels.data();
+        d.label="MARKUP refreshed paused frame";
+        auto next=dev.createTexture(d);
+        if(!next.valid()) {status_="Refresh texture failed; original retained.";return;}
+        if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
+        previewTexture_=next;previewKey_=ready;showPreview_=true;
+        status_="Refreshed presentation at unchanged simulation tick.";
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
         auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
@@ -322,7 +404,7 @@ private:
             pixelOwnership_?"GPU opaque ownership: available (not final colour)":
             "GPU opaque ownership: unavailable; projected candidates only");
         const auto avail=ImGui::GetContentRegionAvail();
-        const float controls=platform::isTouchDevice()?260.f:205.f;
+        const float controls=platform::isTouchDevice()?325.f:265.f;
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
         const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
@@ -330,17 +412,27 @@ private:
         const ImVec2 origin(cursor.x+std::max(0.f,(avail.x-size.x)*.5f),cursor.y);
         ImGui::SetCursorScreenPos(origin);
         auto* dl=ImGui::GetWindowDrawList();
-        dl->AddImage(ImTextureID(texture_.id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
+        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
         ImGui::InvisibleButton("##markup-image",size);
         const auto mouse=ImGui::GetIO().MousePos;
         const auto p=markup::imagePoint({origin.x,origin.y,size.x,size.y},mouse.x,mouse.y);
-        if (ImGui::IsItemActivated() && p) session_.beginStroke(key_,tool_,*p);
+        if (!showPreview_&&ImGui::IsItemActivated() && p) session_.beginStroke(key_,tool_,*p);
         if (session_.activeStroke()) {
             if (p) session_.appendPoint(key_,*p);
             if (!ImGui::IsMouseDown(0)) session_.finishStroke(key_);
         }
-        for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
-        if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
+        if(!showPreview_) {
+            for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
+            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
+        }
+        if(ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()) {
+            if(authority_.canRefreshPresentation&&authority_.canRefreshPresentation())refreshRequested_=true;
+            else status_="Paused presentation refresh unavailable in this session.";
+        }
+        if(previewTexture_.valid()) {
+            ImGui::SameLine();if(ImGui::Button(showPreview_?"Show before":"Show after"))showPreview_=!showPreview_;
+        }
+        if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
         const auto toolButton=[&](const char* label,markup::Tool tool) {
             if (ImGui::RadioButton(label,tool_==tool)) tool_=tool;
             ImGui::SameLine();
@@ -396,7 +488,11 @@ private:
     std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
-    gfx::TextureHandle texture_;
+    gfx::TextureHandle texture_,previewTexture_;
+    markup::FrameKey previewKey_;
+    std::shared_ptr<Shot> refreshShot_;
+    std::chrono::steady_clock::time_point refreshStarted_;
+    bool refreshRequested_=false,showPreview_=false;
     render::ImGuiLayer layer_;
     bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true;
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
