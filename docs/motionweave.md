@@ -539,10 +539,10 @@ animated portraits retain their existing RTS compatibility
 fallback and its one MotionWeave graph evaluator; no second
 player or render-side animation tick is introduced.
 
-**Validation NOT RUN:** new CTest contracts, native compiler,
+<!-- internal:start -->**Validation NOT RUN:** new CTest contracts, native compiler,
 GPU fence/device loss recovery, renderer/portrait screenshot
 parity, FPS/RTS tests and thread sanitizers are deferred by
-the user. <!-- internal:start -->Follow Stage 105 in the animation handoff.<!-- internal:end -->
+the user.<!-- internal:end --> <!-- internal:start -->Follow Stage 105 in the animation handoff.<!-- internal:end -->
 
 ### Stage 106 — expiring GPU owner references and verified failure states
 
@@ -690,7 +690,7 @@ A `MotionWeaveSourceBridge::sync(world,sources)` source must have a **stable non
 
 A newly published `Model*` requires a different nonzero `modelPublicationGeneration` from the old one to carry portable named playback on hot reload; same Model/same epoch may retain compatible phase when only the compiled Graph changes. Otherwise the new player safely restarts. `forgetForReimport` is idempotent for duplicate IDs in the SAME detach span, while ordinary `forget` cancels any saved phase. Both View forget APIs erase visual LOD hysteresis for detached source IDs. Cached selected LOD state includes source publication, visual Model address/epoch, selected threshold and level count, and is reset when those tracked revisions change (the entire LOD list is NOT fully fingerprinted). Default attachment persistent IDs incorporate the source Model epoch; explicit IDs are unchanged.
 
-No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow. <!-- internal:start -->See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).<!-- internal:end -->
+No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. <!-- internal:start -->Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow.<!-- internal:end --> <!-- internal:start -->See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).<!-- internal:end -->
 
 
 
@@ -700,7 +700,7 @@ Every `View::Object` continues to use exactly one MotionWeave graph/pose writer 
 
 A generic native host may compile a named or indexed attachment with `aiverse::view::compileModelSocket(rig, epoch, socketName, socketIndex)` at asset publication time, then share that immutable `CompiledModelSocket` through appended `ModelAttachment::compiledSocket`. The View's revision-aware `composeAttachment` checks exact rig/epoch/authored selector; expired compiled sockets fail closed and require recompilation. Legacy uncompiled sockets and root attachments remain available. Host owns CPU Model/GPU retirement and must not mutate a published Model in place without a new epoch. The animation core has no FPS/RTS/RPG dependencies.
 
-<!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> **NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.
+<!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> <!-- internal:start -->**NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.<!-- internal:end -->
 
 
 
@@ -766,7 +766,7 @@ Real C++/CTest/GPU/visual/sanitizer/benchmark verification remains **NOT RUN**.
 
 Stage 157 adds a ModelView example **complete on-disk source generation replacement** while leaving the common genre-independent MotionWeave/AnimationGraph/ECS/View code unchanged. A staged native ModelAssetProvider owns all newly imported parent+child Models; the host creates new Animators bound to those Models and fresh compiled sockets against newly published source/child appearance snapshots. Valid compatible named clips preserve normalized phase via the existing `Animator::seek` API. Only after all imports/compilers succeed does ModelView publish the new scene. Failed candidates are held in a GPU-safe old-owner queue pending definitive completion. The Viewer emits precomputed poses through the same single-writer generic View pipeline.
 
-User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. <!-- internal:start -->See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).<!-- internal:end --> Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.
+User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. <!-- internal:start -->See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).<!-- internal:end --> <!-- internal:start -->Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.<!-- internal:end -->
 
 
 

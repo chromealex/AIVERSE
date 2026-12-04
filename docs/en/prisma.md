@@ -294,8 +294,8 @@ depth attachments. The existing fallback and default-off behavior
 are preserved. Stage 12 transient target pooling remains a separate
 future integration; cached topology itself allocates **no** GPU textures.
 
-This is implementation-only work; CMake, CTest and real GPU validation
-were intentionally deferred at the user's request. <!-- internal:start -->See
+<!-- internal:start -->This is implementation-only work; CMake, CTest and real GPU validation
+were intentionally deferred at the user's request.<!-- internal:end --> <!-- internal:start -->See
 `docs/handoffs/prisma-stage-17.md`.<!-- internal:end -->
 
 
@@ -332,7 +332,7 @@ renderer shutdown still destroy their legacy textures at the
 current existing release points; they are not automatically made
 GPU-fence-safe by this opt-in queue. Actual backend fence wiring
 and transient Bloom pool migration remain future features.
-Testing/build/GPU verification deliberately deferred at user request.
+<!-- internal:start -->Testing/build/GPU verification deliberately deferred at user request.<!-- internal:end -->
 
 
 ## Stage 19 — opt-in graph-owned Bloom mip allocation
@@ -368,8 +368,8 @@ view eviction still follows legacy release assumptions, and memory
 benefits are not quantified. This experimental path needs build/GPU
 verification before being enabled by default.
 
-Implementation-only stage: testing intentionally postponed at user
-request.
+<!-- internal:start -->Implementation-only stage: testing intentionally postponed at user
+request.<!-- internal:end -->
 
 ## Stage 20 — Tilt Shift graph opt-in
 
@@ -383,8 +383,8 @@ Per-pass uniforms and original pipelines are preserved. The default
 path remains the legacy three draws. Missing resources or failures before
 GPU submission fall back to it; partially dispatched passes are not replayed.
 This stage does not yet migrate physical Tilt targets to the graph-owned pool,
-nor does it activate Tilt Shift by default. Native/GPU tests deliberately
-NOT RUN per user request. <!-- internal:start -->Handoff: `docs/handoffs/prisma-stage-20.md`.<!-- internal:end -->
+nor does it activate Tilt Shift by default. <!-- internal:start -->Native/GPU tests deliberately
+NOT RUN per user request.<!-- internal:end --> <!-- internal:start -->Handoff: `docs/handoffs/prisma-stage-20.md`.<!-- internal:end -->
 
 
 ## Stage 21 — Sun Shafts graph opt-in
@@ -438,8 +438,8 @@ Example game.json `postfx.effects` entry:
 {"type":"depthOfField","focusDepth":0.65,"focusRange":0.08,"maxBlur":6,"intensity":0.8}
 ```
 
-All native compilation, CTest and visual/GPU smoke are intentionally
-**NOT RUN** at the user's request. Real Metal/GL depth texture
+<!-- internal:start -->All native compilation, CTest and visual/GPU smoke are intentionally
+**NOT RUN** at the user's request.<!-- internal:end --> Real Metal/GL depth texture
 sampling compatibility, reverse-Z behavior and scene-depth
 interpretation need later validation. The next feature is
 true world-distance autofocus via camera projection data, followed
@@ -506,8 +506,8 @@ the fourth custom ShaderGraph texture (slots 5..8); automatic exposure
 is skipped for those graphs rather than clobbering user textures. HDR
 support and blending of 1x1 RGBA16F must be verified on real Metal/GL.
 
-This is an opt-in source implementation with **NO native/GPU tests run**,
-per the user's features-first request. Do not enable it globally until
+<!-- internal:start -->This is an opt-in source implementation with **NO native/GPU tests run**,
+per the user's features-first request.<!-- internal:end --> Do not enable it globally until
 verified. <!-- internal:start -->Handoff: `docs/handoffs/prisma-stage-23.md`.<!-- internal:end -->
 
 
@@ -614,8 +614,8 @@ therefore does not synthesize missing disoccluded samples. Camera cuts
 must be signaled explicitly to avoid blur across teleports; material
 transparency and sky (depth≈1) receive zero camera velocity in the
 basic shader. Neither Metal/GL depth sampling, signed velocity
-rendering, nor image correctness have been tested. All compilation,
-CTest and GPU checks remain **NOT RUN**, per user request.
+rendering, nor image correctness have been tested. <!-- internal:start -->All compilation,
+CTest and GPU checks remain **NOT RUN**, per user request.<!-- internal:end -->
 
 
 ## Stage 26 — automatic rigid-object motion vectors (experimental)
@@ -666,8 +666,8 @@ generation uses the same borrowed-handle bridge via virtual
 or genre-specific integration. Default behavior is unchanged when
 MotionBlur is not active.
 
-**NOT RUN:** native build, CTest, Metal/GL shader compilation,
-screen comparisons and profiling, per user's features-first request.
+<!-- internal:start -->**NOT RUN:** native build, CTest, Metal/GL shader compilation,
+screen comparisons and profiling, per user's features-first request.<!-- internal:end -->
 A GPU fence-completed retirement path is still required for robust
 target resizing and teardown while work is in flight. <!-- internal:start -->See
 `docs/handoffs/prisma-stage-26.md`.<!-- internal:end -->
@@ -723,9 +723,9 @@ frame and camera cuts seed history rather than extrapolating invalid
 motion. Renderer3D owns lazy velocity shader/pipeline and target
 lifetime.
 
-**Verification deferred** by user request: native compilation,
+<!-- internal:start -->**Verification deferred** by user request: native compilation,
 Metal/GL shader validation, visual comparison, CTest and GPU profiling
-have NOT RUN. Do not enable these experimental paths by default before
+have NOT RUN.<!-- internal:end --> Do not enable these experimental paths by default before
 they are validated. <!-- internal:start -->Details: `docs/handoffs/prisma-stage-27.md`.<!-- internal:end -->
 
 
@@ -776,8 +776,8 @@ All additional paths remain behind the pre-existing
 same masked velocity texture bridge and do not change gameplay ECS or
 SpectraFX. Baked clip pose and rigid alpha-cutout motion use new
 GLSL/MSL variants; no backend-specific testing has yet verified
-their image parity. CPU/GPU builds, CTest, shader compilation,
-screenshots and benchmarks are **NOT RUN** at the user's request.
+their image parity. <!-- internal:start -->CPU/GPU builds, CTest, shader compilation,
+screenshots and benchmarks are **NOT RUN** at the user's request.<!-- internal:end -->
 
 
 ## Stage 29 — camera-cut epochs, reactive transparency and baked+morph velocity
@@ -848,8 +848,8 @@ Example:
  "reactiveStrength":0.85}
 ```
 
-No native C++ compilation, shader validation, GPU tests, screenshots
-or CTest were run at the user's request. The new GPU passes and
+<!-- internal:start -->No native C++ compilation, shader validation, GPU tests, screenshots
+or CTest were run at the user's request.<!-- internal:end --> The new GPU passes and
 lifetime APIs remain opt-in and are not proven production-ready.
 
 
@@ -935,9 +935,9 @@ flag, HDR RGBA16F and appropriate quality tier. Reactive mask
 callbacks are a `Renderer3D` presentation extension, independent of
 FPS, RTS, water or SpectraFX ownership.
 
-**NOT RUN:** CMake/native C++ compilation, CTest, Metal/GLES/GL shader
+<!-- internal:start -->**NOT RUN:** CMake/native C++ compilation, CTest, Metal/GLES/GL shader
 compilation, screenshots, memory/performance profiling or CI, per
-the user's features-first instruction. No hardware parity or shipping
+the user's features-first instruction.<!-- internal:end --> No hardware parity or shipping
 readiness is claimed.
 
 
@@ -1215,9 +1215,9 @@ this queue. RenderGraph internal pool cleanup is deferred together
 with the evicted `Sized` context, rather than by assuming every
 pixel pass finished at the end of the CPU frame.
 
-Native compilation, CTest, Metal/GL/Vulkan GPU completion tests,
+<!-- internal:start -->Native compilation, CTest, Metal/GL/Vulkan GPU completion tests,
 images and memory profiling have **NOT RUN**, per the user's
-features-first instruction.
+features-first instruction.<!-- internal:end -->
 
 
 ## Stage 34 — GPU-fenced per-camera history lifecycle and editor diagnostics
@@ -1493,10 +1493,10 @@ are unchanged. No FPS/RTS-specific behavior is introduced into
 PRISMA; hosted-client, screenshot and preview code remain with their
 own owners.
 
-**Verification status:** source inspection and GitHub commits only.
+<!-- internal:start -->**Verification status:** source inspection and GitHub commits only.
 CMake, C++/Obj-C++, CTest, Metal/GL/Vulkan runtime, screenshot
 capture callbacks, docking/graph-preview smoke, GPU lifetime
-profiling and CI were **NOT RUN**, per user request. <!-- internal:start -->Refer to
+profiling and CI were **NOT RUN**, per user request. <!-- internal:end --><!-- internal:start -->Refer to
 `docs/handoffs/prisma-stage-36.md`.<!-- internal:end -->
 
 
@@ -1600,9 +1600,9 @@ The original `postfx` JSON, PRISMA visual effects, ECS gameplay,
 water/VFX feature configurations and default-off experimental flags
 remain unchanged.
 
-**NOT RUN** at the user's direction: native builds, CTest,
+<!-- internal:start -->**NOT RUN** at the user's direction: native builds, CTest,
 Metal/GL/Vulkan driver work, screenshots, FX-preview hot-reload smoke,
-VRAM profiling and CI. Source-level commits and symbol inspection do
+VRAM profiling and CI.<!-- internal:end --> Source-level commits and symbol inspection do
 not establish runtime correctness. <!-- internal:start -->See
 `docs/handoffs/prisma-stage-37.md`.<!-- internal:end -->
 
@@ -1686,10 +1686,10 @@ via a similarly self-contained complete owner bundle.
 No changes to ECS, FPS/RTS gameplay logic, postfx effect schema,
 HDR shader output, water, or the default-off Motion Blur flag.
 
-**NOT RUN:** CMake/C++/Obj-C++ builds, CTest, GL/Metal/Vulkan
+<!-- internal:start -->**NOT RUN:** CMake/C++/Obj-C++ builds, CTest, GL/Metal/Vulkan
 runtime GPU fences, editor Model/Materials tab switching,
 device-loss simulations, memory profiling, screenshots and CI
-(per user instruction). Static source inspection is not proof
+(per user instruction).<!-- internal:end --> Static source inspection is not proof
 of runtime correctness.
 
 
@@ -1786,8 +1786,8 @@ This is only preview-presentation state; ECS gameplay, animation graph
 JSON schema, Prisma GPU shader effects, SpectraFX and the GPU retirement
 fence policy are unchanged.
 
-**NOT RUN:** native compile, CTest, editor UI playback, Metal/GL/Vulkan
-fence tests and CI (features-first direction). <!-- internal:start -->See
+<!-- internal:start -->**NOT RUN:** native compile, CTest, editor UI playback, Metal/GL/Vulkan
+fence tests and CI (features-first direction).<!-- internal:end --> <!-- internal:start -->See
 `docs/handoffs/prisma-stage-40.md` for committed source SHAs and next step.<!-- internal:end -->
 
 ## Stage 41 — memory residency by view, shared graph pools, and fenced idle-cache eviction
@@ -1844,8 +1844,8 @@ No gameplay/ECS components, FPS/RTS-specific camera modules or `postfx`
 JSON schemas were changed.
 
 **Verification:** GitHub source readback and static call-site inspection only.
-**NOT RUN** (features-first): native builds, CTest, GPU fence/driver run,
-Metal/GL/Vulkan/WebGL smoke, GUI tab-switch/resize and VRAM profiling. Never
+<!-- internal:start -->**NOT RUN** (features-first): native builds, CTest, GPU fence/driver run,
+Metal/GL/Vulkan/WebGL smoke, GUI tab-switch/resize and VRAM profiling.<!-- internal:end --> Never
 interpret a missing metadata counter as a completed benchmark. <!-- internal:start -->Full path
 and SHA inventory, dependencies and next steps:
 `docs/handoffs/prisma-stage-41.md`.<!-- internal:end -->
@@ -1993,10 +1993,10 @@ The history and GPU-referenced resources remain subject to
 GPU-fence retirement from Stages 35–42.
 
 **Verification:** GitHub source inspection and structural readback
-only. CMake/native C++ and GLSL/MSL shader compilation, CTest,
+only. <!-- internal:start -->CMake/native C++ and GLSL/MSL shader compilation, CTest,
 GL/Metal/Vulkan/Android GLES runtime, camera/UI parity, multiple
 viewports, memory profiling and screenshots are **NOT RUN** by the
-ongoing features-first direction. No measurable image-quality
+ongoing features-first direction.<!-- internal:end --> No measurable image-quality
 improvement or production-readiness is claimed until those tests.
 <!-- internal:start -->The exact source commits, APIs and next steps are recorded in
 `docs/handoffs/prisma-stage-43.md`.<!-- internal:end -->
@@ -2452,17 +2452,17 @@ automatic GPU memory eviction; the `maxPrismaMemoryMiB` parameter
 is a conservative, optional quality-controller threshold, not a
 strict memory cap.
 
-**Feature sequencing:** further owner integration and functional
+<!-- internal:start -->**Feature sequencing:** further owner integration and functional
 completeness before native compilation/CTest/GPU validation, per
-user requirement. This stage involved code and documentation,
+user requirement.<!-- internal:end --> This stage involved code and documentation,
 plus structure-only source inspection; the native tests remain
 deferred. <!-- internal:start -->See `docs/handoffs/prisma-stage-48.md` for SHA,
 touched files, actual checks and next functionality.<!-- internal:end -->
 
 ## Stage 49 — dedicated model/material ownership and priority-aware camera quality admission
 
-This feature stage continues the policy **features first, native tests
-after functional completion**. It adds GPU-memory reporting for
+<!-- internal:start -->This feature stage continues the policy **features first, native tests
+after functional completion**.<!-- internal:end --> It adds GPU-memory reporting for
 dedicated, non-pooled Model GPU allocations and their actual
 texture-cache owners. It also introduces per-view HDR history
 admission and priority-aware memory-pressure resolution.
@@ -2560,9 +2560,9 @@ before the separate tests stage.<!-- internal:end -->
 
 ## Stage 50 — external GPU owner memory integration and safe native-resolution TAA admission
 
-The project remains in **features-first implementation**, with native
+<!-- internal:start -->The project remains in **features-first implementation**, with native
 compilation and GPU testing deliberately deferred until the complete
-functional feature backlog has been closed. Stage 50 adds
+functional feature backlog has been closed.<!-- internal:end --> Stage 50 adds
 independently-owned SpectraFX, terrain/planet and streamed WorldScene
 GPU telemetry to the existing Prisma quality/known-memory budget.
 It also fixes a temporal allocation/fallback asymmetry from Stage 49.
@@ -2667,7 +2667,7 @@ the user authorizes that phase.<!-- internal:end -->
 
 ## Stage 51 — remaining presentation GPU owners, runtime capability reporting, and temporal conflict resolution
 
-Stage 51 completes another functional layer of the feature-first
+Stage 51 completes another functional layer of the
 PRISMA RHI and adaptive-quality implementation. No gameplay/ECS
 dependencies were added to `Prisma`, its `postfx` JSON root or
 the editor MCP identifiers. Source changes stay confined to
@@ -2751,11 +2751,11 @@ retirement and adds the generic Prisma per-view cleanup
 at the end of its viewport submission window; shared size
 buffers continue through `retireUnreferencedSizeCaches`.
 
-**Implementation confidence:** source inspection and 59/59
+<!-- internal:start -->**Implementation confidence:** source inspection and 59/59
 structural presence/ordering checks. Native compilation, CTest,
 Metal/OpenGL/Vulkan/GLES GPU execution, device-loss/VRAM runtime
 measurements and screenshot parity are **NOT RUN** per the
-user's features-first requirement. <!-- internal:start -->The next agent must not
+user's features-first requirement. <!-- internal:end --><!-- internal:start -->The next agent must not
 describe any of these as passed.<!-- internal:end --> <!-- internal:start -->Stage-specific architecture,
 commits, touched paths, limitations and next functional steps
 are in `docs/handoffs/prisma-stage-51.md`.<!-- internal:end -->

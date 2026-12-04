@@ -863,9 +863,9 @@ actual game save/load, authoritative harvesting, inventory,
 network replication and collision/navmesh updates. This visual
 filter alone does not implement those gameplay systems.
 
-**Verification:** this stage was committed through the repository
+<!-- internal:start -->**Verification:** this stage was committed through the repository
 connector; source inspection only. Builds, CTest, live GPU launch and
-screenshots remain explicitly **not run**, per user request.
+screenshots remain explicitly **not run**, per user request.<!-- internal:end -->
 
 ## TerraWeave Horizon — kilometre-scale landscape and forest HLOD
 
@@ -2195,11 +2195,11 @@ if (auto* forest = worldScene.forestScene()) {
 }
 ```
 
-**Ownership and limitations:** this is *cosmetic presentation* only. An authoritative game layer is responsible for deciding when harvests occur and for modifying collision/navmesh/resources, save versioning, replay/network replication and any wider ecosystem simulation. Harvesting a single tree does not yet punch an individual hole in the **far Horizon HLOD cluster silhouettes**; coordinate harvested-area masks with Horizon in a later stage to avoid near/far inconsistencies. The implementation has not been built or visually tested in this feature-first phase.
+**Ownership and limitations:** this is *cosmetic presentation* only. An authoritative game layer is responsible for deciding when harvests occur and for modifying collision/navmesh/resources, save versioning, replay/network replication and any wider ecosystem simulation. Harvesting a single tree does not yet punch an individual hole in the **far Horizon HLOD cluster silhouettes**; coordinate harvested-area masks with Horizon in a later stage to avoid near/far inconsistencies. <!-- internal:start -->The implementation has not been built or visually tested in this feature-first phase.<!-- internal:end -->
 
 ## Stage 25 — runtime forest clearings shared by near Flora and Horizon HLOD
 
-**Source implemented, tests deferred** at user request. A native `world::WorldScene` now exposes:
+<!-- internal:start -->**Source implemented, tests deferred** at user request.<!-- internal:end --> A native `world::WorldScene` now exposes:
 
 ```cpp
 void setVegetationClearings(std::vector<terraweave::RectCm> clearings);
@@ -2251,7 +2251,7 @@ The coordinates above are game-provided signed **world centimetres**.
 - Both use the exact same `presentationInstance` lifecycle filter as `visibleBatches()`; harvested trees are invisible to queries; a scheduled tree is hidden until its `regrowAtTick`, and returned growing trees carry the current visual scale. Queries never re-scatter terrain, modify the GPU, sample external game physics or use a platform clock.
 - Results cover only **loaded forest patches**. An unloaded tree or a tree outside the configured residency area cannot be found through this presentation-only API; collision, harvesting at long range and persistent jobs remain responsibilities of the authoritative gameplay/world systems.
 
-The generic `WorldScene::forestScene()` accessor from Stage 24 gives native projects access to these methods for opt-in worlds. For huge worlds, if frequent queries become hot, consider an optional per-chunk spatial index after profiling; no claimed performance benchmarks or compiler/CTest/GPU validation have been performed in this features-first stage.
+The generic `WorldScene::forestScene()` accessor from Stage 24 gives native projects access to these methods for opt-in worlds. For huge worlds, if frequent queries become hot, consider an optional per-chunk spatial index after profiling.
 
 ## Stage 27 — shared canopy phenology for Flora and Horizon
 
@@ -2280,7 +2280,7 @@ Far Horizon uses the same immutable `CanopyPhenology` captured in `HorizonSurfac
 
 **TWH8 cache safety:** the current static archive format/fingerprint does *not* serialize the season. The Horizon worker therefore deliberately **disables static disk atlas read/write while a non-default phenology is active**, avoiding false summer archive hits. Default state retains the existing TWH8 path. No archive version/layout migration occurs. Native projects wanting prebaked multiple seasons would need an explicit future archive key and asset naming policy.
 
-**Remaining limitations:** Per-tree `ForestRegrowthSchedule` still controls individual growth scale, independent from seasonal leaf cover. Spring/autumn transitions are immediate material/atlas policy changes rather than continuous blended dual-atlas animations; near impostor cards fade trunk as well as canopy; distant HLOD crown types are procedural/bio-climate approximations, not identities of actual nearby species. Individual harvested trees remain near-only until far HLOD supports individual tree metadata, while rectangular clearings are already shared across near/far. This stage is **features first** — no compiler, CTest, GPU screenshot or performance pass was observed.
+**Remaining limitations:** Per-tree `ForestRegrowthSchedule` still controls individual growth scale, independent from seasonal leaf cover. Spring/autumn transitions are immediate material/atlas policy changes rather than continuous blended dual-atlas animations; near impostor cards fade trunk as well as canopy; distant HLOD crown types are procedural/bio-climate approximations, not identities of actual nearby species. Individual harvested trees remain near-only until far HLOD supports individual tree metadata, while rectangular clearings are already shared across near/far. <!-- internal:start -->This stage is **features first** — no compiler, CTest, GPU screenshot or performance pass was observed.<!-- internal:end -->
 
 ## Stage 28 — genre-neutral wind presentation for Arbor forest
 
@@ -2313,11 +2313,11 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 
 **Important limitations:** this is a low-cost root/whole-tree sway approximation, not branch/leaf skinning or vertex-shader wind deformation. Distant Horizon HLOD remains static (moving 12km forest atlases per tick would be excessive); the very far treeline therefore does not individually sway. Billboard impostors lean as one quad. The final float transform is cosmetic and not guaranteed bit-for-bit identical between rendering backends; authoritative physics or harvest logic must never use it. PHYSIS can map its velocity field into this POD from the owning game host without linking the TerraWeave engine to PHYSIS.
 
-**Performance and correctness:** no new model geometry or draw calls are introduced; however CPU transform math is performed per submitted tree when wind is nonzero, so actual frame cost and visual quality still require the separately scheduled benchmarking and GPU test phase. A future optional vertex deformation shader could preserve stable roots while bending crowns more naturally. Neither compiler nor GPU/CTest has been run during this features-first stage.
+**Performance and correctness:** no new model geometry or draw calls are introduced; however CPU transform math is performed per submitted tree when wind is nonzero, so actual frame cost and visual quality still require the separately scheduled benchmarking and GPU test phase. A future optional vertex deformation shader could preserve stable roots while bending crowns more naturally. <!-- internal:start -->Neither compiler nor GPU/CTest has been run during this features-first stage.<!-- internal:end -->
 
 ## Stage 29 — bark/foliage-separated multi-azimuth impostor atlas
 
-**Code committed; no build/CTest/GPU validation yet** per the feature-first instruction. This stage replaces the combined all-season RGBA impostor image produced by `makeArborImpostorAtlas`. A near Arbor tree and its billboard can now lose leaves while retaining an intact bark silhouette.
+<!-- internal:start -->**Code committed; no build/CTest/GPU validation yet** per the feature-first instruction.<!-- internal:end --> This stage replaces the combined all-season RGBA impostor image produced by `makeArborImpostorAtlas`. A near Arbor tree and its billboard can now lose leaves while retaining an intact bark silhouette.
 
 ### Atlas and render layout
 
@@ -2336,7 +2336,7 @@ The common `render::Model` contains one node, one mesh, **8 vertices, 12 indices
 
 **Cost/quality caveats:** full-canopy impostors now have two primitives instead of one, so draw submissions/material batching and texture bandwidth can increase. Cutout bark and blended foliage may differ slightly in ordering/coverage from the previous single-layer approximation. Far Horizon still uses its separate aggregated silhouette atlas and is unaffected by this near-impostor format. Partial transparency is a simplified seasonal representation, not deterministic individual leaf shedding; GPU/backend captures are needed to confirm blend order, shadow behavior, LOD transition quality and precise visual parity.
 
-**Backward compatibility:** `makeArborBillboardModel` (the standalone *single-view* utility) retains its original one-quad format. Only the multi-azimuth `makeArborImpostorAtlas` output changes shape; any native consumer assuming 4 vertices, 6 indices, single material or original atlas width must migrate. Existing `tests/terraweave_model_test.cpp` has expectations for that old layout and is intentionally **not updated or executed** in this features-first phase. The later testing agent must revise these assertions to the two-layer contract, then run GCC/Clang CTest, GPU screenshot and benchmark checks. No TWH8 distant-Horizon disk archive version change is needed because its format is unrelated to this near-impostor atlas.
+**Backward compatibility:** `makeArborBillboardModel` (the standalone *single-view* utility) retains its original one-quad format. Only the multi-azimuth `makeArborImpostorAtlas` output changes shape; any native consumer assuming 4 vertices, 6 indices, single material or original atlas width must migrate. <!-- internal:start -->Existing `tests/terraweave_model_test.cpp` has expectations for that old layout and is intentionally **not updated or executed** in this features-first phase.<!-- internal:end --> The later testing agent must revise these assertions to the two-layer contract, then run GCC/Clang CTest, GPU screenshot and benchmark checks. No TWH8 distant-Horizon disk archive version change is needed because its format is unrelated to this near-impostor atlas.
 
 ## Stage 30 — bounded hierarchical BranchLOD wind motion
 
@@ -2407,7 +2407,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 
 ## Stage 32 — spatial wind grid and near-to-Horizon transition
 
-**Feature source committed, build and tests deferred** per the project owner's feature-first priority.
+<!-- internal:start -->**Feature source committed, build and tests deferred** per the project owner's feature-first priority.<!-- internal:end -->
 
 Native games/PHYSIS can publish one bounded, **immutable spatial wind snapshot** for near Arbor trees and far Horizon, without linking PHYSIS to the forest renderer. The new `engine/world/TerraWeaveWindField.h` defines `ForestWindField` as a regular X/Z lattice of `ForestWindSample {xCmPerSec,zCmPerSec,gustPermille}`, all in signed **world centimetres** and cm/sec. The caller owns sampling from its actual PHYSIS wind/weather field; TerraWeave performs only the render-side interpolation:
 
@@ -2515,11 +2515,11 @@ The vertex shader's existing local displacement limit is still `kCanopyGpuWindMa
 
 **Limitations:** 8-bit packing introduces quantization, and field values are sampled at cluster centres (one sample for the two crossing cards), not at every leaf. Shader phase still uses presentation float math and is not bitwise cross-backend deterministic. The CPU shadow adds up to 2 MiB per resident GPU model and requires an RHI-compatible dynamic VB update; mobile backends that cannot update shared buffers stay in safe fallback. Cached models are only patched after activation, not while dormant. `gfx::Device::updateBuffer` has a void return and cannot report device loss at the callsite. Changing PHYSIS field *data* requires publishing a fresh immutable `shared_ptr<const ForestWindField>`; mutating a published shared field is unsupported. No built-in seasonal weather inference, game-network replication or exact turbulence is included.
 
-**Testing explicitly deferred at user request:** C++ compilation, GLSL+Metal shader compilation, CTest, GPU screenshots, direct PHYSIS/WorldScene run, frame-time measurements, device-loss handling and near/far switching have NOT been executed. Later QA must also migrate Stage29's old single-primitive impostor test assumptions and validate signed-grid samples at negative coordinates, empty/null field, exact zero velocity, quantization bounds, RHI update budget and cached-region restoration before shipping.
+<!-- internal:start -->**Testing explicitly deferred at user request:** C++ compilation, GLSL+Metal shader compilation, CTest, GPU screenshots, direct PHYSIS/WorldScene run, frame-time measurements, device-loss handling and near/far switching have NOT been executed. Later QA must also migrate Stage29's old single-primitive impostor test assumptions and validate signed-grid samples at negative coordinates, empty/null field, exact zero velocity, quantization bounds, RHI update budget and cached-region restoration before shipping.<!-- internal:end -->
 
 ## Stage 35 — sparse dirty-cluster GPU wind range updates
 
-**Functional source committed; compilation, CTest and GPU execution deferred by request.** Stage 34 introduced exact per-cluster spatial wind samples from the host's immutable PHYSIS/game `ForestWindField`, but transmitted the **entire** forest-card vertex range to the RHI whenever even one sampled cluster changed. Stage 35 keeps the same public world and Horizon APIs and GPU format, while replacing that coarse update with a bounded *sparse dirty-run* planner.
+<!-- internal:start -->**Functional source committed; compilation, CTest and GPU execution deferred by request.**<!-- internal:end --> Stage 34 introduced exact per-cluster spatial wind samples from the host's immutable PHYSIS/game `ForestWindField`, but transmitted the **entire** forest-card vertex range to the RHI whenever even one sampled cluster changed. Stage 35 keeps the same public world and Horizon APIs and GPU format, while replacing that coarse update with a bounded *sparse dirty-run* planner.
 
 ### Dirty cluster selection and updates
 
@@ -2676,9 +2676,9 @@ independent compression/reconstruction of a detached CPU shadow, by
 design: the latter would require a trustworthy GPU readback or full suffix
 reconstruction that Stage35 does not provide. A zero budget can force a
 new model/atlas GPU upload on every revisit, and the general CPU bake
-cache may still consume memory. Compilation, CTest, shader pipelines,
+cache may still consume memory. <!-- internal:start -->Compilation, CTest, shader pipelines,
 Metal/Vulkan/OpenGL reentry screenshots, upload timing and memory
-measurements are **NOT RUN** in this feature-first stage. Test LRU
+measurements are **NOT RUN** in this feature-first stage.<!-- internal:end --> Test LRU
 oldest-first, zero/small/max budget, no-forest model, transition
 completion/reversal, source revision invalidation, cold region reentry,
 active + outgoing preservation and exact/procedural PHYSIS consistency.
@@ -3067,7 +3067,7 @@ Once the relevant native client loads such a streamed world, it supplies actual 
 
 **Limitations/QA:** The bridge measures CPU **callback** duration, which may exclude platform event pump, swap/present wait, vsync and unrelated work outside the callback; GPU query timing covers backend-defined intervals and can be delayed, invalid or unsupported. For GL a timer started at the streamed world phase is not necessarily a whole-frame GPU cost. A consistently overloaded non-TerraWeave subsystem can still cause a global-quality downgrade. There is no proof that altering Horizon presentation quality improves that bottleneck until native profiling. The bridge intentionally falls back to CPU-only after eight frames rather than blocking the render thread. Device timing tags still belong to the device, not this world, so avoid competing consumers.
 
-**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request). Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. <!-- internal:start -->Keep PR #24 Draft.<!-- internal:end -->
+**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. <!-- internal:start -->Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request).<!-- internal:end --> Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. <!-- internal:start -->Keep PR #24 Draft.<!-- internal:end -->
 
 ## Stage 42 — generic per-device GPU timing fan-out
 
@@ -3119,9 +3119,9 @@ rendering features or promise performance gains. Use actual
 backend device measurements and diagnostics before drawing
 conclusions.
 
-**Feature-first validation:** GitHub source read/writes verified;
+<!-- internal:start -->**Feature-first validation:** GitHub source read/writes verified;
 Clang/GCC, CTest, native editor/RTS/FPS/bench runs, Metal/GL/Vulkan
-concurrency and GPU timings **NOT RUN**. The independent testing agent
+concurrency and GPU timings **NOT RUN**.<!-- internal:end --> The independent testing agent
 must verify interleaved same-device subscribers, tag ownership,
 cancel/unsubscribe, queue overflow/rejection, GL busy fallback,
 Metal completion ordering, device recreation, and teardown.

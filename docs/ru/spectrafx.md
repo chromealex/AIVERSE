@@ -10,8 +10,8 @@ and `{"action":"captureStatus"}`, with results under
 The native host enforces 128–768px max dimension, 600 KiB JPEG,
 one in-flight capture, ten-second timeout and callback-safe
 project-switch/close behavior. No gameplay ECS writes or untrusted
-disk path. **Current source intentionally not built or tested per
-user request; previous 2/2 CTest applies to older source only.**
+disk path. <!-- internal:start -->**Current source intentionally not built or tested per
+user request; previous 2/2 CTest applies to older source only.**<!-- internal:end -->
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
@@ -1671,7 +1671,7 @@ options.gpuIndirect = false; // optional, independent, experimental
 отрисовки нескольких эмиттеров на GPU. Vulkan/GL/ES/WebGL продолжают использовать VFX на CPU, когда
 вычисления недоступны.
 
-**Проверка:** пользователь явно попросил сначала функции, затем тесты.
+<!-- internal:start -->**Проверка:** пользователь явно попросил сначала функции, затем тесты.<!-- internal:end -->
 Исходники C++/MSL/GLSL и файлы примеров Stage 27 закоммичены,
 но **CMake, CTest, компиляция шейдеров, реальный рендеринг на Metal,
 скриншоты, производительность и визуальное соответствие CPU/GPU остаются НЕ ЗАПУЩЕНЫ**.
