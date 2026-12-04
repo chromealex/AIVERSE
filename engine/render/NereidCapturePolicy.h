@@ -2,6 +2,7 @@
 // restore main-scene depth or use a sampled attachment as its own target.
 #pragma once
 #include "NereidWaveLodPolicy.h"
+#include <cstdint>
 
 namespace aiverse::render {
 inline constexpr std::array<NereidWaveLodApproval,0> kNereidCaptureApprovals{};

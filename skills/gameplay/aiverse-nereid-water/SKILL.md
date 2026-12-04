@@ -82,6 +82,19 @@ their own native visual and performance evidence. Diagnostic
 Current optical candidate and combined variant are not physically validated;
 see `docs/nereid/ocean-lod.md`.
 
+Opaque scene capture is not just a water texture: the current renderer
+restores the main scene from its full-resolution color and depth. Never
+downscale this authoritative capture or attach a texture while sampling it.
+First prefer an exact native same-format/same-size color+depth transfer
+where supported, and skip only guaranteed invisible water-only capture
+demand. Keep the fullscreen restore fallback, full-resolution shoreline
+depth, unknown bounds and all unrelated capture consumers. For any future
+reduced optical copy, preserve primary scene color/depth and measure the
+added pass/bandwidth; no blanket half-resolution depth. The capture candidate
+uses independent Auto/ForceOn/ForceOff acceptance through
+`AIVERSE_NEREID_CAPTURE_OPT=auto|1|0`. Real device acceptance is still
+pending. See `docs/nereid/ocean-lod.md`.
+
 **Implementation status:** the current GLES Low tiled-ring candidate in
 `engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
 still an experimental shader; `AIVERSE_NEREID_WAVE_LOD=1` forces it for A/B; its

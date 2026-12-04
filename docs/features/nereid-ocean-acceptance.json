@@ -54,7 +54,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback. Auto/ForceOn/ForceOff policy uses shared GPU tier and explicit device acceptance evidence; actual program fallback and view eligibility remain separate. Independent adaptive optical detail uses the same per-view footprint but separate and combined approval gates and fallback; preserves core optical computations and undistorted shoreline.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback. Auto/ForceOn/ForceOff policy uses shared GPU tier and explicit device acceptance evidence; actual program fallback and view eligibility remain separate. Independent adaptive optical detail uses the same per-view footprint but separate and combined approval gates and fallback; preserves core optical computations and undistorted shoreline. Independent capture policy adds full-resolution native GLES attachment transfer and conservative water-only capture demand rejection.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
@@ -73,34 +73,40 @@
         "engine/render/NereidRangeBatch.h",
         "tests/render/nereid_gles_parity.cpp",
         "tests/render/sun_shadow_slope_glsl_test.cpp",
-        "engine/render/NereidWaveLodPolicy.h"
+        "engine/render/NereidWaveLodPolicy.h",
+        "engine/render/NereidCapturePolicy.h",
+        "engine/render/Renderer3DTrace.cpp",
+        "engine/gfx/gl/GfxGL.cpp"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture. Automatic wave LOD selection is presentation-only, reuses the shared GPU classifier, and preserves existing quality gates. Wave and optics variants share one optional mobile program with independent and combined acceptance policies.",
+      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture. Automatic wave LOD selection is presentation-only, reuses the shared GPU classifier, and preserves existing quality gates. Wave and optics variants share one optional mobile program with independent and combined acceptance policies. Existing full-size scene capture remains the authoritative source; capture transfer and visibility gating are independent of wave/optics shader LOD.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
         "engine/render/Renderer3DTrace.cpp",
         "engine/render/ConservativeClipAabb.h",
         "engine/render/NereidRangeBounds.h",
         "engine/render/CameraModelSnapshot.h",
-        "engine/render/NereidWaveLodPolicy.h"
+        "engine/render/NereidWaveLodPolicy.h",
+        "engine/render/NereidCapturePolicy.h"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "Existing draw call sites keep default unknown bounds. Resident ring packets carry optional bounds and a native diagnostic toggle. No GPU uniform layout or serialized format change.",
+      "note": "Existing draw call sites keep default unknown bounds. Resident ring packets carry optional bounds and a native diagnostic toggle. No GPU uniform layout or serialized format change. Optional Device::copyColorDepth transfers distinct same-size, same-format single-sample attachments between passes, with a default false and full shader fallback.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
         "engine/render/NereidWaterRenderer.h",
         "engine/render/Renderer3D.h",
-        "engine/render/CameraModelSnapshot.h"
+        "engine/render/CameraModelSnapshot.h",
+        "engine/gfx/Gfx.h",
+        "engine/gfx/gl/GfxGL.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "Canonical NEREID skill records automatic wave/optics selection, independent and combined physical-device acceptance, diagnostic overrides and fallback.",
+      "note": "Canonical NEREID skill records automatic wave/optics/capture selection, separate device evidence, diagnostic-only controls and the mandatory full-size primary color/depth contract.",
       "evidence": [
         "skills/gameplay/aiverse-nereid-water/SKILL.md",
         "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
@@ -136,9 +142,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Plan full-resolution native color/depth copy for matching offscreen GLES attachments and separate conservative capture-demand rejection experiment. Do not downscale the opaque scene used to restore main color/depth. Native quality/performance acceptance pending.",
+      "note": "Full-resolution GLES copy and visibility-gated capture candidate implemented; no downsampling. Six isolated Mesa GLES transfer pairs preserve color/depth data, native final-scene parity and physical FPS pending.",
       "evidence": [
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md"
       ]
     },
     "platforms": {
