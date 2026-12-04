@@ -1,0 +1,67 @@
+// Compact per-frame analytic volume program for the shared HDR volume sampler.
+#pragma once
+#include "SpectraFunctionalVolume.h"
+#include <type_traits>
+namespace aiverse::spectra::functional {
+struct GpuPart {
+    render::float4 centerShape{}, radiusStrength{}, optical{}, emission{};
+    render::float4 motion{}, sheet0{}, sheet1{};
+    render::float4 flags{};
+};
+struct GpuMask {
+    render::float4 centerShape{}, radiusFeather{}, controls{};
+};
+static_assert(sizeof(GpuPart)==128 && sizeof(GpuMask)==48);
+static_assert(std::is_standard_layout_v<GpuPart> && std::is_standard_layout_v<GpuMask>);
+struct GpuProgram {
+    std::array<GpuPart,kMaxParts> parts{};
+    std::array<GpuMask,kMaxMasks> masks{};
+    uint32_t count=0,maskCount=0,globalMaskBits=0,detail=0;
+    float time=0,globalStrength=0;
+    float3 lo{},hi{};
+};
+// Resolve the common transform and temporal envelopes once, outside ray marching.
+// Empty parts are omitted; bit indices of masks remain stable for the frame.
+inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,GpuProgram& out){
+    if(!d.valid()||!volume::between(seconds,0,kMaxTime)||detail>3)return false;
+    GpuProgram p;
+    const float t=seconds*d.timeScale+d.timeOffset;
+    p.time=t;p.detail=detail;p.globalStrength=d.strength.at(t/d.envelopeDuration);
+    p.globalMaskBits=d.globalMaskBits;p.maskCount=uint32_t(d.maskCount);
+    const auto origin=d.origin+d.drift*t;
+    for(size_t i=0;i<d.maskCount;++i){
+        const auto& m=d.masks[i];
+        float age=t-m.start;
+        if(age>=0&&m.period>0)age=std::fmod(age,m.period);
+        const float strength=age>=0&&age<m.duration?m.strength.at(age/m.duration):0;
+        const auto center=origin+(m.center+m.drift*std::clamp(age,0.f,m.duration))*d.scale;
+        const auto r=m.radius*d.scale;
+        p.masks[i]={{center.x,center.y,center.z,float(m.shape)},{r.x,r.y,r.z,m.feather},
+                    {strength,m.invert?1.f:0.f,0,0}};
+    }
+    for(size_t i=0;i<d.count;++i){
+        const auto& f=d.parts[i];float age=0;
+        if(f.minDetail>detail||!f.age(t,age))continue;
+        const float u=age/f.duration, strength=f.strength.at(u)*p.globalStrength;
+        if(strength<=0)continue;
+        const auto center=origin+(f.center+f.drift*age+f.acceleration*(.5f*age*age))*d.scale;
+        const auto r=f.radius*(f.size.at(u)*d.scale);
+        const float expand=f.shape==PartShape::Sheet?3.f:1+f.bend+f.warp;
+        const float3 extent{r.x*expand,r.y,r.z*expand};
+        if(!volume::bounded(center,1e7f)||!volume::bounded(extent,1e7f)||
+           !volume::bounded(center-extent,1e7f)||!volume::bounded(center+extent,1e7f))return false;
+        if(p.count==0){p.lo=center-extent;p.hi=center+extent;}
+        else{p.lo=render::min3(p.lo,center-extent);p.hi=render::max3(p.hi,center+extent);}
+        auto& dst=p.parts[p.count++];
+        dst.centerShape={center.x,center.y,center.z,float(f.shape)};
+        dst.radiusStrength={r.x,r.y,r.z,strength};
+        dst.optical={f.density,f.temperature,f.thermalKelvin,f.thermalGain};
+        dst.emission={f.emission.x,f.emission.y,f.emission.z,f.cooling};
+        dst.motion={f.taper,f.bend,f.warp,f.edgePower};
+        dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
+        dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
+        dst.flags={float(f.maskBits&~d.globalMaskBits),0,0,0};
+    }
+    out=p;return true;
+}
+} // namespace aiverse::spectra::functional
