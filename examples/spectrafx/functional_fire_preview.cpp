@@ -12,8 +12,11 @@ int main(int argc,char** argv){
     const char* path=argc>3?argv[3]:"functional_fire.ppm";
     const int w=argc>4?std::atoi(argv[4]):256,h=w*5/4;
     if(w<32||w>1024||!std::isfinite(t)||!std::isfinite(yaw))return 2;
-    // Argument 7 selects the legacy sheet reference (0); default is IsoFront.
-    auto preset=(argc>7&&std::atoi(argv[7])==0)?examples::fire():examples::fireIso();
+    // Argument 7: sheets=0, IsoFront=1, network=2 (default).
+    const int mode=argc>7?std::atoi(argv[7]):2;
+    auto preset=mode==0?examples::fire():mode==1?examples::fireIso():examples::fireNetwork();
+    const int steps=argc>8?std::atoi(argv[8]):192;
+    if(steps<1||steps>256)return 2;
     // Optional optical A/B: zero reproduces previous scattering treatment.
     if(argc>6)preset.transport.sootAbsorption=std::atof(argv[6]);
     Field field;if(!field.compile(preset))return 3;
@@ -37,7 +40,7 @@ int main(int argc,char** argv){
         const float x=(px+.5f-w*.5f)/float(w)*1.95f,y=2.32f-(py+.5f)/float(h)*2.42f;
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         aiverse::spectra::volume::RayResult ray;
-        if(!field.march(eye,dir,0,2.2f,t,3,192,3.8f,ray,light)){++bad;continue;}
+        if(!field.march(eye,dir,0,2.2f,t,3,uint32_t(steps),3.8f,ray,light)){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
         const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);
         const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);
