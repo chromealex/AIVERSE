@@ -9,3 +9,9 @@ Next run the exact integrated Mac gate. Profile scene capture and water shading 
 ## 2026-12-04 • Registered acceptance evidence
 
 Head c27f2414f2206fe455b589dac12f4e9b7b7bb31c. The initial readiness check required an explicit roadmap link and dependency entry. Updated docs/agents/feature-policy.json, docs/devlog/systems.json and docs/features/nereid-ocean-acceptance.json. The earlier evidence became stale on these changes. Repeated the APK and map comparison, mesh CTest, seven native GPU checks and paired Studio captures on this head. Passed, 520 rows with zero land delta. See docs/evidence/nereid-ocean-final-20261204.{json,log.txt}. No runtime or content change. Next run compliance and the merged-tree Mac suite. Mobile performance remains open.
+
+## 2026-12-04 • GLES experiments, not for integration
+
+Head 27c61f315dd92f9b1c63bc86faf22ae8aa28d07a. Paths engine/render/{NereidFlowBinding.h,NereidWaveShaders.h,Renderer3D.cpp,Renderer3D.h,Shaders.h}, tests/ecs_nereid_renderer_contract_test.cpp, tests/render/sun_shadow_slope_glsl_test.cpp, docs/devlog/systems.json, docs/nereid/HANDOFF.md, docs/features/nereid-ocean-acceptance.json.
+
+40 GLSL results OK. Syntax check of renderer contract and isolated CPU routing test passed. On SM-A057F GLES the last windows of the production sea were 13.9–14.0 fps. Omitting unreachable trace code measured 14.6 fps in the last window. A separate no-current/no-ripple program added only about 0.1 fps. Constant subscripts on all six waves gave 15.3–15.4 fps over four warm windows. Initial shader compilation and loading stalls are excluded from these window figures. No change to assets or simulation. Images were reviewed at different timestamps, not an exact pixel match. Next remove the extra pipeline, rerun the same device workload and keep this separate from the acceptance branch.
