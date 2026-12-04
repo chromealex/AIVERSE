@@ -853,8 +853,8 @@
           "target": null,
           "title": "Проверка WebGL и сравнение с Vulkan и GLES",
           "titleEn": "WebGL validation and comparison with Vulkan and GLES",
-          "text": "Для сравнения с GLES и Vulkan осталось повторить тот же пролёт камеры в браузере на Galaxy A05s.",
-          "textEn": "The same camera flight still needs to run in a browser on the Galaxy A05s for comparison with GLES and Vulkan."
+          "text": "На Galaxy A05s сравниваем WebGL 2 с GLES и Vulkan на одной сцене замка с одинаковым ракурсом. Отдельно проверяем пролёт камеры.",
+          "textEn": "On Galaxy A05s, WebGL 2 is being compared with GLES and Vulkan at the same castle viewpoint. Camera motion is tested separately."
         },
         {
           "status": "done",

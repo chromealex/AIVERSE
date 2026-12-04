@@ -1,4 +1,5 @@
 #include "engine/render/ModelTextureCache.h"
+#include "engine/render/StrataFrameStats.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/FramePublicationEpoch.h"
 #include "engine/render/ModelImageUploadTransaction.h"
@@ -1095,6 +1096,12 @@ private:
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;
     uint64_t strataHudLastTris_ = 0;
+    render::strata::FrameStats strataFrames_;
+    void resetStrataDiagnostics() {
+        strataFrames_ = {};
+        strataHud_ = {};
+        strataHudLastTris_ = 0;
+    }
     double renderedTris_ = 0, renderedShadowTris_ = 0, renderedDraws_ = 0;
     std::vector<TypeLook> looks_;
     // Immutable per-type reveal policy; avoid string prefix checks on every draw.

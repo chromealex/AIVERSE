@@ -6,6 +6,7 @@
 #endif
 #include "engine/render/StrataPortableRender.h"
 #include "engine/render/StrataDebugView.h"
+#include "engine/render/StrataFrameStats.h"
 #include "engine/render/Geometry.h"
 
 #include <cassert>
@@ -292,7 +293,34 @@ static void testDepthSummary() {
     assert(bad.clusters == 0 && bad.meanCoarseness == 0.0);
 }
 
+static void testFrameWindows() {
+    using namespace std::chrono;
+    FrameStats a,b;
+    const auto t=FrameStats::Clock::time_point{};
+    assert(a.observe(t)==0 && b.observe(t+seconds(8))==0);
+    assert(a.observe(t+milliseconds(16))==16);
+    for(unsigned i=0;i<300;++i){
+        auto first=a.logFrame(t+milliseconds(i*16));
+        assert(i==299 ? first && *first==16 : !first);
+        auto other=b.logFrame(t+seconds(8)+milliseconds(i*10));
+        assert(i==299 ? other && *other==10 : !other);
+    }
+    for(unsigned i=1;i<=300;++i){
+        auto next=a.logFrame(t+milliseconds(299*16+i*25));
+        assert(i==300 ? next && *next==25 : !next);
+    }
+    a.lastDraws=91;
+    assert(!a.logFrame(t+seconds(20)));
+    a={};
+    assert(a.lastDraws==0 && a.observe(t+seconds(100))==0);
+    for(unsigned i=0;i<300;++i){
+        auto after=a.logFrame(t+seconds(100)+milliseconds(i*20));
+        assert(i==299 ? after && *after==20 : !after);
+    }
+}
+
 int main() {
+    testFrameWindows();
     testDepthSummary();
     testColours();
     testEmission();
