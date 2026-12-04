@@ -51,6 +51,8 @@
     "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -250,7 +252,8 @@
         "docs/evidence/vivid-portrait-realism-mac.log.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "docs/evidence/vivid-cheek-mac.log.txt",
-        "docs/evidence/vivid-transition-mac.log.txt"
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt"
       ]
     },
     "handoff": {
@@ -294,6 +297,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-transition-mac.json"
+    "docs/evidence/vivid-fold-mac.json"
   ]
 }

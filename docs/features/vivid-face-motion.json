@@ -28,6 +28,8 @@
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-fold-host.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-transition-host.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
@@ -242,7 +244,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery.",
+      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery. Checked adaptive edge splits, neutral surface area, sided relief and compressed triangles.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
@@ -252,7 +254,8 @@
         "docs/evidence/vivid-transition-host.txt",
         "docs/evidence/vivid-transition-mac.log.txt",
         "tests/vivid/facial_folds.py",
-        "docs/evidence/vivid-fold-host.txt"
+        "docs/evidence/vivid-fold-host.txt",
+        "docs/evidence/vivid-fold-mac.log.txt"
       ]
     },
     "handoff": {
@@ -303,6 +306,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-transition-mac.json"
+    "docs/evidence/vivid-fold-mac.json"
   ]
 }

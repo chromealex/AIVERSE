@@ -4652,3 +4652,93 @@ Paths
 - tests/vivid/REFERENCE.md
 - tests/vivid/human_appearance.cpp
 - tests/vivid/reference_report.py
+
+## 2026-12-04 · VIVID expression relief · feature/medical_sdk
+
+Base c52f3f3af includes origin/main 31d9b2211. Tested implementation b1be305b7b256ae9e7480f3e9ff177995ae0c5db.
+Evidence in docs/evidence/vivid-fold-mac.json, docs/evidence/vivid-fold-mac.log.txt and docs/evidence/vivid-fold-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Optional VividActors | Two local subdivisions around cheek and eye folds. 13,911 split head vertices. Original vertex attributes and identity surface areas preserved. Six unilateral pose targets carry signed normal and position changes. | Common relief profile. Strong compression in original posed lids and lip corners still needs individual fitting. |
+| Studio Metal | First trial vmx8mxqxj exposed strong local compression. Final vmx8n0jfn after limiting added relief against original posed area. Three actors, 204 native PNGs. | Sparse clips and no per-person wrinkle masks. No MetaHuman parity claim. |
+| Tests | 51 CTest cases, 333 web tests and 55 Python tests plus both actor archive geometry comparisons. Nine localized catalog pages checked. | No main gate, plugin release or publication. |
+
+Next improve the rigid hairline and clumped hair silhouette using the same portraits. Keep existing styles, scalp attachment and hair motion.
+
+Paths
+- docs/agent-handoffs/vivid-face-motion-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-face-motion.json
+- docs/devlog/media/2026-12-04-vivid-face-motion/ama.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/iris.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/luca.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png
+- docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-fold-host.txt
+- docs/evidence/vivid-fold-mac.json
+- docs/evidence/vivid-fold-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- docs/vivid.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/facial_folds.py
+- tools/vivid-dna-import/actor_rig.py
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/facial_folds.py
