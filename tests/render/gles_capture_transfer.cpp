@@ -146,6 +146,100 @@ void verifyFixture(const Pixels& color,const Pixels& depth,int w,int h,bool alte
         require(std::isfinite(z)&&std::abs(z-(alternate?1.f-k:k))<.00001f,"nonuniform source depth fixture");
     }
 }
+// Test actual failed FBO setup, not just early descriptor rejection.
+// Simulate loss of cached attachment state without deleting the textures.
+// No renderbench/Renderer3D behavior is mocked or claimed by this RHI test.
+void invalidateCachedPair(Device& d,Pair src) {
+    d.beginPass(pass(src,false));
+    (void)names();
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,0,0);
+    require(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE,"injected incomplete FBO");
+    clean("injected FBO state"); d.endPass();
+}
+void fallbackDraw(Device& d,Pair dst,Names source,int w,int h) {
+    const char* vs=R"(#version 300 es
+void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+gl_Position=vec4(p*2.0-1.0,0.0,1.0);})";
+    const char* fs=R"(#version 300 es
+precision highp float;
+uniform highp sampler2D opaqueColor;
+uniform highp sampler2D opaqueDepth;
+layout(location=0) out vec4 color;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);color=texelFetch(opaqueColor,p,0);
+gl_FragDepth=texelFetch(opaqueDepth,p,0).r;})";
+    GLuint v=shader(GL_VERTEX_SHADER,vs),f=shader(GL_FRAGMENT_SHADER,fs);
+    GLuint program=glCreateProgram();glAttachShader(program,v);glAttachShader(program,f);
+    glLinkProgram(program);glDeleteShader(v);glDeleteShader(f);
+    GLint linked=0;glGetProgramiv(program,GL_LINK_STATUS,&linked);
+    if(!linked){char log[2048]={};glGetProgramInfoLog(program,sizeof log,nullptr,log);throw std::runtime_error(log);}
+    auto restore=pass(dst);restore.clearColorEnabled=false;restore.clearDepthEnabled=true;
+    d.beginPass(restore);(void)names();
+    glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);
+    glDisable(GL_DITHER);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_TRUE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+    glUseProgram(program);
+    glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,source.color);
+    glUniform1i(glGetUniformLocation(program,"opaqueColor"),0);
+    glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,source.depth);
+    glUniform1i(glGetUniformLocation(program,"opaqueDepth"),1);
+    // beginPass binds the device VAO; gl_VertexID requires no input buffer.
+    glDrawArrays(GL_TRIANGLES,0,3);clean("fallback fullscreen restore");
+    glUseProgram(0);glDeleteProgram(program);d.endPass();
+}
+void rejectExtended(Device& d,Pair src,Pair dst,int w,int h,PixelFormat format) {
+    TextureDesc desc{};desc.width=w;desc.height=h;desc.format=format;desc.renderTarget=true;desc.filter=Filter::Nearest;
+    auto rejectColor=[&](const TextureDesc& spec,const char* why){
+        const auto hnd=d.createTexture(spec);require(hnd.valid(),"negative-test resource allocation",&d);
+        require(!d.copyColorDepth(hnd,src.depth,dst.color,dst.depth),why);
+        require(!d.copyColorDepth(src.color,src.depth,hnd,dst.depth),why);
+        d.destroyTexture(hnd);
+    };
+    desc.mipLevels=2;rejectColor(desc,"explicit mip chain rejection");
+    desc.mipLevels=0;desc.dimension=TextureDimension::Texture2DArray;desc.arrayLayers=2;
+    rejectColor(desc,"array target rejection");
+    desc.dimension=TextureDimension::Texture2D;desc.arrayLayers=1;
+    if(format==PixelFormat::RGBA8){
+        desc.format=PixelFormat::RGBA8_sRGB;rejectColor(desc,"sRGB conversion rejection");
+        desc.format=PixelFormat::RGBA8;
+        GLint maxSamples=0;glGetIntegerv(GL_MAX_SAMPLES,&maxSamples);
+        require(maxSamples>=4,"ES3 multisample baseline");
+        desc.sampleCount=4;
+        auto msColor=d.createTexture(desc);require(msColor.valid(),"MSAA color allocation",&d);
+        desc.format=PixelFormat::Depth;
+        auto msDepth=d.createTexture(desc);require(msDepth.valid(),"MSAA depth allocation",&d);
+        for(auto hnd:{msColor,msDepth}){
+            TextureInfo info{};require(d.textureInfo(hnd,info)&&info.sampleCount==4&&!info.depthReplay,"MSAA RHI metadata");
+        }
+        require(!d.copyColorDepth(msColor,src.depth,dst.color,dst.depth),"MSAA source color rejection");
+        require(!d.copyColorDepth(src.color,msDepth,dst.color,dst.depth),"MSAA source depth rejection");
+        require(!d.copyColorDepth(src.color,src.depth,msColor,dst.depth),"MSAA destination color rejection");
+        require(!d.copyColorDepth(src.color,src.depth,dst.color,msDepth),"MSAA destination depth rejection");
+        d.destroyTexture(msColor);d.destroyTexture(msDepth);
+    }else if(d.supportsStorageTexture(format,TextureDimension::Texture2D)){
+        desc.storage=true;rejectColor(desc,"storage image rejection");
+    }else std::puts("OPTIONAL SKIP storage image: not advertised by RHI");
+    if(format!=PixelFormat::RGBA8)return;
+    if(!d.supportsGlesComputeResources(1,0)){
+        std::puts("OPTIONAL SKIP compute encoder: not advertised by RHI");return;
+    }
+    ComputeDesc compute{};compute.glesPortable=true;compute.glesBufferMask=1;
+    compute.vulkanLayout=VulkanComputeLayout::StorageUniforms;
+    compute.glsl=R"(#version 450
+layout(local_size_x=64) in;
+layout(std430,binding=0) buffer Dst{uint dst[];};
+layout(std140,binding=8) uniform Params{uvec4 values;};
+void main(){uint i=gl_GlobalInvocationID.x;if(i<values.x)dst[i]=values.y;})";
+    auto kernel=d.createCompute(compute);require(kernel.valid(),"compute guard kernel",&d);
+    BufferDesc buffer{};buffer.type=BufferType::Storage;buffer.size=16;
+    auto data=d.createBuffer(buffer);require(data.valid(),"compute guard buffer",&d);
+    require(d.beginCompute(kernel),"open actual compute encoder",&d);
+    require(!d.copyColorDepth(src.color,src.depth,dst.color,dst.depth),"active compute rejection");
+    const std::array<uint32_t,4> params{1,37,0,0};
+    d.setComputeBuffer(0,data);d.setComputeUniforms(params.data(),sizeof params);
+    require(d.dispatchChecked(1),"compute encoder survives rejection",&d);
+    d.endCompute();d.destroyCompute(kernel);d.destroyBuffer(data);
+}
 void run(Device& d,int w,int h,PixelFormat format) {
     auto src=pair(d,w,h,format),dst=pair(d,w,h,format);
     const auto wrong=texture(d,w+1,h,format),plain=texture(d,w,h,format,false);
@@ -165,6 +259,31 @@ void run(Device& d,int w,int h,PixelFormat format) {
     require(!d.copyColorDepth(src.color,src.depth,plain,dst.depth),"non-render-target rejection");
     require(!d.copyColorDepth(src.color,compare,dst.color,dst.depth),"compare-depth rejection");
     require(!d.copyColorDepth(src.depth,src.color,dst.color,dst.depth),"format rejection");
+    if(w==17&&h==13){
+        rejectExtended(d,src,dst,w,h,format);
+        invalidateCachedPair(d,src);
+        require(!copy(),"incomplete FBO must reject copy");
+        require(d.gpuHealthy(),"ordinary FBO failure is not device loss");
+        // Production beginPass must rebuild the bad cache entry and load
+        // original contents, not silently use the default framebuffer.
+        d.beginPass(pass(src,false));const auto rebuilt=names();
+        require(rebuilt.color==sn.color&&rebuilt.depth==sn.depth,"source FBO rebuilt after failure");
+        d.endPass();
+        fallbackDraw(d,dst,sn,w,h);
+        {
+            Probe probe(w,h);
+            const auto sc=probe.read(sn.color),sd=probe.read(sn.depth);
+            verifyFixture(sc,sd,w,h,false);
+            require(sc==probe.read(dn.color),"fallback restored all color samples");
+            const auto dd=probe.read(dn.depth);
+            // Shader depth writes can round by one Depth24 ULP on a driver;
+            // the native-copy test below still requires bit-exact equality.
+            for(size_t i=0;i<sd.size();i+=4)
+                require(std::abs(std::bit_cast<float>(sd[i])-std::bit_cast<float>(dd[i]))<=1.2e-7f,
+                    "fallback restored depth within two Depth24 steps");
+        }
+        seed(d,dst,w,h,true);
+    }
     for(bool alternate:{false,true}) {
         if(alternate) seed(d,src,w,h,true); // exercise cached FBOs with new contents
         glEnable(GL_SCISSOR_TEST); glScissor(0,0,1,1);

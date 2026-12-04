@@ -2393,6 +2393,17 @@ public:
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         invalidateGlState();
         if(!complete||setupError!=GL_NO_ERROR||copyError!=GL_NO_ERROR){
+            // A failed setup may have cached an incomplete or zero-name FBO.
+            // Discard both pair entries before the caller opens its fallback
+            // pass; attachments themselves remain owned by their textures.
+            for(auto it=fbos_.begin();it!=fbos_.end();){
+                const bool source=it->color==srcColor.id&&it->depth==srcDepth.id;
+                const bool destination=it->color==dstColor.id&&it->depth==dstDepth.id;
+                if(source||destination){
+                    if(it->fbo)glDeleteFramebuffers(1,&it->fbo);
+                    it=fbos_.erase(it);
+                }else ++it;
+            }
             error_="GL exact color/depth copy failed";return false;
         }
         return true;
