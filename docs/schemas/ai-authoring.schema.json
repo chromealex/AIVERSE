@@ -1,0 +1,514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIVERSE AI authoring schema definitions",
+  "description": "Select the appropriate $defs entry by fragment. Runtime C++ validation additionally checks canonical decimal spelling, exact uint64 bounds, IDs, graph topology, fact conflicts and budgets.",
+  "$defs": {
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "yes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "no": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      },
+      "required": []
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "cost": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "set": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "clear": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      },
+      "required": [
+        "id",
+        "cost"
+      ]
+    },
+    "method": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "task": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "subtasks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "maxItems": 64,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "task",
+        "subtasks"
+      ]
+    },
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "sequence",
+                "selector"
+              ]
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1023
+              },
+              "maxItems": 1023,
+              "minItems": 1
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "condition"
+            },
+            "condition": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "kind",
+            "condition"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "intent"
+            },
+            "action": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "action"
+          ]
+        }
+      ]
+    },
+    "definition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/action"
+              },
+              "maxItems": 1024,
+              "minItems": 0
+            },
+            "stateBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "workBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "kind": {
+              "const": "goap"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "actions"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/action"
+              },
+              "maxItems": 1024,
+              "minItems": 0
+            },
+            "stateBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "workBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "kind": {
+              "const": "htn"
+            },
+            "root": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "methods": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/method"
+              },
+              "maxItems": 1024,
+              "minItems": 0
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "actions",
+            "root",
+            "methods"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/action"
+              },
+              "maxItems": 1024,
+              "minItems": 0
+            },
+            "stateBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "workBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "kind": {
+              "const": "tree"
+            },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "maxItems": 1024,
+              "minItems": 1
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "actions",
+            "nodes"
+          ]
+        }
+      ]
+    },
+    "planning": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "tickCredits": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        },
+        "desiredPeriod": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "definitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/definition"
+          },
+          "maxItems": 1024,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema",
+        "definitions"
+      ]
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "weights": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "maxItems": 8,
+                "minItems": 8
+              }
+            },
+            "required": [
+              "id",
+              "weights"
+            ]
+          },
+          "maxItems": 32,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema",
+        "actions"
+      ]
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,19}$"
+              },
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -1000,
+                  "maximum": 1000
+                },
+                "maxItems": 8,
+                "minItems": 8
+              },
+              "action": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "id",
+              "features",
+              "action"
+            ]
+          },
+          "maxItems": 4096,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema",
+        "samples"
+      ]
+    },
+    "director": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "minimum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "maximum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "deadband": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "slew": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "restAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "challengeAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "interval": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "cooldown": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "schema"
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "requiredTags": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "excludedTags": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "maxPathCost": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "maxExposure": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "pathWeight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "exposureWeight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "utilityWeight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "schema"
+      ]
+    }
+  }
+}
