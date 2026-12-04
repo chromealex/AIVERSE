@@ -12,6 +12,9 @@
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
+#if !defined(NDEBUG)
+#include "MarkupDebugHost.h"
+#endif
 
 using namespace aiverse;
 using platform::Event;
@@ -82,6 +85,37 @@ int aiverseMain(int argc, char** argv) {
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
+#if !defined(NDEBUG)
+    // Packaged Debug uses the same standalone entry point. No Studio bridge
+    // or development machine connection is necessary.
+    static MarkupDebugHost markup;
+    static gfx::Device* markupDevice=nullptr;
+    markup.bind({
+        [] {return !boot.booting() && g_client->hostCanControl();},
+        [] {return g_client->hostPaused();},
+        [](bool paused) {return g_client->setHostPaused(paused);},
+        []() -> std::optional<std::uint64_t> {
+            if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
+            return {};
+        },
+        [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);}
+    });
+    cb.frame = [](gfx::Device& d,double dt) {
+        markupDevice=&d;
+        if (!markup.frame(d,dt)) {
+            boot.frame(d,dt);
+            markup.afterGameFrame(d);
+        }
+    };
+    cb.event = [](const Event& e) {
+        if (!markup.event(e)) boot.event(e);
+    };
+    cb.afterFrame = [](gfx::Device& d) {markup.afterFrame(d);};
+    cb.shutdown = [] {
+        if (markupDevice) markup.shutdown(*markupDevice);
+        boot.shutdown();
+    };
+#endif
     // --howto: open "How to play"; --map N [--spectate]: jump straight into a match (CI screenshots, quick testing); --lang tag; --size WxH
     std::string previewScreen, previewParams, previewProfile, previewLua;
     static bool sizeFromArgs = false;
