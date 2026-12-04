@@ -116,8 +116,20 @@ inline void registerAiGraphOps(Workspace& ws) {
             auto out=validate(candidate(p));
             const auto file=path(ws,p.getStr("name"));
             graph_asset::Transaction tx(file,ws.project.dir);
-            tx.checkExpected(p,[&]{return load(file);});
-            tx.replace(out["graph"].dump(2)+"\n",maxBytes);
+            const bool exists=tx.checkExpected(p,[&]{return load(file);});
+            const auto next=out["graph"].dump(2)+"\n";
+            if (exists && ws.aiGraphReplacementPublisher) {
+                const auto before=readProjectFileBytes(tx.target());
+                if (before.size()>maxBytes ||
+                    !graph_asset::sameDocument(Json::parse(before),p["expected"]))
+                    throw std::runtime_error("AI graph changed before history publication");
+                ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),before,next});
+                out.set("historyRecorded",Json::fromBool(before!=next));
+            } else {
+                tx.replace(next,maxBytes);
+                out.set("historyRecorded",Json::fromBool(false));
+            }
+            out.set("changed",Json::fromBool(!exists || !graph_asset::sameDocument(p["expected"],out["graph"])));
             out.set("original",out["graph"]);out.set("name",p["name"]);
             ws.note({Change::Project,0,0,-1,-1,-1,"AI graph saved"});
             return out;
