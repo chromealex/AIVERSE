@@ -261,7 +261,10 @@ public:
     bool hostCanStep() const;
     size_t hostMapIndex() const{return mapIndex_;}
 #if !defined(NDEBUG)
-    void requestMarkupContext() { markupContextRequested_=true;markupContext_.reset(); }
+    void requestMarkupContext(std::uint64_t epoch) {
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
+    }
+    markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() { return r3d_.takeMarkupOpaqueCapture(); }
     std::optional<markup::SceneContext> takeMarkupContext() {
         auto value=std::move(markupContext_);markupContext_.reset();return value;
     }
@@ -281,6 +284,7 @@ private:
         std::vector<std::span<const render::Material>>& roots)const;
 #if !defined(NDEBUG)
     bool markupContextRequested_=false;
+    std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
     void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
 #endif
