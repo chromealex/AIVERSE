@@ -1,0 +1,7 @@
+# Stage 3q — native preview InputFlow consumers
+
+Engine implementation a32f581c07a418d5bd1203f87b75a36d8561b01c, branch feature/studio-preview-sessions; React migration 00c8a747f27cf449b9406cb76ca99ea24d1026e5. Hospital consumer 21259e3a5e911677d2c3489534448a4f1d163bb3; SDK handoff 19b27935a280713cbed2ca481eece648c6955952, branch feature/native-preview-integration.
+
+One-shot F focus reads InputFlow Triggered events instead of sticky state. Programmatic camera update does not cancel held physical input. Added shift-pan regression and separate owner focus assertion. Both browser consumers drain physical sample batches between frame retirement and submission. No alternate active browser navigation resolver. Native picking RPC, explicit focus bounds/programmatic presets, MCP camera update and existing package permissions unchanged. Picking gesture still local; profile/rebind UI, touch/gamepad and main Scene migration not covered. No ECS or authored project changes; dependency pin unchanged.
+
+Verification: GitHub code and exact commit paths inspected; Hospital inline JavaScript syntax parsed without execution. Native compilation, TypeScript build, package staging, real WebView and GPU regressions NOT RUN; connector does not provide local repo build or GPU. Next run focused CMake aiverse_studio_preview_input_tests and ctest studio_preview_input, package scopes, native two-camera GPU checks and web build; run Hospital staging test, capture native views, migrate physical selection and profile integration. No main merge or release claim.
