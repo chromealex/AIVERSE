@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "id": "studio-authored-sun-shadows",
+  "owner": "render",
+  "changed_paths": [
+    "apps/studio-native/StudioAuthoredLights.h",
+    "apps/studio-native/tests/StudioAuthoredLightsTests.cpp",
+    "engine/render/ModelGltf.cpp",
+    "engine/render/SunDirection.h",
+    "engine/view/game/GameLightsData.cpp",
+    "docs/models.md",
+    "docs/agent-handoffs/studio-authored-sun-shadows-initial.md",
+    "docs/devlog/systems.json",
+    "docs/features/studio-authored-sun-shadows.json",
+    "tests/render/gltf_shadow_diffusion.cpp",
+    "docs/handoff/studio-html5/authored-sun-shadows.md",
+    "CMakeLists.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "glTF and Studio authored light CPU probes and Metal viewport captures.",
+      "evidence": [
+        "docs/handoff/studio-html5/authored-sun-shadows.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Outside focused Mac verification. Pending integration checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [
+      "view_screenshot"
+    ],
+    "studio_panels": [
+      "scene"
+    ],
+    "studio_methods": [
+      "studio.viewportRect"
+    ]
+  },
+  "test_reports": []
+}

@@ -1,6 +1,7 @@
 // Pure part of GameLights (no GPU, no view): data parsing, day/night sky, weather, lightning.
 // Linked into aiverse_tests.
 #include "GameLights.h"
+#include "../../render/SunDirection.h"
 #include "../../game/AbilityData.h"
 
 #include <algorithm>
@@ -332,13 +333,7 @@ void GameLights::updateSky(Lighting& l, double seconds, float cycle) {
     dusk_ = forcedNight_ >= 0 ? 0.0f : (1.0f - smooth(0.05f, 0.4f, std::fabs(elev))) * (1.0f - night_ * 0.7f);
     const float n = night_, d = dusk_;
 
-    // Direction: the sun (moon at night) swings around the base azimuth and never goes low enough
-    // to stretch shadows across the whole map. Periodic in t, so the day wraps without a jump.
-    const float3 b = base_.sunDir;
-    const float horiz = std::sqrt(b.x * b.x + b.z * b.z);
-    const float az0 = std::atan2(b.z, b.x), az = az0 + 0.75f * std::sin(kTau * (t - 0.5f));
-    const float up = 0.45f + 0.55f * std::fabs(elev);
-    l.sunDir = forcedNight_ >= 0 ? b : normalize(float3{std::cos(az) * std::max(horiz, 0.3f), up * std::max(b.y, 0.5f), std::sin(az) * std::max(horiz, 0.3f)});
+    l.sunDir = forcedNight_ >= 0 ? base_.sunDir : sunDirectionAtTime(base_.sunDir, t, elev);
 
     // Colours: day -> warm dusk -> night (moonlight by default; presets bring their own palettes).
     const bool ownDay = day_.sunK >= 0;
