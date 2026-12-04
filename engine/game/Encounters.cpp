@@ -467,7 +467,7 @@ bool Encounters::wavesAllowed(Simulation& sim, uint8_t player) const {
 }
 bool Encounters::requestWaveRest(Simulation& sim,uint8_t player,uint32_t duration) const {
     const auto* seat=sim.player(player);
-    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || monsterPlayer(player)) return false;
+    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || seat->controller==SeatController::Empty || monsterPlayer(player)) return false;
     const World& read=sim.world();
     const auto* pacing=read.resourceConst<lg::WavePacingState>();
     if (!pacing || pacing->maxRestTicks!=R_.maxWaveRestTicks) return false;
@@ -476,7 +476,7 @@ bool Encounters::requestWaveRest(Simulation& sim,uint8_t player,uint32_t duratio
 }
 bool Encounters::waveChallengeAllowed(Simulation& sim,uint8_t player) const {
     const auto* seat=sim.player(player);
-    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || monsterPlayer(player)) return false;
+    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || seat->controller==SeatController::Empty || monsterPlayer(player)) return false;
     const World& read=sim.world();
     const auto* pacing=read.resourceConst<lg::WavePacingState>();
     return pacing && pacing->maxRestTicks==R_.maxWaveRestTicks &&
