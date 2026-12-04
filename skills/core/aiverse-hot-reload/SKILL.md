@@ -29,3 +29,7 @@ Read `docs/livepatch.md`, `engine/livepatch/LivePatchSession.h` and `engine/live
 ### LivePatch CPU/GPU Auto
 
 Reuse `engine/livepatch/TextureAuto.h`, the existing Texture Graph evaluator and `AppearanceAssetRegistry::publishCpuTextureGraphSnapshot`. Do not add a separate image cache. Choose the resident GPU path only for eligible healthy devices and sufficient work; otherwise use bounded CPU generation. Drain failed GPU preparation before CPU fallback, never fallback after publication or indeterminate mutation. Preserve exact owner/version, prior Material pins, pause and explicit acceptance/rollback. Baseline Web has no worker guarantee. Stage 5 source added; platform tests and catalog verification not run.
+
+### LivePatch ready-made textures
+
+Use `tools/agent_bridge/pack_texture.py` and `engine/livepatch/ImportedTexturePatch.h` for the LPIMG1 Texture proposal; see docs/livepatch.md Stage 6. Reuse bounded decodeTextureGraphRaster and the same CPU publication and rollback owner. No arbitrary paths, custom code, alpha-policy changes or new texture cache. Respect equal square 8..1024 maps and encoded/decoded aggregate budgets. Source integration only; hardware and catalog validation pending.
