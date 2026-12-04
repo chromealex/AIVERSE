@@ -228,7 +228,7 @@
         "docs/evidence/strata-instanced-validation.json",
         "docs/evidence/strata-instanced-regression.json",
         "docs/evidence/strata-instanced-bench.json",
-        "docs/evidence/strata-gpu-roadmap-20261204.json"
+        "docs/evidence/verified-gpu-roadmap-20261204.json"
       ]
     },
     "handoff": {
@@ -266,6 +266,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/strata-gpu-roadmap-20261204.json"
+    "docs/evidence/verified-gpu-roadmap-20261204.json"
   ]
 }

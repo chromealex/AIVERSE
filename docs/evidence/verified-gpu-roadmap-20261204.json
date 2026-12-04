@@ -1,0 +1,11 @@
+{
+  "sha": "5256573f8aa399890cc9cfaea9223c15c7050466",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -e\nR=\"$B/gpu-road\"\nexport MTL_DEBUG_LAYER=1\n(\n cd \"$R\"\n ./fade\n ./hiz\n AIVERSE_REQUIRE_MESH=1 ./portable\n AIVERSE_REQUIRE_MESH=1 AIVERSE_TEST_RAW_INDICES=1 ./portable\n) >\"$R/metal-accept.log\" 2>&1\ntest \"$(grep -c 'status=PASSED' \"$R/metal-accept.log\")\" = 2\ngrep -E '^PASS|changed_channels|table draws|mesh draws|status=PASSED' \"$R/metal-accept.log\"\n(\nset -e\ncd \"$B/gpu-road/android/build\"\ntest \"$(adb shell getprop ro.product.model|tr -d '\\r')\" = SM-A057F\nfor name in vulkan_lod_fade vulkan_two_pass_hiz vulkan_tests indexed_regression; do\n  f=\"/data/local/tmp/aiverse-gpu-verify-$$-$name\"\n  adb shell test ! -e \"$f\"\n  adb push \"$name\" \"$f\" >/dev/null 2>&1\n  trap 'adb shell rm -f \"$f\"' EXIT\n  adb shell chmod 700 \"$f\"\n  if test \"$name\" = vulkan_lod_fade;then\n    for flag in 0 1;do adb shell AIVERSE_REQUIRE_GPU_LOD=1 AIVERSE_GPU_COMPACT_DRAW_RECORDS=$flag \"$f\";done\n  else adb shell \"$f\";fi\n  adb shell rm -f \"$f\"\n  trap - EXIT\ndone\n) >\"$R/android/accept.log\" 2>&1\ngrep -E '^PASS|dynamic buffer versions|backend: 0 errors' \"$R/android/accept.log\"\ntest \"$(grep -c 'Adreno .*grouped=' \"$R/android/accept.log\")\" = 4\ngrep -q 'four indexed frames identical' \"$R/android/accept.log\"\ngrep -q 'PASS Vulkan two-pass Hi-Z:' \"$R/android/accept.log\"\ngrep -q 'Vulkan backend: 0 errors' \"$R/android/accept.log\"\n\"$Q/aiverse_strata_editor_test\" > \"$R/editor.log\" 2>&1\necho 'STRATA editor passed'\npython3.12 -B tests/strata_cook_mcp.py \"$Q/aiversemcp\" \"$PWD\"\ngit diff --check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/verified-gpu-roadmap-20261204.log.txt",
+  "sha256": "193504ca0e5581f2f39d52175bf42641da92deb7401c14da0d1b278ea79ee367"
+}
