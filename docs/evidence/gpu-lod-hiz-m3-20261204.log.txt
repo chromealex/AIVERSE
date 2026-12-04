@@ -1,0 +1,19 @@
+2026-12-04 12:59:50.222 pair[79626:11329517] Metal API Validation Enabled
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=1 pipelines=1 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+frame 0: 0 covered, 0 near, 0 far
+frame 1: 0 covered, 0 near, 0 far
+frame 2: 45 covered, 22 near, 23 far
+frame 3: 0 covered, 0 near, 0 far
+frame 4: 45 covered, 22 near, 23 far
+frame 5: 0 covered, 0 near, 0 far
+frame 6: 1 covered, 0 near, 1 far
+frame 7: 0 covered, 0 near, 0 far
+frame 8: 1 covered, 1 near, 0 far
+frame 9: 0 covered, 0 near, 0 far
+frame 10: 54 covered, 27 near, 27 far
+PASS Metal Hi-Z + GPU LOD pair: partial early/late fallback, odd extents, cold start, occlusion, disocclusion, depth failure, bias, clip, inactive
+2026-12-04 12:59:51.559 metal_lod_fade[79634:11329607] Metal API Validation Enabled
+PASS Apple M3 Ultra: compute, compact, indirect raster, 8 x 16 complementary pixels
+Renderer syntax with integration TextureInfo::sampleCount overlay
+PASS-syntax

@@ -8,6 +8,7 @@
 #include "Renderer3D.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
+#include "../gfx/metal/MetalIndirectSlots.h"
 #include "ModelMerge.h"
 #include "GpuMaterialState.h"
 #include "MaterialSubsurface.h"
@@ -543,7 +544,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool maskPass = outline && selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
     const bool materialPalette = phase == 1 && (it.paletteMaterials || instancePalette);
-    const bool lodFade = it.lodThreshold<1 || it.lodInvert;
+    const bool lodFade = it.lodThreshold<1 || it.lodInvert ||
+        (phase==1 && it.gpuLodFadeWidth>0);
     // The screen-space selection pass must honour cutout materials; the
     // legacy inflated-hull pass intentionally remains a solid silhouette.
     const bool mask = (!outline || maskPass) && it.mat->alpha == AlphaMode::Mask;
@@ -995,6 +997,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             return {};
         }
         gfx::ShaderDesc sd;
+        // A separate mesh compilation is safe only for the unmodified rigid
+        // permutation. Graphs, displacement and additional vertex bindings stay indexed.
+        if (dev_->info().backend==gfx::Backend::Metal && !shadow && (!instanced || !lodFade) &&
+            !gpuInstances && !skinned && !baked && !morph &&
+            !lightmap && !probes && !materialPalette && !outline && !maskPass &&
+            !materialCapture && !gbufferMrt && msl==defs+shaders::kModelMSL) {
+            msl += "\n// AIVERSE_RIGID_MESH_ENTRY\n";
+        }
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay||displacedReceiver;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
@@ -1676,10 +1686,12 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     // Revision-aware immutable CPU packet replay. Material copies are
     // checked by resolved GPU state and remapped by index, never by stale
     // vector element pointers. Camera, sun shadow, LOD and depth remain live.
-    static const bool gpuPacketLod = [] {
-        const char* flag = std::getenv("AIVERSE_GPU_ICB_LOD");
-        return flag && std::strcmp(flag, "1") == 0;
-    }();
+    const auto& gpuPolicy=GpuDrawPolicy::current();
+    const bool gpuLod=gpuAuthoredDrawEnabled_ && modelMultiDrawEnabled_ && modelLodEnabled_ &&
+        gpuPolicy.lod && (d.flags & kDrawStatic) && !m->hasPortableImageAlias() &&
+        dev_ && gpuPolicy.available(*dev_);
+    const bool gpuPacketLod=gpuLod && staticRenderPacketsEnabled_ &&
+        std::any_of(m->meshes.begin(),m->meshes.end(),[](const MeshDef& mesh){return !mesh.lods.empty();});
     // Tracked draws need current-frame provenance, never cached invocation IDs.
     const bool packetEligible = !customVertexStream && trackedModelCount_ == 0 &&
         staticRenderPacketsEnabled_ && !m->batching.independentShadowLod && !gpuPacketLod && !specialDraw &&
@@ -1902,6 +1914,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         }
         int meshIndex = node.mesh; size_t level = 0;
         ModelLodBlend lodBlend{node.mesh};
+        float gpuShadowFloor=0;
         // Palette poses provide conservative current skin bounds. Baked-only draws keep
         // LOD0 until they supply pose bounds; bind bounds can underestimate a bent limb.
         const bool skinLod = node.skin >= 0 && !unboundedDisplacement && usePose &&
@@ -1957,7 +1970,10 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             }
             if(d.lodLevel>=0)shadowLodMesh=forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel).mesh;
             else if(independentLod)shadowLodMesh=selectModelLod(node.mesh,baseMesh.lods,shadowPixels,0.f).mesh;
-            else if(nodeShadow)pixels=std::max(pixels,shadowPixels);
+            else if(nodeShadow) {
+                pixels=std::max(pixels,shadowPixels);
+                gpuShadowFloor=shadowPixels;
+            }
             if (!nodeView && !nodeShadow) {
                 // Later mirror/spot frusta: no frustum here, so estimate the
                 // size from the distance to the camera instead of forcing
@@ -2057,6 +2073,9 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         // Shadow batch (mergeStaticPrimitives): one shadow draw covers the opaque parts of the mesh.
         // Material copies are common in game views; only shadow-incompatible overrides disable batching.
         const int cameraParts=lodBlend.incoming>=0?2:1;
+        // Both CPU fallback halves come from this node's same LOD chain.
+        std::optional<bool> compatibleGpuChain;
+        const size_t nodeStart=modelItems_.size();
         const bool separateShadow=!d.hostSelectedRigidLod&&independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
         for(int part=0;part<cameraParts+(separateShadow?1:0);++part) {
         const bool shadowOnly=part==cameraParts;
@@ -2095,6 +2114,26 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         if (!cache)
             for (int mesh = 0; mesh < meshIndex; ++mesh)
                 primitiveBase += m->meshes[size_t(mesh)].primitives.size();
+        // A validated rigid pair shares all instance and material state.
+        // Preserve both full CPU fallback items, including mesh provenance
+        // and independent depth, without preparing identical bindings twice.
+        if (part==1 && !shadowOnly && !shadowBatch && !bakedActive() && !m->bspVisibility &&
+            modelItems_.size()==nodeStart+1 && modelItems_.back().gpuLodPart==1 &&
+            !modelItems_.back().particleSide && modelItems_.back().gi==0) {
+            modelItems_.push_back(modelItems_.back());
+            auto& far=modelItems_.back();
+            const auto& p=drawMesh.primitives.front();
+            far.prim=&p;
+            far.meshIndex=uint32_t(meshIndex);
+            far.geometryPrimitive=primitiveBase;
+            far.firstIndex=p.firstIndex;far.indexCount=p.indexCount;
+            far.lodInvert=false;far.gpuLodPart=2;far.lodTintLevel=float(level+1);
+            const float3 wc=far.world.transformPoint((p.boundsMin+p.boundsMax)*.5f);
+            far.depth=cam_.ortho ? dot(wc-camPos_,normalize(cam_.target-camPos_)) : length(wc-camPos_);
+            if (lodReportIndex!=SIZE_MAX && far.inView)
+                modelLodReport_[lodReportIndex].cameraTriangles+=p.indexCount/3;
+            continue;
+        }
         auto addItem = [&](const Primitive& p, uint8_t shadowRole, uint8_t materialRole = 0,
                            uint32_t originalPrimitive=UINT32_MAX) {
             if(shadowOnly) {
@@ -2160,41 +2199,66 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 float(level+(part==1&&!shadowOnly&&lodBlend.incoming>=0?1u:0u));
             it.firstIndex = p.firstIndex; it.indexCount = p.indexCount;
             // Restrict GPU LOD to a single compatible rigid primitive in each
-            // of exactly two meshes. Complex materials and fading stay on CPU.
-            static const bool gpuLod = [] {
-                const char* value = std::getenv("AIVERSE_GPU_ICB_LOD");
-                return value && std::strcmp(value, "1") == 0;
+            // level of the authored chain. The non-instanced Metal/Vulkan indirect route
+            // can carry the GPU dither mask in baseInstance. ICB owns that
+            // field for its instance table and keeps the CPU fade fallback.
+            static const bool directLod = [] {
+                auto on=[](const char* key) { const char* v=std::getenv(key); return v && std::strcmp(v,"1")==0; };
+                return !on("AIVERSE_GPU_ENCODED_ICB") &&
+                       !on("AIVERSE_GPU_ICB_ADAPTIVE") && !on("AIVERSE_BATCH_AUTO");
             }();
+            const float gpuWidth = gpuLod && directLod &&
+                !techniques && !gpuPacketSource && !d.materialMask && d.primitiveMaterialFilter<0 &&
+                bspCluster<0 && !unboundedDisplacement && d.debugLodLevel<0 ?
+                drawFadeWidth.value_or(0.f) : 0.f;
             if (gpuLod && !d.hostSelectedRigidLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
-                lodBlend.incoming < 0 && d.variant < 0 && !d.nodeMaterial &&
+                (lodBlend.incoming < 0 || gpuWidth>0) && d.lodLevel<0 && lodEligible &&
+                !(independentLod && rigidHeroTriangleBudget_) && d.variant < 0 && !d.nodeMaterial &&
                 !shadowBatch && materialRole == 0 && shadowRole == 0 &&
-                baseMesh.lods.size() == 1 && baseMesh.primitives.size() == 1 &&
-                baseMesh.materialBatches.empty() &&
-                baseMesh.lods[0].mesh >= 0 &&
-                size_t(baseMesh.lods[0].mesh) < m->meshes.size()) {
-                const auto& nearPrim = baseMesh.primitives[0];
-                const auto& lod = baseMesh.lods[0];
-                const auto& farMesh = m->meshes[size_t(lod.mesh)];
-                if (farMesh.primitives.size() == 1 && farMesh.materialBatches.empty()) {
-                    const auto& farPrim = farMesh.primitives[0];
-                    if (nearPrim.material == farPrim.material &&
-                        nearPrim.indexCount && farPrim.indexCount &&
-                        nearPrim.morphTargets == 0 && farPrim.morphTargets == 0 &&
-                        nearPrim.jointPalette.empty() && farPrim.jointPalette.empty() &&
-                        (&p == &nearPrim || &p == &farPrim) &&
-                        lod.maxPixels > 0) {
-                        it.gpuLodAvailable = true;
-                        it.gpuLodNear = {nearPrim.indexCount, 1u,
-                            nearPrim.firstIndex + m->gpuFirstIndex,
-                            int32_t(m->gpuBaseVertex), 0};
-                        it.gpuLodFar = {farPrim.indexCount, 1u,
-                            farPrim.firstIndex + m->gpuFirstIndex,
-                            int32_t(m->gpuBaseVertex), 0};
-                        it.gpuLodMaxPixels = lod.maxPixels;
-                        it.gpuLodError = length(baseMesh.boundsMax - baseMesh.boundsMin);
-                        it.gpuLodBoundsMin = baseMesh.boundsMin;
-                        it.gpuLodBoundsMax = baseMesh.boundsMax;
+                (directLod || baseMesh.lods.size()==1) && baseMesh.primitives.size()==1 &&
+                baseMesh.materialBatches.empty()) {
+                const auto& nearPrim=baseMesh.primitives.front();
+                // All alternatives share one material, a pooled vertex base
+                // and a conservative bound for both Hi-Z classifications.
+                auto compatible=[&](const Primitive& prim) {
+                    const auto& lo=prim.boundsMin; const auto& hi=prim.boundsMax;
+                    const uint64_t end=uint64_t(prim.firstIndex)+prim.indexCount;
+                    return prim.material==nearPrim.material && prim.indexCount &&
+                           end+m->gpuFirstIndex<=UINT32_MAX &&
+                           (!m->gpuPoolIndexBytes || end<=m->gpuPoolIndexBytes/sizeof(uint32_t)) &&
+                           !prim.morphTargets && prim.jointPalette.empty() &&
+                           lo.x>=baseMesh.boundsMin.x && lo.y>=baseMesh.boundsMin.y && lo.z>=baseMesh.boundsMin.z &&
+                           hi.x<=baseMesh.boundsMax.x && hi.y<=baseMesh.boundsMax.y && hi.z<=baseMesh.boundsMax.z &&
+                           lo.x<=hi.x && lo.y<=hi.y && lo.z<=hi.z;
+                };
+                if (!compatibleGpuChain.has_value()) {
+                    bool valid=compatible(nearPrim);
+                    float previous=std::numeric_limits<float>::infinity();
+                    for (const auto& lod:baseMesh.lods) {
+                        if (lod.mesh<0 || size_t(lod.mesh)>=m->meshes.size() ||
+                            !(lod.maxPixels>0 && lod.maxPixels<previous)) { valid=false; break; }
+                        const auto& mesh=m->meshes[size_t(lod.mesh)];
+                        if (mesh.deformable || mesh.primitives.size()!=1 ||
+                            !mesh.materialBatches.empty() || !compatible(mesh.primitives.front())) {
+                            valid=false;
+                            break;
+                        }
+                        previous=lod.maxPixels;
                     }
+                    compatibleGpuChain=valid;
+                }
+                if (*compatibleGpuChain && &p==&drawMesh.primitives.front()) {
+                    it.gpuLodAvailable=true;
+                    it.gpuLodBaseMesh=uint32_t(node.mesh);
+                    it.gpuLodNear={nearPrim.indexCount,1u,nearPrim.firstIndex+m->gpuFirstIndex,
+                                   int32_t(m->gpuBaseVertex),0};
+                    it.gpuLodMaxPixels=baseMesh.lods.front().maxPixels;
+                    it.gpuLodFadeWidth=gpuWidth;
+                    it.gpuLodShadowPixels=gpuShadowFloor;
+                    if (lodBlend.incoming>=0) it.gpuLodPart=uint8_t(part+1);
+                    it.gpuLodError=length(baseMesh.boundsMax-baseMesh.boundsMin);
+                    it.gpuLodBoundsMin=baseMesh.boundsMin;
+                    it.gpuLodBoundsMax=baseMesh.boundsMax;
                 }
             }
             it.geometryPrimitive = shadowRole == 2 || materialRole == 2 ? 0 : primitiveBase + originalPrimitive;
@@ -3534,6 +3598,242 @@ uint8_t Renderer3D::macroBatchScreenDetail(const uint32_t* items,uint32_t count,
     return mask;
 }
 
+// A view can reuse the unused Hi-Z buffer tails for one coherent material
+// page. The sparse partitions remain intact on every rejection. Sort only
+// equal-state candidates here, then verify the final order at submission.
+void Renderer3D::prepareOrderedLod(GpuLodRuns& runs,gfx::BufferHandle args,
+                                    gfx::BufferHandle source,bool late) {
+    const uint32_t sparse=uint32_t(gpuModelRecords_.size());
+    if(!args.valid() || !source.valid() || gpuHiZ_.packed(0) || gpuModelLodEligible_<64 ||
+       dev_->info().backend!=gfx::Backend::Metal || modelVirtualTextureResolver_ || dynamicGiAtlas_.valid())return;
+    if(!late) {
+        struct Bucket {const Primitive* prim;bool fade;uint32_t first,last;};
+        std::array<Bucket,32> buckets{};
+        std::array<const Primitive*,32> foreign{};
+        size_t foreignCount=0;
+        bool splitAll=false;
+        const auto addForeign=[&](const Primitive* p) {
+            if(foreignCount && foreign[foreignCount-1]==p)return;
+            if(foreignCount==foreign.size()){splitAll=true;return;}
+            foreign[foreignCount++]=p;
+        };
+        size_t used=0;
+        auto& next=gpuIcbSourceSlotsScratch_;
+        next.resize(modelItems_.size());
+        const ModelItem* first=nullptr;
+        for(uint32_t i=0;i<modelItems_.size();++i) {
+            const auto& item=modelItems_[i];
+            if(!(item.gpuLodFadeWidth>0) || gpuModelSlots_[i]==UINT32_MAX ||
+               item.mat->alpha!=AlphaMode::Opaque || item.outline.w){
+                addForeign(item.prim);
+                continue;
+            }
+            if(!first){
+                if(item.mat->shaderGraph || macro::fusedMacroMaterialEnabled(*item.mat))return;
+                first=&item;
+            }
+            if(item.mat!=first->mat || item.model!=first->model || item.flags!=first->flags ||
+               item.lmPage!=first->lmPage){addForeign(item.prim);continue;}
+            const bool fade=item.lodThreshold<1 || item.lodInvert;
+            size_t k=0;
+            for(;k<used;++k)if(item.prim==buckets[k].prim && fade==buckets[k].fade)break;
+            if(k==used) {
+                if(used==buckets.size())return;
+                buckets[used++]={item.prim,fade,i,i};
+            } else {
+                next[buckets[k].last]=i;
+                buckets[k].last=i;
+            }
+            runs.slots+=item.gpuLodPart ? 1u : 2u;
+        }
+        if(runs.slots<64 || !GpuLodRuns::fits(sparse,runs.slots))return;
+        std::sort(buckets.begin(),buckets.begin()+used,[](const Bucket& a,const Bucket& b){
+            return a.prim==b.prim ? a.fade<b.fade : a.prim<b.prim;
+        });
+        runs.items.reserve(gpuModelLodEligible_);
+        auto& rows=gpuIcbInstancesScratch_;
+        // Separate material-sort boundaries on dispatch block edges. A
+        // foreign item may interleave two of these ranges in the final view.
+        // Prefer wider ordered scans on large pages. Keep the smaller
+        // block size when alignment would exhaust the scratch tail.
+        const uint32_t boundaries=splitAll ? uint32_t(used) :
+            std::min(uint32_t(used),uint32_t(foreignCount)+1);
+        runs.rowsPerLane=GpuLodRuns::fits(sparse,runs.slots+boundaries*255u) ? 4u : 1u;
+        const uint32_t alignment=64u*runs.rowsPerLane;
+        const auto maxSlots=runs.slots+uint32_t(used)*(alignment-1u);
+        rows.resize(size_t(maxSlots)*36);
+        float* row=rows.data();
+        GpuLodRuns::Page page{};
+        for(size_t k=0;k<used;++k){
+            for(uint32_t i=buckets[k].first;;i=next[i]){
+                const auto& item=modelItems_[i];
+                runs.items.push_back(i);
+                packModelInstance(item,1,{1,1,1,1},row);
+                row[32]=float(gpuModelSlots_[i]);
+                row+=36;
+                if(!item.gpuLodPart){
+                    std::memcpy(row,row-36,144);
+                    row[32]+=1.f;
+                    row+=36;
+                }
+                if(i==buckets[k].last)break;
+            }
+            // Join adjacent buckets unless an interleaving draw could
+            // require a distinct ICB execution range. The final renderer
+            // order remains authoritative even when the prediction misses.
+            if(k+1<used && !splitAll){
+                bool split=false;
+                for(size_t j=0;j<foreignCount;++j)
+                    if(foreign[j]>=buckets[k].prim && foreign[j]<=buckets[k+1].prim){split=true;break;}
+                if(!split)continue;
+            }
+            page.end=uint32_t(runs.items.size());
+            page.logical=uint32_t((row-rows.data())/36)-page.first;
+            page.slots=(page.logical+alignment-1u)&~(alignment-1u);
+            for(uint32_t n=page.logical;n<page.slots;++n,row+=36)row[32]=float(sparse);
+            runs.pages.push_back(page);
+            page.begin=page.end;
+            page.first+=page.slots;
+        }
+        runs.slots=uint32_t((row-rows.data())/36);
+        if(!GpuLodRuns::fits(sparse,runs.slots))return;
+        rows.resize(size_t(runs.slots)*36);
+        if(!dev_->updateStorageBufferChecked(source,rows.data(),rows.size()*sizeof(float),
+                                              GpuLodRuns::sourceOffset(runs.slots)))return;
+    }
+    if(runs.items.empty() || !GpuLodRuns::pack(*dev_,runs.pipeline,args,source,sparse,runs.slots,runs.rowsPerLane))return;
+    const auto index=modelItems_[runs.items.front()].model->ib;
+    std::array<gfx::MetalOrderedRange,32> ranges;
+    for(size_t i=0;i<runs.pages.size();++i)
+        ranges[i]={runs.pages[i].first,runs.pages[i].slots};
+    const auto ticket=gfx::prepareMetalOrderedRuns(*dev_,args,index,GpuLodRuns::firstSlot(sparse),
+        runs.slots,GpuLodRuns::instanceOffset(sparse,runs.slots),std::span(ranges).first(runs.pages.size()));
+    ++gpuIcbCandidates_;
+    if(ticket)++gpuIcbPrepared_;
+    else ++gpuIcbRejected_;
+    (late ? runs.late : runs.early)=ticket;
+}
+
+bool Renderer3D::drawOrderedLod(GpuLodRuns& runs,uint32_t page,bool late) {
+    const auto ticket=late ? runs.late : runs.early;
+    if(!ticket || page>=runs.pages.size())return false;
+    const auto& range=runs.pages[page];
+    const auto items=std::span(runs.items).subspan(range.begin,range.end-range.begin);
+    if(items.empty())return false;
+    uint8_t mode=0;
+    if(!drawModelBatch(items.data(),uint32_t(items.size()),1,false,true,false,&mode) ||
+       mode || !gfx::drawMetalOrderedRuns(*dev_,ticket,range.first,range.slots)){
+        currentPipe_={};lastItem_=nullptr;
+        ++gpuIcbExecuteFailed_;
+        return false;
+    }
+    ++gpuEncodedDrawCalls_;
+    if(late)gpuHiZRetests_+=range.logical;
+    else {
+        runs.submitted=true;
+        gpuHiZReplay_.push_back({items.front(),page,GpuOcclusionSpan::orderedMask});
+        gpuModelDrawn_+=uint32_t(items.size());
+        if(trackedModelCount_)for(const auto i:items)
+            recordModelSubmission(modelItems_[i],1,ModelSubmissionKind::GpuIcb,currentPipe_);
+    }
+    lastItem_=&modelItems_[items.back()];
+    // One API execution. GPU run lengths and active command counts remain
+    // device-resident and are inspected only in the standalone test.
+    ++drawCalls_;++profile_.draws[1];
+    return true;
+}
+
+// Bind one uniform array for consecutive indirect draws. Sorting can change
+// after compute preparation, so end a run before two owners use the same row.
+// Replay may contain only a subset of the original slots and is regrouped
+// independently, without changing the order of any surviving command.
+size_t Renderer3D::submitGpuLodRun(std::span<const uint32_t> order,
+                                    std::span<const GpuOcclusionSpan> replay,
+                                    gfx::BufferHandle partition, gfx::BufferHandle original) {
+    const bool late=!replay.empty();
+    const size_t available=late ? replay.size() : order.size();
+    if (available<2 || instanceLimit_<2 || instanceLimit_>256 || !original.valid()) return 0;
+    const auto& first=modelItems_[late ? replay.front().item : order.front()];
+    if (!(first.gpuLodFadeWidth>0) || first.mat->alpha!=AlphaMode::Opaque || first.outline.w) return 0;
+    std::array<uint32_t,256> items;
+    std::array<uint64_t,4> rows{};
+    uint32_t count=0;
+    for (;count<std::min<size_t>(available,instanceLimit_);++count) {
+        if(late && replay[count].mask==GpuOcclusionSpan::orderedMask)break;
+        const uint32_t index=late ? replay[count].item : order[count];
+        const auto& item=modelItems_[index];
+        if (!(item.gpuLodFadeWidth>0) || item.model!=first.model || item.mat!=first.mat ||
+            item.flags!=first.flags || item.outline.w || index>=gpuModelSlots_.size() ||
+            gpuModelSlots_[index]==UINT32_MAX) break;
+        const uint32_t row=(gpuModelRecords_[gpuModelSlots_[index]].command.firstInstance-256u)>>6;
+        const uint64_t bit=uint64_t(1)<<(row%64);
+        if (rows[row/64]&bit) break;
+        rows[row/64]|=bit;
+        items[count]=index;
+    }
+    if (count<2 || !drawModelBatch(items.data(),count,1,false)) return 0;
+#if defined(__APPLE__)
+    if (dev_->info().backend==gfx::Backend::Metal) {
+        std::array<uint32_t,512> slots;
+        size_t draws=0;
+        for (uint32_t n=0;n<count;++n) {
+            const auto index=items[n];
+            const auto slot=late ? replay[n].slot : gpuModelSlots_[index];
+            const auto mask=late ? replay[n].mask : (modelItems_[index].gpuLodPart ? 1u : 3u);
+            if (mask&1u) slots[draws++]=slot;
+            if (mask&2u) slots[draws++]=slot+1;
+        }
+        // All-or-none preflight allows the ordinary sparse fallback below.
+        const auto args=partition.valid() ? partition : original;
+        if (gfx::drawMetalIndirectSlots(*dev_,args,slots.data(),draws)) {
+            drawCalls_+=draws;
+            profile_.draws[1]+=draws;
+            if (late) {
+                if (partition.valid()) gpuHiZRetests_+=draws;
+            } else {
+                for (uint32_t n=0;n<count;++n) {
+                    const auto index=items[n];
+                    const auto& item=modelItems_[index];
+                    if (partition.valid())
+                        gpuHiZReplay_.push_back({index,gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u});
+                    recordModelSubmission(item,1,ModelSubmissionKind::GpuIndirect,currentPipe_);
+                }
+                gpuModelDrawn_+=count;
+            }
+            lastItem_=&modelItems_[items[count-1]];
+            return count;
+        }
+    }
+#endif
+    for (uint32_t n=0;n<count;++n) {
+        const auto index=items[n];
+        const auto& item=modelItems_[index];
+        const GpuOcclusionSpan span=late ? replay[n] :
+            GpuOcclusionSpan{index,gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u};
+        const auto result=span.submit(partition,original,[&](auto args,size_t offset) {
+            return dev_->drawIndexedGpuIndirect(args,offset);
+        });
+        const uint32_t draws=GpuOcclusionSpan::count(result.issued);
+        drawCalls_+=draws;
+        profile_.draws[1]+=draws;
+        if (late) gpuHiZRetests_+=GpuOcclusionSpan::count(result.partitioned);
+        if (result.issued!=span.mask) {
+            // CPU recovery changes the bound pipeline. Restart the next
+            // run rather than issuing further commands against stale MU0.
+            currentPipe_={};lastItem_=nullptr;
+            drawModelBatch(&index,1,1);
+            return n+1;
+        }
+        if (!late) {
+            if (result.partitioned) gpuHiZReplay_.push_back({index,span.slot,result.partitioned});
+            recordModelSubmission(item,1,ModelSubmissionKind::GpuIndirect,currentPipe_);
+            ++gpuModelDrawn_;
+        }
+        lastItem_=&item;
+    }
+    return count;
+}
+
 bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 int phase, bool submit, bool gpuInstances,
                                 bool instancePalette,uint8_t* appliedMacro,
@@ -3856,8 +4156,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             // source owner. Palette permutations are rejected above; all
             // normal and scratch replay instance blocks remain unchanged.
             if(nativeReceiver)materialSlot=macro::selectedOpaqueOwner(false,items[i]);
+            // A grouped GPU LOD submission may be sorted differently from
+            // preparation. Each command carries its stable row in firstInstance.
+            const bool groupedLod=!submit && instanced && phase==1 && it.gpuLodFadeWidth>0 &&
+                                  gpuModelCommandsReady_ && items[i]<gpuModelSlots_.size() &&
+                                  gpuModelSlots_[items[i]]<gpuModelRecords_.size() &&
+                                  !tilePass && !instancePalette && !batchGraph;
+            const uint32_t row=groupedLod ? (gpuModelRecords_[gpuModelSlots_[items[i]]].command.firstInstance-256u)>>6 : i;
             packModelInstance(part, phase, callColour,
-                              instData_.data() + size_t(i) * 36, materialSlot);
+                              instData_.data() + size_t(row) * 36, materialSlot);
         }
     }
     const auto afterInstanceBuild = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -4049,13 +4356,42 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         ++macroSurfaceRayBudget_.stats.directDraws;
         if(count>1){++macroSurfaceRayBudget_.stats.instancedDraws;macroSurfaceRayBudget_.stats.batchMembers+=count;}
         if(it.model->hasPortableImageAlias())++macroSurfaceRayBudget_.stats.portableDraws;
-    }else if (canonicalVulkan)
-        dev_->drawIndexedCanonical(it.indexCount,
-            it.firstIndex + it.model->gpuFirstIndex,
-            int32_t(it.model->gpuBaseVertex), count);
-    else
-        dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
-                          int32_t(it.model->gpuBaseVertex), count);
+    }else {
+        bool encoded=false;
+        if (phase==1 && !gpuInstances && it.model->hasPortableImageAlias() &&
+            dev_->info().backend==gfx::Backend::Metal && (count==1 || (count>1 && (it.flags&kDrawStatic))) &&
+            instData_.size()>=36) {
+            struct MeshDraw { float instance[36]; mat4 view; ModelMaterialUniforms material; };
+            static_assert(sizeof(MeshDraw)==368);
+            MeshDraw draw{};
+            std::copy_n(instData_.data(),36,draw.instance);
+            draw.view=viewProj_;
+            draw.material=packModelMaterialU2(mt);
+            const auto groups=it.prim && it.firstIndex==it.prim->firstIndex && it.indexCount==it.prim->indexCount
+                ? it.prim->meshletRange : gfx::MeshletRange{};
+            const auto first=it.firstIndex+it.model->gpuFirstIndex;
+            const auto base=int32_t(it.model->gpuBaseVertex);
+            if (count==1)
+                encoded=dev_->drawMeshTriangles(it.indexCount,first,base,&draw,sizeof(draw),groups);
+#if defined(__APPLE__)
+            else if (groups.buffer.valid() && groups.count && count<=instanceLimit_ &&
+                     std::all_of(items,items+count,[&](uint32_t slot) {
+                         const auto& member=modelItems_[slot];
+                         return (member.flags&kDrawStatic) && member.model==it.model && member.prim==it.prim;
+                     })) {
+                if (auto* metal=dynamic_cast<gfx::MetalIndirectEncoder*>(dev_))
+                    encoded=metal->drawCookedMeshInstances(it.indexCount,first,base,&draw,sizeof(draw),groups,
+                                                           instData_.data(),instData_.size()*sizeof(float),count);
+            }
+#endif
+        }
+        if (!encoded && canonicalVulkan)
+            dev_->drawIndexedCanonical(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
+                                       int32_t(it.model->gpuBaseVertex),count);
+        else if (!encoded)
+            dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
+                              int32_t(it.model->gpuBaseVertex), count);
+    }
     // Capture the actual indexed batch and source range for exact replay.
     if(aoReplayCapture_&&phase==1)recordAoReplay(items,count);
     // Replay is a separate GPU cost, not a second visible model submission.
@@ -4497,13 +4833,8 @@ void Renderer3D::prepareGpuModelDraws() {
         const char* flag = std::getenv("AIVERSE_BATCH_AUTO");
         return flag && std::strcmp(flag, "1") == 0;
     }();
-    static const bool enabled = [] {
-        const char* flag = std::getenv("AIVERSE_GPU_AUTHORED_DRAWS");
-        return flag && std::strcmp(flag, "1") == 0;
-    }();
-    if (modelEnvironment_.valid() || reflectionProbesBound() || !enabled || !gpuAuthoredDrawEnabled_ || !modelMultiDrawEnabled_ || !dev_ ||
-        dev_->info().backend != gfx::Backend::Metal ||
-        !dev_->supportsCompute() || !dev_->frameSerial()) return;
+    if (modelEnvironment_.valid() || reflectionProbesBound() || !gpuAuthoredDrawEnabled_ ||
+        !modelMultiDrawEnabled_ || !dev_ || !GpuDrawPolicy::current().available(*dev_) || !dev_->frameSerial()) return;
 
     // The original static-only GPU route was useful for validating Metal
     // ICB but covered very few RTS objects. Rigid non-static primitives can
@@ -4516,14 +4847,32 @@ void Renderer3D::prepareGpuModelDraws() {
         const char* flag=std::getenv("AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH");
         return flag && std::strcmp(flag,"1")==0;
     }();
+    const bool automatic=!GpuDrawPolicy::current().explicitAuthored;
     std::vector<uint32_t> eligibleIndices;
-    eligibleIndices.reserve(modelItems_.size() / 4);
+    eligibleIndices.reserve(modelItems_.size());
+    const ModelItem* approvedLod=nullptr;
     for (uint32_t i = 0; i < modelItems_.size(); ++i) {
         const ModelItem& it = modelItems_[i];
+        // Consecutive rigid LOD owners often share immutable mesh, material
+        // and flag policy. Reuse that verdict only within this scan. Visibility,
+        // motion and per-owner draw restrictions remain independent.
+        if (approvedLod && it.gpuLodFadeWidth>0 && it.model==approvedLod->model &&
+            it.mat==approvedLod->mat && it.flags==approvedLod->flags &&
+            it.inView && !it.particleSide && it.rigid && it.prim && it.indexCount &&
+            !it.gpuIndexed.valid() && !it.vertexOverride.valid() &&
+            it.joints<0 && it.morph<0 && !it.baked && !it.gi && !it.materialRole &&
+            !it.shadowRole && !it.paletteMaterials && !it.geometry.occlusion &&
+            it.tint.w>=.99f && !it.outline.w && it.dissolve<=0) {
+            eligibleIndices.push_back(i);
+            continue;
+        }
         // This path is deliberately conservative: only opaque rigid static
-        // primitives with no GPU deformation, GI, fades or material batching.
+        // primitives without deformation, GI or material batching.
         // Shadows/transparent/outline passes remain on the CPU renderer.
         if (it.particleSide || !it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
+            it.model->hasPortableImageAlias() || it.gpuIndexed.valid() ||
+            (automatic && (!(it.flags & kDrawStatic) || it.mat->alpha!=AlphaMode::Opaque ||
+              it.dissolve>0 || it.outline.w || it.mat->shaderGraph || macro::fusedMacroMaterialEnabled(*it.mat))) ||
             (macro::fusedMacroMaterialEnabled(*it.mat)&&!macroGpuIcbMaterialEligible(it)) ||
             (!includeRigidDynamic && !(it.flags & kDrawStatic)) ||
             (it.flags & (kDrawTransparent | kDrawFadeDepth | kDrawActorReveal)) ||
@@ -4543,31 +4892,38 @@ void Renderer3D::prepareGpuModelDraws() {
             // Subsurface rows (U2 rows 11..15) and the SUBSURFACE permutation stay on regular draws.
             subsurfaceShaderActive(*it.mat) ||
             it.gi != 0 || it.materialRole || it.shadowRole || it.paletteMaterials ||
-            // Current GPU compute only does frustum culling; do not bypass
-            // the CPU occlusion pipeline for geometry requiring its tests.
+            // Explicit CPU occlusion policy retains its existing owner
+            // regardless of the optional GPU Hi-Z path.
             it.geometry.occlusion ||
-            it.model->geometry || it.lodThreshold < 1.0f || it.lodInvert ||
+            it.model->geometry ||
+            ((it.lodThreshold < 1.0f || it.lodInvert) && !(it.gpuLodFadeWidth>0)) ||
+            (it.gpuLodFadeWidth>0 && (it.mat->shaderGraph || macro::fusedMacroMaterialEnabled(*it.mat))) ||
             !it.model->vb.valid() || !it.model->ib.valid() || !it.indexCount)
             continue;
         // GPU PBR ICB supports opaque models and masked models whose
         // exact R8 alpha is bound at tex15 in the argument buffer.
         // Other alpha materials keep their ordinary CPU path.
-        const bool alphaCoverage=resolvedMaterialAlphaCoverage(*it.model,*it.mat).valid();
         if (it.mat->alpha != AlphaMode::Opaque &&
-            !(it.mat->alpha == AlphaMode::Mask && alphaCoverage))
+            !(it.mat->alpha == AlphaMode::Mask && resolvedMaterialAlphaCoverage(*it.model,*it.mat).valid()))
             continue;
         eligibleIndices.push_back(i);
+        if (it.gpuLodFadeWidth>0 && it.mat->alpha==AlphaMode::Opaque)approvedLod=&it;
     }
     if (eligibleIndices.empty()) return;
     // Resolve once for this scene/viewport so the preflight, cache key,
     // exact equivalence and command encoding observe the SAME VT domain.
     // Revision changes between frames invalidate GPU batch signatures.
-    std::vector<ModelVirtualTextureBinding> vtBindings(modelItems_.size());
-    std::vector<uint8_t> vtEnabled(modelItems_.size(), uint8_t(0));
+    static const bool gpuIcb = [] {
+        const char* flag = std::getenv("AIVERSE_GPU_ENCODED_ICB");
+        return flag && std::strcmp(flag, "1") == 0;
+    }();
+    const size_t vtCount=gpuIcb || modelVirtualTextureResolver_ ? modelItems_.size() : 0;
+    std::vector<ModelVirtualTextureBinding> vtBindings(vtCount);
+    std::vector<uint8_t> vtEnabled(vtCount, uint8_t(0));
     size_t acceptedCount=0;
     for (uint32_t index : eligibleIndices) {
         const auto& item=modelItems_[index];
-        if (resolveModelVirtualTexture(*item.model,*item.mat,vtBindings[index])) {
+        if (vtCount && resolveModelVirtualTexture(*item.model,*item.mat,vtBindings[index])) {
             if(macro::fusedMacroMaterialEnabled(*item.mat))continue;
             // The Metal ICB material ABI carries only the legacy 16-byte VT
             // parameters. Indexed sampling needs the 48-byte U6 contract and
@@ -4658,10 +5014,6 @@ void Renderer3D::prepareGpuModelDraws() {
         hash ^= vtEnabled[index] ? 0x5654524849414c4FULL : 0ULL;
         return hash;
     };
-    static const bool gpuIcb = [] {
-        const char* flag = std::getenv("AIVERSE_GPU_ENCODED_ICB");
-        return flag && std::strcmp(flag, "1") == 0;
-    }();
     // Prototype the actual Metal per-command argument-buffer ABI without
     // broadening group equivalence yet. It is OFF by default, and
     // heterogeneous VT grouping is a separately gated feature stage.
@@ -4727,28 +5079,55 @@ void Renderer3D::prepareGpuModelDraws() {
         }
     }
     gpuModelSlots_.assign(modelItems_.size(), UINT32_MAX);
-    gpuModelRecords_.reserve(eligibleIndices.size());
+    gpuModelRecords_.reserve(eligibleIndices.size()+size_t(gpuModelLodEligible_));
+    std::vector<GpuLodLevel> lodLevels;
+    std::unordered_map<const MeshDef*,uint32_t> chainBases;
     for (uint32_t i : eligibleIndices) {
         const ModelItem& it = modelItems_[i];
-        GpuPrimitiveDrawRecord record{};
+        gpuModelSlots_[i]=uint32_t(gpuModelRecords_.size());
+        if (it.gpuLodPart==2 && i && modelItems_[i-1].gpuLodPart==1 &&
+            modelItems_[i-1].drawInvocation==it.drawInvocation &&
+            modelItems_[i-1].nodeIndex==it.nodeIndex && gpuModelSlots_[i-1]!=UINT32_MAX) {
+            gpuModelRecords_.push_back(gpuModelRecords_[gpuModelSlots_[i-1]]);
+            auto& far=gpuModelRecords_.back();
+            far.lodPart=2;
+            // Both halves keep the same row even when the CPU starts a fade.
+            continue;
+        }
+        auto& record=gpuModelRecords_.emplace_back();
         std::memcpy(record.world, it.world.m, sizeof(record.world));
-        record.boundsMin[0] = it.prim->boundsMin.x;
-        record.boundsMin[1] = it.prim->boundsMin.y;
-        record.boundsMin[2] = it.prim->boundsMin.z;
-        record.boundsMax[0] = it.prim->boundsMax.x;
-        record.boundsMax[1] = it.prim->boundsMax.y;
-        record.boundsMax[2] = it.prim->boundsMax.z;
-        record.command.indexCount = it.indexCount;
-        record.command.instanceCount = 1;
-        record.command.firstIndex = it.firstIndex + it.model->gpuFirstIndex;
-        record.command.baseVertex = int32_t(it.model->gpuBaseVertex);
-        record.command.firstInstance = 0;
         if (it.gpuLodAvailable) {
             record.command = it.gpuLodNear;
-            record.lodAlternate = it.gpuLodFar;
+            const auto& base=it.model->meshes[it.gpuLodBaseMesh];
+            const auto& meshes=it.model->meshes;
+            if (base.lods.size()==1) {
+                const auto& far=meshes[size_t(base.lods.front().mesh)].primitives.front();
+                record.lodAlternate={far.indexCount,1u,far.firstIndex+it.model->gpuFirstIndex,
+                                     record.command.baseVertex,0};
+            } else {
+                // Both slots and all instances reference the same immutable
+                // model ranges. No geometry is generated during submission.
+                auto [pos,inserted]=chainBases.try_emplace(&base,uint32_t(lodLevels.size()));
+                if (inserted) {
+                    if (base.lods.size()>UINT32_MAX-lodLevels.size()) return;
+                    for (const auto& lod:base.lods) {
+                        const auto& prim=meshes[size_t(lod.mesh)].primitives.front();
+                        lodLevels.push_back({prim.firstIndex+it.model->gpuFirstIndex,prim.indexCount,lod.maxPixels});
+                    }
+                }
+                record.lodFirst=pos->second;
+                record.lodCount=uint32_t(base.lods.size());
+            }
             record.lodMaxPixels = it.gpuLodMaxPixels;
             record.lodError = it.gpuLodError;
             record.lodEnabled = 1;
+            record.lodScale = modelLodScale_;
+            record.lodShadowPixels = it.gpuLodShadowPixels;
+            record.lodFadeWidth = it.gpuLodFadeWidth;
+            if (record.lodFadeWidth>0) {
+                record.lodPart = it.gpuLodPart ? it.gpuLodPart : 1u;
+                record.command.firstInstance=256u+(((gpuModelSlots_[i]/2)%instanceLimit_)<<6u);
+            }
             // Culling and projected size must use the common base-mesh bounds,
             // not the primitive bounds of the CPU-selected LOD.
             record.boundsMin[0] = it.gpuLodBoundsMin.x;
@@ -4757,17 +5136,34 @@ void Renderer3D::prepareGpuModelDraws() {
             record.boundsMax[0] = it.gpuLodBoundsMax.x;
             record.boundsMax[1] = it.gpuLodBoundsMax.y;
             record.boundsMax[2] = it.gpuLodBoundsMax.z;
+        } else {
+            record.boundsMin[0] = it.prim->boundsMin.x;
+            record.boundsMin[1] = it.prim->boundsMin.y;
+            record.boundsMin[2] = it.prim->boundsMin.z;
+            record.boundsMax[0] = it.prim->boundsMax.x;
+            record.boundsMax[1] = it.prim->boundsMax.y;
+            record.boundsMax[2] = it.prim->boundsMax.z;
+            record.command.indexCount = it.indexCount;
+            record.command.instanceCount = 1;
+            record.command.firstIndex = it.firstIndex + it.model->gpuFirstIndex;
+            record.command.baseVertex = int32_t(it.model->gpuBaseVertex);
+            record.command.firstInstance = 0;
         }
         record.enabled = 1;
-        gpuModelSlots_[i] = uint32_t(gpuModelRecords_.size());
-        gpuModelRecords_.push_back(record);
+        // A settled CPU fallback has a single item. Still submit both GPU
+        // candidates, so the compute pass alone controls the transition.
+        // During a CPU fade each fallback item already supplies one slot.
+        if (record.lodFadeWidth>0 && !it.gpuLodPart) {
+            gpuModelRecords_.push_back(record);
+            gpuModelRecords_.back().lodPart=2;
+        }
     }
     auto prepareGpuCommands = [&]() {
         gpuModelFrame_ = dev_->frameSerial();
         gpuModelCommandsReady_ = gpuModelCommands_.prepare(
             *dev_, gpuModelRecords_, viewProj_, gpuModelFrame_,
             &gpuModelSubmission_, uint32_t(std::max(sceneW_, 0)),
-            uint32_t(std::max(sceneH_, 0)));
+            uint32_t(std::max(sceneH_, 0)), lodLevels);
         return gpuModelCommandsReady_;
     };
     // The original single-draw experiment can still be tested separately,
@@ -5928,7 +6324,7 @@ void Renderer3D::renderModels(int phase) {
         }
         // Non-admitted objects retain the exact legacy order: this includes
         // per-page adaptive instancing, nonstatic, nonpooled and GI items.
-        std::sort(ordinaryBegin, order_.end(), [&](uint32_t a, uint32_t b) {
+        const auto ordinaryLess = [&](uint32_t a, uint32_t b) {
             const ModelItem &x = modelItems_[a], &y = modelItems_[b];
             if ((x.joints >= 0) != (y.joints >= 0)) return x.joints < y.joints;
             if (x.baked != y.baked) return x.baked < y.baked;
@@ -5963,7 +6359,74 @@ void Renderer3D::renderModels(int phase) {
             if (x.gi != y.gi) return x.gi < y.gi;
             if (x.lmPage != y.lmPage) return x.lmPage < y.lmPage;
             return a < b;
-        });
+        };
+        // Large repeated rigid sets have very few distinct sort keys. Bucket
+        // identical keys in source order, then sort only the representatives.
+        // Fall back before touching order_ for mixed or high-cardinality sets.
+        auto bucketLod=[&] {
+            if (phase!=1 || staticCrossModelSort || paletteSort || !gpuModelCommandsReady_ ||
+                gpuModelLodEligible_<64 || order_.size()<64) return false;
+            struct Bucket {
+                const Primitive* prim;
+                uint32_t material, first, last;
+                bool fade;
+            };
+            std::array<Bucket,32> buckets;
+            size_t used=0;
+            auto& next=gpuIcbSourceSlotsScratch_;
+            next.resize(modelItems_.size());
+            uint32_t previous=0;
+            for (const uint32_t index:order_) {
+                if (index>=gpuModelSlots_.size() || gpuModelSlots_[index]==UINT32_MAX ||
+                    (used && index<=previous)) return false;
+                previous=index;
+                const auto& x=modelItems_[index];
+                const bool fade=x.lodThreshold<1 || x.lodInvert;
+                size_t n=0;
+                for (;n<used;++n)
+                    if (buckets[n].prim==x.prim && buckets[n].fade==fade &&
+                        buckets[n].material==materialGroup[index]) break;
+                if (n==used) {
+                    if (used==buckets.size()) return false;
+                    buckets[used++]={x.prim,materialGroup[index],index,index,fade};
+                } else {
+                    auto& bucket=buckets[n];
+                    const auto& first=modelItems_[bucket.first];
+                    // The GPU eligibility gate already excludes skinning,
+                    // baking, transparency, GI and all three split flags.
+                    if (x.lmPage!=first.lmPage || (mdiGeometrySort &&
+                        (x.model!=first.model || x.flags!=first.flags))) return false;
+                    next[bucket.last]=index;
+                    bucket.last=index;
+                }
+            }
+            std::sort(buckets.begin(),buckets.begin()+used,[&](const Bucket& a,const Bucket& b) {
+                return ordinaryLess(a.first,b.first);
+            });
+            auto out=order_.begin();
+            for (size_t n=0;n<used;++n) {
+                const auto& bucket=buckets[n];
+                for (uint32_t i=bucket.first;;i=next[i]) {
+                    *out++=i;
+                    if (i==bucket.last) break;
+                }
+            }
+            return true;
+        };
+        if (!bucketLod()) {
+            // Scene submission often consists of long, already ordered runs.
+            // The index tie-breaker makes their final permutation unique. Two
+            // reversed, disjoint ranges need just one allocation-free rotation.
+            const auto end = order_.end();
+            auto split = std::is_sorted_until(ordinaryBegin, end, ordinaryLess);
+            if (split != end) {
+                if (ordinaryLess(*(end - 1), *ordinaryBegin) &&
+                    std::is_sorted(split, end, ordinaryLess))
+                    std::rotate(ordinaryBegin, split, end);
+                else
+                    std::sort(ordinaryBegin, end, ordinaryLess);
+            }
+        }
     }
     modelStats_.staticCrossModelPreflightWorkspaceBytes = std::max(
         modelStats_.staticCrossModelPreflightWorkspaceBytes,
@@ -5979,7 +6442,8 @@ void Renderer3D::renderModels(int phase) {
     ProfileTimer timer(profiling_?&profile_.drawMs[size_t(phase)]:nullptr);
     currentPipe_ = {};
     lastItem_ = nullptr;
-    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 &&
+    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ &&
+        !(phase==1 && gpuModelCommandsReady_ && x.gpuLodFadeWidth>0) && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 &&
         !((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&x.baked) &&
         !(phase==2&&macroSlabCaptureReady_&&macro::transmissionEnabled(x.mat->macro)); };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
@@ -6464,17 +6928,112 @@ void Renderer3D::renderModels(int phase) {
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
+        const auto& lodItem=modelItems_[modelIndex];
+        if (lodItem.gpuLodFadeWidth>0 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
+            !aoReplayCapture_ && phase==1 && geometryMainView_ && !auxiliaryModelPass_ &&
+            gpuModelCommandsReady_ && !drawCallDebug_ && !macroSelectedCommands_.active() &&
+            modelIndex<gpuModelSlots_.size() && gpuModelSlots_[modelIndex]!=UINT32_MAX) {
+            const size_t slot=gpuModelSlots_[modelIndex];
+            const size_t commands=lodItem.gpuLodPart ? 1 : 2;
+            const auto args=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
+            if(gpuHiZEarly_.valid()){
+                auto* runs=gpuModelCommands_.lodRuns(gpuModelFrame_,gpuModelSubmission_);
+                if(runs && runs->early){
+                    size_t consumed=0;
+                    for(uint32_t page=0;page<runs->pages.size();++page){
+                        const auto& range=runs->pages[page];
+                        if(runs->items[range.begin]!=modelIndex)continue;
+                        const auto size=range.end-range.begin;
+                        if(size<=order_.size()-i &&
+                           std::equal(runs->items.begin()+range.begin,runs->items.begin()+range.end,order_.begin()+i) &&
+                           drawOrderedLod(*runs,page,false))consumed=size;
+                        break;
+                    }
+                    if(consumed){i+=consumed;continue;}
+                }
+            }
+            if (const size_t run=submitGpuLodRun(std::span(order_).subspan(i),{},gpuHiZEarly_,args)) {
+                i+=run;
+                continue;
+            }
+            if (slot+commands<=gpuModelRecords_.size() && args.valid() &&
+                drawModelBatch(&modelIndex,1,phase,false)) {
+                const bool partition=lodItem.mat->alpha==AlphaMode::Opaque && !lodItem.outline.w;
+                const GpuOcclusionSpan span{modelIndex,uint32_t(slot),commands==2 ? 3u : 1u};
+                const auto result=span.submit(partition?gpuHiZEarly_:gfx::BufferHandle{},args,
+                    [&](auto buffer,size_t offset){return dev_->drawIndexedGpuIndirect(buffer,offset);});
+                const auto encoded=GpuOcclusionSpan::count(result.issued);
+                drawCalls_+=encoded;
+                profile_.draws[size_t(phase)]+=encoded;
+                if (result.issued==span.mask) {
+                    if (result.partitioned)
+                        gpuHiZReplay_.push_back({modelIndex,span.slot,result.partitioned});
+                    recordModelSubmission(lodItem,phase,ModelSubmissionKind::GpuIndirect,currentPipe_);
+                    lastItem_=&lodItem;
+                    ++gpuModelDrawn_;
+                    ++i;
+                    continue;
+                }
+                // Failed original indirect draw: rebind the CPU fallback,
+                // which covers the whole settled object or this fade half.
+                currentPipe_={};lastItem_=nullptr;
+            }
+        }
+        // The compact stream has the original slot order. Only consume a
+        // complete, homogeneous block when sorting retained that same order.
+        constexpr uint32_t batch=GpuOcclusionSpan::batchSize;
+        if(gpuHiZEarly_.valid() && phase==1 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
+           !aoReplayCapture_ && geometryMainView_ && !auxiliaryModelPass_ && modelMultiDrawEnabled_ &&
+           !macroSelectedCommands_.active() && modelIndex<gpuModelSlots_.size() &&
+           gpuHiZ_.packed(gpuModelSlots_[modelIndex]) && i+batch<=order_.size() &&
+           !lodItem.mat->shaderGraph && lodItem.mat->alpha==AlphaMode::Opaque &&
+           !macro::fusedMacroMaterialEnabled(*lodItem.mat)){
+            const uint32_t slot=gpuModelSlots_[modelIndex];
+            bool compatible=true;
+            for(uint32_t k=0;k<batch;++k){
+                const auto idx=order_[i+k];
+                const auto& item=modelItems_[idx];
+                if(idx!=modelIndex+k || gpuModelSlots_[idx]!=slot+k || item.gpuLodAvailable ||
+                   item.gpuLodFadeWidth>0 || !(item.flags&kDrawStatic) || item.outline.w ||
+                   item.mat!=lodItem.mat || item.model!=lodItem.model || item.prim!=lodItem.prim ||
+                   item.firstIndex!=lodItem.firstIndex || item.indexCount!=lodItem.indexCount ||
+                   !sameBatch(modelIndex,idx)){compatible=false;break;}
+            }
+            uint8_t mode=0;
+            if(compatible && drawModelBatch(order_.data()+i,batch,1,false,true,false,&mode) &&
+               !mode && gpuHiZ_.drawPacked(*dev_,gpuHiZEarly_,slot)){
+                gpuHiZReplay_.push_back({modelIndex,slot,GpuOcclusionSpan::batchMask});
+                for(uint32_t k=0;k<batch;++k){
+                    const auto& item=modelItems_[modelIndex+k];
+                    noteMacroTileDemand(item,phase,0,true);
+                    recordModelSubmission(item,phase,ModelSubmissionKind::GpuIndirect,currentPipe_);
+                }
+                lastItem_=&lodItem;
+                gpuModelDrawn_+=batch;
+                ++drawCalls_;++profile_.draws[1];
+                profile_.instances[1]+=batch;
+                const auto triangles=batch*(lodItem.indexCount/3);
+                profile_.triangles[1]+=triangles;modelStats_.triangles+=triangles;
+                i+=batch;
+                continue;
+            }
+        }
         uint8_t gpuIndirectMacro=0;
-        if (!adaptiveGpuIcbFallback && !aoMotionRasterPass_ && !aoReplayCapture_ &&
+        if (lodItem.gpuLodFadeWidth<=0 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ && !aoReplayCapture_ &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&
             gpuModelSlots_[modelIndex] != UINT32_MAX &&
             (modelItems_[modelIndex].flags & kDrawStatic) &&
             drawModelBatch(&modelIndex, 1, phase, false,false,false,&gpuIndirectMacro)) {
+            const auto& candidate=modelItems_[modelIndex];
+            const bool partition=gpuHiZEarly_.valid() && !gpuIndirectMacro &&
+                !candidate.mat->shaderGraph &&
+                candidate.mat->alpha==AlphaMode::Opaque && !candidate.outline.w;
             if (dev_->drawIndexedGpuIndirect(
-                    gpuModelCommands_.output(gpuModelFrame_, gpuModelSubmission_),
+                    partition ? gpuHiZEarly_ : gpuModelCommands_.output(gpuModelFrame_, gpuModelSubmission_),
                     size_t(gpuModelSlots_[modelIndex]) * sizeof(gfx::DrawIndexedIndirectCommand))) {
+                if(partition)gpuHiZReplay_.push_back({modelIndex,gpuModelSlots_[modelIndex],1u});
                 const ModelItem& item = modelItems_[modelIndex];
                 if(macroSelectedCommands_.active()){
                     macro::SelectedOpaqueCommand cmd;

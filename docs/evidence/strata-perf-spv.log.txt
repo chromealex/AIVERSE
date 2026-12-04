@@ -1,0 +1,14 @@
+PASS: STRATA MeshEXT stream + cooked table + fragment, LDR/HDR, indexed fallback
+82fd9a7bce8eea1ddbf6677bdaca5d6dd1a93418c56f676b210d0cee8997cbb1  $B/../proof-vk/perf-spv/033d3de0a95e937b.frag.spv
+d731086e5b82168cd10f0f7325388b01153f291a6242713bf53529c92f35dd91  $B/../proof-vk/perf-spv/033d3de0a95e937b.vert.spv
+753f6d733d508a69df887673ac0339d106219aef3e5b3f5def27dc7d9a0cce79  $B/../proof-vk/perf-spv/1185406506e21408.frag.spv
+11a6a50a72ef12e5b644c5d749f1f472de3f65c85c56e5d3d99c0c7dbdb0b49a  $B/../proof-vk/perf-spv/1185406506e21408.vert.spv
+82fd9a7bce8eea1ddbf6677bdaca5d6dd1a93418c56f676b210d0cee8997cbb1  $B/../proof-vk/perf-spv/5b94ca676df08045.frag.spv
+5a5397ccce2e0fabaa36577579d56c7f5b8b0890ad7c2288079745ee3f1c7b28  $B/../proof-vk/perf-spv/5b94ca676df08045.vert.spv
+ee38b6ef51aac845789bf349157f34db3cf8950736919788018b2a953b0ad4fc  $B/../proof-vk/perf-spv/86171821a61dc737.frag.spv
+9c4a0659f219b6377e66970d3fb33c063417e525c507f0efbff4edf97fde93b5  $B/../proof-vk/perf-spv/86171821a61dc737.vert.spv
+db43f3bf90c69e98c4c6c54444874d299600211ee0cf44ee97f46fb48c8e0dc6  $B/../proof-vk/perf-spv/86f3497583d9f67a.frag.spv
+5a5397ccce2e0fabaa36577579d56c7f5b8b0890ad7c2288079745ee3f1c7b28  $B/../proof-vk/perf-spv/86f3497583d9f67a.vert.spv
+db43f3bf90c69e98c4c6c54444874d299600211ee0cf44ee97f46fb48c8e0dc6  $B/../proof-vk/perf-spv/a5e6507351e1806c.frag.spv
+d731086e5b82168cd10f0f7325388b01153f291a6242713bf53529c92f35dd91  $B/../proof-vk/perf-spv/a5e6507351e1806c.vert.spv
+PASS 12 SPIR-V modules

@@ -1,0 +1,23 @@
+SM-A057F
+hiz: 1 file pushed, 0 skipped. 157.3 MB/s (39955320 bytes in 0.242s)
+mesh: 1 file pushed, 0 skipped. 161.0 MB/s (40010520 bytes in 0.237s)
+lod: 1 file pushed, 0 skipped. 157.3 MB/s (40139848 bytes in 0.243s)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan Hi-Z shader compilation
+PASS Vulkan two-pass Hi-Z: 33x17, both LOD slots, hidden, disocclusion, bias, clip crossing, depth loss
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128: 9 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128: 9 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+PASS: STRATA MeshEXT stream + cooked table + fragment, LDR/HDR, indexed fallback
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS: Vulkan Adreno (TM) 610 / 1.1.128, four indexed frames identical (stream/table/invalid range)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+SKIP MeshEXT unavailable or declined; indexed fallback matched

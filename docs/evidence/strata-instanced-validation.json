@@ -1,0 +1,13 @@
+{
+  "sha": "3cd30c52336606f647e7f2bc492d51011f37aca3",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -eu\nD=$B/../perf\nP=/opt/homebrew/bin/python3.11\nexport MTL_DEBUG_LAYER=1\nBENCH_MESH_BATCH=11 \"$P\" tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/grouped/tail\" --mode mesh --rounds 1 --segments 32 --instancing\nBENCH_MESH_BAD_RANGE=1 \"$P\" tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/grouped/rejected\" --mode mesh --rounds 1 --segments 32 --instancing\n\"$P\" tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/grouped/checked\" --mode lod-hiz --rounds 1 --segments 32 --instancing\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-instanced-validation.log.txt",
+  "sha256": "3817af2da6b6deb063ebf89659cfaa5a0a00cf2d7960892648152d0677c8ace4"
+}

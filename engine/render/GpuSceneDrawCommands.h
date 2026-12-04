@@ -1,10 +1,12 @@
 #pragma once
-// Experimental Metal GPU-authored indexed draw arguments.
+// Metal and Vulkan GPU-authored indexed draw arguments.
 // A compute pass writes a 20-byte indexed command per eligible opaque model.
 // Render pass consumes the generated arguments with no CPU readback.
 // This is NOT multi-draw: each eligible model still has one API draw submission.
 #include "engine/gfx/Gfx.h"
 #include "GpuOwnedMemory.h"
+#include "GpuSceneDrawCommandsVulkan.h"
+#include "GpuLodRuns.h"
 #include "Math3D.h"
 #include <array>
 #include <cstddef>
@@ -12,8 +14,17 @@
 #include <cstring>
 #include <cstdlib>
 #include <vector>
+#include <span>
 
 namespace aiverse::render {
+
+// A shared sequence of coarser levels. The base range stays in command.
+// Binding 3 starts with the compact draw count, followed by this std430 array.
+struct GpuLodLevel {
+    uint32_t firstIndex, indexCount;
+    float maxPixels;
+};
+static_assert(sizeof(GpuLodLevel)==12);
 
 struct GpuPrimitiveDrawRecord {
     float world[16] = {};
@@ -21,13 +32,17 @@ struct GpuPrimitiveDrawRecord {
     float boundsMax[4] = {};
     gfx::DrawIndexedIndirectCommand command{};
     uint32_t enabled = 0;
-    uint32_t padding[2] = {};
+    uint32_t lodFirst = 0, lodCount = 0;
     // Optional compatible two-level LOD: command stores near detail and
     // alternate stores far detail, selected entirely by the GPU when enabled.
     gfx::DrawIndexedIndirectCommand lodAlternate{};
     float lodMaxPixels = 0, lodError = 0;
     uint32_t lodEnabled = 0;
-    uint32_t lodPadding[4] = {};
+    // Same 176-byte ABI. A pair shares bounds and projection, each record
+    // selects a complementary portion of the existing 4x4 dither pattern.
+    float lodFadeWidth = 0;
+    uint32_t lodPart = 0; // 0: hard selection, 1: near, 2: far
+    float lodScale = 1, lodShadowPixels = 0;
 };
 static_assert(sizeof(GpuPrimitiveDrawRecord) == 176,
     "GpuPrimitiveDrawRecord must match Metal compute layout");
@@ -39,8 +54,34 @@ struct GpuCompactedDrawRecord {
 };
 static_assert(sizeof(GpuCompactedDrawRecord) == 24);
 
+// Read once per process. Unknown non-empty values fail closed, preserving
+// the historical "1" switches and accepting an explicit "off" or "0".
+struct GpuDrawPolicy {
+    bool authored=true, lod=true, hiZ=true, explicitAuthored=false;
+    static bool requested(const char* value) {
+        return value && (!std::strcmp(value,"1") || !std::strcmp(value,"on"));
+    }
+    static bool enabled(const char* value) {
+        return !value || !*value || !std::strcmp(value,"auto") ||
+               requested(value);
+    }
+    static const GpuDrawPolicy& current() {
+        static const GpuDrawPolicy p{
+            enabled(std::getenv("AIVERSE_GPU_AUTHORED_DRAWS")),
+            enabled(std::getenv("AIVERSE_GPU_ICB_LOD")),
+            enabled(std::getenv("AIVERSE_GPU_TWO_PASS_HIZ")),
+            requested(std::getenv("AIVERSE_GPU_AUTHORED_DRAWS"))};
+        return p;
+    }
+    bool available(const gfx::Device& d) const {
+        return authored && (d.info().backend==gfx::Backend::Metal || d.info().backend==gfx::Backend::Vulkan) &&
+               d.supportsCompute() && d.supportsGpuAuthoredIndirectDraw() && d.gpuHealthy();
+    }
+};
+
 class GpuSceneDrawCommands {
 public:
+    static constexpr const char* metalSource() { return kMetalSource; }
     struct UploadStats { uint32_t records = 0, ranges = 0; size_t bytes = 0; };
     GpuSceneDrawCommands() = default;
     GpuSceneDrawCommands(const GpuSceneDrawCommands&) = delete;
@@ -49,18 +90,26 @@ public:
     bool prepare(gfx::Device& device, const std::vector<GpuPrimitiveDrawRecord>& records,
                  const mat4& viewProjection, uint64_t frameSerial,
                  size_t* submissionOut = nullptr,
-                 uint32_t viewportWidth = 0, uint32_t viewportHeight = 0) {
-        if (device.info().backend != gfx::Backend::Metal ||
+                 uint32_t viewportWidth = 0, uint32_t viewportHeight = 0,
+                 std::span<const GpuLodLevel> levels = {}) {
+        if (levels.size() > (UINT32_MAX-sizeof(uint32_t))/sizeof(GpuLodLevel)) return false;
+        for (const auto& r : records)
+            if (r.lodCount && (r.lodFirst >= levels.size() ||
+                               r.lodCount > levels.size()-r.lodFirst)) return false;
+        const bool vulkan=device.info().backend==gfx::Backend::Vulkan;
+        if ((!vulkan && device.info().backend != gfx::Backend::Metal) ||
+            (vulkan && !device.supportsGpuAuthoredIndirectDraw()) ||
             !device.supportsCompute() || !frameSerial || records.empty() ||
             records.size() > UINT32_MAX) return false;
         if (!pipeline_.valid()) {
-            pipeline_ = device.createCompute({kMetalSource, nullptr,
-                                              "GPU indexed draw command generator"});
+            gfx::ComputeDesc desc{kMetalSource, kGpuSceneDrawVulkan, "GPU indexed draw command generator"};
+            if (vulkan) desc.vulkanLayout=gfx::VulkanComputeLayout::BufferPushConstants;
+            pipeline_=device.createCompute(desc);
             if (!pipeline_.valid()) return false;
         }
         const size_t frameSlot = frameSerial % slots_.size();
         if (frameEpoch_[frameSlot] != frameSerial) {
-            // Metal's frame semaphore has retired this slot before reuse.
+            // Three slots cover both the Metal semaphore and Vulkan frame fences.
             // Multiple Scene/Game render() calls in the SAME frame must never
             // overwrite buffers referenced by earlier encoded GPU draws.
             frameEpoch_[frameSlot] = frameSerial;
@@ -70,6 +119,9 @@ public:
         auto& pool = slots_[frameSlot];
         if (submission == pool.size()) pool.emplace_back();
         Slot& slot = pool[submission];
+        slot.runs.reset();
+        slot.commandCount=0;
+        slot.compactionActive=false;
         const size_t inputBytes = records.size() * sizeof(GpuPrimitiveDrawRecord);
         const size_t outputBytes = records.size() * sizeof(gfx::DrawIndexedIndirectCommand);
         static const bool compact = [] {
@@ -88,19 +140,27 @@ public:
         if (resizedInput) slot.lastRecords.clear();
         const size_t oldCount = slot.lastRecords.size();
         slot.lastRecords.resize(records.size());
+        bool uploaded=true;
         size_t begin = records.size();
         auto flush = [&](size_t end) {
             if (begin == records.size()) return;
             const size_t length = end - begin;
             const size_t bytes = length * sizeof(GpuPrimitiveDrawRecord);
-            device.updateBuffer(slot.input, records.data() + begin, bytes,
-                                begin * sizeof(GpuPrimitiveDrawRecord));
+            const size_t offset=begin*sizeof(GpuPrimitiveDrawRecord);
+            if (vulkan) {
+                if (!device.updateStorageBufferChecked(slot.input,records.data()+begin,bytes,offset))
+                    uploaded=false;
+            } else device.updateBuffer(slot.input,records.data()+begin,bytes,offset);
             slot.upload.ranges++;
             slot.upload.records += uint32_t(length);
             slot.upload.bytes += bytes;
             begin = records.size();
         };
-        for (size_t i = 0; i < records.size(); ++i) {
+        // A camera-only change usually preserves the entire stable slot
+        // sequence. Use one vectorized comparison before locating dirty spans.
+        const bool unchanged=oldCount==records.size() &&
+            std::memcmp(slot.lastRecords.data(),records.data(),inputBytes)==0;
+        for (size_t i = 0; !unchanged && i < records.size(); ++i) {
             const bool dirty = i >= oldCount ||
                 std::memcmp(&slot.lastRecords[i], &records[i],
                             sizeof(GpuPrimitiveDrawRecord)) != 0;
@@ -110,17 +170,38 @@ public:
             } else flush(i);
         }
         flush(records.size());
+        // A rejected upload must not poison the per-slot dirty comparison.
+        if (!uploaded) { slot.lastRecords.clear(); return false; }
         // Bind all declared compute resources even when compaction is off:
         // Metal validates kernel argument buffers before executing branches.
+        // Invalidate before attempting growth. A failed allocation can keep
+        // the old buffer alive, but it must never certify a future replacement.
+        if (!slot.visibleCount.valid() || slot.visibleCountCapacity<sizeof(uint32_t)+levels.size_bytes())
+            slot.lastLevels.clear();
         if (!allocate(device, slot.compacted, slot.compactedCapacity,
                       compact ? records.size() * sizeof(GpuCompactedDrawRecord)
                               : sizeof(GpuCompactedDrawRecord),
                       "GPU dense visible draw records") ||
             !allocate(device, slot.visibleCount, slot.visibleCountCapacity,
-                      sizeof(uint32_t), "GPU visible draw count")) return false;
+                      sizeof(uint32_t)+levels.size_bytes(), "GPU visible draw count and LOD ranges")) return false;
+        // Same frame / view lifetime as the indirect commands. Updating the
+        // counter never overwrites the ranges used by this dispatch.
+        if (!levels.empty() && (slot.lastLevels.size()!=levels.size() ||
+            std::memcmp(slot.lastLevels.data(),levels.data(),levels.size_bytes())!=0)) {
+            if (!device.updateStorageBufferChecked(slot.visibleCount,levels.data(),
+                                                    levels.size_bytes(),sizeof(uint32_t))) {
+                slot.lastLevels.clear();
+                return false;
+            }
+            slot.lastLevels.assign(levels.begin(),levels.end());
+            ++slot.upload.ranges;
+            slot.upload.bytes+=levels.size_bytes();
+        }
         if (compact) {
             const uint32_t zero = 0;
-            device.updateBuffer(slot.visibleCount, &zero, sizeof(zero));
+            if (vulkan) {
+                if (!device.updateStorageBufferChecked(slot.visibleCount,&zero,sizeof(zero))) return false;
+            } else device.updateBuffer(slot.visibleCount,&zero,sizeof(zero));
         }
         slot.compactionActive = false;
         if (!device.beginCompute(pipeline_)) return false;
@@ -141,14 +222,20 @@ public:
         params.viewportWidth = viewportWidth;
         params.viewportHeight = viewportHeight;
         device.setComputeUniforms(&params, sizeof(params));
-        device.dispatch(params.count);
+        static_assert(sizeof(params)==96);
+        const bool dispatched=device.dispatchChecked(params.count);
         device.endCompute();
+        if (!dispatched) return false;
         slot.commandCount = params.count;
         slot.compactionActive = compact;
         if (submissionOut) *submissionOut = submission;
         return true;
     }
 
+    GpuLodRuns* lodRuns(uint64_t frame,size_t submission) {
+        if (!find(frame,submission))return nullptr;
+        return &slots_[frame%slots_.size()][submission].runs;
+    }
     bool compactedReady(uint64_t frameSerial, size_t submission = 0) const {
         const Slot* slot = find(frameSerial, submission);
         return slot && slot->compactionActive && slot->commandCount > 0 &&
@@ -166,9 +253,13 @@ public:
         const Slot* slot = find(frameSerial, submission);
         return slot ? slot->upload : UploadStats{};
     }
+    gfx::BufferHandle input(uint64_t frameSerial, size_t submission, size_t count) const {
+        const Slot* slot = find(frameSerial, submission);
+        return slot && slot->commandCount==count ? slot->input : gfx::BufferHandle{};
+    }
     gfx::BufferHandle output(uint64_t frameSerial, size_t submission = 0) const {
         const Slot* slot = find(frameSerial, submission);
-        return slot ? slot->output : gfx::BufferHandle{};
+        return slot && slot->commandCount ? slot->output : gfx::BufferHandle{};
     }
     // All submissions in all three in-flight frame slots are owned by
     // this pool; count input/output/compacted/visible-count once each.
@@ -187,6 +278,7 @@ public:
     void release(gfx::Device& device) {
         for (auto& pool : slots_) {
             for (Slot& slot : pool) {
+                if (slot.runs.pipeline.valid()) device.destroyCompute(slot.runs.pipeline);
                 if (slot.input.valid()) device.destroyBuffer(slot.input);
                 if (slot.output.valid()) device.destroyBuffer(slot.output);
                 if (slot.compacted.valid()) device.destroyBuffer(slot.compacted);
@@ -206,6 +298,8 @@ private:
         size_t compactedCapacity = 0, visibleCountCapacity = 0;
         uint32_t commandCount = 0;
         std::vector<GpuPrimitiveDrawRecord> lastRecords;
+        std::vector<GpuLodLevel> lastLevels;
+        GpuLodRuns runs;
         UploadStats upload{};
         bool compactionActive = false;
     };
@@ -247,17 +341,20 @@ struct DrawArgs {
     int baseVertex;
     uint firstInstance;
 };
+struct LodLevel { uint firstIndex, indexCount; float maxPixels; };
 struct alignas(16) Record {
     float4 c0, c1, c2, c3;
     float4 lo, hi;
     DrawArgs draw;
     uint enabled;
-    uint2 padding;
+    uint lodFirst, lodCount;
     DrawArgs lodAlternate;
     float lodMaxPixels;
     float lodError;
     uint lodEnabled;
-    uint4 lodPadding;
+    float lodFadeWidth;
+    uint lodPart;
+    float lodScale, lodShadowPixels;
 };
 struct Params {
     float4x4 viewProjection;
@@ -276,7 +373,7 @@ kernel void cs_main(device const Record* records [[buffer(0)]],
                     constant Params& params [[buffer(8)]],
                     uint idx [[thread_position_in_grid]]) {
     if (idx >= params.count) return;
-    const Record r = records[idx];
+    Record r = records[idx];
     DrawArgs args = r.draw;
     if (r.enabled == 0 || args.indexCount == 0) {
         args.instanceCount = 0;
@@ -302,8 +399,9 @@ kernel void cs_main(device const Record* records [[buffer(0)]],
         allOutside &= outside;
     }
     // Match the CPU geometryErrorPixels projection metric for the strict
-    // two-level, single-primitive LOD subset. Any near-plane crossing,
+    // rigid, single-primitive LOD chain. Any near-plane crossing,
     // invalid denominator or projected-size uncertainty keeps full detail.
+    float selectedPixels = INFINITY;
     if (r.lodEnabled != 0 && params.viewportWidth != 0 &&
         params.viewportHeight != 0 && r.lodMaxPixels > 0 &&
         allOutside == 0) {
@@ -334,9 +432,56 @@ kernel void cs_main(device const Record* records [[buffer(0)]],
                 float(params.viewportHeight) * r.lodError *
                     (yNorm * minW + maxAbsY * wNorm)) /
                     (minW * (minW - deltaW));
-            if (isfinite(pixels) && pixels < r.lodMaxPixels)
-                args = r.lodAlternate;
+            if (isfinite(pixels) && isfinite(r.lodScale) && r.lodScale > 0.0f &&
+                isfinite(r.lodShadowPixels))
+                selectedPixels = max(pixels*r.lodScale, r.lodShadowPixels);
         }
+    }
+    // Midpoints partition the chain into adjacent pairs, matching
+    // selectModelLod even when neighboring fade intervals overlap.
+    float upperCap=INFINITY, lowerCap=0.0;
+    if (r.lodEnabled!=0u && r.lodCount!=0u) {
+        device const LodLevel* levels=reinterpret_cast<device const LodLevel*>(visibleCount+1);
+        uint lo=0u, hi=r.lodCount-1u;
+        while (lo<hi) {
+            uint mid=lo+(hi-lo)/2u;
+            uint j=r.lodFirst+mid;
+            float boundary=(levels[j].maxPixels+levels[j+1u].maxPixels)*0.5;
+            if (selectedPixels<boundary) lo=mid+1u;
+            else hi=mid;
+        }
+        uint i=r.lodFirst+lo;
+        LodLevel coarse=levels[i];
+        r.lodMaxPixels=coarse.maxPixels;
+        r.lodAlternate=args;
+        r.lodAlternate.firstIndex=coarse.firstIndex;
+        r.lodAlternate.indexCount=coarse.indexCount;
+        if (lo!=0u) {
+            LodLevel fine=levels[i-1u];
+            args.firstIndex=fine.firstIndex;
+            args.indexCount=fine.indexCount;
+            upperCap=(fine.maxPixels+coarse.maxPixels)*0.5;
+        }
+        if (lo+1u<r.lodCount)
+            lowerCap=(levels[i+1u].maxPixels+coarse.maxPixels)*0.5;
+    }
+    if (r.lodEnabled != 0 && r.lodPart != 0) {
+        const float width = clamp(r.lodFadeWidth, 0.0f, 0.49f);
+        const float upper = min(upperCap,r.lodMaxPixels * (1.0f + width));
+        const float lower = max(lowerCap,r.lodMaxPixels * (1.0f - width));
+        float progress = selectedPixels < r.lodMaxPixels ? 1.0f : 0.0f;
+        if (isfinite(selectedPixels) && isfinite(upper) && upper > lower)
+            progress = saturate((upper - selectedPixels) / (upper - lower));
+        // Number of ranks whose (rank + .5) / 16 is strictly below progress.
+        // Low six bits encode the dither. The upper bits identify an optional
+        // shared uniform row. Ordinary instance indices are always below 256.
+        const uint coverage = uint(clamp(ceil(progress*16.0f - 0.5f), 0.0f, 16.0f));
+        const bool farPart = r.lodPart == 2;
+        if (farPart) args = r.lodAlternate;
+        if (farPart ? coverage == 0 : coverage == 16) args.instanceCount = 0;
+        args.firstInstance = r.draw.firstInstance + (farPart ? 18u : 1u) + coverage;
+    } else if (r.lodEnabled != 0 && selectedPixels < r.lodMaxPixels) {
+        args = r.lodAlternate;
     }
     args.instanceCount = (allOutside == 0) ? args.instanceCount : 0;
     output[idx] = args;

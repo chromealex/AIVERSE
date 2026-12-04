@@ -5,6 +5,92 @@ geometry at startup. Frame cost and memory use still depend on the model and
 device. See the [Galaxy A05s comparison](#galaxy-a05s-webgl-2) and
 [default-on criteria](#default-on-criteria-and-decision).
 
+## Editor cook and automatic routing (2026-12-04)
+
+Saving static geometry through `geometry_scene_set` or changing an object's mode in
+Studio (`geometry_strata_set`) prepares eligible sources before publishing the scene.
+The editor writes `strata.cooked` (default `strata-cooked`) and enables automatic
+selection. Explicit scene disable, HLOD and per-instance LOD choices are preserved.
+Ship the folder with the scene, including disk page archives when streaming is enabled.
+Existing scenes without a STRATA block keep their original route until saved.
+A scene with a cooked folder needs no explicit enable flag. Missing, incompatible
+or corrupt cooks produce diagnostics and fall back to the original geometry. The
+game does not repair them. Re-save in the editor after changing a source.
+
+Version 3 stores meshlet tables for leaves and simplified parents. Each group
+holds at most 64 unique vertices and 124 triangles. Leaf groups follow the
+renderer traversal so a full compact cut can be submitted as one range.
+The editor builds these tables. Scene staging releases their CPU payload
+after upload. On capable Metal devices, opaque rigid draws reuse meshlet
+vertices. Vulkan uses the selected indexed geometry. Fragmented ranges, streaming pages and older
+archives can use the selected resident index stream directly. Shader graphs, other unsupported permutations and pipeline
+creation failures keep the regular draw. Set `AIVERSE_METAL_MESH=off` to compare,
+or `AIVERSE_STRATA=off` to bypass STRATA. Run the Metal portable parity fixture
+with `AIVERSE_REQUIRE_MESH=1` to fail when no hardware draw was encoded.
+The separate experimental GPU-encoded ICB policy remains opt-in. Ordered LOD
+pages use their own internal Metal encoder when the pass is eligible.
+Compatible static aliases with the same primitive and cooked range use a 2D
+mesh grid. The X coordinate selects a meshlet and Y selects the live instance
+row, including its transform and tint. A partial final batch uses its actual
+row count. If the cooked span fails validation, the renderer submits the same
+indexed instance group. This path keeps the public device ABI unchanged.
+
+## GPU LOD pairs and Vulkan indexed draws
+
+Metal and Vulkan automatically select compatible opaque, static, rigid LOD chains when
+compute and GPU-authored indirect draws are supported. The compute pass uses a
+shared projected size, shadow floor and fade width to emit complementary dither
+coverage. Each level must have one rigid primitive with the same material and
+fit the base bounds. A binary search selects adjacent levels from strictly
+descending thresholds. Midpoints clip overlapping fade bands, so at most two
+commands are needed regardless of chain length. Invalid chains keep CPU LOD.
+Consecutive compatible draws share a uniform array. Each indirect command
+keeps its own index range and dither mask. A uniform row collision starts a
+new group. Both candidates participate in Hi-Z when the attachments are
+eligible. The late pass can regroup a subset of those candidates independently.
+
+Metal can compact eligible repeated rigid LOD draws on the main opaque Hi-Z
+path. Each pass removes invisible slots, keeps surviving order and merges
+adjacent matching indexed ranges within 64- or 256-slot blocks. Each instance retains
+its own dither mask. The GPU writes the indirect execution ranges. The CPU
+checks the final order before executing a page. Unmatched pages, unavailable
+ICB support, incompatible material state and exhausted scratch space keep
+the individual indirect commands. The first eligible model and material can
+use the available buffer tail. The existing homogeneous non-LOD Hi-Z packer
+has priority in views where it owns that storage.
+
+For a comparison with ordinary instancing, run the Metal scene runner with
+`--mode lod-hiz --instancing --rounds 3` at both `--segments 32` and
+`--segments 64`. Report wall time, isolated GPU time and CPU encoding.
+The draw profile counts ICB executions at the API boundary. Logical slot
+counts come from `gpuOcclusionRetestSlots()`. The Metal two-pass test also
+checks the number and order of the actual nonempty GPU commands by readback.
+
+The STRATA hierarchy keeps its existing temporal selection policy. Vulkan requires
+`drawIndirectFirstInstance` and uses the GL clip interval before vertex depth remapping.
+Run `AIVERSE_REQUIRE_GPU_LOD=1 ctest -R ^vulkan_lod_fade$ --output-on-failure` on the target device.
+Set `AIVERSE_GPU_ICB_LOD=off` to restore CPU LOD selection or
+`AIVERSE_GPU_AUTHORED_DRAWS=off` to disable the whole model indirect path.
+The explicit value `1` for authored draws retains the broader experimental eligibility.
+Encoded ICB, adaptive ICB and automatic batch selection remain separate policies.
+
+The [Vulkan renderer](vulkan.md) submits STRATA ranges through indexed draws.
+GPU LOD and visibility selection remain available for compatible models.
+
+## Two-pass GPU occlusion on Metal and Vulkan (2026-12-04)
+
+The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `AIVERSE_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
+
+The first GPU dispatch partitions the existing draw arguments using the previous matrix. After the early color pass, the GPU rebuilds the LumaWeave depth pyramid and checks only deferred draws with the current matrix. It zeros still-hidden draws and submits the rest into the same loaded attachments. The test covers every overlapped cell, expands by one pixel and uses a device-depth bias of 0.0001. Invalid projection or a clip-plane crossing stays visible. Failure to refresh depth leaves all deferred draws enabled. Depth history is camera-local to the renderer's first eligible submission per frame. Secondary submissions, skipped frames and resizes never consume stale classification results.
+
+Each opaque LOD pair uses the same conservative bounds. The second pass rebinds only slots submitted through the early partition. On failure the renderer retries the affected slot from the original GPU buffer, preserving the dither mask. ICB groups, independently selected STRATA Vulkan cluster ranges, MRT, capture, shadow, auxiliary cameras and explicit CPU occlusion keep their existing owners. On Metal, matching static non-LOD runs of 32 source slots compact their surviving instances into the free tails of the two command buffers. Mixed and partial groups retain individual commands. `gpuOcclusionRetestSlots()` counts logical slots, including zero-count draws. Use the opaque draw counter for the physical command count. No production GPU readback occurs. The bounded extra allocations are two 65,536-command buffers (2.5 MiB total) and up to 96 MiB of active Hi-Z levels. Replaced levels retire on the completed graphics fence. Measure CPU/GPU costs on representative workloads before claiming a speedup.
+
+Build with `AIVERSE_STRATA_METAL_GPU_TESTS=ON` and run `MTL_DEBUG_LAYER=1 ctest -R '^strata_metal_two_pass_hiz$' --output-on-failure`. This real RHI fixture checks indexed raster, draw arguments, loss of depth, single-pixel visibility and disocclusion on an odd-sized target. Vulkan uses R32F maximum depth with up to eight separate samplers. A footprint larger than 4 by 4 cells at the last level stays visible. Disabling depth stores, comparison samplers and the narrow dependency experiment exclude depth replay. Run vulkan_two_pass_hiz and vulkan_lod_fade on Vulkan. Run tools/strata/metal-hiz-scene.py with the Metal parity build directory and --mode mesh, hiz, lod or lod-hiz for A/B/A timing and exact image comparisons.
+
+Metal reduces the depth attachment directly into 4×4 maximum-depth tiles and repeats that reduction for up to four R32F levels. Odd edges use the original pixel extent. A footprint exceeding 12×12 cells at the coarsest level stays visible. At 960×540 this uses 138,348 bytes. A missing or invalid depth sample keeps the tile visible.
+
+For frame timing, run `tools/strata/metal-hiz-scene.py <arm64-build> --mode hiz --segments 32 --rounds 3 --cycles 4`. Repeat for `mesh`, `lod` and `lod-hiz` with 32 and 64 segments. Each cycle repeats the same 96 camera poses. Compare wall time against both control legs and check the 16 captures for every comparison. Add `--instancing` to measure the conventional batched control. The hardware mesh and indexed legs use the same batching policy. Verify that the hardware dispatch count matches the number of relief batches. The tested M3 Ultra reported a capacity of 227 rows. The 1,728 tiles used eight dispatches with 139 instances in the last one. Read the reported capacity for each test. Set `BENCH_MESH_BATCH=11` to leave a single instance in the final batch and `BENCH_MESH_BAD_RANGE=1` to exercise indexed fallback separately.
+
 ## Current implementation and verification
 
 | Subsystem | Implemented behavior | Verification and remaining limits |
@@ -50,15 +136,13 @@ rebuild takes; format 1 files still load when the signature matches.
 
 - Every load records per source `loaded / missing / stale / rejected / built` with the reason and the
   cooked path that was looked up (`SceneStaging::cookRecords`, `GeometryScene::strataCookRecords`), and
-  prints `STRATA cook <source>: ...` to stderr as it happens (a stale source is announced before its
-  rebuild starts).
-- `GeometryScene::stageStrataSourcesOffThread` runs the cooked read (or the build) on a worker for the
+  prints the archive outcome to stderr.
+- `GeometryScene::stageStrataSourcesOffThread` runs the cooked read on a worker for the
   sources `prepareStrataSourceOffThread` prepared; `loadPrepared(..., prestaged)` then only uploads on the
   owner thread. Renderbench streaming uses it; its report has `streaming.strata` (and per cell `strata`):
   counts, per-source records, worker / owner / upload times.
 - `setStrataCookWriteDirectory` (renderbench: `AIVERSE_STRATA_COOK_REFRESH=1`) rewrites the cook of every
-  source it had to build, so a stale cook costs one rebuild, not one per run. `AIVERSE_STRATA_COOK_OUT`
-  still forces a cook pass into any folder.
+  source it had to build in an explicit offline refresh. Game loads leave this directory empty.
 - `aiverse_strata_cook --project <dir> --scene <scene.json> --check` reports CURRENT / MISSING / STALE
   (+ changed fields) without building; without `--check` it cooks only missing or stale sources, with the
   same STRATA-only preparation as GeometryScene (`strata::prepareStrataOnlySource`).
@@ -184,6 +268,8 @@ its clock on the first observation. The first result covers 299 intervals,
 then each window covers 300. Replacing the scene resets the measurements.
 
 ## Hardware acceptance and default-on decision (2026-11-22)
+
+Historical results below predate editor cooking and automatic archive selection.
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path
 (`AIVERSE_STRATA=off`) on the same scenes. The Mac was under concurrent load (load average 4–23). Treat Mac frame times as

@@ -1,0 +1,288 @@
+{
+  "schema": 1,
+  "id": "strata-metal-mesh",
+  "owner": "strata",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/GeometryOps.cpp",
+    "docs/agent-handoffs/strata-gpu-final-2026-12-04.md",
+    "docs/agent-handoffs/strata-gpu-integration-2026-12-04.md",
+    "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+    "docs/agent-handoffs/strata-mesh-performance-initial.md",
+    "docs/agent-handoffs/strata-mesh-performance.md",
+    "docs/agent-handoffs/strata-metal-grouped.md",
+    "docs/agent-handoffs/strata-metal-mesh-initial.md",
+    "docs/agent-handoffs/strata-perf-2026-12-04.md",
+    "docs/agent-handoffs/strata-vk-mesh-2026-12-04.md",
+    "docs/agent-handoffs/strata-vk-mesh-initial.md",
+    "docs/agent-handoffs/strata-vulkan-hiz-2026-12-04.md",
+    "docs/agent-handoffs/strata-vulkan-indexed-release.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/strata-four-level-aba.json",
+    "docs/evidence/strata-four-level-aba.log.txt",
+    "docs/evidence/strata-four-level-metal.json",
+    "docs/evidence/strata-four-level-metal.log.txt",
+    "docs/evidence/strata-four-level-quiet.json",
+    "docs/evidence/strata-four-level-quiet.log.txt",
+    "docs/evidence/strata-gpu-joined-m3.json",
+    "docs/evidence/strata-gpu-joined-m3.log.txt",
+    "docs/evidence/strata-instanced-adreno.json",
+    "docs/evidence/strata-instanced-adreno.log.txt",
+    "docs/evidence/strata-instanced-bench.json",
+    "docs/evidence/strata-instanced-bench.log.txt",
+    "docs/evidence/strata-instanced-device.json",
+    "docs/evidence/strata-instanced-device.log.txt",
+    "docs/evidence/strata-instanced-fixtures.json",
+    "docs/evidence/strata-instanced-fixtures.log.txt",
+    "docs/evidence/strata-instanced-regression.json",
+    "docs/evidence/strata-instanced-regression.log.txt",
+    "docs/evidence/strata-instanced-validation.json",
+    "docs/evidence/strata-instanced-validation.log.txt",
+    "docs/evidence/strata-linked-instanced.json",
+    "docs/evidence/strata-linked-instanced.log.txt",
+    "docs/evidence/strata-linked-instanced64.json",
+    "docs/evidence/strata-linked-instanced64.log.txt",
+    "docs/evidence/strata-linked-metal.json",
+    "docs/evidence/strata-linked-metal.log.txt",
+    "docs/evidence/strata-linked-same-window.json",
+    "docs/evidence/strata-linked-same-window.log.txt",
+    "docs/evidence/strata-linked-spv.json",
+    "docs/evidence/strata-linked-spv.log.txt",
+    "docs/evidence/strata-linked-timing.json",
+    "docs/evidence/strata-linked-timing.log.txt",
+    "docs/evidence/strata-linked-vk.json",
+    "docs/evidence/strata-linked-vk.log.txt",
+    "docs/evidence/strata-mcp-vk-joined.json",
+    "docs/evidence/strata-mcp-vk-joined.log.txt",
+    "docs/evidence/strata-metal-grouped.log.txt",
+    "docs/evidence/strata-metal-mesh-m3.json",
+    "docs/evidence/strata-metal-mesh-m3.log.txt",
+    "docs/evidence/strata-perf-instanced.json",
+    "docs/evidence/strata-perf-instanced.log.txt",
+    "docs/evidence/strata-perf-instanced64.json",
+    "docs/evidence/strata-perf-instanced64.log.txt",
+    "docs/evidence/strata-perf-metal.json",
+    "docs/evidence/strata-perf-metal.log.txt",
+    "docs/evidence/strata-perf-same-window.json",
+    "docs/evidence/strata-perf-same-window.log.txt",
+    "docs/evidence/strata-perf-spv.json",
+    "docs/evidence/strata-perf-spv.log.txt",
+    "docs/evidence/strata-perf-timing.json",
+    "docs/evidence/strata-perf-timing.log.txt",
+    "docs/evidence/strata-release-instanced.json",
+    "docs/evidence/strata-release-instanced.log.txt",
+    "docs/evidence/strata-release-instanced64.json",
+    "docs/evidence/strata-release-instanced64.log.txt",
+    "docs/evidence/strata-release-metal.json",
+    "docs/evidence/strata-release-metal.log.txt",
+    "docs/evidence/strata-release-same-window.json",
+    "docs/evidence/strata-release-same-window.log.txt",
+    "docs/evidence/strata-release-spv.json",
+    "docs/evidence/strata-release-spv.log.txt",
+    "docs/evidence/strata-release-timing.json",
+    "docs/evidence/strata-release-timing.log.txt",
+    "docs/evidence/strata-vulkan-a05s-joined.json",
+    "docs/evidence/strata-vulkan-a05s-joined.log.txt",
+    "docs/evidence/strata-vulkan-modules-joined.json",
+    "docs/evidence/strata-vulkan-modules-joined.log.txt",
+    "docs/features/strata-metal-mesh.json",
+    "docs/strata.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/metal/MetalIndirectSlots.h",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/GeometryScene.h",
+    "engine/render/Model.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/StrataCooked.cpp",
+    "engine/render/StrataCooked.h",
+    "engine/render/StrataModelAdapter.cpp",
+    "engine/render/StrataModelAdapter.h",
+    "engine/render/StrataPortableRender.cpp",
+    "engine/render/StrataPortableRender.h",
+    "skills/visuals/aiverse-strata/SKILL.md",
+    "tests/render/metal_hiz_scene.mm",
+    "tests/render/strata_cooked.cpp",
+    "tests/render/strata_metal_portable_parity.cpp",
+    "tests/render/terraweave_mixed_luma_scene_vulkan.cpp",
+    "tests/strata_cook_mcp.py",
+    "tests/strata_editor_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Version 3 editor cook for every cluster level, read-only game staging, Metal hardware dispatch and indexed recovery.",
+      "evidence": [
+        "docs/evidence/strata-four-level-metal.json",
+        "docs/evidence/strata-four-level-quiet.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing scene owner, portable index ranges, same device, materials and depth state. No simulation changes.",
+      "evidence": [
+        "engine/render/Renderer3DModels.cpp",
+        "engine/render/ModelShaders.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "CookIo::cookedOnly, Device::drawMeshTriangles and meshDrawCount distinguish actual dispatch and indexed fallback.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "engine/render/StrataModelAdapter.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Added editor save, packaging, cook rejection and hardware verification to the existing workflow.",
+      "evidence": [
+        "skills/visuals/aiverse-strata/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Real standalone save, readback, mode edit, reopen and registry audit passed.",
+      "evidence": [
+        "tests/strata_cook_mcp.py",
+        "docs/evidence/strata-mcp-vk-joined.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Existing Static Geometry web panel persisted STRATA over real MCP in a local host. Full native shell was not exercised.",
+      "evidence": [
+        "docs/agent-handoffs/strata-gpu-final-2026-12-04.md",
+        "docs/evidence/strata-four-level-metal.json"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No new editable setting. Existing object mode and scene flags remain the controls.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Editor and MCP saved v3, streaming pages and explicit disabled settings. V1 and V2 read compatibility covered.",
+      "evidence": [
+        "docs/evidence/strata-four-level-metal.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Unmodified rigid shader sources only. Graph variants keep their existing indexed route.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "M3 Ultra compared with ordinary instancing. Wall time control / grouped / control in ms. 32 segments 0.917 / 0.918 / 1.232 (-14.6%). 64 segments 3.472 / 2.892 / 2.761 (-7.2%). Measured on one GPU. See the handoff for run-to-run variation.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Real M3 Ultra grouped raster and Adreno 610 indexed regression, LOD and two-pass depth checks passed.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses the model adapter, disk page writer, Metal framework and portable STRATA resources.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Native arm64 strata_cooked passed, including missing reader, absent file, corrupt blob and stale key.",
+      "evidence": [
+        "tests/render/strata_cooked.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Metal fixture demonstrates automatic cooked loading and mandatory hardware submission.",
+      "evidence": [
+        "tests/render/strata_metal_portable_parity.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Full instanced A/B/A captures, forced tail, invalid span, ICB readback, loss of depth, shader parity and focused CTests passed.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Integration, device evidence, control medians and scope limits.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Documents save, export, fallback and hardware restrictions.",
+      "evidence": [
+        "docs/strata.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Backend-only raster substitution with pixel parity. No new visible content or UI.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-strata"
+    ],
+    "mcp_tools": [
+      "geometry_scene_set",
+      "geometry_strata_set"
+    ],
+    "studio_panels": [
+      "static_geometry"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/strata-instanced-fixtures.json",
+    "docs/evidence/strata-instanced-adreno.json",
+    "docs/evidence/strata-instanced-validation.json",
+    "docs/evidence/strata-instanced-regression.json",
+    "docs/evidence/strata-instanced-bench.json"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "sha": "e3da5604336214927bb5d24941733aed5e4f5268",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "\nfor mode in mesh hiz lod lod-hiz; do\n echo \"mode=$mode\"\n /opt/homebrew/bin/python3.11 tools/strata/metal-hiz-scene.py \"$B\" --mode \"$mode\" --rounds 3 --out \"$B/verify-aba/$mode\"\ndone"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-four-level-aba.log.txt",
+  "sha256": "01bbeae7379a269951fddf3c7d191ada4f9c45bd66bdde36500dfbe672e0f321"
+}

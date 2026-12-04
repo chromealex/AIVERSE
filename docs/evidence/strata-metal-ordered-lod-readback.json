@@ -1,0 +1,15 @@
+{
+  "sha": "d9116e52a75c16941a7859d972815abc6a7461b2",
+  "argv": [
+    "env",
+    "B=$BUILD_VOLUME/AIVERSE-builds/strata-hiz",
+    "TMPDIR=$BUILD_VOLUME/AIVERSE-builds/strata-hiz",
+    "CLANG_MODULE_CACHE_PATH=$BUILD_VOLUME/AIVERSE-builds/strata-hiz/modules",
+    "sh",
+    "-ec",
+    "clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/test-fenced\" && MTL_DEBUG_LAYER=1 \"$B/test-fenced\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-metal-ordered-lod-readback.log.txt",
+  "sha256": "19b8e3606c50cab9ff12af5323424c5bace30fb61e15a660a311f70f5b1abbf0"
+}

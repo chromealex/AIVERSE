@@ -1,0 +1,12 @@
+{
+  "sha": "09cf92e4179f0a4684440165aa611d3f5ef6e14f",
+  "argv": [
+    "/opt/homebrew/bin/python3.11",
+    "-B",
+    "-c",
+    "\nimport fcntl,os,subprocess,sys\nb=os.environ[\"PERF\"]\nwith open(b+\"/metal.lock\",\"w\") as f:\n fcntl.flock(f,fcntl.LOCK_EX)\n exe=os.environ[\"B\"]+\"/test-perf\"\n subprocess.run([\"clang++\",\"-std=c++20\",\"-arch\",\"arm64\",\"-I.\",\"-fobjc-arc\",\"tests/render/metal_two_pass_hiz.mm\",\"engine/gfx/metal/GfxMetal.mm\",\"-framework\",\"Metal\",\"-framework\",\"QuartzCore\",\"-framework\",\"Foundation\",\"-o\",exe],check=True)\n subprocess.run([exe],env=dict(os.environ,MTL_DEBUG_LAYER=\"1\"),check=True)\n for n in (\"32\",\"64\"):\n  subprocess.run([sys.executable,\"tools/strata/metal-hiz-scene.py\",b+\"/strata-hiz\",\"--out\",b+\"/strata-hiz/hiz\"+n,\"--mode\",\"hiz\",\"--segments\",n,\"--rounds\",\"3\"],check=True)\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-hiz-packed-metal.log.txt",
+  "sha256": "44903b39bbc8d656bab260b932a6b2eade82793738d0f9ff0dff56bdb8abc4b4"
+}

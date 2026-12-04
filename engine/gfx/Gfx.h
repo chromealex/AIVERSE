@@ -46,6 +46,9 @@ template <class Tag> struct Handle {
     bool operator==(const Handle&) const = default;
 };
 using BufferHandle = Handle<struct BufferTag>;
+// Borrowed immutable table. Each uint4 header addresses absolute words for
+// vertex remaps and packed triangle triplets, followed by their two counts.
+struct MeshletRange { BufferHandle buffer{}; uint32_t first=0, count=0; };
 using TextureHandle = Handle<struct TextureTag>;
 using TextureViewHandle = Handle<struct TextureViewTag>;
 using SamplerHandle = Handle<struct SamplerTag>;
@@ -309,6 +312,8 @@ inline void accumulateBufferUpdateCounters(BufferUpdateStats& total,
 struct TextureInfo {
     int width = 0, height = 0;
     PixelFormat format = PixelFormat::RGBA8;
+    int sampleCount = 1;
+    bool depthReplay = true; // Stored and readable between render passes.
 };
 
 struct TextureDesc {
@@ -1350,6 +1355,11 @@ public:
     virtual void setBindingCacheEnabled(bool enabled) { (void)enabled; }
     virtual void setUniforms(int slot, const void* data, size_t size) = 0;
     virtual void draw(uint32_t vertexCount, uint32_t firstVertex = 0) = 0;
+    // Optional rigid mesh path. False always means nothing was encoded.
+    virtual bool supportsMeshletTables() const { return false; }
+    virtual uint64_t meshletTableDrawCount() const { return 0; }
+    virtual bool drawMeshTriangles(uint32_t, uint32_t, int32_t, const void*, size_t, MeshletRange = {}) { return false; }
+    virtual uint64_t meshDrawCount() const { return 0; }
     virtual void drawIndexed(uint32_t indexCount, uint32_t firstIndex = 0, int32_t baseVertex = 0, uint32_t instanceCount = 1) = 0;
     // Canonical indexed base vertex for pooled rigid models: the vertex
     // offset is added to the fetched index (and shader-visible vertex ID).

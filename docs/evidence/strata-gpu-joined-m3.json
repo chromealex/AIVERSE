@@ -1,0 +1,14 @@
+{
+  "sha": "0699c76f72835e455be51d1d66fc448f7581021d",
+  "argv": [
+    "env",
+    "B=$B",
+    "MTL_DEBUG_LAYER=1",
+    "bash",
+    "-ec",
+    "cd \"$B\"; ctest --output-on-failure -V -R \"^(strata_(model_adapter|cooked|disk_pages|portable|editor|metal_two_pass_hiz)|metal_lod_fade|model_batching_policy)$\"; AIVERSE_REQUIRE_MESH=1 AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/join-on\" ./aiverse_strata_metal_portable_parity; AIVERSE_METAL_MESH=off AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/join-off\" ./aiverse_strata_metal_portable_parity; cmp join-on-strata-fine.ppm join-off-strata-fine.ppm; cmp join-on-strata-coarse.ppm join-off-strata-coarse.ppm"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-gpu-joined-m3.log.txt",
+  "sha256": "89c3f6461162fa2a6ba3b0ca406dee4540c7d2d18e9637c640e676750953de0f"
+}

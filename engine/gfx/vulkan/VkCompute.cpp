@@ -457,6 +457,16 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     before.dstAccessMask=VK_ACCESS_SHADER_READ_BIT |
                          VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
     VkPipelineStageFlags sourceStages=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    // The next partition may overwrite arguments still being consumed by
+    // indirect draws from a prior frame. Order that read before the write.
+    for(auto handle:computeBuffers_) {
+        const auto* b=buffers_.get(handle.id);
+        if(b && (b->type==BufferType::Storage || b->type==BufferType::Indirect)) {
+            sourceStages|=VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+            before.srcAccessMask|=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+            break;
+        }
+    }
     if(compute->writesVertexInput){
         // A later frame can reuse the same storage/vertex buffer while a
         // previous raster submission still reads it. Order those reads

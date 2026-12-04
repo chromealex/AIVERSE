@@ -1,0 +1,13 @@
+{
+  "sha": "907104393073eaf020d3b32c769e0efbc99d954b",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -e\nT=$B/../perf/instanced-android\ncmake -S \"$T\" -B \"$T/build\" -G Ninja -DCMAKE_MAKE_PROGRAM=$HOME/Library/Android/sdk/cmake/3.22.1/bin/ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/Library/Android/sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release\ncmake --build \"$T/build\" -j8\ncd \"$T/build\"\nadb shell getprop ro.product.model\nfor name in vulkan_lod_fade vulkan_two_pass_hiz vulkan_tests indexed_regression; do\n  f=\"/data/local/tmp/strata-instanced-$name-1204\"\n  adb push \"$name\" \"$f\";adb shell chmod 700 \"$f\"\n  if test \"$name\" = vulkan_lod_fade;then\n    for flag in 0 1;do adb shell AIVERSE_REQUIRE_GPU_LOD=1 AIVERSE_GPU_COMPACT_DRAW_RECORDS=$flag \"$f\";done\n  else adb shell \"$f\";fi\n  adb shell rm \"$f\"\ndone\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-instanced-adreno.log.txt",
+  "sha256": "f9e44f40d13f39534207d6aa2baaed25a427e8bc1ac9d10ccb3a285a3e3c811f"
+}

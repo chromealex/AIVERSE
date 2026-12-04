@@ -238,7 +238,7 @@ public:
     // Bytes of the compressed CPU index copy kept for compacted submission.
     size_t cpuIndexBytes() const { return cpuIndices_.bytes(); }
     // GPU bytes of the full index stream (0 when compacted-only).
-    size_t gpuIndexBytes() const { return sidecarSkipped_ ? 0 : size_t(indexCount_)*4u; }
+    size_t gpuIndexBytes() const { return meshTableBytes_ + (sidecarSkipped_ ? 0 : size_t(indexCount_)*4u); }
     bool mergeAdjacentClusters() const { return mergeAdjacent_; }
     const std::vector<SelectedCluster>& debugSelection() const {
         return debugSelection_;
@@ -256,6 +256,8 @@ private:
     std::shared_ptr<const PortableImageAliasProof> imageAliasProof_;
     const ModelAsset* asset_ = nullptr; // borrowed immutable CPU asset
     gfx::BufferHandle indexBuffer_{};
+    std::vector<gfx::BufferHandle> meshTables_;
+    size_t meshTableBytes_=0;
     // Dedicated GLES3/Vulkan sidecars borrow the source VB/IB, but do not
     // own a GeometryPool lease. Snapshot the original binding to reject
     // source unload/reupload even when callers forget a revision bump.

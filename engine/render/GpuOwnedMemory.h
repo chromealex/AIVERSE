@@ -35,8 +35,10 @@ public:
         uint64_t bytesPerPixel=0;
         switch (info.format) {
         case gfx::PixelFormat::R8: bytesPerPixel=1; break;
+        case gfx::PixelFormat::RG32F:
         case gfx::PixelFormat::RGBA16F: bytesPerPixel=8; break;
         case gfx::PixelFormat::RGBA32F: bytesPerPixel=16; break;
+        case gfx::PixelFormat::R32F:
         case gfx::PixelFormat::RGBA8:
         case gfx::PixelFormat::RGBA8_sRGB:
         case gfx::PixelFormat::Depth: bytesPerPixel=4;break;

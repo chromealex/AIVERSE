@@ -1,6 +1,8 @@
 {
   "schema": 1,
   "features": {
+    "strata-metal-mesh": {"requires": [], "roadmap": {"system": "strata", "id": "strata-metal-mesh"}, "api_paths": ["engine/render/StrataModelAdapter.h"]},
+    "strata-two-pass-hiz": {"requires": [], "roadmap": {"system": "strata", "id": "strata-two-pass-hiz"}, "api_paths": ["engine/render/GpuTwoPassOcclusion.h"]},
     "strata-unlit-render": {"requires": [], "roadmap": {"system": "strata", "id": "strata-default-enable"}, "api_paths": []},
     "strata-frame-diagnostics": {"requires": [], "roadmap": {"system": "strata", "id": "strata-webgl-comparison"}, "api_paths": ["engine/render/StrataFrameStats.h"]},
     "planet-wave-sync": {"requires": [], "roadmap": {"system": "planets", "id": "planet-wave-sync"}, "api_paths": ["engine/world/nereid/NereidSphereSwell.h"]},
@@ -57,6 +59,7 @@
     "rt-shading-complete": {"requires": ["rt-reflections", "rt-denoise"], "roadmap": {"system": "render", "id": "rt-shading-complete"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/QualityGovernor.h", "engine/gfx/GpuTier.h", "engine/render/PrismaData.h"]},
     "rt-dynamic-geometry": {"requires": ["rt-accel"], "roadmap": {"system": "render", "id": "rt-dynamic-geometry"}, "api_paths": ["engine/render/RtScene.h", "engine/render/RtDeform.h", "engine/render/Renderer3D.h"]},
     "rt-reflections": {"requires": ["rt-accel", "rt-materials-gbuffer"], "roadmap": {"system": "render", "id": "rt-reflections"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/RtReflectionComposite.h", "engine/render/PrismaData.h", "engine/render/Renderer3D.h"]},
+    "gpu-lod-crossfade": {"requires": [], "roadmap": {"system": "render", "id": "gpu-lod-crossfade"}, "api_paths": ["engine/render/GpuSceneDrawCommands.h"]},
     "impostor-mask-authoring": {"requires": [], "roadmap": {"system": "strata", "id": "impostor-mask-authoring"}, "api_paths": ["engine/render/ImpostorMaskBounds.h", "tools/modeling/SurfaceProxy.h"]},
     "museum-oak-moss": {"requires": ["arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-oak-moss"}, "api_paths": []},
     "arbor-bark-specimens": {"requires": [], "roadmap": {"system": "terraweave", "id": "arbor-bark-specimens"}, "api_paths": []},

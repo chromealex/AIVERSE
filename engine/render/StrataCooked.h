@@ -11,6 +11,7 @@
 // the same key in every process (tests/render/strata_cooked.cpp). A stale or
 // foreign file is rejected and the caller builds as before, so cooking can
 // only make loads faster, never wrong.
+// Version 3 adds GPU meshlet tables for every LOD. Older files use indexed ranges.
 // Format version 2 also stores the key's components and the build time, so
 // a rejected file says WHICH input changed (vertices, indices, options,
 // builder version...) and roughly how long the rebuild takes.

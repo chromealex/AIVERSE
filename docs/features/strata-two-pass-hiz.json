@@ -1,0 +1,273 @@
+{
+  "schema": 1,
+  "id": "strata-two-pass-hiz",
+  "owner": "strata",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/gpu-lod-hiz-2026-12-04.md",
+    "docs/agent-handoffs/gpu-lod-hiz-initial.md",
+    "docs/agent-handoffs/strata-gpu-final-2026-12-04.md",
+    "docs/agent-handoffs/strata-hiz-compact-lod-test.md",
+    "docs/agent-handoffs/strata-hiz-packed-metal.md",
+    "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+    "docs/agent-handoffs/strata-perf-2026-12-04.md",
+    "docs/agent-handoffs/strata-two-pass-hiz-initial.md",
+    "docs/agent-handoffs/strata-two-pass-hiz-scene-aba.md",
+    "docs/agent-handoffs/strata-two-pass-hiz-stage1.md",
+    "docs/agent-handoffs/strata-vulkan-hiz-2026-12-04.md",
+    "docs/agent-handoffs/strata-vulkan-indexed-release.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/gpu-lod-hiz-m3-20261204.json",
+    "docs/evidence/gpu-lod-hiz-m3-20261204.log.txt",
+    "docs/evidence/strata-four-level-aba.json",
+    "docs/evidence/strata-four-level-aba.log.txt",
+    "docs/evidence/strata-four-level-metal.json",
+    "docs/evidence/strata-four-level-metal.log.txt",
+    "docs/evidence/strata-four-level-quiet.json",
+    "docs/evidence/strata-four-level-quiet.log.txt",
+    "docs/evidence/strata-hiz-packed-metal.json",
+    "docs/evidence/strata-hiz-packed-metal.log.txt",
+    "docs/evidence/strata-instanced-adreno.json",
+    "docs/evidence/strata-instanced-adreno.log.txt",
+    "docs/evidence/strata-instanced-bench.json",
+    "docs/evidence/strata-instanced-bench.log.txt",
+    "docs/evidence/strata-instanced-fixtures.json",
+    "docs/evidence/strata-instanced-fixtures.log.txt",
+    "docs/evidence/strata-instanced-regression.json",
+    "docs/evidence/strata-instanced-regression.log.txt",
+    "docs/evidence/strata-instanced-validation.json",
+    "docs/evidence/strata-instanced-validation.log.txt",
+    "docs/evidence/strata-linked-instanced.json",
+    "docs/evidence/strata-linked-instanced.log.txt",
+    "docs/evidence/strata-linked-instanced64.json",
+    "docs/evidence/strata-linked-instanced64.log.txt",
+    "docs/evidence/strata-linked-metal.json",
+    "docs/evidence/strata-linked-metal.log.txt",
+    "docs/evidence/strata-linked-same-window.json",
+    "docs/evidence/strata-linked-same-window.log.txt",
+    "docs/evidence/strata-linked-spv.json",
+    "docs/evidence/strata-linked-spv.log.txt",
+    "docs/evidence/strata-linked-timing.json",
+    "docs/evidence/strata-linked-timing.log.txt",
+    "docs/evidence/strata-linked-vk.json",
+    "docs/evidence/strata-linked-vk.log.txt",
+    "docs/evidence/strata-metal-ordered-lod-readback.json",
+    "docs/evidence/strata-metal-ordered-lod-readback.log.txt",
+    "docs/evidence/strata-perf-instanced.json",
+    "docs/evidence/strata-perf-instanced.log.txt",
+    "docs/evidence/strata-perf-instanced64.json",
+    "docs/evidence/strata-perf-instanced64.log.txt",
+    "docs/evidence/strata-perf-metal.json",
+    "docs/evidence/strata-perf-metal.log.txt",
+    "docs/evidence/strata-perf-same-window.json",
+    "docs/evidence/strata-perf-same-window.log.txt",
+    "docs/evidence/strata-perf-timing.json",
+    "docs/evidence/strata-perf-timing.log.txt",
+    "docs/evidence/strata-perf-vk.json",
+    "docs/evidence/strata-perf-vk.log.txt",
+    "docs/evidence/strata-release-instanced.json",
+    "docs/evidence/strata-release-instanced.log.txt",
+    "docs/evidence/strata-release-instanced64.json",
+    "docs/evidence/strata-release-instanced64.log.txt",
+    "docs/evidence/strata-release-metal.json",
+    "docs/evidence/strata-release-metal.log.txt",
+    "docs/evidence/strata-release-same-window.json",
+    "docs/evidence/strata-release-same-window.log.txt",
+    "docs/evidence/strata-release-timing.json",
+    "docs/evidence/strata-release-timing.log.txt",
+    "docs/evidence/strata-release-vk.json",
+    "docs/evidence/strata-release-vk.log.txt",
+    "docs/evidence/strata-two-pass-hiz-metal-20261204.json",
+    "docs/evidence/strata-two-pass-hiz-metal-20261204.log.txt",
+    "docs/evidence/strata-vulkan-a05s-joined.json",
+    "docs/evidence/strata-vulkan-a05s-joined.log.txt",
+    "docs/evidence/strata-vulkan-chain-joined.json",
+    "docs/evidence/strata-vulkan-chain-joined.log.txt",
+    "docs/features/gpu-lod-crossfade.json",
+    "docs/features/strata-two-pass-hiz.json",
+    "docs/metal-batching-agent-handoff.md",
+    "docs/strata.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/metal/MetalIndirectInstances.h",
+    "engine/gfx/metal/MetalOrderedRuns.h",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkResources.cpp",
+    "engine/render/GpuOcclusionVulkan.h",
+    "engine/render/GpuOwnedMemory.h",
+    "engine/render/GpuSceneDrawCommands.h",
+    "engine/render/GpuTwoPassOcclusion.h",
+    "engine/render/LumaWeaveHybridDepthResources.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "skills/visuals/aiverse-strata/SKILL.md",
+    "tests/render/metal_hiz_scene.mm",
+    "tests/render/metal_two_pass_hiz.mm",
+    "tests/render/vulkan_two_pass_hiz.cpp",
+    "tools/strata/metal-hiz-scene.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Previous and current camera tests on Metal and Vulkan with paired LOD replay, cold start and depth loss.",
+      "evidence": [
+        "docs/evidence/strata-four-level-metal.json",
+        "docs/evidence/strata-vulkan-chain-joined.json",
+        "docs/evidence/strata-four-level-quiet.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared renderer owns view history and command replay. Reuse LumaWeave levels and queue retirement. No simulation state.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/GpuTwoPassOcclusion.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Real Renderer3D disable and indirect replay counters exercised in the scene runner.",
+      "evidence": [
+        "docs/evidence/strata-four-level-quiet.json"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Added activation, exclusions and fixture guidance.",
+      "evidence": [
+        "skills/visuals/aiverse-strata/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "M3 Ultra compared with ordinary instancing. Wall time control / grouped / control in ms. 32 segments 1.565 / 1.402 / 1.428 (-6.4%). 64 segments 2.168 / 1.720 / 1.761 (-12.4%). Measured on one GPU. See the handoff for run-to-run variation.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Real M3 Ultra grouped raster and Adreno 610 indexed regression, LOD and two-pass depth checks passed.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses Metal frame fences for storage uploads, GPU scene draw records and LumaWeave depth resources. No additional runtime library.",
+      "evidence": [
+        "CMakeLists.txt",
+        "engine/render/GpuTwoPassOcclusion.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Opt-in headless Metal layer exercised without opening a window.",
+      "evidence": [
+        "tests/render/metal_two_pass_hiz.mm"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Eleven-frame real GPU sample with indexed raster, depth and readback.",
+      "evidence": [
+        "tests/render/metal_two_pass_hiz.mm"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Full instanced A/B/A captures, forced tail, invalid span, ICB readback, loss of depth, shader parity and focused CTests passed.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Integration, device evidence, control medians and scope limits.",
+      "evidence": [
+        "docs/agent-handoffs/strata-instanced-2026-12-04.md",
+        "docs/evidence/strata-instanced-fixtures.json",
+        "docs/evidence/strata-instanced-adreno.json",
+        "docs/evidence/strata-instanced-validation.json",
+        "docs/evidence/strata-instanced-regression.json",
+        "docs/evidence/strata-instanced-bench.json"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Enablement, budgets and limits documented in STRATA.",
+      "evidence": [
+        "docs/strata.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal renderer optimization. No authored state, graph nodes, editor controls or intended visible change.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-strata"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/strata-instanced-fixtures.json",
+    "docs/evidence/strata-instanced-adreno.json",
+    "docs/evidence/strata-instanced-validation.json",
+    "docs/evidence/strata-instanced-regression.json",
+    "docs/evidence/strata-instanced-bench.json"
+  ]
+}

@@ -205,7 +205,7 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
     record.status = cooking ? CookRecord::Status::Built : CookRecord::Status::Off;
     auto say = [&](const std::string& line) { if (cook_.log) cook_.log(line); };
     char buf[160];
-    bool cooked = false;
+    bool cooked = false, upgrade = false;
     if (cook_.read) {
         const auto t0 = std::chrono::steady_clock::now();
         std::string bytes, why;
@@ -215,6 +215,7 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
             CookFileInfo info;
             if (decodeCookedAsset(bytes, cookId, built, &why, &reject, &info)) {
                 cooked = true;
+                upgrade = info.version<3 && !cook_.cookedOnly;
                 record.status = CookRecord::Status::Loaded;
                 ++stats_.cookedLoadedSources;
             } else {
@@ -222,13 +223,13 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
                 record.previousBuildMs = info.buildMs;
                 if (reject == CookReject::Stale) { record.status = CookRecord::Status::Stale; ++stats_.cookedStaleSources; }
                 else { record.status = CookRecord::Status::Rejected; ++stats_.cookedRejectedSources; }
-                warnings_.push_back("STRATA cooked '" + key + "': " + cookStatusName(record.status) + ": " + why + "; building at load");
+                warnings_.push_back("STRATA cooked '" + key + "': " + cookStatusName(record.status) + ": " + why + (cook_.cookedOnly ? "; using original model" : "; building at load"));
             }
         } else {
             record.status = CookRecord::Status::Missing;
             record.reason = "not found: " + record.file;
             ++stats_.cookedMissingSources;
-            warnings_.push_back("STRATA cooked '" + key + "': " + record.reason + "; building at load");
+            warnings_.push_back("STRATA cooked '" + key + "': " + record.reason + (cook_.cookedOnly ? "; using original model" : "; building at load"));
         }
         record.readMs = float(std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t0).count());
@@ -238,6 +239,17 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
                           double(record.readMs), (unsigned long long)record.triangles);
             say("STRATA cook " + key + ": loaded " + record.file + buf);
         }
+    }
+    if (!cooked && cook_.cookedOnly) {
+        if (!cook_.read) {
+            record.status = CookRecord::Status::Missing;
+            record.reason = "no archive reader";
+            ++stats_.cookedMissingSources;
+        }
+        ++stats_.skippedSources;
+        say("STRATA cook " + key + ": " + record.reason + ", using original model");
+        cookRecords_.push_back(std::move(record));
+        return false;
     }
     if (!cooked) {
         if (cooking) {
@@ -307,7 +319,7 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
     stats_.crossMaterialMatchedSeams+=
         built.sharedGeometricBoundarySegments;
     ++stats_.crossMaterialCertifiedSources;
-    if (!cooked && !cook_.writeDirectory.empty()) {
+    if ((!cooked || upgrade) && !cook_.writeDirectory.empty() && !cook_.cookedOnly) {
         std::string why;
         const auto path = (std::filesystem::path(cook_.writeDirectory) / cookedFilename(key)).string();
         if (writeCookedAsset(path, built, cookId, record.buildMs, &why)) {

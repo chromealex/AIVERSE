@@ -5,6 +5,7 @@
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/StrataModelAdapter.h"
 #include "engine/render/TerrainControlMacroAssetPublication.h"
 #include "engine/render/TerrainControlRasterPackage.h"
 #include "engine/render/TerrainControlRasterGraph.h"
@@ -185,7 +186,14 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     CHECK(worldScene.status().ready==2&&worldScene.status().error.empty());
     std::map<std::string,std::unique_ptr<Model>> prepared;
     prepared.emplace("probe",makeQuad("strata-probe"));
-    geometry.loadPrepared(dev,geometryManifest(),std::move(prepared));
+    // The fixture owns its synthetic source. Stage it before runtime publication,
+    // just as an editor would, so this exercises the real cooked-only route.
+    auto staging=std::make_shared<strata::SceneStaging>();
+    staging->setAllowPreparedRootLods(true);
+    staging->setTolerateSourceSeamDefects(true);
+    strata::prepareStrataOnlySource(*prepared.at("probe"));
+    CHECK(staging->stage("probe",*prepared.at("probe")));
+    geometry.loadPrepared(dev,geometryManifest(),std::move(prepared),2000000,{},std::move(staging));
     geometry.setRuntimeOptions(false,false,false,false);
     CHECK(geometry.stats().instances==2&&geometry.stats().strataPortableSources==1);
     if(gpuRoute)CHECK(geometry.stats().strataGpuIndexedSources==1);

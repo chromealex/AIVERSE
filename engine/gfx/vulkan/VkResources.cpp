@@ -8,7 +8,7 @@
 namespace aiverse::gfx::vk {
 
 bool VulkanDevice::supportsStorageTexture(PixelFormat f, TextureDimension dim) const {
-    if (!supportsCompute() || (f!=PixelFormat::RGBA8 && f!=PixelFormat::RGBA16F) ||
+    if (!supportsCompute() || (f!=PixelFormat::RGBA8 && f!=PixelFormat::RGBA16F && f!=PixelFormat::R32F) ||
         (dim!=TextureDimension::Texture2D && dim!=TextureDimension::Texture2DArray &&
          dim!=TextureDimension::Texture3D)) return false;
     VkFormatProperties properties{};
@@ -751,6 +751,7 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& d) {
     t.layers = d.dimension == TextureDimension::Texture2DArray ||
                d.dimension == TextureDimension::Cube || d.dimension == TextureDimension::CubeArray ?
                d.arrayLayers : 1;
+    t.compareSampler = d.compare;
     t.depth = d.format == PixelFormat::Depth;
     t.renderTarget = d.renderTarget;
     t.storage = d.storage;
@@ -1268,7 +1269,8 @@ bool VulkanDevice::bufferInfo(BufferHandle h, BufferInfo& out) const {
 bool VulkanDevice::textureInfo(TextureHandle h, TextureInfo& out) const {
     const auto* t = textures_.get(h.id);
     if (!t) return false;
-    out = {t->width,t->height,t->format};
+    out = {t->width,t->height,t->format,t->samples,
+           depthStore_ && !narrowDeps_ && !t->compareSampler && t->depth && t->samples==1};
     return true;
 }
 

@@ -825,7 +825,10 @@ int main() {
         static_assert(offsetof(GpuPrimitiveDrawRecord, lodAlternate) == 128);
         static_assert(offsetof(GpuPrimitiveDrawRecord, lodMaxPixels) == 148);
         static_assert(offsetof(GpuPrimitiveDrawRecord, lodEnabled) == 156);
-        static_assert(offsetof(GpuPrimitiveDrawRecord, lodPadding) == 160);
+        static_assert(offsetof(GpuPrimitiveDrawRecord, lodFadeWidth) == 160);
+        static_assert(offsetof(GpuPrimitiveDrawRecord, lodPart) == 164);
+        static_assert(offsetof(GpuPrimitiveDrawRecord, lodScale) == 168);
+        static_assert(offsetof(GpuPrimitiveDrawRecord, lodShadowPixels) == 172);
         static_assert(sizeof(GpuCompactedDrawRecord) == 24);
         static_assert(sizeof(aiverse::gfx::DrawIndexedIndirectCommand) == 20);
         MockDevice mock;

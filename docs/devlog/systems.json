@@ -778,6 +778,22 @@
       ],
       "roadmap": [
         {
+          "id": "strata-metal-mesh",
+          "status": "in-progress",
+          "target": null,
+          "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",
+          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch"
+        },
+        {
+          "id": "strata-two-pass-hiz",
+          "status": "in-progress",
+          "target": null,
+          "title": "Двухпроходное GPU-отсечение по глубине Hi-Z на Metal и Vulkan",
+          "titleEn": "Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan",
+          "text": "Группировка видимых экземпляров LOD на GPU с сохранением порядка в обоих проходах Metal.",
+          "textEn": "Encode ordered visible LOD instances on the GPU in both Metal passes."
+        },
+        {
           "id": "impostor-mask-authoring",
           "status": "done",
           "title": "Выбор геометрии импостера по маске",
@@ -3930,6 +3946,15 @@
           "titleEn": "Keep GPU owners alive on failed Android exit barriers",
           "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
           "textEn": "Keep GPU owners alive on failed Android exit barriers."
+        },
+        {
+          "id": "gpu-lod-crossfade",
+          "status": "in-progress",
+          "target": null,
+          "title": "Плавные переходы между уровнями детализации на GPU",
+          "titleEn": "GPU-driven dithered LOD transitions",
+          "text": "Объединить видимые GPU LOD в упорядоченные серии экземпляров на обоих проходах Hi-Z в Metal.",
+          "textEn": "Compact GPU-selected LOD ranges into ordered Metal instance runs on both Hi-Z passes."
         },
         {
           "id": "web-frame-upload-gl-errors",

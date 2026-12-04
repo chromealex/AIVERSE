@@ -1,0 +1,11 @@
+{
+  "sha": "98c6320e4bc7dde624ddf5167274c5909277f715",
+  "argv": [
+    "/bin/zsh",
+    "-ec",
+    "B=$BUILD_VOLUME/AIVERSE-builds/strata-gpu-fades; export B TMPDIR=$B CLANG_MODULE_CACHE_PATH=$B/modules; clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_lod_fade.mm -framework Metal -framework Foundation -o \"$B/chain\"; MTL_DEBUG_LAYER=1 \"$B/chain\"; clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/pairchain\"; MTL_DEBUG_LAYER=1 \"$B/pairchain\"; ROUNDS=3 /opt/homebrew/bin/python3.11 \"$B/orderedbench.py\" 32 64"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-lod-ordered-m3-20261204.log.txt",
+  "sha256": "4441ac1fe130de59a2b65cb12a23267909d1815049c208ad5461616839f68301"
+}

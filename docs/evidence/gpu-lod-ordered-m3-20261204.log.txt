@@ -1,0 +1,126 @@
+2026-12-04 16:25:01.839 chain[98391:13550855] Metal API Validation Enabled
+PASS Apple M3 Ultra grouped=0: compute, compact, indirect raster, 15 x 16 complementary pixels
+PASS Apple M3 Ultra grouped=1: compute, compact, indirect raster, 15 x 16 complementary pixels
+2026-12-04 16:25:07.727 pairchain[98604:13551616] Metal API Validation Enabled
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=1 pipelines=1 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+frame 0: 0 covered, 0 near, 0 far
+frame 1: 0 covered, 0 near, 0 far
+frame 2: 45 covered, 22 near, 23 far
+frame 3: 0 covered, 0 near, 0 far
+frame 4: 45 covered, 22 near, 23 far
+frame 5: 0 covered, 0 near, 0 far
+frame 6: 1 covered, 0 near, 1 far
+frame 7: 0 covered, 0 near, 0 far
+frame 8: 1 covered, 1 near, 0 far
+frame 9: 0 covered, 0 near, 0 far
+frame 10: 54 covered, 27 near, 27 far
+PASS compact streams, stable rows, failed refresh and current-depth disocclusion
+LOD compact frame=1 replay=0 instances=33 runs=22
+LOD compact frame=1 replay=1 instances=0 runs=0
+LOD compact frame=2 replay=0 instances=33 runs=22
+LOD compact frame=2 replay=1 instances=67 runs=30
+LOD compact frame=4 replay=0 instances=33 runs=22
+LOD compact frame=4 replay=1 instances=0 runs=0
+LOD compact frame=5 replay=0 instances=33 runs=22
+LOD compact frame=5 replay=1 instances=67 runs=30
+LOD compact frame=1 replay=0 instances=132 runs=91
+LOD compact frame=1 replay=1 instances=0 runs=0
+LOD compact frame=2 replay=0 instances=132 runs=91
+LOD compact frame=2 replay=1 instances=264 runs=113
+LOD compact frame=4 replay=0 instances=132 runs=91
+LOD compact frame=4 replay=1 instances=0 runs=0
+LOD compact frame=5 replay=0 instances=132 runs=91
+LOD compact frame=5 replay=1 instances=264 runs=113
+PASS frame-fenced storage snapshots, patches and overflow
+PASS Metal Hi-Z + GPU LOD pair: partial early/late fallback, odd extents, cold start, occlusion, disocclusion, depth failure, bias, clip, inactive
+round=1 segments=32 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=3538958 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5976 cpu_select_ms=0.0565 cpu_sort_ms=0.2049 cpu_opaque_draw_ms=0.1148 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=1.1900 cpu_encode_p95_ms=2.5338 gpu_p50_ms=2.3026 gpu_p95_ms=5.7931 isolated_gpu_p50_ms=1.7698 wall_ms=2.1200 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+lod_hiz_api_fraction_p50=0.002310
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5240 cpu_select_ms=0.0182 cpu_sort_ms=0.0347 cpu_opaque_draw_ms=0.0238 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.0564 cpu_encode_p95_ms=2.4974 gpu_p50_ms=1.5125 gpu_p95_ms=2.3890 isolated_gpu_p50_ms=1.5694 wall_ms=1.4732 draws_p50=16 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921053
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5435 cpu_select_ms=0.0372 cpu_sort_ms=0.1908 cpu_opaque_draw_ms=0.1064 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=1.0380 cpu_encode_p95_ms=1.7555 gpu_p50_ms=2.2832 gpu_p95_ms=4.3202 isolated_gpu_p50_ms=1.5563 wall_ms=1.4506 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing
+round=2 segments=32 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=3538958 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5050 cpu_select_ms=0.0337 cpu_sort_ms=0.1939 cpu_opaque_draw_ms=0.1005 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=0.9489 cpu_encode_p95_ms=1.5069 gpu_p50_ms=1.1257 gpu_p95_ms=1.9643 isolated_gpu_p50_ms=1.0740 wall_ms=1.0926 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+lod_hiz_api_fraction_p50=0.002599
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5603 cpu_select_ms=0.0182 cpu_sort_ms=0.0355 cpu_opaque_draw_ms=0.0415 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.0800 cpu_encode_p95_ms=2.0344 gpu_p50_ms=1.4299 gpu_p95_ms=2.9692 isolated_gpu_p50_ms=1.3370 wall_ms=1.4889 draws_p50=18 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921053
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5597 cpu_select_ms=0.0458 cpu_sort_ms=0.1972 cpu_opaque_draw_ms=0.1098 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=1.0789 cpu_encode_p95_ms=2.6231 gpu_p50_ms=2.9024 gpu_p95_ms=5.8749 isolated_gpu_p50_ms=1.7161 wall_ms=2.1495 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing
+round=3 segments=32 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=3538958 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5876 cpu_select_ms=0.0493 cpu_sort_ms=0.1983 cpu_opaque_draw_ms=0.1122 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=1.1190 cpu_encode_p95_ms=2.3098 gpu_p50_ms=2.9748 gpu_p95_ms=4.6231 isolated_gpu_p50_ms=1.8372 wall_ms=1.7382 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+lod_hiz_api_fraction_p50=0.002310
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5278 cpu_select_ms=0.0183 cpu_sort_ms=0.0349 cpu_opaque_draw_ms=0.0203 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.0077 cpu_encode_p95_ms=2.3340 gpu_p50_ms=1.0848 gpu_p95_ms=1.6835 isolated_gpu_p50_ms=1.2120 wall_ms=1.3440 draws_p50=16 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921053
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5018 cpu_select_ms=0.0269 cpu_sort_ms=0.1925 cpu_opaque_draw_ms=0.1008 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=0.9073 cpu_encode_p95_ms=1.6160 gpu_p50_ms=1.0218 gpu_p95_ms=2.0160 isolated_gpu_p50_ms=1.0460 wall_ms=1.0932 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921053
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing
+round=1 segments=64 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=14155790 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.6038 cpu_select_ms=0.0505 cpu_sort_ms=0.2022 cpu_opaque_draw_ms=0.1144 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=1.1880 cpu_encode_p95_ms=2.3871 gpu_p50_ms=4.3892 gpu_p95_ms=7.3601 isolated_gpu_p50_ms=2.7852 wall_ms=2.4905 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+lod_hiz_api_fraction_p50=0.002310
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5963 cpu_select_ms=0.0186 cpu_sort_ms=0.0369 cpu_opaque_draw_ms=0.0257 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.1505 cpu_encode_p95_ms=2.0525 gpu_p50_ms=1.8693 gpu_p95_ms=3.8048 isolated_gpu_p50_ms=1.8049 wall_ms=1.8596 draws_p50=16 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921087
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5687 cpu_select_ms=0.0470 cpu_sort_ms=0.2025 cpu_opaque_draw_ms=0.1104 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=1.1580 cpu_encode_p95_ms=1.9067 gpu_p50_ms=2.2993 gpu_p95_ms=6.0458 isolated_gpu_p50_ms=1.9499 wall_ms=1.9024 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing
+round=2 segments=64 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=14155790 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5598 cpu_select_ms=0.0492 cpu_sort_ms=0.2010 cpu_opaque_draw_ms=0.1103 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=1.0688 cpu_encode_p95_ms=1.6484 gpu_p50_ms=4.8925 gpu_p95_ms=7.4566 isolated_gpu_p50_ms=2.8956 wall_ms=2.5534 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+lod_hiz_api_fraction_p50=0.002310
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.6205 cpu_select_ms=0.0183 cpu_sort_ms=0.0362 cpu_opaque_draw_ms=0.0306 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.1995 cpu_encode_p95_ms=2.2244 gpu_p50_ms=1.8151 gpu_p95_ms=3.2079 isolated_gpu_p50_ms=1.9192 wall_ms=1.7991 draws_p50=16 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921087
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5926 cpu_select_ms=0.0468 cpu_sort_ms=0.2060 cpu_opaque_draw_ms=0.1099 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=1.1405 cpu_encode_p95_ms=2.0391 gpu_p50_ms=2.3550 gpu_p95_ms=6.4771 isolated_gpu_p50_ms=2.0229 wall_ms=1.8623 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing
+round=3 segments=64 mode=lod-hiz cycles=1 instancing=1
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+device=Apple M3 Ultra scene=32x18x3 relief_tiles=1728 occluders=7 source_triangles=14155790 resolution=960x540 warmup=64 captures=16
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5977 cpu_select_ms=0.0502 cpu_sort_ms=0.1930 cpu_opaque_draw_ms=0.1125 command_upload_bytes=0
+leg=0 hiz=0 frames=96 cpu_encode_p50_ms=1.0822 cpu_encode_p95_ms=1.7150 gpu_p50_ms=4.2410 gpu_p95_ms=7.2013 isolated_gpu_p50_ms=2.7104 wall_ms=2.4617 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+lod_hiz_api_fraction_p50=0.002599
+lod_owner=GPU max_gpu_lod_items=3248 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.5824 cpu_select_ms=0.0188 cpu_sort_ms=0.0379 cpu_opaque_draw_ms=0.0551 command_upload_bytes=0
+leg=1 hiz=1 frames=96 cpu_encode_p50_ms=1.3010 cpu_encode_p95_ms=2.2425 gpu_p50_ms=2.0224 gpu_p95_ms=4.3218 isolated_gpu_p50_ms=1.9967 wall_ms=2.1112 draws_p50=18 replay_p50=3463 gpu_command_and_hiz_bytes=4796224 renderer_known_bytes=7763968 different_pixels=0 motion_pixels=2921087
+lod_owner=CPU max_gpu_lod_items=0 max_cpu_fallback_fades=1520 max_coarse_nodes=1728 transition_frames=120/120
+cpu_scene_ms=0.6315 cpu_select_ms=0.0480 cpu_sort_ms=0.2023 cpu_opaque_draw_ms=0.1103 command_upload_bytes=0
+leg=2 hiz=0 frames=96 cpu_encode_p50_ms=1.2010 cpu_encode_p95_ms=2.1807 gpu_p50_ms=2.5043 gpu_p95_ms=4.8780 isolated_gpu_p50_ms=2.0538 wall_ms=1.9777 draws_p50=17 replay_p50=0 gpu_command_and_hiz_bytes=0 renderer_known_bytes=2967744 different_pixels=0 motion_pixels=2921087
+[metal-assets] libraries=0 sourceMisses=13 pipelines=47 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+PASS scene pixel parity and routing

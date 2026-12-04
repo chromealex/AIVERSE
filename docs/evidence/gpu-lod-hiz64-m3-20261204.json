@@ -1,0 +1,11 @@
+{
+  "sha": "74a394b37f0d6d630e1a3f49f5aa5bb5765b48f4",
+  "argv": [
+    "/opt/homebrew/bin/python3.11",
+    "-c",
+    "import fcntl,subprocess,sys,pathlib; p=pathlib.Path(\"$BUILD_VOLUME/AIVERSE-builds/strata-metal-mesh/perf/strata-gpu-fades\"); f=(p.parent/\"metal.lock\").open(\"w\"); fcntl.flock(f,fcntl.LOCK_EX); subprocess.run([sys.executable,\"tools/strata/metal-hiz-scene.py\",str(p),\"--mode\",\"lod-hiz\",\"--segments\",\"64\",\"--rounds\",\"3\",\"--out\",str(p/\"lod-hiz64\")],check=True)"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-lod-hiz64-m3-20261204.log.txt",
+  "sha256": "0d5b0a60b578aad5c831603c7675c4e8f95a504c77ff17b9cdef16a01e0ffb0f"
+}

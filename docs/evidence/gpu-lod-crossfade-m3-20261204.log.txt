@@ -1,0 +1,2 @@
+PASS Apple M3 Ultra: compute, compact, indirect raster, 8 x 16 complementary pixels
+engine model batching policy: PASS

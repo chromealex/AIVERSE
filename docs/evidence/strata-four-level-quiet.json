@@ -1,0 +1,13 @@
+{
+  "sha": "10bd6965005f3be26ea5942363711e356f48758c",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "\nfor mode in mesh hiz lod lod-hiz; do\necho \"mode=$mode\"\n/opt/homebrew/bin/python3.11 tools/strata/metal-hiz-scene.py \"$B\" --mode \"$mode\" --rounds 3 --out \"$B/quiet/$mode\"\ndone"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-four-level-quiet.log.txt",
+  "sha256": "be813ea55e6816f40ca760d0e18786b6924f56414602f0cc5fb59ad1e7f3cbd1"
+}

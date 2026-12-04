@@ -1,0 +1,11 @@
+{
+  "sha": "20d3d4c64631986bb16a7ca9b4a39850c8889348",
+  "argv": [
+    "bash",
+    "-ec",
+    "clang++ -arch arm64 -std=c++20 -O2 -I. -Ithird_party/imgui tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp \"$B/libaiverse_engine.a\" -o \"$B/strata-rt-tables\" && \"$B/strata-rt-tables\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-instanced-material-tables.log.txt",
+  "sha256": "4f21b40429de2523e015b5821dab7b2f7ca4f915a0204ac6c39b7a6b2e08b4d9"
+}

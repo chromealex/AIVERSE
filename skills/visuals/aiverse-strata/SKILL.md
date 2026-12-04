@@ -13,6 +13,31 @@ Use the existing AIVERSE editor connection (`tools/mcp/main.cpp`), with a rebuil
 
 Analysis loads real assets and calls the shared model adapter with conservative default options. Inspect eligible primitives, skipped reasons and seam results. Limits are 250000 vertices, 750000 indices and 64 MiB cumulative input reads; external model dependencies must remain inside the project. Decoded asset memory can exceed file size. No persistent archive, scene setting or GPU resource is created. Unsupported assets stay on the legacy route; do not delete them or force opt-ins to hide a rejection.
 
+## Prepare static geometry before play
+
+Save via `geometry_scene_set` or use Static Geometry in Studio (`geometry_strata_set`).
+Keep the saved `strata.cooked` folder in the exported content. Ordinary game loads
+only read the hierarchy. Re-save after source changes and check the cook records
+for missing, stale or rejected entries. Use `AIVERSE_METAL_MESH=off` for an indexed
+comparison and `AIVERSE_REQUIRE_MESH=1` in the Metal portable parity fixture to
+require real mesh dispatch. Check meshDrawCount() for hardware dispatch and meshletTableDrawCount() for
+vertex reuse. For a repeated rigid model, compare `--mode mesh --instancing`
+and `--mode lod-hiz --instancing` in `tools/strata/metal-hiz-scene.py`.
+Match the camera, resolution, instance capacity and tessellation between legs.
+Count mesh dispatches per batch and Hi-Z retests per logical slot. Re-save
+archives older than version 3 in the editor to add tables.
+Vulkan submits selected STRATA ranges through the indexed path.
+
+## Vulkan verification
+
+Run vulkan_lod_fade with GPU compaction both enabled and disabled. Run
+vulkan_two_pass_hiz to verify both LOD slots, depth loss and disocclusion.
+Record device and driver.
+
+## Metal two-pass Hi-Z verification
+
+Eligible single-sample Metal main-camera opaque offscreen passes use Hi-Z automatically. Disable with `AIVERSE_GPU_TWO_PASS_HIZ=off` or `AIVERSE_GPU_AUTHORED_DRAWS=off`. Use `Renderer3D::gpuOcclusionRetestSlots()` to confirm indirect slots were submitted for retest. This is a CPU submission count, not a GPU rejection count. Run `strata_metal_two_pass_hiz` with Metal validation and check disocclusion and the one-pixel holes before timing. See `docs/strata.md` for exclusions. Verify both GPU LOD slots on disocclusion. Auxiliary passes retain their own command lists.
+
 ## Debug visualisation
 
 To see chunks (selected clusters) and geometry, use `engine/render/StrataDebugView.h` through `GeometryScene::setStrataDebugView` (runtime) and `setStrataDebugGeometryCaptureEnabled` (before load, needed for wireframe/fill). It draws the frontier the portable selector already published; it is not a selection or parity tool. Read the "Debug visualisation" section of `docs/strata.md` for colour modes, route colours, caps and what is not shown.
@@ -24,3 +49,13 @@ Use `engine/render/StrataModelAdapter.h`, `engine/render/StrataView.h`, `engine/
 Before batching or renderer edits read `docs/metal-batching-agent-handoff.md`. Keep experimental flags and GPU parity gates default OFF. CPU hierarchy/seam validation is distinct from backend execution, visual parity and same-scene CPU/GPU A/B/A measurements. Vulkan compile-only success is not GPU execution; unavailable runtime is SKIP, strict device acceptance must fail when unavailable.
 
 For this workspace, place builds, temporary files, caches and evidence on KINGSTON under /Volumes/KINGSTON/AIVERSE-builds. Run focused STRATA CTests and skill catalog/audit checks; run real backend fixtures only where devices are available. Report architecture, backend, skips and NOT RUN coverage explicitly. Do not infer speedups from fewer nodes, commands or copied bytes.
+
+## Metal and Vulkan model LOD chains
+
+For rigid static models with a single material-compatible primitive per level,
+test automatic Metal and Vulkan selection against AIVERSE_GPU_ICB_LOD=off. Keep
+AIVERSE_GPU_ENCODED_ICB, AIVERSE_GPU_ICB_ADAPTIVE and AIVERSE_BATCH_AUTO
+unset. Enable model multi-draw and set Renderer3D::setModelLodFadeWidth(0.15f).
+Run the opt-in aiverse_metal_lod_fade test on macOS to check transition
+coverage and indirect base-instance decoding. This route selects model LOD
+pairs, independent of the STRATA cluster frontier. No global ICB enablement.

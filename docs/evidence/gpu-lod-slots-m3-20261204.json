@@ -1,0 +1,11 @@
+{
+  "sha": "0a67a6d6a23c7c4b59cdaaab473b216915c30c80",
+  "argv": [
+    "/bin/zsh",
+    "-ec",
+    "B=$BUILD_VOLUME/AIVERSE-builds/strata-gpu-fades; export TMPDIR=$B CLANG_MODULE_CACHE_PATH=$B/modules; clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/pairchain\"; MTL_DEBUG_LAYER=1 \"$B/pairchain\"; /opt/homebrew/bin/python3.11 -c \"import fcntl,subprocess,sys,pathlib; p=pathlib.Path(\\\"$BUILD_VOLUME/AIVERSE-builds/strata-metal-mesh/perf/strata-gpu-fades\\\"); f=(p.parent/\\\"metal.lock\\\").open(\\\"w\\\"); fcntl.flock(f,fcntl.LOCK_EX); [subprocess.run([sys.executable,\\\"tools/strata/metal-hiz-scene.py\\\",str(p),\\\"--mode\\\",mode,\\\"--segments\\\",seg,\\\"--rounds\\\",\\\"3\\\",\\\"--out\\\",str(p/(mode+seg))],check=True) for mode,seg in [(\\\"lod\\\",\\\"32\\\"),(\\\"lod-hiz\\\",\\\"32\\\"),(\\\"lod-hiz\\\",\\\"64\\\")]]\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-lod-slots-m3-20261204.log.txt",
+  "sha256": "3421d0209145393738fb1002abb092598f2828fcf261601f03481381f670f8c0"
+}
