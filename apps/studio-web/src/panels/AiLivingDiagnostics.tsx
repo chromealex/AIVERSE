@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -64,6 +64,16 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
   {intel&&<details open><summary>Intelligence · {intel.sampled===true?(['Invalid','Unknown','Supported','Contradicted','Disputed'][Number(intel.status)]??'Unknown'):'Not sampled'}</summary>
    <StudioAlert>Game-world belief estimate, not objective truth. {intel.lastCompletedTick===true&&intel.revisionMatches===true?'Last completed tick.':'Historical or unsampled assessment.'}</StudioAlert>
    <dl className="studio-runtime__fields">{['evidenceCount','independentRoots','supports','contradicts','unknown','needsVerification','tick'].map(k=><div key={k}><dt>{k}</dt><dd>{text(intel[k])}</dd></div>)}</dl>
+  </details>}
+  {organization&&<details open><summary>Organization · {organization.valid===true?'Governance':'Invalid state'}</summary>
+   <StudioAlert>Offices and scoped authority. Task assignments and ownership remain with their existing owners.</StudioAlert>
+   <dl className="studio-runtime__fields">{['organizationPacked','revision','proposedOffice','proposedMember','tick'].map(k=><div key={k}><dt>{k}</dt><dd>{text(organization[k])}</dd></div>)}</dl>
+   {rows(organization.offices).map((o,i)=><details key={i}><summary>Office {text(o.id)} · {o.filled===true?'Occupied':'Vacant'} · {o.liveChain===true?'Active authority':'Inactive'}</summary>
+    <dl className="studio-runtime__fields">{['parent','occupant','permissions','delegable','effectiveAuthority'].map(k=><div key={k}><dt>{k}</dt><dd>{text(o[k])}</dd></div>)}</dl>
+   </details>)}
+   {rows(organization.delegations).map((d,i)=><details key={i}><summary>Delegation {text(d.from)} → {text(d.to)} · {d.expired===true?'Expired':'Unexpired'}</summary>
+    <dl className="studio-runtime__fields">{['permissions','expiresAt'].map(k=><div key={k}><dt>{k}</dt><dd>{text(d[k])}</dd></div>)}</dl>
+   </details>)}
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;

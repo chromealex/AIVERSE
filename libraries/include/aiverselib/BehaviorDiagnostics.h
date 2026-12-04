@@ -9,6 +9,7 @@
 #include <aiverselib/BehaviorDialogueEcs.h>
 #include <aiverselib/BehaviorEmergentStoryEcs.h>
 #include <aiverselib/BehaviorIntelligenceEcs.h>
+#include <aiverselib/BehaviorOrganizationEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -172,6 +173,42 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         }
         // No claim, source identity or secret topic contents in this projection.
         out.set("intelligence",std::move(row));
+    }
+    // Governance belongs to the existing shared blackboard entity. Inspect
+    // either that entity or one of its members without copying membership.
+    Entity org=e;
+    if(const auto* ref=w.tryGetConst<AiBlackboardRefComponent>(e);
+        ref&&aiGroupMember(w,ref->board,e)&&w.tryGetConst<AiOrganizationComponent>(ref->board))org=ref->board;
+    if(const auto* c=w.tryGetConst<AiOrganizationComponent>(org)){
+        present=true;Json row=Json::object();const auto& o=c->organization;
+        row.set("valid",flag(validAiOrganizationComponent(*c)));row.set("organizationPacked",exact(org.packed()));
+        row.set("revision",exact(o.revision));row.set("sampled",flag(c->sampled));
+        if(c->sampled)stamp(row,c->tick);
+        const auto* part=w.tryGetConst<AiBudgetParticipant>(org);
+        row.set("revisionMatches",flag(part&&part->revision==c->observedRevision&&c->organizationRevision==o.revision));
+        row.set("status",number(static_cast<std::uint8_t>(c->proposal.status)));
+        auto offices=Json::array(),delegations=Json::array();
+        if(validAiOrganizationComponent(*c)){
+            for(const auto& office:o.offices){
+                Json item=Json::object();item.set("id",number(office.id));item.set("parent",number(office.parent));
+                item.set("filled",flag(office.filled));
+                item.set("permissions",exact(office.permissions));item.set("delegable",exact(office.delegable));
+                const bool live=liveAiOfficeChain(w,org,o,office);
+                item.set("liveChain",flag(live));item.set("effectiveAuthority",exact(live?aiOfficeAuthority(o,office.id,tick):0));
+                if(office.filled)item.set("occupant",exact(office.occupant));
+                offices.push(std::move(item));
+            }
+            for(const auto& d:o.delegations){
+                Json item=Json::object();item.set("from",number(d.from));item.set("to",number(d.to));
+                item.set("permissions",exact(d.permissions));item.set("expiresAt",exact(d.expiresAt));
+                item.set("expired",flag(tick>=d.expiresAt));delegations.push(std::move(item));
+            }
+            if(c->proposal.status==AiGroupStatus::Complete){
+                row.set("proposedOffice",number(c->proposal.office));row.set("proposedMember",exact(c->proposal.member));
+            }
+        }
+        row.set("offices",std::move(offices));row.set("delegations",std::move(delegations));
+        out.set("organization",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();
