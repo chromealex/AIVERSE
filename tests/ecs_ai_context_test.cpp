@@ -1,5 +1,6 @@
 #include <aiverselib/BehaviorBlackboardEcs.h>
 #include <aiverselib/BehaviorEnvironmentEcs.h>
+#include <aiverselib/BehaviorPerception.h>
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <iostream>
@@ -39,7 +40,16 @@ public:
                 ->std::optional<std::vector<AiQueryCandidate>> {
                 const auto* b=resolveBlackboard(w,e);
                 if (!b || !readBlackboard(*b,1,tick)) return {};
-                return std::vector<AiQueryCandidate>{{2,1,5,2,10,true},{1,1,5,2,10,true}};
+                systems::PerceptionMemory memory;
+                const systems::MemoryConfig config{16,2};
+                AIVERSE_TEST_CHECK(systems::observe(memory,config,{2,0,0,0,0,tick}));
+                AIVERSE_TEST_CHECK(systems::observe(memory,config,{1,0,0,0,0,tick}));
+                const auto measured=sampleAiPerception(memory,config,tick,16,
+                    [](const systems::Observation& o)->std::optional<AiQueryCandidate>{
+                        return AiQueryCandidate{static_cast<std::uint64_t>(o.entity),1,5,2,10,true};
+                    });
+                if (measured.status!=AiQueryStatus::Complete) return {};
+                return measured.candidates;
             });
         addAiInfluenceSystem(sim,"ai.context.influence",
             [](const World&,Entity,const AiInfluenceQueryComponent&,std::uint32_t)
