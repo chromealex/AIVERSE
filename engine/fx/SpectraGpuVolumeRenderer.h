@@ -133,7 +133,11 @@ private:
                 return fail("Screen-space functional program rejected");
             effective.steps=quality.steps;effective.shadowSteps=quality.shadowSteps;
         }
-        if(program.count==0&&!gas)return scene;
+        if(program.count==0&&!gas){
+            if(settings.screenQuality.enabled&&settings.screenQualityState&&quality.steps)
+                *settings.screenQualityState={true,quality.tier};
+            return scene;
+        }
         if(gas){
             const auto upper=gas->origin+float3{1,1,1}*(gas->cellSize*float(gas->dimension));
             if(program.count==0){program.lo=gas->origin;program.hi=upper;program.minFeature=gas->cellSize;}
