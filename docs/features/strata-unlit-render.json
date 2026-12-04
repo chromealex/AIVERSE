@@ -7,7 +7,9 @@
     "docs/devlog/systems.json",
     "docs/strata.md",
     "engine/render/ModelShaders.h",
-    "tests/render/sun_shadow_slope_glsl_test.cpp"
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "CMakeLists.txt",
+    "tests/render/strata_cooked.cpp"
   ],
   "traits": {
     "editable": false,
@@ -17,8 +19,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Both model fragments bypass discarded lighting after material evaluation for Unlit only.",
+      "status": "not_run",
+      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
       "evidence": [
         "engine/render/ModelShaders.h",
         "tests/render/sun_shadow_slope_glsl_test.cpp"
@@ -86,8 +88,8 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Galaxy A05s WebGL 2 pixels and timing. Mac GLSL, SPIR-V and Metal compiler tests. No claim of backend-wide device parity.",
+      "status": "not_run",
+      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
       "evidence": [
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
         "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
@@ -115,8 +117,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "ES 300, GL 330, GLSL 450, Vulkan MRT compile tests and 11 independent WebGL paired pixel reads.",
+      "status": "not_run",
+      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
@@ -124,8 +126,8 @@
       ]
     },
     "handoff": {
-      "status": "pass",
-      "note": "Source SHA, compatibility, failed attempts, commands and remaining work recorded.",
+      "status": "not_run",
+      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
       "evidence": [
         "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
       ]
@@ -152,5 +154,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": ["docs/evidence/strata-unlit-20261204.json"]
+  "test_reports": [
+    "docs/evidence/strata-unlit-20261204.json"
+  ]
 }

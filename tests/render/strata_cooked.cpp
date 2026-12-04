@@ -8,6 +8,7 @@
 #endif
 #include "engine/render/StrataCooked.h"
 #include "engine/render/StrataModelAdapter.h"
+#include <bit>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -76,6 +77,36 @@ int main(int argc, char** argv) {
     // Same staging flags as GeometryScene's portable route.
     const auto key = cookKey(fixture(), {}, true, true);
     if (argc > 1 && !std::strcmp(argv[1], "--key")) { std::printf("%s\n", keyLine(key).c_str()); return 0; }
+
+    // The supplied normal gives different rounded lengths when the importer
+    // contracts the dot product. Exercise the loader, not just a hand-built Model.
+    {
+        const float data[] = {0,0,0, 1,0,0, 0,1,0,
+                              .345f,.854f,.205f, 0,1,0, 0,1,0};
+        const auto model = loadModel("rounding.gltf", [&](const std::string& path, std::string& out) {
+            if (path == "rounding.bin") {
+                out.assign(reinterpret_cast<const char*>(data), sizeof data);
+                return true;
+            }
+            if (path != "rounding.gltf") return false;
+            out = R"({"asset":{"version":"2.0"},
+                "buffers":[{"byteLength":72,"uri":"rounding.bin"}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+                             {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1}}]}],
+                "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+            return true;
+        });
+        assert(model && model->vertices.size() == 3);
+        const auto normal = model->vertices.front().nrm;
+        assert(std::bit_cast<uint32_t>(normal.x) == 0x3ebb3315u);
+        assert(std::bit_cast<uint32_t>(normal.y) == 0x3f67b17eu);
+        assert(std::bit_cast<uint32_t>(normal.z) == 0x3e5e7811u);
+        const auto original = cookKey(*model, {}, true, true);
+        model->vertices.front().nrm.z = std::bit_cast<float>(0x3e5e7812u);
+        assert(cookKey(*model, {}, true, true).vertices != original.vertices);
+    }
 
     // 1. Pure function of the geometry: copies, other flags, other processes.
     assert(keyLine(cookKey(fixture(), {}, true, true)) == keyLine(key));
