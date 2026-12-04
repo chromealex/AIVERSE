@@ -3,9 +3,11 @@
   "id": "aiverse-markup",
   "owner": "studio",
   "changed_paths": [
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
+    "docs/markup.md",
     "engine/markup/MarkupSession.h",
-    "tests/markup/markup_session.cpp",
-    "docs/markup.md"
+    "tests/markup/markup_session.cpp"
   ],
   "traits": {
     "editable": true,
@@ -16,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Standalone local game debug adapter added; actor/voxel/Studio hosts and annotated image export remain pending.",
       "evidence": []
     },
     "architecture": {
@@ -66,7 +68,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Source only. Debug packaged game client, touch activation and Release exclusion require real platform acceptance.",
       "evidence": []
     },
     "dependencies": {
@@ -86,7 +88,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Session fixture exists; no current branch build or runtime tests executed.",
       "evidence": []
     },
     "handoff": {
