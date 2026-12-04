@@ -45,3 +45,5 @@ does not prove stable pacing, unique poses or a blink in every short idle window
 Use the separate talk timing window for normal preview frame times. Peak RSS
 includes capture buffers. The smile commands run on the web clock, so compare
 their visible onset and return before comparing frame indices between runs.
+
+Pass `--blink` instead of `--sequence` to record a single 120-frame idle burst per actor immediately after the paused portrait setup. This keeps the first blink near 1.7 seconds within the capture window at normal playback speed. Inspect both lids in the actual frames. The animation phase can advance during asset loading, so a successful capture alone does not guarantee closure.

@@ -1,0 +1,55 @@
+2026-12-04 Studio Debug, Apple M3 Ultra Metal. Existing VividActors roots.x2x7jw.
+Native look roles from headRecipe. Previous run vmx8oaku4 and current vmx8okoz4,
+neutral studio, frontal 678x576. H.264 4:4:4, no retouch or interpolation.
+Inspected every tenth speech frame. Compare Ama 50 and Luca 0 across runs,
+Iris previous 50 vs current 0. Incisors are lighter with dark interdental detail.
+Speech phase and breathing differ. Enamel is still bright through narrow gaps,
+tongue highlights are broad and cavity light is independent of jaw opening.
+Colour threshold is specific to this mixed atlas. Custom imported teeth retain their tint.
+Blink series vmx8on58z recorded at speed 1. Visible closure and reopening on Iris
+(around frames 90-93), Ama (94-95) and Luca (83-85). Ama's lids meet slightly
+asynchronously. These frontal samples do not establish geometric contact at all angles.
+No new ZIP, real-time parity or release claim.
+Normal speech timing without readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.34 2.44 3.0
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.18 2.17 2.6
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.85 1.85 2.07
+
+vmx8okoz4 load ms {'iris': 5869, 'ama': 3313, 'luca': 3208}. Peak sampled RSS 2041296 KiB including capture buffers, excluding WebKit.
+vmx8okoz4-ama-live-idle 678 576 120 frames, median/max ms 16.683 49.733 duration to last frame 2.016031
+vmx8okoz4-ama-live-smile 678 576 120 frames, median/max ms 16.646 34.326 duration to last frame 2.064749
+vmx8okoz4-ama-live-talk 678 576 120 frames, median/max ms 16.66 33.112 duration to last frame 2.016009
+vmx8okoz4-iris-live-idle 678 576 120 frames, median/max ms 16.692 34.878 duration to last frame 2.064276
+vmx8okoz4-iris-live-smile 678 576 120 frames, median/max ms 16.667 53.943 duration to last frame 2.068802
+vmx8okoz4-iris-live-talk 678 576 120 frames, median/max ms 16.674 34.381 duration to last frame 2.047933
+vmx8okoz4-luca-live-idle 678 576 120 frames, median/max ms 16.666 49.263 duration to last frame 2.016179
+vmx8okoz4-luca-live-smile 678 576 120 frames, median/max ms 16.665 49.281 duration to last frame 2.03197
+vmx8okoz4-luca-live-talk 678 576 120 frames, median/max ms 16.649 31.84 duration to last frame 1.998543
+6bbf6099569032117badaf2a7608d858bb605d7e41b8f47296d391b3e48a45fd  vmx8okoz4-ama-live-idle.frames
+3210e38bb881a2ce20194764fe09e6d9cfbcb7b72592ab8f89fefdaa392c4e49  vmx8okoz4-ama-live-idle.mp4
+1c12b152ac3575ab7feb4d61b2ce4f868ead6a65bc4a9d3afb4e0adcd33df115  vmx8okoz4-ama-live-smile.frames
+f355a1249ca79b9e9ed4754cb79d48d2777e9262940f21e9b62fb49f60e40964  vmx8okoz4-ama-live-smile.mp4
+9bc569fd145264f99e2584d55bf8e5c86556824eed4c0e099012034add54a921  vmx8okoz4-ama-live-talk.frames
+48d8c56ebfbee529c58df7cf17f497906a97878a6b464eb0173b23d8d9c1d161  vmx8okoz4-ama-live-talk.mp4
+e9ca1534095b27365dd0a41ef1fd18f3189ad7999026e5bd68cdcc4a392ed57c  vmx8okoz4-iris-live-idle.frames
+8df3c240092de05dcd10f940bed28bc531f93528242638a69aada5160e472e8b  vmx8okoz4-iris-live-idle.mp4
+a4a644b60395cd5cbc1f1bdd72ef8c3741c8062ff5b9efc0bf7699e49dc40906  vmx8okoz4-iris-live-smile.frames
+397b24078450e9c451873d164b832c9eaacb9430c88e959dd9047e057ab81879  vmx8okoz4-iris-live-smile.mp4
+ffb1eb3de9890211ca0ca064b0af1d3f1bc6c80edb400603b121b84316ba3b2c  vmx8okoz4-iris-live-talk.frames
+b0fdbd7468abceb9d361252f94819ddb230f07e250aa84fa51631105181e381a  vmx8okoz4-iris-live-talk.mp4
+e4077bbac116ff37cb60fe3e86498a3e1040f1fbcf97ffdf26aba353e34f3ea5  vmx8okoz4-luca-live-idle.frames
+2d282312b3e0e569d49c7232d4d746ff7405e550388c75f06c98570d1ca9db3f  vmx8okoz4-luca-live-idle.mp4
+472cff57e7a37c159e8df2c99ea4167c51b1d36e704c8acd8a0bb14e3cf468fc  vmx8okoz4-luca-live-smile.frames
+f2af6a8c3ddff9b7e402e40f1e2d2bb28add6b6225a51282635dfb563d8601f3  vmx8okoz4-luca-live-smile.mp4
+03b33cf9829684e8d39908e8b49b20ac128b3ea13e2ee56c4996feca96b805bb  vmx8okoz4-luca-live-talk.frames
+3f033fccf96f715c1c81819e705ec73e7502069d9111b8584a698f3792ab0766  vmx8okoz4-luca-live-talk.mp4
+vmx8on58z load ms {'iris': 5021, 'ama': 3260, 'luca': 3196}. Peak sampled RSS 1844752 KiB including capture buffers, excluding WebKit.
+vmx8on58z-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.875 duration to last frame 2.048178
+vmx8on58z-iris-live-blink 678 576 120 frames, median/max ms 16.704 50.244 duration to last frame 2.031484
+vmx8on58z-luca-live-blink 678 576 120 frames, median/max ms 16.667 32.927 duration to last frame 1.999336
+b0724c4c0f907bfe39adbd88aaed2fc8c843097633696afc72f71d4930b39201  vmx8on58z-ama-live-blink.frames
+399b7bb4f38e524fb0c058882905e20857883ed5e412719bbe19775b7d9771c6  vmx8on58z-ama-live-blink.mp4
+e2ab9c0628a645daf679106cc17f0123dc33f4825b52ff7c7fc2d548ce7ed979  vmx8on58z-iris-live-blink.frames
+93d248ab56911a658df07b0d00ebd345a2bc64ad177a2bb2220ef934e99c8cf5  vmx8on58z-iris-live-blink.mp4
+c9a2c68d8b3758f01e3b93a9ba3301f5b0c0236b6e7d35f807d4c2aedc2164ef  vmx8on58z-luca-live-blink.frames
+eb578c5596305473200f282d3ae646d832b0b47a55b8dd14b3217b65fec4b949  vmx8on58z-luca-live-blink.mp4

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '../bridge';
 import { StudioButton, StudioSelect } from '../ui';
 import { HcCard, HcSlider } from './HumanCreatorUi';
-import { headFamilies, headStyles, headRecipe, irisDefaults, browCoverage, type Family, type Style } from './headLibrary';
+import { headFamilies, headStyles, headRecipe, refreshPortraitLook, irisDefaults, browCoverage, type Family, type Style } from './headLibrary';
 import type { HumanLookState } from './useHumanLook';
 
 export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onShow: () => void }) {
@@ -47,7 +47,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     <span className="hc-hint">Без пакета пресеты ниже меняют черты исходной модели.</span></HcCard>;
   const options = Object.entries(headFamilies[family]).map(([id, name]) => <option key={id} value={id}>{name}</option>);
   const applyDetail = () => void h.run(async () => {
-    const look = { ...h.draft, values: { ...h.draft.values, ...recipe.look.values } };
+    const look = refreshPortraitLook(h.draft, recipe.look);
     const current = await invoke('studio.humanAppearanceInfo', {});
     const result = await invoke('studio.humanAppearanceApply', {
       guid, revision: current.preview.revision, look, face: h.face,
@@ -109,7 +109,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       <StudioButton variant="primary" disabled={!guid || !h.info || h.busy} onClick={show}>{actor ? 'Показать персонажа' : 'Показать голову'}</StudioButton>
       {style !== 'clay' && guid && guid === h.guid && h.face?.meshes[0] === 'VividHead' &&
         <StudioButton disabled={h.busy || !h.info} onClick={applyDetail}
-          title={actor ? "Обновить кожу, глаза, волосы и брови без изменения формы лица" : "Обновить кожу без изменения формы лица"}>Обновить материалы портрета</StudioButton>}
+          title={actor ? "Обновить кожу, глаза, волосы, брови и материалы рта без изменения формы лица" : "Обновить кожу без изменения формы лица"}>Обновить материалы портрета</StudioButton>}
     </div>
   </HcCard>;
 }

@@ -6,7 +6,7 @@ import {join,dirname} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [app,project,ref='']=process.argv.slice(2);
-const hairOnly=ref==='--hair',sequence=ref==='--sequence';
+const hairOnly=ref==='--hair',blink=ref==='--blink',sequence=ref==='--sequence'||blink;
 if(!app||!project?.endsWith('/fixture/Fixture.aiverse')||!existsSync(project))throw Error('Expected Studio binary and isolated fixture/Fixture.aiverse');
 const folder=join(dirname(project),'.aiverse');
 const run='v'+Date.now().toString(36);
@@ -33,7 +33,7 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
             return comparePortraits(document.querySelector('#root'),${JSON.stringify(hairOnly||sequence?'':ref)},async id=>{
               const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
               if(!response.ok)throw Error(await response.text());
-            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)});
+            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)},${JSON.stringify(blink)});
           }
           throw Error('Fixture not open');
         }
@@ -50,7 +50,7 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
         if(/^\/capture\/(ada|iris|ama|luca)-timing-(start|end)$/.test(url)){
           console.log(url.slice(9));res.end('ok');return;
         }
-        const burst=sequence && /^\/capture\/(iris|ama|luca)-live-(talk|idle|smile)$/.test(url);
+        const burst=sequence && /^\/capture\/(iris|ama|luca)-live-(talk|idle|smile|blink)$/.test(url);
         if(!burst && !/^\/capture\/(ada|iris|ama|luca|bob|long)-(0|45|90|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
         const id=run+'-'+url.slice(9);
         if(burst){
@@ -87,7 +87,7 @@ try{
     if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
     peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
   }
-  if(!done||done.error||records.length!==(sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
+  if(!done||done.error||records.length!==(blink?3:sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
   writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
   console.log('PASS',run,done.load,peak);
 }finally{child?.kill();await server.close()}

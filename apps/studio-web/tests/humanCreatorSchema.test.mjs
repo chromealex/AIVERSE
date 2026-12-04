@@ -180,7 +180,7 @@ test('portrait library keeps sculpt, age, body and model links and respects inde
  }
 });
 
-import {headFamilies,headRecipe} from '../src/panels/headLibrary.ts';
+import {headFamilies,headRecipe,refreshPortraitLook} from '../src/panels/headLibrary.ts';
 test('head geometry blends stay in one topology and use named targets',()=>{
  assert.equal(Object.values(headFamilies).flatMap(Object.keys).length,14);
  const r=headRecipe('Female','iris','ama',.25,'clay');
@@ -191,6 +191,26 @@ test('head geometry blends stay in one topology and use named targets',()=>{
  assert.throws(()=>headRecipe('Male','ren','iris',.5,'short'));
  assert.throws(()=>headRecipe('Female','iris','ama',NaN,'clay'));
  assert.equal(headRecipe('Male','luca','ren',.5,'bare').look.materials.Hair,undefined);
+});
+
+test('refresh binds missing mouth roles without overwriting artist choices',()=>{
+ const actor=headRecipe('Female','iris','ama',0,'waves',true).look;
+ const old={version:1,materials:{Teeth:'oral'},values:{'mouth.enamel':.68,'mouth.wetness':.82}};
+ const updated=refreshPortraitLook(old,actor);
+ assert.deepEqual(updated.materials,{Teeth:'oral',Tongue:'oral'});
+ assert.equal(updated.values['mouth.enamel'],.68);
+ assert.equal(updated.values['mouth.wetness'],.82);
+ assert.deepEqual(old.materials,{Teeth:'oral'});
+ assert.deepEqual(refreshPortraitLook(old,headRecipe('Male','ren','ren',0,'bare').look).materials,old.materials);
+});
+
+test('oral controls target only textured actors with mouth geometry',()=>{
+ for(const actor of [false,true])for(const style of ['clay','bare','waves','bob','long','short','curls']){
+   const {look}=headRecipe('Male','ren','luca',.5,style,actor);
+   const bound=actor && style!=='clay';
+   assert.equal(look.materials.Teeth,bound?'teeth':undefined);
+   assert.equal(look.materials.Tongue,bound?'oral':undefined);
+ }
 });
 
 test('clothed actors use the same identities, their own rig and authored eye atlas',()=>{

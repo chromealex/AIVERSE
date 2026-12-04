@@ -23,6 +23,15 @@ export function browCoverage(id: string) {
     : ['zuri', 'leila', 'sol', 'kofi', 'omar', 'mateo'].includes(id) ? 1.08 : .94;
 }
 
+// Explicit material refresh upgrades a saved actor without remapping custom roles.
+export function refreshPortraitLook(draft: HumanLook, recipe: HumanLook): HumanLook {
+  const materials = { ...draft.materials };
+  for (const name of ['Teeth', 'Tongue']) {
+    if (recipe.materials[name] && !Object.hasOwn(materials, name)) materials[name] = recipe.materials[name];
+  }
+  return { ...draft, materials, values: { ...draft.values, ...recipe.values } };
+}
+
 export function headRecipe(family: Family, first: string, second: string, mix: number, style: Style, actor = false) {
   const names = headFamilies[family];
   if (!Object.hasOwn(names, first) || !Object.hasOwn(names, second) || !Object.hasOwn(headStyles, style)
@@ -51,6 +60,8 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
   if (actor) {
     look.materials.Outfit = 'cloth';
     if (style !== 'clay') {
+      look.materials.Teeth = 'teeth';
+      look.materials.Tongue = 'oral';
       look.values = {
         ...look.values,
         'hair.diffuseDetail': .9, 'hair.variation': .55, 'hair.rootDarkening': 0, 'hair.highlights': 0,

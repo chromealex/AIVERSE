@@ -86,6 +86,33 @@ void test() {
            std::abs(a.values.at(9))<.01f)throw std::runtime_error("Binocular gaze loop");
     }
     {
+        auto enamel=[](const char* mesh,float level) {
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);
+            auto& mat=m.materials[0];mat.name="Teeth";mat.baseTex=0;
+            mat.baseColor={.40f,.34f,.30f,1};
+            m.images.resize(1);m.images[0].width=3;m.images[0].height=1;
+            m.images[0].rgba={170,163,159,255,138,60,66,255,31,29,30,255};
+            HumanAppearance look;
+            look.materials["Teeth"]="teeth";look.values["mouth.enamel"]=level;
+            bakeHumanAppearance(m,look,16);
+            return m.images.back().rgba;
+        };
+        const auto low=enamel("VividHead",.35f),high=enamel("VividHead",1.2f);
+        const auto legacy=enamel("Imported",1.f);
+        expect(high[0]>low[0]+60 && high[0]>legacy[0] && high[0]<200,"Enamel response or clipping");
+        expect(std::equal(low.begin()+4,low.end(),high.begin()+4),"Enamel affected gums or deep shadows");
+        expect(std::equal(legacy.begin()+4,legacy.end(),high.begin()+4),"Mixed atlas cavity changed");
+        expect(enamel("Imported",.35f)[4]<legacy[4],"Imported tooth tint lost");
+        render::Model m;m.materials.resize(1);m.materials[0].name="Tongue";
+        HumanAppearance oral;oral.materials["Tongue"]="oral";
+        oral.values["mouth.wetness"]=0;applyHumanAppearance(m,oral);
+        const auto dry=m.materials[0].roughness;
+        oral.values["mouth.wetness"]=1;applyHumanAppearance(m,oral);
+        expect(dry>m.materials[0].roughness+.29f,"Tongue moisture ignored");
+    }
+    {
         HumanAppearance eyes;
         eyes.materials["Eyes"]="eyes";
         eyes.values={{"eyes.leftU",.294f},{"eyes.centerV",.703f},{"eyes.irisSize",.105f},

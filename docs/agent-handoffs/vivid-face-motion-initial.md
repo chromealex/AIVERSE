@@ -8,3 +8,5 @@ Transition follow-up at 160c9a7ef. Preserve direct paused selection and speech s
 Follow-up at c52f3f3af. Add localized facial refinement and expression-driven cheek and lid relief to the optional VividActors package. Preserve neutral vertex positions, UV seams and rig bindings. Check topology, motion, runtime cost and native portraits against vmx8mmoox.
 
 Follow-up at 58919f89b. Capture bounded sequences from the isolated character viewport, validate RHI serials and frame times, compare idle, smile and live speech on three actors. Keep capture costs separate.
+
+Follow-up at d1e21d145. Bind textured VividActors teeth and tongue controls, protect gums and deep occlusion on the mixed atlas, compare native speech against vmx8oaku4. Leave busts, clay, unbound older looks and imported material roles intact.

@@ -533,7 +533,17 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             const bool enamel=role=="teeth";
             rough=enamel?.46f:.48f-.30f*value("mouth.wetness");
             // Retain the source colour and cavity map, including mixed teeth/gum atlases.
-            if(enamel)color=mul(input,c(value("mouth.enamel")));
+            if(enamel && library && name=="Teeth" && m.baseTex>=0) {
+                // VividActors packs gums and enamel together. The generated
+                // linear cavity tint (.40, .34, .30) is already in input.
+                // Keep red gum tissue and recessed dark texels in shadow.
+                const auto r=g.scalarOp("red",input),green=g.scalarOp("green",input);
+                const auto neutral=smooth(.001f,.022f,sub(green,mul(r,c(.39f))));
+                const auto exposed=mul(neutral,smooth(.012f,.066f,green));
+                const auto ivory=mul(input,g.color({2.38f,2.58f,2.66f}));
+                color=mix(input,mul(ivory,c(value("mouth.enamel"))),exposed);
+                rough=.38f;
+            } else if(enamel)color=mul(input,c(value("mouth.enamel")));
         } else if(role=="brows"||role=="beard") {
             rough=.76f;
             m.baseColor={1,1,1,m.baseColor.w};

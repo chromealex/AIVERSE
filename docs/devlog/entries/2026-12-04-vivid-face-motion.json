@@ -13,14 +13,16 @@
     "Поверните камеру в профиль. Теперь при приближении точка вращения остаётся на лице.",
     "Выберите «Улыбка» и поверните лицо на 45°. Видно, как вместе с уголками губ поднимаются щёки и нижние веки.",
     "Во время воспроизведения смените эмоцию. На паузе можно рассмотреть промежуточное выражение или выбрать другую позу лица для мгновенного просмотра.",
-    "В обновлённом VividActors улыбка меняет рельеф кожи у уголков рта и под глазами. Чтобы увидеть разницу, сравните покой и улыбку при одном освещении."
+    "В обновлённом VividActors улыбка меняет рельеф кожи у уголков рта и под глазами. Чтобы увидеть разницу, сравните покой и улыбку при одном освещении.",
+    "В разделе «Зубы и слизистая» можно менять яркость эмали и влажность языка у текстурированных персонажей VividActors. Для старого образа выберите «Обновить материалы портрета»."
   ],
   "bodyEn": [
     "Update VividActors, open Pose and Light, select Talk and enable playback.",
     "Orbit into profile. Zooming now preserves the face pivot.",
     "Select Smile and orbit 45°. The cheeks and lower lids rise with the corners of the mouth.",
     "Switch expressions during playback. Pause to inspect an intermediate expression or select another pose to see it immediately.",
-    "In the updated VividActors library, smiling changes the skin surface beside the mouth and under the eyes. Compare neutral and smiling poses under the same light."
+    "In the updated VividActors library, smiling changes the skin surface beside the mouth and under the eyes. Compare neutral and smiling poses under the same light.",
+    "Adjust enamel brightness and tongue moisture on textured VividActors. Use Refresh portrait materials to add missing bindings to a saved look."
   ],
   "verified": "Проверили 86 моделей и сняли кадры трёх актёров в Studio на Metal.",
   "verifiedEn": "Checked 86 models and captured three actors in Studio on Metal.",
