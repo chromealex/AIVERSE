@@ -153,7 +153,9 @@
         "docs/evidence/museum-runtime-verified-20261202.json",
         "docs/evidence/museum-final-20261202/measurements.json",
         "docs/evidence/museum-combined-owners-20261202.json",
-        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md"
+        "docs/agent-handoffs/strata-mobile-owners-2026-12-04.md",
+        "docs/evidence/planet-mobile-checks-20261204.json",
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
       ]
     },
     "handoff": {
@@ -197,7 +199,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/strata-mobile-owners-20261204.json",
-    "docs/evidence/strata-mobile-combined-20261204.json"
+    "docs/evidence/planet-mobile-checks-20261204.json"
   ]
 }
