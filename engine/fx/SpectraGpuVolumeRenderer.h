@@ -63,7 +63,8 @@ public:
     gfx::TextureHandle draw(gfx::Device& d,GpuGasGrid& grid,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
             const RenderSettings& settings={}){
-        return drawView(d,grid.view(),f,scene,depth,material,settings,false,grid.view().tick*kTick);
+        const auto view=grid.view();
+        return drawView(d,view,f,scene,depth,material,settings,false,float(view.tick)*kTick);
     }
     // Analytic source variant; same HDR target, depth clipping and integration.
     // First integration uses immutable frame snapshots, not a persistent upload ring.
@@ -76,6 +77,14 @@ public:
            !settings.valid()||!supportsVolumeRender(d)||!d.gpuHealthy()||
            !d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||(device_&&device_!=&d))
             return fail("Invalid or unsupported functional volume");
+        gfx::TextureInfo sc{},dp{};
+        if(f.width<=0||f.height<=0||f.width>4096||f.height>4096||
+           uint64_t(f.width)*uint64_t(f.height)>4194304ull||
+           !scene.valid()||!depth.valid()||scene==target_||scene==depth||
+           !d.textureInfo(scene,sc)||!d.textureInfo(depth,dp)||
+           sc.format!=gfx::PixelFormat::RGBA16F||dp.format!=gfx::PixelFormat::Depth||
+           sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
+            return fail("Functional volume requires matching separate HDR scene and depth textures");
         if(program.count==0)return scene;
         const auto size=program.hi-program.lo;
         const float span=std::max({size.x,size.y,size.z});
