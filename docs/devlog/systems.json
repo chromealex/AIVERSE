@@ -160,8 +160,9 @@
           "textEn": "Forest and meadow scenes have been tested on Metal. Large editor scenes still need frame-time measurements."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-forest-stream",
           "title": "Стриминг и коллизии деревьев в сценах из генератора Studio",
           "titleEn": "Tree streaming and collisions in scenes from the Studio generator",
           "text": "Деревья можно создавать в Studio. Предстоит проверить, как при перемещении по большой сцене подгружаются деревья и их коллизии.",

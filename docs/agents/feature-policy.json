@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "studio-forest-stream": {"requires": [], "roadmap": {"system": "terraweave", "id": "studio-forest-stream"}, "api_paths": ["apps/editor/TerraWeaveForestPreview.h"]},
     "lens-shoulder": {"requires": [], "roadmap": {"system": "lens", "id": "lens-shoulder"}, "api_paths": ["engine/render/CameraShoulder.h"]},
     "lens-openxr": {"requires": [], "roadmap": {"system": "lens", "id": "lens-openxr"}, "api_paths": ["engine/render/OpenXrStereo.h"]},
     "studio-windows-gl": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-gl"}, "api_paths": ["engine/gfx/gl/WglWindow.h"]},

@@ -1205,6 +1205,9 @@ Json StudioHost::natureCommand(const Json& p,bool showcase) {
     if (showcase) {
         out.set("forest",Json::fromBool(target && target->forestEnabled));
         out.set("hierarchical",Json::fromBool(!target || target->hierarchical));
+        out.set("forestTrunkInSight",Json::fromBool(display.getBool("forestTrunkInSight",false)));
+        for (const auto* key : {"forestTiles", "forestTrunks"})
+            out.set(key,Json::number(display.getInt(key)));
         out.set("forestInstances",Json::number(display.getInt("forestInstances")));
         out.set("horizon",Json::fromBool(target && target->forestHorizon));
         out.set("nature",Json::fromBool(showNature));
