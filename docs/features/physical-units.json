@@ -58,6 +58,8 @@
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
     "docs/features/physical-units.json",
     "docs/medical-sdk-plan.md",
     "engine/core/PhysicalUnits.h",
@@ -204,7 +206,8 @@
         "docs/evidence/vivid-creator-finish-mac.log.txt",
         "docs/evidence/vivid-portrait-realism-mac.log.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
-        "docs/evidence/vivid-cheek-mac.log.txt"
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt"
       ]
     },
     "handoff": {
@@ -238,6 +241,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-cheek-mac.json"
+    "docs/evidence/vivid-transition-mac.json"
   ]
 }

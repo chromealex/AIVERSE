@@ -28,6 +28,8 @@
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-transition-host.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -234,14 +236,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments.",
+      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
         "docs/evidence/vivid-face-motion-host.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "docs/evidence/vivid-cheek-mac.log.txt",
-        "docs/evidence/vivid-transition-host.txt"
+        "docs/evidence/vivid-transition-host.txt",
+        "docs/evidence/vivid-transition-mac.log.txt"
       ]
     },
     "handoff": {
@@ -292,6 +295,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-cheek-mac.json"
+    "docs/evidence/vivid-transition-mac.json"
   ]
 }

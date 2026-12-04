@@ -90,6 +90,8 @@
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
     "docs/features/annotate.json",
     "docs/features/measure.json",
     "docs/features/section.json",
@@ -270,7 +272,8 @@
         "docs/evidence/vivid-creator-finish-mac.log.txt",
         "docs/evidence/vivid-portrait-realism-mac.log.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
-        "docs/evidence/vivid-cheek-mac.log.txt"
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt"
       ]
     },
     "handoff": {
@@ -315,6 +318,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-cheek-mac.json"
+    "docs/evidence/vivid-transition-mac.json"
   ]
 }
