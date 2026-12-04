@@ -75,8 +75,8 @@
       "evidence": []
     },
     "performance": {
-      "status": "pass",
-      "note": "Measured 14.9 to 15.3 fps after warmup. The roadmap remains open for further optimization.",
+      "status": "not_run",
+      "note": "Prior device evidence: 14.9–15.3 fps. New isolated fragment timing sweep is pending device execution; it does not time the production opaque capture.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
@@ -107,18 +107,16 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Three CTests, 38 shader checks, 96 matching fixed-frame comparisons and two final application launches on Galaxy A05s.",
+      "status": "not_run",
+      "note": "Historical device parity and CTests remain recorded. New diagnostic and merged-tree gates are not run on this branch.",
       "evidence": [
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
-      "status": "pass",
-      "note": "Recorded acceptance scope in the subsystem log.",
-      "evidence": [
-        "docs/nereid/HANDOFF.md"
-      ]
+      "status": "not_run",
+      "note": "Fragment profiling stage handoff to be recorded after implementation.",
+      "evidence": []
     },
     "documentation": {
       "status": "pass",
