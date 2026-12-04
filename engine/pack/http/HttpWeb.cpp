@@ -2,6 +2,9 @@
 // callbacks arrive on the main loop). The chunk lands in the in-memory file system; persistence
 // across sessions comes from the browser's HTTP cache.
 #include <emscripten/fetch.h>
+#include <emscripten.h>
+#include <cstdint>
+#include <limits>
 
 #include <cstdio>
 #include <string>
@@ -68,8 +71,103 @@ void setAndroidJavaVm(void*) {}
 
 } // namespace aiverse::pack
 
+// Constrained requests use the browser's streaming Fetch API. Emscripten's
+// original fetch wrapper cannot guarantee redirect:error or a pre-allocation
+// byte limit. Copy every WASM-backed input synchronously before awaiting.
+EM_JS(void, aiverseBoundedWebRequest, (uintptr_t opaque,const char* url,const char* method,
+        const char* const* headers,const char* body,unsigned bodySize,unsigned limit,
+        unsigned timeoutMs,int refuseRedirect), {
+    const complete=(status, bytes, timedOut, headerText)=>{
+        let ptr=0, hp=0;
+        try {
+            if(bytes && bytes.length) {
+                ptr=_malloc(bytes.length);
+                if(!ptr)throw new Error("allocation");
+                HEAPU8.set(bytes,ptr);
+            }
+            if(headerText) {
+                const n=lengthBytesUTF8(headerText)+1;
+                hp=_malloc(n);
+                if(!hp)throw new Error("allocation");
+                stringToUTF8(headerText,hp,n);
+            }
+        } catch(e) {
+            if(ptr)_free(ptr);
+            if(hp)_free(hp);
+            ptr=0;hp=0;status=0;bytes=null;
+        }
+        try {
+            _aiverseWebHttpComplete(opaque,status,ptr,bytes?bytes.length:0,timedOut?1:0,hp);
+        } finally {
+            if(ptr)_free(ptr);
+            if(hp)_free(hp);
+        }
+    };
+    (async()=>{
+        const controller=new AbortController();
+        let timedOut=false;
+        const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs);
+        let reader=null, status=0, bytes=null, headerText="";
+        try {
+            const target=UTF8ToString(url), verb=UTF8ToString(method), h=new Headers();
+            for(let i=0;;i+=2) {
+                const key=HEAPU32[(headers>>2)+i];
+                if(!key)break;
+                h.append(UTF8ToString(key),UTF8ToString(HEAPU32[(headers>>2)+i+1]));
+            }
+            const data=bodySize?HEAPU8.slice(body,body+bodySize):undefined;
+            const response=await fetch(target,{method:verb,headers:h,body:data,
+                signal:controller.signal,redirect:refuseRedirect?"error":"follow",
+                credentials:"omit",cache:"no-store"});
+            const length=response.headers.get("content-length");
+            if(limit && length!==null && Number(length)>limit)throw new Error("limit");
+            if(!response.body) {
+                if(verb!=="HEAD" && response.status!==204 && response.status!==304)
+                    throw new Error("stream unavailable");
+                bytes=new Uint8Array(0);
+            } else {
+                reader=response.body.getReader();
+                const chunks=[];
+                let total=0;
+                for(;;) {
+                    const value=await reader.read();
+                    if(value.done)break;
+                    const chunk=value.value;
+                    if(!chunk || (limit && chunk.byteLength>limit-total))
+                        throw new Error("limit");
+                    total+=chunk.byteLength;
+                    chunks.push(chunk);
+                }
+                bytes=new Uint8Array(total);
+                let at=0;
+                for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.byteLength;}
+            }
+            status=response.status;
+            response.headers.forEach((v,k)=>{headerText+=k+": "+v+"\\r\\n";});
+        } catch(e) {
+            if(reader){try{await reader.cancel();}catch(_){}}
+            controller.abort();status=0;bytes=null;headerText="";
+        } finally {clearTimeout(timer);}
+        complete(status,bytes,timedOut,headerText);
+    })();
+});
+
 namespace aiverse::pack {
 
+namespace {
+struct BoundedWebCall { std::function<void(HttpReply)> done; };
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void aiverseWebHttpComplete(uintptr_t opaque,int status,
+        const char* bytes,unsigned size,int timedOut,const char* headers) {
+    std::unique_ptr<BoundedWebCall> call(reinterpret_cast<BoundedWebCall*>(opaque));
+    HttpReply r;r.status=status;r.timeout=timedOut!=0;
+    try {
+        if(status && bytes && size)r.body.assign(bytes,size);
+        if(status && headers)parseHeaderBlock(headers,r.headers);
+        if(!status)r.error="constrained browser request refused or unavailable";
+    }catch(...){r=HttpReply{};r.error="response allocation failed";}
+    call->done(std::move(r));
+}
 namespace {
 struct WebCall {
     std::function<void(HttpReply)> done;
@@ -98,6 +196,18 @@ void callErr(emscripten_fetch_t* f) { finishCall(f, f->status != 0); }   // HTTP
 } // namespace
 
 bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
+    if(call.forbidRedirects || call.maxReplyBytes) {
+        if(!call.maxReplyBytes || call.maxReplyBytes>std::numeric_limits<unsigned>::max() ||
+           call.body.size()>std::numeric_limits<unsigned>::max())return false;
+        std::vector<const char*> headers;
+        for(const auto& [k,v]:call.headers){headers.push_back(k.c_str());headers.push_back(v.c_str());}
+        headers.push_back(nullptr);
+        auto state=std::make_unique<BoundedWebCall>();state->done=std::move(done);
+        aiverseBoundedWebRequest(reinterpret_cast<uintptr_t>(state.release()),call.url.c_str(),
+            call.method.c_str(),headers.data(),call.body.data(),unsigned(call.body.size()),
+            unsigned(call.maxReplyBytes),call.timeoutMs,call.forbidRedirects?1:0);
+        return true;
+    }
     auto c = std::make_unique<WebCall>();
     c->done = std::move(done);
     c->body = call.body;
