@@ -187,8 +187,8 @@ float burnFraction(float3 p,float time,float4 flow,float4 reaction,uint detail){
     return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
 }
 // x = density, yzw = authored scene-linear emissive source.
-MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
-    float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(PART_DATA[1].x);
+MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
+    float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y);
     float time=header.w,global=maskWeight(maskPos,uint(header.z),mc FIELD_PASS);
     MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
     if(global<=0.0f||count==0u)return result;
@@ -204,6 +204,8 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
     for(uint i=0u;i<count;++i){
         uint b=PART_BASE+i*8u;
         float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
+        uint partFlags=uint(flags.x);
+        if((partFlags>>16u)>detail)continue;
         float3 n=(p-c.xyz)/r.xyz;
         if(abs(n.y)>=1.0f||abs(n.x)>=flags.y||abs(n.z)>=flags.z)continue;
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
@@ -233,7 +235,7 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
             if(detail>=3u)noise=0.85f*noise+0.15f*volumeNoise(np*4.3f);
             weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
-        weight*=maskWeight(maskPos,uint(flags.x),mc FIELD_PASS);
+        weight*=maskWeight(maskPos,partFlags&65535u,mc FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h)*(1.0f-flags.w*(1.0f-smooth01(support)));
         float3 emission=e.xyz;
         if(o.z>0.0f){
@@ -249,6 +251,16 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
         result.optical+=float4(density,emission)*weight;
         result.scatter+=(density-reaction.w*soot)*weight;
     }
+    return result;
+}
+MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
+    float level=clamp(PART_DATA[1].x,0.0f,3.0f);
+    uint lower=uint(level);float blend=level-float(lower);
+    MediumField a=functionalTierAt(p,maskPos,lower FIELD_PASS);
+    if(blend<=0.0f)return a;
+    MediumField b=functionalTierAt(p,maskPos,lower+1u FIELD_PASS);
+    MediumField result;result.optical=mix(a.optical,b.optical,blend);
+    result.scatter=mix(a.scatter,b.scatter,blend);
     return result;
 }
 )VOL";
