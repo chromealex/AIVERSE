@@ -47,3 +47,12 @@ skills/world/aiverse-planets/SKILL.md
 tests/bake/metal_variants.mm
 tests/ecs_nereid_sphere_water_test.cpp
 tests/rts_authored_pose_test.cpp
+
+### 2026-12-04 Compatibility check
+
+At a84c17bfb the first compliance run requested a refresh of the structure
+appearance manifest because the shared GameView.h changed. Rebuilt aiverse_tests.
+structure_upgrade_appearance_projects_only_active_production passed all six checks.
+Updated docs/features/structure-upgrade-appearance.json and recorded
+docs/evidence/planet-wave-upgrade-20261204.json and its log. No change to
+upgrade selection. Next rerun compliance and the full Mac quick suite.

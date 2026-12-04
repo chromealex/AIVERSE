@@ -1,0 +1,3 @@
+[ OK ] structure_upgrade_appearance_projects_only_active_production
+
+6 checks, 0 failed

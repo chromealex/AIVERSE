@@ -67,7 +67,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Flat and planet views read the production queue directly. Unit and SceneObject type retain the authoritative source id.",
+      "note": "Flat and planet views read the production queue directly. Unit and SceneObject type retain the authoritative source id. The new navalSwell field defaults to zero and does not select or replace an upgrade appearance.",
       "evidence": [
         "engine/view/game/GameView.cpp",
         "docs/evidence/local-order-upgrade-native-20261125.log.txt"
@@ -227,6 +227,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/issues-mac-quick-final-retained-20261127.json"
+    "docs/evidence/planet-wave-upgrade-20261204.json"
   ]
 }
