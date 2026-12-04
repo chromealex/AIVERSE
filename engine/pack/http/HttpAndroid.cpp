@@ -94,7 +94,8 @@ std::string readAll(JNIEnv* env, jobject in, std::size_t limit, bool& refused) {
     jbyteArray buf = env->NewByteArray(1 << 16);
     for (;;) {
         jint n = env->CallIntMethod(in, readM, buf);
-        if (env->ExceptionCheck() || n < 0) { env->ExceptionClear(); break; }
+        if (env->ExceptionCheck()) {env->ExceptionClear();refused=true;out.clear();break;}
+        if (n < 0) break;
         if(limit && std::size_t(n)>limit-out.size()) {refused=true;out.clear();break;}
         jbyte* p = env->GetByteArrayElements(buf, nullptr);
         if(!p){env->ExceptionClear();refused=true;out.clear();break;}
