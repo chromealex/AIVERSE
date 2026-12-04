@@ -582,6 +582,22 @@ public:
     // joins all CPU readers before calling, just as for registry publication.
     // A compatibility material mirror is optional; it is staged before the
     // image commit and swapped together with the actual live snapshot.
+    // CPU-generated images use precisely the same snapshot transaction,
+    // residency budget, material pinning and rollback pool as GPU adoption.
+    static bool publishCpuTextureGraphSnapshot(Snapshot& live,const LiveAppearanceMaterialTarget& target,
+            render::Model& model,gfx::Device& device,
+            const render::RenderDeviceLifetime::Lease& lease,
+            render::ModelImageRollbackPool& rollback,
+            const render::texture_graph::Program& program,
+            const std::vector<render::Image>& images,std::string_view generation,
+            std::vector<render::Material>* materialMirror=nullptr,std::string* error=nullptr) {
+        return publishTextureGraphSnapshotImpl(live,target,target.nextVersion(),model,device,lease,
+            rollback,program,[&](auto& transaction,const render::Material& base){
+                auto plan=render::texture_graph::prepareMaterialImages(program,images,generation);
+                return render::texture_graph::stageMaterialImages(transaction,model,base,std::move(plan));
+            },materialMirror,error);
+    }
+
     static bool publishGpuTextureGraphSnapshot(Snapshot& live,const LiveAppearanceMaterialTarget& target,
             render::Model& model,gfx::Device& device,
             const render::RenderDeviceLifetime::Lease& lease,
