@@ -82,3 +82,12 @@ Next step for MAIN is the merged-tree Mac quick gate, squash and site deployment
 - tools/medical-sdk/package.py
 - tools/modeling/ProjectionSamples.h
 - tools/modeling/VolumeRenderer.cpp
+
+## 2026-12-04 · Medical SDK 1.5.2 publication
+
+Source 0d048431d61055d2d458b84ac48098eeb3657620 on feature/medical_sdk. Release https://github.com/chromealex/AIVERSE/releases/tag/plugin-medical-sdk-v1.5.2 published with --latest=false. GitHub tag checked against HEAD. Engine latest remained v3.2.0.
+
+- Updated tools/medical-sdk/package.py, tools/medical-sdk/catalog.json and docs/medical-sdk-plugin.md. The panel includes current-project model and face binding in Virtual Patient. The native module matched the 1.5.1 ZIP byte for byte and passed codesign --verify --strict. Ad hoc, macOS arm64 only. Requires compatible Studio for full preset support.
+- npm run build:medical and npm run test:human passed (28/28). Python 3.12 tests/studio_plugin_manager.py and tests/medical_plugin.py with debug/aiversemcp, portrait-v151/medical.module and ui/apps/studio-web/medical-dist passed. The invalid panel.css fixture was rejected as expected.
+- KINGSTON AIVERSE-builds/medical-sdk/medical-v152/MedicalSDK-macOS-arm64.zip, 8328927 bytes, SHA-256 7f14c2992f6a177e8d23ce279d1302214a0ca7529d45dc59bedc83740ce7ee7b. Clean local install, removal and update passed. Ran tools/medical-sdk/manager.py --json from the previous tag in an isolated profile. Installed 1.5.1, refreshed GitHub, updated to 1.5.2, compared installed panel.js to the build and removed successfully.
+- No Studio release, engine merge, new character library or real hospital connection. Continue the separate Hospital SDK planning from this baseline.
