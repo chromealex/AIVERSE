@@ -119,6 +119,7 @@ void addAiInfluenceSystem(Simulation& sim,std::string name,Provider provider) {
                     out.status=field.status;
                     const auto found=field.values.find(in->cell);
                     if (found!=field.values.end()) out.value=found->second;
+                    else if (out.status==AiQueryStatus::Complete) out.status=AiQueryStatus::Invalid;
                 }
             }
             outputs->dataAt(i)=out;
