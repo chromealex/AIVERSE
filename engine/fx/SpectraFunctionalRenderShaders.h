@@ -62,12 +62,23 @@ float billowSupport(float3 p,float time,float seed,float warp,uint detail){
     float carved=smooth01((base-warp*0.8f*(1.0f-n))*3.0f);
     return base*((1.0f-warp)+warp*carved);
 }
-float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail,float roll){
+float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail,float roll,float edge){
     if(abs(p.y)>=1.0f)return 0.0f;
     float h=0.5f*(p.y+1.0f),adv=h*4.5f-time*rise;
     float width=1.0f-taper*(1.0f-h)*(1.0f-h);
     float dx=p.x-bend*h*h*(2.0f*sheetNoise(float3(seed,adv*0.52f,1))-1.0f);
     float dz=p.z-bend*h*h*(2.0f*sheetNoise(float3(seed+19.0f,adv*0.52f,4))-1.0f);
+    if(edge>0.0f&&detail>0u){
+        float radial=sqrt(dx*dx+dz*dz);
+        float ax=dx/max(radial,1e-5f),az=dz/max(radial,1e-5f);
+        float angle=roll*(0.4f+0.6f*h)*sin(adv*0.65f+seed);
+        float cs=cos(angle),sn=sin(angle);
+        float u=cs*ax+sn*az,v=-sn*ax+cs*az;
+        float lobe=2.0f*sheetNoise(float3(u*1.7f+seed,adv*1.45f,v*1.7f))-1.0f;
+        if(detail>1u)lobe=0.72f*lobe+0.28f*(2.0f*sheetNoise(float3(u*4.3f+seed,adv*3.1f,v*4.3f))-1.0f);
+        if(detail>2u)lobe=0.86f*lobe+0.14f*(2.0f*sheetNoise(float3(u*9.1f+seed,adv*6.3f,v*9.1f))-1.0f);
+        width*=1.0f+edge*0.65f*smooth01(h*4.0f)*smooth01(radial/(width*0.35f))*lobe;
+    }
     float rr=(dx*dx+dz*dz)/(width*width);
     if(rr>=1.0f)return 0.0f;
     float base=(1.0f-rr)*smooth01(h*12.0f)*smooth01((1.0f-h)*3.2f);
@@ -124,7 +135,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x);
+        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z);
         else if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
