@@ -71,4 +71,32 @@ inline Definition fire(){
     d.masks[d.maskCount++]=ground;d.globalMaskBits=1;
     return d;
 }
+// Alternative 3D reaction front preset. Keep fire() as a regression reference.
+inline Definition fireIso(){
+    const auto legacy=fire();
+    Definition d=legacy;d.count=0;
+    for(size_t i=0;i<legacy.count;++i){
+        const auto& p=legacy.parts[i];
+        if(p.shape!=PartShape::Sheet&&p.shape!=PartShape::BranchSheet)d.parts[d.count++]=p;
+    }
+    for(uint32_t i=0;i<5;++i){
+        Part front;front.shape=PartShape::IsoFront;
+        const float angle=float(i)*2.39996323f;
+        const float height=.37f+.075f*float(i%3);
+        const float offset=i==0?0.f:.16f;
+        front.center={offset*std::cos(angle),height+.06f,offset*std::sin(angle)};
+        front.radius={.23f+.035f*float(i%2),height,.21f+.035f*float(i%2)};
+        front.duration=.86f+.12f*float(i);front.period=front.duration;
+        front.start=.063f*float(i);front.strength={.22f,1,.22f,.33f};
+        front.size={.88f,1.08f,.88f,.40f};
+        front.taper=.59f+.07f*float(i%3);front.bend=.55f+.13f*float(i%3);
+        front.warp=.92f;front.sheet.thickness=.16f+.02f*float(i%3);
+        front.sheet.folds=.68f;front.sheet.breakup=.78f;front.sheet.rise=3.5f+.31f*float(i);
+        front.density=.17f;front.temperature=8;front.thermalKelvin=2250+70.f*float(i%3);
+        front.thermalGain=16+3.f*float(i%3);front.reactionContrast=.44f;
+        front.rootFade=.74f;front.cooling=.46f;front.edgePower=.85f;front.seed=113+i*59;
+        d.parts[d.count++]=front;
+    }
+    return d;
+}
 } // namespace aiverse::spectra::functional::examples
