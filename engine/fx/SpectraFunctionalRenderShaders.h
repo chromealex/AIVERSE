@@ -18,9 +18,10 @@ float sheetNoise(float3 p){
                 mix(float(sheetHash(b+int3(0,1,1))),float(sheetHash(b+int3(1,1,1))),f.x),f.y);
     return mix(a,c,f.z)*(1.0f/16777215.0f);
 }
-float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,uint detail){
+float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail){
     float h=0.5f*(n.y+1.0f),w=1.0f-taper*h;
-    float cs=cos(s.x),sn=sin(s.x);
+    float angle=s.x+twist*h*h*(0.8f+0.2f*sin(time*0.9f+seed));
+    float cs=cos(angle),sn=sin(angle);
     float u=cs*n.x+sn*n.z,v=-sn*n.x+cs*n.z,t=time*rise,adv=h*3.4f-t*0.75f;
     float q=(u-0.24f*h*(2.0f*sheetNoise(float3(seed,adv,0))-1.0f))/w;
     if(abs(q)>=1.0f)return 0.0f;
@@ -85,7 +86,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,detail);
+        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
             n.x-=m.y*h*sin(phase);n.z-=m.y*h*cos(phase*0.83f);
