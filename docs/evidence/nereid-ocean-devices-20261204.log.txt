@@ -1,0 +1,29 @@
+classes.dex 99105b64a2eaa6fc5ef6958ab90639f471f999a14575587555b58c79e40faa95
+lib/arm64-v8a/libmain.so 1d266080a2b73d09669cf4f7053411d779a0474e4d609c1368ab495b47c2c9f8
+dry ['54.2', '56.5', '56.3', '56.0'] capture digest 14019c5cfcebf2615c20cdc1a9c1f54554835148d0a8f46793b2a10bf8585d6e
+wet ['14.5', '14.0', '13.9', '14.0'] capture digest 14f97ec074ed8821e8aaa36d22f32e58a53283f64758d0243d0fbc5494439387
+    Start 226: ecs_nereid_ocean_lod_test
+1/1 Test #226: ecs_nereid_ocean_lod_test ........   Passed    0.57 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.61 sec
+low-cell-edge nowater {'waterTriangles': 0, 'waterDraws': 0, 'drawCalls': 1, 'cpuFrameMsMedianPerRun': [0.267], 'gpuMsMedianPerRun': [0.035]}
+low-cell-edge patch256 {'waterTriangles': 8, 'waterDraws': 1, 'drawCalls': 3, 'cpuFrameMsMedianPerRun': [0.293], 'gpuMsMedianPerRun': [0.119]}
+low-cell-edge patch6000-tiled {'waterTriangles': 2048, 'waterDraws': 64, 'drawCalls': 66, 'cpuFrameMsMedianPerRun': [0.394], 'gpuMsMedianPerRun': [0.121]}
+low-cell-edge rings6000 {'waterTriangles': 13248, 'waterDraws': 23, 'drawCalls': 25, 'cpuFrameMsMedianPerRun': [0.336], 'gpuMsMedianPerRun': [0.142]}
+low-cell-edge coverage {'nowater': (None, None), 'patch256': (0.9197, 0.9265), 'patch6000-tiled': (1.0, 1.0), 'rings6000': (1.0, 1.0)}
+high nowater {'waterTriangles': 0, 'waterDraws': 0, 'drawCalls': 1, 'cpuFrameMsMedianPerRun': [0.269], 'gpuMsMedianPerRun': [0.033]}
+high patch256 {'waterTriangles': 8, 'waterDraws': 1, 'drawCalls': 3, 'cpuFrameMsMedianPerRun': [0.314], 'gpuMsMedianPerRun': [0.064]}
+high patch6000-tiled {'waterTriangles': 2048, 'waterDraws': 64, 'drawCalls': 66, 'cpuFrameMsMedianPerRun': [0.436], 'gpuMsMedianPerRun': [0.171]}
+high rings6000 {'waterTriangles': 13248, 'waterDraws': 23, 'drawCalls': 25, 'cpuFrameMsMedianPerRun': [0.386], 'gpuMsMedianPerRun': [0.18]}
+high coverage {'nowater': (None, None), 'patch256': (0.0, 0.0), 'patch6000-tiled': (0.9996, 0.9382), 'rings6000': (1.0, 0.9648)}
+grazing-far nowater {'waterTriangles': 0, 'waterDraws': 0, 'drawCalls': 1, 'cpuFrameMsMedianPerRun': [0.253], 'gpuMsMedianPerRun': [0.033]}
+grazing-far patch256 {'waterTriangles': 8, 'waterDraws': 1, 'drawCalls': 3, 'cpuFrameMsMedianPerRun': [0.337], 'gpuMsMedianPerRun': [0.143]}
+grazing-far patch6000-tiled {'waterTriangles': 2048, 'waterDraws': 64, 'drawCalls': 66, 'cpuFrameMsMedianPerRun': [0.439], 'gpuMsMedianPerRun': [0.115]}
+grazing-far rings6000 {'waterTriangles': 13248, 'waterDraws': 23, 'drawCalls': 25, 'cpuFrameMsMedianPerRun': [0.364], 'gpuMsMedianPerRun': [0.188]}
+grazing-far coverage {'nowater': (None, None), 'patch256': (0.7419, 0.7419), 'patch6000-tiled': (1.0, 1.0), 'rings6000': (1.0, 1.0)}
+ring rebuild image change {'inside': 0.3793, 'crossing': 0.3875}
+submerged views {'dry': {'active': False, 'blend': 0, 'redContrast': 37.7621}, 'above': {'active': False, 'blend': 0, 'redContrast': 58.8242}, 'near': {'active': True, 'blend': 0.922, 'redContrast': 8.022}, 'deep': {'active': True, 'blend': 0.983, 'redContrast': 2.2074}, 'below': {'active': False, 'blend': 0, 'redContrast': 0.0}, 'left': {'active': True, 'blend': 0.983, 'redContrast': 2.1967}, 'right': {'active': True, 'blend': 0.983, 'redContrast': 2.2143}, 'crossingDelta': 0.3405, 'dryDelta': 136.1022}
+PASS {'outsideWaterClear': True, 'submergedVolumeActive': True, 'markersAttenuated': True, 'submergedRebuildNoPop': True, 'ringsCoverAllCameras': True, 'ringTrianglesBounded': True, 'ringRebuildNoPop': True}
+PASS Studio shoreline 1280 800 rows 520 edge range 530 758 max land delta 0 mean sea delta 64.27
