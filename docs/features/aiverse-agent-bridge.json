@@ -3,12 +3,20 @@
   "id": "aiverse-agent-bridge",
   "owner": "studio",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/MarkupDebugHost.h",
     "docs/agent-bridge.md",
+    "engine/agent_bridge/DeviceClient.h",
+    "engine/pack/http/HttpAndroid.cpp",
+    "engine/pack/http/HttpRequest.h",
+    "tests/agent_bridge/test_device_http.py",
     "tests/agent_bridge/test_store.py",
+    "tools/agent_bridge/device_http.py",
     "tools/agent_bridge/package_plugin.py",
     "tools/agent_bridge/requirements.txt",
     "tools/agent_bridge/server.py",
-    "tools/agent_bridge/store.py"
+    "tools/agent_bridge/store.py",
+    "tools/aiversebuild/main.cpp"
   ],
   "traits": {
     "editable": true,
@@ -19,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 SQLite session mailbox, local bundle import, MCP stdio/HTTP source adapter and portable private plugin generator. Native device pairing/transport, OAuth and real LivePatch publication remain pending.",
+      "note": "Stage 2 adds one-use session pairing, private device HTTP API, Android Debug packaging opt-in, MARKUP explicit send and current-frame proposal polling/download quarantine. Actual LivePatch owner publication and signed verification pending.",
       "evidence": []
     },
     "architecture": {
@@ -39,7 +47,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Separate MCP service tool declarations added; no live tools/list/call or platform acceptance.",
+      "note": "Pairing tool added to shared MCP server; live registry and actual agent clients not verified.",
       "evidence": []
     },
     "studio": {
@@ -69,7 +77,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Source only; no deployed endpoint or ChatGPT/Claude/Codex installation verified.",
+      "note": "Android standalone Debug source integration only; no APK, Android device, HTTPS deployment or external chat acceptance. Other device hosts pending.",
       "evidence": []
     },
     "dependencies": {
@@ -89,7 +97,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Python fixture added; not run (GitHub DNS inaccessible in local execution environment).",
+      "note": "Store pairing and loopback HTTP regression sources added; tests not run. git ls-remote failed DNS.",
       "evidence": []
     },
     "handoff": {
@@ -119,7 +127,8 @@
       "livepatch_list_results",
       "device_submit_feedback",
       "device_get_patch",
-      "device_report_patch"
+      "device_report_patch",
+      "bridge_create_pairing"
     ],
     "studio_panels": [],
     "studio_methods": []
