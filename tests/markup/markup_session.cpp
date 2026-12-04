@@ -1,6 +1,7 @@
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
+#include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/render/CameraPng.h"
 #include <cstdlib>
 #include <limits>
@@ -178,5 +179,26 @@ int main() {
     check(invalid && invalid->invalidToken && invalid->hits.empty());
     ownership.depth.pop_back();
     check(!validPixelOwnership(ownership,pixelFrame));
+    const FrameKey nativeFrame{9,81,4,1};
+    const std::array<float,16> metadata{
+        .4f,1.f,0.f,1.f,  // agrees with main depth and known token
+        .3f,1.f,0.f,1.f,  // replay depth mismatch
+        .4f,65535.f,65535.f,1.f, // unbound owner
+        .4f,1.5f,0.f,1.f // malformed token
+    };
+    const std::array<float,4> nativeDepth{.4f,.4f,.4f,.4f};
+    const auto bytes=[](const auto& values) {
+        return std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t*>(values.data()),sizeof(values));
+    };
+    auto decoded=decodeOpaqueMetadata(nativeFrame,{p1},bytes(metadata),bytes(nativeDepth));
+    check(decoded && decoded->coverage==PixelCoverage::OpaqueOnly);
+    check(pixelToken(decoded->rgba.data())==1);
+    check(decoded->depth[0]==.4f);
+    for(std::size_t i=1;i<4;++i) {
+        check(pixelToken(decoded->rgba.data()+i*4)==UINT32_MAX);
+        check(std::isnan(decoded->depth[i]));
+    }
+    check(!decodeOpaqueMetadata(nativeFrame,{p1},bytes(metadata).first(4),bytes(nativeDepth)));
     std::cout << "MARKUP session checks passed\n";
 }
