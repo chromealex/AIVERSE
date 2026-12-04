@@ -329,7 +329,12 @@ def build(folder, data, assets, sex, recipes, actors=False):
     scalp = Scalp(head[:len(names)]-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
     facial_fibres(folder, [(row[0],row[-2]) for row in recipes])
-    surfaces = {row[0]: skin_surface.generate(folder, row[0], row[2]) for row in recipes}
+    surfaces = {}
+    for row in recipes:
+        prefix = "skins/"+row[-3]+"_"+sex.lower()+"/"
+        diffuse = next(p for p in assets.namelist() if p.startswith(prefix) and p.endswith(".png") and "normal" not in p)
+        with assets.open(diffuse) as source:
+            surfaces[row[0]] = skin_surface.generate(folder, row[0], row[2], source)
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
             key, bust=not actors, drape=rig.drape if rig and key in ("long","waves") else None)
@@ -363,7 +368,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
                 # Occlusion inside the mouth, including the mixed enamel/gum map.
                 pbr["baseColorFactor"] = [.40,.34,.30,1] if name=="Teeth" else [.25,.17,.16,1]
             if name == "Skin":
-                normal_map, surface_map = surfaces[filename.split("-")[0]]
+                normal_map, surface_map, _ = surfaces[filename.split("-")[0]]
                 mat["normalTexture"] = {"index":len(images),"scale":1.1}
                 images.append(dict(uri=normal_map))
                 pbr["metallicRoughnessTexture"] = {"index":len(images)}
@@ -403,10 +408,8 @@ def build(folder, data, assets, sex, recipes, actors=False):
         (folder/(filename+".gltf")).write_text(json.dumps(doc,separators=(",",":"))+"\n")
     model("clay",[("Head","Clay",None),("Eyes","Eyes","eyes/materials/grey_eye.png")])
     for row in recipes:
-        skin, brow, iris = row[-3:]
-        def diffuse(prefix):
-            return next(p for p in assets.namelist() if p.startswith(prefix+"/") and p.endswith(".png") and "normal" not in p)
-        layers = [("Head","Skin",diffuse("skins/"+skin+"_"+sex.lower())),
+        brow, iris = row[-2:]
+        layers = [("Head","Skin",surfaces[row[0]][2]),
                   ("Eyes","Eyes","eyes/materials/"+iris+"_eye.png"),
                   (f"Brow{brow}","Brows",f"{row[0]}-brow{brow:03}.png"),
                   ("LidMargin","LidMargin","vivid-lid.png"),

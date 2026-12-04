@@ -1,10 +1,10 @@
-"""Procedural tangent normals and roughness on the pinned MakeHuman UV layout."""
+"""Individual colour, tangent normals and roughness on the pinned MakeHuman UV layout."""
 import hashlib
 
 import numpy as np
 from PIL import Image
 
-def generate(folder, identity, age):
+def generate(folder, identity, age, diffuse):
     # Stable across library type, hairstyle, recipe order and Python processes.
     seed = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], "little")
     normal_name = f"{identity}-skin-normal.png"
@@ -65,20 +65,27 @@ def generate(folder, identity, age):
     grain = field(3)
     pits = follicles(61000,1.12)+.56*follicles(10500,1.9)
     strength = (1+.12*nose+.22*cheeks+.10*chin-.65*lids)*rng.uniform(.92,1.08)
-    relief = (.062*grain-.35*pits+.063*field(7)+.041*field(14))*strength
+    # Reduce the steep pore rims under grazing light, particularly on the
+    # nose. Retain the broader relief that survives texture minification.
+    relief = (.062*grain-(.30-.035*nose)*pits+.063*field(7)+.041*field(14))*strength
     # Interrupted fine lines track the brow and arc below the lower lids.
     warp = 1.4*field(23)+.48*field(7)
     fade = np.clip(.72+.42*field(34),0,1)
     lines = np.zeros_like(x)
-    for centre in (.789,.798,.805):
+    for centre in (.787,.796,.805):
         dist = (u-centre+2.1*v*v)*size + warp + rng.uniform(-4,4)
-        lines += forehead*np.exp(-(dist/2.1)**2)
+        lines += forehead*np.exp(-(dist/2.65)**2)
+    # Interrupted glabellar furrows above the bridge follow the V axis.
+    bridge = oval(.819,0,.018,.014)
+    for sign in (-1,1):
+        dist = (v-sign*(.003+.17*(.822-u)))*size+.55*warp
+        lines += .72*bridge*np.exp(-(dist/2.3)**2)
     eye = np.abs(v)-.034
     lower = oval(.851,.035,.013,.023)+oval(.851,-.035,.013,.023)
     for centre in (.849,.854):
         dist = (u-centre+14*eye*eye)*size + .58*warp
         lines += lower*np.exp(-(dist/1.65)**2)
-    relief -= (.13+.52*age)*fade*lines
+    relief -= (.23+.59*age)*fade*lines
     # Vermilion folds follow the short axis of the lips and curve at the corners.
     creases = np.sin((v*size+1.6*field(18)+v*(u-.906)*18000)*.94)
     lip_height = .065*grain-.25*np.maximum(creases,0)**3
@@ -105,4 +112,35 @@ def generate(folder, identity, age):
     atlas.paste(Image.fromarray(packed).resize((width//2,height//2), Image.Resampling.BOX),
                 (x0//2,y0//2))
     atlas.save(folder/surface_name)
-    return normal_name, surface_name
+    # Work in the source 2K sRGB atlas. The face masks and microstructure
+    # share the 4K normal coordinate frame. Box-filter factors before applying
+    # them to the original pixels so the body keeps its exact source values.
+    colour_name = f"{identity}-skin-colour.png"
+    with Image.open(diffuse) as source:
+        if source.size != (size//2,size//2) or source.mode != "RGB":
+            raise ValueError("Unexpected hm08 skin atlas")
+        atlas = source.copy()
+    box = (x0//2,y0//2,(x0+width)//2,(y0+height)//2)
+    pixels = np.asarray(atlas.crop(box),dtype=np.float32)
+    def half(layer):
+        return layer.reshape(height//2,2,width//2,2).mean(axis=(1,3))
+
+    # Preserve the orbital margin, nostrils and vermilion. Make the colour
+    # field asymmetric at three scales without baking a lighting direction.
+    mask = face*(1-lids)*(1-lips)*(1-oval(.879,0,.007,.016))
+    flush = np.clip(.78*cheeks+.94*nose+.26*forehead+.23*chin,0,1)
+    warmth = (.055*flush+.024*field(46)+.016*field(18)+.009*field(6))
+    warmth *= rng.uniform(.82,1.18)
+    pigment = .016*field(29)+.012*field(9)+.011*grain
+    # Small irregular concentrations of pigment across the upper cheeks
+    # and bridge, with fewer on the forehead and chin.
+    flecks = np.clip(field(4)+.40*field(13)-1.52,0,1)
+    pigment += (.075+.053*age)*flecks*(.19+.81*flush)
+    pigment += .034*pits+(.037+.088*age)*fade*lines
+    blood = half(mask*warmth)[:,:,None]
+    shade = half(mask*pigment)[:,:,None]
+    factor = 1+blood*np.array([.26,-.7,-.48])-shade*np.array([.78,1.,1.07])
+    colour = np.rint(pixels*np.clip(factor,.75,1.15)).clip(0,255).astype(np.uint8)
+    atlas.paste(Image.fromarray(colour),box)
+    atlas.save(folder/colour_name)
+    return normal_name, surface_name, colour_name

@@ -16,7 +16,8 @@
     "У новых портретов светлее белки глаз. В разделе «Глаза» настройте красноту у нижнего века и в уголках.",
     "В обновлённых пакетах у века появился тонкий объёмный край. В VividActors он движется вместе с кожей при моргании, улыбке и прищуре.",
     "В покое верхние веки Ирис и Амы прикрывают больше радужки. У Юны и Омара сохранилась прежняя форма глаз. Движение при моргании стало короче.",
-    "У 14 портретов появились индивидуальные брови. У переносицы волоски направлены вверх, к виску становятся реже. Рисунок сохраняется при смене причёски."
+    "У 14 портретов появились индивидуальные брови. У переносицы волоски направлены вверх, к виску становятся реже. Рисунок сохраняется при смене причёски.",
+    "У каждого лица своя карта оттенков кожи. На щеках и переносице появились небольшие различия цвета, на лбу — прерывистые складки. Рельеф пор на носу стал мягче."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
@@ -26,7 +27,8 @@
     "New portraits have lighter sclerae. Use Eyes to adjust redness along the lower lid and at the corners.",
     "Updated packs include a curved lid margin. In VividActors it follows the skin through blinks, smiles and squints.",
     "At rest the upper lids cover more of the iris on Iris and Ama. Yuna and Omar retain their original aperture. Blinks travel a shorter distance.",
-    "Each of the 14 portraits has a distinct brow pattern. Hairs rise at the bridge and thin toward the temple. Switching hairstyle preserves the pattern."
+    "Each of the 14 portraits has a distinct brow pattern. Hairs rise at the bridge and thin toward the temple. Switching hairstyle preserves the pattern.",
+    "Individual face maps add colour variation over the cheeks and bridge of the nose. Forehead creases break up along the brow and pore relief is softer on the nose."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

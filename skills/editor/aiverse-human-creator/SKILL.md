@@ -193,3 +193,5 @@ Review wet-eye response with neutral and dramatic lighting in front and three-qu
 For packs with relaxed lids run tests/vivid/head_library.py ARCHIVE --lids --relaxed. Compare Iris and Yuna at rest, each unilateral blink and the bilateral apex. The additive blink is shared within each family. Check for overlap on narrow eyes and inspect the eye-wide control separately.
 
 For individual brows, use the matching glTF and <identity>-browNNN.png together. Preserve shared eyebrowNNN.png files referenced by older models. Switching hairstyle retains the identity texture. Blending geometry does not interpolate textures. Run tests/vivid/hair_geometry.py PACK --brows for both packs, then add --compare-brows PREVIOUS_ACTORS NEW_HEADS on the new actor pack to compare against shared maps.
+
+For regional skin colour, keep the matching <identity>-skin-colour.png in sRGB and normal and roughness maps in linear space. In Studio compare forehead, nose and cheeks in neutral and dramatic light before tuning skin.complexion. The base atlas already includes local pigment. Preserve existing skin controls and custom looks.

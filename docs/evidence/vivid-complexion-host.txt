@@ -1,0 +1,31 @@
+2026-12-04 Apple M3 Ultra, Debug Metal. New archives tone.nNrB9O.
+Studio --match 678x576, 0/-16/30 degrees neutral and dramatic. Same local Ada look.
+vmx8ssvfv baseline, vmx8t6i8s final. Original source 88cbcf30e.
+14 seeded 2K sRGB atlases, 4K tangent normals and 2K roughness maps.
+Source RGB variation initially failed the absolute 1-code-value chroma deviation check on Zuri (0.99 on nose).
+The revised check measures proportional R/G change on all skin tones with bounds on absolute drift.
+Nasal tangent slope deviation 0.822 to 0.836 of the previous maps. Body, lip centre, lid centres and nostril samples unchanged.
+Local VIVID-MetaHuman-Complexion.html with 12 clips, 42 Studio PNGs and Epic asset cmamvljro1dzt07n85fhht847.
+Luca shows forehead creases and a warmer cheek. Facial pores remain coarse under raking light. Ada is framed lower and Epic uses different lighting.
+Blink closeups at .24, sequence at .58. Timing excludes readback.
+No mobile test, release, main gate or parity claim.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 17.31 1.07 3.38
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.57 17.5 0.9 2.62
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.61 17.41 0.87 2.73
+
+vmx8ssvfv load ms {'ada': 11840, 'iris': 4562, 'ama': 3893, 'luca': 3791}, sampled peak studio RSS KiB 1867888 excluding helpers.
+vmx8t6i8s load ms {'ada': 11695, 'iris': 11722, 'ama': 4414, 'luca': 3996}, sampled peak studio RSS KiB 1954128 excluding helpers.
+vmx8t7upp load ms {'iris': 5624, 'ama': 4358, 'luca': 3810}, sampled peak studio RSS KiB 1934800 excluding helpers.
+vmx8t7upp-ama-live-blink 678 576 120 frames, median/max ms 16.659 33.028 duration to last frame 1.998962
+vmx8t7upp-iris-live-blink 678 576 120 frames, median/max ms 16.667 32.913 duration to last frame 1.999278
+vmx8t7upp-luca-live-blink 678 576 120 frames, median/max ms 16.645 50.659 duration to last frame 2.032974
+vmx8t8syl load ms {'iris': 5613, 'ama': 5849, 'luca': 5567}, sampled peak studio RSS KiB 2047920 excluding helpers.
+vmx8t8syl-ama-live-idle 678 576 120 frames, median/max ms 16.67 52.983 duration to last frame 2.019263
+vmx8t8syl-ama-live-smile 678 576 120 frames, median/max ms 16.661 50.946 duration to last frame 2.049568
+vmx8t8syl-ama-live-talk 678 576 120 frames, median/max ms 16.675 50.874 duration to last frame 2.082077
+vmx8t8syl-iris-live-idle 678 576 120 frames, median/max ms 16.683 50.711 duration to last frame 2.299704
+vmx8t8syl-iris-live-smile 678 576 120 frames, median/max ms 16.733 34.278 duration to last frame 2.549524
+vmx8t8syl-iris-live-talk 678 576 120 frames, median/max ms 16.676 33.925 duration to last frame 2.083782
+vmx8t8syl-luca-live-idle 678 576 120 frames, median/max ms 16.673 49.475 duration to last frame 2.015891
+vmx8t8syl-luca-live-smile 678 576 120 frames, median/max ms 16.666 49.645 duration to last frame 2.032891
+vmx8t8syl-luca-live-talk 678 576 120 frames, median/max ms 16.682 33.937 duration to last frame 2.049114

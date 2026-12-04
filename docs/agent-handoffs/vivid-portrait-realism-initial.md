@@ -12,3 +12,5 @@ Base 50bf31131. Fit the wet margin to the mirrored hm08 lid loops. Preserve shap
 Base 73fe46732 with origin/main 386f44a1d. Compare resting aperture and full blink across 14 portraits against lid.Fr4w9C, vmx8runwe and Epic. Preserve narrower eyes and independent blink channels.
 
 Base 783826b14 with origin/main 386f44a1d. Compare individual eyebrow growth direction, density and taper with vmx8s9jef and Epic. Verify consistent maps across hairstyles and both packs, including mip coverage and mirrored UV islands.
+
+Base 88cbcf30e with origin/main 386f44a1d. Compare regional complexion, interrupted forehead lines, cheek pigment and nasal pore scale against vmx8ssvfv and Epic. Verify the original body and lip centre, mip response and actor/bust consistency.

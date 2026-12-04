@@ -9,6 +9,45 @@ import numpy as np
 from PIL import Image
 
 
+def compare_colour(path, baseline):
+    """Check the decoded sRGB pixels against the previous pinned source atlases."""
+    with ZipFile(path) as current, ZipFile(baseline) as previous:
+        names = [n for n in current.namelist() if n.endswith("-skin-colour.png")]
+        assert len(names)==14 and len({hashlib.sha256(current.read(n)).digest() for n in names})==14
+        for name in sorted(names):
+            doc = json.loads(previous.read(name.replace("-skin-colour.png","-bare.gltf")))
+            mat, = (m for m in doc["materials"] if m["name"]=="Skin")
+            index = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+            source = doc["images"][doc["textures"][index]["source"]]["uri"]
+            with Image.open(previous.open(str(Path(name).with_name(source)))) as old, Image.open(current.open(name)) as new:
+                assert old.mode==new.mode=="RGB" and old.size==new.size==(2048,2048)
+                base = np.asarray(old,dtype=np.int16)
+                delta = np.asarray(new,dtype=np.int16)-base
+            # Body and atlas padding, eye centres, lip centre and nostrils.
+            assert not delta[:862].any() and not delta[1250:].any()
+            assert not delta[:,:1515].any() and not delta[:,2000:].any()
+            def patch(u,v,r,layer=delta):
+                x,y = round(2048*u),round(2048*(.51684+v))
+                return layer[y-r:y+r,x-r:x+r]
+            for u,v in ((.836,.035),(.836,-.035),(.906,0),(.879,0)):
+                assert not patch(u,v,5).any(), (name,u,v)
+            for u,v in ((.865,.038),(.865,-.038),(.863,0),(.797,0)):
+                area = patch(u,v,18)
+                # The generator multiplies source channels. Measure the
+                # relative shift so dark and light albedos have the same bound.
+                ratio = area/np.maximum(patch(u,v,18,base),1)
+                chroma = ratio[:,:,0]-ratio[:,:,1]
+                assert .01<chroma.std()<.06 and np.abs(area).mean()<18, (name,u,v)
+                if u==.865:
+                    assert chroma.mean()>.01
+            def slope(pack):
+                with Image.open(pack.open(name.replace("colour","normal"))) as image:
+                    return np.asarray(image.crop((3500,2088,3570,2145)))[:,:,:2].std()
+            ratio = slope(current)/slope(previous)
+            assert .7<ratio<.97, (name,ratio)
+            print(name,"protected texels and chroma passed, nose slope ratio",round(float(ratio),3))
+
+
 def check(path):
     with ZipFile(path) as z:
         root = Path(path).stem
@@ -73,6 +112,8 @@ def check(path):
                         assert uri(mat["normalTexture"])==normal_name
                         assert uri(pbr["metallicRoughnessTexture"])==mr_name
                         assert pbr["metallicFactor"]==0 and "baseColorTexture" in pbr
+                        if "--colour" in sys.argv:
+                            assert uri(pbr["baseColorTexture"])==key+"-skin-colour.png"
                         count += 1
                     else:
                         assert "normalTexture" not in mat or uri(mat["normalTexture"])!=normal_name
@@ -83,11 +124,16 @@ def check(path):
 
 if __name__ == "__main__":
     check(sys.argv[1])
+    if "--colour" in sys.argv:
+        compare_colour(sys.argv[1],sys.argv[sys.argv.index("--colour")+1])
     if "--compare" in sys.argv:
         other = sys.argv[sys.argv.index("--compare")+1]
         with ZipFile(sys.argv[1]) as left, ZipFile(other) as right:
             maps = [n for n in left.namelist() if n.endswith(("-skin-normal.png","-skin-roughness.png"))]
             assert len(maps)==28
+            if "--colour" in sys.argv:
+                maps += [n for n in left.namelist() if n.endswith("-skin-colour.png")]
+                assert len(maps)==42
             for name in maps:
                 assert left.read(name)==right.read(Path(other).stem+"/"+name.split("/",1)[1]),name
-            print("14 matching skin map pairs in both packs")
+            print(len(maps),"matching skin maps in both packs")
