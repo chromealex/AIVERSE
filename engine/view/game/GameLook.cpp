@@ -1136,6 +1136,17 @@ std::optional<render::Material> GameView::livePatchMaterialCopy(size_t type,size
     return materials[target.material];
 }
 
+bool GameView::publishLivePatchCpuTextures(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::texture_graph::Program& program,
+        const std::vector<render::Image>& images,std::string_view generation) {
+    if(!livePatchMaterialCopy(type,choice,target))return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto& rollback,std::string* why) {
+        return view::AppearanceAssetRegistry::publishCpuTextureGraphSnapshot(live,target,
+            model,device,lease,rollback,program,images,generation,&mirror,why);
+    });
+}
+
 bool GameView::restoreLivePatchMaterial(size_t type,size_t choice,
         const view::LiveAppearanceMaterialTarget& target,const render::Material& original) {
     if(!livePatchMaterialCopy(type,choice,target)||!target.nextVersion())return false;
