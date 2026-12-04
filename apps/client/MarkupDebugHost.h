@@ -3,6 +3,10 @@
 // the game host; callers supply the existing local pause authority.
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
+#include "engine/markup/MarkupImage.h"
+#include "engine/render/CameraPng.h"
+#include <filesystem>
+#include <fstream>
 #include "engine/render/ImGuiLayer.h"
 #include "engine/platform/Platform.h"
 #include "imgui.h"
@@ -22,6 +26,7 @@ public:
         std::function<bool(bool)> setPaused;
         std::function<std::optional<std::uint64_t>()> tick;
         std::function<void()> clearInput, restoreInput;
+        std::function<std::optional<std::uint64_t>()> mapIndex{};
     };
     void bind(Authority a) { authority_=std::move(a); }
 
@@ -83,6 +88,7 @@ public:
                     if (!texture_.valid()) { leave(); return false; }
                     if (!ensureLayer(dev)) { leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
+                    original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
                     leave();return false;
                 }
@@ -107,6 +113,7 @@ public:
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
+        mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
         requested_=std::chrono::steady_clock::now();
         const auto epoch=epoch_;
@@ -206,6 +213,40 @@ private:
         authority_.clearInput();
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
+        std::vector<std::uint8_t>().swap(original_);
+    }
+    std::optional<std::string> taskText(const markup::Annotation& a) const {
+        return markup::agentClipboardText(a,{key_,tick_,{},mapIndex_});
+    }
+    bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
+        auto image=markup::attachmentImage(key_,original_,strokes);
+        return image && render::cameraEncodePngRgba8(image->width,image->height,image->rgba,png);
+    }
+    bool saveBundle(const markup::Annotation& a) {
+        const auto text=taskText(a);
+        std::vector<std::uint8_t> clean,marked;
+        if (!text || !encodeImage({},clean) || !encodeImage(a.strokes,marked)) return false;
+        namespace fs=std::filesystem;
+        std::error_code ec;
+        const auto root=fs::path(platform::userDataDir())/"markup";
+        if (platform::userDataDir().empty()) return false;
+        fs::create_directories(root,ec);if(ec)return false;
+        const auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
+        const auto id=std::to_string(stamp)+"-"+std::to_string(epoch_);
+        const auto temp=root/(id+".pending"),dest=root/id;
+        if(!fs::create_directory(temp,ec)||ec)return false;
+        auto write=[&](const char* name,const char* data,std::size_t n) {
+            std::ofstream out(temp/name,std::ios::binary|std::ios::trunc);
+            out.write(data,std::streamsize(n));out.close();return bool(out);
+        };
+        if(write("task.txt",text->data(),text->size()) &&
+           write("original.png",reinterpret_cast<const char*>(clean.data()),clean.size()) &&
+           write("marked.png",reinterpret_cast<const char*>(marked.data()),marked.size()) &&
+           !fs::exists(dest,ec) && !ec) {
+            fs::rename(temp,dest,ec);
+            if(!ec){platform::syncUserData();status_="Saved: markup/"+id;return true;}
+        }
+        fs::remove_all(temp,ec);return false;
     }
     static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size) {
         if (s.points.empty()) return;
@@ -245,7 +286,7 @@ private:
             ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar);
         ImGui::TextUnformatted("MARKUP | PAUSED");
         const auto avail=ImGui::GetContentRegionAvail();
-        const float controls=platform::isTouchDevice()?220.f:170.f;
+        const float controls=platform::isTouchDevice()?260.f:205.f;
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
         const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
@@ -284,9 +325,22 @@ private:
         if (ImGui::Button("Copy for agent")) {
             auto a=session_.snapshot(key_);
             if (a) {
-                const auto text=markup::agentClipboardText(*a,{key_,tick_,{}});
+                const auto text=taskText(*a);
                 if (text) {platform::setClipboardText(*text);status_=std::string(platform::name())=="linux" ? "Linux clipboard may be process-local; external paste is not verified." : "Text copy requested. Paste in your chat."; }
             } else status_="Draw a region and enter a comment first.";
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Copy image")) {
+            std::vector<std::uint8_t> png;
+            if (session_.strokes().empty() || session_.activeStroke()) status_="Finish a mark first.";
+            else if (!encodeImage(session_.strokes(),png)) status_="Image encoding failed.";
+            else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
+            else status_="Image clipboard unavailable; use Save bundle.";
+        }
+        if (ImGui::Button("Save bundle")) {
+            auto a=session_.snapshot(key_);
+            if (!a) status_="Draw a region and enter a comment first.";
+            else if (!saveBundle(*a)) status_="Bundle export failed.";
         }
         ImGui::SameLine();const bool close=ImGui::Button("Close / resume");
         ImGui::TextWrapped("%s",status_.c_str());
@@ -299,7 +353,8 @@ private:
     markup::FrameKey key_;
     markup::Tool tool_=markup::Tool::Pen;
     std::uint64_t epoch_=0;
-    std::optional<std::uint64_t> tick_;
+    std::optional<std::uint64_t> tick_,mapIndex_;
+    std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
     gfx::TextureHandle texture_;
