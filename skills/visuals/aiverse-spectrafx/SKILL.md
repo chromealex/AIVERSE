@@ -2086,3 +2086,33 @@ Only animated/varied crystal emitters allocate one nearest, linear RGBA8 identit
 The updated `examples/spectrafx/crystals/snowflake.gpu.json` enables variation .9, 2.5 nominal turns per lifetime, seed 42 and four-ray AA. Authors can disable AA for dense effects. Existing GPU-emitter JSON v1 and shared-pool admission validate the new fields; typed Studio controls remain pending. Still unlit alpha/additive presentation, not physical ice scattering, rigid-body dynamics, accumulation, or exact per-sample occlusion.
 
 Verification: standalone Clang C++17 compiled the exact repository `SpectraFxCrystalIdentity.h` (blob c2baad5db021a78521861586d5ece94cd9c20ce1) with strict warnings; 1,000,000 sequential and mixed ID round trips, deterministic range/hash and wrap checks PASS. 18 source/JSON checks PASS. Authored `spectrafx_contract` and `spectrafx_metal_rhi` regressions for variation, birth recycling, sorting, same-frame CPU-twin opposite-view repacks, silhouette tumble and AA/LOD. Full engine compile, CTest, shader compilation, physical Metal/Vulkan, Studio, catalog, visual and performance acceptance NOT RUN. See `docs/handoffs/macro-stage20h2-crystal-identity-2026-12-01.md`.
+
+## Functional volumes — Stage 3R adaptive quality (2026-12-05)
+
+Use the existing genre-neutral SpectraFX functional field and shared HDR volume
+renderer; do not introduce a second gas solver or renderer. The native
+`functional::Definition` supports time-addressed parts, optional local/global
+masks, `PartShape::IsoFront`, `BranchSheet`, `Plume`, shared transport and grey
+absorption/scattering. `examples::fireNetwork()` is a compact reference preset,
+not an accepted photorealistic effect. See `docs/spectrafx-functional-volumes.md`
+for the staged API and limitations.
+
+Use `volume::RenderSettings::adaptiveHotWeight=4` to opt in to fixed-bin ray
+scheduling, `screenQuality=ScreenQualityPolicy::mobile()` for an explicit
+mobile budget, and `screenQuality.continuous=true` only if measured cost permits
+adjacent-tier blending (up to two field evaluations). For timing adaptation,
+set `timingQuality.enabled=true`, `timingQuality.targetMs` to the intended GPU
+volume-compute scope budget (default 2 ms), and a unique stable nonzero
+`timingQualityKey` per effect/view. Keep distinct caller-owned screen quality
+hysteresis states. Call `releaseTimingQuality(key)` on the render owner
+outside an active draw when a view/effect is retired or reset; shutdown cancels
+all owned tickets. `timingQualityStats(key)` is an optional borrowed diagnostic
+valid until reset/release. Maximum eight tracked contexts per renderer, one
+outstanding scope each. Unsupported scope timers or exhausted slots do not
+fabricate timings or block rendering. Completed and fresh samples only;
+hysteretic down/up control never exceeds screen or authored ceilings, and
+does not guarantee target milliseconds. Whole-frame timing is not used as
+isolated pass time. Native GPU parity, timing availability, scene/Studio
+integration and A05s measurement remain NOT RUN. Standalone controller/router
+contract test with fake backend: 8126 assertions PASS. Native fixture source
+registered, not executed. See Stage 3R handoff; do not claim readiness.
