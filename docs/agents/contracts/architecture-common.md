@@ -296,3 +296,7 @@ geometry) and the client no longer fitted in memory. Before a pack goes into a g
 - Names: `camelCase` functions/variables, `PascalCase` types, `kConstant`, members `name_`.
 - User-facing strings go through `i18n::Localization::tr()` with keys in `engine/assets/lang/en.json`
   and `ru.json` (see `engine/i18n/README.md`); never concatenate sentences. Code, comments, logs in English.
+
+## Mandatory interactive input ownership
+
+All engine, editor, game, SDK and plugin interaction (including Pan, Orbit, Zoom, Fly, picking, gizmos and gestures) must route physical controls through the canonical InputFlow action/context pipeline. DOM/native hosts are device adapters only; semantic actions drive camera/tool controllers and validated commands drive simulation. Do not duplicate mappings or trigger evaluation, or bypass InputFlow with raw event-to-camera/gameplay calls. Each preview/gameplay owner has isolated input state; UI/modal capture and focus loss cancel the relevant controls. Preserve rebinding. Programmatic camera APIs and ordinary widget/text editing are distinct from physical action resolution. Extend the shared engine API if a consumer lacks access. See `skills/ui/aiverse-input/SKILL.md` and `docs/enhanced-input.md`.
