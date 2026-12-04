@@ -1,0 +1,131 @@
+#pragma once
+#include <aiverselib/BehaviorDecisionEcs.h>
+#include <aiverselib/BehaviorBlackboardEcs.h>
+#include "engine/data/Json.h"
+
+namespace aiverse::lib {
+
+// Detached, read-only projection of existing owner state. At a completed-step
+// barrier Simulation::tick() is the next tick, not the last evaluated tick.
+// Never evaluate a planner or allocate ECS state for inspection.
+inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
+    const World& w=sim.world();
+    if (!w.alive(e)) throw std::invalid_argument("AI entity no longer exists");
+    const auto number=[](auto value){return Json::number(static_cast<std::int64_t>(value));};
+    const auto exact=[](auto value){return Json::string(std::to_string(value));};
+    const auto flag=[](bool value){return Json::fromBool(value);};
+    Json out=Json::object();
+    const auto tick=sim.tick();
+    out.set("nextTick",number(tick));
+    if (tick) out.set("completedTick",number(tick-1));
+    bool present=false;
+    const auto stamp=[&](Json& row,std::uint32_t at) {
+        row.set("tick",number(at));
+        row.set("lastCompletedTick",flag(tick && at==tick-1));
+    };
+    const auto* participant=w.tryGetConst<AiBudgetParticipant>(e);
+    const auto* shared=w.resourceConst<AiSharedBudget>();
+    if (participant) {
+        present=true;
+        Json row=Json::object();
+        row.set("channels",number(participant->channels));
+        row.set("sampleTick",number(participant->sampleTick));
+        row.set("revision",exact(participant->revision));
+        if (shared && shared->initialized) {
+            stamp(row,shared->tick);
+            if (const auto* grant=findAiGrant(*shared,e)) {
+                row.set("grantedMask",number(grant->value.allowed));
+                row.set("consumedMask",number(grant->value.used));
+                row.set("grantRevision",exact(grant->revision));
+                row.set("revisionMatches",flag(grant->revision==participant->revision));
+            }
+        }
+        out.set("participant",std::move(row));
+    }
+    if (shared) {
+        Json row=Json::object();
+        row.set("tickCredits",number(shared->config.tickCredits));
+        row.set("reservedCredits",number(shared->reservedCredits));
+        row.set("grants",number(shared->grants.size()));
+        row.set("initialized",flag(shared->initialized));
+        if (shared->initialized) stamp(row,shared->tick);
+        out.set("sharedBudget",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
+        present=true;Json row=Json::object();
+        row.set("definition",number(p->definition));row.set("facts",exact(p->facts));
+        row.set("goalYes",exact(p->goal.yes));row.set("goalNo",exact(p->goal.no));
+        row.set("revision",exact(p->revision));row.set("sampleTick",number(p->sampleTick));
+        auto feedback=Json::array();
+        for (std::size_t i=0;i<p->feedback.size() && i<1024;++i) {
+            const auto& f=p->feedback[i];auto item=Json::object();
+            item.set("action",number(f.action));item.set("status",number(static_cast<std::uint8_t>(f.status)));
+            feedback.push(std::move(item));
+        }
+        row.set("feedback",std::move(feedback));
+        if (p->feedback.size()>1024) row.set("feedbackTruncated",flag(true));
+        out.set("planningInput",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiPlanningIntentComponent>(e)) {
+        present=true;Json row=Json::object();stamp(row,p->tick);
+        row.set("definition",number(p->definition));row.set("revision",exact(p->revision));
+        row.set("action",number(p->action));row.set("cost",exact(p->cost));row.set("waiting",flag(p->waiting));
+        const char* status="invalid";
+        switch(p->status) {
+        case AiPlanStatus::Found:status="found";break;
+        case AiPlanStatus::Unreachable:status="unreachable";break;
+        case AiPlanStatus::BudgetExceeded:status="budget-exceeded";break;
+        default:break;
+        }
+        row.set("status",Json::string(status));out.set("planningProposal",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiDispatchComponent>(e)) {
+        present=true;Json row=Json::object();row.set("consumed",flag(p->stamp.consumed));
+        if (p->stamp.consumed) {stamp(row,p->stamp.tick);row.set("revision",exact(p->stamp.revision));}
+        out.set("dispatchAttempt",std::move(row));
+    }
+    if (const auto* board=resolveBlackboard(w,e)) {
+        present=true;Json row=Json::object(),values=Json::array();
+        row.set("revision",exact(board->revision));
+        for (const auto& [key,v]:board->values) {
+            if (values.size()>=aiBlackboardCapacity) break;
+            auto item=Json::object();item.set("key",number(key));item.set("value",exact(v.value));
+            item.set("expiresAt",exact(v.expiresAt));values.push(std::move(item));
+        }
+        row.set("values",std::move(values));out.set("blackboard",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiEnvironmentResultComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("status",number(static_cast<std::uint8_t>(p->status)));
+        row.set("candidate",exact(p->best));row.set("score",exact(p->score));out.set("environment",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiInfluenceResultComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("status",number(static_cast<std::uint8_t>(p->status)));
+        row.set("value",exact(p->value));out.set("influence",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiDirectorIntentComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("accepted",flag(p->accepted));row.set("difficulty",number(p->decision.difficulty));
+        row.set("cue",number(static_cast<std::uint8_t>(p->decision.cue)));out.set("directorProposal",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiLearnedIntentComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("accepted",flag(p->accepted));row.set("action",number(p->action));out.set("learnedProposal",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiSocialIntentComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("accepted",flag(p->accepted));row.set("action",exact(p->action));out.set("socialProposal",std::move(row));
+    }
+    if (const auto* p=w.tryGetConst<AiNegotiationIntentComponent>(e)) {
+        present=true;auto row=Json::object();stamp(row,p->tick);
+        row.set("valid",flag(p->choice.valid));row.set("offer",exact(p->choice.offer));
+        row.set("minimumSurplus",exact(p->choice.minimumSurplus));row.set("totalSurplus",exact(p->choice.totalSurplus));
+        out.set("negotiationProposal",std::move(row));
+    }
+    out.set("available",flag(present));
+    out.set("scope",Json::string("Stored owner outputs and dispatch attempts; not a commit receipt or execution trace."));
+    return out;
+}
+
+} // namespace aiverse::lib
