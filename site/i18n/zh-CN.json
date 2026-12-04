@@ -133,6 +133,16 @@
   "docsTranslated": "这是译文，原文可能更新：<a href=\"{href}\">源文档</a>。",
   "coreMore": "了解更多 →",
   "navCatalog": "资源目录",
+  "pluginPage": {
+    "manual": "退出 Studio 和 MCP，解压 ZIP，在解压后的目录中执行此命令，再重新打开支持插件的 Studio。",
+    "packages": "软件包",
+    "lead": "安装一次，即可在所有 Studio 项目中使用扩展工具。",
+    "medical-sdk": "探索三维人体解剖结构，查看医学体数据，并在时间轴上回顾模拟过程。",
+    "medical-sdk-note": "仅供教学。Mac 软件包未经 Apple 公证。",
+    "open": "在支持插件的 Studio 版本中打开项目，选择 Window → Plugin Manager。",
+    "install": "点击 Download and install，然后重启 Studio 和 MCP。使用 Check for updates 检查更新。",
+    "release": "发行说明"
+  },
   "catEyebrow": "资源包目录",
   "catTitle": "资源目录",
   "catPageTitle": "资源包目录 — AIVERSE",

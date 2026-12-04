@@ -133,6 +133,16 @@
   "docsTranslated": "Übersetzt. Das Original kann neuer sein: <a href=\"{href}\">Quelldokument</a>.",
   "coreMore": "Mehr erfahren →",
   "navCatalog": "Katalog",
+  "pluginPage": {
+    "manual": "Beende Studio und MCP. Entpacke das ZIP, führe diesen Befehl im entpackten Ordner aus und öffne Studio mit Plugin-Unterstützung erneut.",
+    "packages": "Pakete",
+    "lead": "Installiere zusätzliche Werkzeuge einmal für alle Studio-Projekte.",
+    "medical-sdk": "Erkunde die Anatomie in 3D, untersuche Volumendaten und analysiere Simulationen auf einer Zeitleiste.",
+    "medical-sdk-note": "Für Lehrzwecke. Das Mac-Paket ist nicht notarisiert.",
+    "open": "Öffne ein Projekt in einer Studio-Version mit Plugin-Unterstützung. Wähle Window → Plugin Manager.",
+    "install": "Klicke auf Download and install und starte Studio und MCP neu. Check for updates sucht nach neuen Versionen.",
+    "release": "Versionshinweise"
+  },
   "catEyebrow": "Paketkatalog",
   "catTitle": "Katalog",
   "catPageTitle": "Paketkatalog — AIVERSE",

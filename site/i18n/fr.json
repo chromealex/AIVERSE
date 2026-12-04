@@ -133,6 +133,16 @@
   "docsTranslated": "Traduit. L'original peut être plus récent : <a href=\"{href}\">document source</a>.",
   "coreMore": "En savoir plus →",
   "navCatalog": "Catalogue",
+  "pluginPage": {
+    "manual": "Fermez Studio et MCP, décompressez le ZIP et exécutez cette commande dans le dossier extrait. Relancez une version de Studio compatible avec les plugins.",
+    "packages": "Paquets",
+    "lead": "Installez des outils supplémentaires une seule fois pour tous vos projets Studio.",
+    "medical-sdk": "Explorez l’anatomie en 3D, examinez des volumes médicaux et suivez vos simulations sur une chronologie.",
+    "medical-sdk-note": "Usage pédagogique. Le paquet Mac n’est pas notarié.",
+    "open": "Ouvrez un projet dans une version de Studio compatible avec les plugins. Choisissez Window → Plugin Manager.",
+    "install": "Cliquez sur Download and install et redémarrez Studio et MCP. Utilisez Check for updates pour les mises à jour.",
+    "release": "Notes de version"
+  },
   "catEyebrow": "Catalogue de paquets",
   "catTitle": "Catalogue",
   "catPageTitle": "Catalogue de paquets — AIVERSE",
