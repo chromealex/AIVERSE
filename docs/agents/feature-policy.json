@@ -1181,6 +1181,16 @@
       "api_paths": [
         "engine/markup/MarkupSession.h"
       ]
+    },
+    "aiverse-livepatch": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "aiverse-livepatch"
+      },
+      "api_paths": [
+        "engine/livepatch/LivePatchSession.h"
+      ]
     }
   },
   "claims": []
