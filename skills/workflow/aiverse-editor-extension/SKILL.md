@@ -1,6 +1,6 @@
 ---
 name: aiverse-editor-extension
-description: Extend HTML5 Studio with dockable panels, project Lua widgets and world-tree grouping. Connect the UI to shared native operations and verify it in the desktop host.
+description: Extend HTML5 Studio with dockable panels, project Lua widgets, independent native preview viewports and world-tree grouping. Connect the UI to shared native operations and verify it in the desktop host.
 ---
 
 # HTML5 Studio windows and the world tree
@@ -9,5 +9,13 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets and w
 2. For a built-in window, add the panel ID and title in `apps/studio-web/src/nestedDock.ts`, assign its Window menu group in `windowGroups.ts` beside it, and render it in `panels/StudioPanelRenderer.tsx`. Use the shared Studio controls and dock layout. Render asset previews inside their owning panel.
 3. Keep document and engine edits in their native owners. Use the typed Studio bridge in `apps/studio-web/src/types.ts` and reuse the shared editor operations for MCP. For world-tree grouping, inspect `panels/HierarchyPanel.tsx`, the scene groupings in the Studio snapshot and `docs/editor-world-tree.md`.
 4. Run `npm run build` and `npm run test:dock` in `apps/studio-web`. Open a project in the desktop HTML Studio, select the panel from the Window menu and verify its actions in docked and detached layouts. Capture the working window; verify persistence for document edits.
+
+## Independent native preview windows
+
+- Read `docs/studio-preview-sessions.md` before building another renderer, camera owner or image transport. For trusted React panels compose `apps/studio-web/src/components/NativePreviewViewport.tsx`; for project-local Lua use the declarative preview3d widget in `examples/studio-preview/extensions.lua`. No native GPU pointers or filesystem roots cross the browser.
+- For an agent use `studio_preview_session` on an authenticated HTML5 Studio connection. Open with expectedProject, an explicit camera and optional project-relative saved map. Submit one bounded frame; poll until ready or dropped; pick with delivered ticket/generation and normalized top-left coordinates. Close all owned sessions on completion. The example `examples/studio-preview/capture.py` runs the real MCP executable and saves returned PNGs.
+- Keep the main Scene, map history, simulation and primary Inspector untouched. Never expose a caller-supplied owner or allow a package to select its own grants. The isolated package-view policy exists but the installed-package loader is not yet wired to it; do not claim sandboxed external SDK execution.
+- Preserve decimal-string session/ticket/generation IDs. Respect two global GPU slots, eight sessions and the Web/MCP frame budget. A notModified reply reuses only the exact previously retained image; use the new ticket for picking. Browser demo mode must report unavailability rather than invent pixels.
+- Validate the portable preview tests and linked GPU acceptance from the documented CTest commands; run the built MCP registry audit and real capture example. No runtime or visual parity claim before native acceptance. Existing CPU picking limitations and adaptive snapshot transport are documented.
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.

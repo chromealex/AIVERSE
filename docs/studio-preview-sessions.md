@@ -1,0 +1,95 @@
+# Independent native Studio preview sessions
+
+Status: implementation in feature/studio-preview-sessions; native/GPU, WebView and package-loader acceptance outstanding. This is a genre-independent editor presentation capability, not a gameplay ECS system, a live simulation, or a new rendering backend.
+
+## Ownership and limits
+
+The main Studio Scene remains untouched. A trusted host supplies a copied authored map or detached saved map, explicit orbit camera and native owner. The render-owner thread services up to two private offscreen StudioScene contexts; up to eight logical sessions. One outstanding ticket and one unread output per session. Camera and document changes invalidate old generations. GPU retirement is required before resources can be reused. No session data is persisted to the project. Current authored map tracks edits; explicit saved maps are pinned until reload.
+
+| Limit | Value |
+|---|---|
+| Web/MCP image extent | 2..512 per axis, at most 147456 pixels |
+| Interactive moving image | at most 256 per axis and 36864 pixels |
+| Native renderer | at most 2048 per axis, 2097152 pixels |
+| Submission policy | at least 80 ms between accepted Web/MCP submissions per session |
+| MCP owner | two sessions per authenticated connection |
+| Package grant | two sessions per package across dedicated views; up to 32 explicit map paths |
+| Encoded PNG | at most 750 KiB before Base64 |
+
+These are configured limits, not performance results. Pixel transport is native PNG snapshots. Exact RGBA8 SHA-256 identity can suppress duplicate encoding/transfer, not GPU rendering. The client coalesces camera changes and restores settled resolution after 220 ms. Hidden React panels close their session.
+
+## Project-local Lua
+
+Review the example at `examples/studio-preview/extensions.lua`; merge its widgets and callbacks into the project's existing editor/extensions.lua, then open the Extensions panel. Do not overwrite an existing extension. A preview3d widget has id, label, optional map (project-relative maps/...json), camera and optional cameraRevision. A changed cameraRevision applies a new camera declaration. Ordinary widget refresh must not reset navigation. on_preview_pick(ctx,id,hit) receives native hit identity, map, revision, ticket and generation; return a local status string or nil. No editor command is dispatched from this callback. The example has two separate viewports and a reset button.
+
+## Trusted React panel
+
+Use the existing component, not a second renderer:
+
+```tsx
+import { useRef } from 'react';
+import NativePreviewViewport, { type NativePreviewController } from '../components/NativePreviewViewport';
+
+export function MapReview({project}: {project: string}) {
+  const overview = useRef<NativePreviewController>(null);
+  return <>
+    <button onClick={() => overview.current?.setCamera({yaw: 90})}>Side view</button>
+    <NativePreviewViewport project={project} title="Overview"
+      initialCamera={{x:4,y:1,z:4,distance:12,yaw:35,pitch:35,ortho:false}}
+      controllerRef={overview} />
+    <NativePreviewViewport project={project} title="Detail"
+      initialCamera={{x:4,y:1,z:4,distance:4,yaw:145,pitch:30,ortho:false}} />
+  </>;
+}
+```
+
+Actual frame pixels are shown inside the owning panel. Click selects locally; left drag orbits, middle/Shift drag pans, right drag looks around, wheel zooms, WASD/QE translates, Shift accelerates, F focuses selected bounds. Focus uses conservative rigid geometry bounds. Inspector is read-only. CPU picking approximates rigid geometry, not an exact rendered ID buffer; deformation, material alpha and LOD parity are not certified.
+
+## Native bridge / MCP contract
+
+WebView uses studio.previewSession.<action>; the authenticated aiversemcp tool is studio_preview_session with action and exact expectedProject on every call. Session/ticket/generation identifiers are decimal strings, never JS numbers. All native calls run against the owner selected by the host; no caller-supplied owner.
+
+| Action | Required input in addition to session (except open/closeAll) | Output |
+|---|---|---|
+| open | camera, optional map; WebView optionally extensionWidget | session |
+| update | camera | empty result |
+| reload | none | empty result |
+| submit | width, height | accepted, optional ticket |
+| poll | optional displayedTicket and knownImage | ready, pending, current, and frame data when ready |
+| pick | ticket, generation, u/v in [0,1) top-left | available, hit, object metadata |
+| close | none | empty result |
+| closeAll (MCP only) | no session | empty result |
+
+Camera has x/y/z (world metres), distance, yaw/pitch in degrees and ortho boolean. Submit accepted:false is backpressure, not a frame. Poll does not block until a future frame. Pending can include invalidated tickets awaiting safe retirement. If a ticket retires without output, resubmit. Error replies must not be interpreted as image success. Successful frame includes imageKey, dimensions, selection, ticket, generation; WebView receives PNG data URL, MCP receives PNG image content plus text metadata. With knownImage equal to the returned key, notModified=true omits the image; retain previous exact pixels and adopt new ticket/generation. current indicates the queried delivered ticket is still resident and current. Picking unavailable differs from available with no hit. Never pick an old camera or generation.
+
+Sample MCP open arguments (substitute real project path and frame target):
+```json
+{"action":"open","expectedProject":"/path/to/open/project","camera":{"x":4,"y":1,"z":4,"distance":12,"yaw":35,"pitch":35,"ortho":false}}
+```
+
+The example capture client uses real MCP stdio, tools/list and tools/call, keeps the authenticated connection alive for both sessions, writes only user-specified output files, and closes all sessions on completion. Studio must already be running with the target project and native backend. The headless fallback refuses this tool.
+
+```bash
+python3 examples/studio-preview/capture.py --mcp "$MCP" --engine "$ENGINE" \
+  --port 47321 --project "$PROJECT" --output "$CAPTURES"
+```
+
+## External installed SDKs: integration boundary
+
+The native-only StudioPreviewPackageScopes policy has explicit package/project/saved-map grants, optional picking, bounded sessions and fail-closed revocation. A dedicated WebView must be reserved before any script runs, granted only by the verified package loader, and retired on navigation/disconnect/project close. Never forward main-shell broadcasts or arbitrary Studio RPC to a restricted view. Native plugin modules and JS sharing the trusted shell are not isolated by this policy. The existing external installed SDK loader is NOT yet connected to dedicated package WebViews. No package sandbox or Hospital SDK compatibility claim is made; do not update its engine.lock before integration and acceptance.
+
+## QA gate
+
+From a configured native Studio build tree:
+```sh
+cmake --build "$BUILD" --target aiverse_studio_verification --parallel 4
+ctest --test-dir "$BUILD" -R '^studio_preview_|^studio_render_thread$' --output-on-failure
+python3 tools/mcp/audit_registry.py "$MCP" --engine "$ENGINE" \
+  --feature-manifest docs/features/studio-preview-sessions.json
+python3 tools/skills/catalog.py generate
+python3 tools/skills/catalog.py check
+python3 tests/skills/catalog_test.py
+python3 tools/skills/audit.py --strict --skills aiverse-editor-extension
+```
+
+Also build and test apps/studio-web. Native GPU fixture is registered for macOS Metal and Linux Vulkan Studio builds; actual GPU test execution, Windows GPU acceptance, dedicated SDK view integration, authored forest pixel parity, UI interaction, disconnect tests and performance measurements still outstanding. Inspect actual captures and prove two simultaneous cameras, stale pixels rejection, camera/selection isolation, close-in-flight and project retirement. Do not treat successful catalog/registry validation as native/GPU acceptance.

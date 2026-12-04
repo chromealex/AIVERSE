@@ -6,6 +6,10 @@
 **Approved design:** `docs/studio-visual-direction.md` — **First Cinematic Concept**, chosen by the user on 2026-11-20. Do not use the later strict/minimal mockup instead.
 **Working branch:** `feature/studio-html5`. Never push unverified editor replacement changes to `main`.
 
+## Independent 3D preview windows
+
+Use [native preview sessions](studio-preview-sessions.md) for secondary editor panels that need their own map camera, picking, Inspector or agent capture. The private offscreen renderer owns these pixels; the primary Scene remains a native drawable. Compose the shared NativePreviewViewport instead of introducing another render owner. External installed-SDK mounting still requires the dedicated package-view loader integration and GPU acceptance.
+
 ## Where everything lives
 
 | Path | Purpose | How an agent uses it |

@@ -51,6 +51,14 @@ for skill_id in ('aiverse-lens', 'aiverse-lens-native'):
     assert m.search(entries, skill_id)[0][1]['id'] == skill_id
     assert m.plan(entries, [skill_id], 'both')['cmake'] == []
 
+# Independent preview is an editor workflow, not a gameplay library.
+preview = entries['aiverse-editor-extension']
+assert preview['runtime']=='none' and preview['target'] is None
+assert {'preview3d','viewport','offscreen','picking','session'} <= set(preview['keywords'])
+assert m.search(entries,'aiverse-editor-extension')[0][1]['id']==preview['id']
+assert any(e['id']==preview['id'] for _,e in m.search(entries,'preview3d'))
+assert m.plan(entries,[preview['id']],'both')['cmake']==[]
+
 # Setting recipes select their one existing library, never duplicate its target.
 for name in ["aiverse-building-alien-civilization","aiverse-building-ancient-civilizations","aiverse-building-asian-historical","aiverse-building-cyberpunk","aiverse-building-dark-fantasy","aiverse-building-medieval-fantasy","aiverse-building-modern","aiverse-building-post-apocalypse","aiverse-building-scifi-space","aiverse-building-solarpunk","aiverse-building-steampunk","aiverse-building-underwater"]:
     entry=entries[name]
@@ -71,5 +79,5 @@ assert audit_m.REG.findall('add("map_get", handler);')==['map_get']
 assert audit_m.REG.findall('addForest(\n "forest_probe", handler);')==['forest_probe']
 assert audit_m.REG.findall('registerNativeSimulationCheck(ws, {\n "sim_check",')==['sim_check']
 assert audit_m.REG.findall('ws.registerOp({\n name,')==[]
-assert {'building_generate','building_list_styles'} <= audit_m.mcp_tools(ROOT)
+assert {'building_generate','building_list_styles','studio_preview_session'} <= audit_m.mcp_tools(ROOT)
 print('Skill audit multiline registration regression passed')

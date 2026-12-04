@@ -59,6 +59,10 @@ Use only `--au-*` tokens for new colors, spacing, radii, typography, focus and h
 - ECS components and scene object data shown in Inspector must come from real native editor/runtime sources. Unknown/unimplemented UI displays a truthful state instead of invented components.
 - Preserve safe typed bridge APIs and existing actions. No browser-side direct project-file writes, arbitrary shell calls, unsafe JSON writes or new ImGui UI.
 
+## Independent native preview panels
+
+For independent 3D windows use `apps/studio-web/src/components/NativePreviewViewport.tsx` and the existing editor-extension recipe (`skills/workflow/aiverse-editor-extension/SKILL.md`). See `docs/studio-preview-sessions.md`. This explicit private offscreen Scene snapshot path transports genuine native GPU captures for secondary panels, not a replacement for the main native drawable or a 60 FPS claim. Keep session, camera, selected object and lifecycle private to the panel. No mock images or main-Scene camera mutation. External package-view mounting is not complete.
+
 ## World Persistence panel (W1.26b)
 
 Panel ID `panel: world_persistence`, implementation `apps/studio-web/src/panels/WorldPersistencePanel.tsx`, uses the shared UI kit and typed `StudioWorldOps` DTOs via `studio.op`. Check actual `studio.ops` discovery; do not fabricate saves in browser mocks. Backend dependency: Open World branch feature/aiv20261123_open_world_audit (W1.26a, 72560879). Integrate both branches before native acceptance.

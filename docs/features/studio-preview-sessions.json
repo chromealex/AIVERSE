@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3h authenticated MCP preview adapter and per-session transport committed; isolated package loader and runtime acceptance outstanding.",
+      "note": "Stage 3i SDK contract, skill routing, examples and linked-only registry audit committed; isolated package loader and runtime acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -39,17 +39,23 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Existing aiverse-editor-extension workflow extended and registered; full generator/catalog/strict audit not run.",
+      "evidence": [
+        "skills/workflow/aiverse-editor-extension/SKILL.md",
+        "tools/skills/catalog.py",
+        "skills/catalog.json",
+        "tests/skills/catalog_test.py"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "studio_preview_session common registry and authenticated link adapter implemented; registry audit and real MCP GPU acceptance not run.",
+      "note": "studio_preview_session common registry and authenticated link adapter implemented; registry audit and real MCP GPU acceptance not run. Mandatory linked-only registry audit extended; execution pending.",
       "evidence": [
         "apps/editor/core/Workspace.cpp",
         "apps/studio-native/StudioSession.cpp",
         "apps/studio-native/StudioHost.cpp",
-        "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md",
+        "tools/mcp/audit_registry.py"
       ]
     },
     "studio": {
@@ -107,8 +113,11 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Lua dual-camera and real MCP PNG capture examples authored; not executed.",
+      "evidence": [
+        "examples/studio-preview/extensions.lua",
+        "examples/studio-preview/capture.py"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -148,13 +157,17 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3e-camera.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3g-transport.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Preview API, ownership limits, examples and QA gate documented; review/acceptance outstanding.",
+      "evidence": [
+        "docs/studio-preview-sessions.md",
+        "docs/studio-ui-agent-guide.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -226,10 +239,20 @@
     "apps/editor/core/Net.h",
     "apps/editor/core/Net.cpp",
     "apps/editor/core/Workspace.cpp",
-    "apps/studio-native/StudioSession.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioAgentHistoryPolicy.h",
-    "docs/mcp-agent-link.md"
+    "docs/mcp-agent-link.md",
+    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/editor/studio-ui/SKILL.md",
+    "tools/skills/catalog.py",
+    "skills/catalog.json",
+    "tests/skills/catalog_test.py",
+    "tools/mcp/audit_registry.py",
+    "docs/studio-ui-agent-guide.md",
+    "docs/studio-preview-sessions.md",
+    "examples/studio-preview/extensions.lua",
+    "examples/studio-preview/capture.py",
+    "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md"
   ],
   "traits": {
     "editable": false,
@@ -238,7 +261,9 @@
     "runtime": false
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-editor-extension"
+    ],
     "mcp_tools": [
       "studio_preview_session"
     ],
