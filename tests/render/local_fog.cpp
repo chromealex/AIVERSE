@@ -1,4 +1,4 @@
-#include "engine/render/LocalFog.h"
+#include "engine/render/LocalFogData.h"
 #include "engine/render/Renderer3D.h"
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +40,20 @@ struct DeviceProbe final:Device {
     void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
 };
 int main(int argc,char** argv){
+    LocalFogSettings options;
+    LocalFogScene authored;
+    std::vector<std::string> issues;
+    auto project=Json::parse(R"({"localFog":{"enabled":true,"volumes":[{"id":1,"center":[0,0,0],"halfExtents":[3,1,1],"rotation":[0,0,90],"feather":0,"density":0.2}]}})");
+    CHECK(readLocalFog(project,{},options,authored,&issues) && options.enabled);
+    CHECK(authored.densityAt({0,2,0})>.19f && authored.densityAt({2,0,0})==0);
+    const auto invalidBlock=Json::parse(R"({"localFog":{"enabled":true,"volumes":[{"id":1,"center":[0,0,0],"radius":2,"density":0.2},{"id":1}]}})");
+    CHECK(!readLocalFog(project,invalidBlock,options,authored,&issues));
+    CHECK(issues.size()==1 && authored.densityAt({0,2,0})>.19f);
+    CHECK(!readLocalFog(project,Json::parse(R"({"localFog":{"enabled":false,"ambient":11}})"),options,authored));
+    CHECK(readLocalFog({},Json::parse(R"({"localFog":{"enabled":true,"ambient":2,"volumes":[{"id":1,"center":[0,0,0],"radius":3,"density":0.1}]}})"),options,authored));
+    CHECK(options.ambient==2 && authored.densityAt({0,0,0})>.09f);
+    CHECK(readLocalFog(project,Json::parse(R"({"localFog":{"enabled":false}})"),options,authored));
+    CHECK(!options.enabled && authored.densityAt({0,0,0})==0);
     LocalFogScene scene;FogVolume v;v.id=1;v.region.radius=4;v.region.feather=1;v.density=.2f;
     CHECK(scene.upsert(v));CHECK(std::abs(scene.densityAt({0,0,0})-.2f)<1e-6);CHECK(scene.densityAt({5,0,0})==0);
     CHECK(std::abs(scene.densityAt({3.5f,0,0})-.1f)<1e-6);

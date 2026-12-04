@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "prisma-local-fog-project",
+  "owner": "prisma",
+  "changed_paths": [
+    "docs/devlog/systems.json",
+    "docs/agent-handoffs/prisma-local-fog-project-initial.md",
+    "docs/features/prisma-local-fog-project.json",
+    "docs/local-volumetric-fog.md",
+    "engine/render/LocalFogData.h",
+    "engine/render/Prisma.cpp",
+    "tests/render/local_fog.cpp",
+    "skills/visuals/aiverse-prisma/references/atmosphere.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending project loading checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

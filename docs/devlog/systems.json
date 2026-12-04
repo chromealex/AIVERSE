@@ -1630,6 +1630,13 @@
           "titleEn": "Discover native sky when authoring a map"
         },
         {
+          "id": "prisma-local-fog-project",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "title": "Локальное рассеяние света из проекта в Studio и плеере",
+          "titleEn": "Local scattering volumes for Studio and player projects"
+        },
+        {
           "id": "night-sky",
           "status": "done",
           "date": "2026-12-02",
