@@ -134,4 +134,21 @@ int main(){
     check(kHybridGLSLSource.find("#define PART_BASE 7u")!=std::string::npos);
     check(kHybridGLSLSource.find("functionalAt(p-offset,p FIELD_PASS)")!=std::string::npos);
     check(kHybridGLSLSource.find("maskWeight(maskPos")!=std::string::npos);
+    check(reactionHeat(.8f,0,0)==.8f);
+    check(std::abs(reactionHeat(.8f,1,.6f)-.8f)<1e-6f);
+    check(reactionHeat(.8f,.1f,.6f)<reactionHeat(.8f,.9f,.6f));
+    for(unsigned tier=0;tier<=3;++tier)
+        for(int x=-12;x<=12;++x)for(int y=-12;y<=12;++y)for(int z=-12;z<=12;++z){
+            const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+            const float base=std::max(0.f,1-xx*xx-yy*yy-zz*zz);
+            const float s=billowSupport(xx,yy,zz,2,17,.92f,tier);
+            check(std::isfinite(s)&&s>=0&&s<=base+1e-6f);
+            check(std::abs(billowSupport(xx,yy,zz,2,17,0,tier)-base)<1e-6f);
+        }
+    Definition optical;Part hotOptical;hotOptical.reactionContrast=.6f;
+    optical.parts[optical.count++]=hotOptical;
+    check(compileGpuProgram(optical,.25f,3,program)&&program.count==1&&program.parts[0].flags.w==.6f);
+    optical.parts[0].reactionContrast=1.01f;check(!f.compile(optical));
+    check(kHybridGLSLSource.find("billowSupport(n,time,seed,m.z,detail)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("flags.w*(1.0f-smooth01(support))")!=std::string::npos);
 }
