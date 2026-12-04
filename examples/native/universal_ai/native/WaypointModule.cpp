@@ -1,4 +1,5 @@
 #include "WaypointModule.h"
+#include "CollectiveRoute.h"
 #include "engine/game/GameCore.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorGameOrders.h>
@@ -13,13 +14,13 @@ using namespace aiverse::lib;
 namespace g=aiverse::game;
 using ai_waypoint_demo::RouteProgress;
 
-struct Binding {
-    Entity actor{};
-    std::uint8_t owner{};
-    std::uint32_t definition{};
-    std::array<Vec3,2> points{};
-    bool learned{};
-};
+using ai_waypoint_demo::Binding;
+using ai_waypoint_demo::CollectiveRoute;
+using ai_waypoint_demo::assignedLane;
+using ai_waypoint_demo::grouped;
+using ai_waypoint_demo::firstArrivalsComplete;
+using ai_waypoint_demo::observerDistance;
+using ai_waypoint_demo::prepareCollective;
 
 bool eligible(g::GameCore& game,Simulation& sim,const Binding& b) {
     return aiGameOrderActor(game,sim,b.actor,b.owner);
@@ -29,7 +30,7 @@ class Waypoints final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config) const override {
         using namespace ai_data;
-        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel"});
+        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel","livingWorld"});
         if (game.systems() || !game.rules().scriptedAI)
             throw std::invalid_argument("Waypoint demo requires the existing order capability and exclusive scripted AI seats");
         auto authored=readAiPlanning(required(config,"waypoints","planning"));
@@ -102,13 +103,48 @@ public:
             model=installPinnedAiModel(sim,"waypoints",required(config["learnedModel"],"waypoints.learnedModel","model"),
                 config["learnedModel"].getStr("modelHash"),actions);
         }
+        CollectiveRoute collective;
+        if(config.has("livingWorld")){
+            const auto& authoredWorld=config["livingWorld"];
+            keys(authoredWorld,"waypoints.livingWorld",{"observerPlacedIndex","lod"});
+            const auto observerIndex=field(authoredWorld,"waypoints.livingWorld","observerPlacedIndex",0,65535);
+            if(observerIndex>=game.mapPlaced().size()||seen.contains(game.mapPlaced()[observerIndex].packed()))
+                fail("waypoints.livingWorld","observer must be a separate placed entity");
+            collective.observer=game.mapPlaced()[observerIndex];
+            if(!static_cast<const World&>(sim.world()).tryGetConst<Transform>(collective.observer))
+                fail("waypoints.livingWorld","observer must have a live transform");
+            collective.lod=world::readSimulationLod(authoredWorld["lod"]);
+            for(const auto& b:bindings)if(!b.learned)collective.members.push_back(b);
+            if(collective.members.size()<2||collective.members.size()>aiGroupRoleLimit||
+                std::any_of(collective.members.begin(),collective.members.end(),[&](const auto& b){
+                    return b.owner!=collective.members.front().owner;
+                })||authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Motivation)]<256||
+                authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Group)]<256)
+                fail("waypoints.livingWorld","2–16 same-seat planner agents and advisory caps >= 256 required");
+            for(std::size_t i=0;i<collective.members.size();++i)
+                for(std::size_t k=0;k<i;++k)
+                    for(auto a:collective.members[i].points)for(auto b:collective.members[k].points)
+                        if(a==b)fail("waypoints.livingWorld","collective lane destinations must be distinct");
+            registerAiBlackboardComponents(sim);registerAiGroupComponent(sim);registerAiDecisionLodComponent(sim);
+            collective.group=sim.world().create();
+            sim.world().add<AiBlackboardComponent>(collective.group);
+            sim.world().add<AiGroupPlanComponent>(collective.group);
+        }
         sim.registerPersistentComponent<RouteProgress>("demo.ai.route-progress",1);
         registerAiMemoryComponent(sim);
         registerAiPersonalityComponent(sim);
         // All bindings are immutable, reconstructed from mapPlaced at setup;
         // native module config participates in GameCore's save/hash identity.
-        sim.addSystem("demo.ai.observe",[bindings,model,&game](Simulation& current){
+        sim.addSystem("demo.ai.observe",[bindings,model,collective,&game](Simulation& current){
             auto& w=current.world();const World& read=w;
+            if(collective.group!=kNullEntity){
+                auto* p=w.tryGet<AiBudgetParticipant>(collective.group);
+                const auto* plan=read.tryGetConst<AiGroupPlanComponent>(collective.group);
+                if(p){
+                    p->sampleTick=UINT32_MAX;
+                    if(plan&&!plan->plan.active){p->sampleTick=current.tick();p->revision=plan->plan.revision+1;}
+                }
+            }
             for (const auto& b:bindings) {
                 auto* progress=w.tryGet<RouteProgress>(b.actor);
                 auto* input=w.tryGet<AiPlanningInputComponent>(b.actor);
@@ -124,8 +160,12 @@ public:
                 const auto* tr=read.tryGetConst<Transform>(b.actor);
                 const bool idle=orders->queue.empty()&&!mobile->moving;
                 auto& p=progress->progress;
-                const bool arrived=p.visited<2 &&
-                    (tr->pos-b.points[p.visited]).xz().length()<=Fixed::fromRatio(3,4);
+                const auto* lane=grouped(collective,b)?assignedLane(current,collective,b.actor):&b;
+                if(collective.group!=kNullEntity)
+                    (void)sampleAiDecisionLod(current,b.actor,collective.lod,
+                        observerDistance(read,b.actor,collective.observer),b.actor.packed()+1,!idle);
+                const bool arrived=lane&&p.visited<2 &&
+                    (tr->pos-lane->points[p.visited]).xz().length()<=Fixed::fromRatio(3,4);
                 const auto* stamp=read.tryGetConst<AiDispatchComponent>(b.actor);
                 const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p.revision;
                 if (!ai_waypoint_demo::observe(p,true,idle,arrived,current.tick(),consumed)) continue;
@@ -147,13 +187,28 @@ public:
                 participant->revision=p.revision;participant->sampleTick=current.tick();
             }
         });
-        installAiAuthoredRuntime(sim,std::move(authored),capture);
+        installAiAuthoredRuntime(sim,std::move(authored),capture,
+            [collective,&game](Simulation& current){prepareCollective(game,current,collective);});
+        if(collective.group!=kNullEntity)
+            sim.world().add<AiBudgetParticipant>(collective.group,AiBudgetParticipant{aiChannelBit(AiChannel::Group)});
         for (const auto& b:bindings) {
             auto& w=sim.world();
             w.add<RouteProgress>(b.actor);
             w.add<AiMemoryComponent>(b.actor);
             w.add<AiPersonalityComponent>(b.actor);
-            w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)});
+            const bool member=grouped(collective,b);
+            if(collective.group!=kNullEntity)w.add<AiDecisionLodComponent>(b.actor);
+            if(member){
+                w.add<AiBlackboardRefComponent>(b.actor,AiBlackboardRefComponent{collective.group});
+                const auto index=static_cast<std::size_t>(std::find_if(collective.members.begin(),collective.members.end(),
+                    [&](const auto& m){return m.actor==b.actor;})-collective.members.begin());
+                auto& traits=w.get<AiPersonalityComponent>(b.actor).personality.traits;
+                traits[static_cast<std::size_t>(AiTrait::Caution)]=index%2==0?900:100;
+                traits[static_cast<std::size_t>(AiTrait::Ambition)]=index%2==0?100:900;
+                traits[static_cast<std::size_t>(AiTrait::Discipline)]=static_cast<std::uint16_t>(500+index*20);
+            }
+            w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)|
+                (member?aiChannelBit(AiChannel::Motivation):0u)});
             if(b.learned){
                 w.add<AiLearnedInputComponent>(b.actor,AiLearnedInputComponent{model});
                 w.add<AiLearnedIntentComponent>(b.actor);
@@ -164,7 +219,7 @@ public:
             w.add<AiDispatchComponent>(b.actor);
         }
         if(hasLearned)addAiLearnedSystem(sim,"ai.learned");
-        sim.addSystem("demo.ai.command",[bindings,&game,capture](Simulation& current){
+        sim.addSystem("demo.ai.command",[bindings,collective,&game,capture](Simulation& current){
             for (std::size_t index=0;index<bindings.size();++index) {
                 const auto& b=bindings[index];
                 if (!eligible(game,current,b)) continue;
@@ -177,14 +232,20 @@ public:
                 // autonomous actor's task state, never from hidden opponents.
                 const auto visited=progress->progress.visited;
                 const auto desired=ai_waypoint_demo::desiredAction(progress->progress);
+                const bool member=grouped(collective,b);
+                const auto* lane=member?assignedLane(current,collective,b.actor):&b;
+                if(!lane||(member&&visited==1&&!firstArrivalsComplete(current,collective)))continue;
+                if(member&&!evaluatedAiChannel(read,b.actor,current.tick(),AiChannel::Motivation))continue;
                 const AiFeatures features{visited==0?1000:0,visited==1?1000:0,0,0,0,0,0,0};
                 const auto delivery=dispatchAiGameOrder(game,current,b.actor,b.owner,
                     [&](const World&,Entity actor,std::uint32_t action)->std::optional<AiGameOrder>{
                         if(actor!=b.actor||action!=desired||action<1||action>2)return {};
-                        return AiGameOrder{AiGameOrderKind::Move,b.points[action-1],kNullEntity};
+                        return AiGameOrder{AiGameOrderKind::Move,lane->points[action-1],kNullEntity};
                     },
                     [&](const World&,Entity actor,std::uint32_t action,const AiGameOrder& command){
-                        return actor==b.actor&&action==desired&&command.kind==AiGameOrderKind::Move;
+                        return actor==b.actor&&action==desired&&command.kind==AiGameOrderKind::Move&&
+                            command.point==lane->points[action-1]&&
+                            (!member||assignedLane(current,collective,b.actor)==lane);
                     },b.learned?AiChannel::Learned:AiChannel::Planning);
                 const auto status=delivery.status;
                 if(delivery.receipt){
