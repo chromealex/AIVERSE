@@ -408,6 +408,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
         const auto input=g.add("input"),uv=g.add("uv");
         auto alpha=g.scalarOp("alpha",input),color=input;
         float rough=.65f;
+        std::string surfaceRoughness;
         auto c=[&](float x){return g.constant(x);};
         auto mul=[&](std::string a,std::string b){return g.binary("multiply",a,b);};
         auto add=[&](std::string a,std::string b){return g.binary("add",a,b);};
@@ -611,7 +612,26 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // Iris fibres: the texture's luminance around its mid grey (x2), not saturated (x10 clipped
             // every exported iris map to one flat value).
             const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(2)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
-            color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),texture);
+            auto fibres=texture;
+            if(library && name=="Eyes" && value("eyes.bakedIris")<.5f) {
+                // Sample on the unit circle so striations follow the pupil at every radius.
+                // Keep the painted pupil out of the procedural iris when constricting it.
+                const auto delta=sub(uv,center);
+                const auto direction=g.binary("divide",mul(delta,c(uvScale)),add(radius,c(.0001f)));
+                const auto strands=g.scalarOp("gradientNoise",mul(direction,c(32)));
+                const auto crypts=g.scalarOp("gradientNoise",add(mul(direction,c(9)),mul(delta,c(24))));
+                const auto band=mul(smooth(pr,pr+.012f,radius),sub(c(1),smooth(ir*.64f,ir*.82f,radius)));
+                fibres=mix(c(1),add(c(.31f),add(mul(strands,c(.86f)),mul(crypts,c(.50f)))),c(value("eyes.irisTexture")));
+                fibres=mul(fibres,add(c(.86f),mul(band,c(.32f))));
+                // Lower meniscus in the shared portrait UV layout. Only the wet band
+                // narrows the reflection lobe. Leave the source alpha untouched.
+                const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
+                const auto v=add(y,mul(mul(x,x),c(1.65f)));
+                const auto rim=mul(smooth(.063f,.073f,v),sub(c(1),smooth(.073f,.082f,v)));
+                const auto wet=mul(rim,c(value("eyes.tearFilm")));
+                surfaceRoughness=mix(c(rough),c(.08f),wet);
+            }
+            color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),fibres);
             color=mul(color,sub(c(1),mul(smooth(ir-value("eyes.limbusWidth"),ir,radius),c(value("eyes.limbus")))));
             const float light=value("eyes.scleraLightness"),red=value("eyes.redness");
             const auto white=g.color({light,light*(1-.3f*red),light*(1-.4f*red)});
@@ -630,7 +650,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
         const bool mapped=portrait && m.mrTex>=0;
         if(mapped && m.normalTex>=0)
             m.normalScale=std::min(2.f,m.normalScale*(.35f+value("skin.pores")));
-        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:c(rough));
+        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness);
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize);
     }
     model.materials=std::move(materials);

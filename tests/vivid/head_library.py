@@ -31,6 +31,13 @@ def check_actor(doc, binary, seen):
             assert len(indices)==len(weights)==doc["accessors"][a["POSITION"]]["count"]
             assert all(min(w)>=0 and abs(sum(w)-1)<1e-5 for w in weights)
             assert all(max(j)<len(joints) for j in indices)
+            if doc["materials"][p["material"]]["name"]=="Eyes":
+                assert "TANGENT" in a
+                head = next(i for i in joints if doc["nodes"][i]["name"]=="head")
+                for (x,_,_),j,w in zip(read(a["POSITION"],"3f"),indices,weights):
+                    node = joints[j[0]]
+                    assert w==(1,0,0,0) and node in doc["nodes"][head]["children"]
+                    assert doc["nodes"][node]["name"]==("VividEye_l" if x>0 else "VividEye_r")
     if "seam" in seen:
         return
     seen.add("seam")

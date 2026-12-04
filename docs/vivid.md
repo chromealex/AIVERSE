@@ -2174,3 +2174,7 @@ HumanGroomRuntime::stepAttached accepts contiguous equal-sized curves in animate
 ### Skin and lip surface detail
 
 The optional VIVID libraries share one procedural 4096² tangent normal map and one 2048² linear roughness map per group. The authored skin colour is retained. The native PBR factor multiplies roughness on mapped VividHead skin, including after appearance baking. Legacy unmapped skin retains its graph output. skin.complexion and skin.vividLips are optional normalised values with zero defaults. Only the VividHead Skin material uses the lip mask. The existing subsurface profile and two specular lobes respond to the new presets. This remains a real-time approximation with a shared pore pattern per group.
+
+### Library eyes and preset transfer
+
+Textured headRecipe presets use the editable eye graph. Shared VividHead eye UVs use a pupil-centred angular noise field, limbal band and a roughness strip at the lower rim driven by eyes.tearFilm. The existing eye shader supplies cornea refraction and reflected lights. Painted eyes and non-library materials retain their original path. New full-body libraries include VividEye_l and VividEye_r under head. humanPreviewClip adds conjugate rotations only with faceIdle enabled. The bind-space pivots are shared across identities. This is idle motion without a tracking target. The optional patient panel loads modelGuid and face from project presets, preserving blend weights during edits. No patient data is required by VIVID.

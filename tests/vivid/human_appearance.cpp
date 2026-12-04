@@ -1,4 +1,5 @@
 #include "engine/character/vivid/HumanPreview.h"
+#include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
@@ -25,6 +26,36 @@ namespace {
 void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
+    {
+        render::Model m;m.nodes.resize(3);
+        m.nodes[0].name="VividEye_l";m.nodes[1].name="VividEye_r";m.nodes[2].name="eye";
+        const auto gaze=humanPreviewClip(m,3,true);
+        if(gaze.channels.size()!=2 || !humanPreviewClip(m,3,false).channels.empty())
+            throw std::runtime_error("Opt-in eye joint animation");
+        const auto& a=gaze.channels[0];
+        if(a.values!=gaze.channels[1].values || a.times.back()!=gaze.duration ||
+           !std::equal(a.values.begin(),a.values.begin()+4,a.values.end()-4) ||
+           std::abs(a.values.at(9))<.01f)throw std::runtime_error("Binocular gaze loop");
+    }
+    {
+        HumanAppearance eyes;
+        eyes.materials["Eyes"]="eyes";
+        eyes.values={{"eyes.leftU",.294f},{"eyes.centerV",.703f},{"eyes.irisSize",.105f},
+                     {"eyes.pupilSize",.022f},{"eyes.irisTexture",.94f}};
+        auto pixels=[](const HumanAppearance& look){
+            render::Model m;m.meshes.resize(1);m.meshes[0].name="VividHead";
+            m.materials.resize(1);m.materials[0].name="Eyes";
+            bakeHumanAppearance(m,look,64);
+            return m.images.back().rgba;
+        };
+        const auto iris=pixels(eyes);
+        eyes.values["eyes.pupilSize"]=.065f;
+        expect(iris!=pixels(eyes),"Library pupil ignored");
+        eyes.values["eyes.bakedIris"]=1.f;
+        const auto painted=pixels(eyes);
+        eyes.values["eyes.pupilSize"]=.022f;
+        expect(painted==pixels(eyes),"Painted iris changed on legacy asset");
+    }
     {
         HumanAppearance hair;
         hair.materials["Hair"]="hair";

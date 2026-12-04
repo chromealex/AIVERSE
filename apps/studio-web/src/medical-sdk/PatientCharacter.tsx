@@ -5,6 +5,7 @@ import type {HumanLook,HumanFaceShape,HumanLookInfo,StudioAsset} from '../types'
 import {ageLook,blendFace,FACE_REGIONS,guessFaceMeshes,randomHandle,randomLook,lookAge} from '../panels/humanCreatorSchema';
 import {StudioButton as Button,StudioInput as Input,StudioSelect as Select,StudioAlert} from '../ui';
 import {invoke} from './host';
+import {patientAppearance} from './patientAppearance';
 import portrait from '../../../../docs/devlog/media/systems/vivid-portrait.jpg';
 
 export type PatientActor={name:string;guid?:string;look?:HumanLook;face?:HumanFaceShape};
@@ -107,14 +108,22 @@ export function PatientCharacter({actor,assign}:Props){
   function change(values:Record<string,number>){
     edit({...look,values:{...look.values,...supported(values)}});applied(undefined);
   }
+  async function useCurrent(){
+    const current=await invoke('studio.humanAppearanceInfo',{});
+    if(!current.preview.bound || !models.some(m=>m.guid===current.preview.guid))
+      throw Error('Open a project model in VIVID first.');
+    update(current);model(current.preview.guid);edit(current.look);shape(current.face??undefined);
+    move(undefined);applied(undefined);
+    note('Loaded the current VIVID character. Apply to preview before capture.');
+  }
   async function preview(){
     if(!info||!guid)return;
     let next=face;
     if(handle){
       const meshes=face?.meshes.length?face.meshes:guessFaceMeshes((await invoke('studio.humanWardrobeInfo',{guid})).meshes);
       if(!meshes.length)throw Error('No compatible head meshes. Select a VIVID character.');
-      next={version:1,meshes,landmarks:face?.landmarks??[],values:blendFace(handle,
-        Object.fromEntries(Object.keys(FACE_REGIONS).map(k=>[k,1])),info.faceSchema)};
+      next={...face,version:1,meshes,landmarks:face?.landmarks??[],values:{...face?.values,...blendFace(handle,
+        Object.fromEntries(Object.keys(FACE_REGIONS).map(k=>[k,1])),info.faceSchema)}};
     }
     const result=await invoke('studio.humanAppearanceApply',{guid,revision:info.preview.revision,look,face:next??null});
     update(result);shape(result.face??undefined);applied(result.preview.revision);
@@ -127,7 +136,7 @@ export function PatientCharacter({actor,assign}:Props){
     if(current.preview.guid!==guid||revision!==current.preview.revision)throw Error('Preview changed. Reopen Character and apply again.');
     if(!current.preview.runtimeReady)throw Error('Show the VIVID viewport and wait for a rendered frame first.');
     if((await invoke('studio.humanAppearanceList',{})).looks.includes(id))throw Error('Choose a new preset name.');
-    await invoke('studio.humanAppearanceSave',{name:id,look});
+    await invoke('studio.humanAppearanceSave',{name:id,modelGuid:guid,look,face:face??null});
     await library();
     await invoke('studio.humanCamera',{view:'face'});
     await invoke('studio.humanLookCapture',{name:id});
@@ -144,12 +153,17 @@ export function PatientCharacter({actor,assign}:Props){
     <div className="vp-row"><strong>VIVID Character Creator</strong><Button onClick={()=>run(library)}>Refresh portraits</Button></div>
     {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
     {status&&<small>{status}</small>}
+    <Button disabled={!info} onClick={()=>run(useCurrent)}>Use current VIVID character</Button>
     <div className="vp-gallery">
       <Button onClick={()=>assign()} aria-pressed={!actor}><img src={portrait} alt=""/>Sample portrait</Button>
       {names.map(n=><Button key={n} aria-pressed={actor?.name===n} onClick={()=>run(async()=>{
         const saved=await invoke('studio.humanAppearanceLoad',{name:n});
-        if(Object.hasOwn(images,n))await assign({name:n,look:saved.look});
-        else{edit(saved.look);shape(undefined);move(undefined);applied(undefined);note('Loaded settings. Apply to a model to create a portrait.')}
+        const selected=patientAppearance(saved,models);
+        edit(selected.look);shape(selected.face);move(undefined);applied(undefined);
+        if(selected.guid)model(selected.guid);
+        else if(saved.modelGuid)model('');
+        if(Object.hasOwn(images,n))await assign(selected);
+        else note('Loaded settings. Apply to a model to create a portrait.');
       })}>{Object.hasOwn(images,n)&&<img src={images[n]} alt=""/>}{n}</Button>)}
     </div>
     <label>Project model<Select value={guid} onChange={e=>{

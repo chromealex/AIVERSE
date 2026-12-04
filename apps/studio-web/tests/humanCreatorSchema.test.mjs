@@ -199,7 +199,12 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.deepEqual(a.face.identities,{iris:.5,ama:.5});
  assert.equal(a.look.materials.Outfit,'cloth');
  assert.equal(a.look.materials.Eyes,'eyes');
- assert.equal(a.look.values['eyes.bakedIris'],1);
+ assert.equal(a.look.values['eyes.bakedIris'],0);
+ assert.ok(a.look.values['eyes.pupilSize'] < a.look.values['eyes.irisSize']);
+ assert.ok(a.look.values['eyes.irisB'] > a.look.values['eyes.irisR']);
+ const other=headRecipe('Female','ama','iris',0,'bare');
+ assert.equal(other.look.materials.Eyes,'eyes');
+ assert.ok(other.look.values['eyes.irisB'] < other.look.values['eyes.irisR']);
  assert.equal(a.look.values['eyes.centerV'],.703);
  assert.equal(a.look.values['hair.diffuseDetail'],.9);
  assert.equal(a.look.values['hair.shineWidth'],.34);
@@ -212,4 +217,13 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.deepEqual(headRecipe('Female','iris','ama',0,'clay',true).look.values,{});
  assert.equal(headRecipe('Male','ren','luca',0,'clay',true).look.materials.Skin,undefined);
  assert.equal(headRecipe('Female','iris','ama',0,'bare').look.materials.Outfit,undefined);
+});
+
+import {patientAppearance} from '../src/medical-sdk/patientAppearance.ts';
+test('patient transfer keeps a blended identity and drops unavailable project bindings',()=>{
+ const {look,face}=headRecipe('Female','iris','ama',.25,'waves',true);
+ const saved={name:'sample',modelGuid:'local',look,face};
+ assert.deepEqual(patientAppearance(saved,[{guid:'local'}]),{name:'sample',guid:'local',look,face});
+ assert.deepEqual(patientAppearance(saved,[{guid:'other'}]),{name:'sample',look});
+ assert.deepEqual(patientAppearance({name:'old',look},[]),{name:'old',look});
 });

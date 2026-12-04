@@ -45,13 +45,15 @@ export async function exerciseHeads(node:HTMLElement,actors=false){
         await sleep(i<50?50:500);
         const r=await invoke('studio.humanAppearanceInfo',{});
         if(r.preview.runtimeReady&&(actors||r.preview.revision!==old)&&matches(r.face?.identities)){
+          if(actors && id==='iris' && style==='waves' && view==='face' && r.preview.revision!==old)
+            throw Error('Repeated selection rebound the actor');
           if(actors)captures.push(id+'_'+view+'_ready_ms='+Math.round(performance.now()-started));
           if(actors&&r.look.materials.Outfit!=='cloth')throw Error('Missing actor outfit');
           await invoke('studio.humanAppearanceSave',{name,modelGuid:r.preview.guid,look:r.look,face:r.face});
           const saved=await invoke('studio.humanAppearanceLoad',{name});
           if(!matches(saved.face?.identities))throw Error('Lost identity');
           if(!blend && style!=='clay') {
-            for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm']){
+            for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.irisTexture','eyes.pupilSize','eyes.tearFilm','eyes.corneaIor']){
               const value=saved.look.values[key];
               if(!(value>0) || Math.abs(value-r.look.values[key])>.00001)throw Error('Lost '+key);
             }

@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-04-vivid-creator-finish",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Настройка глаз в VIVID",
+  "titleEn": "Eye controls in VIVID",
+  "summary": "Цвет радужки, размер зрачка и влажность глаз можно менять на готовых портретах.",
+  "summaryEn": "Adjust iris colour, pupil size and wetness on library portraits.",
+  "body": [
+    "Выберите текстурированную голову и откройте «Глаза». На новом актёре включите анимацию лица, чтобы увидеть короткие движения взгляда.",
+    "В Virtual Patient можно перенести внешность из VIVID вместе со смесью двух голов."
+  ],
+  "bodyEn": [
+    "Pick a textured head and open Eyes. Enable facial idle on an updated actor to see brief shifts of gaze.",
+    "Virtual Patient can now import the current VIVID appearance including blended identities."
+  ],
+  "verified": "Проверили оба архива и сохранение настроек в Studio на Metal.",
+  "verifiedEn": "Checked both archives and saved looks in Studio on Metal.",
+  "limits": "Для движения глаз нужен обновлённый VividActors. Слёзная линия имитируется материалом.",
+  "limitsEn": "Eye motion requires updated VividActors. The wet rim is a material approximation.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
+      "caption": "Ирис при нейтральном свете",
+      "captionEn": "Iris under neutral light"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png",
+      "caption": "Ама при нейтральном свете",
+      "captionEn": "Ama under neutral light"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png",
+      "caption": "Лука при нейтральном свете",
+      "captionEn": "Luca under neutral light"
+    }
+  ]
+}

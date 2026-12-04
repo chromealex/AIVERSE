@@ -3946,7 +3946,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 facialCameraSerial_=facialBinding.cameraSerial;
                 const auto& v=facialBinding.cameraView;
                 camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:fullTarget;
-                camera_.distance=v=="face"?.85f:v=="torso"?2.f:fullDistance;
+                // A library actor has known head proportions. Fill more of the
+                // portrait with the eyes while retaining the chin and hairline.
+                camera_.distance=v=="face"?(actor?.58f:.85f):v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
             }
             beginDeviceFrame(framebufferWidth,framebufferHeight);

@@ -65,7 +65,7 @@ def check(pack):
                     used = {j for js,ws in zip(bindings,weights) for j,w in zip(js,ws) if w>0}
                     if style in ("long","waves"):
                         names = [doc["nodes"][j]["name"] for j in skin["joints"]]
-                        assert len(names)==68 and head in used and len(used)>12
+                        assert len(names)==70 and head in used and len(used)>12
                         assert all(names[j].startswith("VividLock_") for j in used if j!=head)
                         assert all(j[0]==head for j in bindings[:19*81])
                     else:

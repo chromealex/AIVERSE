@@ -203,6 +203,23 @@ def build(folder, data, assets, sex, recipes, actors=False):
         v, tex, idx, tri = obj(assets.read(path+".obj").decode())
         points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
         local = frame(points)
+        if name == "Eyes":
+            # Use the same rotated UV island as HumanFaceShape for refraction.
+            pos = local[0,idx]
+            uv = tex.copy()
+            right = (pos[:,0]<0) & (uv[:,1]<.6)
+            uv[right] = 1-uv[right]
+            a,b,c = tri.T
+            u,v = uv[b]-uv[a],uv[c]-uv[a]
+            det = u[:,0]*v[:,1]-u[:,1]*v[:,0]
+            tangent = np.zeros_like(pos)
+            du = ((pos[b]-pos[a])*v[:,1,None]-(pos[c]-pos[a])*u[:,1,None])*np.sign(det[:,None])
+            for corner in tri.T:
+                np.add.at(tangent,corner,du)
+            parts[name] = geometry.mesh(local,tex,idx,tri,tangent)
+            if rig:
+                rig.bind_eyes(parts[name],pos)
+            return
         parts[name] = geometry.mesh(local,tex,idx,tri)
         if rig:
             rig.bind(parts[name],idx,rigid=True)

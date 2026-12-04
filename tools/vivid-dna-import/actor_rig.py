@@ -73,6 +73,27 @@ class Rig:
             for vertex, weight in entries:
                 self.weights[vertex,j] += weight
 
+    def bind_eyes(self, part, xyz):
+        # Fit pivots once in bind space, including the transparent cornea shell.
+        joints = np.zeros((len(xyz),4), dtype=int)
+        weights = np.zeros((len(xyz),4))
+        weights[:,0] = 1
+        for side, mask in (("l",xyz[:,0]>0),("r",xyz[:,0]<=0)):
+            points = xyz[mask]
+            center = (points.max(axis=0)+points.min(axis=0))*.5
+            index = len(self.nodes)
+            joints[mask,0] = index
+            self.nodes[self.index["head"]].setdefault("children",[]).append(index)
+            self.nodes.append(dict(name="VividEye_"+side,translation=(center-self.head_center).tolist()))
+            matrix = np.eye(4)
+            matrix[3,:3] = -center
+            self.inverse.append(matrix.flatten())
+        self.skin.update(joints=list(range(len(self.nodes))),
+                         inverseBindMatrices=self.geometry.store(np.array(self.inverse),"MAT4"))
+        attrs = part["attributes"]
+        attrs["JOINTS_0"] = self.geometry.store(joints,"VEC4",joints=True)
+        attrs["WEIGHTS_0"] = self.geometry.store(weights,"VEC4")
+
     def bind(self, part, ids, mapping=None, rigid=False):
         if rigid:
             w = np.zeros((len(ids),len(self.nodes)))

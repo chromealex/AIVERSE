@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '../bridge';
 import { StudioButton, StudioSelect } from '../ui';
 import { HcCard, HcSlider } from './HumanCreatorUi';
-import { headFamilies, headStyles, headRecipe, type Family, type Style } from './headLibrary';
+import { headFamilies, headStyles, headRecipe, irisDefaults, type Family, type Style } from './headLibrary';
 import type { HumanLookState } from './useHumanLook';
 
 export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onShow: () => void }) {
@@ -20,8 +20,13 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       const paths: Record<string, string> = {};
       for (const f of r.files) if (f.guid && /^(VividHeads|VividActors)\//.test(f.path)) paths[f.path] = f.guid;
       setFiles(paths);
-      const path = r.files.find(f => f.guid === h.guid)?.path;
-      if (!path || !paths[path]) {
+    }).catch(e => { if (active) h.setError(String(e)); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+      const paths = files;
+      const path = Object.keys(paths).find(k => paths[k] === h.guid);
+      if (!path) {
         setActor(!Object.keys(paths).some(k => k.startsWith('VividHeads/')));
         return;
       }
@@ -34,9 +39,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       const b = keys.find(k => k !== a) ?? Object.keys(headFamilies[group]).find(k => k !== a)!;
       setFamily(group); setFirst(a); setSecond(b); setMix(weights[b] ?? 0);
       setStyle(Object.hasOwn(headStyles, finish) ? finish as Style : 'clay');
-    }).catch(e => { if (active) h.setError(String(e)); });
-    return () => { active = false; };
-  }, [h.guid]);
+  }, [files, h.guid]);
   const recipe = headRecipe(family, first, second, mix, style, actor);
   const guid = files[recipe.path];
   if (!Object.keys(files).length) return <HcCard title="Базовые головы VIVID"
@@ -57,10 +60,25 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     const compatible = h.face?.meshes[0] === 'VividHead' && source?.split('/')[1] === family;
     const face = compatible ? { ...h.face!, identities: recipe.face.identities } : recipe.face;
     const initialize = style !== 'clay' && (!h.draft.materials.Skin || (actor && !h.draft.materials.Outfit));
-    const values = initialize ? { ...h.draft.values, ...recipe.look.values } : h.draft.values;
+    const values = initialize ? { ...h.draft.values, ...recipe.look.values } : { ...h.draft.values };
+    const prior = source?.split('/').pop()?.split('-')[0];
+    if (!initialize && prior && prior !== first && style !== 'clay' &&
+      Object.entries(irisDefaults(prior)).every(([k, v]) => Math.abs(values[k] - v) < 1e-6))
+      Object.assign(values, irisDefaults(first));
     const look = compatible ? { ...recipe.look, values } : recipe.look;
     const current = await invoke('studio.humanAppearanceInfo', {});
-    const result = await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face });
+    // Native serialization can reorder keys and rounds controls to float32.
+    const same = (a: unknown, b: unknown): boolean => {
+      if (typeof a === 'number' && typeof b === 'number') return Math.fround(a) === Math.fround(b);
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b;
+      return Object.keys(a).length === Object.keys(b).length &&
+        Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, Reflect.get(b, k)));
+    };
+    const defaults = Object.fromEntries(current.schema.map(field => [field.key, field.initial]));
+    const ready = current.preview.runtimeReady && !current.preview.compare && guid === current.preview.guid &&
+      same({ ...current.look, values: { ...defaults, ...current.look.values } },
+        { ...look, values: { ...defaults, ...look.values } }) && same(current.face, face);
+    const result = ready ? current : await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face });
     if (guid !== h.guid) { h.setGuid(guid); h.setFace(face); h.setDraft(look); }
     else h.editPreset({ look, face });
     h.setInfo(result); h.setStatus(actor ? 'Персонаж применён' : 'Голова применена'); onShow();

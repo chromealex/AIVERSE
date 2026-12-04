@@ -73,6 +73,21 @@ inline render::AnimClip humanPreviewClip(const render::Model& model,int poseInde
   if(found&&!ambiguous)armDirections[i]=direction;
  }
  for(size_t i=0;i<model.nodes.size();++i){const auto& node=model.nodes[i];const auto& name=names[i];
+  // Explicit library joints only. Both eyes track the same fixation. The
+  // two-frame transitions and slow drift share the animator's six-second loop.
+  if(faceIdle && (node.name=="VividEye_l" || node.name=="VividEye_r")){
+   AnimChannel gaze;gaze.node=int(i);gaze.path=AnimChannel::Rotation;gaze.comps=4;
+   struct Fixation {float time,yaw,pitch;};
+   constexpr Fixation keys[]={{0,0,0},{.9f,.002f,-.002f},{.98f,.036f,-.012f},
+    {2.1f,.033f,-.01f},{2.17f,-.014f,.007f},{3.5f,-.011f,.005f},
+    {3.58f,-.041f,-.014f},{4.82f,-.038f,-.011f},{4.9f,.002f,.001f},{6,0,0}};
+   for(auto [time,yaw,pitch]:keys){
+    auto q=qnormalize(node.r*quat::axisAngle({0,1,0},yaw)*quat::axisAngle({1,0,0},pitch));
+    gaze.times.push_back(time);
+    for(float v:{q.x,q.y,q.z,q.w})gaze.values.push_back(v);
+   }
+   clip.channels.push_back(std::move(gaze));
+  }
   bool arm=name=="upperarm_l"||name=="upperarm_r",neck=name=="neck_01",spine=name=="spine_01"||name=="spine_02"||name=="spine_03",shoulder=name=="clavicle_l"||name=="clavicle_r",elbow=name=="lowerarm_l"||name=="lowerarm_r",hand=name=="hand_l"||name=="hand_r";quat armDelta;
   if(arm){const auto from=armDirections[i];if(length(from)<.5f)arm=false;
    else{float sign=from.x<0?-1.f:1.f;auto to=normalize(poseIndex==2?float3{sign,0,0}:poseIndex==1?float3{sign*.7f,-.7f,0}:float3{sign*.18f,-1,0});auto axis=cross(from,to);if(length(axis)>1e-5f)armDelta=quat::axisAngle(axis,std::acos(std::clamp(dot(from,to),-1.f,1.f)));}
