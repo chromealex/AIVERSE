@@ -4,6 +4,8 @@
 #include "apps/studio-native/StudioMoveJournal.h"
 #include "apps/studio-native/StudioHistoryCoordinator.h"
 #include "apps/editor/core/ProjectDocumentJournal.h"
+#include "apps/editor/core/AiGraphOps.h"
+#include "apps/editor/core/ProjectAssetWriteLock.h"
 #include "engine/pack/Sha256.h"
 #include <algorithm>
 #include <fstream>
@@ -1598,6 +1600,27 @@ void validateHistoryMove(const fs::path& project,const AssetHistory::MovePlan& p
         }
     }
 }
+// Only exact ai/<safe-name>.json documents, never arbitrary project paths.
+bool aiHistoryRelative(const std::string& rel){
+    const auto p=fs::path(rel);
+    return p.parent_path()==fs::path("ai")&&p.extension()==".json"&&
+        editor::ai_graph_ops::validName(p.stem().string())&&
+        rel=="ai/"+p.filename().generic_string();
+}
+std::string assetDocumentRelative(const fs::path& project,const fs::path& file){
+    const auto root=fs::absolute(project).lexically_normal();
+    const auto rel=fs::absolute(file).lexically_normal().lexically_relative(root).generic_string();
+    if(aiHistoryRelative(rel))return rel;
+    if(!rel.starts_with("content/"))throw std::runtime_error("Unsupported asset history document");
+    validateHistoryContentPath(rel.substr(8),true);return rel;
+}
+void validateAiHistoryBytes(const editor::ProjectFileEdit& edit){
+    if(edit.createOnly||edit.tailBytes||!edit.tailDigest.empty()||
+       edit.before.size()>editor::ai_graph_ops::maxBytes||edit.after.size()>editor::ai_graph_ops::maxBytes)
+        throw std::runtime_error("Invalid AI asset history edit");
+    (void)editor::ai_graph_ops::validate(Json::parse(edit.before));
+    (void)editor::ai_graph_ops::validate(Json::parse(edit.after));
+}
 std::string metadataRelative(const fs::path& project,const fs::path& file){
     const auto root=fs::absolute(project).lexically_normal();
     const auto relative=fs::absolute(file).lexically_normal().lexically_relative(root).generic_string();
@@ -1628,7 +1651,24 @@ Json historyState(const fs::path& project,const AssetHistory& history){
         Json row=Json::object();row.set("slot",Json::string(slot));
         row.set("digest",Json::string(moveDigest(folder,true)));slots.push(std::move(row));
     }
-    state.set("slots",std::move(slots));return state;
+    state.set("slots",std::move(slots));
+    std::set<std::string> aiPaths;
+    for(const auto& step:history.steps())if(!step.move)
+        for(const auto& edit:step.files){
+            const auto rel=assetDocumentRelative(project,edit.path);
+            if(aiHistoryRelative(rel))aiPaths.insert(rel);
+        }
+    if(!aiPaths.empty()){
+        Json graphs=Json::object();
+        for(const auto& rel:aiPaths){
+            const auto file=editor::project_file_detail::safeTarget(fs::canonical(project),rel);
+            if(!fs::is_regular_file(fs::symlink_status(file))||fs::file_size(file)>editor::ai_graph_ops::maxBytes)
+                throw std::runtime_error("AI history asset missing or oversized");
+            graphs.set(rel,Json::string(studioAssetFileDigest(file)));
+        }
+        state.set("aiGraphs",std::move(graphs));
+    }
+    return state;
 }
 std::string encodeAssetHistory(const fs::path& project,const AssetHistory& history){
     Json body=Json::object(),rows=Json::array();body.set("position",Json::number(int64_t(history.position())));
@@ -1655,8 +1695,10 @@ std::string encodeAssetHistory(const fs::path& project,const AssetHistory& histo
             move.set("files",std::move(files));row.set("move",std::move(move));
         }else{
             if(step.files.size()!=1)throw std::runtime_error("Unsupported asset metadata checkpoint");
-            const auto& f=step.files.front();validateHistoryMetadata(f);
-            row.set("path",Json::string(metadataRelative(project,f.path)));
+            const auto& f=step.files.front();
+            const auto rel=assetDocumentRelative(project,f.path);
+            if(aiHistoryRelative(rel))validateAiHistoryBytes(f);else validateHistoryMetadata(f);
+            row.set("path",Json::string(rel));
             row.set("before",Json::string(f.before));row.set("after",Json::string(f.after));
         }
         rows.push(std::move(row));
@@ -1703,11 +1745,15 @@ AssetHistory decodeAssetHistory(const fs::path& project,const std::string& text)
             validateHistoryMove(project,plan);history.recordMove(std::move(plan),label);
         }else{
             const auto path=row.getStr("path");
-            if(!path.starts_with("content/")||!row["before"].isString()||!row["after"].isString())
-                throw std::runtime_error("Invalid asset history metadata entry");
-            validateHistoryContentPath(path.substr(8),true);
+            if(!row["before"].isString()||!row["after"].isString())
+                throw std::runtime_error("Invalid asset history document entry");
+            if(!aiHistoryRelative(path)){
+                if(!path.starts_with("content/"))throw std::runtime_error("Invalid asset history path");
+                validateHistoryContentPath(path.substr(8),true);
+            }
             editor::ProjectFileEdit edit{project/fs::path(path),row.getStr("before"),row.getStr("after")};
-            validateHistoryMetadata(edit);history.record({std::move(edit)},label);
+            if(aiHistoryRelative(path))validateAiHistoryBytes(edit);else validateHistoryMetadata(edit);
+            history.record({std::move(edit)},label);
         }
         if(history.steps().size()!=i+1)throw std::runtime_error("Asset history checkpoint exceeds retained budget");
     }
@@ -1716,6 +1762,15 @@ AssetHistory decodeAssetHistory(const fs::path& project,const std::string& text)
     while(history.position()>size_t(position))history.advance(false);
     return history;
 }
+}
+// Shared single-step and batch navigation validator. Keep model metadata
+// validation with its existing owner; never reinterpret an AI file as .meta.
+bool studioValidateAiGraphHistoryEdit(const fs::path& project,const editor::ProjectFileEdit& edit){
+    const auto rel=fs::absolute(edit.path).lexically_normal().lexically_relative(fs::absolute(project).lexically_normal()).generic_string();
+    if(!aiHistoryRelative(rel))return false;
+    const auto target=editor::project_file_detail::safeTarget(fs::canonical(project),rel);
+    if(!fs::is_regular_file(fs::symlink_status(target)))throw std::runtime_error("AI history target is missing");
+    validateAiHistoryBytes(edit);return true;
 }
 Json studioRecoveryStorage(const fs::path& project){
     const auto cache=recoveryCache(project);
@@ -2354,7 +2409,7 @@ bool studioCanPlanMixedAssetChain(const std::vector<editor::ProjectHistory::Step
     };
     bool hasMove=false;
     for(const auto& step:ordered){
-        if(!step.move){if(step.files.size()!=1)return false;continue;}
+        if(!step.move){if(step.files.size()!=1||step.files.front().path.extension()!=".meta")return false;continue;}
         hasMove=true;
         const auto& move=*step.move;
         if(move.files.empty()||move.files.size()%2)return false;
@@ -2939,6 +2994,7 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
                             const std::vector<editor::ProjectFileEdit>& documents,
                             const std::vector<StudioBatchResourceEdit>& movingResources,
                             const AssetHistory* currentAssets,const AssetHistory* nextAssets){
+    editor::ProjectAssetWriteLock projectWriter(project);
     if(bool(currentAssets)!=bool(nextAssets))throw std::runtime_error("Both asset history cursors are required");
     if(moves.empty()&&!movingResources.empty())throw std::runtime_error("Moving resources require relocation chain");
     if(moves.empty()&&!nextAssets){editor::applyProjectFileEdits(project,documents);return;}
