@@ -13,6 +13,7 @@ struct NereidWaterBudget {
     float lodDistanceScale=1.f,footprintScale=1.f;
     uint32_t distantRippleBudget=16,reflectionDivisor=2;
     float distantRippleCapacity=16.f; // fractional last-ranked event during transition
+    float reflectionWeight=1.f; // planar contribution only
 };
 inline constexpr NereidWaterBudget nereidWaterBudget(NereidWaterTier tier){
     switch(tier){
@@ -37,22 +38,46 @@ inline float nereidWaterMarker(const NereidWaterBudget& b){
     const float marker=s<=1.5f?.25f+(s-1.f)*.25f:.375f+(s-1.5f)*.125f;
     return std::round(marker*256.f)/256.f;
 }
+// Single fresh RTT transition: lower the planar contribution, resize at
+// zero, then restore it. No previous-camera image or secondary target.
+class NereidReflectionFade {
+    unsigned applied_=2,target_=2,step_=6;
+public:
+    static constexpr unsigned halfFrames=6;
+    void reset(unsigned divisor=2){
+        applied_=target_=std::clamp(divisor,2u,4u);step_=halfFrames;
+    }
+    void advance(unsigned divisor){
+        target_=std::clamp(divisor,2u,4u);
+        if(applied_!=target_){
+            if(step_)--step_;
+            if(!step_)applied_=target_;
+        }else if(step_<halfFrames)++step_;
+    }
+    unsigned divisor()const{return applied_;}
+    float weight()const{
+        const float u=float(step_)/halfFrames;
+        return u*u*(3.f-2.f*u);
+    }
+    bool settled()const{return applied_==target_&&step_==halfFrames;}
+};
 // Presentation-only transition. One advance per submitted view; deterministic
 // frame count, no simulation clock dependency or dual reflection residency.
 class NereidWaterTransition {
     NereidWaterBudget current_{},start_{},goal_{};
     unsigned frame_=12;
+    NereidReflectionFade reflectionFade_;
 public:
     static constexpr unsigned durationFrames=12;
-    bool settled()const{return frame_>=durationFrames;}
+    bool settled()const{return frame_>=durationFrames&&reflectionFade_.settled();}
     const NereidWaterBudget& budget()const{return current_;}
-    void reset(){current_=start_=goal_={};frame_=durationFrames;}
-    const NereidWaterBudget& advance(NereidWaterTier target,bool enabled=true){
+    void reset(){current_=start_=goal_={};frame_=durationFrames;reflectionFade_.reset();}
+    const NereidWaterBudget& advance(NereidWaterTier target,bool enabled=true,bool fadeReflection=false){
         if(!enabled){reset();return current_;}
         if(goal_.tier!=target){
             start_=current_;goal_=nereidWaterBudget(target);frame_=0;
         }
-        if(settled())return current_;
+        if(frame_<durationFrames){
         ++frame_;
         const float u=float(frame_)/float(durationFrames);
         const float k=u*u*(3.f-2.f*u);
@@ -62,9 +87,19 @@ public:
         current_.distantRippleCapacity=start_.distantRippleCapacity+
             (goal_.distantRippleCapacity-start_.distantRippleCapacity)*u;
         current_.distantRippleBudget=uint32_t(std::ceil(current_.distantRippleCapacity));
-        // Change resolution once, after the continuous filtering ramp.
+        // Legacy opt-in-off behavior: resize after the other ramps.
         current_.reflectionDivisor=start_.reflectionDivisor;
-        if(settled())current_=goal_;
+        if(frame_>=durationFrames)current_=goal_;
+        }
+        if(fadeReflection){
+            reflectionFade_.advance(goal_.reflectionDivisor);
+            current_.reflectionDivisor=reflectionFade_.divisor();
+            current_.reflectionWeight=reflectionFade_.weight();
+        }else{
+            if(frame_>=durationFrames)current_.reflectionDivisor=goal_.reflectionDivisor;
+            reflectionFade_.reset(current_.reflectionDivisor);
+            current_.reflectionWeight=1.f;
+        }
         return current_;
     }
 };

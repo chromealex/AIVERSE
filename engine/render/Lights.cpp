@@ -336,6 +336,7 @@ void LightSystem::begin(const Camera& cam, float aspect) {
     decals_.clear();
     shadowLight_ = -1;
     reflReady_ = false;
+    nereidReflectionSuppression_=0.f;
     focus_ = cam.target;
     {
         const mat4 v = cam.view();   // rows 0/1 of the view matrix: camera right / up in world space
@@ -585,6 +586,9 @@ bool LightSystem::beginReflection(int viewW, int viewH, float3 clear,int divisor
     return true;
 }
 
+void LightSystem::setNereidReflectionWeight(float weight){
+    nereidReflectionSuppression_=std::isfinite(weight)?1.f-std::clamp(weight,0.f,1.f):0.f;
+}
 void LightSystem::endReflection() {
     dev_->endPass();
     reflReady_ = true;
@@ -617,6 +621,7 @@ gfx::TextureHandle LightSystem::prepareUniforms() {
     std::memcpy(u_.gridOrigin,grid?&gridOrigin_:&zero,sizeof(float4));
     std::memcpy(u_.gridSize,grid?&gridSize_:&zero,sizeof(float4));
     interior_volume::pack(interiorVolumes_,u_.interiorInfo,u_.interior);
+    u_.interiorInfo[1]=nereidReflectionSuppression_;
     return grid ? staticGrid_ : useMap ? map_ : black_;
 }
 

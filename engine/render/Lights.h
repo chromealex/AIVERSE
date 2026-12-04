@@ -80,7 +80,7 @@ struct LightUniforms {
     float gridOrigin[4], gridSize[4]; // static point-light atlas, zero size disables
     float giPoint[4], giSun[4], giSky[4]; // RGB source multipliers; giPoint.w = indirect quality.
     float spot[8][4];            // spot direction xyz, cosOuter (< -1.5: point light)
-    float interiorInfo[4];       // x interior volume count (InteriorVolumes.h)
+    float interiorInfo[4];       // x interior volume count; y NEREID planar suppression (zero = legacy)
     float interior[kMaxInteriorVolumes * 4][4]; // per volume: centre.xyz skyVisibility, halfSize.xyz blend, portal.xyz radius, cos/sin yaw
 };
 
@@ -217,6 +217,8 @@ public:
     bool reflectionsWanted() const { return reflectOn_ && quality_ == LightQuality::High && dev_; }
     bool beginReflection(int viewW, int viewH, float3 clearColor,int divisor=2); // opens scaled pass
     void endReflection();
+    // Per prepared view; only resolved-normal (tagged NEREID) water reads it.
+    void setNereidReflectionWeight(float weight);
     // Diagnostic only: read the *actual planar reflection RTT* after
     // Renderer3D::render() finishes. Fails rather than substitute screen
     // pixels when the LDR reflection target is not current/available.
@@ -282,6 +284,7 @@ private:
     float viewW_ = 1, viewH_ = 1;
     bool linearScene_ = false, reflectionLinear_ = false;
     bool reflectOn_ = true, reflReady_ = false;
+    float nereidReflectionSuppression_=0.f;
     gfx::TextureHandle staticGrid_;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};

@@ -121,5 +121,34 @@ int main(){
     check(nereidRipplePresentationBudget(std::numeric_limits<float>::quiet_NaN()).count==16,"invalid full fallback");
     auto recoveringFade=fadeTransition.advance(NereidWaterTier::Full);
     check(recoveringFade.distantRippleCapacity>12.f&&recoveringFade.distantRippleCapacity<13.f,"gradual recovery");
-    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, ripple fade, near guard\n";
+    NereidReflectionFade reflection;
+    float previousWeight=1.f;
+    for(unsigned i=1;i<=NereidReflectionFade::halfFrames;++i){
+        reflection.advance(4);
+        check(reflection.weight()<=previousWeight,"reflection fade down");
+        check(reflection.divisor()==(i==NereidReflectionFade::halfFrames?4u:2u),"resize only at zero");
+        previousWeight=reflection.weight();
+    }
+    check(reflection.weight()==0.f&&!reflection.settled(),"zero contribution at resize");
+    for(unsigned i=0;i<NereidReflectionFade::halfFrames;++i){
+        reflection.advance(4);
+        check(reflection.weight()>=previousWeight&&reflection.divisor()==4,"restore fresh target");
+        previousWeight=reflection.weight();
+    }
+    check(reflection.settled()&&reflection.weight()==1.f,"full restored");
+    reflection.advance(3);const auto falling=reflection.weight();
+    reflection.advance(4);
+    check(reflection.divisor()==4&&reflection.weight()>falling,"retarget cancels before resize");
+    NereidWaterTransition reflectionTransition;
+    for(unsigned i=1;i<=NereidWaterTransition::durationFrames;++i){
+        auto next=reflectionTransition.advance(NereidWaterTier::Reduced,true,true);
+        check(next.reflectionDivisor==(i<6?2u:3u),"host reflection ramp divisor");
+        if(i==6)check(next.reflectionWeight==0.f,"host swap at zero");
+        if(i<12)check(!reflectionTransition.settled(),"no timing admission during fade");
+    }
+    check(reflectionTransition.settled()&&reflectionTransition.budget().reflectionWeight==1.f,"host fully settled");
+    reflectionTransition.advance(NereidWaterTier::Minimum,true,true);
+    auto reset=reflectionTransition.advance(NereidWaterTier::Full,false,true);
+    check(reset.reflectionWeight==1.f&&reset.reflectionDivisor==2&&reflectionTransition.settled(),"disable exact reset");
+    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, ripple fade, reflection fade, near guard\n";
 }

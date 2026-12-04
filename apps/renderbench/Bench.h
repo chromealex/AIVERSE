@@ -1891,7 +1891,8 @@ struct Bench {
         waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
         auto& waterTransition=waterTransitions[ci];
         if(oldFps!=waterGovernor.targetFps())waterTransition.reset();
-        const auto waterBudget=waterTransition.advance(waterGovernor.budget().tier,waterGovernor.enabled());
+        const auto waterBudget=waterTransition.advance(waterGovernor.budget().tier,waterGovernor.enabled(),
+            config.getBool("nereidReflectionFade",false));
         const bool waterBudgetSettled=waterTransition.settled();
         const auto waterRevision=waterGovernor.revision();
         const auto waterFilteredMs=waterGovernor.filteredMs();
@@ -2143,6 +2144,9 @@ struct Bench {
             r.set("nereidGovernorRippleBudget",Json::number(int64_t(wb.distantRippleBudget)));
             r.set("nereidGovernorRippleCapacity",Json::number(double(wb.distantRippleCapacity),6));
             r.set("nereidGovernorReflectionDivisor",Json::number(int64_t(wb.reflectionDivisor)));
+            r.set("nereidGovernorReflectionWeight",Json::number(double(wb.reflectionWeight),6));
+            r.set("nereidGovernorReflectionActualWidth",Json::number(int64_t(renderer.lights.stats().reflW)));
+            r.set("nereidGovernorReflectionActualHeight",Json::number(int64_t(renderer.lights.stats().reflH)));
             r.set("nereidGovernorFilteredMs",Json::number(waterFilteredMs));
             r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
             r.set("nereidRippleFeedbackCpuSamples",Json::number(int64_t(rippleAtlas.feedbackCpuSamples)));

@@ -37,7 +37,9 @@ void Renderer3D::renderReflection() {
     if (!water) return;
     const float planeY = water->model.transformPoint((water->mesh->boundsMin + water->mesh->boundsMax) * 0.5f).y;
     const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
-    const int divisor=(water->flags&kDrawWaterSurface)?int(waterGovernorBudget_.reflectionDivisor):2;
+    const bool tagged=(water->flags&kDrawWaterSurface)!=0;
+    const int divisor=tagged?int(waterGovernorBudget_.reflectionDivisor):2;
+    lights.setNereidReflectionWeight(tagged?waterGovernorBudget_.reflectionWeight:1.f);
 
     // mirror across y = planeY; flipping clip-space x as well keeps the triangle winding (back-face
     // culling stays valid), the shader flips u back
