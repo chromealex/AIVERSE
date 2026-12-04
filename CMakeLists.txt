@@ -6144,6 +6144,20 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
 endif()
 
+# Native production GLES color/depth copy regression. Opt in on EGL hosts;
+# an explicitly requested run must fail, not skip, without a working ES3 context.
+option(AIVERSE_GLES_CAPTURE_GPU_TESTS "Enable exact GLES color/depth transfer acceptance" OFF)
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CAPTURE_GPU_TESTS)
+    add_executable(aiverse_gles_capture_transfer_test
+        tests/render/gles_capture_transfer.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_gles_capture_transfer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_gles_capture_transfer_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_gles_capture_transfer_test PRIVATE cxx_std_20)
+    add_test(NAME gles_capture_transfer COMMAND aiverse_gles_capture_transfer_test)
+    set_tests_properties(gles_capture_transfer PROPERTIES
+        LABELS "NEREID;GLES;RHI;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+endif()
+
 # Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not
 # substitutes for ES3.1. Optional higher SSBO variants report capability skips.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
