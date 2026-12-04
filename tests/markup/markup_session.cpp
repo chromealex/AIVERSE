@@ -111,5 +111,24 @@ int main() {
     check(png.size()>8 && png[0]==137 && png[1]==80 && png[2]==78 && png[3]==71);
     const auto mapped=agentClipboardText(*packet,{a,123,{},7});
     check(mapped && mapped->find("Map index: 7")!=std::string::npos);
+    SceneContext scene;
+    scene.serial=a.serial;
+    scene.cameraEye={1,2,3};scene.cameraTarget={0,0,0};scene.fovY=.75f;
+    scene.candidates={
+        {(std::uint64_t(2)<<32)|42,{.5f,.5f},{1,0,2},7},
+        {(std::uint64_t(3)<<32)|99,{.95f,.95f},{3,0,4},8}
+    };
+    check(validSceneContext(scene,a));
+    const auto context=agentClipboardText(*packet,{a,123,{},7,&scene});
+    check(context && context->find("index=42 generation=2")!=std::string::npos);
+    check(context->find("index=99")==std::string::npos);
+    check(context->find("Camera render-view eye=")!=std::string::npos);
+    scene.serial=a.serial+1;
+    const auto stale=agentClipboardText(*packet,{a,123,{},7,&scene});
+    check(stale && stale->find("frame serial mismatch")!=std::string::npos);
+    check(stale->find("index=42")==std::string::npos);
+    scene.serial=a.serial;
+    scene.candidates[0].screen.x=nan;
+    check(!validSceneContext(scene,a));
     std::cout << "MARKUP session checks passed\n";
 }
