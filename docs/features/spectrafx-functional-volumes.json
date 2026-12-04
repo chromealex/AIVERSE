@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared gas, functional and hybrid HDR source variants; shared local transport, thermal-to-density transition, animated plume silhouette and optional scattering fill. Graph/scene and mobile integration pending.",
+      "note": "Partial: shared gas, functional and hybrid HDR source variants; shared local transport, thermal-to-density transition, independent absorption/scattering density, animated plume silhouette and optional scattering fill. Graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++ CPU build and probe with three changed source blobs verified: 1968624 transport samples; bounded displacement and burn fraction, zero controls, cooling-to-density, anchored masks, invalid edit and preset assertions passed. Native fixture source updated, full build, CTest and GPU not run.",
+      "note": "Standalone C++ CPU build and probe with four changed Git blobs verified: 93636 samples, 13696 affected by soot absorption; total density/temperature/emission invariance, pure absorption, opacity, legacy zero and invalid settings PASS. Native fixture source updated, full build, CTest and GPU not run.",
       "evidence": []
     },
     "handoff": {
