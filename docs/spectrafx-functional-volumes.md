@@ -13,3 +13,23 @@ Stages:
 5. Optional hybrid flow, wind history, procedural detail stability and multiple effect presets.
 
 Acceptance: bounded work/memory, time random-access, no atlas, compatible old graphs, validated bad input, CPU/GPU parity, native captures and physical Android profile. No ready or publishing status until required checks. Stage 1 is CPU reference only, not a replacement for a physically conservative fluid solver.
+
+## Stage 2A — visual shape correction (2026-12-04; partial)
+
+The first illustrative previews looked like glowing blobs and were not accepted
+as realistic fire. Generic PartShape::TaperedColumn now provides an anchored
+tapered centreline with travelling bend and world-time noise warp, compact
+support and adjustable edge exponent. Optional thermal emission uses a warm
+piecewise scene-linear temperature palette with axial cooling; this is an
+approximation, not a spectral blackbody implementation. Legacy authored RGB
+emission remains available. The fire example uses a persistent root, nine
+asynchronous tapered tongues and a ground mask. No atlas, precomputed volume
+frames or genre-specific renderer. CPU fixture source extended for shape,
+cooling and invalid settings.
+
+Next: coherent advected flame sheets and reaction-front erosion rather than
+overlapping smooth supports; scattering/self-shadowing for smoke and dynamic
+scene lighting; render the actual native field, compare video from two views
+against real fire, and measure GPU on the A05s. Do not equate the source
+changes with visual acceptance. No native build, CTest, GPU or visual
+verification performed in this stage.
