@@ -6531,3 +6531,89 @@ Paths
 - engine/character/vivid/HumanMaterials.cpp
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/human_appearance.cpp
+
+## 2026-12-04 · VIVID static lower eyelid comparison
+
+Base 148e368a6 includes origin/main 60da8ed2f. Tested implementation c231e54853289454da223b6ef43249acf4b1dad1.
+See docs/evidence/vivid-margin-mac.json, docs/evidence/vivid-margin-mac.log.txt and docs/evidence/vivid-margin-host.txt.
+
+| Area | Evidence | Limitation |
+| --- | --- | --- |
+| Geometry | Broader lower tear strip, rounded profile and softer tint falling away on both edges. Lower lash fibres are finer. Both margin.4CuxsU archives passed shape, atlas, binding and target checks. | Replace glTF, heads.bin, eyelash and lid textures as one package. No collision solver. |
+| Studio | Iris isolation vmx8y4g12 showed a sharp line even without wet rim or lashes. Pilot vmx8y7zs2 and vmx8y9372 lifted the Ama lower patch by 4.78, failing the existing image check. Second pilot vmx8ybtc5 and vmx8ycv3b missed the steep inner rim on Luca. The old highlight probe sampled lid skin at 259,275. Restricted it to the cornea without changing thresholds. Final vmx8ygha3 and vmx8yhj7x at both lights. Local static-hair-study/LowerLid.html and references/metahuman/VIVID-MetaHuman-LowerLid.html checked at 36 settings each. | Imported Ada differs from Epic renders. Static work only. |
+| Review | Median column peak decreased in all six crops. Luca went from 55.5/46.83 to 43.67/33.33. Maximum lower patch lift of 3.5 passed the 4-level limit. | The strip uses a fixed offset per neutral family. Lower lashes and corners still need individual variation. |
+| Regression | 336 web, 51 CTest plus focused facial GPU test, 58 Python, 32 linked shader variants and fixed image probes. | No mobile, main gate or parity claim. |
+
+Continue static skin and facial contour work before facial animation.
+
+Paths
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-margin-host.txt
+- docs/evidence/vivid-margin-mac.json
+- docs/evidence/vivid-margin-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/eye_reflection.py
+- tests/vivid/head_library.py
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/hair_geometry.py
