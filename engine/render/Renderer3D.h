@@ -27,6 +27,7 @@
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "NereidRangeBounds.h"
+#include "NereidWaveLodPolicy.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -743,6 +744,11 @@ public:
     bool mobileSingleCompare() const;
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
+    const char* nereidWaveLodStatusName() const {
+        return nereidWaveLodStatus(waveLodDecision_,mobileWaveLod_&&mobileBlendPipe_.valid(),
+                                   nereidWaveLodActive());
+    }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
@@ -2618,6 +2624,7 @@ private:
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
     bool mobileWaveLod_=false;
+    NereidWaveLodDecision waveLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;

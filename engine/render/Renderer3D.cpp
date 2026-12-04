@@ -114,6 +114,10 @@ bool Renderer3D::init(gfx::Device& dev) {
             litPipe_ = dev.createPipeline(mp);
             mp.blend = gfx::BlendMode::Alpha; mp.depthWrite = false;
             litBlendPipe_ = dev.createPipeline(mp);
+            const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
+            waveLodDecision_=chooseNereidWaveLodForDevice(
+                parseNereidWaveLodMode(waveLod?waveLod:""),
+                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
             if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline.
                 const auto tryMobile=[&](bool waveLod) {
@@ -133,8 +137,7 @@ bool Renderer3D::init(gfx::Device& dev) {
                     mobileBlendShader_={};
                     return false;
                 };
-                const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
-                const bool requested=waveLod&&std::strcmp(waveLod,"1")==0;
+                const bool requested=waveLodDecision_.requestProgram;
                 mobileWaveLod_=requested&&tryMobile(true);
                 if(!mobileWaveLod_){
                     if(requested)std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using ordinary shader\n");
@@ -401,6 +404,7 @@ void Renderer3D::shutdown() {
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     mobileWaveLod_=false;
+    waveLodDecision_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(

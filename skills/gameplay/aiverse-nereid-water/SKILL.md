@@ -74,10 +74,14 @@ Read `AGENTS.md`, `docs/nereid/ARCHITECTURE.md`,
 
 **Implementation status:** the current GLES Low tiled-ring candidate in
 `engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
-still an experiment requested by `AIVERSE_NEREID_WAVE_LOD=1`; its
+still an experimental shader; `AIVERSE_NEREID_WAVE_LOD=1` forces it for A/B; its
 `nereidWaveLodProgramActive` telemetry reports actual program eligibility.
-Automatic GPU-tier default selection and diagnostic force-off semantics are
-required follow-up work, not implemented or device-validated yet. Read
+Startup Auto/Force On/Force Off selection is now implemented in
+`NereidWaveLodPolicy.h`: unset/`auto` chooses the shared GPU tier and a
+native acceptance record; `1`/`on` and `0`/`off` are diagnostic overrides.
+The approval table remains empty until final-scene physical GPU acceptance.
+Consequently no device is automatically promoted yet. Reported policy
+reason and actual eligibility are separate. Read
 `docs/nereid/ocean-lod.md` and
 `docs/agent-handoffs/nereid-wave-lod-2026-12-04.md` before promoting it.
 

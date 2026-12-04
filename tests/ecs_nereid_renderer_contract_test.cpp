@@ -10,6 +10,7 @@
 #include "engine/render/PostFxShaders.h"
 #include "engine/render/NereidWaterReflectionPolicy.h"
 #include "engine/render/NereidRangeBatch.h"
+#include "engine/render/NereidWaveLodPolicy.h"
 #include "tests/cloth/FakeDevice.h"
 #include <iostream>
 #include <limits>
@@ -24,6 +25,36 @@ struct WaterTestDevice final:FakeDevice {
     bool gpuHealthy()const override{return true;}
 };
 int main() {
+    {
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        using render::chooseNereidWaveLod;
+        check(render::parseNereidWaveLodMode("")==M::Auto&&
+              render::parseNereidWaveLodMode("auto")==M::Auto,"automatic default");
+        check(render::parseNereidWaveLodMode("1")==M::ForceOn&&
+              render::parseNereidWaveLodMode("on")==M::ForceOn,"force on");
+        check(render::parseNereidWaveLodMode("0")==M::ForceOff&&
+              render::parseNereidWaveLodMode("off")==M::ForceOff,"force off");
+        check(render::parseNereidWaveLodMode("garbage")==M::Invalid,"invalid override fails closed");
+        for(bool weak:{false,true})for(bool accepted:{false,true}) {
+            const auto autoMode=chooseNereidWaveLod(M::Auto,true,false,weak,accepted);
+            check(autoMode.requestProgram==(weak&&accepted),"automatic quality and acceptance gate");
+            check(autoMode.reason==(!weak?R::FullQualityTier:accepted?R::AutoAccepted:R::AwaitingAcceptance),
+                  "automatic reason");
+            check(chooseNereidWaveLod(M::ForceOn,true,false,weak,accepted).requestProgram,"diagnostic opt-in");
+            check(!chooseNereidWaveLod(M::ForceOff,true,false,weak,accepted).requestProgram,"forced full");
+            check(!chooseNereidWaveLod(M::Invalid,true,false,weak,accepted).requestProgram,"bad override");
+            check(!chooseNereidWaveLod(M::ForceOn,false,false,weak,accepted).requestProgram,"backend gate");
+            check(!chooseNereidWaveLod(M::ForceOn,true,true,weak,accepted).requestProgram,"inspection gate");
+        }
+        const auto candidate=chooseNereidWaveLod(M::ForceOn,true,false,true,false);
+        check(std::string(render::nereidWaveLodStatus(candidate,false,false))=="program-fallback","compile fallback");
+        check(std::string(render::nereidWaveLodStatus(candidate,true,false))=="quality-ineligible","runtime quality fallback");
+        check(std::string(render::nereidWaveLodStatus(candidate,true,true))=="active","actual eligibility");
+        check(render::chooseNereidWaveLodForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"historical GPU result is not wave LOD approval");
+        check(render::chooseNereidWaveLodForDevice(M::Auto,true,false,"Adreno (TM) 740").reason==
+              R::FullQualityTier,"powerful mobile stays full");
+    }
     {
         uint32_t count=6;
         check(render::extendNereidIndexRange(3,count,9,12,30)&&count==18,
