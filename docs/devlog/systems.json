@@ -871,9 +871,9 @@
           "target": null,
           "id": "strata-default-enable",
           "title": "Включение по умолчанию",
-          "text": "Цель для исходной модели замка на Galaxy A05s — не менее 30 кадров/с. Проверяем время отрисовки рельефа, моделей и теней на всём маршруте камеры. После оптимизации материалов Unlit в Chrome частота кадров в полёте выросла с 1,51 до 4,17 кадра/с, при неподвижной камере — с 1,69 до 4,50. В тесте на Android за 1 200 кадров оптимизация непрозрачных материалов подняла среднюю частоту с 12,2 до 17,3 кадра/с в GLES. В Vulkan результат остался около 9 кадров/с. До включения по умолчанию нужно сократить время кадра и проверить пиковое потребление памяти.",
+          "text": "На Galaxy A05s с исходным замком из 732 376 треугольников средняя частота в Android GLES выросла с 17,3 до 32,2–32,3 кадра/с. В первые пять секунд двух запусков получилось 24,1 и 27,8 кадра/с. Для включения по умолчанию ещё нужны стабильные 30 кадров/с на всём маршруте и замер пиковой памяти. В предыдущих тестах Vulkan показал 9,1 кадра/с, а Chrome в альбомной ориентации — 10,48 кадра/с в полёте.",
           "titleEn": "On by default",
-          "textEn": "The target is at least 30 fps on Galaxy A05s with the original castle model. We are measuring terrain, model and shadow passes along the full camera path. With the Unlit material optimization, Chrome went from 1.51 to 4.17 fps in flight and from 1.69 to 4.50 fps with the camera still. Over 1,200 frames on Android the opaque material optimization improved GLES from 12.2 to 17.3 fps. Vulkan remained near 9 fps. Frame time and peak memory still need work before default enablement."
+          "textEn": "On Galaxy A05s, the original 732,376-triangle castle went from 17.3 to 32.2–32.3 fps on average in Android GLES. The first five seconds averaged 24.1 and 27.8 fps in two runs. Default enablement still needs sustained 30 fps on the full route and a peak memory measurement. Earlier tests reached 9.1 fps on Vulkan and 10.48 fps in flight in landscape Chrome."
         }
       ],
       "taglineEn": "Virtualized geometry",

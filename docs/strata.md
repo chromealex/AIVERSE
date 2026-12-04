@@ -97,6 +97,24 @@ The glTF importer now uses separate multiply and add rounding for normal
 lengths on Clang and GCC. An older archive created with fused operations
 may need to be rebuilt once. Vertex changes still invalidate the archive.
 
+### Mobile forward lighting
+
+On Galaxy A05s, the renderer can use the same single shadow comparison
+without compiling the unused static light grid path into each draw.
+Other shadow filters and scenes with a static light grid keep the general
+shader. The 732,376-triangle Loarre model, its 8192 × 8192 texture, the
+camera path and the 1200 × 540 render target remained unchanged.
+
+| Android GLES run | First 5 seconds | Next 1,200 frames | 95th percentile | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| First | 24.1 fps | 32.3 fps | 34.85 ms | 158 |
+| Repeat | 27.8 fps | 32.2 fps | 34.69 ms | 131 |
+
+The first window is separate from the 1,200-frame average. The camera
+flies for 900 frames and then holds. Both runs still dipped below 30 fps.
+At two camera positions, 55 paired draws of terrain, models and translucent
+geometry produced identical RGBA8 pixels with both shaders.
+
 ### Opaque Unlit models
 
 For individual opaque draws without extra effects, a dedicated shader
