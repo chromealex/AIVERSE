@@ -4295,12 +4295,12 @@
         },
         {
           "id": "locomotion-map-contacts",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-04",
           "title": "Уступы и вода на картах FPS",
           "titleEn": "Ledges and water in FPS maps",
-          "text": "Система движения поддерживает плавание и уступы. Осталось читать их разметку из карт FPS, как для лестниц.",
-          "textEn": "The movement system supports swimming and ledges. FPS maps still need to supply these tags as they do for ladders."
+          "text": "На картах с расширенным движением персонаж может ухватиться за отмеченный уступ, подтянуться или спрыгнуть. В водоёмах NEREID он переходит к плаванию и может нырять.",
+          "textEn": "With locomotion enabled, characters can grab marked ledges, climb up or let go. In NEREID water they can swim and dive."
         },
         {
           "id": "encounter-phase-determinism",
