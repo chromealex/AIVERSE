@@ -289,4 +289,73 @@ inline AiQueryConfig readAiQueryConfig(const Json& j) {
     return out;
 }
 
+inline Json writeAiPlanning(const AiAuthoredPlanning& authored) {
+    using namespace ai_data;
+    if (authored.definitions.empty() || authored.definitions.size()>1024 ||
+        !authored.tickCredits || authored.tickCredits>16777216 ||
+        !authored.desiredPeriod || authored.desiredPeriod>65536)
+        fail("ai","invalid schedule or definition count");
+    auto definitions=authored.definitions;
+    std::sort(definitions.begin(),definitions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    const auto conditionJson=[](AiCondition c) {
+        auto row=Json::object();row.set("yes",Json::string(std::to_string(c.yes)));
+        row.set("no",Json::string(std::to_string(c.no)));return row;
+    };
+    auto out=Json::object();out.set("schema",number(1));
+    out.set("tickCredits",number(authored.tickCredits));out.set("desiredPeriod",number(authored.desiredPeriod));
+    auto rows=Json::array();
+    std::uint32_t previous=0;
+    for (auto& d:definitions) {
+        if (d.id<=previous || !validAiDefinition(d) || d.workBudget>authored.tickCredits)
+            fail("ai.definitions","invalid or duplicate definition");
+        previous=d.id;
+        std::sort(d.actions.begin(),d.actions.end(),[](auto a,auto b){return a.id<b.id;});
+        std::sort(d.methods.begin(),d.methods.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+        auto row=Json::object();row.set("id",number(d.id));
+        row.set("kind",Json::string(d.kind==AiPlannerKind::Goap?"goap":d.kind==AiPlannerKind::Htn?"htn":"tree"));
+        row.set("stateBudget",number(static_cast<std::int64_t>(d.stateBudget)));
+        row.set("workBudget",number(static_cast<std::int64_t>(d.workBudget)));
+        auto actions=Json::array();
+        for (const auto& a:d.actions) {
+            auto v=Json::object();v.set("id",number(a.id));v.set("cost",number(a.cost));
+            v.set("requires",conditionJson(a.requiresFacts));
+            v.set("set",Json::string(std::to_string(a.set)));v.set("clear",Json::string(std::to_string(a.clear)));
+            actions.push(std::move(v));
+        }
+        row.set("actions",std::move(actions));
+        if (d.kind==AiPlannerKind::Htn) {
+            row.set("root",number(d.root));auto methods=Json::array();
+            for (const auto& m:d.methods) {
+                auto v=Json::object();v.set("id",number(m.id));v.set("task",number(m.task));
+                v.set("requires",conditionJson(m.requiresFacts));auto tasks=Json::array();
+                for (auto t:m.subtasks) tasks.push(number(t));
+                v.set("subtasks",std::move(tasks));methods.push(std::move(v));
+            }
+            row.set("methods",std::move(methods));
+        } else if (d.kind==AiPlannerKind::Tree) {
+            auto nodes=Json::array();
+            for (const auto& n:d.nodes) {
+                auto v=Json::object();
+                switch(n.kind) {
+                case AiNodeKind::Sequence:case AiNodeKind::Selector: {
+                    v.set("kind",Json::string(n.kind==AiNodeKind::Sequence?"sequence":"selector"));
+                    auto children=Json::array();
+                    for (std::size_t k=n.first;k<std::size_t(n.first)+n.count;++k)
+                        children.push(number(d.edges[k]));
+                    v.set("children",std::move(children));break;
+                }
+                case AiNodeKind::Condition:
+                    v.set("kind",Json::string("condition"));v.set("condition",conditionJson(n.condition));break;
+                case AiNodeKind::Intent:
+                    v.set("kind",Json::string("intent"));v.set("action",number(n.intent));break;
+                }
+                nodes.push(std::move(v));
+            }
+            row.set("nodes",std::move(nodes));
+        }
+        rows.push(std::move(row));
+    }
+    out.set("definitions",std::move(rows));return out;
+}
+
 } // namespace aiverse::lib
