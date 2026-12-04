@@ -11,7 +11,7 @@ inline Definition fire(){
         Part core;core.center=roots[i];core.radius={.12f+.015f*float(i%2),.075f+.018f*float(i),.105f};
         core.duration=.83f+.21f*float(i);core.period=core.duration;core.start=.04f*float(i);
         core.strength={.23f,1,.23f,.27f};core.size={.82f,1,.82f,.42f};
-        core.density=.19f;core.temperature=8;core.thermalKelvin=1830;core.thermalGain=1.6f;
+        core.density=.19f;core.temperature=8;core.thermalKelvin=1830;core.thermalGain=.85f;core.rootFade=.75f;
         core.reactionContrast=.45f;core.noise=.8f;core.warp=.64f;core.seed=17+i*23;core.edgePower=1.1f;
         d.parts[d.count++]=core;
     }
@@ -25,9 +25,9 @@ inline Definition fire(){
         const float width=.095f+.032f*float((i+2)%4);
         tongue.radius={width,height,width};
         tongue.shape=PartShape::Sheet;
-        tongue.sheet={std::remainder(angle,6.28318530718f),.15f+.025f*float(i%3),.52f+.07f*float(i%3),1.f,4.f+.35f*float(i%4)};
+        tongue.sheet={std::remainder(angle,6.28318530718f),.21f+.035f*float(i%3),.46f+.06f*float(i%3),1.f,4.f+.35f*float(i%4)};
         tongue.sheet.twist=(i%2?1.f:-1.f)*(.75f+.36f*float(i%4));
-        tongue.warp=.60f+.12f*float(i%3);
+        tongue.warp=.28f+.10f*float(i%3);tongue.rootFade=.92f;
         tongue.taper=.65f+.055f*float(i%4);tongue.edgePower=.85f;
         tongue.cooling=.50f+.06f*float(i%3);
         tongue.start=float(i)*.041f;tongue.duration=.68f+float(i%5)*.11f;
@@ -35,23 +35,34 @@ inline Definition fire(){
         tongue.strength={.15f,1,.15f,.23f+.07f*float(i%3)};
         tongue.size={.86f,1.04f,.86f,.47f};
         tongue.temperature=8;tongue.density=.18f;tongue.thermalKelvin=2160+100.f*float(i%3);
-        tongue.thermalGain=32+7.f*float(i%3);tongue.reactionContrast=.48f;
+        tongue.thermalGain=29+7.f*float(i%3);tongue.reactionContrast=.48f;
         tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
         tongue.minDetail=i>=9?1:0;
         d.parts[d.count++]=tongue;
     }
-    for(uint32_t i=0;i<12;++i){
-        Part smoke;
-        const auto root=roots[i%4];
-        const float angle=float(i)*2.39996323f;
-        smoke.center={root.x*.65f,.43f+.08f*float(i%3),root.z*.65f};
-        smoke.radius={.22f+.025f*float(i%3),.46f,.22f+.025f*float(i%3)};
-        smoke.drift={.13f+.07f*std::cos(angle),.57f+.06f*float(i%3),.09f*std::sin(angle)};
-        smoke.acceleration={.035f*std::sin(angle),-.04f,.035f*std::cos(angle)};
-        smoke.start=.12f+float(i)*.17f;smoke.duration=2.8f+.15f*float(i%3);smoke.period=smoke.duration;
-        smoke.strength={0,.75f,0,.32f};smoke.size={.48f,1.3f,2.1f,.55f};
-        smoke.density=1.05f;smoke.temperature=.6f;smoke.noise=.9f;smoke.warp=.98f;
-        smoke.seed=213+i*13;smoke.edgePower=.85f;smoke.minDetail=i>=7?1:0;
+    // Broad intermittent luminous gas connects thin reaction fronts.
+    for(uint32_t i=0;i<2;++i){
+        Part flame;flame.shape=PartShape::Plume;
+        flame.center={i? .11f:-.13f,.39f,i? .06f:-.05f};
+        flame.radius={.20f,.38f,.19f};
+        flame.duration=.91f+.19f*float(i);flame.period=flame.duration;
+        flame.start=.07f*float(i);flame.strength={.15f,1,.15f,.34f};
+        flame.taper=.20f;flame.bend=.72f;flame.warp=1;flame.sheet.rise=2.4f;
+        flame.density=.19f;flame.temperature=7;flame.thermalKelvin=1930;
+        flame.thermalGain=8.5f;flame.cooling=.68f;flame.rootFade=.90f;
+        flame.reactionContrast=.62f;flame.edgePower=1.5f;flame.seed=89+i*51;
+        d.parts[d.count++]=flame;
+    }
+    // Continuous overlapping smoke columns replace the discrete repeating puffs.
+    for(uint32_t i=0;i<2;++i){
+        Part smoke;smoke.shape=PartShape::Plume;
+        smoke.center={i?.10f:.04f,1.30f,i?.13f:-.12f};
+        smoke.radius={.46f,1.12f,.40f};
+        smoke.start=.12f*float(i);smoke.duration=4.2f+.47f*float(i);smoke.period=smoke.duration;
+        smoke.strength={.8f,1,.8f,.42f};
+        smoke.taper=.78f;smoke.bend=.74f;smoke.warp=1;smoke.sheet.rise=1.1f+.24f*float(i);
+        smoke.density=2.3f;smoke.temperature=.4f;smoke.edgePower=.85f;
+        smoke.seed=213+i*107;smoke.minDetail=i?1:0;
         d.parts[d.count++]=smoke;
     }
     Mask ground;ground.shape=MaskShape::Box;ground.center={0,4,0};
