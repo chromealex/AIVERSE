@@ -13,7 +13,9 @@
     "examples/native/universal_ai/README.md",
     "libraries/catalog.json",
     "skills/ai/aiverse-behavior/SKILL.md",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "docs/features/ai-learning-online.json",
+    "docs/agent-handoffs/ai-learning-online-stage1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -24,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Bounded contextual bandit, shared Learned inference, receipt/outcome lifecycle and optional native waypoint owner binding at source level.",
       "evidence": []
     },
     "architecture": {
@@ -44,22 +46,22 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing ai_graph operations configure Learned cap; no new live mutation or reward authoring tool.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing Runtime Inspector projection and Learned budget control; generic authored learner settings pending.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Native and Studio read-only learning state and reward projection source.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Persistent ai.learned.experience v1; rollback/save verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -89,23 +91,27 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Opt-in existing native waypoint module records actual arrival/terminated route outcome; default rules unchanged; not built.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User explicitly deferred testing; no compilation, new tests or test execution.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "note": "Stage 1 implementation and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-learning-online-stage1-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/ai-learning-online-stage1-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
