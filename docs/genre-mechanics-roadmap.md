@@ -310,3 +310,6 @@ Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic me
 2026-12-05 Living World stage 5c: opt-in waypoint GameCore lab uses group-assigned route lanes, motivation-selected goals and a real first-arrival barrier; canonical movement commands and observer-distance LOD. Existing standalone waypoint mode retained. Native acceptance pending.
 
 2026-12-05 Living World stage 5d: reusable authored personality/memory profiles in the existing AI graph asset and explicit native setup bindings, existing optimistic Asset History and MCP graph validation, read-only Runtime Inspector presentation. No live NPC state mutation. Native acceptance pending.
+
+## Universal AI — Prediction — IN PROGRESS (2026-12-05)
+Next independent Living World roadmap capability: observed response distribution from authorized personal episodes and deterministic bounded forward outcome ranking over existing fact/action vocabulary. Explicit scenario probabilities, uncertainty, downside and risk policy; no omniscience, live simulation clone or direct dispatch. Opt-in shared advisory credits, native ECS projection and existing Studio settings. Feature implementation first; visual demo and QA deferred by request. Manifest: [ai-prediction](features/ai-prediction.json).

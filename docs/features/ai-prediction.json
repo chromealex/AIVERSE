@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "ai-prediction",
+  "owner": "shared behavior / ECS",
+  "changed_paths": [
+    "libraries/include/aiverselib/BehaviorPrediction.h",
+    "libraries/include/aiverselib/BehaviorPredictionEcs.h",
+    "libraries/include/aiverselib/BehaviorAdmission.h",
+    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
+    "libraries/include/aiverselib/BehaviorData.h",
+    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "docs/schemas/ai-authoring.schema.json",
+    "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
+    "libraries/catalog.json",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "docs/genre-mechanics-roadmap.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-behavior"
+    ],
+    "mcp_tools": [
+      "ai_graph_validate",
+      "ai_graph_get",
+      "ai_graph_set"
+    ],
+    "studio_panels": [
+      "ai_graph",
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.gameInspect"
+    ]
+  },
+  "test_reports": []
+}
