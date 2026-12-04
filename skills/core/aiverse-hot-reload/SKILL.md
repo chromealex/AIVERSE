@@ -21,3 +21,7 @@ contain the project's gameplay behavior or that a generic reference selector is 
 Build selection: `AIVERSE::lib_hot_reload`; native OBJECT modules call
 `aiverse_native_use_libraries(target hot-reload)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.
+
+## LivePatch — paused debug sessions
+
+Read `docs/livepatch.md`, `engine/livepatch/LivePatchSession.h` and `engine/livepatch/LivePatchSettingsAdapter.h` before connecting an owner. Reuse its existing settings/resource publication and rollback. Require a verified build/project/session/epoch, tick, base revision, authenticated payload and explicit local preview/accept/rollback. Do not mount arbitrary remote packs, execute untrusted code or resume a preview with unresolved rollback. This stage supplies a portable coordinator and typed settings adapter only; no runtime listener, UI or actual GPU resource integration is verified.
