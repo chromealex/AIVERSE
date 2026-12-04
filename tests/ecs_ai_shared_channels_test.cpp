@@ -1,4 +1,5 @@
 #include <aiverselib/BehaviorDecisionEcs.h>
+#include <aiverselib/BehaviorDiagnostics.h>
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorCaptureEcs.h>
 #include <aiverselib/BehaviorData.h>
@@ -156,6 +157,22 @@ static std::uint64_t exercise(const AiAuthoredPlanning& authored,bool cow) {
     sim.setup(Json::object(),Json::object());
     if (cow) sim.world().enableCowSnapshots(true);
     sim.step();sim.step();
+    const auto& host=static_cast<const SharedAiHost&>(sim.module());
+    const auto beforeInspect=sim.checksum();
+    const auto latest=inspectAiRuntime(sim,host.actors[1]);
+    AIVERSE_TEST_CHECK(latest.getBool("available") && latest.getInt("completedTick")==1);
+    AIVERSE_TEST_CHECK(latest["participant"].getInt("consumedMask")==aiAllChannels);
+    AIVERSE_TEST_CHECK(latest["participant"].getBool("revisionMatches"));
+    AIVERSE_TEST_CHECK(latest["sharedBudget"].getInt("reservedCredits")==9121);
+    AIVERSE_TEST_CHECK(latest["planningProposal"].getBool("lastCompletedTick") &&
+        latest["planningProposal"].getInt("action")==1);
+    AIVERSE_TEST_CHECK(latest["negotiationProposal"].getStr("offer")=="18446744073709551615");
+    AIVERSE_TEST_CHECK(latest["dispatchAttempt"].getBool("consumed"));
+    const auto skipped=inspectAiRuntime(sim,host.actors[0]);
+    AIVERSE_TEST_CHECK(!skipped["participant"].has("consumedMask") &&
+        !skipped["planningProposal"].getBool("lastCompletedTick"));
+    AIVERSE_TEST_CHECK(!inspectAiRuntime(sim,host.model).getBool("available"));
+    AIVERSE_TEST_CHECK(sim.checksum()==beforeInspect);
     SimSnapshot snap;sim.saveState(snap);
     const auto bytes=sim.serialize();const auto digest=sim.checksum();
     AIVERSE_TEST_CHECK(!bytes.empty());
