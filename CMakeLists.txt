@@ -437,6 +437,22 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_ai_runtime_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
     add_test(NAME ecs_ai_runtime_test COMMAND aiverse_ecs_ai_runtime_test)
 endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_behavior_data_tests tests/libraries/behavior_data_tests.cpp)
+    target_link_libraries(aiverse_behavior_data_tests PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME library_behavior_data COMMAND aiverse_behavior_data_tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior)
+endif()
+if(AIVERSE_BUILD_TOOLS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ai_tool tools/ai/behavior_main.cpp)
+    target_link_libraries(aiverse_ai_tool PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    if(AIVERSE_BUILD_TESTS)
+        add_test(NAME library_behavior_cli COMMAND ${CMAKE_COMMAND}
+            -DTOOL=$<TARGET_FILE:aiverse_ai_tool>
+            -DEXAMPLES=${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/libraries/behavior_cli.cmake)
+    endif()
+endif()
 include(engine/game/native/Build.cmake)
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
