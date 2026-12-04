@@ -4968,6 +4968,11 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_spectrafx_contract_tests PRIVATE aiverse_fx)
     add_test(NAME spectrafx_contract COMMAND aiverse_spectrafx_contract_tests)
     set_tests_properties(spectrafx_contract PROPERTIES LABELS "SpectraFX")
+    add_executable(aiverse_spectrafx_functional_volume_test tests/spectrafx_functional_volume_test.cpp)
+    target_include_directories(aiverse_spectrafx_functional_volume_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_spectrafx_functional_volume_test PRIVATE aiverse_fx)
+    add_test(NAME spectrafx_functional_volume COMMAND aiverse_spectrafx_functional_volume_test)
+    set_tests_properties(spectrafx_functional_volume PROPERTIES LABELS "SpectraFX")
 endif()
 
 # Actual Apple Metal GPU compute acceptance. Unlike CPU-only contract tests,
