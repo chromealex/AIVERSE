@@ -934,6 +934,13 @@ std::string engineModuleVars(const Options& o) {
            }();
 }
 
+std::string bridgeVars(const Options& o) {
+    // Always clear previously cached development identities when not enabled.
+    return " -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
+           " -DAIVERSE_BRIDGE_BUILD="+o.bridgeBuild+
+           " -DAIVERSE_BRIDGE_PROJECT="+o.bridgeProject;
+}
+
 std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, const fs::path& gen) {
     std::string s;
     s += " -DCMAKE_BUILD_TYPE=" + o.config;
@@ -947,7 +954,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_BUILD=" + std::to_string(g.build);
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o);
+    s += engineModuleVars(o) + bridgeVars(o);
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
@@ -1131,9 +1138,7 @@ void buildAndroid(const Game& g, Options& o) {
     std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
     aiverse::build::PluginSet plugins = pluginsFor(o, "android");
     const auto pluginText = aiverse::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o) +
-        (o.bridgeOrigin.empty()?std::string{}:" -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
-         " -DAIVERSE_BRIDGE_BUILD="+o.bridgeBuild+" -DAIVERSE_BRIDGE_PROJECT="+o.bridgeProject);
+    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o);
     std::string gradleModules;
     for (size_t start = 0; start < moduleArgs.size();) {
         while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
@@ -1307,9 +1312,9 @@ void buildWindows(const Game& g, Options& o) {
               "@echo off\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
               "cmake -S . -B build -A x64 -DAIVERSE_CONTENT_DIR=%~dp0content -DAIVERSE_GAME_NAME=\"" + g.name + "\" -DAIVERSE_GAME_ID=" + g.id +
               " -DAIVERSE_GAME_EXECUTABLE=" + g.exe + packArg + " -DAIVERSE_GEN_DIR=%~dp0gen" +
-              (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + " || exit /b 1\r\n"
-              "cmake --build build --target aiverse_client --config Release || exit /b 1\r\n"
-              "echo Done: build\\Release\\" + g.exe + ".exe\r\n");
+              (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + bridgeVars(o) + " || exit /b 1\r\n"
+              "cmake --build build --target aiverse_client --config " + o.config + " || exit /b 1\r\n"
+              "echo Done: build\\" + o.config + "\\" + g.exe + ".exe\r\n");
     info("Исходники: " + src.string() + " — на Windows запустите build.bat.");
     info("Или установите кросс-компилятор: brew install mingw-w64");
 }
@@ -1335,7 +1340,7 @@ void buildLinux(const Game& g, Options& o) {
 void usage() {
     std::cout << "usage: aiversebuild --project <project dir or .aiverse> --target <macos|ios|android|web|windows|linux|all>\n"
                  "                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]\n"
-                 "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH] (Android Debug only)\n"
+                 "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH] (Debug only)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
@@ -1448,12 +1453,12 @@ int main(int argc, char** argv) {
     if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
     o.out = fs::absolute(o.out);
     if(!o.bridgeOrigin.empty()||!o.bridgeBuild.empty()||!o.bridgeProject.empty()) {
-        if(o.config!="Debug"||o.target!="android"||
+        if(o.config!="Debug"||
            o.bridgeOrigin.size()>253||
            !std::regex_match(o.bridgeOrigin,std::regex("https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?"))||
            !std::regex_match(o.bridgeBuild,std::regex("[0-9a-f]{40}"))||
            !std::regex_match(o.bridgeProject,std::regex("[0-9a-f]{64}")))
-            die("Agent Bridge requires Android Debug, HTTPS origin, build SHA and project hash");
+            die("Agent Bridge requires Debug, HTTPS origin, build SHA and project hash");
     }
     if (o.config != "Debug" && o.config != "Release") die("--config должен быть Debug или Release");
     {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier aiversebuild)
