@@ -322,3 +322,6 @@ Contextual localized narrative choice selection from personal memory, personalit
 
 ## Universal AI — Emergent Story — IN PROGRESS (2026-12-05)
 Generate context-dependent story opportunities by correlating verified owner events, author-defined trigger chains, observed relationship and episodic-memory context. Bounded history, deterministic ranking, cooldown and replay fences, existing shared AI budget and command gate. Narrative Graphs and Quest Journal remain sole execution/progression owners. Feature-first, acceptance deferred. Manifest: [ai-emergent-story](features/ai-emergent-story.json).
+
+## Universal AI — Espionage — IN PROGRESS (2026-12-05)
+Fictional game intelligence: bounded per-observer evidence assessment, conflicting in-world reports, source-root deduplication, confidence decay, disclosure permissions and verification advice. Use existing authorized perception, SOCIETY topic knowledge, episodic history and command owners; no hidden-world scans or second propagation engine. Feature-first, acceptance deferred. Manifest: [ai-espionage](features/ai-espionage.json).
