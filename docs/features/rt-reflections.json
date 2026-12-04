@@ -91,7 +91,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Integration of rt/accel + rt/materials (one row contract), stage 4 ray-query pass (hybrid/full, temporal) and stage 6 composite; Vulkan verified on lavapipe, Metal written but not compiled.",
+      "note": "Hybrid and full reflection passes use shared acceleration and material tables, temporal stabilization and PRISMA composition. Current Mac RT scene contract passed. Recorded M3 Ultra full and hybrid runs both traced rays with temporal accumulation. The Vulkan comparisons used lavapipe.",
       "evidence": [
         "docs/handoffs/rt-reflections-2026-11-29.md",
         "engine/render/RtReflections.cpp",
@@ -193,9 +193,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded run (exit 0) on the tested SHA: all RT/PRISMA tests, no-RT / no-bindless variants, renderbench captures.",
+      "note": "Recorded run (exit 0) on the tested SHA: all RT/PRISMA tests, no-RT / no-bindless variants, renderbench captures.\n2026-12-04 review. Current Mac RT scene contract passed. Recorded M3 Ultra full and hybrid runs both traced rays with temporal accumulation. The Vulkan comparisons used lavapipe.",
       "evidence": [
-        "docs/evidence/rt-reflections-linux-vulkan-20261129.json"
+        "docs/evidence/rt-reflections-linux-vulkan-20261129.json",
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-combined-owners-20261202.json"
       ]
     },
     "handoff": {
@@ -239,6 +241,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/roadmap-platforms-20261204.json"
   ]
 }

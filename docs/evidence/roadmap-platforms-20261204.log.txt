@@ -1,0 +1,70 @@
+Native graph and subsurface materials on Mesa success 2026-12-04T09:21:23Z
+Native TerraWeave receiver and Arbor acceptance success 2026-12-04T09:26:11Z
+rt2-full Metal Apple M3 Ultra True
+rt2-hybrid Metal Apple M3 Ultra True
+['fir', 'larch', 'pine', 'spruce'] 29
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+    Start  95: render_device_epoch
+1/7 Test  #95: render_device_epoch ..............   Passed    0.70 sec
+    Start 136: rt_scene_contract
+2/7 Test #136: rt_scene_contract ................   Passed    0.25 sec
+    Start 176: splash_boot_steps
+3/7 Test #176: splash_boot_steps ................   Passed    0.51 sec
+    Start 321: walk_controls
+4/7 Test #321: walk_controls ....................   Passed    0.76 sec
+    Start 460: terraweave_arbor
+5/7 Test #460: terraweave_arbor .................   Passed    0.31 sec
+    Start 657: studio_pbr_adapter
+6/7 Test #657: studio_pbr_adapter ...............   Passed    3.80 sec
+    Start 664: studio_material_validation
+7/7 Test #664: studio_material_validation .......   Passed    0.14 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+EDITOR    =   3.95 sec*proc (2 tests)
+Render    =   0.25 sec*proc (1 test)
+
+Total Test time (real) =   6.51 sec
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+    Start 467: terraweave_tree_lifecycle
+1/2 Test #467: terraweave_tree_lifecycle ........   Passed    0.49 sec
+    Start 468: terraweave_tree_life
+2/2 Test #468: terraweave_tree_life .............   Passed   26.53 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =  27.06 sec
+123 entries, 0 errors
+62c4281a712d3d0133c43200e5f6026b63d97064e66556bd07021d3efa04b9b6  /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/road-recovery/web/index.wasm
+c6092c317578b8bc62a820351209f7c32cb59c04b599734968bff1fbd4da279f  /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/road-recovery/web/index.js
+check299
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 424.0 ms (5 types)
+[loading] first map frame in 1593.8 ms
+cold {"draws":346,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":1558,"h":720} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 457.1 ms (5 types)
+restore {"draws":867,"terrain":56,"tiers":{"1":56},"lost":1,"restored":1,"w":1558,"h":720} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 251.7 ms (5 types)
+[loading] first map frame in 1068.5 ms
+repeat {"draws":254,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":1558,"h":720} 2
+desktop299
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 430.7 ms (5 types)
+[loading] first map frame in 1606.6 ms
+cold {"draws":448,"terrain":24,"tiers":{"1":24},"lost":0,"restored":0,"w":844,"h":390} 1
+AIVERSE WebGL2 context lost; frames suspended
+AIVERSE WebGL2 context restored; rebuilding GPU resources
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 452.8 ms (5 types)
+restore {"draws":1057,"terrain":60,"tiers":{"1":60},"lost":1,"restored":1,"w":844,"h":390} 1
+[loading] map=maps/valley.json types=5/12
+[loading] map assets ready in 222.4 ms (5 types)
+[loading] first map frame in 1046.6 ms
+repeat {"draws":304,"terrain":20,"tiers":{"1":20},"lost":0,"restored":0,"w":844,"h":390} 2

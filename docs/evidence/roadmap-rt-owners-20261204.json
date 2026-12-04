@@ -1,0 +1,11 @@
+{
+  "sha": "f94cebe7acd2bbd571a23f010e721780e8952190",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -e\nclang++ -std=c++20 -O2 -arch x86_64 -mmacosx-version-min=15.6 -I. tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp \"$B/libaiverse_engine.a\" -o \"$B/road-rt-material-tables\"\n\"$B/road-rt-material-tables\"\n\"$B/aiverse_rt_scene_contract_tests\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/roadmap-rt-owners-20261204.log.txt",
+  "sha256": "05ad9f7f72d671aa818d0b747e16ed48fc93f5ccc25463ead9f1a284772ca6a7"
+}

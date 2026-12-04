@@ -25,10 +25,11 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Reproduce and correct stale device ownership after successful GameView teardown while retaining the live-device and failed-idle guards. Recovered device renders, but the old GL generation still issues invalid deletes on recovery. Retire it while the context is lost and suspend event delivery until reinitialization.",
+      "status": "pass",
+      "note": "The suspended loop retires the old device while lost and withholds events until initialization. Current Release Chrome rendered tier 1 terrain after explicit loss, restore and reload with desktop and emulated touch input.",
       "evidence": [
-        "docs/agent-handoffs/web-recovery-terrain.md"
+        "engine/platform/web/PlatformWeb.cpp",
+        "docs/evidence/pr299-web-joined.json"
       ]
     },
     "architecture": {
@@ -86,7 +87,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "WebGL 2 Release on Chrome on macOS. Desktop, hybrid, simulated Mali and masked GPU sizing plus real game context restoration. Physical mobile and repeated Safari loads unverified.",
+      "note": "Chrome WebGL 2 on macOS, desktop and emulated touch. Physical mobile and Safari remain unverified.",
       "evidence": [
         "docs/evidence/aiv298-web-f045f4e0b.json",
         "docs/evidence/aiv298-platform-f045f4e0b.json",
@@ -112,11 +113,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Two-generation boot regression and WebGL link fallback exercised. Chrome skirmish drew terrain after forced context loss on desktop and emulated touch, then on reload.",
+      "note": "Two-generation boot regression and WebGL link fallback exercised. Chrome skirmish drew terrain after forced context loss on desktop and emulated touch, then on reload.\n2026-12-04 review. The suspended loop retires the old device while lost and withholds events until initialization. Current Release Chrome rendered tier 1 terrain after explicit loss, restore and reload with desktop and emulated touch input.",
       "evidence": [
         "docs/evidence/aiv298-web-f045f4e0b.json",
         "docs/evidence/aiv298-platform-f045f4e0b.json",
-        "docs/agent-handoffs/web-recovery-terrain.md"
+        "docs/agent-handoffs/web-recovery-terrain.md",
+        "engine/platform/web/PlatformWeb.cpp",
+        "docs/evidence/pr299-web-joined.json"
       ]
     },
     "handoff": {
@@ -148,7 +151,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiv298-web-f045f4e0b.json",
-    "docs/evidence/aiv298-platform-f045f4e0b.json"
+    "docs/evidence/roadmap-platforms-20261204.json"
   ]
 }
