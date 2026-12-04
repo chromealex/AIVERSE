@@ -5,6 +5,7 @@
 #include "engine/physis/Physis.h"
 #include "apps/studio-native/StudioGameSurface.h"
 #include <aiverselib/BehaviorCaptureEcs.h>
+#include <aiverselib/BehaviorEcs.h>
 #include "apps/studio-native/StudioPlanetWorldProcesses.h"
 #include "apps/studio-native/StudioPlanetLiveSnapshot.h"
 #include "apps/studio-native/StudioPlanetForestSnapshot.h"

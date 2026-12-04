@@ -2,7 +2,7 @@
 
 This project demonstrates three planners sharing the same simulation and
 movement owner. Each autonomous agent must actually reach two authored cells.
-The map has three separated lanes and a blocked cell in each route. The
+The original three planner lanes have a fourth learned-policy lane and a blocked cell in each route. The
 existing movement/pathfinding system owns all paths, orders and transforms.
 No genre branch or second movement solver is introduced.
 
@@ -36,7 +36,7 @@ cmake --build "$BUILD_ROOT/universal-ai/demo" --target aiverse_client aiverse_he
 ~~~
 
 Open this project in Studio built with its native modules (Build → Project
-C++ modules). Start the local game and select each of the three agents in
+C++ modules). Start the local game and select each of the four agents in
 the existing Runtime Inspector; inspect actual planning state, shared grants,
 dispatch attempt stamps and observed milestone facts. The example uses
 standard shape previews and no new external assets. The game rules contain
@@ -66,3 +66,5 @@ Capture is off in the shipped rules. To opt in for this autonomous lab only, set
 ## Frozen policy agent (stage 12b)
 
 The fourth lane runs an actual `AiChannel::Learned` actor through the same shared budget, exact movement command receipt and observed route progression as the three planners. Both currently passable destinations enter its model mask; the route owner still refuses an out-of-order action. No fallback planner impersonates a learned decision. The sample model in `ai-models/waypoints.json` is derived offline from **two authored synthetic examples**, not a captured gameplay run (`training/waypoints.json`, zero weights, 8 epochs, rate 10). The native config embeds the same document and exact canonical hash 11890929224804131958; file changes alone do not activate models. To use a published model, copy `ai_model_get`'s `model` and `modelHash` into `nativeModules[0].config.learnedModel`, stop/restart the match and preserve action vocabulary 1,2. Capture remains opt-in and excludes learned-agent predictions from teacher samples. Native acceptance NOT RUN.
+
+Stage 13 adds `ai/waypoints.json`, an exact saved inspection copy of the inline planning document. It is not auto-activated; keep the two in sync when changing native setup.

@@ -2,6 +2,7 @@
 #include <aiverselib/BehaviorEcs.h>
 #include "tests/AlwaysCheck.h"
 #include <iostream>
+#include <array>
 #include <memory>
 
 using namespace aiverse;
@@ -100,7 +101,43 @@ std::uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(finish()==expected);
     return expected;
 }
+static void traceParity(){
+    auto owner=std::make_unique<Host<ExplorerTag>>();
+    const auto* host=owner.get();
+    Simulation traced(SimConfig{73,20,0,true},std::move(owner));
+    traced.setup(Json::object(),Json::object());
+    Simulation plain(SimConfig{73,20,0,true},std::make_unique<Host<ExplorerTag>>());
+    plain.setup(Json::object(),Json::object());
+    const std::vector<AiPlanningDefinition> defs{{7,{{1,1,{},1,0},{2,1,{1,0},2,1},{3,1,{2,0},4,0}},32,128}};
+    Json bp=Json::object();
+    bp.set("definition",Json::number(int64_t(7)));
+    bp.set("definitionHash",Json::string(std::to_string(aiDefinitionHash(defs))));
+    bp.set("kind",Json::string("goap-action-queued"));
+    bp.set("id",Json::number(int64_t(1)));
+    SimSnapshot snap;traced.saveState(snap);
+    auto reader=traced.openDiagnosticSource("ai.planning.trace",bp);
+    AIVERSE_TEST_CHECK(bool(reader));
+    AIVERSE_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="armed");
+    AIVERSE_TEST_CHECK(traced.advance(1.0,8,true)==1&&traced.tick()==1);
+    plain.step();
+    AIVERSE_TEST_CHECK(traced.checksum()==plain.checksum());
+    const auto captured=reader(host->agent.packed());
+    AIVERSE_TEST_CHECK(captured.getStr("status")=="captured"&&captured["breakpoint"].getBool("hit"));
+    AIVERSE_TEST_CHECK(captured.getInt("tick",-1)==0&&captured["events"].size()>0);
+    AIVERSE_TEST_CHECK(traced.consumeDiagnosticPause()&&!traced.consumeDiagnosticPause());
+    traced.loadState(snap);
+    AIVERSE_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="invalidated");
+    AIVERSE_TEST_CHECK(!traced.consumeDiagnosticPause());
+    traced.step();AIVERSE_TEST_CHECK(traced.checksum()==plain.checksum());
+    // A hit beyond retained trace capacity still matches without changing policy.
+    std::array<AiTraceEvent,1> storage{};
+    AiTraceMatch match{AiTraceKind::TreeEnter,8};
+    AiTraceBuffer buffer(storage,&match);
+    buffer.push({AiTraceKind::TreeEnter,1});buffer.push({AiTraceKind::TreeEnter,8});
+    AIVERSE_TEST_CHECK(buffer.truncated()&&match.hit&&match.event.id==8&&buffer.events().size()==1);
+}
 int main() {
+    traceParity();
     const auto baseline=exercise<ExplorerTag>(false);
     AIVERSE_TEST_CHECK(exercise<WorkerTag>(false)==baseline);
     AIVERSE_TEST_CHECK(exercise<ExplorerTag>(true)==baseline);

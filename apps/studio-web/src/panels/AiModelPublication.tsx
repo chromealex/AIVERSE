@@ -54,10 +54,12 @@ export default function AiModelPublication({project,epoch,playing,assetHistoryVe
  });
  const publish=()=>void run(async()=>{
   if(playing||stale||!lifetime||!/^[A-Za-z0-9_-]{1,64}$/.test(name))return;
-  const result=await op('ai_model_set',{name,model:parseModel(),expected:loadedName===name?original:null,expectedProjectLifetime:lifetime,confirmed:true});
+  await op('ai_model_set',{name,model:parseModel(),expected:loadedName===name?original:null,expectedProjectLifetime:lifetime,confirmed:true});
   if(!live.current)return;
+  // Publication has committed; report it even if the follow-up read fails.
+  onSaved();
   await load(name);await refresh();
-  if(live.current){setNotice('Published frozen model. Asset History can undo this publication.');onSaved();}
+  if(live.current)setNotice('Published frozen model. Asset History can undo this publication.');
  });
  const newModel=()=>{setName('');setLoadedName('');setOriginal(null);setDraft('');setHash('');setStale(false);};
  useEffect(()=>{void run(refresh);},[]);

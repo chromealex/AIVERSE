@@ -40,6 +40,7 @@
     "apps/studio-web/src/types.ts",
     "apps/studio-web/tests/aiGraphEdits.test.mjs",
     "apps/studio-web/tests/aiGraphProjection.test.mjs",
+    "apps/studio-web/tests/aiGraphTrace.test.mjs",
     "apps/studio-web/tests/aiRuntimeSettings.test.mjs",
     "docs/agent-handoffs/universal-ai-stage1-20261204.md",
     "docs/agent-handoffs/universal-ai-stage10a-20261204.md",
@@ -52,6 +53,7 @@
     "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -116,6 +118,7 @@
     "examples/libraries/behavior/strategic-diplomacy.json",
     "examples/native/universal_ai/README.md",
     "examples/native/universal_ai/ai-models/waypoints.json",
+    "examples/native/universal_ai/ai/waypoints.json",
     "examples/native/universal_ai/game.json",
     "examples/native/universal_ai/maps/waypoints.json",
     "examples/native/universal_ai/native/CMakeLists.txt",
@@ -183,6 +186,7 @@
     "tests/ecs_ai_adaptive_test.cpp",
     "tests/ecs_ai_context_test.cpp",
     "tests/ecs_ai_director_encounters_test.cpp",
+    "tests/ecs_ai_gather_gamecore_test.cpp",
     "tests/ecs_ai_planning_test.cpp",
     "tests/ecs_ai_runtime_test.cpp",
     "tests/ecs_ai_shared_channels_test.cpp",
@@ -223,7 +227,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification. Pure diplomacy/AI treaty and social policy implementation moved below library facades; strategic owner uses engine mechanics only; layer check NOT RUN.",
+      "note": "Pending full AI block implementation and verification. Pure diplomacy/AI treaty and social policy implementation moved below library facades; strategic owner uses engine mechanics only; layer check NOT RUN. Parent a16e492e layer dependencies job passed; new HEAD not yet verified.",
       "evidence": []
     },
     "native_api": {
@@ -288,7 +292,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -306,7 +310,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 12c strategic diplomacy handoff added; acceptance deferred.",
+      "note": "Stage 13a stabilization and acceptance coverage handoff added.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -334,7 +338,8 @@
         "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage12c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage13a-20261204.md"
       ]
     },
     "documentation": {
@@ -356,7 +361,8 @@
         "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage12c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage13a-20261204.md"
       ]
     },
     "publishing": {

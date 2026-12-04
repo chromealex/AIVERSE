@@ -161,7 +161,7 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
   model?.active?.kind==='htn'&&selected.startsWith('task:')?'htn-task':
   model?.active?.kind==='htn'&&selected.startsWith('method:')?'htn-method-chosen':undefined;
  const bpId=Number(selected.split(':')[1]);
- const bp=bpKind&&typeof bpHash==='string'&&typeof model?.active?.id==='number'&&Number.isInteger(bpId)&&view.nodes.some(n=>n.id===selected)?
+ const bp:{breakDefinition:number;breakHash:string;breakKind:NonNullable<typeof bpKind>;breakId:number}|undefined=bpKind&&typeof bpHash==='string'&&typeof model?.active?.id==='number'&&Number.isInteger(bpId)&&view.nodes.some(n=>n.id===selected)?
   {breakDefinition:model.active.id,breakHash:bpHash,breakKind:bpKind,breakId:bpId}:undefined;
  const entry=(view.entries as Readonly<Record<string,AiObject>>)[selected];
  useEffect(()=>setEntryText(entry?JSON.stringify(entry,null,2):''),[entry]);
@@ -254,9 +254,9 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
       {playing&&<div className="au-stack">
        <StudioAlert>{traceScope?'Live entity '+traceRef+' · diagnostic search/traversal, not committed actions.':'Select one live entity in Hierarchy to observe its AI graph.'}</StudioAlert>
        <div className="au-row" style={{flexWrap:'wrap'}}>
-        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!original} onClick={()=>void commandTrace('start')}>Capture next evaluation</StudioButton>
+        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!!savedConflict||!original} onClick={()=>void commandTrace('start')}>Capture next evaluation</StudioButton>
         <StudioButton size="sm" disabled={!traceScope||traceBusy||!trace||['idle','unavailable'].includes(trace.status)} onClick={()=>void commandTrace('stop')}>Clear capture</StudioButton>
-        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!original||!bp||!trace?.breakpointSupported} onClick={()=>{if(bp)void commandTrace('break',bp);}}>Break on selected node</StudioButton>
+        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!!savedConflict||!original||!bp||!trace?.breakpointSupported} onClick={()=>{if(bp)void commandTrace('break',bp);}}>Break on selected node</StudioButton>
         <StudioButton size="sm" disabled={traceBusy||!trace?.breakpointPaused} onClick={()=>void commandTrace('continue')}>Continue</StudioButton>
         <StudioButton size="sm" disabled={traceBusy||!trace?.breakpointPaused} onClick={()=>void commandTrace('step')}>Step one tick</StudioButton>
        </div>

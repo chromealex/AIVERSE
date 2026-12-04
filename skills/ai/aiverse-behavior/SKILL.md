@@ -195,3 +195,7 @@ Waypoint Laboratory includes a fourth Learned ECS actor, sharing budget and Game
 ## Strategic campaign diplomacy (stage 12c, source)
 
 Optional StrategicGame diplomacy block (schema 1, aiPlayers, pairs) invokes shared bilateral treaty ranking and canonical stepDiplomacy once at each round wrap; only active explicitly autonomous factions, actual army counts, at most one treaty per round. Peace truce and non-aggression protect provinces and armies from conquest and bot movement. No trade/open-border effects, forced human acceptance, second clock or second relationship store. Pure policies extracted to engine/mechanics with existing library forwarding headers to preserve architecture. Campaign JSON/checksum retains state. Native CTest NOT RUN.
+
+## Stabilization gate (stage 13a)
+
+Do not claim acceptance from source changes. Native planning regression now includes trace breakpoint/restore/checksum parity, Gather Lab CTest asserts 9 actual deliveries and 90 ore with bounded reservations and deterministic restore, and Studio graph tests include identity/cap trace projection. New checks NOT RUN. Parent layer dependency job passed; native builds pending. Freeze HEAD for CI and mandatory Mac merged-tree gate.
