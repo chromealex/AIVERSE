@@ -139,10 +139,10 @@ float burnFraction(float3 p,float time,float4 flow,float4 reaction,uint detail){
     return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
 }
 // x = density, yzw = authored scene-linear emissive source.
-float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
+MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
     float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(PART_DATA[1].x);
     float time=header.w,global=maskWeight(maskPos,uint(header.z),mc FIELD_PASS);
-    float4 result=float4(0.0f);
+    MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
     if(global<=0.0f||count==0u)return result;
     float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u],reaction=PART_DATA[TRANSPORT_BASE+2u];
     float burn=1.0f,cooling=0.0f;
@@ -192,8 +192,12 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         }
         bool hot=o.z>0.0f&&o.w>0.0f;
         bool dark=!hot&&e.x==0.0f&&e.y==0.0f&&e.z==0.0f;
-        float density=o.x*(dark?1.0f-flow.w*burn:1.0f)+(hot?reaction.z*flow.w*cooling:0.0f);
-        result+=float4(density,emission)*weight;
+        float baseDensity=o.x*(dark?1.0f-flow.w*burn:1.0f);
+        float generated=hot?reaction.z*flow.w*cooling:0.0f;
+        float soot=generated+(dark?baseDensity:0.0f);
+        float density=baseDensity+generated;
+        result.optical+=float4(density,emission)*weight;
+        result.scatter+=(density-reaction.w*soot)*weight;
     }
     return result;
 }
