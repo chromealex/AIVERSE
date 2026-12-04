@@ -1,4 +1,6 @@
 #include "examples/spectrafx/functional_fire.h"
+#include "engine/fx/SpectraFunctionalGpuData.h"
+#include "engine/fx/SpectraVolumeRenderShaders.h"
 #include <cmath>
 #include <cstdlib>
 using namespace aiverse::spectra::functional;
@@ -72,4 +74,31 @@ int main(){
     check(std::isfinite(ray.radiance.x)&&ray.radiance.x>=0);
     light.shadowSteps=17;
     check(!f.march({0,.5f,-2},{0,0,1},0,4,2,1,64,2,ray,light));
+    Definition packed;
+    packed.origin={2,3,4};packed.scale=2;packed.drift={.1f,0,0};
+    Part timed;timed.start=1;timed.duration=2;timed.period=3;
+    timed.radius={.5f,.5f,.5f};timed.center={1,0,0};
+    timed.drift={0,1,0};timed.strength={0,1,0,.5f};timed.maskBits=1;
+    packed.parts[packed.count++]=timed;
+    Mask moving;moving.drift={0,1,0};moving.invert=true;
+    packed.masks[packed.maskCount++]=moving;
+    GpuProgram program;
+    check(compileGpuProgram(packed,0,0,program)&&program.count==0);
+    check(compileGpuProgram(packed,2,0,program)&&program.count==1&&program.maskCount==1);
+    check(std::abs(program.parts[0].centerShape.x-4.2f)<1e-5f);
+    check(program.parts[0].centerShape.y==5&&program.parts[0].radiusStrength.x==1);
+    check(program.parts[0].flags.x==1&&program.masks[0].controls.y==1);
+    check(program.lo.y==4&&program.hi.y==6);
+    check(compileGpuProgram(packed,3.5f,0,program)&&program.count==0);
+    packed.globalMaskBits=1;
+    check(compileGpuProgram(packed,2,0,program)&&program.parts[0].flags.x==0);
+    packed.parts[0].minDetail=2;
+    check(compileGpuProgram(packed,2,1,program)&&program.count==0);
+    check(compileGpuProgram(packed,2,2,program)&&program.count==1);
+    check(compileGpuProgram(examples::fire(),2,3,program)&&program.count>0);
+    using namespace aiverse::spectra::volume::render_shaders;
+    check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("float4 functionalAt(float3 p FIELD_ARG){")!=std::string::npos);
+    check(kGLSLSource.find("Cell cells[];")!=std::string::npos);
 }
