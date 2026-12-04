@@ -1,0 +1,119 @@
+#include <aiverselib/BehaviorBlackboardEcs.h>
+#include <aiverselib/BehaviorEnvironmentEcs.h>
+#include "tests/AlwaysCheck.h"
+#include <iostream>
+#include <memory>
+
+using namespace aiverse;
+using namespace aiverse::lib;
+struct WorkerContextTag {std::uint32_t marker{1};};
+struct ExplorerContextTag {std::uint32_t marker{1};};
+inline void io(Archive& a,WorkerContextTag& t){a(t.marker);}
+inline void io(Archive& a,ExplorerContextTag& t){a(t.marker);}
+
+template<class Tag>
+class Host final: public GameModule {
+public:
+    Entity agent=kNullEntity,peer=kNullEntity,board=kNullEntity,slot=kNullEntity;
+    std::string name() const override {return "shared-ai-context-test";}
+    void setup(Simulation& sim,const Json&,const Json&) override {
+        registerAiBlackboardComponents(sim);
+        registerAiEnvironmentComponents(sim);
+        registerAiSmartSlotComponent(sim);
+        sim.registerPersistentComponent<Tag>("test.context.role",1);
+        auto& world=sim.world();
+        agent=world.create();peer=world.create();board=world.create();slot=world.create();
+        world.add<Tag>(agent);
+        world.add<AiBlackboardComponent>(board);
+        world.add<AiBlackboardRefComponent>(agent,AiBlackboardRefComponent{board});
+        world.add<AiBlackboardRefComponent>(peer,AiBlackboardRefComponent{board});
+        world.add<AiSmartSlotComponent>(slot,AiSmartSlotComponent{board,1,7,1});
+        world.add<AiEnvironmentQueryComponent>(agent,AiEnvironmentQueryComponent{1,{},16});
+        world.add<AiEnvironmentResultComponent>(agent);
+        world.add<AiInfluenceQueryComponent>(agent,AiInfluenceQueryComponent{1,16,11});
+        world.add<AiInfluenceResultComponent>(agent);
+        addAiBlackboardExpirySystem(sim,"ai.context.expire");
+        addAiEnvironmentSystem(sim,"ai.context.rank",
+            [](const World& w,Entity e,const AiEnvironmentQueryComponent&,std::uint32_t tick)
+                ->std::optional<std::vector<AiQueryCandidate>> {
+                const auto* b=resolveBlackboard(w,e);
+                if (!b || !readBlackboard(*b,1,tick)) return {};
+                return std::vector<AiQueryCandidate>{{2,1,5,2,10,true},{1,1,5,2,10,true}};
+            });
+        addAiInfluenceSystem(sim,"ai.context.influence",
+            [](const World&,Entity,const AiInfluenceQueryComponent&,std::uint32_t)
+                ->std::optional<AiInfluenceSample> {
+                return AiInfluenceSample{{{1,100,10},{2,-60,5}},{{1,11,0},{2,11,4}}};
+            });
+    }
+    void applyCommand(Simulation&,const Command&) override {}
+    void hashState(Simulation&,Hasher&) override {}
+    bool serializeState(Simulation&,Archive& a) override {return a.ok();}
+    int result(Simulation&) override {return 0;}
+};
+template<class Tag>
+std::uint64_t exercise(bool cow) {
+    auto owner=std::make_unique<Host<Tag>>();
+    auto* host=owner.get();
+    Simulation sim(SimConfig{73,20,0,true},std::move(owner));
+    sim.setup(Json::object(),Json::object());
+    if (cow) sim.world().enableCowSnapshots(true);
+    auto& w=sim.world();
+    const World& read=w;
+    const auto allowed=[&](Entity agent,Entity board,std::uint32_t key){
+        return agent==host->agent && board==host->board && key==1;
+    };
+    AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->peer,0,1,{42,2},0,allowed));
+    AIVERSE_TEST_CHECK(writeSharedBlackboard(w,host->agent,0,1,{42,2},0,allowed));
+    const auto* shared=resolveBlackboard(read,host->peer);
+    AIVERSE_TEST_CHECK(shared && readBlackboard(*shared,1,0)==42);
+    systems::ReservationBook book;
+    const systems::Quantities capacity{{1,1}};
+    const auto admit=[&](Entity a,Entity slot,Entity object,std::int64_t id,std::uint64_t action){
+        return a==host->agent && slot==host->slot && object==host->board && id==10 && action==7;
+    };
+    using R=systems::ReserveResult;
+    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,1,10,admit)==R::Ok);
+    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->peer,host->slot,book,capacity,2,20,admit)==R::Invalid);
+    AIVERSE_TEST_CHECK(systems::release(book,1,10)==R::Ok);
+    sim.step();
+    const auto* ranked=read.tryGetConst<AiEnvironmentResultComponent>(host->agent);
+    AIVERSE_TEST_CHECK(ranked && ranked->status==AiQueryStatus::Complete && ranked->best==1 && ranked->score==3);
+    const auto* influence=read.tryGetConst<AiInfluenceResultComponent>(host->agent);
+    AIVERSE_TEST_CHECK(influence && influence->status==AiQueryStatus::Complete && influence->value==60);
+    SimSnapshot snap;sim.saveState(snap);
+    const auto serialized=sim.serialize();
+    const auto checksum=sim.checksum();
+    AIVERSE_TEST_CHECK(!serialized.empty());
+    const auto finish=[&]() {
+        sim.step();sim.step();
+        const auto* result=read.tryGetConst<AiEnvironmentResultComponent>(host->agent);
+        AIVERSE_TEST_CHECK(result && result->tick==2 && result->status==AiQueryStatus::Invalid && !result->best);
+        const auto* b=resolveBlackboard(read,host->peer);
+        AIVERSE_TEST_CHECK(b && b->revision==2 && b->values.empty());
+        return sim.checksum();
+    };
+    const auto expected=finish();
+    sim.loadState(snap);
+    AIVERSE_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
+    std::string error;
+    AIVERSE_TEST_CHECK(sim.deserialize(serialized,&error));
+    AIVERSE_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
+    // Generation-safe references: destroying the object and recycling its
+    // slot must not grant access to either a board or a smart-object lease.
+    w.destroy(host->board);
+    const auto recycled=w.create();
+    AIVERSE_TEST_CHECK(recycled.index==host->board.index && recycled.gen!=host->board.gen);
+    w.add<AiBlackboardComponent>(recycled);
+    AIVERSE_TEST_CHECK(!resolveBlackboard(read,host->peer));
+    AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->agent,0,1,{1,0},3,allowed));
+    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Invalid);
+    return expected;
+}
+int main() {
+    const auto baseline=exercise<WorkerContextTag>(false);
+    AIVERSE_TEST_CHECK(exercise<ExplorerContextTag>(false)==baseline);
+    AIVERSE_TEST_CHECK(exercise<WorkerContextTag>(true)==baseline);
+    AIVERSE_TEST_CHECK(exercise<ExplorerContextTag>(true)==baseline);
+    std::cout<<"PASS shared AI context ECS, save/restore, COW and generation safety\n";
+}
