@@ -164,6 +164,23 @@ int main() {
     check(rigs.apply(world, snap, 0, 0.016f), "first-person rig");
     check(near(snap.camera.eye(), {10, 1.7f, 5}, 0.02f), "eye at the target");
     check(near(snap.camera.rotation.rotate({0, 0, -1}), {1, 0, 0}, 0.02f), "looks along the target's heading");
+    r.mode=CameraRigMode::Shoulder;
+    r.offset.x=Fixed::fromRatio(-1,2);
+    rigs.reset();
+    check(rigs.apply(world,snap,0,.016f) && snap.camera.eye().x<9.f,"shoulder behind moving target");
+    rigs.shoulderSweep=[](auto,auto,float,float){return .01f;};
+    check(rigs.apply(world,snap,0,.016f) && near(snap.camera.eye(),{10,1.7f,5},.02f),
+          "occluded shoulder falls back to eye");
+    {
+        World restored;
+        SceneHierarchy hierarchy;
+        std::vector<Entity> cameras;
+        const auto saved=Json::parse(cameraSceneToJson(world).dump());
+        check(loadCameraScene(restored,hierarchy,saved,&cameras) && cameras.size()==1,"shoulder reload");
+        const auto& loaded=restored.get<CameraRigComponent>(cameras.front());
+        check(loaded.mode==CameraRigMode::Shoulder && loaded.offset.x==r.offset.x &&
+              loaded.distance==r.distance,"shoulder mode, side and distance persist");
+    }
     // ECS follow body: a Follow rig with CameraFollowComponent frames its target like the game follow camera
     {
         World w;
