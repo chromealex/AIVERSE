@@ -182,6 +182,22 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         row.set("accepted",flag(p->accepted));row.set("difficulty",number(p->decision.difficulty));
         row.set("cue",number(static_cast<std::uint8_t>(p->decision.cue)));out.set("directorProposal",std::move(row));
     }
+    if(const auto* c=w.tryGetConst<AiOnlineLearningComponent>(e)){
+        present=true;Json row=Json::object();const auto& s=c->learning;
+        row.set("valid",flag(validAiOnlineLearning(s)));row.set("revision",exact(s.revision));
+        row.set("modelPacked",exact(c->model.packed()));row.set("lastReceipt",exact(s.lastReceipt));
+        row.set("capacity",number(s.config.capacity));row.set("alphaPermille",number(s.config.alphaPermille));
+        row.set("explorationBonus",number(s.config.explorationBonus));row.set("timeoutTicks",number(s.config.timeoutTicks));
+        row.set("pending",flag(s.pending.active));
+        if(s.pending.active){row.set("pendingAction",number(s.pending.action));row.set("acceptedTick",number(s.pending.acceptedTick));}
+        auto rows=Json::array();
+        if(validAiOnlineLearning(s))for(const auto& v:s.values){
+            Json item=Json::object();item.set("context",number(v.context));item.set("action",number(v.action));
+            item.set("visits",number(v.visits));item.set("rewardMilli",number(v.rewardMilli));
+            item.set("lastReceipt",exact(v.lastReceipt));rows.push(std::move(item));
+        }
+        row.set("values",std::move(rows));out.set("onlineLearning",std::move(row));
+    }
     if(const auto* input=w.tryGetConst<AiLearnedInputComponent>(e)){
         present=true;Json row=Json::object();stamp(row,input->tick);
         row.set("ready",flag(input->ready));row.set("eligibleMask",number(input->eligibleMask));

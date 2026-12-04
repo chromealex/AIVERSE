@@ -1,5 +1,6 @@
 #pragma once
 #include <aiverselib/BehaviorAdaptive.h>
+#include <aiverselib/BehaviorLearningEcs.h>
 #include <aiverselib/BehaviorBudgetEcs.h>
 #include "engine/sim/Simulation.h"
 #include <string>
@@ -106,16 +107,24 @@ inline void addAiLearnedSystem(Simulation& sim,std::string name) {
             if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Learned)) continue;
             AiLearnedIntentComponent out{current.tick(),0,false};
             const auto* in=read.tryGetConst<AiLearnedInputComponent>(e);
+            const auto* online=read.tryGetConst<AiOnlineLearningComponent>(e);
+            const auto credits=online?aiOnlineInferenceCredits:32u;
             if (in && in->ready && in->tick==current.tick() && validFeatures(in->features) &&
-                consumeAiChannel(world,e,current.tick(),AiChannel::Learned,32)) {
+                (!online||(online->model==in->model&&validAiOnlineLearning(online->learning)&&!online->learning.pending.active)) &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Learned,credits)) {
                 const auto* model=read.tryGetConst<AiFrozenPolicyComponent>(in->model);
                 if (model && validFrozenPolicy(model->policy)) {
                     const auto n=model->policy.actions.size();
                     if (n==32 || (in->eligibleMask>>n)==0) {
-                        std::uint32_t bit=0;
-                        const auto chosen=chooseLearnedAction(model->policy,in->features,[&](auto){
-                            return (in->eligibleMask&(std::uint32_t{1}<<bit++))!=0;
-                        });
+                        const auto eligible=[&](auto id){
+                            const auto& actions=model->policy.actions;
+                            const auto it=std::lower_bound(actions.begin(),actions.end(),id,
+                                [](const auto& a,auto key){return a.id<key;});
+                            return it!=actions.end()&&it->id==id&&
+                                (in->eligibleMask&(std::uint32_t{1}<<static_cast<unsigned>(it-actions.begin())))!=0;
+                        };
+                        const auto chosen=online?chooseOnlineLearnedAction(model->policy,online->learning,in->features,eligible):
+                            chooseLearnedAction(model->policy,in->features,eligible);
                         out.action=chosen.value_or(0);out.accepted=true;
                     }
                 }

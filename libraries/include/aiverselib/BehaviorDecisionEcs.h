@@ -59,6 +59,8 @@ AiDispatchStatus dispatchAiDecision(Simulation& sim,Entity actor,AiChannel chann
             out->tick!=tick || !out->accepted) break;
         const auto* model=read.tryGetConst<AiFrozenPolicyComponent>(input->model);
         if (!model || !validFrozenPolicy(model->policy)) break;
+        if(const auto* online=read.tryGetConst<AiOnlineLearningComponent>(actor);
+            online&&(online->model!=input->model||!validAiOnlineLearning(online->learning)||online->learning.pending.active))break;
         for (std::size_t i=0;i<model->policy.actions.size();++i)
             if (model->policy.actions[i].id==out->action &&
                 (input->eligibleMask&(std::uint32_t{1}<<i))) action=out->action;
@@ -89,4 +91,32 @@ AiDispatchStatus dispatchAiDecision(Simulation& sim,Entity actor,AiChannel chann
         [&](AiChannel kind,std::uint64_t id){return commit(actor,kind,id);});
 }
 
+// Invoke only after actual accepted Learned-channel command receipt. A consumed
+// dispatch stamp alone does not establish acceptance; the owner verifier must.
+template<class Verify>
+bool recordAiLearningTrial(Simulation& sim,Entity actor,std::uint64_t learningRevision,
+    std::uint64_t receiptRevision,std::uint32_t action,Verify verify){
+    auto& w=sim.world();const World& read=w;const auto tick=sim.tick();
+    const auto* c=read.tryGetConst<AiOnlineLearningComponent>(actor);
+    const auto* p=read.tryGetConst<AiBudgetParticipant>(actor);
+    const auto* input=read.tryGetConst<AiLearnedInputComponent>(actor);
+    const auto* intent=read.tryGetConst<AiLearnedIntentComponent>(actor);
+    const auto* stamp=read.tryGetConst<AiDispatchComponent>(actor);
+    if(!c||!p||!input||!intent||!stamp||!action||!input->ready||input->tick!=tick||
+        c->model!=input->model||!intent->accepted||intent->tick!=tick||intent->action!=action||
+        p->revision!=receiptRevision||!stamp->stamp.consumed||stamp->stamp.tick!=tick||
+        stamp->stamp.revision!=receiptRevision||!evaluatedAiChannel(read,actor,tick,AiChannel::Learned))return false;
+    const auto* model=read.tryGetConst<AiFrozenPolicyComponent>(c->model);
+    if(!model||!validFrozenPolicy(model->policy))return false;
+    const auto& actions=model->policy.actions;
+    const auto it=std::lower_bound(actions.begin(),actions.end(),action,[](const auto& a,auto id){return a.id<id;});
+    if(it==actions.end()||it->id!=action||
+        !(input->eligibleMask&(std::uint32_t{1}<<static_cast<unsigned>(it-actions.begin())))||
+        !verify(read,actor,tick,receiptRevision,action,input->features))return false;
+    auto staged=c->learning;
+    if(!beginAiLearningTrial(staged,learningRevision,receiptRevision,tick,action,input->features))return false;
+    auto* out=w.tryGet<AiOnlineLearningComponent>(actor);
+    if(!out)return false;
+    out->learning=std::move(staged);return true;
+}
 } // namespace aiverse::lib
