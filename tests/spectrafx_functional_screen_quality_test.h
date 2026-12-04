@@ -29,7 +29,8 @@ template<class Check> void screenQualityContracts(Check check){
     const auto near=projectedVolumePixels({-1,-1,-5},{1,1,-4},perspective,800,600);
     const auto far=projectedVolumePixels({-1,-1,-21},{1,1,-20},perspective,800,600);
     check(std::abs(near-200)<1e-4f&&std::abs(far-40)<1e-4f);
-    check(projectedVolumePixels({-1,-1,-1},{1,1,1},perspective,800,600)==3200);
-    check(projectedVolumePixels({-1,-1,1},{1,1,2},perspective,800,600)==3200);
+    check(projectedVolumePixels({-1,-1,-1},{1,1,1},perspective,800,600)==32768);
+    check(projectedVolumePixels({-1,-1,1},{1,1,2},perspective,800,600)==32768);
+    check(chooseScreenQuality(p,projectedVolumePixels({-1,-1,-1},{1,1,1},perspective,32,32),3,128,8,{},q)&&q.tier==3&&q.steps==64);
 }
 }
