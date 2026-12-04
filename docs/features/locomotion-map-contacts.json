@@ -3,6 +3,11 @@
   "id": "locomotion-map-contacts",
   "owner": "locomotion",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/EditorEntityAdapter.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/editor-unification-handoff.md",
     "docs/fps.md",
@@ -17,7 +22,10 @@
     "engine/world/NereidContactManifest.h",
     "engine/world/NereidWaterManifest.h",
     "skills/gameplay/aiverse-character-locomotion/SKILL.md",
-    "tests/fps/locomotion.inc"
+    "tests/fps/locomotion.inc",
+    "tests/fps/locomotion_mcp.py",
+    "tests/fps/tests.cpp",
+    "tools/mcp/audit_registry.py"
   ],
   "traits": {
     "editable": true,
@@ -118,10 +126,20 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-character-locomotion"
+    ],
+    "mcp_tools": [
+      "actor_get",
+      "actor_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.inspect",
+      "studio.setProperties"
+    ]
   },
   "test_reports": []
 }

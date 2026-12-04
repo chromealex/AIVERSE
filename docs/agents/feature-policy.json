@@ -22,6 +22,7 @@
     "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},
     "world-authoritative-simulation-lod": {"requires": [], "roadmap": {"system": "world", "id": "world-authoritative-simulation-lod"}, "api_paths": ["engine/world/SimulationLod.h"]},
     "world-cold-component-advancement": {"requires": [], "roadmap": {"system": "world", "id": "world-cold-component-advancement"}, "api_paths": ["engine/world/RegionColdStore.h"]},
+    "locomotion-map-contacts": {"requires": [], "roadmap": {"system": "gameplay", "id": "locomotion-map-contacts"}, "api_paths": ["engine/world/LocomotionMap.h"]},
     "construction-shared-preview": {"requires": [], "roadmap": {"system": "gameplay", "id": "construction-shared-preview"}, "api_paths": ["engine/gameplay/ConstructionGrid.h"]},
     "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
     "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},
