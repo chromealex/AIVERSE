@@ -75,6 +75,14 @@ int main() {
     ok = compile("mobile low quality alpha mask", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
                  aiverse::gfx::colorShaderPrefix(false, false) +
                  "#define AIVERSE_INST 28\n#define AIVERSE_Q 0\n#define ALPHAMASK 1\n" + kModelFS, 300, EEsProfile) && ok;
+    for (int q : {0, 1, 2}) {
+        const std::string plain = "#define AIVERSE_INST 1\n#define AIVERSE_OPAQUE_UNLIT 1\n#define AIVERSE_Q " +
+                                  std::to_string(q) + "\n" + kModelFS;
+        ok = compile("opaque Unlit ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
+                     aiverse::gfx::colorShaderPrefix(false, false) + plain, 300, EEsProfile) && ok;
+        ok = compile("opaque Unlit 450 HDR", "#version 450\n" +
+                     aiverse::gfx::colorShaderPrefix(false, true) + plain, 450, ECoreProfile) && ok;
+    }
     glslang::FinalizeProcess();
     return ok ? 0 : 1;
 }

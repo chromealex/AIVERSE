@@ -9,7 +9,8 @@
     "engine/render/ModelShaders.h",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
     "CMakeLists.txt",
-    "tests/render/strata_cooked.cpp"
+    "tests/render/strata_cooked.cpp",
+    "engine/render/Renderer3DModels.cpp"
   ],
   "traits": {
     "editable": false,

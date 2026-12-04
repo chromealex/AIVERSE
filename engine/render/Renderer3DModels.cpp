@@ -151,6 +151,7 @@ static_assert(kJointFloats * 4 <= 4096, "joint palette must fit a 4 KB uniform b
 constexpr uint32_t kKeyDrawCallView = 32768;
 constexpr uint32_t kKeyModelEnvironment = 1u << 16;
 constexpr uint32_t kKeyReflectionProbes = 1u << 21; // ReflectionProbes.h atlas at the first free texture slot
+constexpr uint32_t kKeyOpaqueUnlit = 1u << 22; // shared by shader and pipeline caches
 constexpr uint32_t kKeyDynamicGi = 1u << 25; // isolated opt-in model shader variant
 constexpr uint32_t kKeyMaterialInstancePalette = 1u << 27; // editor draw-call diagnostic shader permutation
 constexpr uint32_t kKeyModelVirtualTexture = 1u << 28;
@@ -692,7 +693,15 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     }
     const int usedTextureSlots=modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment);
     const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
-    const uint32_t shaderKey = (environment ? kKeyModelEnvironment : 0u) | (probeSlot >= 0 ? kKeyReflectionProbes : 0u) | (vtSampling ? kKeyModelVirtualTexture : 0u) |
+    // Only a single plain colour draw can prove that no fragment is discarded.
+    // Mixed batches, auxiliary outputs and authored effects keep the general shader.
+    const bool opaqueUnlit = phase == 1 && !instanced && !gpuInstances && !materialPalette &&
+        !blend && !lodFade && !normalMap && !graph && !vtSampling && !materialCapture &&
+        !gbufferMrt && !aoReplayExecuting_ && !studioDebugMode_ && !drawCallDebug_ &&
+        !particleSide && !macroAppearance && !it.dissolve && !(it.flags & kDrawActorReveal) &&
+        it.mat->alpha == AlphaMode::Opaque && it.mat->shading == ShadingModel::Unlit &&
+        it.mat->fixedLight.w <= 0.5f;
+    const uint32_t shaderKey = (opaqueUnlit ? kKeyOpaqueUnlit : 0u) | (environment ? kKeyModelEnvironment : 0u) | (probeSlot >= 0 ? kKeyReflectionProbes : 0u) | (vtSampling ? kKeyModelVirtualTexture : 0u) |
         (vtTrilinear ? kKeyModelVirtualTrilinear : 0u) |
         (alphaR8 ? kKeyModelVirtualAlpha : 0u) |
         gpuInstanceShaderBit | (materialCapture ? 0u : studioShaderBits) |
@@ -751,6 +760,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             defs += "#define GPU_INSTANCE_BUFFER 1\n";
             if(macroAppearance)defs+=gfx::gpuIcbMacroModeDefine(macroAppearance);
         }
+        if (opaqueUnlit) defs += "#define AIVERSE_OPAQUE_UNLIT 1\n";
         if (skinned) defs += "#define SKINNED 1\n";
         if (baked) defs += "#define BAKED 1\n";
         if (morph) defs += "#define MORPH 1\n";

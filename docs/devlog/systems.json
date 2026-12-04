@@ -871,9 +871,9 @@
           "target": null,
           "id": "strata-default-enable",
           "title": "Включение по умолчанию",
-          "text": "Цель для исходной модели замка на Galaxy A05s — не менее 30 кадров/с. После оптимизации материалов Unlit в Chrome частота кадров в полёте выросла с 1,51 до 4,17 кадра/с, при неподвижной камере — с 1,69 до 4,50. До включения по умолчанию проверяем загрузку одной иерархии на разных платформах, время кадра и пиковое потребление памяти.",
+          "text": "Цель для исходной модели замка на Galaxy A05s — не менее 30 кадров/с. После оптимизации материалов Unlit в Chrome частота кадров в полёте выросла с 1,51 до 4,17 кадра/с, при неподвижной камере — с 1,69 до 4,50. На Android с тем же замком средняя частота за 1 200 кадров составила 12,2 кадра/с в GLES и 9,2 в Vulkan. Следующий шаг — ускорить отрисовку непрозрачных материалов без освещения и проверить пиковое потребление памяти.",
           "titleEn": "On by default",
-          "textEn": "The target is at least 30 fps on Galaxy A05s with the original castle model. With the Unlit material optimization, Chrome went from 1.51 to 4.17 fps in flight and from 1.69 to 4.50 fps with the camera still. Cross-platform reuse of the prepared hierarchy, frame time and peak memory remain under review before default enablement."
+          "textEn": "The target is at least 30 fps on Galaxy A05s with the original castle model. With the Unlit material optimization, Chrome went from 1.51 to 4.17 fps in flight and from 1.69 to 4.50 fps with the camera still. On Android the same castle averaged 12.2 fps in GLES and 9.2 fps in Vulkan over 1,200 frames. Next steps include faster opaque Unlit rendering and peak memory checks."
         }
       ],
       "taglineEn": "Virtualized geometry",

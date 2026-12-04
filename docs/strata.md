@@ -84,6 +84,19 @@ Both flights used the same model, 8192 × 8192 texture, prepared hierarchy,
 camera path and shadow settings. The 30 fps target remains open. These
 results measure the whole scene and do not isolate the cost of STRATA.
 
+### Android flight on the same castle
+
+The Galaxy A05s rendered the same 900-frame flight and 300 stationary
+frames at 1200 × 540. The engine reported 12.2 fps on GLES and 9.2 fps
+on Vulkan over 1200 frames. Their 95th percentile frame times were 110.78
+and 156.50 ms respectively. Both loaded the same prepared hierarchy
+in about 0.13 seconds without rebuilding it. The first playable frame
+took 20.4 seconds on GLES and 36.4 seconds on Vulkan.
+
+The glTF importer now uses separate multiply and add rounding for normal
+lengths on Clang and GCC. An older archive created with fused operations
+may need to be rebuilt once. Vertex changes still invalidate the archive.
+
 ### Baseline before the Unlit change
 
 Chrome 158 on the Galaxy A05s rendered the same 732,376-triangle Loarre
