@@ -437,6 +437,18 @@ public:
         size_t proceduralLive=0,proceduralTombstones=0,pendingImageRetirement=0;
     };
     std::optional<GraphMaterialTargetInfo> graphMaterialTarget(size_t type,size_t choice,size_t material) const;
+#if !defined(NDEBUG)
+    // Scalar edits of already-resident plain PBR appearance. No image
+    // ownership change, no animation reset, exact optimistic publication.
+    struct ScalarPbrState {
+        view::LiveAppearanceMaterialTarget identity;
+        std::array<float,3> color{};
+        float roughness{},metallic{};
+    };
+    std::optional<ScalarPbrState> scalarPbrState(size_t type,size_t choice,size_t material) const;
+    bool publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
+                          const std::array<float,3>& color,float roughness,float metallic);
+#endif
     // Exact appearance identity, owner-thread and synchronous borrow only.
     // The scope must be released before the next mutation/frame/shutdown.
     render::texture_graph::NativeGraphImageRead readGraphMaterialImage(
