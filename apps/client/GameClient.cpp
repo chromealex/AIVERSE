@@ -1940,7 +1940,8 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 void GameClient::frame(gfx::Device& dev, double dt) {
 #if !defined(NDEBUG)
     const bool markupContextRequested=markupContextRequested_;
-    markupContextRequested_=false;
+    const auto markupContextEpoch=markupContextEpoch_;
+    markupContextRequested_=false;markupContextEpoch_=0;
 #endif
     if (campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;
@@ -2339,6 +2340,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             static bool shadowsSet = false;
             if (!shadowsSet && !geometryShadows) { r3d_.setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
+#if !defined(NDEBUG)
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_)
+            r3d_.requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
+#endif
         view_.draw(r3d_, scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
 #if !defined(NDEBUG)
         if(markupContextRequested)
