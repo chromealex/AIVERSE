@@ -3,6 +3,10 @@
   "id": "spectrafx-evolution-parity",
   "owner": "SpectraFX",
   "changed_paths": [
+    "tests/spectrafx_cpu_gpu_parity.mm",
+    "tests/render/vulkan_tests.cpp",
+    "tests/SpectraFxKernelParity.h",
+    "engine/gfx/vulkan/VkResources.cpp",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/spectrafx.md",

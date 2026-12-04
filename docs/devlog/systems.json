@@ -1718,8 +1718,8 @@
           "id": "spectrafx-evolution-parity",
           "title": "Одинаковое воспроизведение эффектов на CPU и GPU",
           "titleEn": "Consistent CPU and GPU effect playback",
-          "text": "На Metal при переключении между CPU и GPU совпало число живых частиц на каждом из 90 кадров. Остаются другие графические платформы и эффекты за пределами базового набора эмиттеров.",
-          "textEn": "CPU and GPU playback on Metal matched live particle counts across 90 frames. Other graphics backends and effects beyond the basic emitter set remain open."
+          "text": "На Metal и Vulkan (Galaxy A05s) проверили движение 4 096 частиц за 180 кадров, включая повторное появление. На обоих устройствах результат совпал с CPU по возрасту и составу активных частиц. Сортировка по глубине и обратная связь при столкновениях на GPU пока доступны только на Metal.",
+          "textEn": "On Metal and Vulkan (Galaxy A05s), 4,096 particles ran for 180 frames with respawns. Both devices matched the CPU reference for age and active particle identities. GPU depth sorting and collision feedback still require Metal."
         },
         {
           "status": "done",

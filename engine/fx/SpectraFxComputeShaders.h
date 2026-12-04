@@ -42,7 +42,6 @@ kernel void cs_main(uint2 tid [[thread_position_in_grid]],
 )GPU";
 
 inline constexpr const char* kSpectraFxComputeGLSL=R"GPU(
-#version 450
 layout(local_size_x=64,local_size_y=1) in;
 layout(std430,binding=12) buffer A { vec4 positionAge[]; };
 layout(std430,binding=13) buffer B { vec4 velocityLife[]; };

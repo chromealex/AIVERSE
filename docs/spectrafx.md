@@ -610,6 +610,12 @@ Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
 still require Metal. The separate legacy pool described above retains
 its previous backend selection policy.
 
+On an Apple M3 Ultra with Metal and a Galaxy A05s with Vulkan, the same
+4,096 slots ran for 180 frames with ground bounce and replacement births.
+The final 1,449 live slots matched the CPU reference individually, with
+a maximum position difference below 0.002 mm. This measures simulation
+state. It does not establish pixel parity for Vulkan billboards.
+
 In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
 to spread births evenly across a disc perpendicular to the emission direction.
 Use `ring` for the perimeter or `sphere` for a uniform volume. These shapes

@@ -1,6 +1,7 @@
 // Vulkan RHI backend on an offscreen device: GL conventions (orientation, depth range, render targets),
 // buffer versioning inside a frame, textures, shadow compare, GLSL translation. Skips without a driver.
 #include "engine/gfx/vulkan/Vulkan.h"
+#include "tests/SpectraFxKernelParity.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 
 #include <cstdio>
@@ -157,6 +158,12 @@ int main() {
         return g_errors ? 1 : 0;
     }
     Device& d = *dev;
+    if (d.supportsStorageTexture(PixelFormat::RGBA32F,TextureDimension::Texture2D)) {
+        spectra_parity::run(dev.get(),[](bool ok,const char* what) {
+            if(!ok)std::fprintf(stderr,"SpectraFX: %s\n",what);
+            CHECK(ok);
+        });
+    }
     std::printf("%s\n", d.info().name.c_str());
     CHECK(d.info().backend == Backend::Vulkan && !d.info().clipDepthZeroToOne && !d.info().renderTargetFlipY);
 
