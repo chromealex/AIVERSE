@@ -1,0 +1,58 @@
+# Universal AI — Waypoint Laboratory (stage 8a)
+
+This project demonstrates three planners sharing the same simulation and
+movement owner. Each autonomous agent must actually reach two authored cells.
+The map has three separated lanes and a blocked cell in each route. The
+existing movement/pathfinding system owns all paths, orders and transforms.
+No genre branch or second movement solver is introduced.
+
+| Agent | Planner | Definition |
+|---|---|---|
+| GOAP agent | Cost-based planning | 1 |
+| HTN agent | Reactive task decomposition | 2 |
+| Behavior Tree agent | Reactive selector | 3 |
+
+The native module is an opt-in example above the engine. Its configuration
+is inline in rules.json (one source of truth for this demo). Each placed
+actor index, computer seat, planner ID and destination cell is validated
+at setup. Human/possessed/off-map/dead units are excluded. The shared
+budget grants one planning visit per tick across eligible actors. Actual
+arrival plus idle movement advances a persistent two-milestone task
+component; hypothetical planner effects and accepted commands do not mark
+a waypoint reached. The command adapter calls the existing GameCore command
+owner and checks the resulting Orders component. It does not submit
+additional external/network inputs from inside simulation ticks. The same
+deterministic module runs on every simulation peer.
+
+## Run locally
+
+From the repository root, using the designated build volume:
+
+~~~sh
+cmake -S . -B "$BUILD_ROOT/universal-ai/demo" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DAIVERSE_CONTENT_DIR="$PWD/examples/native/universal_ai"
+cmake --build "$BUILD_ROOT/universal-ai/demo" --target aiverse_client aiverse_headless
+~~~
+
+Open this project in Studio built with its native modules (Build → Project
+C++ modules). Start the local game and select each of the three agents in
+the existing Runtime Inspector; inspect actual planning state, shared grants,
+dispatch attempt stamps and observed milestone facts. The example uses
+standard shape previews and no new external assets. The game rules contain
+the embedded authored graph, not an automatic binding to the Studio
+`ai/<name>.json` asset directory.
+
+For acceptance in the normal test build:
+
+~~~sh
+cmake --build "$BUILD_ROOT/universal-ai/all-tests" --target aiverse_ecs_ai_waypoints_gamecore_test
+ctest --test-dir "$BUILD_ROOT/universal-ai/all-tests" -R '^ecs_ai_waypoints_gamecore_test$' --output-on-failure
+~~~
+
+The native test checks the actual movement owner, deterministic peers, binary
+save/load and COW rollback, route completion and human-seat refusal. It is
+registered but **NOT RUN** as of stage 8a. Isolated task-progress tests passed
+GCC, Clang and ASan/UBSan on exact committed sources. No verified screenshots,
+web build, actual navigation benchmark, combat/economy/diplomacy bindings or
+automatic training capture are claimed. See the stage handoff before use.
