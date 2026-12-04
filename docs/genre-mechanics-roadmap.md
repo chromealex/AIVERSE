@@ -316,3 +316,6 @@ Next independent Living World roadmap capability: observed response distribution
 
 ## Universal AI — Learning 2.0 — IN PROGRESS (2026-12-05)
 Deterministic bounded contextual bandit adaptation from verified accepted-action receipts and subsequent owner-confirmed outcomes. Preserve immutable frozen models; per-actor reward history, exploration, replay fence, delayed reward and explicit timeout, existing Learned budget and command gate. This is a first online reinforcement-learning slice, not neural network training or multi-step Q-learning. Feature-first, acceptance deferred. Manifest: [ai-learning-online](features/ai-learning-online.json).
+
+## Universal AI — Dialogue — IN PROGRESS (2026-12-05)
+Contextual localized narrative choice selection from personal memory, personality, affect, owner-authorized relationships and SOCIETY knowledge. Knowledge and disclosure admission separate; existing Narrative Graphs remains sole scene/effect owner. One shared Dialogue credit and existing command gate, revision-fenced conversation turn, no generated text or duplicated dialogue state. Feature-first, acceptance deferred. Manifest: [ai-dialogue](features/ai-dialogue.json).
