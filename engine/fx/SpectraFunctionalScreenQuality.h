@@ -4,11 +4,13 @@
 namespace aiverse::spectra::functional {
 struct ScreenQualityPolicy {
     bool enabled=false;
+    bool continuous=false; // opt-in adjacent field blending, can cost two evaluations
+    float transition=.20f; // relative half-width of each tier transition
     float tier1Pixels=32,tier2Pixels=96,tier3Pixels=240,hysteresis=.15f;
     uint32_t minSteps=16,maxSteps=128,maxShadowSteps=8,maxTier=3;
     bool valid()const{
         return volume::between(tier1Pixels,1,4096)&&volume::between(tier2Pixels,tier1Pixels+1,8192)&&
-            volume::between(tier3Pixels,tier2Pixels+1,16384)&&volume::between(hysteresis,0,.4f)&&
+            volume::between(tier3Pixels,tier2Pixels+1,16384)&&volume::between(hysteresis,0,.4f)&&volume::between(transition,.01f,.4f)&&
             minSteps>=1&&minSteps<=maxSteps&&maxSteps<=128&&maxShadowSteps<=8&&maxTier<=3;
     }
     static ScreenQualityPolicy mobile(){
@@ -16,7 +18,7 @@ struct ScreenQualityPolicy {
     }
 };
 struct ScreenQualityState {bool initialized=false;uint32_t tier=0;};
-struct ScreenQualityDecision {uint32_t tier=0,steps=0,shadowSteps=0;float pixels=0;};
+struct ScreenQualityDecision {uint32_t tier=0,steps=0,shadowSteps=0;float pixels=0,detailLevel=0;};
 // Perspective and ortho share homogeneous projection. If a box crosses
 // the eye plane or projection is not finite, retain maximum quality.
 // This is a size estimate, not a visibility/frustum-culling decision.
@@ -42,7 +44,7 @@ inline bool chooseScreenQuality(const ScreenQualityPolicy& p,float pixels,uint32
                                 ScreenQualityState previous,ScreenQualityDecision& out){
     if(!p.valid()||!std::isfinite(pixels)||pixels<0||requestedTier>3||
        !requestedSteps||requestedSteps>128||requestedShadows>8)return false;
-    ScreenQualityDecision q{requestedTier,requestedSteps,requestedShadows,pixels};
+    ScreenQualityDecision q{requestedTier,requestedSteps,requestedShadows,pixels,float(requestedTier)};
     if(!p.enabled){out=q;return true;}
     const uint32_t cap=std::min(requestedTier,p.maxTier);
     const float thresholds[]={p.tier1Pixels,p.tier2Pixels,p.tier3Pixels};
@@ -55,6 +57,16 @@ inline bool chooseScreenQuality(const ScreenQualityPolicy& p,float pixels,uint32
     q.tier=tier;q.steps=std::min(ceiling,floor+uint32_t(std::lround(float(ceiling-floor)*blend)));
     q.shadowSteps=std::min(requestedShadows,p.maxShadowSteps);
     if(q.shadowSteps>1)q.shadowSteps=1+uint32_t(std::lround(float(q.shadowSteps-1)*blend));
+    q.detailLevel=float(q.tier);
+    if(p.continuous){
+        // Stateless smooth ramps: the history-based discrete tier is irrelevant.
+        float level=0;
+        for(uint32_t i=0;i<cap;++i){
+            const float edge=thresholds[i],band=edge*p.transition;
+            level+=sheetSmooth((pixels-edge+band)/(2*band));
+        }
+        q.detailLevel=std::min(float(cap),level);q.tier=uint32_t(std::ceil(q.detailLevel));
+    }
     out=q;return true;
 }
 } // namespace aiverse::spectra::functional
