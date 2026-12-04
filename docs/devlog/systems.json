@@ -3421,8 +3421,8 @@
           "id": "studio-linked-asset-mcp",
           "title": "MCP для ассетов и восстановления",
           "titleEn": "Linked asset and recovery MCP",
-          "text": "Через MCP можно проверить зависимости, переместить ресурс в корзину и восстановить его. Отмену и повтор удаления нужно подтвердить. Осталось проверить панель истории и скорость отклика на больших проектах.",
-          "textEn": "MCP can inspect dependencies, move an asset to trash and restore it. Undo and redo require confirmation. History panel review and response times on large projects remain open.",
+          "text": "Через MCP можно проверить зависимости, переместить ресурс в корзину и восстановить его. Отмену и повтор удаления нужно подтвердить. Панель истории проверена. Измеряем время отклика на больших проектах.",
+          "textEn": "MCP can inspect dependencies, move an asset to trash and restore it. Undo and redo require confirmation. The history panel has been checked. Response times on large projects are being measured.",
           "status": "in-progress"
         },
         {

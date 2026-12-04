@@ -1,0 +1,1 @@
+Studio, 2026-12-04. Base 0e495846590f12f5e57eb8ab0f85cea6bca84334. Exercise the authenticated owner and asset APIs against a large indexed fixture. Record actual timings separately from confirmation and stale-request errors. Reuse the panel review on this base. No production semantics change planned.

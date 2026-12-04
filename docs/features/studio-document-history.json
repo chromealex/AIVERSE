@@ -144,7 +144,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded journal and staging tests exist. Measured transfer and history latency have not been recorded.",
+      "note": "Measure linked history reads and successful transfer and recovery operations on a large indexed project.",
       "evidence": [
         "apps/studio-native/tests/StudioOwnerHistoryTests.cpp"
       ]
