@@ -1,14 +1,22 @@
 #pragma once
 #include "MaterialPatch.h"
+#include "ImportedTexturePatch.h"
 #include "engine/render/graph/TextureGraph.h"
 
 namespace aiverse::livepatch {
 struct TextureCandidate {
     view::LiveAppearanceMaterialTarget identity;
     Json graph;
+    std::shared_ptr<const ImportedTextureSet> imported{};
 };
 inline std::optional<TextureCandidate> parseTextureCandidate(
         std::span<const std::uint8_t> bytes,std::size_t material) {
+    if(importedTexturePacket(bytes)) {
+        auto imported=parseImportedTexture(bytes,material);
+        if(!imported)return {};
+        const auto id=imported->identity;
+        return TextureCandidate{id,{},std::make_shared<const ImportedTextureSet>(std::move(*imported))};
+    }
     if(bytes.empty()||bytes.size()>65536)return {};
     try {
         const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
