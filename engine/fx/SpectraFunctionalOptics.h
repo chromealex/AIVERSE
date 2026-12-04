@@ -72,4 +72,27 @@ inline float plumeSupport(float x,float y,float z,float time,float seed,
     // Nonzero backbone within the support, with independently advecting lobes.
     return base*((1-warp*.88f)+warp*.88f*carve)*(.72f+.28f*n)*lobes;
 }
+// Finite-width band around a time-varying scalar isosurface, not a mesh
+// or a signed distance field. The compact radial/axial envelope caps support.
+inline float isoFrontSupport(float x,float y,float z,float time,float seed,
+                             float taper,float bend,float warp,const SheetShape& s,unsigned detail){
+    if(std::abs(y)>=1)return 0;
+    const float h=.5f*(y+1),adv=h*4.6f-time*s.rise;
+    const float width=1-.85f*taper*h;
+    const float dx=(x-bend*h*h*(2*sheetNoise(seed+7,adv*.45f,3)-1))/width;
+    const float dz=(z-bend*h*h*(2*sheetNoise(seed+23,adv*.45f,9)-1))/width;
+    const float rr=dx*dx+dz*dz;
+    if(rr>=1)return 0;
+    float n=sheetNoise(dx*2.2f+seed,adv,dz*2.2f);
+    if(detail>0)n=.68f*n+.32f*sheetNoise(dx*4.7f+seed,adv*2.2f,dz*4.7f);
+    if(detail>1)n=.82f*n+.18f*sheetNoise(dx*9.3f+seed,adv*4.3f,dz*9.3f);
+    if(detail>2)n=.90f*n+.10f*sheetNoise(dx*19.1f+seed,adv*8.7f,dz*19.1f);
+    const float field=1-rr+warp*1.3f*(n-.5f);
+    const float level=.48f+.12f*s.folds*std::sin(adv*.8f+seed);
+    const float thickness=s.thickness*(1-.45f*h);
+    const float band=sheetSmooth(1-std::abs(field-level)/thickness);
+    const float cut=detail>0?s.breakup*sheetSmooth((h-.25f)*1.6f):0.f;
+    const float coverage=1-cut*sheetSmooth((.48f-n)*4.f);
+    return band*sheetSmooth((1-rr)*5)*sheetSmooth(h*12)*sheetSmooth((1-h)*5)*coverage;
+}
 } // namespace aiverse::spectra::functional
