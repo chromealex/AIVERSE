@@ -192,6 +192,8 @@ In Studio, review VividActors mouth lighting with the same look in Talk, paused 
 
 For textured VividHeads and VividActors check the LidMargin primitive and vivid-lid.png together. Keep its native PBR material unmapped. Check both loops through a blink and squint on actors. Clay intentionally omits this layer.
 
+Keep colour, normal and roughness atlases from one build. Review nasolabial relief under neutral and side lights. Check both folds against the previous archive with tests/vivid/skin_surface.py --individual --relief BASELINE.
+
 Install matching glTF, heads.bin, vivid-lid.png and eyelashes01.png from one package. Inspect the lower margin under each pupil and at the inner corner. Run tests/vivid/head_library.py with --margin --relaxed in the generator environment.
 
 Review wet-eye response with neutral and dramatic lighting in front and three-quarter views. VividHead uses the paired clear shell normals when present on the library eye atlas. The shared optical eye shader filters highlights with the normal footprint and widens the reflection beyond the iris. On editable VividHead eyes, eyes.lidShadow also shades the lower sclera along the UV meniscus. Zero disables lid contact. The lower mask does not follow independent lid deformation. Use eyes.lidShadow for socket falloff on library heads and check blink closure separately in native playback.

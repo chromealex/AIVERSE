@@ -86,10 +86,31 @@ def generate(folder, identity, age, diffuse):
         dist = (u-centre+14*eye*eye)*size + .58*warp
         lines += lower*np.exp(-(dist/1.65)**2)
     relief -= (.23+.59*age)*fade*lines
+    # Follow the hm08 skin island from each nasal ala towards the mouth.
+    # Keep the crease short at rest, with a broader cheek-side roll. The
+    # transverse gradients respond to the scene light in tangent space.
+    side = np.abs(v)
+    t = np.clip((u-.869)/.039,0,1)
+    path = .011+.027*t-.005*t*t
+    distance = (side-path)*size+.62*warp
+    ends = np.maximum(0,np.sin(np.pi*t))**.78
+    envelope = ends*(.54+.46*fade)*(.74+.8*age)*(1-.40*t)
+    valley = envelope*np.exp(-((distance+1.2)/4.6)**2)
+    roll = envelope*np.exp(-((distance-10)/10)**2)
+    trough = (u-.852+.48*(side-.027)-5*(side-.027)**2)*size+.55*warp
+    orbit = oval(.853,.029,.014,.019)+oval(.853,-.029,.014,.019)
+    hollow = orbit*np.exp(-(trough/6.2)**2)*(.68+.32*fade)
+    relief += .44*roll-.60*valley-(.22+.38*age)*hollow
+    # Narrow ridges above the upper lip, with a soft centre channel.
+    philtrum = oval(.890,0,.009,.010)
+    ridge = ((side-.0045-.10*(u-.89))*size)
+    relief += .28*philtrum*np.exp(-(ridge/4.5)**2)
     # Vermilion folds follow the short axis of the lips and curve at the corners.
     creases = np.sin((v*size+1.6*field(18)+v*(u-.906)*18000)*.94)
     lip_height = .065*grain-.25*np.maximum(creases,0)**3
     relief = face*((1-lips)*relief+lips*lip_height)
+    if not np.isfinite(relief).all():
+        raise ValueError(f"Non-finite skin relief for {identity}")
     dv, du = np.gradient(relief)
     # Limit steep outliers without flattening the rest of the relief.
     scale = np.maximum(1,np.hypot(du,dv)/.86)
@@ -104,6 +125,7 @@ def generate(folder, identity, age, diffuse):
     # glTF metallic-roughness is linear. Preserve the scalar roughness control.
     factor = .96-.13*nose-.07*forehead-.22*lips+.024*grain+.025*field(22)
     factor += (1-lips)*(.075*pits+.036*field(6)+.032*lines)
+    factor += .052*valley+.034*hollow-.032*roll
     roughness = 1+face*(np.clip(factor,.62,1)-1)
     packed = np.zeros((height,width,3),dtype=np.uint8)
     packed[:,:,0] = 255
@@ -137,6 +159,13 @@ def generate(folder, identity, age, diffuse):
     flecks = np.clip(field(4)+.40*field(13)-1.52,0,1)
     pigment += (.075+.053*age)*flecks*(.19+.81*flush)
     pigment += .034*pits+(.037+.088*age)*fade*lines
+    # Local colour follows the same anatomy but never a light direction.
+    # Separate fine pigment islands from the broader vascular flush.
+    local = np.clip(cheeks+.48*forehead+.23*chin,0,1)
+    speckle = np.clip(field(3)+.45*field(8)-1.12,0,1)
+    pigment += local*(.095*speckle+.022*field(3)+.014*field(12))
+    pigment += (.032+.038*age)*valley+(.029+.038*age)*hollow
+    warmth += .013*valley-.016*hollow+local*.016*field(9)
     blood = half(mask*warmth)[:,:,None]
     shade = half(mask*pigment)[:,:,None]
     factor = 1+blood*np.array([.26,-.7,-.48])-shade*np.array([.78,1.,1.07])

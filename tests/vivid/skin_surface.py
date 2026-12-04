@@ -48,6 +48,36 @@ def compare_colour(path, baseline):
             print(name,"protected texels and chroma passed, nose slope ratio",round(float(ratio),3))
 
 
+def check_cheek_relief(path, baseline):
+    """Measure both sides against the matched pre-relief package."""
+    with ZipFile(path) as current, ZipFile(baseline) as previous:
+        names = sorted(n for n in current.namelist() if n.endswith("-skin-normal.png"))
+        assert len(names)==14
+        for name in names:
+            def change(channel, size):
+                key = name.replace("-normal.", "-"+channel+".")
+                box = (int(.82*size), int(.45*size), int(.93*size), int(.58*size))
+                with Image.open(current.open(key)) as new, Image.open(previous.open(key)) as old:
+                    return np.asarray(new.crop(box),float)-np.asarray(old.crop(box),float)
+            normal = change("normal",4096)
+            colour = change("colour",2048)
+            rough = change("roughness",2048)
+            def samples(layer, size, side, offset):
+                # Independent hm08 landmarks from the ala to the outer lip.
+                u = np.linspace(.879,.896,40)
+                v = .51684+side*(np.interp(u,[.879,.887,.896],[.0176,.0224,.0273])+offset)
+                return layer[(v*size).astype(int)-int(.45*size),
+                             (u*size).astype(int)-int(.82*size)]
+            for side in (-1,1):
+                near = samples(normal,4096,side,-.0012)[:,1]*side
+                far = samples(normal,4096,side,.0006)[:,1]*side
+                # Opposite slopes on either side, with rougher crease floor.
+                assert near.mean()>2 and far.mean()<-2, (name,side,near.mean(),far.mean())
+                assert samples(rough,2048,side,0)[:,1].mean()>1
+                assert samples(colour,2048,side,0).mean()<-1
+            print(name, "bilateral nasolabial slope, roughness and pigment passed")
+
+
 def check(path):
     with ZipFile(path) as z:
         root = Path(path).stem
@@ -126,6 +156,8 @@ if __name__ == "__main__":
     check(sys.argv[1])
     if "--colour" in sys.argv:
         compare_colour(sys.argv[1],sys.argv[sys.argv.index("--colour")+1])
+    if "--relief" in sys.argv:
+        check_cheek_relief(sys.argv[1],sys.argv[sys.argv.index("--relief")+1])
     if "--compare" in sys.argv:
         other = sys.argv[sys.argv.index("--compare")+1]
         with ZipFile(sys.argv[1]) as left, ZipFile(other) as right:

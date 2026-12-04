@@ -28,3 +28,5 @@ Base 05cdf7459 with origin/main 66e9ad6f9. Compare static eyes against vmx8w5cuk
 Base 979f06937 after sync with origin/main 60da8ed2f. Compare close-up iris contrast and sclera against vmx8wpwaw and vmx8wrb7h. Keep library iris and sclera controls independent, verify CPU baking and Studio Metal under both lights.
 
 Base 148e368a6 with origin/main 60da8ed2f. Isolate lash and lid layers on Iris, then fit a broader tapered lower meniscus. Verify both archives and compare stills to vmx8xn66e and vmx8xoj58.
+
+Base 5560e4273 with origin/main 60da8ed2f. Measure hm08 UV placement on the exported mesh, then align skin relief with orbital and nasolabial contours. Compare static close-ups against vmx8ygha3 and vmx8yhj7x and check protected areas in both packages.
