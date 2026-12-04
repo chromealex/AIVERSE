@@ -819,18 +819,8 @@ def plugins_page(plugins, cfg, ctx):
     cards = []
     for plugin in plugins:
         pid = plugin['id']
-        actions = []
-        for target, build in plugin['builds'].items():
-            version = build['version']
-            repo = plugin['repository']
-            tag = f'v{version}'
-            url = f'{repo}/releases/download/{tag}/{build["archive"]}'
-            actions.append(
-                f'<div class="cat-meta"><strong>{esc(plugin["platforms"][target])}</strong>'
-                f'<span class="cat-ver">v{version} · {build["size"]/1048576:.1f} MB</span></div>'
-                f'<div class="cat-actions"><a class="btn btn-ink" href="{esc(url)}">{esc(t["catJs"]["download"])} ZIP ↓</a>'
-                f'<a class="btn btn-line" href="{esc(repo)}/releases/tag/{tag}">{esc(p["release"])} ↗</a></div>'
-                f'<details class="cat-more"><summary>SHA-256</summary><code>{build["sha256"]}</code></details>')
+        latest = esc(plugin['repository']) + '/releases/latest'
+        actions = [f'<div class="cat-actions"><a class="btn btn-line" href="{latest}">{esc(p["release"])} ↗</a></div>']
         cards.append(
             f'<article class="cat-card plugin-card" id="{pid}">'
             f'<a class="plugin-preview" href="{esc(ctx.media(plugin["preview"]))}">'

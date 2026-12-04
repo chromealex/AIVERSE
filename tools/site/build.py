@@ -571,15 +571,6 @@ def cmd_build(args):
     plugins = manifest['studioPlugins']
     for plugin in plugins:
         copy_media(plugin['preview'])
-        catalog = json.loads(repo_file(plugin['catalog']).read_text(encoding='utf-8'))
-        if catalog['id'] != plugin['id'] or not re.fullmatch(r'[a-z0-9-]+', plugin['id']):
-            sys.exit('Invalid Studio plugin identifier')
-        plugin['builds'] = catalog['builds']
-        for target, item in plugin['builds'].items():
-            if (target not in plugin['platforms'] or not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', item['version'])
-                    or not re.fullmatch(r'[a-zA-Z0-9_.-]+[.]zip', item['archive'])
-                    or not re.fullmatch(r'[a-f0-9]{64}', item['sha256']) or item['size'] <= 0):
-                sys.exit(f'Invalid Studio plugin release for {target}')
     for rel in manifest.get('media', []):
         copy_media(rel)
     frame = json.loads(SHOWCASE.read_text(encoding='utf-8'))['frames'][0]
