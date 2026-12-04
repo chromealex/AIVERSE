@@ -98,7 +98,8 @@ int aiverseMain(int argc, char** argv) {
             if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
             return {};
         },
-        [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);}
+        [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);},
+        [] {Event focus;focus.type=platform::EventType::FocusGained;g_client->event(focus);}
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
