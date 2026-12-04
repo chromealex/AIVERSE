@@ -117,7 +117,7 @@ int main(){
     using namespace aiverse::spectra::volume::render_shaders;
     check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
     check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){")!=std::string::npos);
     check(kGLSLSource.find("Cell cells[];")!=std::string::npos);
     check(kFunctionalGLSLSource.find("volumeUpper(u.domain,n FIELD_PASS)")!=std::string::npos);
     check(kFunctionalMetalSource.find("abs(n.x)>=flags.y")!=std::string::npos);
@@ -277,4 +277,32 @@ int main(){
     check(kFunctionalGLSLSource.find("#define TRANSPORT_BASE 2u")!=std::string::npos);
     check(kHybridGLSLSource.find("#define TRANSPORT_BASE 7u")!=std::string::npos);
     check(kFunctionalGLSLSource.find("#define PART_BASE 5u")!=std::string::npos);
+    Definition soot=examples::fire();Field legacyOptics,absorbOptics;
+    soot.transport.sootAbsorption=0;check(legacyOptics.compile(soot));
+    soot.transport.sootAbsorption=1;check(absorbOptics.compile(soot));
+    size_t affected=0;
+    for(unsigned tier=0;tier<4;++tier)for(int tick=0;tick<3;++tick)
+      for(int y=-2;y<=24;++y)for(int x=-8;x<=8;++x)for(int z=-8;z<=8;++z){
+        Sample p,q;float3 pos{.1f*x,.1f*y,.1f*z};
+        check(legacyOptics.sample(pos,1.8f+.2f*tick,tier,p)&&absorbOptics.sample(pos,1.8f+.2f*tick,tier,q));
+        check(p.density==q.density&&p.temperature==q.temperature&&p.emission.x==q.emission.x&&p.emission.y==q.emission.y&&p.emission.z==q.emission.z);
+        check(p.scatteringDensity==p.density&&q.scatteringDensity>=0&&q.scatteringDensity<=q.density+1e-5f);
+        affected+=q.scatteringDensity<p.scatteringDensity;
+      }
+    check(affected>0);
+    Definition absorber;Part black;black.density=1;black.duration=4;black.strength={1,1,1,.5f};
+    absorber.parts[absorber.count++]=black;
+    absorber.transport.sootAbsorption=1;
+    check(absorbOptics.compile(absorber));
+    check(compileGpuProgram(absorber,1,0,program)&&program.transportReaction.w==1);
+    Lighting ambientOnly;ambientOnly.ambient={1,1,1};
+    aiverse::spectra::volume::RayResult absorbed,scattered;
+    check(absorbOptics.march({0,0,-2},{0,0,1},0,4,1,0,64,2,absorbed,ambientOnly));
+    check(absorbed.alpha>0&&absorbed.radiance.x==0);
+    absorber.transport.sootAbsorption=0;check(legacyOptics.compile(absorber));
+    check(legacyOptics.march({0,0,-2},{0,0,1},0,4,1,0,64,2,scattered,ambientOnly));
+    check(scattered.alpha==absorbed.alpha&&scattered.radiance.x>0);
+    absorber.transport.sootAbsorption=1.1f;check(!absorbOptics.compile(absorber));
+    check(kHybridGLSLSource.find("result.scatter=gas.x*weights.y+fn.scatter*weights.w*gate")!=std::string::npos);
+    check(kFunctionalMetalSource.find("opacity*scatterRatio")!=std::string::npos);
 }
