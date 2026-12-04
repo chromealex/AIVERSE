@@ -4,6 +4,7 @@
 #include "SpectraFunctionalRenderShaders.h"
 namespace aiverse::spectra::volume::render_shaders {
 inline constexpr const char* kBody=R"VOL(
+struct MediumField {float4 optical;float scatter;};
 #if !defined(FUNCTIONAL_VOLUME)
 uint indexOf(int3 p,int n){return uint((p.z*n+p.y)*n+p.x);}
 float2 at(int3 p,int n FIELD_ARG){
@@ -23,7 +24,7 @@ float4 gasAt(float3 p,float4 domain,int n FIELD_ARG){
 }
 #endif
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
-float4 functionalAt(float3 p,float3 maskPos FIELD_ARG);
+MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG);
 #endif
 #ifdef HYBRID_VOLUME
 float3 velocityCell(int3 p,int n FIELD_ARG){
@@ -42,14 +43,14 @@ float3 gasVelocityAt(float3 p,float4 domain,int n FIELD_ARG){
     return mix(mix(a,c,f.y),mix(d,e,f.y),f.z);
 }
 float flameDetailFactor(float3 p);
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
+MediumField fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     float4 gd=PART_DATA[2],weights=PART_DATA[3],controls=PART_DATA[4],fire=PART_DATA[5];
     float4 gas=gasAt(p,gd,int(weights.x) FIELD_PASS);
     // Analytic emission can be restricted to the currently hot simulated gas.
     // The grid remains the source of authority; no writeback into the solver.
     float gate=mix(1.0f,smoothstep(0.0f,max(0.001f,controls.w),max(0.0f,gas.y-controls.z)),controls.y);
     float4 flow=PART_DATA[6];
-    float4 fn=float4(0.0f);
+    MediumField fn;fn.optical=float4(0.0f);fn.scatter=0.0f;
     if(PART_DATA[0].x>0.0f&&gate>0.0f&&(weights.w>0.0f||controls.x>0.0f)){
         float3 offset=float3(0.0f);
         if(flow.x>0.0f&&flow.y>0.0f){
@@ -61,13 +62,16 @@ float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     }
     float heat=max(0.0f,gas.y-controls.z)*fire.w;
     heat=heat>0.0f&&weights.z>0.0f?heat*flameDetailFactor(p):0.0f;
-    return float4(gas.x*weights.y+fn.x*weights.w*gate,
-                  fire.xyz*(heat*weights.z)+fn.yzw*(controls.x*gate));
+    MediumField result;
+    result.optical=float4(gas.x*weights.y+fn.optical.x*weights.w*gate,
+                  fire.xyz*(heat*weights.z)+fn.optical.yzw*(controls.x*gate));
+    result.scatter=gas.x*weights.y+fn.scatter*weights.w*gate;
+    return result;
 }
 #elif defined(FUNCTIONAL_VOLUME)
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return functionalAt(p,p FIELD_PASS);}
+MediumField fieldAt(float3 p,float4 domain,int n FIELD_ARG){return functionalAt(p,p FIELD_PASS);}
 #else
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return gasAt(p,domain,n FIELD_PASS);}
+MediumField fieldAt(float3 p,float4 domain,int n FIELD_ARG){MediumField r;r.optical=gasAt(p,domain,n FIELD_PASS);r.scatter=r.optical.x;return r;}
 #endif
 float3 volumeUpper(float4 domain,int n FIELD_ARG){
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
@@ -125,7 +129,7 @@ float shadow(float3 p,float3 dir,float reach,float4 domain,int n,uint steps,floa
     float ds=(hit.y-hit.x)/float(steps),tau=0.0f;
     for(uint i=0u;i<steps;++i){
         float3 samplePos=p+dir*(hit.x+(float(i)+0.5f)*ds);
-        float density=fieldAt(samplePos,domain,n FIELD_PASS).x;
+        float density=fieldAt(samplePos,domain,n FIELD_PASS).optical.x;
         if(density>0.0f)tau+=density*smokeDetailFactor(samplePos-detailOffset,detail)*extinction*ds;
         if(tau>12.0f)break;
     }
@@ -148,10 +152,10 @@ float receiverVisibility(float3 p,float3 dir,float reach,float4 domain,int n,uin
         // Four symmetric taps approximate a growing light footprint.
         float radius=domain.w*0.35f+t*0.045f;
         float3 q=p+dir*t;
-        float density=0.25f*(fieldAt(q+side*radius,domain,n FIELD_PASS).x+
-                             fieldAt(q-side*radius,domain,n FIELD_PASS).x+
-                             fieldAt(q+up*radius,domain,n FIELD_PASS).x+
-                             fieldAt(q-up*radius,domain,n FIELD_PASS).x);
+        float density=0.25f*(fieldAt(q+side*radius,domain,n FIELD_PASS).optical.x+
+                             fieldAt(q-side*radius,domain,n FIELD_PASS).optical.x+
+                             fieldAt(q+up*radius,domain,n FIELD_PASS).optical.x+
+                             fieldAt(q-up*radius,domain,n FIELD_PASS).optical.x);
         if(density>0.0f)tau+=density*extinction*ds*smokeDetailFactor(q-offset,detail*0.25f);
         if(tau>10.0f)break;
     }
@@ -192,7 +196,8 @@ KERNEL_BEGIN
     float3 radiance=float3(0.0f);
     for(uint i=0u;i<steps&&trans>0.0001f;++i){
         float3 p=eye+dir*(hit.x+(float(i)+0.5f+jitter)*ds);
-        float4 field=fieldAt(p,u.domain,n FIELD_PASS);
+        MediumField medium=fieldAt(p,u.domain,n FIELD_PASS);
+        float4 field=medium.optical;
         float sigma=max(0.0f,field.x)*u.smoke.w*smokeDetailFactor(p-u.detailOffset.xyz,u.limits.z);
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
         float3 emitted=field.yzw;
@@ -203,6 +208,7 @@ KERNEL_BEGIN
         if(sigma<=0.0f&&heat<=0.0f)continue;
 #endif
         float tr=exp(-sigma*ds),opacity=1.0f-tr;
+        float scatterRatio=field.x>0.0f?clamp(medium.scatter/field.x,0.0f,1.0f):0.0f;
         float integral=sigma>1e-5f?opacity/sigma:ds;
         float3 incident=float3(u.controls.y);
         if(sigma>0.0f&&u.sun.w>0.0f){
@@ -218,7 +224,7 @@ KERNEL_BEGIN
             incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*volumeLightVisibility(atten,u.camera.w));
         }
         float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*ds;
-        radiance+=trans*(u.smoke.xyz*incident*opacity+emitted*integral+float3(8.0f,1.4f,0.15f)*ember);
+        radiance+=trans*(u.smoke.xyz*incident*(opacity*scatterRatio)+emitted*integral+float3(8.0f,1.4f,0.15f)*ember);
         trans*=tr;
     }
     WRITE_COLOR(id,float4(clamp(background.rgb*trans+radiance,float3(0.0f),float3(65504.0f)),background.a));
