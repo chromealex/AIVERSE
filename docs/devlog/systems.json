@@ -3421,9 +3421,10 @@
           "id": "studio-linked-asset-mcp",
           "title": "MCP для ассетов и восстановления",
           "titleEn": "Linked asset and recovery MCP",
-          "text": "Через MCP можно проверить зависимости, переместить ресурс в корзину и восстановить его. Отмену и повтор удаления нужно подтвердить. Панель истории проверена. Измеряем время отклика на больших проектах.",
-          "textEn": "MCP can inspect dependencies, move an asset to trash and restore it. Undo and redo require confirmation. The history panel has been checked. Response times on large projects are being measured.",
-          "status": "in-progress"
+          "text": "Через MCP можно проверить зависимости, переместить ресурс в корзину и восстановить его. Удаление, его отмена и повтор требуют подтверждения. В проекте из 4 096 файлов и 32 папок на Mac медиана времени чтения истории составила 13,5 мс.",
+          "textEn": "MCP can inspect dependencies, move assets to trash and restore them. Deletion, undo and redo require confirmation. In a Mac test with 4,096 files and 32 folders, the median history read took 13.5 ms.",
+          "status": "done",
+          "date": "2026-12-04"
         },
         {
           "id": "studio-recovery-storage-quota",

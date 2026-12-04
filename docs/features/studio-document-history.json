@@ -53,7 +53,9 @@
     "tests/libraries/CMakeLists.txt",
     "tools/studio/audit_branch_overlap.py",
     "tools/studio/verify_headless.sh",
-    "tools/studio/verify_mac.sh"
+    "tools/studio/verify_mac.sh",
+    "docs/studio-model-folder-history.md",
+    "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md"
   ],
   "traits": {
     "editable": true,
@@ -109,24 +111,28 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Linked tools are registered. The refreshed branch still needs authenticated owner-history readback.",
+      "status": "pass",
+      "note": "Authenticated owner calls check expected versions and explicit confirmation for delete, undo, redo and reviewed restore.",
       "evidence": [
-        "docs/handoff/studio-html5/s6i3-linked-owner-history-2026-11-24.md"
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "The prior native session suite covers history navigation and persistence. Refresh acceptance and the history panel capture are pending.",
+      "status": "pass",
+      "note": "Native Mac history panel inspected at wide and narrow widths on the unchanged UI in the base revision. Four Release tests rerun after index changes.",
       "evidence": [
-        "docs/agent-handoffs/world-processes-pr124-current-main-2026-11-25.md"
+        "docs/agent-handoffs/studio-model-folder-panel-2026-12-04.md",
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify the linked history rows and controls on the refreshed native Studio.",
+      "status": "pass",
+      "note": "History panel reviewed before and after stepping. Asset metadata edits verified through linked dispatch.",
       "evidence": [
-        "docs/handoff/studio-html5/s6i3-linked-owner-history-2026-11-24.md"
+        "docs/devlog/media/2026-12-04-studio-model-folder/history-2.png",
+        "docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "persistence": {
@@ -143,17 +149,17 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Measure linked history reads and successful transfer and recovery operations on a large indexed project.",
+      "status": "pass",
+      "note": "31 linked history reads on Mac with 4096 files in 32 directories had a median of 13.50 ms in one run. No throughput guarantee.",
       "evidence": [
-        "apps/studio-native/tests/StudioOwnerHistoryTests.cpp"
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "The native session ran on the previous Mac candidate. Other desktop backends are not verified here.",
+      "status": "pass",
+      "note": "Release macOS Studio session, catalog, transfer and owner tests passed. Windows and Linux Studio have not been verified on this revision.",
       "evidence": [
-        "docs/agent-handoffs/world-processes-pr124-current-main-2026-11-25.md"
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md"
       ]
     },
     "dependencies": {
@@ -178,17 +184,19 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Record the dedicated owner, session, catalog and transfer tests on the refreshed checkout.",
+      "status": "pass",
+      "note": "Release catalog trigger, path exchange, session, transfer, owner and large library checks passed.",
       "evidence": [
-        "docs/agent-handoffs/world-processes-pr124-current-main-2026-11-25.md"
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The original owner handoff records its integration and recovery semantics.",
+      "note": "Catalog delta and linked history checks recorded separately from the original history work.",
       "evidence": [
-        "docs/handoff/studio-html5/s6i3-linked-owner-history-2026-11-24.md"
+        "docs/agent-handoffs/studio-linked-history-index-2026-12-04.md",
+        "docs/agent-handoffs/studio-linked-history-scale-2026-12-04.md"
       ]
     },
     "documentation": {
@@ -199,10 +207,11 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Editor screenshots are required for the visible history controls.",
+      "status": "pass",
+      "note": "Existing native Mac screenshots show the unchanged history panel on both sides of an asset operation.",
       "evidence": [
-        "docs/handoff/studio-html5/s6i3-linked-owner-history-2026-11-24.md"
+        "docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
+        "docs/devlog/entries/2026-12-04-studio-model-folder.json"
       ]
     }
   },
