@@ -37,6 +37,10 @@ public:
         std::function<markup::OpaqueMetadataReadback::Ptr()> takeOpaqueContext{};
         std::function<bool()> canRefreshPresentation{}, presentationFault{};
         std::function<bool()> resumeAllowed{};
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        std::function<std::unique_ptr<livepatch::Adapter>()> materialAdapter{};
+        std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
+#endif
     };
     void bind(Authority a) { authority_=std::move(a); }
     // Optional real renderer evidence, delivered on the UI/render owner.
@@ -102,6 +106,9 @@ public:
     // Called inside the platform frame but before any render pass.
     bool frame(gfx::Device& dev, double dt) {
         if (!gate_.blocksGameplayInput()) {
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+            bridge_.update({},{}); // drain terminal receipt retries after resume
+#endif
             if ((texture_.valid()||previewTexture_.valid()) && cleanupPending_) {
                 cleanupPending_=false;
                 if (dev.waitForResourceIdle()) {
@@ -159,6 +166,8 @@ public:
         if(refreshRequested_)return false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.update(key_,authority_.tick());
+        processPatchAction();
+        if(refreshRequested_)return false;
 #endif
         pollRefresh(dev);
         if(opaqueReadback_&&opaqueReadback_->ready()) {
@@ -207,6 +216,7 @@ public:
      void shutdown(gfx::Device& dev) {
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
+        patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
         bridge_.disconnect();pairingCode_.fill(0);
 #endif
         if (dev.waitIdle()) {
@@ -284,6 +294,18 @@ private:
     }
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
+            status_="Resolve the LivePatch preview before resuming.";
+            return;
+        }
+        if(patchSessionOpen_) {
+            if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok) {
+                status_="LivePatch scope changed; recovery required.";return;
+            }
+            patchSessionOpen_=false;patchUsed_=false;
+        }
+#endif
         if((authority_.presentationFault&&authority_.presentationFault()) ||
            (authority_.resumeAllowed&&!authority_.resumeAllowed())) {
             status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
@@ -310,6 +332,68 @@ private:
         bridge_.forgetFrame();
 #endif
     }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    enum class PatchAction {None,Preview,Accept,Rollback,Reject};
+    livepatch::Barrier patchBarrier() const {
+        return {bridge_.scope(epoch_),tick_.value_or(0),
+            authority_.controllable&&authority_.controllable(),
+            authority_.paused&&authority_.paused(),
+            key_.valid()&&tick_&&authority_.tick()==tick_&&
+                gate_.canDraw(epoch_,true)&&authority_.canRefreshPresentation&&
+                authority_.canRefreshPresentation()};
+    }
+    void processPatchAction() {
+        using R=livepatch::Result;
+        const auto action=std::exchange(patchAction_,PatchAction::None);
+        if(action==PatchAction::None)return;
+        // Only this pre-render owner hook can mutate the appearance.
+        const auto barrier=patchBarrier();
+        if(action==PatchAction::Preview) {
+            if(patchUsed_||!bridge_.proposalReady()||bridge_.proposalId()!=patchActionId_||
+               !authority_.materialAdapter||!barrier.ownerSafePoint){
+                status_="Preview refused: current paused owner unavailable.";return;
+            }
+            auto adapter=authority_.materialAdapter();
+            if(!adapter){status_="Material owner busy.";return;}
+            if(!patchSessionOpen_) {
+                if(patchSession_.open(barrier)!=R::Ok){status_="LivePatch scope refused.";return;}
+                patchSessionOpen_=true;
+            }
+            const auto stage=bridge_.stageProposal(patchSession_,barrier,*adapter);
+            if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale material revision).";return;}
+            const auto r=patchSession_.preview(barrier,patchActionId_);
+            if(r==R::Ok){
+                patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
+                refreshRequested_=true;status_="Material preview published; capturing paused frame.";
+            } else if(r==R::PublishFailed) {
+                bridge_.finishProposal(patchActionId_,"failed");patchUsed_=true;
+                status_="Material publication refused; original retained.";
+            } else status_="LivePatch publication unresolved; resume blocked.";
+            return;
+        }
+        if(action==PatchAction::Reject) {
+            if(patchSession_.phase()==livepatch::Phase::Idle&&bridge_.proposalId()==patchActionId_) {
+                bridge_.finishProposal(patchActionId_,"rejected");status_="Proposal rejected.";
+            }
+            return;
+        }
+        if(!patchSession_.staged()||patchSession_.staged()->patchId!=patchActionId_)return;
+        if(action==PatchAction::Accept) {
+            if(!patchPreviewCaptured_||refreshShot_||refreshRequested_) {
+                status_="Wait for a verified corrected frame before accepting.";return;
+            }
+            if(patchSession_.accept(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"accepted");status_="Material accepted in running build.";
+            } else status_="Accept refused; preview retained.";
+        } else if(action==PatchAction::Rollback) {
+            if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"rolled_back");
+                patchPreviewCaptured_=false;showPreview_=false;
+                refreshRequested_=true;status_="Original material restored; refreshing frame.";
+            } else status_="Rollback refused; resume blocked.";
+        }
+    }
+#endif
     void pollRefresh(gfx::Device& dev) {
         if(!refreshShot_)return;
         markup::FrameKey ready;std::vector<std::uint8_t> pixels;bool done=false;
@@ -340,6 +424,9 @@ private:
         if(!next.valid()) {status_="Refresh texture failed; original retained.";return;}
         if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
         previewTexture_=next;previewKey_=ready;showPreview_=true;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(patchSession_.phase()==livepatch::Phase::Preview)patchPreviewCaptured_=true;
+#endif
         status_="Refreshed presentation at unchanged simulation tick.";
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
@@ -354,6 +441,12 @@ private:
                 *text+=*report;
             }
         }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(text&&authority_.materialContext) {
+            *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
+            *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
+        }
+#endif
         return text;
     }
     bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
@@ -482,7 +575,7 @@ private:
                     else status_="Enter the 32-character pairing code from your agent.";
                 }
             } else {
-                if(ImGui::Button("Send to Agent")&&!bridge_.busy()) {
+                if(ImGui::Button("Send to Agent")&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()) {
                     // This is the explicit user consent to upload both images
                     // and the technical task; no automatic upload on drawing.
                     auto a=session_.snapshot(key_);
@@ -494,14 +587,34 @@ private:
                     } else status_="Feedback encoding failed.";
                 }
                 ImGui::SameLine();
-                if(ImGui::Button("Disconnect")&&!bridge_.busy())bridge_.disconnect();
+                if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
                 ImGui::Text("Queued proposals for last feedback: %zu",bridge_.queued());
-                if(bridge_.queued()&&!bridge_.busy()&&ImGui::Button("Download proposal"))
+                if(bridge_.queued()&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()&&ImGui::Button("Download proposal"))
                     bridge_.fetchProposal(key_,authority_.tick());
-                if(bridge_.proposalReady()) {
-                    ImGui::TextWrapped("Quarantined proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Not applied. Waiting for verified LivePatch adapter.");
+                if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
+                    ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
+                    ImGui::TextUnformatted("Shared material appearance; preview before accepting.");
+                    if(ImGui::Button("Preview patch")) {
+                        patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+                    }
+                    ImGui::SameLine();if(ImGui::Button("Reject")) {
+                        patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();
+                    }
                 }
+                if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
+                    if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
+                        patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Rollback patch")) {
+                        patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
+                    ImGui::TextUnformatted("Recovery required; resume blocked.");
+                if(patchUsed_&&patchSession_.resumeAllowed())
+                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
+                if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
             }
             ImGui::TextWrapped("%s",bridge_.status().c_str());
         }
@@ -539,6 +652,10 @@ private:
     Authority authority_;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
+    livepatch::Session patchSession_;
+    bool patchSessionOpen_=false,patchUsed_=false,patchPreviewCaptured_=false;
+    PatchAction patchAction_=PatchAction::None;
+    std::string patchActionId_;
     std::array<char,33> pairingCode_{};
 #endif
     markup::PauseGate gate_;
