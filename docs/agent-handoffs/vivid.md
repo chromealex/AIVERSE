@@ -6277,3 +6277,87 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/hair_geometry.py
 - tools/vivid-dna-import/hair_geometry.py
+
+## 2026-12-04 · VIVID static curl and lock comparison
+
+Base 9ee101d66 includes origin/main 66e9ad6f9. Tested implementation 5a4ebe58a4f0c28d60bf32474e2ef26126a9b6bf.
+See docs/evidence/vivid-locks-mac.json, docs/evidence/vivid-locks-mac.log.txt and docs/evidence/vivid-locks-host.txt.
+
+| Area | Evidence | Limitation |
+| --- | --- | --- |
+| Geometry | locks.aCpGGC uses local tangent planes for crown curls, separate inner and outer coverage, and narrower locks. Hairline and lock checks on both archives include all fourteen curl identities. | The mesh still consists of strips. The angle metric describes the centre path only. |
+| Studio | Pilot vmx8w29me and vmx8w3uj1 exposed sparse layers at the sides and crown. Final vmx8w5cuk and vmx8w6f77 at 0/45/90 and 0/-16/30 in two lights. Local static-hair-study/Locks.html and references/metahuman/VIVID-MetaHuman-Locks.html checked at 36 settings each. | Ada uses the local importer. Original Epic images remain the visual reference. No new animation work. |
+| Review | The sharp curl over Ama’s forehead is gone. Density recovered at Iris’s shoulder and Luca’s crown compared with the pilot. | Stiff long ends, dark temple band, artificial eye highlights and hard lower lid contact remain. |
+| Regression | 336 web, 51 CTest plus focused facial GPU test, 58 Python, 32 linked shader variants. | No mobile, main gate or parity claim. |
+
+Continue with static eye highlights and lid contact, then scalp integration. Hold facial animation until static parity.
+
+Paths
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-locks-host.txt
+- docs/evidence/vivid-locks-mac.json
+- docs/evidence/vivid-locks-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/hair_geometry.py
+- tools/vivid-dna-import/hair_geometry.py
