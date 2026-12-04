@@ -1,0 +1,5 @@
+key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+strata_cooked: OK
+EGL-built
+Adreno (TM) 610: 4 exact RGBA8 comparisons, vertex strides 60 and 12

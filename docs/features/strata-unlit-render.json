@@ -159,8 +159,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Unchanged indexed draws and lossless channel checks are required for this stage.",
+      "status": "pass",
+      "note": "Cook key, vertex offsets and skin/morph exclusions passed. Adreno 610 GLDevice verified actual strides and four exact pixel comparisons. See eight full-model flights and remaining frame outliers.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
@@ -179,7 +179,9 @@
         "docs/evidence/strata-glb-integrated-20261204.json",
         "docs/agent-handoffs/strata-glb-validation-2026-12-04.md",
         "docs/evidence/roadmap-metal-combined-20261204.json",
-        "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md"
+        "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md",
+        "docs/evidence/strata-planes-20261204.json",
+        "docs/evidence/strata-planes-device-20261204.json"
       ]
     },
     "handoff": {
@@ -195,7 +197,9 @@
         "docs/agent-handoffs/strata-glb-validation-2026-12-04.md",
         "docs/agent-handoffs/strata-glb-memory-2026-12-04.md",
         "docs/agent-handoffs/strata-single-draw-2026-12-04.md",
-        "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md"
+        "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md",
+        "docs/evidence/strata-planes-20261204.json",
+        "docs/evidence/strata-planes-device-20261204.json"
       ]
     },
     "documentation": {
@@ -221,5 +225,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/strata-planes-20261204.json"
+  ]
 }
