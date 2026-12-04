@@ -102,5 +102,6 @@ def attach_world(scene, terrain, pathing):
     scene['terrain'] = dict(scene['terrain'], rows=rows)
     if boxes:
         scene['nereidWater'] = {'surfaces': boxes}
+        scene['terrainWaterSource'] = 'nereidWater'
     scene['warcraft3']['nativeWorld'] = dict(waterSurfaces=len(boxes), pathing=flags is not None)
     scene['warcraft3']['requires'] = [] if flags is not None else ['WPM missing, using terrain only']

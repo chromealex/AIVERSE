@@ -28,6 +28,19 @@
 
 namespace aiverse::game {
 
+// Explicit flat-map presentation. Grid flags continue to own traversal.
+// Exclude unrelated map components and any editor-only water previews.
+inline std::optional<Json> authoredTerrainWater(const Json& map) {
+    if (map.getStr("terrainWaterSource") != "nereidWater" || map["world"].isObject())
+        return std::nullopt;
+    if (!map["nereidWater"]["surfaces"].isArray())
+        throw JsonError("terrainWaterSource requires nereidWater.surfaces");
+    Json root = Json::object();
+    root.set("nereidWater", map["nereidWater"]);
+    (void)world::parseNereidWaterManifest(root);
+    return root;
+}
+
 struct LegacyWaterLayout {
     struct Body {
         std::vector<int> cells;  // sorted row-major cells the legacy mesh covers (incl. grown shore)

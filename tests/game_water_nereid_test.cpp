@@ -12,6 +12,22 @@ static void check(bool v,const std::string& why){if(!v)throw std::runtime_error(
 static world::NereidManifest parse(const Json& j){return world::parseNereidWaterManifest(j);}
 
 int main() {
+    {
+        Json map=Json::parse(R"({"terrain":{"rows":["####"]},"nereidWater":{"surfaces":[
+          {"id":1,"kind":"lake","shape":"box","center":[3,0,2],"halfExtents":[3,2],
+           "surfaceY":1.25,"bottomY":-0.5}]}})");
+        check(!game::authoredTerrainWater(map),"old preview blocks must not replace cell water");
+        map.set("terrainWaterSource",Json::string("nereidWater"));
+        const auto selected=game::authoredTerrainWater(map);
+        check(selected && !selected->has("terrain"),"publish only the water manifest");
+        const auto parsed=parse(*selected);
+        check(parsed.surfaces.size()==1 && parsed.surfaces[0].body.surfaceY==Fixed::fromRatio(5,4),
+              "authored water over impassable terrain keeps its exact level");
+        map.set("nereidWater",Json::object());
+        bool rejected=false;
+        try { (void)game::authoredTerrainWater(map); } catch(const JsonError&) { rejected=true; }
+        check(rejected,"missing surfaces must not publish a previous map's water");
+    }
     const render::float4 tint{0.22f,0.45f,0.62f,0.78f};
     auto flat=[](float h){return [h](float,float){return h;};};
     // 1. Sheet: one box over map + apron at the sheet height.

@@ -218,6 +218,8 @@ void TerrainRenderer::shutdown(gfx::Device& dev) {
     retiredMeshes_.retireBuffer(dev,water_.ib);
     water_={};
     nereidWater_.reset();
+    authoredWater_.reset();
+    authoredWaterHash_=0;
     if(!retiredMeshes_.completeForShutdown(dev))
         throw std::runtime_error("TerrainRenderer: pending GPU mesh retirement could not reach idle");
     for (auto t : {cellTex_, dynTex_, splatTex_, visionTex_, detailNrmTex_, detailSplatTex_, white_, flatN_, gray_, heightField_.tex}) if (t.valid()) dev.destroyTexture(t);
@@ -422,6 +424,8 @@ std::shared_ptr<TerrainRenderer::PreparedMap> TerrainRenderer::prepareMap(
     staged.gpuDeviceLease_=gpuDeviceLease_;
     staged.rules_=rules_;
     staged.look_=look_;
+    staged.authoredWater_=authoredWater_;
+    staged.authoredWaterHash_=authoredWaterHash_;
     staged.mapSurfaceEnabled_=mapSurfaceEnabled_;
     staged.materialLayer_=materialLayer_;
     staged.hasFileDetail_=hasFileDetail_;
@@ -568,6 +572,7 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
     Hasher gh;
     gh.add(uint64_t(g.w)); gh.add(uint64_t(g.h)); gh.add(uint64_t(heightfield_)); gh.add(uint64_t(detail ? 99 : lodLevels_));
     uint32_t lhBits; std::memcpy(&lhBits, &lh_, 4); gh.add(lhBits);
+    if (authoredWater_) gh.add(authoredWaterHash_);
     bool all = gh.h != globalHash_ || !built_;
     // Detail rebuilds are staged as one visual publication. The old CPU
     // surface, normal/splat images, coarse LOD meshes and water remain live
@@ -615,6 +620,8 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
         try {
             staged.rules_=rules_;
             staged.look_=look_;
+            staged.authoredWater_=authoredWater_;
+            staged.authoredWaterHash_=authoredWaterHash_;
             staged.lh_=lh_;
             staged.heightfield_=heightfield_;
             staged.lodLevels_=lodLevels_;
@@ -744,6 +751,8 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
         try {
             staged.rules_=rules_;
             staged.look_=look_;
+            staged.authoredWater_=authoredWater_;
+            staged.authoredWaterHash_=authoredWaterHash_;
             staged.materialLayer_=materialLayer_;
             staged.lh_=lh_;
             staged.heightfield_=heightfield_;
@@ -1234,12 +1243,29 @@ LegacyWaterLayout TerrainRenderer::legacyWaterLayout(const MapGrid& g, bool flat
         [&](int x, int z) { return terrain::gridCorner(g, lh_, x, z, flatDig); });
 }
 
+void TerrainRenderer::setMapWater(const Json& map) {
+    std::shared_ptr<const Json> next;
+    Hasher hash;
+    try {
+        if (auto root=authoredTerrainWater(map)) {
+            for (unsigned char byte:root->dump()) hash.add(byte);
+            next=std::make_shared<const Json>(std::move(*root));
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr,"[water] Invalid authored surfaces, using cell layout: %s\n",e.what());
+    }
+    if (!next && !authoredWater_) return;
+    authoredWater_=std::move(next);
+    authoredWaterHash_=authoredWater_?hash.h:0;
+    ++publicationRevision_;
+}
+
 TerrainLook::WaterRenderer TerrainRenderer::waterRenderer() const {
     if (const char* forced = std::getenv("AIVERSE_WATER_RENDERER")) {
         if (std::strcmp(forced, "nereid") == 0) return TerrainLook::WaterRenderer::Nereid;
         if (std::strcmp(forced, "legacy") == 0) return TerrainLook::WaterRenderer::Legacy;
     }
-    return look_.waterRenderer;
+    return authoredWater_ ? TerrainLook::WaterRenderer::Nereid : look_.waterRenderer;
 }
 
 float TerrainRenderer::waterGroundAt(const MapGrid& g, float x, float z) const {
@@ -1261,6 +1287,12 @@ void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDi
         hasWater_=has;
         waterSheet_=sheet;
     };
+    if (authoredWater_ && waterRenderer()==TerrainLook::WaterRenderer::Nereid) {
+        nereidWater_=authoredWater_;
+        nereidWaterStatus_.clear();
+        publish({},false,false);
+        return;
+    }
     const LegacyWaterLayout layout = legacyWaterLayout(g, flatDig);
     const bool nextWaterSheet = layout.sheet;
     nereidWater_.reset();

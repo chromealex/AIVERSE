@@ -90,3 +90,5 @@ repeated (`migration-postmerge/`).
 - Secondary LENS cameras (`drawPreparedTerrainFog`) do not draw the converted water yet.
 - Underwater PRISMA for RTS cameras is not wired (RTS cameras stay above water).
 - The legacy path stays the default; remove it only after external projects are verified.
+
+Flat maps can select `"terrainWaterSource": "nereidWater"` to render their saved `nereidWater.surfaces` instead of inferring heights from cells. The game keeps the same traversal flags. Maps without the selector retain their original renderer. Invalid surfaces fall back to the cell layout.

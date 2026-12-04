@@ -3,6 +3,12 @@
   "id": "warcraft3-world",
   "owner": "Warcraft III import",
   "changed_paths": [
+    "engine/view/game/GameTerrain.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameWaterNereid.h",
+    "tests/game_water_nereid_test.cpp",
+    "docs/nereid/legacy-water-migration.md",
     "tests/tools/test_warcraft3_native_world.py",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",

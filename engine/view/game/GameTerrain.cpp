@@ -57,6 +57,7 @@ void GameView::setTerrainDetail(const Json& map) {
     discardPendingSurfaceLease();
     ++terrainGeneration_; // includes surface policy/texture changes before rebuilding geometry
     setRoadMap(map);
+    terrain_.setMapWater(map);
     terrain::DetailSurface d;
     std::vector<uint8_t> splat;
     std::string err;

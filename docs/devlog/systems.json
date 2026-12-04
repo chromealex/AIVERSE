@@ -3620,8 +3620,8 @@
           "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
-          "text": "Перенести поведение объектов и подключить данные карты к системам воды, растительности и навигации движка.",
-          "textEn": "Port object behaviour and connect map data to the engine’s water, vegetation and navigation systems."
+          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре.",
+          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game."
         }
       ],
       "includes": [

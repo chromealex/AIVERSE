@@ -254,3 +254,5 @@ python3 -m unittest discover -s tests/tools -p 'test_warcraft3*.py' -v
 
 With CMake tests configured, the same suite is registered as
 `warcraft3_importer_python` under the `TOOLS;IMPORT` labels.
+
+The game uses the saved NEREID surfaces for water height, including over impassable cells. Terrain rows still control movement.

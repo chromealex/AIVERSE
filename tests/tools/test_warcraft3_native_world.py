@@ -26,6 +26,7 @@ class NativeWorld(unittest.TestCase):
         attach_world(scene, terrain, path)
         self.assertEqual(scene['terrain']['rows'], ['======', '======', '=====~', '=,===='])
         self.assertEqual(scene['terrain']['seed'], 123)
+        self.assertEqual(scene['terrainWaterSource'], 'nereidWater')
         box, = scene['nereidWater']['surfaces']
         self.assertEqual(box['center'], [3, 0, 2])
         self.assertEqual(box['halfExtents'], [3, 2])
