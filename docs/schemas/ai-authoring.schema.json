@@ -606,6 +606,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "creativity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
