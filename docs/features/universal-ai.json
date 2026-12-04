@@ -5,15 +5,19 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/AiGraphOps.h",
+    "apps/editor/core/GraphOps.h",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/package.json",
     "apps/studio-web/src/graphs/aiGraphProjection.ts",
+    "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/src/panels/AiGraphPanel.tsx",
+    "apps/studio-web/src/panels/AiRuntimeSettings.tsx",
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/tests/aiGraphProjection.test.mjs",
+    "apps/studio-web/tests/aiRuntimeSettings.test.mjs",
     "docs/agent-handoffs/universal-ai-stage1-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
@@ -21,6 +25,7 @@
     "docs/agent-handoffs/universal-ai-stage5-20261204.md",
     "docs/agent-handoffs/universal-ai-stage6-20261204.md",
     "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -29,8 +34,10 @@
     "docs/evidence/universal-ai-stage5-schema-20261204.md",
     "docs/evidence/universal-ai-stage6-policy-20261204.md",
     "docs/evidence/universal-ai-stage7-graph-20261204.md",
+    "docs/evidence/universal-ai-stage7b-settings-20261204.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
+    "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
     "docs/schemas/ai-authoring.schema.json",
     "examples/libraries/behavior/README.md",
     "examples/libraries/behavior/dataset.json",
@@ -38,10 +45,12 @@
     "examples/libraries/behavior/environment.json",
     "examples/libraries/behavior/model.json",
     "examples/libraries/behavior/planning.json",
+    "examples/libraries/behavior/shared-planning.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/BehaviorAdaptive.h",
     "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
     "libraries/include/aiverselib/BehaviorAdmission.h",
+    "libraries/include/aiverselib/BehaviorAuthoredEcs.h",
     "libraries/include/aiverselib/BehaviorBlackboardEcs.h",
     "libraries/include/aiverselib/BehaviorBudgetEcs.h",
     "libraries/include/aiverselib/BehaviorCapture.h",
@@ -76,6 +85,7 @@
     "tests/libraries/behavior_planning_tests.cpp",
     "tests/libraries/behavior_runtime_tests.cpp",
     "tests/tools/behavior_schema_test.py",
+    "tests/vfx_graph_ops_test.cpp",
     "tools/ai/behavior_main.cpp",
     "tools/mcp/audit_registry.py"
   ],
@@ -88,7 +98,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared AI runtime and stage 7a native graph operations/Studio panel source added. Real host integration, settings, saved graph history, generic graph facade and full acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, Studio/MCP authoring, optional runtime settings and native authored setup source added. Saved graph history, real host binding, richer visual editing/live diagnostics and full acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -103,17 +113,17 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing behavior skill updated; full catalog generator/check NOT RUN.",
+      "note": "Behavior 0.9.0 catalog and skill metadata updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Five dedicated AI graph tools registered; built-server stdio and registry audit NOT RUN.",
+      "note": "Dedicated AI operations and sixth domain in common graph facade registered; built-server stdio and registry audit NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "AI Graph panel, shared GraphCanvas and draft edits implemented; full typecheck/build/WebView and saved-asset history NOT RUN/incomplete.",
+      "note": "AI Graph panel, shared GraphCanvas, draft edits and runtime settings implemented. Full Studio/WebView NOT RUN; saved asset history incomplete.",
       "evidence": []
     },
     "inspector": {
@@ -128,7 +138,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Versioned graph reader/writer, Studio projection and guarded MCP authoring source added; five isolated adapter tests and strict typecheck PASS; native graph validation and full editor acceptance NOT RUN.",
+      "note": "Versioned graph reader/writer, AI graph facade, guarded MCP save and Studio settings source added. Isolated adapter tests passed; native and live graph acceptance NOT RUN.",
       "evidence": []
     },
     "performance": {
@@ -153,12 +163,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Prior authored data fixtures and native setup example; all-channel fixture source added, native/CLI demonstration NOT RUN.",
+      "note": "Authored shared-planning fixture and native setup example added; actual native all-channel fixture NOT RUN.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 7a exact-blob strict TypeScript and five Node adapter tests PASS. Full Studio, C++, MCP, native ECS and Mac gates NOT RUN.",
+      "note": "Stage 7b exact-blob strict TypeScript and four Node settings tests PASS. Expanded C++/schema/native, full Studio/MCP and Mac gates NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -166,12 +176,13 @@
         "docs/evidence/universal-ai-stage4-policy-20261204.md",
         "docs/evidence/universal-ai-stage5-schema-20261204.md",
         "docs/evidence/universal-ai-stage6-policy-20261204.md",
-        "docs/evidence/universal-ai-stage7-graph-20261204.md"
+        "docs/evidence/universal-ai-stage7-graph-20261204.md",
+        "docs/evidence/universal-ai-stage7b-settings-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 7a handoffs record exact commits, evidence and limitations.",
+      "note": "Stages 1 through 7b handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -179,14 +190,15 @@
         "docs/agent-handoffs/universal-ai-stage4-20261204.md",
         "docs/agent-handoffs/universal-ai-stage5-20261204.md",
         "docs/agent-handoffs/universal-ai-stage6-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage7a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage7b-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 7a docs updated; full block documentation incomplete.",
+      "note": "Stages 1 through 7b docs updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
         "docs/ecs-mechanic-composition.md"
       ]
     },
