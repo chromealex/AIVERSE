@@ -6808,3 +6808,13 @@ endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND NOT EMSCRIPTEN)
     include(tests/caverns/IntegrationTests.cmake)
 endif()
+
+# MARKUP portable model, clipboard, and opaque readback decoding contracts.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_session_tests tests/markup/markup_session.cpp)
+    target_include_directories(aiverse_markup_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_session_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_markup_session_tests PRIVATE Threads::Threads)
+    add_test(NAME markup_session COMMAND aiverse_markup_session_tests)
+    set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
+endif()
