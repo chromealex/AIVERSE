@@ -4,6 +4,7 @@
 // in memory. Used by adapters to remote backends (a game's native code). Not for simulation code.
 #pragma once
 #include <cstdint>
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <utility>
@@ -17,6 +18,10 @@ struct HttpCall {
     std::vector<std::pair<std::string, std::string>> headers;
     std::string body;
     uint32_t timeoutMs = 30000;
+    // Opt-in constrained request; currently implemented by Android only.
+    // Other backends must not be used by callers needing these guarantees.
+    bool forbidRedirects = false;
+    std::size_t maxReplyBytes = 0; // 0 preserves existing unconstrained API
 };
 struct HttpReply {
     int status = 0;                                             // 0 = no HTTP response
