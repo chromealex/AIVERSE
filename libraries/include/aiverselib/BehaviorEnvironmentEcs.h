@@ -77,6 +77,7 @@ void addAiEnvironmentSystem(Simulation& sim,std::string name,Provider provider) 
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Environment)) continue;
             AiEnvironmentResultComponent out{current.tick()};
             const auto* in=read.tryGetConst<AiEnvironmentQueryComponent>(e);
             if (in && in->definition &&
@@ -108,6 +109,7 @@ void addAiInfluenceSystem(Simulation& sim,std::string name,Provider provider) {
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Influence)) continue;
             AiInfluenceResultComponent out{current.tick()};
             const auto* in=read.tryGetConst<AiInfluenceQueryComponent>(e);
             if (in && in->definition && in->cell && in->budget && in->budget<=65536 &&
