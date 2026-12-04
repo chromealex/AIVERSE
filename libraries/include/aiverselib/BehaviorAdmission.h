@@ -9,7 +9,7 @@ namespace aiverse::lib {
 
 // One admission per channel on each scheduled actor. Blackboard expiry and
 // SOCIETY propagation are mandatory lifecycle stages, not decision channels.
-enum class AiChannel : std::uint8_t { Planning, Environment, Influence, Director, Learned, Social, Negotiation, Motivation, Group, Prediction, Dialogue, Story, Intelligence, Count };
+enum class AiChannel : std::uint8_t { Planning, Environment, Influence, Director, Learned, Social, Negotiation, Motivation, Group, Prediction, Dialogue, Story, Intelligence, Organization, Count };
 inline constexpr std::size_t aiChannelCount=static_cast<std::size_t>(AiChannel::Count);
 inline constexpr std::size_t aiLegacyChannelCount=7;
 inline constexpr std::uint32_t aiLegacyChannels=(std::uint32_t{1}<<aiLegacyChannelCount)-1;
@@ -24,7 +24,7 @@ inline constexpr bool aiExecutableChannel(AiChannel channel) {
 }
 struct AiSharedBudgetConfig {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
-    std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256,0,0,0,0,0,0};
+    std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256,0,0,0,0,0,0,0};
     bool operator==(const AiSharedBudgetConfig&) const=default;
 };
 // Uniform worst-case reservation: independent of which channels an actor
