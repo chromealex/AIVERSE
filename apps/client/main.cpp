@@ -107,7 +107,7 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->pausedPresentationFault(); },
         {} // MARKUP owns and guards its own LivePatch session.
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        ,[] {return g_client->makeLivePatchMaterialAdapter();}
+        ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
