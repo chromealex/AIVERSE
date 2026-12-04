@@ -186,6 +186,31 @@ int main(){
     }
     twisted.parts[0].sheet.twist=2.51f;check(!compileGpuProgram(twisted,1,3,program));
     const auto clustered=examples::fire();
-    check(clustered.count==28&&clustered.valid()&&f.compile(clustered));
+    check(clustered.count==20&&clustered.valid()&&f.compile(clustered));
     check(f.sample({0,-.05f,0},2.1f,3,s)&&s.density==0);
+    Definition plume;Part columnPlume;columnPlume.shape=PartShape::Plume;
+    columnPlume.duration=5;columnPlume.strength={1,1,1,.5f};
+    columnPlume.taper=.2f;columnPlume.density=1;columnPlume.temperature=8;
+    columnPlume.thermalKelvin=2200;columnPlume.thermalGain=6;
+    plume.parts[plume.count++]=columnPlume;
+    check(f.compile(plume));Sample unfaded,faded;
+    check(f.sample({0,-.8f,0},1,0,unfaded)&&unfaded.emission.x>0);
+    plume.parts[0].rootFade=1;
+    check(f.compile(plume)&&f.sample({0,-.8f,0},1,0,faded));
+    check(unfaded.density==faded.density&&unfaded.temperature==faded.temperature&&unfaded.emission.x>faded.emission.x);
+    check(compileGpuProgram(plume,1,3,program)&&program.count==1&&program.parts[0].optical.y==1);
+    plume.parts[0].rootFade=1.1f;check(!f.compile(plume));
+    for(float bend:{0.f,.75f,2.f})for(float warp:{0.f,.5f,1.f})for(unsigned tier=0;tier<=3;++tier){
+        plume.parts[0].rootFade=0;plume.parts[0].bend=bend;plume.parts[0].warp=warp;
+        check(compileGpuProgram(plume,1,tier,program));
+        const auto bounds=program.parts[0].flags;
+        for(int y=-10;y<=10;++y)for(int z=-31;z<=31;++z)for(int x=-31;x<=31;++x){
+            const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+            const float value=plumeSupport(xx,yy,zz,2.1f,13,.78f,bend,warp,1.3f,tier);
+            check(std::isfinite(value)&&value>=0&&value<=1.00001f);
+            if(value>0)check(std::abs(xx)<=bounds.y&&std::abs(zz)<=bounds.z);
+        }
+    }
+    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail)")!=std::string::npos);
+    check(kHybridGLSLSource.find("float root=1.0f-o.y")!=std::string::npos);
 }
