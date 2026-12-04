@@ -62,6 +62,23 @@ float billowSupport(float3 p,float time,float seed,float warp,uint detail){
     float carved=smooth01((base-warp*0.8f*(1.0f-n))*3.0f);
     return base*((1.0f-warp)+warp*carved);
 }
+float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail){
+    if(abs(p.y)>=1.0f)return 0.0f;
+    float h=0.5f*(p.y+1.0f),adv=h*4.5f-time*rise;
+    float width=1.0f-taper*(1.0f-h)*(1.0f-h);
+    float dx=p.x-bend*h*h*(2.0f*sheetNoise(float3(seed,adv*0.52f,1))-1.0f);
+    float dz=p.z-bend*h*h*(2.0f*sheetNoise(float3(seed+19.0f,adv*0.52f,4))-1.0f);
+    float rr=(dx*dx+dz*dz)/(width*width);
+    if(rr>=1.0f)return 0.0f;
+    float base=(1.0f-rr)*smooth01(h*12.0f)*smooth01((1.0f-h)*3.2f);
+    if(warp<=0.0f||detail==0u)return base;
+    float nx=dx/width,nz=dz/width;
+    float n=sheetNoise(float3(nx*2.8f+seed,adv,nz*2.8f));
+    if(detail>1u)n=0.65f*n+0.35f*sheetNoise(float3(nx*6.2f+seed,adv*2.1f,nz*6.2f));
+    if(detail>2u)n=0.8f*n+0.2f*sheetNoise(float3(nx*13.4f+seed,adv*4.6f,nz*13.4f));
+    float carve=smooth01((base-warp*0.72f*(1.0f-n))*3.2f);
+    return base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n);
+}
 float3 thermalTint(float k){
     if(k<=1000.0f)return mix(float3(0.12f,0.001f,0),float3(1,0.035f,0.002f),clamp((k-650.0f)/350.0f,0.0f,1.0f));
     if(k<=1600.0f)return mix(float3(1,0.035f,0.002f),float3(1,0.29f,0.025f),(k-1000.0f)/600.0f);
@@ -96,7 +113,8 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
+        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail);
+        else if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
             n.x-=m.y*h*sin(phase);n.z-=m.y*h*cos(phase*0.83f);
