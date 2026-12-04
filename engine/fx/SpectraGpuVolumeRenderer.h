@@ -4,6 +4,7 @@
 #include "SpectraGpuVolumeGrid.h"
 #include "SpectraVolumeRenderShaders.h"
 #include "SpectraFunctionalGpuData.h"
+#include "SpectraFunctionalScreenQuality.h"
 #include <cstring>
 #include "engine/render/Renderer3D.h"
 #include <array>
@@ -23,10 +24,13 @@ struct RenderSettings {
     std::vector<PointLight> pointLights;
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
+    functional::ScreenQualityPolicy screenQuality{};
+    // Optional caller-owned state, unique to this effect/view pair.
+    functional::ScreenQualityState* screenQualityState=nullptr;
     bool valid()const{
         if(!steps||steps>128||shadowSteps>8||pointLights.size()>4||
            !between(maxDistance,.01f,1e5f)||!between(ambient,0,10)||
-           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8)return false;
+           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8||!screenQuality.valid())return false;
         for(const auto& light:pointLights)if(!light.valid())return false;
         return true;
     }
@@ -108,6 +112,27 @@ private:
            sc.format!=gfx::PixelFormat::RGBA16F||dp.format!=gfx::PixelFormat::Depth||
            sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
             return fail("Functional volume requires matching separate HDR scene and depth textures");
+        RenderSettings effective=settings;
+        functional::ScreenQualityDecision quality{};
+        if(settings.screenQuality.enabled&&(program.count||gas)){
+            auto lo=program.lo,hi=program.hi;
+            if(gas){
+                const auto upper=gas->origin+float3{1,1,1}*(gas->cellSize*float(gas->dimension));
+                const float pad=hybrid.flowSeconds>0?hybrid.maxFlowOffset:0;
+                const float3 padding{pad,pad,pad};
+                lo=program.count?render::min3(lo-padding,gas->origin):gas->origin;
+                hi=program.count?render::max3(hi+padding,upper):upper;
+            }
+            const float pixels=functional::projectedVolumePixels(lo,hi,
+                f.hasRelativeViewProj?f.relativeViewProj:f.viewProj,uint32_t(f.width),uint32_t(f.height),
+                f.hasRelativeViewProj?f.cameraPos:float3{});
+            const auto prior=settings.screenQualityState?*settings.screenQualityState:functional::ScreenQualityState{};
+            if(!functional::chooseScreenQuality(settings.screenQuality,pixels,detail,settings.steps,settings.shadowSteps,prior,quality))
+                return fail("Invalid screen-space volume quality");
+            if(quality.tier!=detail&&!functional::compileGpuProgram(definition,seconds,quality.tier,program))
+                return fail("Screen-space functional program rejected");
+            effective.steps=quality.steps;effective.shadowSteps=quality.shadowSteps;
+        }
         if(program.count==0&&!gas)return scene;
         if(gas){
             const auto upper=gas->origin+float3{1,1,1}*(gas->cellSize*float(gas->dimension));
@@ -154,7 +179,10 @@ private:
         ++functionalUploads_;
         GpuVolumeView view{&d,slot->parts,slot->masks,program.lo,span/128.f,128,0};
         Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
-        return drawView(d,view,f,scene,depth,optics,settings,true,seconds,program.minFeature,gas);
+        const auto result=drawView(d,view,f,scene,depth,optics,effective,true,seconds,program.minFeature,gas);
+        if(result.valid()&&settings.screenQuality.enabled&&settings.screenQualityState)
+            *settings.screenQualityState={true,quality.tier};
+        return result;
     }
 private:
     gfx::TextureHandle drawView(gfx::Device& d,const GpuVolumeView& view,const render::PostFrame& f,
