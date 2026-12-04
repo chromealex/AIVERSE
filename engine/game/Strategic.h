@@ -64,6 +64,9 @@ public:
     const std::vector<BattleReport>& battles() const { return battles_; }
     Fixed treasury(int player, int res) const;
     bool mayEnterProvince(int player,int province) const;
+    bool mayConquerProvince(int player,int province) const;
+    bool diplomaticOrder(int player,const Json& order,std::string* err=nullptr);
+    bool canBotPlay(int player) const;
 
     // battles: "auto" (default) or "simulate"; simulate runs GameCore with bots for at most `battleSeconds`
     std::string battleMode = "auto";
@@ -79,6 +82,10 @@ private:
     Fixed strength(const Army& a) const;
     int armyIndexAt(int province, int ownerNot) const;   // a hostile army there, -1 none
     void checkWinner();
+    enum class Entry : uint8_t { Denied, Transit, Conquer };
+    Entry provinceEntry(int player,int province) const;
+    CampaignDiplomacy::Facts diplomacyFacts() const;
+    std::set<CampaignDiplomacy::Pair> tradeRoutes() const;
     bool advanceDiplomacy(int round);
     int typeIndex(const std::string& id) const;
 

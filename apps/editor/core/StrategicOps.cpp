@@ -83,6 +83,17 @@ void registerStrategicOps(Workspace& ws) {
             if (g.battles().size() > battles) r.set("battle", g.toJson()["battles"][g.battles().size() - 1]);
             return r;
         }});
+    ws.registerOp({"strategic_diplomacy",
+        "Queue an explicit campaign treaty order for the current seat. Actions offer, accept, reject, cancel, break, war; offer/break require treaty peace, nonAggression, openBorders, tradePact or alliance. One ready request commits at round wrap. Consent must come from the recipient; no caller-supplied forceAccept.",
+        Json::parse(R"({"type":"object","properties":{"player":{"type":"integer"},"action":{"type":"string","enum":["offer","accept","reject","cancel","break","war"]},"other":{"type":"integer"},"treaty":{"type":"string","enum":["peace","nonAggression","openBorders","tradePact","alliance"]}},"required":["action","other"],"additionalProperties":false})"),
+        [&ws](const Json& p){
+            StrategicGame& g=game(ws);
+            strategic::CampaignDiplomacy::keys(p,{"player","action","other","treaty"});
+            const int player=p.has("player")?int(strategic::CampaignDiplomacy::integer(p["player"],1,16)):g.current();
+            auto order=p;order.erase("player");std::string err;
+            if(!g.diplomaticOrder(player,order,&err))throw std::runtime_error(err);
+            return summary(g);
+        }});
     ws.registerOp({"strategic_bots",
         "Bots play 'turns' player turns (default 10) for 'players' (default: all). 'battle': auto | simulate (play every battle on "
         "the RTS simulation with bots; slower). Returns the battles fought and the result.",
@@ -100,8 +111,9 @@ void registerStrategicOps(Workspace& ws) {
             const int turns = int(p.getInt("turns", 10));
             for (int k = 0; k < turns && !g.winner(); ++k) {
                 const int cur = g.current();
-                if (!who.empty() && std::find(who.begin(), who.end(), cur) == who.end()) break;   // a human's turn
-                g.botTurn(cur);
+                if(!g.canBotPlay(cur)||(!who.empty()&&std::find(who.begin(),who.end(),cur)==who.end()))break;
+                const auto round=g.turn();g.botTurn(cur);
+                if(g.current()==cur&&g.turn()==round&&!g.winner())throw std::runtime_error("Strategic bot could not finish its turn");
             }
             Json r = summary(g);
             Json bl = Json::array();
@@ -123,7 +135,7 @@ void registerStrategicOps(Workspace& ws) {
             const strategic::Army* d = nullptr;
             for (auto& x : g.armies()) if (x.id == int(p.getInt("army"))) a = &x;
             if (!a) throw std::runtime_error("no such army");
-            if(!g.mayEnterProvince(a->owner,to))throw std::runtime_error("province or army protected by diplomacy");
+            if(!g.mayConquerProvince(a->owner,to))throw std::runtime_error("No hostile battle permitted by diplomacy");
             for (auto& x : g.armies()) if (x.at == to && x.owner != a->owner) d = &x;
             if (!d) throw std::runtime_error("no enemy army there");
             Json r = Json::object();

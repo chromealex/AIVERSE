@@ -16,14 +16,20 @@
       "owner": 1,
       "adj": [
         "south"
-      ]
+      ],
+      "income": {
+        "gold": 10
+      }
     },
     {
       "id": "south",
       "owner": 2,
       "adj": [
         "observer"
-      ]
+      ],
+      "income": {
+        "gold": 10
+      }
     },
     {
       "id": "observer",
@@ -48,6 +54,12 @@
         "b": 3,
         "relation": 1000
       }
-    ]
+    ],
+    "tradeIncome": {
+      "gold": 5
+    }
+  },
+  "start": {
+    "gold": 100
   }
 }

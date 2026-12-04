@@ -203,3 +203,7 @@ Do not claim acceptance from source changes. Native planning regression now incl
 ## Standalone policy build (stage 13d)
 
 The tests/libraries tree has no aiverse_engine target. Use its existing AIVERSE::gameplay_native header interface for pure behavior policy tests, compiling real Json/Fixed sources for data/CLI as before. Root ECS and native tests continue to link AIVERSE::lib_behavior with full owner dependencies. Do not mask missing libraries with a fake engine target. Parent CI link failure and minimal reproduction recorded; full fixed CI pending.
+
+## Strategic treaty lifecycle (stage 14a, source)
+
+All five symmetric AI treaty types can reach the campaign owner. Open borders/alliance are peaceful transit without capture; trade pacts pay authored border-connected commerce income once per round; peace truce/non-aggression protect conquest. Current-seat strategic_diplomacy queues explicit offer, accept, reject, cancel, break and war. Human consent is explicit, and autonomous turns are restricted to aiPlayers. At most one ready request per round, with minimum term/truce guards and canonical reputation decay. Campaign JSON persists exact modifiers, requests and receipts. No per-item resource exchange or vassalage in this symmetric adapter. Native acceptance NOT RUN.

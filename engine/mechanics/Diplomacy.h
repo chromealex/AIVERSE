@@ -59,20 +59,32 @@ inline std::optional<std::vector<DiploEvent>> stepDiplomacy(const DiplomacyConfi
     auto sign=[&](int64_t a,int64_t b,Treaty t){auto& p=s.pairs[pairKey(a,b)];if(t==Treaty::Peace){if(p.treaties.erase(Treaty::War)){p.truceUntil=turn+c.truceTurns;ev.push_back({DiploEventKind::PeaceMade,a,b,t,0});}}
         p.treaties[t]=turn;ev.push_back({DiploEventKind::Signed,a,b,t,0});};
     auto breakTreaty=[&](int64_t a,int64_t b,Treaty t){auto& p=s.pairs[pairKey(a,b)];auto it=p.treaties.find(t);if(it==p.treaties.end())return;
-        auto rule=c.rules.contains(t)?c.rules.at(t):TreatyRule{};p.treaties.erase(it);ev.push_back({DiploEventKind::Broken,a,b,t,rule.breakPenalty});
+        auto rule=c.rules.contains(t)?c.rules.at(t):TreatyRule{};p.treaties.erase(it);if(t==Treaty::Peace)p.truceUntil=0;ev.push_back({DiploEventKind::Broken,a,b,t,rule.breakPenalty});
         if(rule.breakPenalty)for(auto f:s.factions)if(f!=a)addModifier(s,a,f,{1000+int64_t(t),f==b?-rule.breakPenalty*2:-rule.breakPenalty,turn+50,rule.breakPenalty/25+1});};
     for(auto& cmd:commands){
         switch(cmd.kind){
         case DiploCommand::AddFaction:if(cmd.a<=0)return std::nullopt;s.factions.insert(cmd.a);break;
         case DiploCommand::Modify:if(!addModifier(s,cmd.a,cmd.b,cmd.modifier))return std::nullopt;break;
-        case DiploCommand::Break:if(!s.factions.contains(cmd.a)||!s.factions.contains(cmd.b))return std::nullopt;breakTreaty(cmd.a,cmd.b,cmd.treaty);break;
+        case DiploCommand::Break:if(!s.factions.contains(cmd.a)||!s.factions.contains(cmd.b)||cmd.a==cmd.b)return std::nullopt;
+            if(cmd.treaty==Treaty::Peace){const auto it=s.pairs.find(pairKey(cmd.a,cmd.b));if(it!=s.pairs.end()&&turn<it->second.truceUntil){
+                ev.push_back({DiploEventKind::Rejected,cmd.a,cmd.b,cmd.treaty,0});break;}}
+            breakTreaty(cmd.a,cmd.b,cmd.treaty);break;
         case DiploCommand::DeclareWar:{if(!s.factions.contains(cmd.a)||!s.factions.contains(cmd.b)||cmd.a==cmd.b)return std::nullopt;auto& p=s.pairs[pairKey(cmd.a,cmd.b)];
             if(p.treaties.contains(Treaty::War)||turn<p.truceUntil){ev.push_back({DiploEventKind::Rejected,cmd.a,cmd.b,Treaty::War,0});break;}
             std::vector<Treaty> old;for(auto& [t,since]:p.treaties)old.push_back(t);for(auto t:old)breakTreaty(cmd.a,cmd.b,t);
+            s.pairs[pairKey(cmd.a,cmd.b)].truceUntil=0;
             s.pairs[pairKey(cmd.a,cmd.b)].treaties[Treaty::War]=turn;ev.push_back({DiploEventKind::WarDeclared,cmd.a,cmd.b,Treaty::War,0});
             // defensive allies of b join
             for(auto f:s.factions)if(f!=cmd.a&&f!=cmd.b){auto x=s.pairs.find(pairKey(cmd.b,f));if(x!=s.pairs.end()&&x->second.treaties.contains(Treaty::Alliance)&&!atWar(s,cmd.a,f)){
-                s.pairs[pairKey(cmd.a,f)].treaties[Treaty::War]=turn;ev.push_back({DiploEventKind::WarDeclared,f,cmd.a,Treaty::War,1});}}
+                const auto other=s.pairs.find(pairKey(cmd.a,f));
+                if(other!=s.pairs.end()&&turn<other->second.truceUntil){
+                    ev.push_back({DiploEventKind::Rejected,f,cmd.a,Treaty::War,1});continue;
+                }
+                std::vector<Treaty> former;
+                if(other!=s.pairs.end())for(const auto& [t,since]:other->second.treaties){(void)since;former.push_back(t);}
+                for(auto t:former)breakTreaty(f,cmd.a,t);
+                auto& joined=s.pairs[pairKey(cmd.a,f)];joined.truceUntil=0;joined.treaties[Treaty::War]=turn;
+                ev.push_back({DiploEventKind::WarDeclared,f,cmd.a,Treaty::War,1});}}
             break;}
         case DiploCommand::Propose:{auto& d=cmd.deal;if(!s.factions.contains(d.from)||!s.factions.contains(d.to)||d.from==d.to)return std::nullopt;
             bool ai=facts.contains(d.to)?facts.at(d.to).ai:true;static const std::map<int64_t,int64_t> none;

@@ -24,3 +24,7 @@ No espionage or vassal tribute flows; the economic value of items comes from the
 ## AI treaty-only integration
 
 Behavior's `BehaviorTreaty.h` uses this package's existing dealUtility and prepares an ordinary DiploCommand::Propose at the owner's turn boundary, with exact offer/revision and bilateral AI authorization/utility revalidation. No forced accept, resources or directional treaty support. The existing owner advances stepDiplomacy once and verifies Accepted events; quoting does not mutate diplomacy. Native and treaty-specific policy acceptance NOT RUN.
+
+## Strategic campaign owner (stage 14a, source)
+
+StrategicGame optionally binds the shared policy once per campaign round. Five symmetric treaties have owner effects: conquest protection, peaceful passage, border-connected commerce income and defensive alliance. Explicit current-seat requests and recipient consent use strategic_diplomacy; no implicit human acceptance. Break/war enforce minimum terms and truces, exact reputation modifiers persist in campaign JSON. Shared defensive war clears incompatible treaties and does not override an active truce. General goods transfer and vassalage are separate scope. Native verification pending.
