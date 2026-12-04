@@ -1,0 +1,3 @@
+# Optional host-only MCP SDK (MIT), https://pypi.org/project/mcp/2.2.0/
+# Review dependency lock and distribution notices before release.
+mcp==2.2.0
