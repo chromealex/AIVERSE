@@ -89,9 +89,12 @@ public:
 // that property must instead report Indeterminate. Destroying a prepared
 // object does not mutate live state; GPU lifetimes remain owner-managed.
 enum class Mutation : std::uint8_t { Done, Unchanged, Indeterminate };
+enum class Preparation : std::uint8_t { Pending, Ready, Failed };
 class PreparedPatch {
 public:
     virtual ~PreparedPatch()=default;
+    // Poll only at the same owner barrier. Synchronous adapters are ready.
+    virtual Preparation poll() noexcept {return Preparation::Ready;}
     virtual Mutation publish() noexcept=0;
     virtual Mutation rollback() noexcept=0;
 };
@@ -107,7 +110,7 @@ enum class Phase : std::uint8_t { Idle, Staged, Preview, RecoveryRequired };
 enum class Result : std::uint8_t {
     Ok, Inactive, WrongPhase, WrongScope, UnsafeBarrier, StaleTick, StaleRevision,
     InvalidPatch, Unsupported, Unauthorized, PrepareFailed, WrongPatch,
-    PublishFailed, RollbackFailed, RecoveryRequired, RevisionExhausted, DuplicatePatch, SessionLimit
+    PublishFailed, RollbackFailed, RecoveryRequired, RevisionExhausted, DuplicatePatch, SessionLimit, Preparing
 };
 
 // Owner-thread only, one preview at a time. No clock advances, no pause
@@ -154,12 +157,22 @@ public:
             return Result::Ok;
         }catch(...) {return Result::PrepareFailed;}
     }
+    Result poll(const Barrier& b) noexcept {
+        if(auto r=check(b);r!=Result::Ok)return r;
+        if(phase_!=Phase::Staged)return Result::WrongPhase;
+        switch(prepared_->poll()) {
+        case Preparation::Ready:return Result::Ok;
+        case Preparation::Pending:return Result::Preparing;
+        default:clear();return Result::PrepareFailed;
+        }
+    }
     // Local explicit user action, not an RPC/remote flag. The UI binds the
     // displayed patchId and base revision to its Apply button.
     Result preview(const Barrier& b,std::string_view patchId) noexcept {
         if(auto r=check(b);r!=Result::Ok)return r;
         if(phase_!=Phase::Staged)return Result::WrongPhase;
         if(patchId!=envelope_->patchId)return Result::WrongPatch;
+        if(auto r=poll(b);r!=Result::Ok)return r;
         switch(prepared_->publish()) {
         case Mutation::Done:++revision_;phase_=Phase::Preview;return Result::Ok;
         case Mutation::Unchanged:clear();return Result::PublishFailed;
