@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "tickCredits": 9121,
+  "desiredPeriod": 1,
+  "definitions": [
+    {
+      "id": 1,
+      "kind": "goap",
+      "stateBudget": 16,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "set": "1"
+        }
+      ]
+    }
+  ],
+  "sharedBudget": {
+    "planning": 4096,
+    "environment": 256,
+    "influence": 4352,
+    "director": 1,
+    "learned": 32,
+    "social": 128,
+    "negotiation": 256
+  },
+  "capture": {
+    "capacity": 8,
+    "labels": [
+      1,
+      2
+    ]
+  }
+}
