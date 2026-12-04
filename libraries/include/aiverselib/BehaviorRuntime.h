@@ -72,7 +72,12 @@ inline AiRuntimeDecision evaluateAiDefinition(const AiPlanningDefinition& d,AiFa
             switch(aiFeedback(feedback,id)) {
             case AiActionFeedback::Success:return AiTreeStatus::Success;
             case AiActionFeedback::Failure:return AiTreeStatus::Failure;
-            default:return AiTreeStatus::Running;
+            case AiActionFeedback::Active:return AiTreeStatus::Running;
+            case AiActionFeedback::Ready:
+                for (const auto& a:d.actions) if (a.id==id)
+                    return a.requiresFacts.matches(facts)?AiTreeStatus::Running:AiTreeStatus::Failure;
+                return AiTreeStatus::Invalid;
+            default:return AiTreeStatus::Invalid;
             }
         });
         switch(result.status) {
