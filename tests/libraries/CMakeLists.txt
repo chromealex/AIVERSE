@@ -319,8 +319,13 @@ endif()
 add_test(NAME library_enhanced_rts_input COMMAND aiverse_enhanced_rts_input_tests)
 
 # Universal AI pure planning policies; full ECS acceptance is tracked separately.
+# This standalone tree has no aiverse_engine target. The behavior package
+# transitively links diplomacy's engine backend in full native builds. Pure
+# policy tests use the same header-only contract as the other standalone
+# mechanics tests; the data/CLI targets compile their real Json/Fixed sources.
+# Full-engine ECS/native tests still link AIVERSE::lib_behavior normally.
 add_executable(aiverse_behavior_planning_tests behavior_planning_tests.cpp)
-target_link_libraries(aiverse_behavior_planning_tests PRIVATE AIVERSE::lib_behavior)
+target_link_libraries(aiverse_behavior_planning_tests PRIVATE AIVERSE::gameplay_native)
 if(MSVC)
     target_compile_options(aiverse_behavior_planning_tests PRIVATE /W4 /WX)
 else()
@@ -329,7 +334,7 @@ endif()
 add_test(NAME library_behavior_planning COMMAND aiverse_behavior_planning_tests)
 
 add_executable(aiverse_behavior_context_tests behavior_context_tests.cpp)
-target_link_libraries(aiverse_behavior_context_tests PRIVATE AIVERSE::lib_behavior)
+target_link_libraries(aiverse_behavior_context_tests PRIVATE AIVERSE::gameplay_native)
 if(MSVC)
     target_compile_options(aiverse_behavior_context_tests PRIVATE /W4 /WX)
 else()
@@ -338,7 +343,7 @@ endif()
 add_test(NAME library_behavior_context COMMAND aiverse_behavior_context_tests)
 
 add_executable(aiverse_behavior_adaptive_tests behavior_adaptive_tests.cpp)
-target_link_libraries(aiverse_behavior_adaptive_tests PRIVATE AIVERSE::lib_behavior)
+target_link_libraries(aiverse_behavior_adaptive_tests PRIVATE AIVERSE::gameplay_native)
 if(MSVC)
     target_compile_options(aiverse_behavior_adaptive_tests PRIVATE /W4 /WX)
 else()
@@ -347,7 +352,7 @@ endif()
 add_test(NAME library_behavior_adaptive COMMAND aiverse_behavior_adaptive_tests)
 
 add_executable(aiverse_behavior_runtime_tests behavior_runtime_tests.cpp)
-target_link_libraries(aiverse_behavior_runtime_tests PRIVATE AIVERSE::lib_behavior)
+target_link_libraries(aiverse_behavior_runtime_tests PRIVATE AIVERSE::gameplay_native)
 if(MSVC)
     target_compile_options(aiverse_behavior_runtime_tests PRIVATE /W4 /WX)
 else()
@@ -361,7 +366,7 @@ add_executable(aiverse_behavior_data_tests behavior_data_tests.cpp
 add_executable(aiverse_ai_tool ../../tools/ai/behavior_main.cpp
     ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
 foreach(target aiverse_behavior_data_tests aiverse_ai_tool)
-    target_link_libraries(${target} PRIVATE AIVERSE::lib_behavior)
+    target_link_libraries(${target} PRIVATE AIVERSE::gameplay_native)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /WX)
     else()
@@ -377,7 +382,7 @@ add_test(NAME library_behavior_cli COMMAND ${CMAKE_COMMAND}
 
 foreach(name admission capture owner_query)
     add_executable(aiverse_behavior_${name}_tests behavior_${name}_tests.cpp)
-    target_link_libraries(aiverse_behavior_${name}_tests PRIVATE AIVERSE::lib_behavior)
+    target_link_libraries(aiverse_behavior_${name}_tests PRIVATE AIVERSE::gameplay_native)
     if(MSVC)
         target_compile_options(aiverse_behavior_${name}_tests PRIVATE /W4 /WX)
     else()
@@ -402,7 +407,7 @@ target_include_directories(aiverse_behavior_wave_pacing_tests PRIVATE ../..)
 target_compile_features(aiverse_behavior_wave_pacing_tests PRIVATE cxx_std_20)
 add_test(NAME library_behavior_wave_pacing COMMAND aiverse_behavior_wave_pacing_tests)
 add_executable(aiverse_behavior_treaty_tests behavior_treaty_tests.cpp)
-target_link_libraries(aiverse_behavior_treaty_tests PRIVATE AIVERSE::lib_behavior AIVERSE::lib_diplomacy)
+target_link_libraries(aiverse_behavior_treaty_tests PRIVATE AIVERSE::gameplay_native)
 add_test(NAME library_behavior_treaty COMMAND aiverse_behavior_treaty_tests)
 foreach(target aiverse_behavior_wave_pacing_tests aiverse_behavior_treaty_tests)
     if(MSVC)

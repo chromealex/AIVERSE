@@ -199,3 +199,7 @@ Optional StrategicGame diplomacy block (schema 1, aiPlayers, pairs) invokes shar
 ## Stabilization gate (stage 13a)
 
 Do not claim acceptance from source changes. Native planning regression now includes trace breakpoint/restore/checksum parity, Gather Lab CTest asserts 9 actual deliveries and 90 ore with bounded reservations and deterministic restore, and Studio graph tests include identity/cap trace projection. New checks NOT RUN. Parent layer dependency job passed; native builds pending. Freeze HEAD for CI and mandatory Mac merged-tree gate.
+
+## Standalone policy build (stage 13d)
+
+The tests/libraries tree has no aiverse_engine target. Use its existing AIVERSE::gameplay_native header interface for pure behavior policy tests, compiling real Json/Fixed sources for data/CLI as before. Root ECS and native tests continue to link AIVERSE::lib_behavior with full owner dependencies. Do not mask missing libraries with a fake engine target. Parent CI link failure and minimal reproduction recorded; full fixed CI pending.

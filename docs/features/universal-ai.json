@@ -54,6 +54,7 @@
     "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -73,6 +74,7 @@
     "docs/ecs-mechanic-composition.md",
     "docs/encounters.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
+    "docs/evidence/universal-ai-stage13d-trace-link-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
     "docs/evidence/universal-ai-stage3-policy-20261204.md",
     "docs/evidence/universal-ai-stage4-policy-20261204.md",
@@ -227,7 +229,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification. Pure diplomacy/AI treaty and social policy implementation moved below library facades; strategic owner uses engine mechanics only; layer check NOT RUN. Parent a16e492e layer dependencies job passed; new HEAD not yet verified.",
+      "note": "Pending full AI block implementation and verification. Pure diplomacy/AI treaty and social policy implementation moved below library facades; strategic owner uses engine mechanics only; layer check NOT RUN. Parent a16e492e layer dependencies job passed; new HEAD not yet verified. c0d5fa7d Layer dependencies job 145345936243 PASS; fixed HEAD pending.",
       "evidence": []
     },
     "native_api": {
@@ -292,7 +294,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked. Stage 13d: c0d5fa7d public library contracts FAILED linking missing aiverse_engine (run 47420012876/job 145345936502). Standalone header-interface fix; minimal CMake reproduction PASS after fix, exact pure trace GCC/Clang/sanitizer PASS; full fixed CI NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -305,12 +307,13 @@
         "docs/evidence/universal-ai-stage7c-editing-20261204.md",
         "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
         "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md",
-        "docs/evidence/universal-ai-stage8c-pacing-20261204.md"
+        "docs/evidence/universal-ai-stage8c-pacing-20261204.md",
+        "docs/evidence/universal-ai-stage13d-trace-link-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 13a stabilization and acceptance coverage handoff added.",
+      "note": "Stage 13d concrete CI linker repair and isolated evidence recorded.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -339,7 +342,8 @@
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage13a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage13d-20261204.md"
       ]
     },
     "documentation": {
@@ -362,7 +366,8 @@
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage13a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage13d-20261204.md"
       ]
     },
     "publishing": {
