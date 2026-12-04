@@ -105,7 +105,13 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->takeMarkupOpaqueCapture(); },
         [] { return g_client->canRenderPausedPresentation(); },
         [] { return g_client->pausedPresentationFault(); },
-        {} // LivePatch transaction resume guard supplied when a real session is bound.
+        {} // MARKUP owns and guards its own LivePatch session.
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        ,[] {return g_client->makeLivePatchMaterialAdapter();}
+        ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
+            return g_client->livePatchMaterialContext(a,scene);
+        }
+#endif
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
