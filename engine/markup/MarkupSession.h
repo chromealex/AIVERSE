@@ -218,6 +218,7 @@ struct ClipboardContext {
     FrameKey frame;
     std::optional<std::uint64_t> tick;
     std::string commit; // optional full Git SHA, never a filesystem path
+    std::optional<std::uint64_t> mapIndex{}; // actual local runtime map index, not a path
 };
 inline std::optional<std::string> agentClipboardText(const Annotation& a,
                                                     const ClipboardContext& ctx) {
@@ -237,6 +238,8 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
         << "Frame: epoch=" << a.frame.epoch << " serial=" << a.frame.serial
         << " resolution=" << a.frame.width << "x" << a.frame.height << "\nTick: ";
     if (ctx.tick) out << *ctx.tick; else out << "unknown";
+    out << "\nMap index: ";
+    if (ctx.mapIndex) out << *ctx.mapIndex; else out << "unknown";
     out << "\nCommit: " << (ctx.commit.empty() ? "unknown" : ctx.commit)
         << "\nCoordinates: normalized image space, top-left origin. "
            "Annotated screenshot is a separate attachment; if absent, request it if needed.\n"
