@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -209,4 +212,58 @@ private:
     std::optional<Stroke> active_;
     std::string comment_;
 };
+// Portable clipboard text; screenshot data travels as a separate attachment.
+// Context is supplied by the native capture owner, never guessed by the UI.
+struct ClipboardContext {
+    FrameKey frame;
+    std::optional<std::uint64_t> tick;
+    std::string commit; // optional full Git SHA, never a filesystem path
+};
+inline std::optional<std::string> agentClipboardText(const Annotation& a,
+                                                    const ClipboardContext& ctx) {
+    if (!a.frame.valid() || a.frame != ctx.frame || a.strokes.empty() ||
+        a.strokes.size() > Session::MaxStrokes ||
+        a.comment.size() > Session::MaxCommentBytes ||
+        a.comment.find('\0') != std::string::npos ||
+        a.comment.find_first_not_of(" \t\r\n") == std::string::npos) return {};
+    if (!ctx.commit.empty() && (ctx.commit.size() != 40 ||
+        ctx.commit.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)) return {};
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::fixed << std::setprecision(6);
+    out << "AIVERSE MARKUP / 1\n"
+        << "Investigate the annotated gameplay region and implement the requested correction. "
+           "Verify against the original frame and provide a regression test where applicable.\n"
+        << "Frame: epoch=" << a.frame.epoch << " serial=" << a.frame.serial
+        << " resolution=" << a.frame.width << "x" << a.frame.height << "\nTick: ";
+    if (ctx.tick) out << *ctx.tick; else out << "unknown";
+    out << "\nCommit: " << (ctx.commit.empty() ? "unknown" : ctx.commit)
+        << "\nCoordinates: normalized image space, top-left origin. "
+           "Annotated screenshot is a separate attachment; if absent, request it if needed.\n"
+           "ECS/camera/diagnostics: not included in this format version.\n";
+    for (std::size_t i = 0; i < a.strokes.size(); ++i) {
+        const auto& s = a.strokes[i];
+        const char* name = nullptr;
+        switch (s.tool) {
+        case Tool::Pen: name = "pen"; break;
+        case Tool::Rectangle: name = "rectangle"; break;
+        case Tool::Ellipse: name = "ellipse"; break;
+        case Tool::Arrow: name = "arrow"; break;
+        default: return {};
+        }
+        if (s.points.size() < 2 || s.points.size() > Session::MaxPoints ||
+            (s.tool != Tool::Pen && s.points.size() != 2)) return {};
+        const auto b = bounds(s);
+        if (!b || (b->left == b->right && b->top == b->bottom)) return {};
+        out << "Region " << i + 1 << " (" << name << "): "
+            << "bounds=[" << b->left << "," << b->top << ","
+            << b->right << "," << b->bottom << "]";
+        if (s.tool == Tool::Arrow)
+            out << " from=(" << s.points.front().x << "," << s.points.front().y
+                << ") to=(" << s.points.back().x << "," << s.points.back().y << ")";
+        out << "\n";
+    }
+    out << "\nDeveloper comment:\n" << a.comment << "\n";
+    return out.str();
+}
 } // namespace aiverse::markup
