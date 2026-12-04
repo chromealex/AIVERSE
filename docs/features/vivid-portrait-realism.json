@@ -38,6 +38,8 @@
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-lid-host.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-host.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
     "docs/evidence/vivid-portrait-realism-mac.log.txt",
@@ -257,7 +259,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
@@ -276,7 +278,8 @@
         "docs/evidence/vivid-contour-mac.log.txt",
         "docs/evidence/vivid-dermis-mac.log.txt",
         "docs/evidence/vivid-fibres-mac.log.txt",
-        "docs/evidence/vivid-sclera-mac.log.txt"
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -324,6 +327,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-sclera-mac.json"
+    "docs/evidence/vivid-lid-mac.json"
   ]
 }

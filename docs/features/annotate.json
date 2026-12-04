@@ -100,6 +100,8 @@
     "docs/evidence/vivid-hair-motion-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
     "docs/evidence/vivid-portrait-detail-mac.log.txt",
     "docs/evidence/vivid-portrait-mac.json",
@@ -319,7 +321,8 @@
         "docs/evidence/vivid-contour-mac.log.txt",
         "docs/evidence/vivid-dermis-mac.log.txt",
         "docs/evidence/vivid-fibres-mac.log.txt",
-        "docs/evidence/vivid-sclera-mac.log.txt"
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -367,6 +370,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-sclera-mac.json"
+    "docs/evidence/vivid-lid-mac.json"
   ]
 }

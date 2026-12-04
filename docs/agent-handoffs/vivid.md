@@ -5616,3 +5616,90 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/REFERENCE.md
 - tests/vivid/human_appearance.cpp
+
+## 2026-12-04 · VIVID fitted eyelid margins · feature/medical_sdk
+
+Base 50bf31131 includes origin/main 0e4958465. Tested implementation fea2c2ff4c9406d1cb059a1028f5a221c0c7e7de.
+See docs/evidence/vivid-lid-mac.json, docs/evidence/vivid-lid-mac.log.txt and docs/evidence/vivid-lid-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Geometry | Both lid.Fr4w9C packs checked for opposite winding, two boundary loops per eye, unit normals, binding and morph displacement. | No collision constraint. Install matching glTF, heads.bin and vivid-lid.png together. |
+| Metal | vmx8req7n baseline, vmx8rsezj pilot, vmx8runwe final against Ada. Blink vmx8rvw7o at .24, speech, idle and smile vmx8rwv9a. | Pilot failed squint tracking. Switched to final skin anchors. |
+| Tests | 336 web, 51 CTest, 58 Python tests and 32 GLSL/GLES variants passed. | No main gate, mobile test, public release or parity claim. |
+
+Next compare the gaze and lid opening in a relaxed pose against the Epic closeup. Inspect the exposed lower sclera and the brow shape.
+
+Paths
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-lid-host.txt
+- docs/evidence/vivid-lid-mac.json
+- docs/evidence/vivid-lid-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/REFERENCE.md
+- tests/vivid/head_library.py
+- tools/vivid-dna-import/HEADS-LICENSE.txt
+- tools/vivid-dna-import/build_head_library.py

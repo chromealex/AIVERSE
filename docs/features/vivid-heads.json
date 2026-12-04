@@ -67,6 +67,8 @@
     "docs/evidence/vivid-heads/yuna_clay.png",
     "docs/evidence/vivid-heads/yuna_long.png",
     "docs/evidence/vivid-heads/zuri_clay.png",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
     "docs/evidence/vivid-portrait-detail-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
@@ -306,7 +308,8 @@
         "docs/evidence/vivid-contour-mac.log.txt",
         "docs/evidence/vivid-dermis-mac.log.txt",
         "docs/evidence/vivid-fibres-mac.log.txt",
-        "docs/evidence/vivid-sclera-mac.log.txt"
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt"
       ]
     },
     "handoff": {
@@ -354,6 +357,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-sclera-mac.json"
+    "docs/evidence/vivid-lid-mac.json"
   ]
 }
