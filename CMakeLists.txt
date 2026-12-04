@@ -6818,3 +6818,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME markup_session COMMAND aiverse_markup_session_tests)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
 endif()
+
+# Portable paused LivePatch transaction/HotReload adapter contract.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_session_tests tests/livepatch/livepatch_session.cpp)
+    target_include_directories(aiverse_livepatch_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_session_tests PRIVATE cxx_std_20)
+    add_test(NAME livepatch_session COMMAND aiverse_livepatch_session_tests)
+    set_tests_properties(livepatch_session PROPERTIES LABELS "LIVEPATCH")
+endif()
