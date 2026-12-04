@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {projectAiDefinition,replaceAiEntry,connectAiTree} from '../src/graphs/aiGraphProjection.ts';
+import {projectAiDefinition,replaceAiEntry,connectAiTree,appendAiTreeLeaf,deleteAiTreeLeaf} from '../src/graphs/aiGraphProjection.ts';
 
 test('GOAP projects exact high fact bits and distinguishes positive/negative effects',()=>{
  const d={kind:'goap',actions:[
@@ -49,4 +49,22 @@ test('projection bounds and duplicate IDs fail visibly without a partial canvas'
  assert.match(over.notice,/Canvas limit/);assert.equal(over.nodes.length,0);
  const duplicate=projectAiDefinition({kind:'goap',actions:[{id:1},{id:1}]});
  assert.match(duplicate.notice,/Duplicate/);assert.equal(duplicate.links.length,0);
+});
+test('BT leaf insertion and deletion remap indices without mutating other entries',()=>{
+ const d={kind:'tree',nodes:[
+  {kind:'sequence',children:[1,2]},
+  {kind:'intent',action:1},
+  {kind:'selector',children:[3]},
+  {kind:'condition',condition:{yes:'1'}}
+ ]};
+ const added=appendAiTreeLeaf(d,'node:2',{kind:'intent',action:2});
+ assert.deepEqual(added.nodes[2].children,[3,4]);
+ assert.equal(added.nodes.length,5);
+ assert.equal(d.nodes.length,4);
+ const removed=deleteAiTreeLeaf(added,'node:1');
+ assert.deepEqual(removed.nodes[0].children,[1]);
+ assert.deepEqual(removed.nodes[1].children,[2,3]);
+ assert.throws(()=>deleteAiTreeLeaf(d,'node:3'),/without children/);
+ assert.throws(()=>deleteAiTreeLeaf(d,'node:0'),/non-root leaf/);
+ assert.throws(()=>appendAiTreeLeaf(d,'node:1',{kind:'intent',action:2}),/composite/);
 });
