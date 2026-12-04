@@ -73,6 +73,8 @@
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
     "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-lid-mac.json",
@@ -295,7 +297,8 @@
         "docs/evidence/vivid-lid-mac.log.txt",
         "docs/evidence/vivid-relaxed-mac.log.txt",
         "docs/evidence/vivid-brow-mac.log.txt",
-        "docs/evidence/vivid-complexion-mac.log.txt"
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt"
       ]
     },
     "handoff": {
@@ -339,6 +342,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-complexion-mac.json"
+    "docs/evidence/vivid-header-mac.json"
   ]
 }

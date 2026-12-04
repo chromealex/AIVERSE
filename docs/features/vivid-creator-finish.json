@@ -46,6 +46,8 @@
     "docs/evidence/vivid-fibres-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
     "docs/evidence/vivid-lid-mac.json",
     "docs/evidence/vivid-lid-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
@@ -294,7 +296,8 @@
         "docs/evidence/vivid-lid-mac.log.txt",
         "docs/evidence/vivid-relaxed-mac.log.txt",
         "docs/evidence/vivid-brow-mac.log.txt",
-        "docs/evidence/vivid-complexion-mac.log.txt"
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt"
       ]
     },
     "handoff": {
@@ -342,6 +345,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-complexion-mac.json"
+    "docs/evidence/vivid-header-mac.json"
   ]
 }

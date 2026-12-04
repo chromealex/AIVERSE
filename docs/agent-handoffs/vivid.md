@@ -5956,3 +5956,84 @@ Paths
 - tools/vivid-dna-import/README.md
 - tools/vivid-dna-import/build_head_library.py
 - tools/vivid-dna-import/skin_surface.py
+
+## 2026-12-04 · VIVID macOS Character Creator header · feature/medical_sdk
+
+Base 2750a63c5 includes origin/main 386f44a1d. Tested implementation 9a1e023ba6fb101e5e010ed47d90601c88ec9215.
+See docs/evidence/vivid-header-mac.json, docs/evidence/vivid-header-mac.log.txt and docs/evidence/vivid-header-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Header | Native WebKit vmx8thgpd, vmx8ti6ur and vmx8tilpm. Header starts at x=88 on wide standalone pages or y=44 through 440 px. Main dock retains its previous gutters. | The narrow capture uses a 240 px page inside a 1440 x 900 Studio window. |
+| Tests | 336 web, 51 CTest, 58 Python, 32 linked shader variants. | No main gate, mobile test or parity claim. |
+
+Initial parallel studio_session timed out waiting for the local agent. Isolated rerun passed in 48.38 s. All 51 passed serially. See header-retry.t8PzMs in the KINGSTON medical-sdk build folder. The worktree now lives at /Volumes/KINGSTON/aiverse-worktrees/feature/medical_sdk with a compatibility symlink for CMake.
+
+Next align the imported Ada camera to the eyes, compare full profiles and review specular breakup in motion.
+
+Paths
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.css
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/systems.json
+- docs/evidence/vivid-header-host.txt
+- docs/evidence/vivid-header-mac.json
+- docs/evidence/vivid-header-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
