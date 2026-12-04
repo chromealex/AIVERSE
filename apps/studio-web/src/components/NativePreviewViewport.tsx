@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import type { StudioPreviewCamera, StudioPreviewPick } from '../types';
-import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint, panPreview, movePreview, lookPreview, focusPreview } from './nativePreviewLogic';
+import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint, panPreview, movePreview, lookPreview, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
 export interface NativePreviewController {
@@ -27,6 +27,8 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const camera=useRef(previewCamera(initialCamera));
   const cameraVersion=useRef(0);
   const extent=useRef({width:384,height:256});
+  const lastMotion=useRef(-Infinity);
+  const picking=useRef(false);
   const drag=useRef<{id:number;x:number;y:number;travel:number;mode:'orbit'|'pan'|'look'}|null>(null);
   const keys=useRef(new Set<string>());
   const initialRevision=useRef(cameraRevision);
@@ -58,49 +60,72 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
+    let imageKey:string|undefined,lastFrameAt=-Infinity,retryAt=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
     const stop=()=>{stopped=true;displayed.current=null;pickSerial.current++;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
-    const schedule=()=>{if(!stopped)timer=setTimeout(()=>void step(),180);};
+    const moving=()=>performance.now()-lastMotion.current<previewMotionMs;
+    const schedule=(pending=false)=>{if(!stopped)timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));};
     const step=async()=>{
       if(stopped||!session)return;
+      if(picking.current){schedule(true);return;}
       const id=session;
       try{
+        const before=displayed.current;
+        const frame=await invoke('studio.previewSession.poll',{
+          session:id,displayedTicket:before?.ticket,knownImage:imageKey,
+        });
+        if(stopped)return;
+        if(frame.ready&&frame.ticket===ticket){
+          ticket=undefined;
+          if(frame.error){
+            displayed.current=null;imageKey=undefined;setImage('');setStatus(frame.error);
+            retryAt=performance.now()+previewIdleMs;
+          }else if(frame.ticket&&frame.generation&&frame.width&&frame.height&&
+                   (frame.url?.startsWith('data:image/png;base64,')||
+                    (frame.notModified&&frame.imageKey&&frame.imageKey===imageKey))){
+            // Display completed intermediate motion frames instead of
+            // starving presentation when the user keeps moving the camera.
+            displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,
+              width:frame.width,height:frame.height,version:submittedVersion};
+            if(frame.url)setImage(frame.url);
+            imageKey=frame.imageKey;lastFrameAt=performance.now();retryAt=0;setStatus('');
+            setInspection(previous=>previous?.objectId===frame.selection?previous:null);
+          }else{
+            displayed.current=null;imageKey=undefined;setImage('');setStatus('Invalid native preview frame');
+            retryAt=performance.now()+previewIdleMs;
+          }
+        }else if(before&&displayed.current===before&&frame.current===false&&!frame.pending){
+          // The source changed or another session evicted the private context.
+          // Keep the last image as a visual placeholder, but disable picking.
+          displayed.current=null;
+        }
+        // A dropped generation can retire without an output. Use native
+        // pending status, not a local timeout that guesses GPU retirement.
+        if(frame.pending){schedule(true);return;}
+        ticket=undefined;
+        if(picking.current){schedule(true);return;}
         const version=cameraVersion.current;
         if(appliedVersion!==version){
           const c={...camera.current};
           await invoke('studio.previewSession.update',{session:id,camera:c});
           if(stopped)return;
-          appliedVersion=version;ticket=undefined;
+          appliedVersion=version;
         }
-        const frame=await invoke('studio.previewSession.poll',{session:id});
-        if(stopped)return;
-        if(frame.ready&&frame.ticket===ticket){
-          ticket=undefined;
-          if(submittedVersion===cameraVersion.current){
-            if(frame.error){displayed.current=null;setImage('');setStatus(frame.error);}
-            else if(frame.url?.startsWith('data:image/png;base64,')&&frame.ticket&&frame.generation&&frame.width&&frame.height){
-              displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,width:frame.width,height:frame.height,version:submittedVersion};
-              setImage(frame.url);setStatus('');
-              setInspection(previous=>previous?.objectId===frame.selection?previous:null);
-            }
-            else {displayed.current=null;setImage('');setStatus('Invalid native preview frame');}
-          }
-        }
-        // A dropped generation has no completion. Retrying submit is safe:
-        // native backpressure rejects while an older ticket is outstanding.
-        // Keep the displayed frame resident while the pointer is over it,
-        // unless its camera or extent needs a refresh. This is not a GPU lease:
-        // other sessions may evict it; native picking then returns unavailable.
+        const now=performance.now(),motion=moving();
+        const desired=previewExtent(extent.current.width,extent.current.height,motion);
         const shown=displayed.current;
-        const needsFrame=!shown||shown.version!==appliedVersion||shown.width!==extent.current.width||shown.height!==extent.current.height;
-        if(appliedVersion===cameraVersion.current&&(!hovered.current||needsFrame)){
-          const result=await invoke('studio.previewSession.submit',{session:id,...extent.current});
+        const needsFrame=!shown||shown.version!==appliedVersion||
+          shown.width!==desired.width||shown.height!==desired.height;
+        // Hold unchanged images under the pointer for frame-scoped picking.
+        // Idle refresh otherwise keeps animated content/asset changes visible.
+        if(now>=retryAt&&(needsFrame||(!hovered.current&&now-lastFrameAt>=previewIdleMs))){
+          const result=await invoke('studio.previewSession.submit',{session:id,...desired});
           if(stopped)return;
           if(result.accepted&&result.ticket){ticket=result.ticket;submittedVersion=appliedVersion;}
         }
-        schedule();
-      }catch(e){if(!stopped){setImage('');setStatus(errorText(e));stop();}}
+        schedule(!!ticket);
+      }catch(e){if(!stopped){setImage('');imageKey=undefined;setStatus(errorText(e));stop();}}
     };
     setStatus('Loading native preview…');
     void (async()=>{
@@ -116,7 +141,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{window.removeEventListener('pagehide',stop);stop();};
   },[project,map,visible,revision,extensionWidget]);
 
-  const change=(c:StudioPreviewCamera)=>{camera.current=c;cameraVersion.current++;pickSerial.current++;setPicked('');setOrtho(c.ortho);};
+  const change=(c:StudioPreviewCamera)=>{
+    if((Object.keys(c) as (keyof StudioPreviewCamera)[]).every(k=>c[k]===camera.current[k]))return;
+    camera.current=c;cameraVersion.current++;lastMotion.current=performance.now();
+    pickSerial.current++;setPicked('');setOrtho(c.ortho);
+  };
   const focus=()=>{
     const bounds=inspectionRef.current?.focus;
     if(bounds)change(focusPreview(camera.current,bounds,extent.current.width,extent.current.height));
@@ -162,11 +191,12 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   },[visible]);
   const pick=async(x:number,y:number)=>{
     const shown=displayed.current,node=area.current;
-    if(!shown||!node||shown.version!==cameraVersion.current)return;
+    if(picking.current||!shown||!node||shown.version!==cameraVersion.current)return;
     const rect=node.getBoundingClientRect();
     const point=previewPickPoint(x-rect.left,y-rect.top,rect.width,rect.height,shown.width,shown.height);
     if(!point)return;
     const serial=++pickSerial.current;
+    picking.current=true;
     try{
       const result=await invoke('studio.previewSession.pick',{session:shown.session,ticket:shown.ticket,generation:shown.generation,...point});
       if(serial!==pickSerial.current||displayed.current!==shown)return;
@@ -176,6 +206,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       displayed.current=null; // request a new frame containing the native outline
       onPick?.(result);
     }catch(e){if(serial===pickSerial.current)setPicked(errorText(e));}
+    finally{picking.current=false;}
   };
   const down=(e:PointerEvent<HTMLDivElement>)=>{
     if(e.button!==0&&e.button!==1&&e.button!==2)return;

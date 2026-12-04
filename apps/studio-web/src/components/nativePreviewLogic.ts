@@ -7,9 +7,10 @@ export function previewCamera(value?:Partial<StudioPreviewCamera>):StudioPreview
     distance:finite(value?.distance,10,.1,1e6),yaw:finite(value?.yaw,35,-1e6,1e6),
     pitch:finite(value?.pitch,35,-89,89),ortho:value?.ortho===true};
 }
-export function previewExtent(width:number,height:number):{width:number;height:number}{
+export function previewExtent(width:number,height:number,moving=false):{width:number;height:number}{
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<2||height<2)return {width:2,height:2};
-  const scale=Math.min(1,512/Math.max(width,height),Math.sqrt(384*384/(width*height)));
+  const side=moving?256:512,area=moving?192*192:384*384;
+  const scale=Math.min(1,side/Math.max(width,height),Math.sqrt(area/(width*height)));
   return {width:Math.max(2,Math.floor(width*scale)),height:Math.max(2,Math.floor(height*scale))};
 }
 export function orbitPreview(camera:StudioPreviewCamera,dx:number,dy:number):StudioPreviewCamera{
@@ -64,4 +65,12 @@ export function focusPreview(camera:StudioPreviewCamera,bounds:{x:number;y:numbe
   const tangent=Math.tan(.75/2)*Math.min(1,Math.max(.01,width/Math.max(2,height)));
   return previewCamera({...camera,x:bounds.x,y:bounds.y,z:bounds.z,
     distance:Math.max(.1,bounds.radius*1.25/Math.sin(Math.atan(tangent)))});
+}
+
+// One outstanding frame: never cancel it just because input moved again.
+// A moving view uses quarter pixel area, then upgrades after the settle window.
+export const previewMotionMs=220;
+export const previewIdleMs=1200;
+export function previewPollDelay(pending:boolean,moving:boolean):number{
+  return pending?60:moving?80:350;
 }

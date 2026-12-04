@@ -123,7 +123,7 @@ if(TARGET aiverse_studio)
     endif()
     target_sources(aiverse_studio PRIVATE ../fps/client.cpp)
     target_compile_definitions(aiverse_studio PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    target_link_libraries(aiverse_studio PRIVATE aiverse_ui aiverse_authority aiverse_render2d aiverse_roads_view AIVERSE::MotionWeave AIVERSE::View)
+    target_link_libraries(aiverse_studio PRIVATE aiverse_ui aiverse_authority aiverse_render2d aiverse_roads_view aiverse_pack AIVERSE::MotionWeave AIVERSE::View)
 endif()
 # Portable Studio image codec contract: compile the actual private stb
 # implementation using diagnostics as errors, not a globally disabled -W

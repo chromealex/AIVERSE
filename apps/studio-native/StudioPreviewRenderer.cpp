@@ -110,6 +110,19 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner)
     }
     return outputs;
 }
+StudioPreviewRenderer::FrameStatus StudioPreviewRenderer::frameStatus(Id owner,Id session,Id displayedTicket)const{
+    if(stopping_||!sessions_.owns(owner,session))throw std::invalid_argument("Unknown preview session");
+    FrameStatus status;
+    status.pending=delivery_.pending(session);
+    for(const auto& slot:slots_){
+        if(slot->frame&&slot->frame->session==session)status.pending=true;
+        if(!displayedTicket||!slot->scene||!slot->pickFrame)continue;
+        const auto& p=*slot->pickFrame;
+        if(p.delivered&&p.frame.session==session&&p.frame.ticket==displayedTicket&&
+           sessions_.isCurrent(p.frame)&&slot->scene->previewAssetVersions().current())status.current=true;
+    }
+    return status;
+}
 Json StudioPreviewRenderer::pick(Id owner,Id session,Id ticket,Id generation,double u,double v)const{
     if(stopping_||!sessions_.owns(owner,session))throw std::invalid_argument("Unknown preview session");
     if(!std::isfinite(u)||!std::isfinite(v)||u<0||u>=1||v<0||v>=1)

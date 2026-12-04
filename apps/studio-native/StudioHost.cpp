@@ -1,4 +1,5 @@
 #include "StudioMapBlocks.h"
+#include "engine/pack/Sha256.h"
 #include "StudioHierarchyGroups.h"
 #include "StudioOverlayPlan.h"
 #include "engine/game/Tiles.h"
@@ -592,7 +593,7 @@ StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const Previ
     ensurePreviewRenderer();
     auto source=capturePreviewSnapshot(relativeMap);
     const auto id=onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
-    try{previewBindings_.emplace(id,PreviewBinding{owner,camera,relativeMap,std::move(source),{}});}
+    try{previewBindings_.emplace(id,PreviewBinding{owner,camera,relativeMap,std::move(source),{}, {}});}
     catch(...){onScene([&]{previewRenderer_->close(owner,id);});throw;}
     return id;
 }
@@ -5770,7 +5771,13 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 const int w=dimension("width"),h=dimension("height");
                 // Limit the encoded reply to one bounded image per request.
                 if(w*h>384*384)throw std::invalid_argument("Preview bridge pixel budget exceeded");
-                const auto ticket=submitPreviewFrame(owner,id,w,h);
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto now=std::chrono::steady_clock::now();
+                std::optional<PreviewId> ticket;
+                if(now-binding.lastWebSubmit>=std::chrono::milliseconds(80)){
+                    ticket=submitPreviewFrame(owner,id,w,h);
+                    if(ticket)binding.lastWebSubmit=now;
+                }
                 result.set("accepted",Json::fromBool(ticket.has_value()));
                 if(ticket)result.set("ticket",Json::string(std::to_string(*ticket)));
             }else if(action=="pick"){
@@ -5779,7 +5786,19 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 if(package&&result.getBool("available"))
                     result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
             }else if(action=="poll"){
-                auto frames=pollPreviewFrames(owner);
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto displayed=p.has("displayedTicket")?readId("displayedTicket"):PreviewId{0};
+                const auto known=p.getStr("knownImage");
+                if(p.has("knownImage")&&(!p["knownImage"].isString()||known.size()>80))
+                    throw std::invalid_argument("Invalid preview image key");
+                refreshPreviewBinding(id,binding);
+                auto [frames,state]=onScene([&]{
+                    auto output=previewRenderer_->take(owner);
+                    auto state=previewRenderer_->frameStatus(owner,id,displayed);
+                    return std::make_pair(std::move(output),state);
+                });
+                result.set("pending",Json::fromBool(state.pending));
+                result.set("current",Json::fromBool(state.current));
                 result.set("ready",Json::fromBool(!frames.empty()));
                 if(!frames.empty()){
                     auto& frame=frames.front();
@@ -5788,12 +5807,21 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                     result.set("selection",Json::string(frame.frame.selection));
                     result.set("error",Json::string(frame.error));
                     if(frame.error.empty()){
-                        const auto png=encodePng(frame.pixels.rgba,frame.pixels.width,frame.pixels.height);
-                        if(png.empty()||png.size()>750*1024)
-                            throw std::runtime_error("Preview PNG encoding failed or exceeded reply budget");
-                        result.set("width",Json::number(int64_t(frame.pixels.width)));
-                        result.set("height",Json::number(int64_t(frame.pixels.height)));
-                        result.set("url",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                        const auto& pixels=frame.pixels;
+                        const auto digest=pack::sha256(pixels.rgba.data(),pixels.rgba.size());
+                        const auto key=std::to_string(pixels.width)+"x"+std::to_string(pixels.height)+":"+
+                            pack::toHex(digest.data(),digest.size());
+                        result.set("width",Json::number(int64_t(pixels.width)));
+                        result.set("height",Json::number(int64_t(pixels.height)));
+                        result.set("imageKey",Json::string(key));
+                        const bool unchanged=key==known;
+                        result.set("notModified",Json::fromBool(unchanged));
+                        if(!unchanged){
+                            const auto png=encodePng(pixels.rgba,pixels.width,pixels.height);
+                            if(png.empty()||png.size()>750*1024)
+                                throw std::runtime_error("Preview PNG encoding failed or exceeded reply budget");
+                            result.set("url",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                        }
                     }
                 }
             }else throw std::invalid_argument("Unknown preview session action");

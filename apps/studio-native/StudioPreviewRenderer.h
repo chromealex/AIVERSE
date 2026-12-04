@@ -49,6 +49,8 @@ public:
     void service();
     bool needsService()const;
     std::vector<Output> take(Id owner);
+    struct FrameStatus {bool pending=false,current=false;};
+    FrameStatus frameStatus(Id owner,Id session,Id displayedTicket)const;
     // Normalized top-left coordinates on a delivered, still-resident frame.
     // A stale frame returns available=false, distinct from an empty hit.
     Json pick(Id owner,Id session,Id ticket,Id generation,double u,double v)const;

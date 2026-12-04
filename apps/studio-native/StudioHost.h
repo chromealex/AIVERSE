@@ -16,6 +16,7 @@
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -261,6 +262,7 @@ private:
         std::string relativeMap;
         StudioPreviewRenderer::Snapshot source;
         std::string extensionWidget;
+        std::chrono::steady_clock::time_point lastWebSubmit{};
     };
     StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
     PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);

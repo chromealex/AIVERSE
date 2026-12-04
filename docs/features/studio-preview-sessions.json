@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3f native package-scoped policy and bridge guard committed; actual isolated package loader/view integration outstanding.",
+      "note": "Stage 3g adaptive extent, camera coalescing, pending/current status and duplicate PNG suppression implemented; runtime acceptance and package loader integration outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -78,8 +78,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Adaptive snapshot policies and exact image-key suppression implemented; latency, bandwidth, GPU memory and CPU cost not measured.",
+      "evidence": [
+        "apps/studio-native/StudioPreviewRenderer.cpp",
+        "apps/studio-native/StudioHost.cpp",
+        "apps/studio-web/src/components/NativePreviewViewport.tsx"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -137,7 +141,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3e-camera.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3g-transport.md"
       ]
     },
     "documentation": {
@@ -209,7 +214,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3e-camera.md",
     "apps/studio-native/StudioPreviewPackageScopes.h",
     "apps/studio-native/tests/StudioPreviewPackageScopesTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3g-transport.md"
   ],
   "traits": {
     "editable": false,
