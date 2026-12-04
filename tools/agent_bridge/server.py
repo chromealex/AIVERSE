@@ -64,6 +64,11 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
         return store.identity(credential())
 
     @server.tool()
+    def bridge_create_pairing() -> dict:
+        """Create a five-minute, single-use device pairing capability for this session. Share only with the intended device operator."""
+        return store.create_pairing(credential())
+
+    @server.tool()
     def markup_list_feedback() -> list[dict]:
         """List feedback for this agent's paired session. No cross-session access."""
         return store.list_feedback(credential())
