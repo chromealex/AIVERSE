@@ -160,4 +160,43 @@ systems::ReserveResult claimEcsSmartSlot(const World& world,Entity actor,Entity 
         });
 }
 
+struct AiSmartLeaseRef {
+    std::int64_t ticket{},owner{},capacityKey{};
+    Entity actor{kNullEntity},slot{kNullEntity};
+};
+struct AiSmartCleanupResult {bool valid{};std::uint32_t released{};};
+// The existing capacity owner supplies its smart-slot lease references;
+// no second ReservationBook or persistent lease index is introduced here.
+// Only matching one-unit reservations in this explicit scope may be released.
+// Missing tickets are idempotent. Validate all records before releasing any.
+template<class Keep>
+AiSmartCleanupResult cleanupAiSmartReservations(const World& world,
+    systems::ReservationBook& book,std::span<const AiSmartLeaseRef> leases,
+    std::size_t budget,Keep keep) {
+    if (!budget || budget>4096 || leases.size()>budget) return {};
+    std::vector<AiSmartLeaseRef> sorted(leases.begin(),leases.end());
+    std::sort(sorted.begin(),sorted.end(),[](const auto& a,const auto& b){return a.ticket<b.ticket;});
+    std::vector<std::pair<std::int64_t,std::int64_t>> releases;
+    std::int64_t previous=0;
+    for (const auto& lease:sorted) {
+        if (lease.ticket<=previous || lease.owner<=0 || lease.capacityKey<=0 ||
+            !lease.actor.valid() || !lease.slot.valid()) return {};
+        previous=lease.ticket;
+        const auto it=book.tickets.find(lease.ticket);
+        if (it==book.tickets.end()) continue;
+        const auto& reservation=it->second;
+        if (reservation.owner!=lease.owner || reservation.amounts.size()!=1 ||
+            !reservation.amounts.contains(lease.capacityKey) ||
+            reservation.amounts.at(lease.capacityKey)!=1) return {};
+        const auto* slot=world.tryGetConst<AiSmartSlotComponent>(lease.slot);
+        if (!world.alive(lease.actor) || !slot || slot->capacityKey!=lease.capacityKey ||
+            !world.alive(slot->object) || !keep(lease,slot->object,slot->action))
+            releases.push_back({lease.ticket,lease.owner});
+    }
+    // Exclusive owner command barrier; keep must have been read-only.
+    for (auto [ticket,owner]:releases)
+        (void)systems::release(book,ticket,owner);
+    return {true,static_cast<std::uint32_t>(releases.size())};
+}
+
 } // namespace aiverse::lib
