@@ -36,6 +36,8 @@
     "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-aperture-mac.json",
     "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-contour-mac.json",
@@ -314,7 +316,8 @@
         "docs/evidence/vivid-fibres-mac.log.txt",
         "docs/evidence/vivid-sclera-mac.log.txt",
         "docs/evidence/vivid-lid-mac.log.txt",
-        "docs/evidence/vivid-relaxed-mac.log.txt"
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt"
       ]
     },
     "handoff": {
@@ -363,6 +366,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-relaxed-mac.json"
+    "docs/evidence/vivid-brow-mac.json"
   ]
 }

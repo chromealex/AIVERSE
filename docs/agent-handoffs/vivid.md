@@ -5787,3 +5787,87 @@ Paths
 - tests/vivid/head_library.py
 - tools/vivid-dna-import/actor_rig.py
 - tools/vivid-dna-import/build_head_library.py
+
+## 2026-12-04 · VIVID individual brow textures · feature/medical_sdk
+
+Base 783826b14 includes origin/main 386f44a1d. Tested implementation 2ae4f3855095bd5fb23502ca40b3dc57009d088c.
+See docs/evidence/vivid-brow-mac.json, docs/evidence/vivid-brow-mac.log.txt and docs/evidence/vivid-brow-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Textures | Both taper.UxWQ7B packs use the same 14 individual maps, with reduced opaque area versus relaxed.aLx1ob. Unchanged actor geometry, lashes and scalp atlas. | Install matching glTF and texture files together. Shape blending keeps the selected material. |
+| Metal | vmx8s9jef baseline, vmx8snuwn pilot, vmx8ssvfv final against Ada. Pilot vmx8speov and vmx8sqj7c had a 1151 ms speech interval on Iris while packing. Final vmx8stxwy and vmx8suzoa recorded separately. | Brow attachments lack the volume and shadows of the Epic reference. |
+| Tests | 336 web, 51 CTest, 58 Python, 32 linked shader variants. | No main gate, mobile test, public release or parity claim. |
+
+Next compare skin chroma, forehead lines and transitions around the ala and cheeks under both lights. Keep the original portraits available for A/B.
+
+Paths
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-brow-host.txt
+- docs/evidence/vivid-brow-mac.json
+- docs/evidence/vivid-brow-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/hair_geometry.py
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/hair_geometry.py
