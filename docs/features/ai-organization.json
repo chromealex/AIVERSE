@@ -17,7 +17,9 @@
     "tools/skills/policy_aliases.json",
     "skills/catalog.json",
     "docs/ecs-mechanic-composition.md",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "docs/features/ai-organization.json",
+    "docs/agent-handoffs/ai-organization-stage1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -103,13 +105,17 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "note": "Stage 1 implementation and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-organization-stage1-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/ai-organization-stage1-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
