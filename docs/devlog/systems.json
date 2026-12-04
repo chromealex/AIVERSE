@@ -3916,6 +3916,9 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
+          "id": "studio-scene-shadows", "status": "in-progress", "title": "Падающие тени объектов в сцене Studio", "titleEn": "Cast shadows in the Studio scene", "date": "2026-12-04"
+        },
+        {
           "id": "studio-rigid-transparency", "status": "in-progress", "title": "Стекло и прозрачные материалы в сцене Studio", "titleEn": "Transparent materials on static Studio models", "date": "2026-12-04"
         },
         {

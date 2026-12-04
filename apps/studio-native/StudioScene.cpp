@@ -589,7 +589,7 @@ StudioScene::StudioScene(std::unique_ptr<gfx::Device> device)
     aa.effects.push_back(defaultPostFxEffect(PostFxType::Fxaa));
     antialiasing_.setSettings(std::move(aa));
     antialiasing_.setQuality(PostFxQuality::Medium);
-    renderer_.setShadowQuality(ShadowQuality::Off); // cheap editor preview until full scene parity
+    renderer_.setShadowQuality(ShadowQuality::Off); // Defer allocation until the first map draw.
     MeshBuilder builder;
     builder.color(rgba(255,255,255));
     builder.box({0,0,0}, {1,1,1});
@@ -3862,6 +3862,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     globeReady_=false; // only the actual overview render enables picking
     if (!device_ || framebufferWidth < 2 || framebufferHeight < 2) return;
     if(spectraDockMode_) {
+        renderer_.setShadowQuality(ShadowQuality::Off);
         // A dedicated VFX authoring viewport, not the authored map.
         frameSpectraDock(framebufferWidth,framebufferHeight);
         finishReplayTransaction(); // frame scope has closed its pass and submission
@@ -3874,6 +3875,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // This is a native isolated 3D preview. Existing Scene viewport
     // orbit/zoom/pan operate on camera_ and never mutate the project.
     if(buildingPreview_ && buildingPreviewGpuReady_){
+        renderer_.setShadowQuality(ShadowQuality::Off);
         lastFrameSignature_=0; // redraw while interactive camera is active
         beginDeviceFrame(framebufferWidth,framebufferHeight);
         StudioFrameScope scope{*device_};
@@ -3903,6 +3905,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         facialFrameStart_={};
         shadowResolution_={};
         if(facialRequested)renderer_.setShadowQuality(ShadowQuality::High);
+        else renderer_.setShadowMapSize(2048); // Restore the map default after adaptive portrait rendering.
         cameraInitialized_=false;
         facialFramedGuid_.clear();
         // Facial preview overwrites renderer_.lighting; re-apply map lighting after it.
@@ -3912,7 +3915,13 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // for native materials and the map; no HTML fake character, no second
     // Animator/Graph clock. CPU import is asynchronous; GPU publication and
     // retirement remain on this owner thread before frame submissions.
-    if(!facialRequested){renderer_.setModelLodEnabled(true);renderer_.clearShadowBounds();renderer_.setShadowQuality(ShadowQuality::Off);renderer_.lights.setQuality(LightQuality::Medium);}
+    if(!facialRequested) {
+        renderer_.setModelLodEnabled(true);
+        renderer_.clearShadowBounds();
+        renderer_.setShadowQuality(materialRequested || doc.data.planet() || caveGlobeRequested()
+            ? ShadowQuality::Off : Renderer3D::defaultQualityFor(*device_, false));
+        renderer_.lights.setQuality(LightQuality::Medium);
+    }
     if(facialRequested) {
         renderer_.setModelLodEnabled(facialBinding.previewAnimation.automaticLod);
         std::string reason;
