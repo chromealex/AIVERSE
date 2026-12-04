@@ -6,4 +6,4 @@ Built aiverse_studio on macOS arm64 Metal. Open the Foundation sample in Studio,
 
     python3 tests/studio_scene_shadows.py before.png after.png 510 414 76
 
-Observed luma difference 0.0 in the lit control, 77.3 in shade and 14 intermediate samples. See the [paired captures](https://github.com/chromealex/AIVERSE-SDK-Hospital/tree/feature/foundation/docs/screenshots/h01/soft). Check additional GPUs and viewport frame cost before integration. Merged-tree Mac quick pending.
+Observed luma difference 0.0 in the lit control, 77.3 in shade and 15 intermediate samples in the final build (14 in the initial probe). See the [paired captures](https://github.com/chromealex/AIVERSE-SDK-Hospital/tree/feature/foundation/docs/screenshots/h01/soft). Check additional GPUs and viewport frame cost before integration. Merged-tree Mac quick pending.
