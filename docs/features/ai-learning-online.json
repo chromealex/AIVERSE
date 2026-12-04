@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "id": "ai-learning-online",
+  "owner": "shared behavior / ECS",
+  "changed_paths": [
+    "libraries/include/aiverselib/BehaviorLearning.h",
+    "libraries/include/aiverselib/BehaviorLearningEcs.h",
+    "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
+    "libraries/include/aiverselib/BehaviorDecisionEcs.h",
+    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
+    "examples/native/universal_ai/native/WaypointModule.cpp",
+    "examples/native/universal_ai/README.md",
+    "libraries/catalog.json",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "docs/genre-mechanics-roadmap.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-behavior"
+    ],
+    "mcp_tools": [
+      "ai_graph_validate",
+      "ai_graph_get",
+      "ai_graph_set"
+    ],
+    "studio_panels": [
+      "ai_graph",
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.gameInspect"
+    ]
+  },
+  "test_reports": []
+}

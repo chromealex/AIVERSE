@@ -313,3 +313,6 @@ Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic me
 
 ## Universal AI — Prediction — IN PROGRESS (2026-12-05)
 Next independent Living World roadmap capability: observed response distribution from authorized personal episodes and deterministic bounded forward outcome ranking over existing fact/action vocabulary. Explicit scenario probabilities, uncertainty, downside and risk policy; no omniscience, live simulation clone or direct dispatch. Opt-in shared advisory credits, native ECS projection and existing Studio settings. Feature implementation first; visual demo and QA deferred by request. Manifest: [ai-prediction](features/ai-prediction.json).
+
+## Universal AI — Learning 2.0 — IN PROGRESS (2026-12-05)
+Deterministic bounded contextual bandit adaptation from verified accepted-action receipts and subsequent owner-confirmed outcomes. Preserve immutable frozen models; per-actor reward history, exploration, replay fence, delayed reward and explicit timeout, existing Learned budget and command gate. This is a first online reinforcement-learning slice, not neural network training or multi-step Q-learning. Feature-first, acceptance deferred. Manifest: [ai-learning-online](features/ai-learning-online.json).
