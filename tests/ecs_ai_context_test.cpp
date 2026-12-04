@@ -1,6 +1,7 @@
 #include <aiverselib/BehaviorBlackboardEcs.h>
 #include <aiverselib/BehaviorEnvironmentEcs.h>
 #include "tests/AlwaysCheck.h"
+#include <array>
 #include <iostream>
 #include <memory>
 
@@ -68,7 +69,7 @@ std::uint64_t exercise(bool cow) {
     const auto* shared=resolveBlackboard(read,host->peer);
     AIVERSE_TEST_CHECK(shared && readBlackboard(*shared,1,0)==42);
     systems::ReservationBook book;
-    const systems::Quantities capacity{{1,1}};
+    const systems::Quantities capacity{{1,1},{2,1}};
     const auto admit=[&](Entity a,Entity slot,Entity object,std::int64_t id,std::uint64_t action){
         return a==host->agent && slot==host->slot && object==host->board && id==10 && action==7;
     };
@@ -101,6 +102,14 @@ std::uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
     // Generation-safe references: destroying the object and recycling its
     // slot must not grant access to either a board or a smart-object lease.
+    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Ok);
+    AIVERSE_TEST_CHECK(systems::reserve(book,capacity,4,20,{{2,1}})==R::Ok);
+    const std::array<AiSmartLeaseRef,1> leases{{{3,10,1,host->agent,host->slot}}};
+    const auto keep=[](const AiSmartLeaseRef&,Entity,std::uint64_t){return true;};
+    auto invalid=leases;invalid[0].owner=20;
+    AIVERSE_TEST_CHECK(!cleanupAiSmartReservations(read,book,invalid,1,keep).valid && book.tickets.size()==2);
+    const auto live=cleanupAiSmartReservations(read,book,leases,1,keep);
+    AIVERSE_TEST_CHECK(live.valid && live.released==0);
     w.destroy(host->board);
     const auto recycled=w.create();
     AIVERSE_TEST_CHECK(recycled.index==host->board.index && recycled.gen!=host->board.gen);
@@ -108,6 +117,10 @@ std::uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(!resolveBlackboard(read,host->peer));
     AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->agent,0,1,{1,0},3,allowed));
     AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Invalid);
+    const auto stale=cleanupAiSmartReservations(read,book,leases,1,keep);
+    AIVERSE_TEST_CHECK(stale.valid && stale.released==1 && book.tickets.size()==1 && book.tickets.contains(4));
+    const auto repeated=cleanupAiSmartReservations(read,book,leases,1,keep);
+    AIVERSE_TEST_CHECK(repeated.valid && repeated.released==0);
     return expected;
 }
 int main() {
