@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -201,16 +201,57 @@ def self_test_range_culling():
     print('PASS range-culling counter validation (synthetic data)')
 
 
+def validate_range_batching(enabled, disabled):
+    keys = ('nereidTranslucentDrawn', 'nereidTranslucentCulled',
+            'nereidTranslucentSkipped', 'nereidTranslucentEncodedDraws',
+            'nereidTranslucentEncodedTriangles')
+    if not enabled or len(enabled) != len(disabled):
+        return False
+    for a, b in zip(enabled, disabled):
+        x, y = tuple(a.get(k) for k in keys), tuple(b.get(k) for k in keys)
+        if not all(type(v) is int and v >= 0 for v in x + y):
+            return False
+        if not (a.get('nereidRangeBatchingEnabled') is True and
+                b.get('nereidRangeBatchingEnabled') is False and
+                a.get('opaqueSceneCapture') is True and b.get('opaqueSceneCapture') is True and
+                a.get('nereidCaptureOnlyDiagnostic') is False and
+                b.get('nereidCaptureOnlyDiagnostic') is False and
+                x[:3] == y[:3] and x[2] == 0 and
+                0 < x[3] <= y[3] == y[0] and x[4] == y[4] and x[4] > 0):
+            return False
+    return True
+
+
+def self_test_range_batching():
+    def row(batch, drawn=15, culled=8, encoded=15, triangles=120, skipped=0):
+        return dict(nereidRangeBatchingEnabled=batch, opaqueSceneCapture=True,
+                    nereidCaptureOnlyDiagnostic=False, nereidTranslucentDrawn=drawn,
+                    nereidTranslucentCulled=culled, nereidTranslucentSkipped=skipped,
+                    nereidTranslucentEncodedDraws=encoded, nereidTranslucentEncodedTriangles=triangles)
+    base = [row(False)]
+    assert validate_range_batching([row(True, encoded=7)], base)
+    assert validate_range_batching([row(True)], base)
+    for bad in (row(True, drawn=14), row(True, culled=7), row(True, encoded=16),
+                row(True, encoded=0), row(True, encoded=True), row(True, triangles=119),
+                row(True, skipped=1), row(False), {}):
+        assert not validate_range_batching([bad], base)
+    assert not validate_range_batching([], base)
+    assert not validate_range_batching([row(True)], [row(False, encoded=7)])
+    print('PASS range-batching counter validation (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
         self_test_capture_control()
         self_test_range_culling()
+        self_test_range_batching()
         return
     args = sys.argv[1:]
     capture_control = '--capture-control' in args
     range_ab = '--range-culling-ab' in args
-    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab')]
+    batch_ab = '--range-batching-ab' in args
+    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab')]
     if len(args) not in (2, 3):
         raise SystemExit(__doc__)
     binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
@@ -248,7 +289,7 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False):
+    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False, no_batching=False):
         scene = json.loads(json.dumps(base))
         if model is not None:
             scene['model'] = str(model)
@@ -264,7 +305,8 @@ def main():
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),
                                  '--camera', str(cam), '--freeze-time', '0', '--profile', 'low'] +
                                 (['--nereid-capture-only'] if capture_only else []) +
-                                (['--nereid-no-range-culling'] if no_culling else []),
+                                (['--nereid-no-range-culling'] if no_culling else []) +
+                                (['--nereid-no-range-batching'] if no_batching else []),
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300).returncode
         rep = json.loads((out/(name+'.json')).read_text())
         text = (out/(name+'.log')).read_text()
@@ -276,6 +318,7 @@ def main():
     images = {}
     controls = {}
     range_comparisons = {}
+    batch_comparisons = {}
     for ci, cam in enumerate(cameras):
         for vn, surf in variants.items():
             rows = []
@@ -358,6 +401,34 @@ def main():
             range_comparisons[cam['name']] = pairs
         assert reduced, 'no existing ocean range rejected in the three-camera A/B fixture'
         print('RANGE CULLING A/B (fixed-time pixels equal)', range_comparisons, flush=True)
+    if batch_ab:
+        reduced = False
+        for ci, cam in enumerate(cameras):
+            pairs = []
+            for run in range(runs):
+                rows, captures = {}, {}
+                for enabled in ([True, False] if run % 2 == 0 else [False, True]):
+                    label = 'on' if enabled else 'off'
+                    rep, captures[label] = render(f'batch-{cam["name"]}-{run}-{label}',
+                        variants['rings6000'], ci, no_batching=not enabled)
+                    rows[label] = rep['frames']
+                    assert len(rows[label]) == 30 and all(f['camera'] == cam['name'] for f in rows[label])
+                assert validate_range_batching(rows['on'], rows['off']), (cam['name'], run)
+                assert captures['on'] == captures['off'], ('batching changed fixed-time pixels', cam['name'], run)
+                reduced |= any(a['nereidTranslucentEncodedDraws'] < b['nereidTranslucentEncodedDraws']
+                               for a, b in zip(rows['on'], rows['off']))
+                def metrics(frames):
+                    return dict(sourceRanges=[f['nereidTranslucentDrawn'] for f in frames],
+                                encodedDraws=[f['nereidTranslucentEncodedDraws'] for f in frames],
+                                encodedTriangles=[f['nereidTranslucentEncodedTriangles'] for f in frames],
+                                cpuFrameMs=statistics.median(f['cpuFrameMs'] for f in frames),
+                                gpuFrameMs=statistics.median(f['gpuMs'] for f in frames)
+                                    if all(type(f.get('gpuMs')) in (int,float) and
+                                           math.isfinite(f['gpuMs']) and f['gpuMs'] >= 0 for f in frames) else None)
+                pairs.append(dict(enabled=metrics(rows['on']), disabled=metrics(rows['off']), pixelExact=True))
+            batch_comparisons[cam['name']] = pairs
+        assert reduced, 'no adjacent visible ranges coalesced in the three-camera A/B fixture'
+        print('RANGE BATCHING A/B (fixed-time pixels equal)', batch_comparisons, flush=True)
     # Ring rebuild popping: move the camera 0.4 m across a 32 m snap boundary vs
     # 0.4 m inside one cell; the crossing must not change the image more.
     step = 32.0
@@ -411,7 +482,7 @@ def main():
                      transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
     print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
-        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons,
+        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons, 'rangeBatchingAB': batch_comparisons,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

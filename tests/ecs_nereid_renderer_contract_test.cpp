@@ -68,6 +68,44 @@ int main() {
         auto invalid=bounds;invalid.lo.x=std::numeric_limits<float>::quiet_NaN();
         check(render::nereidRangeVisible(invalid,identity,identity,false),"NaN bounds retain draw");
     }
+    {
+        struct Packet {
+            const render::Mesh* mesh=nullptr;
+            render::mat4 model=render::mat4::identity();
+            render::float4 color{},waterWind{},waterHydraulics{},waterRapidColor{};
+            uint32_t flags=render::kDrawWaterSurface;
+            float specular=1,emissive=0;
+            std::array<render::float4,16> waterRipples{},waterWakeShapes{};
+            render::NereidRangeBounds waterBounds{{0,0,0},{1,1,1},true};
+            render::NereidFlowBinding waterFlow{};
+        };
+        render::Mesh aMesh;
+        aMesh.vb={71};aMesh.ib={72};aMesh.indexCount=24;
+        auto bMesh=aMesh;
+        Packet a,b;a.mesh=&aMesh;b.mesh=&bMesh;
+        check(render::sameNereidRangeState(a,b),"same buffers and material merge across copied descriptors");
+        b.waterWind.x=1;
+        check(!render::sameNereidRangeState(a,b),"wind mismatch");
+        b=a;b.waterRipples[3].w=1;
+        check(!render::sameNereidRangeState(a,b),"ripple mismatch");
+        b=a;b.waterWakeShapes[4].z=1;
+        check(!render::sameNereidRangeState(a,b),"wake mismatch");
+        b=a;b.model=render::mat4::translate({1,0,0});
+        check(!render::sameNereidRangeState(a,b),"transform mismatch");
+        b=a;b.waterFlow.texture={41};
+        check(!render::sameNereidRangeState(a,b),"flow texture mismatch");
+        b=a;b.waterFlow.lifetime=std::make_shared<std::atomic<bool>>(true);
+        check(!render::sameNereidRangeState(a,b),"flow lease mismatch");
+        a.waterFlow=b.waterFlow;
+        check(render::sameNereidRangeState(a,b),"same flow lease");
+        auto revoked=std::make_shared<std::atomic<bool>>(false);
+        a.waterFlow.lifetime=b.waterFlow.lifetime=revoked;
+        check(!render::sameNereidRangeState(a,b),"revoked flow lease");
+        a.waterFlow={};b=a;b.mesh=&bMesh;bMesh.ib={73};
+        check(!render::sameNereidRangeState(a,b),"different index buffer");
+        b=a;b.waterBounds.valid=false;
+        check(!render::sameNereidRangeState(a,b),"unknown bounds retain independent draw");
+    }
     lib::nereid::WaterSurfaceVertex shore;
     shore.shore=1.f;
     lib::nereid::WaterSurfaceVertex deep;

@@ -127,3 +127,7 @@ with the previous shader and 48 with the full shader matched exactly.
 `apps/renderbench/Bench.h` (`nereidWater*` per-frame counters), editor `geometry_stats`
 (`nereidWaterDraws/Triangles`), tests `ecs_nereid_ocean_lod_test`,
 `tests/fixtures/nereid/ocean-large-world.json`, `tests/render/verify_nereid_ocean_lod.py`.
+
+### Adjacent visible range batching
+
+Consecutive visible ranges with identical material and resource state may share an indexed draw after per-view rejection. Culled gaps are never filled. Source-range counts and encoded draw/triangle counts are separate. Renderbench `--nereid-no-range-batching` disables only this optimization; `--range-batching-ab` in the verification script compares fixed-time pixels and counters. GPU validation and performance measurements are pending.
