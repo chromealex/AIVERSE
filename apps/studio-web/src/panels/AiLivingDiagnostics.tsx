@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget);
- if(!memory&&!person&&!group&&!lod)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction);
+ if(!memory&&!person&&!group&&!lod&&!prediction)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -36,6 +36,14 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
    </dl></details>}
   {lod&&<details open><summary>Decision LOD · {typeof lod.tier==='number'?tiers[lod.tier]??'Unknown':'Unknown'}</summary>
    <dl className="studio-runtime__fields">{['period','lastGrantTick','promotionPending','sampled','tick'].map(k=><div key={k}><dt>{k}</dt><dd>{text(lod[k])}</dd></div>)}</dl>
+  </details>}
+  {prediction&&<details open><summary>Prediction · {prediction.sampled===true?(prediction.status===2?'Complete':prediction.status===1?'Budget exceeded':'Invalid'):'Not sampled'}</summary>
+   <StudioAlert>Hypothetical outcomes only; not executed commands. {prediction.lastCompletedTick===true&&prediction.revisionMatches===true?'Last completed tick.':'Historical or unsampled result.'}</StudioAlert>
+   <dl className="studio-runtime__fields"><div><dt>Evaluation tick</dt><dd>{text(prediction.tick)}</dd></div><div><dt>Work credits</dt><dd>{text(prediction.work)}</dd></div></dl>
+   {prediction.valid===true&&rows(prediction.ranked).map((p,i)=><details key={text(p.action)+':'+i}><summary>Action {text(p.action)} · risk-adjusted {text(p.riskAdjustedMilli)} milli-utility</summary>
+     <dl className="studio-runtime__fields"><div><dt>Expected utility ×1000</dt><dd>{text(p.expectedMilli)}</dd></div>
+     <div><dt>Worst utility</dt><dd>{text(p.worstUtility)}</dd></div><div><dt>Downside probability (‰)</dt><dd>{text(p.downsidePermille)}</dd></div></dl>
+   </details>)}
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;

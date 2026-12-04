@@ -25,7 +25,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "Stage 1 source: bounded evidence-based response estimation, explicit conditional scenario forecasts and risk-adjusted ranking, shared advisory channel and persistent projection. Actual gameplay provider and planner integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -45,12 +45,12 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "Existing ai_graph validation/get/set accepts optional Prediction cap. No dedicated live prediction operation or scenario authoring.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "Existing AI runtime settings and read-only Living World diagnostics display Prediction source. No scenario graph editor yet.",
       "evidence": []
     },
     "inspector": {
@@ -60,7 +60,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "ai.prediction v1 and shared budget v3 with v1/v2 migration decoders; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -70,7 +70,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "Declared bounded validation/evaluation credits; no measured CPU or scale claim. Owner evidence collection outside grant is not included.",
       "evidence": []
     },
     "platforms": {
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
+      "note": "User explicitly deferred tests; no new tests or build run in this stage.",
       "evidence": []
     },
     "handoff": {

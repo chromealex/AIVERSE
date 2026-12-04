@@ -5,6 +5,7 @@
 #include <aiverselib/BehaviorInteractionEcs.h>
 #include <aiverselib/BehaviorModelBinding.h>
 #include <aiverselib/BehaviorLivingWorldEcs.h>
+#include <aiverselib/BehaviorPredictionEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -108,6 +109,20 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             }
             out.set("groupPlan",std::move(row));
         }
+    }
+    if(const auto* c=w.tryGetConst<AiPredictionComponent>(e)){
+        present=true;Json row=Json::object();row.set("valid",flag(validAiPrediction(*c)));
+        row.set("sampled",flag(c->sampled));row.set("status",number(static_cast<std::uint8_t>(c->status)));
+        row.set("work",number(c->work));row.set("revision",exact(c->revision));
+        if(c->sampled)stamp(row,c->tick);
+        row.set("revisionMatches",flag(participant&&participant->revision==c->revision));
+        auto ranked=Json::array();
+        if(validAiPrediction(*c))for(const auto& v:c->ranked){
+            Json item=Json::object();item.set("action",number(v.action));item.set("expectedMilli",exact(v.expectedMilli));
+            item.set("worstUtility",exact(v.worstUtility));item.set("riskAdjustedMilli",exact(v.riskAdjustedMilli));
+            item.set("downsidePermille",number(v.downsidePermille));ranked.push(std::move(item));
+        }
+        row.set("ranked",std::move(ranked));out.set("prediction",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();
