@@ -27,6 +27,41 @@ void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
     {
+        HumanPreviewAnimation settings;
+        settings.expression="smile";
+        HumanExpressionTransition a,b;
+        const auto first=a.sample(settings,.03f);
+        expect(first.value(Channel::MouthSmileLeft)>0 && first.value(Channel::CheekSquintLeft)==0,
+               "Cheeks should follow lip onset");
+        const auto mid=a.sample(settings,.15f);
+        for(int i=0;i<18;++i)b.sample(settings,.01f);
+        expect(std::abs(mid.value(Channel::MouthSmileLeft)-.375f)<1e-5f,"Smile midpoint");
+        for(size_t i=0;i<kChannelCount;++i)
+            expect(std::abs(mid.values[i]-b.sample(settings,0).values[i])<1e-5f,"Frame cadence");
+        settings.playing=false;
+        expect(a.sample(settings,.1f).values==mid.values,"Pause changed expression");
+        settings.playing=true;
+        settings.expression="surprise";
+        expect(a.sample(settings,0).values==mid.values,"Interrupted transition popped");
+        const auto blend=a.sample(settings,.10f);
+        expect(blend.value(Channel::JawOpen)>0 && blend.value(Channel::MouthSmileLeft)>0 &&
+               blend.value(Channel::MouthSmileLeft)<.375f,"Crossfade lost one expression");
+        settings.expression="idle";
+        expect(a.sample(settings,.5f).values==FaceFrame{}.values,"Failed to return to neutral");
+        settings.expression="laugh";settings.playing=false;
+        expect(a.sample(settings,0).value(Channel::JawOpen)==.45f,"Paused selection");
+        settings.expression="talk";settings.playing=true;settings.speed=.5f;
+        expect(a.sample(settings,1).values==humanPreviewExpressionFrame("talk",.5f).values,"Speech clock");
+        const auto frozen=a.sample(settings,0);
+        expect(a.sample(settings,-1).values==frozen.values &&
+               a.sample(settings,std::numeric_limits<float>::quiet_NaN()).values==frozen.values,"Invalid dt");
+        render::Model m;m.nodes.resize(1);m.nodes[0].mesh=0;m.meshes.resize(1);
+        m.meshes[0].morphTargetNames={"VIVID_ID_ama","mouthSmileLeft","eyeBlinkLeft","cheekSquintLeft"};
+        render::Pose pose(1);pose[0].w[0]=.7f;pose[0].w[1]=.9f;pose[0].w[2]=1;
+        expect(applyHumanPreviewExpression(m,pose,mid)==2 && pose[0].w[0]==.7f && pose[0].w[1]==.9f &&
+               pose[0].w[2]==1 && pose[0].w[3]>0,"Transition overwrote identity, blink or clip");
+    }
+    {
         render::Model model; model.nodes.resize(1);model.nodes[0].mesh=0;model.meshes.resize(1);
         model.meshes[0].morphTargetNames={"jawOpen","mouthPucker","mouthClose","VIVID_ID_iris"};
         auto sample=[&](float t){

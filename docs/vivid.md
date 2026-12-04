@@ -2163,6 +2163,7 @@ One shared skin drives VividHead, VividBody, clothes and footwear. MotionWeave
 supplies the in-place preview clip. It does not change gameplay locomotion.
 The original eyeBlinkLeft/Right and mouthSmileLeft/Right retain indices 7–10.
 The revised actor library has 31 expression channels after the seven identities. The last two are cheekSquintLeft and cheekSquintRight. They lift the cheek and lower lid independently while preserving the eye, dental and tongue geometry.
+Studio blends expression changes over up to 415 ms of playback time. Lip motion starts first, followed by cheek lift at 35 ms and lid squint at 55 ms. Retargeting uses the current ARKit frame. Pausing holds that frame and choosing another expression while paused sets it immediately. The blend is local to the preview and resets on model replacement.
 The speech preview interpolates FaceController visemes at four syllables per second.
 The optional actor teeth and tongue use the same attachment map for each identity
 and expression. Hair shares a zero accessor for expression deltas. The imported

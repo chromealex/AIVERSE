@@ -3,6 +3,8 @@
   "id": "vivid-face-motion",
   "owner": "vivid",
   "changed_paths": [
+    "apps/studio-native/StudioFacialGpuPreview.cpp",
+    "apps/studio-native/StudioFacialGpuPreview.h",
     "apps/studio-native/StudioScene.cpp",
     "apps/studio-native/StudioScene.h",
     "apps/studio-web/tests/vividReference.mjs",
@@ -14,6 +16,10 @@
     "docs/devlog/media/2026-12-04-vivid-face-motion/ama.png",
     "docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
     "docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
+    "docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png",
+    "docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png",
+    "docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png",
+    "docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
     "docs/devlog/systems.json",
     "docs/evidence/vivid-cheek-host.txt",
     "docs/evidence/vivid-cheek-mac.json",
@@ -21,6 +27,7 @@
     "docs/evidence/vivid-face-motion-host.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-transition-host.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -97,13 +104,15 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Actor articulation including bilateral cheek and lower lid response, pose blending, mouth attachments, close-up camera and timing.",
+      "note": "Actor articulation including bilateral cheek and lower lid response, pose blending, mouth attachments, close-up camera and timing. Blend preview expressions through interrupted transitions and preserve paused inspection.",
       "evidence": [
         "engine/character/vivid/HumanPreviewAnimation.h",
         "tools/vivid-dna-import/build_head_library.py",
         "tools/vivid-dna-import/actor_rig.py",
         "apps/studio-native/StudioScene.cpp",
-        "apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx"
+        "apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx",
+        "apps/studio-native/StudioFacialGpuPreview.cpp",
+        "apps/studio-native/StudioFacialGpuPreview.h"
       ]
     },
     "architecture": {
@@ -147,7 +156,8 @@
         "apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx",
         "apps/studio-web/tests/vividReference.tsx",
         "docs/evidence/vivid-face-motion-host.txt",
-        "docs/evidence/vivid-cheek-host.txt"
+        "docs/evidence/vivid-cheek-host.txt",
+        "docs/evidence/vivid-transition-host.txt"
       ]
     },
     "inspector": {
@@ -184,7 +194,8 @@
         "docs/evidence/vivid-face-motion-host.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "tests/vivid/reference_report.py",
-        "docs/evidence/vivid-cheek-host.txt"
+        "docs/evidence/vivid-cheek-host.txt",
+        "docs/evidence/vivid-transition-host.txt"
       ]
     },
     "platforms": {
@@ -229,7 +240,8 @@
         "tests/vivid/head_library.py",
         "docs/evidence/vivid-face-motion-host.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
-        "docs/evidence/vivid-cheek-mac.log.txt"
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-host.txt"
       ]
     },
     "handoff": {

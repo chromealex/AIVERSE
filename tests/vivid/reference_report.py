@@ -46,7 +46,10 @@ def encode(report):
     if not re.fullmatch(r"v[a-z0-9]+",report.stem):
         raise ValueError("Invalid capture run")
     for name in ("iris","ama","luca"):
-        for mode,count in (("talk",18),("idle",24)):
+        sequences = [("talk",18),("idle",24)]
+        if any("-transition-" in r["id"] for r in data["records"]):
+            sequences.append(("transition",21))
+        for mode,count in sequences:
             prefix = f"{report.stem}-{name}-{mode}"
             clips = [r for r in data["records"] if r["id"].startswith(prefix+"-")]
             if [r["id"] for r in clips] != [f"{prefix}-{i}" for i in range(count)]:

@@ -1230,8 +1230,8 @@
         {
           "id": "vivid-face-motion", "status": "done", "date": "2026-12-04",
           "title": "Артикуляция и мимика VIVID", "titleEn": "VIVID speech and expression",
-          "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти, бровей, щёк и нижних век.",
-          "textEn": "Compare Studio portraits and animate actor lips, jaw, brows, cheeks and lower eyelids."
+          "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти, бровей, щёк и нижних век с плавной сменой эмоций.",
+          "textEn": "Compare Studio portraits and blend facial expressions during playback."
         },
         {
           "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",

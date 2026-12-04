@@ -33,8 +33,8 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
       if(performance.now()-start>60000)throw Error(id+' '+state.reason);
     }
     result[id]=Math.round(performance.now()-start);
-    const pose=async(expression:string,playing=false)=>invoke('studio.humanPreviewAnimation',
-      {settings:{pose:'relaxed',faceIdle:false,playing,speed:1,automaticLod:false,clip:'',expression}});
+    const pose=async(expression:string,playing=false,speed=1)=>invoke('studio.humanPreviewAnimation',
+      {settings:{pose:'relaxed',faceIdle:false,playing,speed,automaticLod:false,clip:'',expression}});
     await pose('idle');
     await invoke('studio.humanStudioLighting',{settings:{preset:'neutral',rotation:0,gain:1,backdrop:true}});
     await invoke('studio.humanCamera',{view:'face'});
@@ -51,6 +51,14 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
     await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:-Math.PI/4/.007,dy:0});
     await sleep(420);await capture(id+'-smile-45');
     await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:Math.PI/4/.007,dy:0});
+    // Readback is much slower than live playback. Slow the preview clock,
+    // retain actual timestamps and keep these frames outside the timing run.
+    await pose('idle');await sleep(200);await capture(id+'-transition-0');
+    for(let i=1;i<=20;i++){
+      if(i===1)await pose('smile',true,.25);
+      if(i===11)await pose('idle',true,.25);
+      await capture(id+'-transition-'+i);
+    }
     // Give the host an interval without readbacks for timing the active view.
     await pose('talk',true);
     await capture(id+'-timing-start');await sleep(2500);await capture(id+'-timing-end');

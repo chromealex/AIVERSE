@@ -79,7 +79,7 @@ private:
     // face/look currently baked into the published Model.
     std::unique_ptr<render::Model> pristine_;
     Json appliedFace_,appliedLook_;
-    float expressionTime_=0; // test-expression clock (talk visemes)
+    vivid::HumanExpressionTransition expressionTransition_;
     // Live wardrobe try-on assembly (worker thread) and abandoned jobs.
     std::future<std::unique_ptr<render::Model>> tryOnJob_;
     std::vector<std::future<std::unique_ptr<render::Model>>> staleTryOn_;

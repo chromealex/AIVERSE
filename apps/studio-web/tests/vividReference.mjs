@@ -49,7 +49,7 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
         if(/^\/capture\/(ada|iris|ama|luca)-timing-(start|end)$/.test(url)){
           console.log(url.slice(9));res.end('ok');return;
         }
-        if(!/^\/capture\/(ada|iris|ama|luca)-(0|45|90|smile|smile-45|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
+        if(!/^\/capture\/(ada|iris|ama|luca)-(0|45|90|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
         const id=run+'-'+url.slice(9);
         if(existsSync(request))throw Error('Snapshot queue busy');
         writeFileSync(request+'.'+run,JSON.stringify({id}),{flag:'wx'});
@@ -71,12 +71,12 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
 try{
   await server.listen();console.log(run);
   child=spawn(app,['--dev','--project',project],{stdio:'inherit',env:{...process.env,AIVERSE_VIVID_TIMINGS:'1'}});
-  for(let i=0;i<1200&&!done;i++){
+  for(let i=0;i<2000&&!done;i++){
     await sleep(250);
     if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
     peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
   }
-  if(!done||done.error||records.length!==(ref?188:141))throw Error(done?.error||'Incomplete run');
+  if(!done||done.error||records.length!==(ref?272:204))throw Error(done?.error||'Incomplete run');
   writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
   console.log('PASS',run,done.load,peak);
 }finally{child?.kill();await server.close()}

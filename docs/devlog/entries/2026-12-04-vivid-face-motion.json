@@ -11,12 +11,14 @@
   "body": [
     "Обновите VividActors и откройте «Поза и свет». Выберите «Речь» и включите воспроизведение.",
     "Поверните камеру в профиль. Теперь при приближении точка вращения остаётся на лице.",
-    "Выберите «Улыбка» и поверните лицо на 45°. Видно, как вместе с уголками губ поднимаются щёки и нижние веки."
+    "Выберите «Улыбка» и поверните лицо на 45°. Видно, как вместе с уголками губ поднимаются щёки и нижние веки.",
+    "Во время воспроизведения смените эмоцию. На паузе можно рассмотреть промежуточное выражение или выбрать другую позу лица для мгновенного просмотра."
   ],
   "bodyEn": [
     "Update VividActors, open Pose and Light, select Talk and enable playback.",
     "Orbit into profile. Zooming now preserves the face pivot.",
-    "Select Smile and orbit 45°. The cheeks and lower lids rise with the corners of the mouth."
+    "Select Smile and orbit 45°. The cheeks and lower lids rise with the corners of the mouth.",
+    "Switch expressions during playback. Pause to inspect an intermediate expression or select another pose to see it immediately."
   ],
   "verified": "Проверили 86 моделей и сняли кадры трёх актёров в Studio на Metal.",
   "verifiedEn": "Checked 86 models and captured three actors in Studio on Metal.",
@@ -43,6 +45,26 @@
       "src": "docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
       "caption": "Лука, профиль",
       "captionEn": "Luca in profile"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png",
+      "caption": "Покой",
+      "captionEn": "Neutral"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png",
+      "caption": "Начало улыбки",
+      "captionEn": "Smile onset"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
+      "caption": "Улыбка",
+      "captionEn": "Smile"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png",
+      "caption": "Возврат в покой",
+      "captionEn": "Return to neutral"
     }
   ]
 }

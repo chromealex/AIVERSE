@@ -4,6 +4,7 @@
 #include "engine/character/vivid/Face.h"
 #include "engine/data/Json.h"
 #include <array>
+#include <initializer_list>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -159,21 +160,26 @@ inline render::AnimClip humanPreviewClip(const render::Model& model,int poseInde
 }
 inline int appendHumanPreviewClips(render::Model& model){const int base=int(model.clips.size());for(int i=0;i<4;++i)for(bool face:{false,true})model.clips.push_back(humanPreviewClip(model,i,face));return base;}
 
-// Layer a test expression over the evaluated pose (weights only, max-blend).
-inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& pose,const std::string& expression,float time){
- if(expression=="idle"||expression.empty())return 0;
+inline FaceFrame humanPreviewExpressionFrame(std::string_view expression,float time){
+ FaceFrame result{};
+ if(expression=="idle"||expression.empty())return result;
  struct W{std::string_view key;float v;};
- std::vector<W> w;
- if(expression=="smile")w={{"mouthSmileLeft",.75f},{"mouthSmileRight",.75f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f},{"eyeSquintLeft",.2f},{"eyeSquintRight",.2f}};
- else if(expression=="laugh")w={{"mouthSmileLeft",1},{"mouthSmileRight",1},{"jawOpen",.45f},{"cheekSquintLeft",.7f},{"cheekSquintRight",.7f},{"eyeSquintLeft",.55f},{"eyeSquintRight",.55f},{"mouthUpperUpLeft",.3f},{"mouthUpperUpRight",.3f}};
- else if(expression=="surprise")w={{"browInnerUp",.9f},{"browOuterUpLeft",.8f},{"browOuterUpRight",.8f},{"eyeWideLeft",.8f},{"eyeWideRight",.8f},{"jawOpen",.35f},{"mouthFunnel",.25f}};
- else if(expression=="anger")w={{"browDownLeft",.9f},{"browDownRight",.9f},{"eyeSquintLeft",.45f},{"eyeSquintRight",.45f},{"noseSneerLeft",.5f},{"noseSneerRight",.5f},{"mouthPressLeft",.5f},{"mouthPressRight",.5f},{"jawForward",.2f}};
- else if(expression=="sad")w={{"browInnerUp",.75f},{"mouthFrownLeft",.7f},{"mouthFrownRight",.7f},{"mouthLowerDownLeft",.2f},{"mouthLowerDownRight",.2f},{"eyeLookDownLeft",.3f},{"eyeLookDownRight",.3f},{"mouthShrugLower",.3f}};
- else if(expression=="disgust")w={{"noseSneerLeft",.85f},{"noseSneerRight",.85f},{"mouthUpperUpLeft",.6f},{"mouthUpperUpRight",.6f},{"browDownLeft",.5f},{"browDownRight",.5f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f}};
+ auto set=[&](std::initializer_list<W> weights){
+  for(const auto& x:weights){
+   Channel channel;
+   if(channelFromName(x.key,channel))result.values[size_t(channel)]=x.v;
+  }
+ };
+ if(expression=="smile")set({{"mouthSmileLeft",.75f},{"mouthSmileRight",.75f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f},{"eyeSquintLeft",.2f},{"eyeSquintRight",.2f}});
+ else if(expression=="laugh")set({{"mouthSmileLeft",1},{"mouthSmileRight",1},{"jawOpen",.45f},{"cheekSquintLeft",.7f},{"cheekSquintRight",.7f},{"eyeSquintLeft",.55f},{"eyeSquintRight",.55f},{"mouthUpperUpLeft",.3f},{"mouthUpperUpRight",.3f}});
+ else if(expression=="surprise")set({{"browInnerUp",.9f},{"browOuterUpLeft",.8f},{"browOuterUpRight",.8f},{"eyeWideLeft",.8f},{"eyeWideRight",.8f},{"jawOpen",.35f},{"mouthFunnel",.25f}});
+ else if(expression=="anger")set({{"browDownLeft",.9f},{"browDownRight",.9f},{"eyeSquintLeft",.45f},{"eyeSquintRight",.45f},{"noseSneerLeft",.5f},{"noseSneerRight",.5f},{"mouthPressLeft",.5f},{"mouthPressRight",.5f},{"jawForward",.2f}});
+ else if(expression=="sad")set({{"browInnerUp",.75f},{"mouthFrownLeft",.7f},{"mouthFrownRight",.7f},{"mouthLowerDownLeft",.2f},{"mouthLowerDownRight",.2f},{"eyeLookDownLeft",.3f},{"eyeLookDownRight",.3f},{"mouthShrugLower",.3f}});
+ else if(expression=="disgust")set({{"noseSneerLeft",.85f},{"noseSneerRight",.85f},{"mouthUpperUpLeft",.6f},{"mouthUpperUpRight",.6f},{"browDownLeft",.5f},{"browDownRight",.5f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f}});
  else if(expression=="talk"){
   // Sample the same visemes as runtime speech, interpolating across the
   // boundary so the jaw does not snap to bind between syllables.
-  if(!std::isfinite(time) || time<0)return 0;
+  if(!std::isfinite(time) || time<0)return {};
   static const auto frames=[]{
    std::array<FaceFrame,5> result{};
    size_t n=0;
@@ -186,15 +192,74 @@ inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& 
   const size_t index=size_t(phase)%frames.size();
   const float u=phase-std::floor(phase),blend=u*u*(3-2*u);
   for(size_t k=0;k<kChannelCount;++k){
-   const float value=std::lerp(frames[index].values[k],frames[(index+1)%frames.size()].values[k],blend);
-   if(value>0)w.push_back({channelName(Channel(k)),value});
+   result.values[k]=std::lerp(frames[index].values[k],frames[(index+1)%frames.size()].values[k],blend);
   }
-  w.push_back({"browInnerUp",.08f});
- } else return 0;
+  result.values[size_t(Channel::BrowInnerUp)]=.08f;
+ } else return {};
+ return result;
+}
+
+// A per-preview envelope over ARKit channels only. Never cache evaluated node
+// weights here: they also contain the current identity, clip and blink.
+class HumanExpressionTransition {
+public:
+ const FaceFrame& sample(const HumanPreviewAnimation& settings,float dt){
+  if(!std::isfinite(dt)||dt<0||!std::isfinite(settings.speed)||settings.speed<=0)return current_;
+  const bool changed=selected_!=settings.expression;
+  if(changed){
+   start_=current_;
+   selected_=settings.expression;
+   elapsed_=0;
+   speechTime_=0;
+  }
+  if(!settings.playing){
+   if(changed){
+    current_=humanPreviewExpressionFrame(selected_,0);
+    elapsed_=duration;
+   }
+   return current_;
+  }
+  const float step=dt*settings.speed;
+  if(selected_=="talk")speechTime_=std::fmod(speechTime_+step,1.25f);
+  elapsed_=std::min(duration,elapsed_+step);
+  const auto target=humanPreviewExpressionFrame(selected_,speechTime_);
+  if(elapsed_>=duration)return current_=target;
+  for(size_t i=0;i<kChannelCount;++i){
+   const auto c=Channel(i);
+   const bool cheek=c==Channel::CheekSquintLeft||c==Channel::CheekSquintRight;
+   const bool lid=c==Channel::EyeSquintLeft||c==Channel::EyeSquintRight;
+   const float delay=cheek?.035f:lid?.055f:0.f;
+   const float u=std::clamp((elapsed_-delay)/.36f,0.f,1.f);
+   current_.values[i]=std::lerp(start_.values[i],target.values[i],u*u*(3-2*u));
+  }
+  return current_;
+ }
+private:
+ static constexpr float duration=.415f;
+ std::string selected_="idle";
+ FaceFrame start_{},current_{};
+ float elapsed_=duration,speechTime_=0;
+};
+
+inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& pose,const FaceFrame& frame){
+ if(std::none_of(frame.values.begin(),frame.values.end(),[](float x){return x>0;}))return 0;
  int touched=0;
- for(size_t n=0;n<model.nodes.size()&&n<pose.size();++n){const auto& node=model.nodes[n];if(node.mesh<0)continue;
-  const auto& mesh=model.meshes.at(size_t(node.mesh));const size_t count=std::min(mesh.morphTargetNames.size(),size_t(render::kMaxMorphTargets));
-  for(size_t k=0;k<count;++k)for(const auto& x:w)if(mesh.morphTargetNames[k]==x.key){pose[n].w[k]=std::max(pose[n].w[k],x.v);++touched;}}
+ for(size_t n=0;n<model.nodes.size()&&n<pose.size();++n){
+  const auto& node=model.nodes[n];
+  if(node.mesh<0)continue;
+  const auto& names=model.meshes.at(size_t(node.mesh)).morphTargetNames;
+  const size_t count=std::min(names.size(),size_t(render::kMaxMorphTargets));
+  for(size_t k=0;k<count;++k){
+   Channel c;
+   if(channelFromName(names[k],c)&&frame.value(c)>0){
+    pose[n].w[k]=std::max(pose[n].w[k],frame.value(c));
+    ++touched;
+   }
+  }
+ }
  return touched;
+}
+inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& pose,const std::string& expression,float time){
+ return applyHumanPreviewExpression(model,pose,humanPreviewExpressionFrame(expression,time));
 }
 }

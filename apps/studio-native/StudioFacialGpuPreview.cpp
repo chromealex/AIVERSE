@@ -57,6 +57,7 @@ bool StudioFacialGpuPreview::clear(
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    expressionTransition_={};
     nodeWorld_.clear();
     metaRig_={};model_=nullptr;hair_=nullptr;framed_=false;pickSurface_={};pristine_.reset();appliedFace_=Json();appliedLook_=Json();appliedWardrobe_=Json();tryOnRevision_=0;tryOnGuid_.clear();hairKey_.clear();creatorRig_=vivid::RigAuthoring{};
     guid_.clear();projectRoot_.clear();modelKey_.clear();
@@ -163,7 +164,7 @@ bool StudioFacialGpuPreview::sync(
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
             creatorRig_=creator.rigCorrections();
             animator_.setModel(model_);
-            previewClipBase_=previewBase;activePreviewClip_=-1;
+            previewClipBase_=previewBase;activePreviewClip_=-1;expressionTransition_={};
             projectRoot_=projectRoot;guid_=binding.guid();revision_=binding.revision();
             pendingRevision_=0;pendingGuid_.clear();pendingProject_.clear();
             rejectedRevision_=0;rejectedGuid_.clear();rejectedProject_.clear();rejectedError_.clear();
@@ -310,7 +311,7 @@ bool StudioFacialGpuPreview::sync(
         modelKey_=key;
         facial_=std::move(newSession);
         animator_.setModel(model_);
-        previewClipBase_=previewBase;activePreviewClip_=-1;
+        previewClipBase_=previewBase;activePreviewClip_=-1;expressionTransition_={};
         projectRoot_=projectRoot;guid_=binding.guid();revision_=binding.revision();
         pendingRevision_=0;pendingSource_.clear();pendingGuid_.clear();pendingProject_.clear();
         rejectedRevision_=0;rejectedGuid_.clear();rejectedProject_.clear();rejectedError_.clear();
@@ -412,8 +413,8 @@ bool StudioFacialGpuPreview::submit(
     animator_.evaluate(pose_); // one parent writer, bind/clip pose once
     if(!appearanceOnly_ && !facial_.apply(*model_,pose_,frameDt,error))
         return false; // FacialControlRig is transactional on failure
-    expressionTime_+=animation.playing?frameDt*animation.speed:0.f;
-    (void)vivid::applyHumanPreviewExpression(*model_,pose_,animation.expression,expressionTime_);
+    const auto& expression=expressionTransition_.sample(animation,frameDt);
+    (void)vivid::applyHumanPreviewExpression(*model_,pose_,expression);
     if(!binding.creatorMode())vivid::applyMetaHumanRig(metaRig_,*model_,pose_);
     render::worldMatrices(*model_,pose_,nodeWorld_);
     if(binding.creatorMode() && !creatorRig_.edits().empty()) {
