@@ -2,6 +2,8 @@
 // LivePatch transaction coordinator. No socket, file loader, VM, ECS mutation,
 // or dynamic code execution. A trusted host supplies verification and the
 // existing resource owner supplies a reversible prepared transaction.
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -105,7 +107,7 @@ enum class Phase : std::uint8_t { Idle, Staged, Preview, RecoveryRequired };
 enum class Result : std::uint8_t {
     Ok, Inactive, WrongPhase, WrongScope, UnsafeBarrier, StaleTick, StaleRevision,
     InvalidPatch, Unsupported, Unauthorized, PrepareFailed, WrongPatch,
-    PublishFailed, RollbackFailed, RecoveryRequired, RevisionExhausted
+    PublishFailed, RollbackFailed, RecoveryRequired, RevisionExhausted, DuplicatePatch, SessionLimit
 };
 
 // Owner-thread only, one preview at a time. No clock advances, no pause
@@ -114,6 +116,7 @@ enum class Result : std::uint8_t {
 class Session {
 public:
     static constexpr std::size_t MaxPayload=16u*1024u*1024u;
+    static constexpr std::size_t MaxStagedIds=256;
     Session()=default;
     Session(const Session&)=delete;
     Session& operator=(const Session&)=delete;
@@ -122,7 +125,7 @@ public:
         if(scope_||phase_!=Phase::Idle)return Result::WrongPhase;
         if(!b.scope.valid())return Result::WrongScope;
         if(!safe(b))return Result::UnsafeBarrier;
-        scope_=b.scope;tick_=b.tick;revision_=0;
+        scope_=b.scope;tick_=b.tick;revision_=0;seenCount_=0;
         return Result::Ok;
     }
     Result stage(const Barrier& b,const Envelope& e,std::span<const std::uint8_t> bytes,
@@ -134,6 +137,9 @@ public:
         if(e.tick!=tick_)return Result::StaleTick;
         if(e.baseRevision!=revision_)return Result::StaleRevision;
         if(revision_>std::numeric_limits<std::uint64_t>::max()-2)return Result::RevisionExhausted;
+        if(seenCount_>=MaxStagedIds)return Result::SessionLimit;
+        for(std::size_t i=0;i<seenCount_;++i)
+            if(std::string_view(seen_[i].data(),32)==e.patchId)return Result::DuplicatePatch;
         if(!adapter.supports(e.kind,e.target))return Result::Unsupported;
         if(!verifier.verify(e,bytes))return Result::Unauthorized;
         try {
@@ -143,6 +149,7 @@ public:
             auto p=adapter.prepare(candidate,bytes);
             if(!p)return Result::PrepareFailed;
             envelope_=std::move(candidate);prepared_=std::move(p);
+            std::copy_n(e.patchId.data(),32,seen_[seenCount_++].data());
             phase_=Phase::Staged;
             return Result::Ok;
         }catch(...) {return Result::PrepareFailed;}
@@ -184,12 +191,12 @@ public:
     Result close(const Barrier& b) noexcept {
         if(auto r=check(b);r!=Result::Ok)return r;
         if(phase_!=Phase::Idle)return Result::WrongPhase;
-        scope_.reset();tick_=0;revision_=0;return Result::Ok;
+        scope_.reset();tick_=0;revision_=0;seenCount_=0;return Result::Ok;
     }
     // Only after the old resource/world owner was destroyed or a verified
     // checkpoint was restored. No rollback against a replacement world.
     void ownerResetConfirmed() noexcept {
-        clear();scope_.reset();tick_=0;revision_=0;
+        clear();scope_.reset();tick_=0;revision_=0;seenCount_=0;
     }
     bool resumeAllowed()const noexcept{return phase_==Phase::Idle;}
     Phase phase()const noexcept{return phase_;}
@@ -215,5 +222,7 @@ private:
     std::unique_ptr<PreparedPatch> prepared_;
     std::uint64_t tick_=0,revision_=0;
     Phase phase_=Phase::Idle;
+    std::array<std::array<char,32>,MaxStagedIds> seen_{};
+    std::size_t seenCount_=0;
 };
 } // namespace aiverse::livepatch
