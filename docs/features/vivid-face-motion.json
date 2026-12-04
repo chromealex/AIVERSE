@@ -83,7 +83,8 @@
     "tests/vivid/reference_report.py",
     "tools/vivid-dna-import/HEADS-LICENSE.txt",
     "tools/vivid-dna-import/actor_rig.py",
-    "tools/vivid-dna-import/build_head_library.py"
+    "tools/vivid-dna-import/build_head_library.py",
+    "docs/evidence/vivid-cheek-host.txt"
   ],
   "traits": {
     "editable": true,
@@ -94,7 +95,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Actor articulation, pose blending, mouth attachments, close-up camera and timing.",
+      "note": "Actor articulation including bilateral cheek and lower lid response, pose blending, mouth attachments, close-up camera and timing.",
       "evidence": [
         "engine/character/vivid/HumanPreviewAnimation.h",
         "tools/vivid-dna-import/build_head_library.py",
@@ -143,7 +144,8 @@
       "evidence": [
         "apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx",
         "apps/studio-web/tests/vividReference.tsx",
-        "docs/evidence/vivid-face-motion-host.txt"
+        "docs/evidence/vivid-face-motion-host.txt",
+        "docs/evidence/vivid-cheek-host.txt"
       ]
     },
     "inspector": {

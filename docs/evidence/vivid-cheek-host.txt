@@ -1,0 +1,17 @@
+2026-12-04 Studio Debug / Metal Apple M3 Ultra. Local fixture vmx8malh2.
+141 unmodified snapshots using tests/vivid/REFERENCE.md, no Ada this run.
+Load ms {'iris': 4771, 'ama': 3068, 'luca': 2988}, peak sampled Studio RSS 1485936 KiB excluding helpers.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.86 18.19 2.33 3.32
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.11 2.13 2.92
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.61 18.23 2.03 1.97
+
+Compared with vmx8lyjct, identical neutral attributes and first 36 position and normal targets
+by glTF accessor content on both families (22761 attribute and morph entries per family).
+The two appended cheek targets leave the teeth, tongue, eyeballs and opposite cheek fixed.
+Inspected 0 and 45 degree smiles on Iris, Ama and Luca. Subtle cheek lift and lid narrowing.
+At maximum absolute RGB difference above 8/255 vs previous capture, Ama and Luca neutral
+frames have zero changed pixels, smiles 2757 and 3208 respectively. Iris was loaded
+first instead of after Ada, framing varied. No paired pixel claim for Iris.
+This is a static smile. No continuous smile transition, expression wrinkle maps or parity claim.
+Luca's smile looks tight. Hairline and gaze remain artificial.
+VividActors cheek.nEKP5y/VividActors.zip SHA256 9f2ae04ba7fc8bea5c137f656f9764ce048c59993de09e0c0c1ca3f0b555ff8b

@@ -48,6 +48,19 @@ def check_actor(doc, binary, seen):
         a = part["attributes"]
         return list(zip(read(a["POSITION"],"3f"),read(a["JOINTS_0"],"4H"),read(a["WEIGHTS_0"],"4f")))
     names = doc["meshes"][0]["extras"]["targetNames"]
+    # Paired hm08 split landmarks, measured in metres at full weight.
+    for side, cheek, lid, opposite, other_lid, sign in (
+            ("Left",4033,2377,1837,40,1), ("Right",1837,40,4033,2377,-1)):
+        channel = names.index("cheekSquint"+side)
+        motion = read(face["targets"][channel]["POSITION"],"3f")
+        x, y, z = motion[cheek]
+        assert .002 < sign*x < .005 and .006 < y < .011 and .003 < z < .006
+        assert .001 < motion[lid][1] < .0045
+        assert all(motion[i]==(0,0,0) for i in (opposite,other_lid,474,493))
+        for p in doc["meshes"][0]["primitives"]:
+            material = doc["materials"][p["material"]]["name"]
+            if material in ("Eyes","Teeth","Tongue"):
+                assert all(v==(0,0,0) for v in read(p["targets"][channel]["POSITION"],"3f")), material
     jaw = names.index("jawOpen")
     delta = read(face["targets"][jaw]["POSITION"],"3f")
     # Pinned hm08 lip seam, split vertex IDs 474 (upper) and 493 (lower).

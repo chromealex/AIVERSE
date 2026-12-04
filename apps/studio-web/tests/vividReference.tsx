@@ -48,6 +48,9 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
     }
     await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:Math.PI/2/.007,dy:0});
     await pose('smile');await sleep(450);await capture(id+'-smile');
+    await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:-Math.PI/4/.007,dy:0});
+    await sleep(420);await capture(id+'-smile-45');
+    await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:Math.PI/4/.007,dy:0});
     // Give the host an interval without readbacks for timing the active view.
     await pose('talk',true);
     await capture(id+'-timing-start');await sleep(2500);await capture(id+'-timing-end');

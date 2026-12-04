@@ -203,6 +203,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
         v, tex, idx, tri = obj(assets.read(path+".obj").decode())
         points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
         local = frame(points)
+        if rig and name in ("Eyes", "Teeth", "Tongue"):
+            for side in ("Left", "Right"):
+                local[channels.index("cheekSquint"+side)] = local[0]
         if name in ("Teeth","Tongue"):
             # The attachment helper stretches both arches and leaves the
             # tongue tip at the palate. Keep the maxilla fixed and rotate

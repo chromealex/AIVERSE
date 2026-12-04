@@ -36,6 +36,27 @@ def expressions(data, neutral, base):
         deltas["eyeWide"+suffix] = unit(f"eye-{side}-opened-up")
         deltas["eyeSquint"+suffix] = unit(f"eye-{side}-slit")
         deltas["noseSneer"+suffix] = unit(f"nose-{side}-elevation")
+    # Append to keep the indices of existing clips stable. Use the pinned
+    # hm08 bind landmarks (decimetres), independent of identity weights.
+    def ramp(t):
+        t = np.clip(t, 0, 1)
+        return t*t*(3-2*t)
+
+    for suffix, sign, joint in (("Left", 1, 13610), ("Right", -1, 13618)):
+        x, y, z = (base-base[joint]).T
+        x = sign*x
+        # Raise the malar pad up and out, tapering at the nose, mouth and
+        # temples. The soft ridge follows the outside of the smile fold.
+        front = ramp((z+.24)/.22)
+        pad = ramp(1-((x-.115)/.36)**2-((y+.316)/.365)**2)
+        fold = x+.068+.31*(y+.32)
+        pad *= front*ramp((fold+.10)/.14)*ramp((-y-.04)/.18)
+        lift = pad[:,None]*np.array([sign*.031, .088, .048])
+        # Use only the lower, ascending part of the fitted eye slit.
+        slit = deltas["eyeSquint"+suffix]
+        lower = ramp((-y+.01)/.06)*ramp((y+.22)/.10)*ramp((x+.27)/.10)
+        lift += slit*(lower*(slit[:,1]>0)*.75)[:,None]
+        deltas["cheekSquint"+suffix] = lift
     return list(deltas), [neutral+d for d in deltas.values()]
 
 
