@@ -3,6 +3,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
 #include "StudioNavigationProfile.h"
+#include "StudioNavigationDeviceInput.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -33,7 +34,8 @@ public:
         bool handled()const{return pan.actuated()||orbit.actuated()||look.actuated()||move.actuated()||
             zoom!=0||focus||frameAll||reset||speedChanged;}
     };
-    StudioSceneNavigationInput(){
+    StudioSceneNavigationInput():deviceAdapter_(deviceFlow_){
+        initDeviceFlow();
         using namespace scene_input;
         for(auto n:{"Left","Right","Middle","Alt","Command","Ctrl","Shift","Focus","FrameAll","Reset"})define({n,ValueType::Boolean});
         for(auto n:{"Pan","Orbit","Look"})define({n,ValueType::Axis2D});
@@ -105,10 +107,63 @@ public:
         profile.rebindings.push_back({"SceneCommon",3,{Device::MouseButton,devices.panButton(),0}});
         auto staged=StudioSceneNavigationInput{}.flow_;
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
-        flow_=std::move(staged);keys_=keys;devices_=devices;cancelMotion();return true;
+        nav_profile::Profile deviceProfile;devices.appendProfile(deviceProfile);
+        nav_profile::Profile padProfile;
+        for(auto r:deviceProfile.rebindings)if(r.mappingId>=401&&r.mappingId<=409){
+            r.context="SceneDevices";padProfile.rebindings.push_back(std::move(r));
+        }
+        StudioSceneNavigationInput defaults;
+        auto deviceStaged=std::move(defaults.deviceFlow_);
+        if(!nav_profile::applyProfile(deviceStaged,padProfile))return false;
+        cancelMotion();
+        flow_=std::move(staged);deviceFlow_=std::move(deviceStaged);keys_=keys;devices_=devices;return true;
     }
     float flySpeed()const{return flySpeed_;}
-    void cancelMotion(){heldMs_=0;flow_.cancelAll();}
+    void cancelMotion(){heldMs_=0;flow_.cancelAll();cancelDevices();}
+    void cancelDevices(){
+        deviceAdapter_.focusLost();contacts_.clear();padReady_=false;
+    }
+    void cancelPad(){StudioNavigationPad{}.feed(deviceFlow_,padReady_);}
+    bool touchActive()const{return !contacts_.empty();}
+    Actions resolveTouch(const StudioNavigationTouch& t,bool ortho,bool globe){
+        using namespace scene_input;
+        Actions out;
+        if(!t.valid())throw std::invalid_argument("Invalid Scene touch");
+        using P=StudioNavigationTouch::Phase;
+        if(t.phase==P::Cancel){deviceAdapter_.cancelTouch();contacts_.clear();return out;}
+        if(t.phase==P::Begin){
+            if(contacts_.size()>=2||!contacts_.insert(t.id).second)return out;
+        }else if(!contacts_.contains(t.id))return out;
+        deviceAdapter_.onEvent(t.event());
+        if(t.phase==P::End)contacts_.erase(t.id);
+        deviceFlow_.update(0);
+        // Joining/leaving a gesture only changes the baseline, never the camera.
+        if(t.phase!=P::Move)return out;
+        const auto single=deviceValue("TouchSingle"),centroid=deviceValue("TouchPan");
+        if(globe){out.orbit=single;out.orbit+=centroid;}
+        else if(ortho){out.pan=single;out.pan+=centroid;}
+        else{out.orbit=single;out.pan=centroid;}
+        out.zoom=std::clamp(deviceValue("TouchZoom").x*.12f,-1000.f,1000.f);
+        return out;
+    }
+    Actions resolvePad(const StudioNavigationPad& p,float seconds,bool globe){
+        using namespace scene_input;
+        if(!p.valid()||!std::isfinite(seconds)||seconds<0||seconds>.1f)
+            throw std::invalid_argument("Invalid Scene gamepad sample");
+        p.feed(deviceFlow_,padReady_);
+        bool focus=false;
+        for(const auto& e:deviceFlow_.update(seconds))
+            if(e.action=="PadFocus"&&e.phase==Phase::Triggered)focus=true;
+        Actions out;
+        if(!p.connected||!padReady_||touchActive())return out;
+        const auto padMove=deviceValue("PadMove"),padLook=deviceValue("PadLook");
+        if(!globe){out.move=padMove;out.move.x*=seconds*30;out.move.y*=seconds*30;out.move.z*=seconds*30;}
+        auto look=padLook;look.x*=seconds*300;look.y*=-seconds*300;
+        if(globe)out.orbit=look;else out.look=look;
+        out.zoom=-deviceValue("PadZoom").x*seconds*20;
+        out.focus=focus&&!globe;
+        return out;
+    }
     Actions resolve(const Sample& s){
         using namespace scene_input;
         // A sample is a complete physical snapshot. No held state leaks between
@@ -145,7 +200,35 @@ public:
             value("Focus").actuated(),value("FrameAll").actuated(),value("Reset").actuated(),speed.actuated()};
     }
 private:
-    scene_input::InputFlow flow_;
+    scene_input::InputFlow flow_,deviceFlow_;
+    platform::InputFlowAdapter deviceAdapter_;
+    std::set<int64_t> contacts_;
+    bool padReady_=false;
+    void initDeviceFlow(){
+        using namespace scene_input;
+        auto def=[&](InputAction a){if(!deviceFlow_.defineAction(std::move(a)))throw std::logic_error("Scene device action");};
+        for(auto n:{"Finger0","Finger1","PadFocus"})def({n,ValueType::Boolean});
+        for(auto n:{"TouchSingle","TouchPan","PadLook"})def({n,ValueType::Axis2D});
+        def({"TouchZoom",ValueType::Axis1D});def({"PadZoom",ValueType::Axis1D});
+        def({"PadMove",ValueType::Axis3D,{Modifier::normalize()}});
+        InputContext ctx{"SceneDevices"};
+        for(int slot=0;slot<2;++slot){
+            const auto finger=slot?"Finger1":"Finger0";
+            ctx.bind(finger,{Device::Touch,0,slot},{},{},false);
+            const std::vector<Trigger> gates{Trigger::chord(finger),Trigger::notChord(slot?"Finger0":"Finger1")};
+            ctx.bind("TouchSingle",{Device::Touch,1,slot},{},gates,false);
+            ctx.bind("TouchSingle",{Device::Touch,2,slot},{Modifier::swapXY()},gates,false);
+        }
+        ctx.bind("TouchPan",{Device::Touch,4,0});
+        ctx.bind("TouchPan",{Device::Touch,5,0},{Modifier::swapXY()});
+        ctx.bind("TouchZoom",{Device::Touch,3,0});
+        bindStudioNavigationPad(ctx);
+        if(!deviceFlow_.registerContext(std::move(ctx)))throw std::logic_error("Scene device context");
+        deviceFlow_.activateContext("SceneDevices");
+    }
+    scene_input::Value deviceValue(const char* n)const{
+        const auto* s=deviceFlow_.state(n);return s&&s->active?s->value:scene_input::Value{};
+    }
     float flySpeed_=1,heldMs_=0;
     std::array<Key,7> keys_=keyboardDefaults;
     StudioNavigationDevices devices_{};

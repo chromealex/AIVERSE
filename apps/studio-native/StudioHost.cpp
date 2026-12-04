@@ -927,6 +927,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         else platform_.log(e.what());
         return;
     }
+    sceneNavigation_.cancelMotion();
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -3793,7 +3794,9 @@ void StudioHost::importDroppedFiles(const std::vector<fs::path>& files, const st
 // Unity Scene view mapping, shared with the HTML composite path (apps/studio-web/src/panels/sceneCamera.ts):
 // LMB select (drag: marquee), Alt+LMB orbit, Alt+Command+LMB / MMB pan, RMB flythrough (WASD/QE), Alt+RMB zoom.
 bool StudioHost::applySceneNavigation(StudioSceneNavigationInput::Sample sample){
-    const auto a=sceneNavigation_.resolve(sample);
+    return applySceneNavigationActions(sceneNavigation_.resolve(sample));
+}
+bool StudioHost::applySceneNavigationActions(const StudioSceneNavigationInput::Actions& a){
     if(a.pan.actuated())pan(a.pan.x,a.pan.y);
     if(a.orbit.actuated())orbit(a.orbit.x,a.orbit.y);
     if(a.look.actuated())look(a.look.x,a.look.y);
@@ -4516,7 +4519,7 @@ Json StudioHost::viewportInput(const Json& input) {
         throw std::runtime_error("The selected light is no longer available");
     }
     Json result = Json::object();
-    if(kind=="cameraPhysical"&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+    if((kind=="cameraPhysical"||kind=="cameraDevice")&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
         sceneNavigation_.cancelMotion();result.set("ok",Json::fromBool(true));return result;
     }
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
@@ -4534,6 +4537,35 @@ Json StudioHost::viewportInput(const Json& input) {
     };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
+    if(kind=="cameraDevice"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const auto device=input.getStr("device");
+        // Reuse the validated physical preview sample parser; no semantic actions from JS.
+        Json batch=Json::object(),samples=Json::array(),sample=Json::object();
+        sample.set("cancel",Json::fromBool(false));sample.set("buttons",Json::number(int64_t(0)));
+        sample.set("keys",Json::array());for(auto key:{"dx","dy","wheel","seconds"})sample.set(key,Json::number(int64_t(0)));
+        sample.set("height",Json::number(int64_t(2)));
+        if(device=="touch")sample.set("touch",input["touch"]);
+        else if(device=="pad")sample.set("pad",input["pad"]);
+        else throw std::invalid_argument("Unknown Scene camera device");
+        samples.push(std::move(sample));batch.set("samples",std::move(samples));
+        const auto parsed=readPreviewInput(batch).front();
+        // Never navigate during an authored tool transaction.
+        if(mouse_.active||!splineDrag_.empty()||wpDrag_.active||!scenePickerToken_.empty()||forestPlantArm_.isObject()){
+            sceneNavigation_.cancelDevices();return ok();
+        }
+        const auto mode=onScene([&]{return std::pair{preview_->cameraState().ortho,preview_->caveGlobeRequested()};});
+        if(device=="touch"){
+            if(!parsed.touch)throw std::invalid_argument("Missing Scene touch");
+            applySceneNavigationActions(sceneNavigation_.resolveTouch(*parsed.touch,mode.first,mode.second));
+        }else{
+            const auto seconds=input["seconds"].toDouble();
+            if(!parsed.pad||!input["seconds"].isNumber()||!std::isfinite(seconds)||seconds<0||seconds>.1)
+                throw std::invalid_argument("Invalid Scene pad step");
+            applySceneNavigationActions(sceneNavigation_.resolvePad(*parsed.pad,float(seconds),mode.second));
+        }
+        return ok();
+    }
     if(kind=="cameraPhysical"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
         StudioSceneNavigationInput::Sample sample;

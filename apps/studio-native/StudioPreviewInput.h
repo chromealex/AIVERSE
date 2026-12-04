@@ -1,6 +1,7 @@
 #pragma once
 #include "StudioPreviewSessions.h"
 #include "StudioNavigationProfile.h"
+#include "StudioNavigationDeviceInput.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
@@ -21,18 +22,8 @@ public:
     static constexpr std::array<uint64_t,7> keyboardIds{101,102,103,104,105,106,107};
     static constexpr std::array<const char*,7> keyboardLabels{"Forward","Backward","Left","Right","Up","Down","Focus"};
     static constexpr std::array<Key,7> keyboardDefaults{Key::W,Key::S,Key::A,Key::D,Key::E,Key::Q,Key::F};
-    struct Touch {
-        enum class Phase {Begin,Move,End,Cancel};
-        Phase phase=Phase::Begin;
-        int64_t id=0;
-        double x=0,y=0;
-    };
-    // Standard Web Gamepad API physical layout, not semantic camera input.
-    struct Pad {
-        bool connected=false;
-        std::array<double,4> axes{};
-        std::array<double,17> buttons{};
-    };
+    using Touch=StudioNavigationTouch;
+    using Pad=StudioNavigationPad;
     struct Sample {
         unsigned buttons=0; // DOM mask: left=1, right=2, middle=4
         std::array<bool,static_cast<size_t>(Key::Count)> keys{};
@@ -83,25 +74,7 @@ public:
         common.bind("TouchPan",{Device::Touch,4,0});common.mappings.back().id=309;
         common.bind("TouchPan",{Device::Touch,5,0},{Modifier::swapXY()});common.mappings.back().id=310;
         common.bind("TouchZoom",{Device::Touch,3,0},{Modifier::negate()});common.mappings.back().id=311;
-        auto padAxis=[&](uint64_t id,const char* action,platform::PadAxis axis,std::vector<Modifier> mods={}){
-            mods.insert(mods.begin(),Modifier::deadZone(.15f));
-            common.bind(action,{Device::GamepadAxis,int(axis),0},mods);
-            common.mappings.back().id=id;
-        };
-        auto padButton=[&](uint64_t id,const char* action,platform::PadButton button,
-                           std::vector<Modifier> mods={},std::vector<Trigger> triggers={}){
-            common.bind(action,{Device::GamepadButton,int(button),0},mods,triggers);
-            common.mappings.back().id=id;
-        };
-        padAxis(401,"PadMove",platform::PadAxis::LX);
-        padAxis(402,"PadMove",platform::PadAxis::LY,{Modifier::negate(),z});
-        padButton(403,"PadMove",platform::PadButton::RB,{Modifier::swapXY()});
-        padButton(404,"PadMove",platform::PadButton::LB,{Modifier::negate(),Modifier::swapXY()});
-        padAxis(405,"PadLook",platform::PadAxis::RX);
-        padAxis(406,"PadLook",platform::PadAxis::RY,{Modifier::swapXY()});
-        padAxis(407,"PadZoom",platform::PadAxis::LT);
-        padAxis(408,"PadZoom",platform::PadAxis::RT,{Modifier::negate()});
-        padButton(409,"PadFocus",platform::PadButton::Y,{}, {Trigger::pressed()});
+        bindStudioNavigationPad(common);
         install(std::move(common));
         for(bool ortho:{false,true}){
             InputContext ctx{ortho?"PreviewOrtho":"PreviewPerspective"};
@@ -294,25 +267,7 @@ private:
         e.touchId=t.id;e.x=float(t.x);e.y=float(t.y);adapter_.onEvent(e);
         if(t.phase==Touch::Phase::End)contacts_.erase(t.id);
     }
-    void feedPad(const Pad& p){
-        using namespace pi;
-        if(!p.connected){
-            flow_->cancelDevices({Device::GamepadAxis,Device::GamepadButton},0);padReady_=false;return;
-        }
-        // Do not generate actions from a pad held during focus acquisition.
-        if(!padReady_){
-            for(auto axis:p.axes)if(std::abs(axis)>.15)return;
-            for(auto button:p.buttons)if(button>.15)return;
-            padReady_=true;
-        }
-        for(int i=0;i<4;++i)flow_->setControl({Device::GamepadAxis,i,0},float(p.axes[size_t(i)]));
-        flow_->setControl({Device::GamepadAxis,int(platform::PadAxis::LT),0},float(p.buttons[6]));
-        flow_->setControl({Device::GamepadAxis,int(platform::PadAxis::RT),0},float(p.buttons[7]));
-        // DOM standard button order is not the engine PadButton enum after RB.
-        const std::array<int,15> index{0,1,2,3,4,5,8,9,10,11,12,13,14,15,16};
-        for(size_t i=0;i<index.size();++i)
-            flow_->setControl({Device::GamepadButton,int(i),0},p.buttons[size_t(index[i])]>.5?1.f:0.f);
-    }
+    void feedPad(const Pad& p){p.feed(*flow_,padReady_);}
     bool pointerHeld_=false,selectArmed_=false;
     double travel_=0;
     static constexpr double rad=3.14159265358979323846/180;

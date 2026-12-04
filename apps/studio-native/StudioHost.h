@@ -314,6 +314,7 @@ private:
     Json assetThumbnail(const std::string& path);
     Json viewportInput(const Json& input);
     bool applySceneNavigation(StudioSceneNavigationInput::Sample sample);
+    bool applySceneNavigationActions(const StudioSceneNavigationInput::Actions& actions);
     StudioSceneNavigationInput sceneNavigation_;
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;

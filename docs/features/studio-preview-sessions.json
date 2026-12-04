@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4g shared mouse/preview pad profile and settings/hints in Studio and Hospital authored; main Scene pad support and native/TS/GPU acceptance pending.",
+      "note": "Stage 4h main Scene persistent touch/pad InputFlow context and shared pad adapter authored; consumers/acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -196,7 +196,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4c-scene-input-cancellation.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md"
       ]
     },
     "documentation": {
@@ -327,7 +328,9 @@
     "apps/studio-native/linux/StudioScenePointer.h",
     "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md",
     "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md",
+    "apps/studio-native/StudioNavigationDeviceInput.h",
+    "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md"
   ],
   "traits": {
     "editable": false,
