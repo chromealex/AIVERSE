@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared gas, functional and hybrid HDR source variants; continuous analytic plume with signed rolling density, optional scattering fill, root thermal attenuation, localized vortex/thickness modulation, bounded heat/velocity coupling and persistent upload slots. Graph/scene and mobile integration pending.",
+      "note": "Partial: shared gas, functional and hybrid HDR source variants; continuous analytic plume with signed rolling density and bounded angular silhouette deformation, optional scattering fill, root thermal attenuation, sheet vortex/thickness modulation, heat/velocity coupling and persistent upload slots. Graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++ CPU preview and probe with exact changed branch headers/preset/preview against minimal dependency subset: 15002820 plume samples, 649320 occupied, 259368 changed by roll, bounded scattering and legacy zero checks passed. Native fixture source updated; full build, CTest, shader and GPU execution not run.",
+      "note": "Standalone C++ CPU preview and probe with exact changed branch blobs against existing minimal dependency subset: 4252500 plume samples, 78194 changed, 7861 newly occupied; bounds, zero-edge/tier equivalence, invalid edit, preset and ground mask passed. Full native build, CTest, shaders and GPU execution not run.",
       "evidence": []
     },
     "handoff": {
