@@ -261,6 +261,10 @@ public:
     bool hostCanStep() const;
     size_t hostMapIndex() const{return mapIndex_;}
 #if !defined(NDEBUG)
+    // Debug-only, one-shot presentation frame under the existing local pause.
+    bool canRenderPausedPresentation() const;
+    bool renderPausedPresentation(gfx::Device& dev);
+    bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
     }
@@ -283,6 +287,7 @@ private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
 #if !defined(NDEBUG)
+    bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
@@ -343,6 +348,9 @@ private:
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
+#if !defined(NDEBUG)
+        if(pausedPresentation_||pausedPresentationFault_)return;
+#endif
         c.player = human_;
         if (!c.units.empty()) sound_.onCommand(*sim_, c.units[0], c.type);
         sim_->submit(c);
