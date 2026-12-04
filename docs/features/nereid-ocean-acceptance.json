@@ -27,7 +27,10 @@
     "engine/render/CameraModelSnapshot.h",
     "tests/render/camera_model_snapshot.cpp",
     "docs/agent-handoffs/nereid-range-culling-2026-12-04.md",
-    "engine/render/NereidRangeBounds.h"
+    "engine/render/NereidRangeBounds.h",
+    "engine/world/nereid/NereidWaterSurfaceMesh.h",
+    "tests/ecs_nereid_ocean_lod_test.cpp",
+    "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -109,10 +112,9 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Per-camera conservative rejection and renderbench A/B are implemented; no measured FPS gain. Existing far annulus bounds may remain visible.",
+      "note": "Partition existing tiled outer rings into four indexed strips while sharing the old whole-ring material sample. Keep grid=1 untouched; validate topology, camera rejection and GPU draw tradeoff before accepting performance.",
       "evidence": [
-        "docs/nereid/ocean-lod.md",
-        "docs/agent-handoffs/nereid-range-culling-2026-12-04.md"
+        "docs/nereid/ocean-lod.md"
       ]
     },
     "platforms": {
