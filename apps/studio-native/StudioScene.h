@@ -733,6 +733,7 @@ private:
     void frameSpectraDock(int framebufferWidth,int framebufferHeight);
 
     std::string spectraProject_;
+    std::chrono::steady_clock::time_point facialFrameStart_{};
     std::string facialFramedGuid_; // character the camera was last framed on
     std::string thumbnailPath_;   // pending preset thumbnail capture
     bool thumbnailCrop_=true;

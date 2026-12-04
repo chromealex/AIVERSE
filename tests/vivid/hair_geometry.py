@@ -61,7 +61,9 @@ def check(pack):
                     assert abs(sum(a*b for a,b in zip(tangent,normal)))<1e-4
                 indices = read(part["indices"],"I")
                 assert len(indices)%3 == 0 and max(indices)[0] < count
-                assert len(part["targets"]) == (11 if actors else 7)
+                assert len(part["targets"]) == len(doc["meshes"][0]["extras"]["targetNames"])
+                if actors:
+                    assert len({t[k] for t in part["targets"][7:] for k in ("POSITION","NORMAL")}) == 1
                 for i, target in enumerate(part["targets"]):
                     delta = read(target["POSITION"],"3f")
                     assert len(delta) == count

@@ -1,0 +1,82 @@
+// Run from an isolated Studio web checkout. Never target a user's active project.
+import {createServer} from 'vite';
+import {spawn,execFileSync} from 'node:child_process';
+import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync,statSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const [app,project,ref='']=process.argv.slice(2);
+if(!app||!project?.endsWith('/fixture/Fixture.aiverse')||!existsSync(project))throw Error('Expected Studio binary and isolated fixture/Fixture.aiverse');
+const folder=join(dirname(project),'.aiverse');
+const run='v'+Date.now().toString(36);
+const out=join(folder,'agent-snapshots');
+const request=join(folder,'agent-requests','character-snapshot.json');
+mkdirSync(dirname(request),{recursive:true});
+const records=[];
+let done,child,peak=0;
+const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:true},plugins:[{
+  name:'vivid-reference',configureServer(s){
+    s.middlewares.use(async(req,res,next)=>{
+      const url=req.url;
+      if(url==='/'){
+        const page=await s.transformIndexHtml('/',`<!doctype html><html><body><div id="root"></div>
+        <script type="module">
+        import '/src/theme/tokens.css';import '/src/ui/studio-ui.css';import '/src/styles.css';
+        import '/src/ui/editor-shell.css';import '/src/ui/first-concept.css';import '/src/ui/compact-shell.css';import '/src/ui/studio-page.css';
+        import {invoke} from '/src/bridge';import {comparePortraits} from '/tests/vividReference.tsx';
+        async function run(){
+          for(let i=0;i<100;i++){
+            await new Promise(r=>setTimeout(r,250));
+            let snapshot;try{snapshot=await invoke('studio.snapshot',{})}catch{continue}
+            if(snapshot.project?.path!==${JSON.stringify(dirname(project))})continue;
+            return comparePortraits(document.querySelector('#root'),${JSON.stringify(ref)},async id=>{
+              const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
+              if(!response.ok)throw Error(await response.text());
+            });
+          }
+          throw Error('Fixture not open');
+        }
+        run().then(load=>({load})).catch(e=>({error:String(e)})).then(r=>fetch('/finish',{method:'POST',headers:{'X-Vivid-Run':'${run}'},body:JSON.stringify(r)}));
+        </script></body></html>`);
+        res.setHeader('Content-Type','text/html');res.end(page);return;
+      }
+      if(req.method!=='POST'||req.headers['x-vivid-run']!==run)return next();
+      try{
+        if(url==='/finish'){
+          let body='';for await(const part of req)body+=part;
+          done=JSON.parse(body);res.end();return;
+        }
+        if(/^\/capture\/(ada|iris|ama|luca)-timing-(start|end)$/.test(url)){
+          console.log(url.slice(9));res.end('ok');return;
+        }
+        if(!/^\/capture\/(ada|iris|ama|luca)-(0|45|90|smile|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
+        const id=run+'-'+url.slice(9);
+        if(existsSync(request))throw Error('Snapshot queue busy');
+        writeFileSync(request+'.'+run,JSON.stringify({id}),{flag:'wx'});
+        renameSync(request+'.'+run,request);
+        const file=join(out,id+'.png'),start=performance.now();
+        for(;;){
+          if(existsSync(join(out,id+'.error')))throw Error('Native capture rejected '+id);
+          if(existsSync(file)&&statSync(file).size>12&&readFileSync(file).subarray(-8,-4).toString()==='IEND')break;
+          if(performance.now()-start>10000)throw Error('Capture timeout '+id);
+          await sleep(15);
+        }
+        records.push({id,ms:performance.now()});
+        if(!id.includes('-talk-')&&!id.includes('-idle-'))console.log(id);
+        res.end('ok');
+      }catch(e){res.statusCode=500;res.end(String(e))}
+    });
+  }
+}]});
+try{
+  await server.listen();console.log(run);
+  child=spawn(app,['--dev','--project',project],{stdio:'inherit',env:{...process.env,AIVERSE_VIVID_TIMINGS:'1'}});
+  for(let i=0;i<1200&&!done;i++){
+    await sleep(250);
+    if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
+    peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
+  }
+  if(!done||done.error||records.length!==(ref?184:138))throw Error(done?.error||'Incomplete run');
+  writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
+  console.log('PASS',run,done.load,peak);
+}finally{child?.kill();await server.close()}

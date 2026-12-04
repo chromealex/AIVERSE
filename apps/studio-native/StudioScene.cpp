@@ -3111,6 +3111,12 @@ void StudioScene::zoom(float wheel) {
     // Unity-like dolly: zoom toward the pivot; at the minimum distance keep
     // moving forward by pushing the pivot instead of stopping.
     const float next=camera_.distance*std::exp(-wheel*0.035f);
+    if(facialMode_){
+        // The character is normalized to two units. Preserve the eye-level
+        // orbit pivot instead of pushing it forward at the world camera limit.
+        camera_.distance=std::clamp(next,.22f,12.f);
+        return;
+    }
     if(materialMode_&&macroPreviewPlane_){
         camera_.distance=std::clamp(next,1e-5f,std::max(.1f,macroPreviewHalfExtent_*8.f));
         return;
@@ -3898,6 +3904,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if(materialRequested || facialRequested) lastFrameSignature_=0;
     if(facialMode_!=facialRequested) {
         facialMode_=facialRequested;
+        facialFrameStart_={};
         shadowResolution_={};
         if(facialRequested)renderer_.setShadowQuality(ShadowQuality::High);
         cameraInitialized_=false;
@@ -3951,8 +3958,17 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 camera_.distance=v=="face"?(actor?.58f:.85f):v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
             }
+            // World near=0.5 slices ears and shoulders at the portrait
+            // distance of 0.58. Keep the compact depth range local to this pass.
+            auto portraitCamera=camera_;
+            portraitCamera.zNear=.01f;
+            portraitCamera.zFar=32.f;
+            const auto frameStart=std::chrono::steady_clock::now();
+            const double elapsed=facialFrameStart_==std::chrono::steady_clock::time_point{} ?
+                0. : std::chrono::duration<double>(frameStart-facialFrameStart_).count();
+            facialFrameStart_=frameStart;
             beginDeviceFrame(framebufferWidth,framebufferHeight);
-            renderer_.beginScene(camera_,framebufferWidth,framebufferHeight);
+            renderer_.beginScene(portraitCamera,framebufferWidth,framebufferHeight);
             renderer_.clearDynamicGiOverlay(); // map GI must not leak into the isolated facial preview
             const auto* model=facialGpu_.model();
             // Match the exact normalization used by StudioFacialGpuPreview::submit.
@@ -3989,7 +4005,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 renderer_.pollPendingModelPipelineJobs();
             }
             const bool submitted=facialGpu_.submit(
-                renderer_,facialBinding,1.f/60.f,reason);
+                renderer_,facialBinding,float(elapsed),reason);
             gfx::PassDesc pass;
             pass.clearColor[0]=bg.x;
             pass.clearColor[1]=bg.y;
@@ -4032,6 +4048,13 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             }
             device_->endFrame();
             facialReady_=submitted && synced && !compiling;
+            static const bool timings=std::getenv("AIVERSE_VIVID_TIMINGS")!=nullptr;
+            if(timings && facialReady_ && elapsed>0) {
+                const auto cpu=std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-frameStart).count();
+                std::fprintf(stderr,"[vivid-frame] interval_ms=%.3f submit_ms=%.3f completed_gpu_ms=%.3f\n",
+                             elapsed*1000.,cpu,double(device_->gpuFrameMs()));
+            }
             facialError_=!submitted?reason:compiling?"Preparing character materials":loading;
             return;
         }

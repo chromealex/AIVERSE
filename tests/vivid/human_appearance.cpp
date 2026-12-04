@@ -27,6 +27,19 @@ void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
     {
+        render::Model model; model.nodes.resize(1);model.nodes[0].mesh=0;model.meshes.resize(1);
+        model.meshes[0].morphTargetNames={"jawOpen","mouthPucker","mouthClose","VIVID_ID_iris"};
+        auto sample=[&](float t){
+            render::Pose pose(1);pose[0].w[3]=.6f;
+            applyHumanPreviewExpression(model,pose,"talk",t);
+            expect(pose[0].w[3]==.6f,"Speech altered identity");
+            return pose[0];
+        };
+        expect(sample(0).w[0]>.45f && sample(.25f).w[1]>.3f && sample(1).w[2]>.5f,"Missing visemes");
+        expect(sample(.125f).w[0]>.2f && sample(.125f).w[1]>.1f,"Viseme blend lost");
+        expect(sample(1.25f).w[0]==sample(0).w[0] && sample(-.1f).w[0]==0,"Invalid speech phase");
+    }
+    {
         render::Model m;m.nodes.resize(3);
         m.nodes[0].name="VividEye_l";m.nodes[1].name="VividEye_r";m.nodes[2].name="eye";
         const auto gaze=humanPreviewClip(m,3,true);

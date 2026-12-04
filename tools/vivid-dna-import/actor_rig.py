@@ -5,23 +5,38 @@ import re
 import numpy as np
 
 
-def expressions(data, neutral):
-    """Additional glTF channels are relative to rest, independent of identity weights."""
-    names, poses = [], []
-    for channel, unit in (("eyeBlinkLeft","eye-left-closure"), ("eyeBlinkRight","eye-right-closure"),
-                          ("mouthSmileLeft","mouth-corner-puller"), ("mouthSmileRight","mouth-corner-puller")):
-        delta = np.zeros_like(neutral)
-        for group in ("african","asian","caucasian"):
-            for row in data[f"expression/units/{group}/{unit}"].splitlines():
-                if row and not row.startswith("#"):
-                    i, *xyz = row.split()
-                    delta[int(i)] += np.asarray(xyz, float)/3
-        if channel.startswith("mouth"):
-            side = 1 if channel.endswith("Left") else -1
-            delta *= np.clip(.5+side*neutral[:,0:1]*6,0,1)
-        names.append(channel)
-        poses.append(neutral+delta)
-    return names, poses
+def expressions(data, neutral, base):
+    """Preserve original target order, then add the preview's ARKit channels."""
+    units = {}
+    def unit(name):
+        if name not in units:
+            delta = np.zeros_like(neutral)
+            for group in ("african","asian","caucasian"):
+                for row in data[f"expression/units/{group}/{name}"].splitlines():
+                    if row and not row.startswith("#"):
+                        i, *xyz = row.split()
+                        delta[int(i)] += np.asarray(xyz,float)/3
+            # Keep the shared neck seam stationary even for wide jaw opening.
+            delta *= np.clip((base[:,1:2]-6.1)/.18,0,1)
+            units[name] = delta
+        return units[name]
+
+    deltas = {"eyeBlinkLeft":unit("eye-left-closure"),"eyeBlinkRight":unit("eye-right-closure")}
+    for channel, source in (("mouthSmile","mouth-corner-puller"),("mouthStretch","mouth-retraction"),
+                            ("mouthLowerDown","mouth-depression"),("mouthPress","mouth-compression"),
+                            ("mouthUpperUp","mouth-elevation"),("mouthFrown","mouth-depression-retraction")):
+        for suffix,sign in (("Left",1),("Right",-1)):
+            deltas[channel+suffix] = unit(source)*np.clip(.5+sign*neutral[:,0:1]*6,0,1)
+    deltas.update(jawOpen=unit("mouth-open"),mouthFunnel=unit("mouth-protusion"),
+                  mouthPucker=unit("mouth-pursing"),mouthClose=unit("mouth-compression")*.55,
+                  browInnerUp=unit("eyebrows-left-inner-up")+unit("eyebrows-right-inner-up"))
+    for suffix,side in (("Left","left"),("Right","right")):
+        deltas["browDown"+suffix] = unit(f"eyebrows-{side}-down")
+        deltas["browOuterUp"+suffix] = unit(f"eyebrows-{side}-extern-up")
+        deltas["eyeWide"+suffix] = unit(f"eye-{side}-opened-up")
+        deltas["eyeSquint"+suffix] = unit(f"eye-{side}-slit")
+        deltas["noseSneer"+suffix] = unit(f"nose-{side}-elevation")
+    return list(deltas), [neutral+d for d in deltas.values()]
 
 
 def hidden(text):

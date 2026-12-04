@@ -38,13 +38,30 @@ def check_actor(doc, binary, seen):
                     node = joints[j[0]]
                     assert w==(1,0,0,0) and node in doc["nodes"][head]["children"]
                     assert doc["nodes"][node]["name"]==("VividEye_l" if x>0 else "VividEye_r")
-    if "seam" in seen:
+    # Check the textured mouth attachments too, absent on the clay model.
+    label = "mouth" if any(x["name"]=="Teeth" for x in doc["materials"]) else "seam"
+    if label in seen:
         return
-    seen.add("seam")
+    seen.add(label)
     face, body = (m["primitives"][0] for m in doc["meshes"])
     def vertices(part):
         a = part["attributes"]
         return list(zip(read(a["POSITION"],"3f"),read(a["JOINTS_0"],"4H"),read(a["WEIGHTS_0"],"4f")))
+    names = doc["meshes"][0]["extras"]["targetNames"]
+    jaw = names.index("jawOpen")
+    delta = read(face["targets"][jaw]["POSITION"],"3f")
+    # Pinned hm08 lip seam, split vertex IDs 474 (upper) and 493 (lower).
+    # Aa uses 0.95 * 0.55 in applyHumanPreviewExpression.
+    excursion = (delta[474][1]-delta[493][1])*.95*.55
+    assert .010 < excursion < .025, "Speech must separate the lips"
+    for p in doc["meshes"][0]["primitives"]:
+        material = doc["materials"][p["material"]]["name"]
+        if material in ("Teeth","Tongue"):
+            motion = read(p["targets"][jaw]["POSITION"],"3f")
+            assert min(v[1] for v in motion)<-.012, material+" detached from jaw"
+            if material=="Teeth":
+                assert max(v[1] for v in motion)<.001
+                assert sum(v==(0.,0.,0.) for v in motion)>len(motion)//3, "Upper teeth must stay fixed"
     torso = set(vertices(body))
     seam = [i for i,v in enumerate(vertices(face)) if v in torso]
     assert len(seam)>=12, "Neck ring or bind weights differ"
@@ -68,7 +85,11 @@ def check(path):
             clay = json.loads(z.read(prefix+"clay.gltf"))
             names = clay["meshes"][0]["extras"]["targetNames"]
             if actor:
-                assert names[7:] == ["eyeBlinkLeft","eyeBlinkRight","mouthSmileLeft","mouthSmileRight"]
+                assert names[7:11] == ["eyeBlinkLeft","eyeBlinkRight","mouthSmileLeft","mouthSmileRight"]
+                assert len(names)==len(set(names))<=64
+                assert {"jawOpen","mouthFunnel","mouthPucker","mouthClose","browInnerUp",
+                        "mouthStretchLeft","mouthStretchRight","mouthPressLeft","mouthPressRight",
+                        "mouthLowerDownLeft","mouthLowerDownRight"} <= set(names)
             identities = names[:7]
             assert len(set(identities)) == 7
             binary = z.read(prefix+"heads.bin")
@@ -85,6 +106,8 @@ def check(path):
                     assert prefix+image["uri"] in files
                 if actor:
                     check_actor(doc,binary,seen)
+                    if variant!="clay":
+                        assert {"Teeth","Tongue"} <= {m["name"] for m in doc["materials"]}
                 for p in mesh["primitives"]:
                     count = doc["accessors"][p["attributes"]["POSITION"]]["count"]
                     assert len(p["targets"]) == len(names)

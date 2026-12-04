@@ -1,6 +1,7 @@
 #pragma once
 // Generate presentation clips consumed by the existing Animator/MotionWeave.
 #include "engine/render/Animation.h"
+#include "engine/character/vivid/Face.h"
 #include "engine/data/Json.h"
 #include <array>
 #include <vector>
@@ -161,7 +162,7 @@ inline int appendHumanPreviewClips(render::Model& model){const int base=int(mode
 // Layer a test expression over the evaluated pose (weights only, max-blend).
 inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& pose,const std::string& expression,float time){
  if(expression=="idle"||expression.empty())return 0;
- struct W{const char* key;float v;};
+ struct W{std::string_view key;float v;};
  std::vector<W> w;
  if(expression=="smile")w={{"mouthSmileLeft",.75f},{"mouthSmileRight",.75f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f},{"eyeSquintLeft",.2f},{"eyeSquintRight",.2f}};
  else if(expression=="laugh")w={{"mouthSmileLeft",1},{"mouthSmileRight",1},{"jawOpen",.45f},{"cheekSquintLeft",.7f},{"cheekSquintRight",.7f},{"eyeSquintLeft",.55f},{"eyeSquintRight",.55f},{"mouthUpperUpLeft",.3f},{"mouthUpperUpRight",.3f}};
@@ -170,10 +171,25 @@ inline int applyHumanPreviewExpression(const render::Model& model,render::Pose& 
  else if(expression=="sad")w={{"browInnerUp",.75f},{"mouthFrownLeft",.7f},{"mouthFrownRight",.7f},{"mouthLowerDownLeft",.2f},{"mouthLowerDownRight",.2f},{"eyeLookDownLeft",.3f},{"eyeLookDownRight",.3f},{"mouthShrugLower",.3f}};
  else if(expression=="disgust")w={{"noseSneerLeft",.85f},{"noseSneerRight",.85f},{"mouthUpperUpLeft",.6f},{"mouthUpperUpRight",.6f},{"browDownLeft",.5f},{"browDownRight",.5f},{"cheekSquintLeft",.4f},{"cheekSquintRight",.4f}};
  else if(expression=="talk"){
-  // Viseme cycle ~4 syllables per second.
-  const float p=time*4.f;const int i=int(std::floor(p))%5;const float a=std::sin((p-std::floor(p))*3.14159265f);
-  const W cycle[5][2]={{{"jawOpen",.45f},{"mouthFunnel",.1f}},{{"mouthPucker",.6f},{"jawOpen",.15f}},{{"mouthStretchLeft",.4f},{"mouthStretchRight",.4f}},{{"jawOpen",.3f},{"mouthRollLower",.2f}},{{"mouthClose",.3f},{"mouthPressLeft",.3f}}};
-  w={{cycle[i][0].key,cycle[i][0].v*a},{cycle[i][1].key,cycle[i][1].v*a},{"browInnerUp",.15f}};
+  // Sample the same visemes as runtime speech, interpolating across the
+  // boundary so the jaw does not snap to bind between syllables.
+  if(!std::isfinite(time) || time<0)return 0;
+  static const auto frames=[]{
+   std::array<FaceFrame,5> result{};
+   size_t n=0;
+   for(auto shape:{Viseme::Aa,Viseme::Oh,Viseme::Ee,Viseme::Fv,Viseme::Mbp}){
+    FaceController face;face.setViseme(shape,.55f);face.snap();result[n++]=face.frame();
+   }
+   return result;
+  }();
+  const float phase=std::fmod(time,1.25f)*4.f;
+  const size_t index=size_t(phase)%frames.size();
+  const float u=phase-std::floor(phase),blend=u*u*(3-2*u);
+  for(size_t k=0;k<kChannelCount;++k){
+   const float value=std::lerp(frames[index].values[k],frames[(index+1)%frames.size()].values[k],blend);
+   if(value>0)w.push_back({channelName(Channel(k)),value});
+  }
+  w.push_back({"browInnerUp",.08f});
  } else return 0;
  int touched=0;
  for(size_t n=0;n<model.nodes.size()&&n<pose.size();++n){const auto& node=model.nodes[n];if(node.mesh<0)continue;

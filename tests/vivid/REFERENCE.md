@@ -1,0 +1,19 @@
+# VIVID local portrait comparison
+
+Run the native Studio Debug host from a disposable project named fixture/Fixture.aiverse with VividActors installed. Use a separate Studio profile. Keep all project .meta files. From a matching Studio web checkout with dependencies installed, run
+
+```sh
+node tests/vividReference.mjs "$STUDIO" "$FIXTURE" > "$LOG" 2>&1
+```
+
+Optionally pass a third argument naming a local look for a licensed MedicalAda/model.glb in that project. Keep the reference, frames and videos local. The Vite test host uses loopback port 4173. It opens only the named fixture, changes the preview and saves a run JSON and full native PNGs under .aiverse/agent-snapshots. Run one host at a time.
+
+Use the same window size and inspect front, 45° and 90° views. Neutral light, gain one, automatic LOD off, relaxed pose and a nominal camera distance of 0.58 in a normalized two-unit scene. Compare hairline, ear silhouette, eyelid contact, mouth corners and tooth exposure. The imported reference is rendered by Studio and is not evidence of parity with Unreal. For additional material context see [Epic's MetaHuman materials](https://dev.epicgames.com/documentation/metahuman/materials-and-textures).
+
+Each character has a paused smile, 18 speech samples and 24 idle samples. Capture completion times include readback and PNG encoding. Do not infer real-time frame rate from them. Read the separate timing-start and timing-end intervals in the combined log during live speech, with no PNG requests. interval_ms measures elapsed time between character frames, submit_ms includes CPU submission and waits and completed_gpu_ms is asynchronous. The JSON records observed load times in milliseconds and sampled peak resident memory of the Studio process in KiB, excluding WebKit helpers. Repeat under light system load before drawing performance conclusions.
+
+From the repository root, summarize the log and optionally encode six local VIVID clips with ffmpeg. Supply the run JSON printed by the harness. Existing clips are preserved.
+
+```sh
+python3.12 -B tests/vivid/reference_report.py "$LOG" --encode "$RUN_JSON"
+```

@@ -2161,7 +2161,13 @@ The optional [VividActors package](vivid-creator.md#персонаж-в-полн
 same HumanFaceShape and appearance contracts. A root node parents the pelvis.
 One shared skin drives VividHead, VividBody, clothes and footwear. MotionWeave
 supplies the in-place preview clip. It does not change gameplay locomotion.
-The expression channels are eyeBlinkLeft/Right and mouthSmileLeft/Right.
+The original eyeBlinkLeft/Right and mouthSmileLeft/Right retain indices 7–10.
+The revised actor library has 29 expression channels after the seven identities.
+The speech preview interpolates FaceController visemes at four syllables per second.
+The optional actor teeth and tongue use the same attachment map for each identity
+and expression. Hair shares a zero accessor for expression deltas. The imported
+model adapter and fixed ARKit enum remain unchanged. The preview is a test loop,
+without audio alignment. See tests/vivid/REFERENCE.md for the local comparison.
 
 ### VividActors portrait materials
 

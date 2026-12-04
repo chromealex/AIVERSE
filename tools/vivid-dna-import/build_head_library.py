@@ -164,7 +164,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
         common = vertices.mean(axis=0)
         t = np.clip((base[:,1:2]-6.15)/.55,0,1)
         vertices = common+(vertices-eyes[:,None,:]+eyes.mean(axis=0)-common)*t*t*(3-2*t)
-        extra, poses = expressions(data, vertices[0])
+        extra, poses = expressions(data, vertices[0], base)
         vertices = np.concatenate([vertices, poses])
         channels += extra
         eyes = eyes.mean(axis=0)[None,:]
@@ -203,6 +203,25 @@ def build(folder, data, assets, sex, recipes, actors=False):
         v, tex, idx, tri = obj(assets.read(path+".obj").decode())
         points = fitted(vertices, assets.read(path+".mhclo").decode(), len(v))
         local = frame(points)
+        if name in ("Teeth","Tongue"):
+            # The attachment helper stretches both arches and leaves the
+            # tongue tip at the palate. Keep the maxilla fixed and rotate
+            # the mandible about a transverse hinge in the actor bind frame.
+            jaw = channels.index("jawOpen")
+            rest = local[0]
+            # The gum mesh connects both arches at the rear. Blend through
+            # the hinge using its original attachment displacement.
+            lower = np.clip((rest[:,1]-local[jaw,:,1]-.001)/.015,0,1)
+            lower = (lower*lower*(3-2*lower))[:,None]
+            hinge = head[0,493] + np.array([0.,.035,-.105])
+            relative = rest-hinge
+            angle = .36
+            c,s = np.cos(angle),np.sin(angle)
+            opened = relative @ np.array([[1,0,0],[0,c,s],[0,-s,c]])+hinge
+            if name=="Teeth":
+                local[jaw] = rest+lower*(opened-rest)
+            else:
+                local[jaw] = rest+.74*(opened-rest)
         if name == "Eyes":
             # Use the same rotated UV island as HumanFaceShape for refraction.
             pos = local[0,idx]
@@ -224,16 +243,24 @@ def build(folder, data, assets, sex, recipes, actors=False):
         if rig:
             rig.bind(parts[name],idx,rigid=True)
     attachment("Eyes","eyes/high-poly/high-poly")
+    if rig:
+        attachment("Teeth","teeth/teeth_base/teeth_base")
+        attachment("Tongue","tongue/tongue01/tongue01")
     attachment("Lashes","eyelashes/eyelashes01/eyelashes01")
     for brow in (1,7,9):
         attachment(f"Brow{brow}",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}")
-    scalp = Scalp(head-offset, ids[faces])
+    # Facial expressions should never tug the hairstyle. Only sample the
+    # scalp for the seven identities. Share one zero accessor per hairstyle.
+    scalp = Scalp(head[:len(names)]-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
     skin_surface.generate(folder, 241 if sex=="Female" else 242)
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
             key, bust=not actors, drape=rig.drape if rig and key in ("long","waves") else None)
         parts[key] = geometry.mesh(locks+offset,tex,idx,tri,tangent)
+        if rig:
+            zero = geometry.store(np.zeros((len(idx),3)))
+            parts[key]["targets"].extend(dict(POSITION=zero,NORMAL=zero) for _ in extra)
         if rig and key in ("long","waves"):
             rig.bind_locks(parts[key],locks[0]+offset,offset,sections)
         elif rig:
@@ -256,6 +283,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
             else:
                 pbr["baseColorFactor"] = [.38,.38,.38,1]
             mat = dict(name=name,pbrMetallicRoughness=pbr)
+            if name in ("Tongue","Teeth"):
+                # Occlusion inside the mouth, including the mixed enamel/gum map.
+                pbr["baseColorFactor"] = [.40,.34,.30,1] if name=="Teeth" else [.25,.17,.16,1]
             if name == "Skin":
                 mat["normalTexture"] = {"index":len(images),"scale":.83}
                 images.append(dict(uri=skin_surface.NORMAL))
@@ -298,6 +328,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
                   ("Eyes","Eyes","eyes/materials/"+iris+"_eye.png"),
                   (f"Brow{brow}","Brows",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}.png"),
                   ("Lashes","Lashes","eyelashes/eyelashes01/eyelashes01.png")]
+        if rig:
+            layers += [("Teeth","Teeth","teeth/teeth_base/teeth.png"),
+                       ("Tongue","Tongue","tongue/tongue01/tongue01_diffuse.png")]
         model(row[0]+"-bare",layers)
         for key in STYLES:
             model(row[0]+"-"+key,layers+[(key,"Hair","vivid-strands.png")])

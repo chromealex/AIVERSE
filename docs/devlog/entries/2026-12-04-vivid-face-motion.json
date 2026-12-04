@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-04-vivid-face-motion",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Артикуляция и мимика в VIVID",
+  "titleEn": "Speech and expression in VIVID",
+  "summary": "У актёров движутся губы, брови, челюсть и язык. Портретная камера больше не срезает уши и плечи в профиль.",
+  "summaryEn": "Actors can move lips, brows, jaw and tongue. The close-up camera keeps ears and shoulders intact in profile.",
+  "body": [
+    "Обновите VividActors и откройте «Поза и свет». Выберите «Речь» и включите воспроизведение.",
+    "Поверните камеру в профиль. Теперь при приближении точка вращения остаётся на лице."
+  ],
+  "bodyEn": [
+    "Update VividActors, open Pose and Light, select Talk and enable playback.",
+    "Orbit into profile. Zooming now preserves the face pivot."
+  ],
+  "verified": "Проверили 86 моделей и сняли кадры трёх актёров в Studio на Metal.",
+  "verifiedEn": "Checked 86 models and captured three actors in Studio on Metal.",
+  "limits": "Речь воспроизводит цикл из пяти поз. Синхронизации с аудио нет.",
+  "limitsEn": "Speech cycles through five visemes without audio alignment.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
+      "caption": "Ирис, улыбка",
+      "captionEn": "Iris smiling"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/ama.png",
+      "caption": "Ама, три четверти",
+      "captionEn": "Ama, three-quarter view"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
+      "caption": "Лука, профиль",
+      "captionEn": "Luca in profile"
+    }
+  ]
+}
